@@ -107,7 +107,8 @@ public sealed class PhysicalFileSystem : IFileSystem
     public string? GetLinkTarget(string path)
     {
         FileSystemInfo info = Directory.Exists(path) ? new DirectoryInfo(path) : new FileInfo(path);
-        return info.LinkTarget is null ? null : info.ResolveLinkTarget(returnFinalTarget: true)?.FullName;
+        // where the link really ends: a link in a folder on the way to its target is followed too (ProjectPath.Physical)
+        return info.LinkTarget is null ? null : ProjectPath.Physical(path);
     }
 
     /// <inheritdoc />

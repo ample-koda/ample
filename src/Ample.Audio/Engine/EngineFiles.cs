@@ -17,8 +17,9 @@ namespace Ample.Audio.Engine;
 public static class EngineFiles
 {
     private static readonly PhysicalFileSystem Disk = new();
-    private static readonly ConcurrentDictionary<string, string[]> LinkRoots =
-        new(OperatingSystem.IsWindows() ? StringComparer.OrdinalIgnoreCase : StringComparer.Ordinal);
+    // paths compare as the file system does: without case on Windows, with case elsewhere
+    private static readonly StringComparer PathComparer = OperatingSystem.IsWindows() ? StringComparer.OrdinalIgnoreCase : StringComparer.Ordinal;
+    private static readonly ConcurrentDictionary<string, string[]> LinkRoots = new(PathComparer);
 
     /// <summary>Resolves a path a block names inside the project folder it is built in.</summary>
     /// <param name="projectRoot">The folder the block is built in.</param>
@@ -39,7 +40,7 @@ public static class EngineFiles
         ArgumentNullException.ThrowIfNull(buildRoot);
         ArgumentNullException.ThrowIfNull(target);
         string full = Path.GetFullPath(target);
-        LinkRoots.AddOrUpdate(Key(buildRoot), [full], (_, was) => was.Contains(full, StringComparer.OrdinalIgnoreCase) ? was : [.. was, full]);
+        LinkRoots.AddOrUpdate(Key(buildRoot), [full], (_, was) => was.Contains(full, PathComparer) ? was : [.. was, full]);
     }
 
     /// <summary>Forgets what <see cref="AllowLinks"/> allowed for a build folder (the stage is deleted).</summary>
@@ -61,10 +62,11 @@ public static class EngineFiles
     {
         ArgumentNullException.ThrowIfNull(folderFull);
         string root = Path.GetFullPath(folderFull);
+        string rootReal = ProjectPath.Physical(root);
         foreach (string file in Directory.EnumerateFiles(root, pattern))
         {
-            string? target = new FileInfo(file).LinkTarget;
-            if (target is not null && !ProjectPath.IsInside(root, Path.GetFullPath(target, root))) continue;
+            // where the link really ends, a link on the way included (ProjectPath.Physical)
+            if (new FileInfo(file).LinkTarget is not null && !ProjectPath.IsInside(rootReal, ProjectPath.Physical(file))) continue;
             yield return file;
         }
     }

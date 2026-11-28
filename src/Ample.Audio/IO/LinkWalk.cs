@@ -51,18 +51,20 @@ public static class LinkWalk
     private static IEnumerable<(string Path, bool IsFolder)> Entries(string root, List<string>? left)
     {
         EnumerationOptions every = new() { AttributesToSkip = 0, IgnoreInaccessible = false };
-        Stack<(string Folder, string Real)> open = new([(root, root)]);
+        string rootReal = ProjectPath.Physical(root);
+        // each folder carries where it really is and the real folders of its branch of the walk: a link back into one of them would never end
+        Stack<(string Folder, string Real, string[] Branch)> open = new([(root, rootReal, [rootReal])]);
         while (open.Count > 0)
         {
-            (string folder, string real) = open.Pop();
+            (string folder, string real, string[] branch) = open.Pop();
             foreach (FileSystemInfo entry in new DirectoryInfo(folder).EnumerateFileSystemInfos("*", every))
             {
                 string target = Path.Combine(real, entry.Name);
                 if (entry.LinkTarget is not null)
                 {
-                    target = Path.GetFullPath(entry.ResolveLinkTarget(true)?.FullName ?? entry.FullName);
-                    bool loops = entry is DirectoryInfo && ProjectPath.IsInside(target, Path.Combine(real, entry.Name));
-                    if (!ProjectPath.IsInside(root, target) || loops)
+                    target = ProjectPath.Physical(entry.FullName);   // where it really ends, a link on the way included
+                    bool loops = entry is DirectoryInfo && branch.Any(above => ProjectPath.IsInside(target, above));
+                    if (!ProjectPath.IsInside(rootReal, target) || loops)
                     {
                         left?.Add(entry.FullName);
                         continue;
@@ -70,7 +72,7 @@ public static class LinkWalk
                 }
 
                 bool isFolder = entry is DirectoryInfo;
-                if (isFolder) open.Push((entry.FullName, target));
+                if (isFolder) open.Push((entry.FullName, target, [.. branch, target]));
                 yield return (entry.FullName, isFolder);
             }
         }
