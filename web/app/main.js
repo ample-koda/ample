@@ -24,6 +24,7 @@ import { createSaveControl } from './savecontrol.js';
 import { mountStudioGallery } from './studio/index.js';
 import { initLyrics, openLyrics } from './lyrics.js';
 import { initPluginUi } from './pluginui.js';
+import { askPluginApprovals } from './plugin-approvals.js';
 import { initPatternView } from './patternview.js';
 import { initSequencer } from './sequencer.js';
 import { initLibraryUi, refreshLibrary } from './libraryui.js';
@@ -270,6 +271,7 @@ function wire() {
   initLibraryUi();
   initBranchManager();
   initProjects();
+  askPluginApprovals();
   onPlayer(renderPlaybackState);
   onLiveChange(() => renderPlaybackState());
   async function handleOpen(request) {
@@ -345,7 +347,7 @@ async function start() {
     'files.changed': () => { refreshProjectPanel().catch(() => {}); refreshInputs().catch(() => {}); },
     'history.changed': () => { loadHistory().catch(() => {}); },
     'library.changed': () => { refreshLibrary().catch(() => {}); refreshMounts(); },
-    'plugins.changed': () => { api.get('/api/plugins').then((p) => { S.plugins = p.plugins || []; notify(); }).catch(() => {}); },
+    'plugins.changed': () => { askPluginApprovals(); api.get('/api/plugins').then((p) => { S.plugins = p.plugins || []; notify(); }).catch(() => {}); },
     open: () => { if (S.project) { reloadDoc({ ifChanged: true }).catch(() => {}); loadHistory().catch(() => {}); } },
   });
   try {

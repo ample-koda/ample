@@ -135,7 +135,9 @@ internal static class BuildCommands
             try
             {
                 string jobsFolder = Path.Combine(projectRoot, ".ample", "tmp", "jobs");
-                IReadOnlyList<IBlockRenderer> local = await Ample.Plugins.PluginRenderer.CreateAsync(host, plugins.Where(p => p.Manifest.Id is not ("flaky" or "echo" or "analysis-fake")), jobsFolder, settingsFor: id => ProjectPluginSettings(projectRoot, id), cancellationToken: token);
+                IReadOnlyList<IBlockRenderer> local = await Ample.Plugins.PluginRenderer.CreateAsync(
+                    host, plugins.Where(p => p.Manifest.Id is not ("flaky" or "echo" or "analysis-fake")), jobsFolder,
+                    projectRoot: projectRoot, settingsFor: id => ProjectPluginSettings(projectRoot, id), cancellationToken: token);
                 renderers = Ample.Plugins.FaerRouting.Apply(local, open.Manifest.Settings.Faer, jobsFolder);
             }
             catch (AmpleException ex)
