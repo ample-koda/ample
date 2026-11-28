@@ -53,6 +53,80 @@ public sealed class QualityTests
         Assert.True(m.TruePeakDb > m.PeakDb + 1.0, $"{m.TruePeakDb} vs {m.PeakDb}");
     }
 
+    public static TheoryData<string> TruePeakSignals => ["quarter-rate abrupt", "quarter-rate near full scale", "full-scale square", "lone sample", "1 kHz", "one sample"];
+
+    [Theory]
+    [MemberData(nameof(TruePeakSignals))]
+    public void The_quality_check_and_the_master_readout_give_the_same_true_peak(string signal)
+    {
+        // one rule, one function (Z23): AudioAnalysis measures with Loudness.TruePeak, so a WAV read by the quality check gives the bits of the mixer readout
+        double Fade(int i, int n) => Math.Min(1, Math.Min(i / 480.0, (n - 1 - i) / 480.0));
+        short[] x = signal switch
+        {
+            "quarter-rate abrupt" => [.. Enumerable.Range(0, 4800).Select(i => (short)Math.Round(32768 * 0.5 * Math.Sin((Math.PI / 2 * i) + (Math.PI / 4))))],
+            "quarter-rate near full scale" => [.. Enumerable.Range(0, 4800).Select(i => (short)Math.Round(32768 * 0.99 * Math.Sin((Math.PI / 2 * i) + (Math.PI / 4)) * Fade(i, 4800)))],
+            "full-scale square" => [.. Enumerable.Range(0, 4800).Select(i => (short)(i / 50 % 2 == 1 ? -32768 : 32767))],
+            "lone sample" => [.. Enumerable.Range(0, 100).Select(i => (short)(i == 50 ? 16384 : 0))],
+            "1 kHz" => [.. Enumerable.Range(0, Rate).Select(i => (short)Math.Round(3276.8 * Math.Sin(2 * Math.PI * 1000 * i / Rate)))],
+            _ => [-12000],
+        };
+        double readout = Loudness.TruePeakDb([x]);
+        (float[] read, int rate) = AudioAnalysis.ReadWav(Wav.Encode(x, Rate));
+        Assert.Equal(Rate, rate);
+        Assert.Equal(readout, AudioAnalysis.Measure(read, Rate).TruePeakDb);
+        Assert.Equal(readout, AudioAnalysis.Profile(read, Rate).TruePeakDb);
+        Assert.Equal(readout, AudioAnalysis.Db(Loudness.TruePeak([.. x.Select(s => s / 32768f)])));
+    }
+
+    public static TheoryData<string> LoudnessSignals => ["1 kHz at -20 dBFS", "100 Hz loud", "8 kHz quiet", "a tone then silence", "silence", "too short"];
+
+    [Theory]
+    [MemberData(nameof(LoudnessSignals))]
+    public void The_quality_check_and_the_master_readout_give_the_same_loudness(string signal)
+    {
+        // one rule, one function (Z26): AudioAnalysis K-weights and gates with Loudness, so a WAV read by the quality check gives the bits of the readout
+        short[] Sine(double amplitude, double hz, double seconds) =>
+            [.. Enumerable.Range(0, (int)(seconds * Rate)).Select(i => (short)Math.Round(32768 * amplitude * Math.Sin(2 * Math.PI * hz * i / Rate)))];
+        short[] x = signal switch
+        {
+            "1 kHz at -20 dBFS" => Sine(0.1, 1000, 4),
+            "100 Hz loud" => Sine(0.8, 100, 3.5),
+            "8 kHz quiet" => Sine(0.01, 8000, 5),
+            "a tone then silence" => [.. Sine(0.3, 440, 2), .. new short[Rate * 3]],
+            "silence" => new short[Rate * 4],
+            _ => Sine(0.5, 1000, 0.2),
+        };
+        (float[] read, int rate) = AudioAnalysis.ReadWav(Wav.Encode(x, Rate));
+        Assert.Equal(Rate, rate);
+        double? integrated = Loudness.IntegratedLufs([x], Rate), shortTerm = Loudness.ShortTermMaxLufs([x], Rate);
+        Assert.Equal(integrated, AudioAnalysis.Lufs(read, Rate));
+        Assert.Equal(integrated, AudioAnalysis.Measure(read, Rate).Lufs);
+        LoudnessProfile profile = AudioAnalysis.Profile(read, Rate);
+        Assert.Equal(integrated, profile.IntegratedLufs);
+        Assert.Equal(shortTerm, profile.ShortTermMaxLufs);
+        Assert.Equal(integrated, Loudness.IntegratedLufs(read, Rate));
+        if (signal is "silence" or "too short") Assert.Null(integrated);
+        else Assert.NotNull(integrated);
+    }
+
+    [Fact]
+    public void The_K_weighting_of_floats_and_of_16_bit_samples_is_one_function()
+    {
+        short[] x = [.. Enumerable.Range(0, 2000).Select(i => (short)((i * 7919 % 65536) - 32768))];   // a harsh, full-range pattern
+        double[] fromShorts = Loudness.KWeight([.. x.Select(v => v / 32768d)], Rate);
+        (float[] read, _) = AudioAnalysis.ReadWav(Wav.Encode(x, Rate));
+        Assert.Equal(fromShorts, Loudness.KWeight([.. read.Select(v => (double)v)], Rate));
+        Assert.NotEqual(x.Select(v => v / 32768d), fromShorts);   // it really filters
+    }
+
+    [Fact]
+    public void Silence_has_no_true_peak_in_either_reading()
+    {
+        Assert.Equal(double.NegativeInfinity, Loudness.TruePeakDb([new short[100]]));
+        Assert.Equal(-200, AudioAnalysis.Measure(new float[100], Rate).TruePeakDb);   // the quality check writes silence as -200 dB
+        Assert.Equal(0, Loudness.TruePeak([]));
+    }
+
     [Fact]
     public void Other_formats_are_refused_with_a_plain_message()
     {

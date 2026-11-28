@@ -1,5 +1,6 @@
 using System.Buffers.Binary;
 using System.Text;
+using Ample.Audio.Engine;
 
 namespace Ample.Storage.Quality;
 
@@ -117,9 +118,9 @@ public static class AudioAnalysis
     public static LoudnessProfile Profile(float[] samples, int sampleRate)
     {
         ArgumentNullException.ThrowIfNull(samples);
-        double[] w = KWeight(samples, sampleRate);
+        double[] w = Loudness.KWeight([.. samples.Select(v => (double)v)], sampleRate);   // one K-weighting with the master readout (Z26)
         double[] momentary = BlockLoudness(w, (int)(0.4 * sampleRate), (int)(0.1 * sampleRate));
-        double[] shortTerm = BlockLoudness(w, 3 * sampleRate, sampleRate);
+        double[] shortTerm = BlockLoudness(w, 3 * sampleRate, sampleRate);   // the loudness range steps a second; the highest short-term value steps 100 ms below
         double? range = null;
         if (shortTerm.Length > 0)
         {
@@ -135,7 +136,8 @@ public static class AudioAnalysis
             }
         }
 
-        return new LoudnessProfile(Lufs(samples, sampleRate), momentary.Length == 0 ? null : momentary.Max(), shortTerm.Length == 0 ? null : shortTerm.Max(), range, Db(TruePeak(samples)));
+        return new LoudnessProfile(
+            Loudness.IntegratedLufsOfWeighted([w], sampleRate), momentary.Length == 0 ? null : momentary.Max(), Loudness.ShortTermMaxLufsOfWeighted([w], sampleRate), range, Db(TruePeak(samples)));
     }
 
     private static double[] BlockLoudness(double[] w, int block, int step)
@@ -165,105 +167,12 @@ public static class AudioAnalysis
     /// <summary>The decibel value of a linear amplitude (-infinity is reported as -200).</summary>
     public static double Db(double amplitude) => amplitude <= 1e-10 ? -200 : 20 * Math.Log10(amplitude);
 
-    private static double TruePeak(float[] x)
-    {
-        // 4x oversampling with a Catmull-Rom cubic between neighbours: a simple, honest estimate of the reconstructed peak.
-        double peak = 0;
-        for (int i = 0; i < x.Length - 1; i++)
-        {
-            double p0 = x[Math.Max(0, i - 1)];
-            double p1 = x[i];
-            double p2 = x[i + 1];
-            double p3 = x[Math.Min(x.Length - 1, i + 2)];
-            for (int k = 0; k < 4; k++)
-            {
-                double t = k / 4.0;
-                double v = 0.5 * ((2 * p1) + ((-p0 + p2) * t) + (((2 * p0) - (5 * p1) + (4 * p2) - p3) * t * t) + (((-p0) + (3 * p1) - (3 * p2) + p3) * t * t * t));
-                peak = Math.Max(peak, Math.Abs(v));
-            }
-        }
-
-        return Math.Max(peak, x.Length == 0 ? 0 : Math.Abs(x[^1]));
-    }
+    // one rule, one function: the true peak of the master readout (BS.1770 Annex 2)
+    private static double TruePeak(float[] x) => Ample.Audio.Engine.Loudness.TruePeak(x);
 
     /// <summary>Integrated loudness after ITU-R BS.1770-4 for one channel: K-weighting, 400 ms blocks every 100 ms, absolute gate -70 LUFS, relative gate -10 LU.</summary>
-    public static double? Lufs(float[] x, int rate)
-    {
-        int block = (int)(0.4 * rate);
-        int step = (int)(0.1 * rate);
-        if (x.Length < block || block <= 0 || step <= 0)
-        {
-            return null;
-        }
-
-        double[] w = KWeight(x, rate);
-        List<double> energies = [];
-        for (int start = 0; start + block <= w.Length; start += step)
-        {
-            double sum = 0;
-            for (int i = start; i < start + block; i++)
-            {
-                sum += w[i] * w[i];
-            }
-
-            energies.Add(sum / block);
-        }
-
-        double Loud(double e) => -0.691 + (10 * Math.Log10(Math.Max(e, 1e-20)));
-        List<double> above = [.. energies.Where(e => Loud(e) > -70)];
-        if (above.Count == 0)
-        {
-            return null;
-        }
-
-        double relative = Loud(above.Average()) - 10;
-        List<double> gated = [.. above.Where(e => Loud(e) > relative)];
-        return gated.Count == 0 ? null : Loud(gated.Average());
-    }
-
-    private static double[] KWeight(float[] x, int rate)
-    {
-        // The two filters of BS.1770 (a high shelf and a high pass), with the coefficients derived for any sample rate.
-        double[] y = Biquad(x.Select(v => (double)v).ToArray(), Shelf(rate));
-        return Biquad(y, HighPass(rate));
-    }
-
-    private static (double B0, double B1, double B2, double A1, double A2) Shelf(int fs)
-    {
-        const double F0 = 1681.974450955533;
-        const double G = 3.999843853973347;
-        const double Q = 0.7071752369554196;
-        double k = Math.Tan(Math.PI * F0 / fs);
-        double vh = Math.Pow(10, G / 20);
-        double vb = Math.Pow(vh, 0.4996667741545416);
-        double a0 = 1 + (k / Q) + (k * k);
-        return ((vh + (vb * k / Q) + (k * k)) / a0, 2 * ((k * k) - vh) / a0, (vh - (vb * k / Q) + (k * k)) / a0, 2 * ((k * k) - 1) / a0, (1 - (k / Q) + (k * k)) / a0);
-    }
-
-    private static (double B0, double B1, double B2, double A1, double A2) HighPass(int fs)
-    {
-        const double F0 = 38.13547087602444;
-        const double Q = 0.5003270373238773;
-        double k = Math.Tan(Math.PI * F0 / fs);
-        double a0 = 1 + (k / Q) + (k * k);
-        return (1, -2, 1, 2 * ((k * k) - 1) / a0, (1 - (k / Q) + (k * k)) / a0);
-    }
-
-    private static double[] Biquad(double[] x, (double B0, double B1, double B2, double A1, double A2) c)
-    {
-        double[] y = new double[x.Length];
-        double z1 = 0;
-        double z2 = 0;
-        for (int i = 0; i < x.Length; i++)
-        {
-            double v = (c.B0 * x[i]) + z1;
-            z1 = (c.B1 * x[i]) - (c.A1 * v) + z2;
-            z2 = (c.B2 * x[i]) - (c.A2 * v);
-            y[i] = v;
-        }
-
-        return y;
-    }
+    /// <remarks>One function with the master readout and the normalize block (<see cref="Loudness.IntegratedLufs(float[], int)"/>, Z26).</remarks>
+    public static double? Lufs(float[] x, int rate) => Loudness.IntegratedLufs(x, rate);
 
     private static double LongestSilence(float[] x, int rate)
     {
