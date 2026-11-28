@@ -55,7 +55,9 @@ internal sealed class SpeechRenderer : IBlockRenderer, IConfigurableRenderer, IB
     {
         ArgumentNullException.ThrowIfNull(block);
         string Written(string name) => Decode(block.Parameters.FirstOrDefault(p => p.Name == name)?.Value ?? string.Empty);
-        double Number(string name, double fallback) => double.TryParse(Written(name), NumberStyles.Float, CultureInfo.InvariantCulture, out double value) && double.IsFinite(value) ? value : fallback;
+        string Unitless(string name) => UnitValues.Bare(Written(name), blockTemplate.ParameterSpecs.GetValueOrDefault(name)?.Unit);
+        double Number(string name, double fallback) =>
+            double.TryParse(Unitless(name), NumberStyles.Float, CultureInfo.InvariantCulture, out double value) && double.IsFinite(value) ? value : fallback;
         if (Written("mode").Equals("words", StringComparison.OrdinalIgnoreCase)) return null;
         string text = Written("text"), phonemes = Written("phonemes");
         if (string.IsNullOrWhiteSpace(text) && string.IsNullOrWhiteSpace(phonemes)) return null;
@@ -95,12 +97,14 @@ internal sealed class SpeechRenderer : IBlockRenderer, IConfigurableRenderer, IB
         string Text(string name) => Decode(Raw(name));
         double Number(string name, double fallback)
         {
-            string value = Decode(Raw(name));
+            string? unit = request.Template.ParameterSpecs.GetValueOrDefault(name)?.Unit;
+            string value = UnitValues.Bare(Decode(Raw(name)), unit);
             return value.Length == 0 ? fallback : double.TryParse(value, NumberStyles.Float,
                 CultureInfo.InvariantCulture, out double number)
                 && double.IsFinite(number)
                 ? number
-                : throw new AmpleException("AMP5351", $"The speech parameter '{name}' must be a finite number.");
+                : throw new AmpleException("AMP5351", $"The speech parameter '{name}' must be a finite number"
+                    + (unit is { Length: > 0 } ? $", with or without {unit}." : "."));
         }
         int maxSamples = ParseLimit(request.Settings, "max_output_samples");
         int maxWorkingSamples = ParseLimit(request.Settings, "max_working_samples");
@@ -157,7 +161,7 @@ internal sealed class SpeechRenderer : IBlockRenderer, IConfigurableRenderer, IB
         if (mode is not ("text" or "words")) throw new AmpleException("AMP5351", "The speech mode must be 'text' or 'words'.");
         // a new block carries the template defaults (voice kal16, pitch_range 11): they are only an error when they ask for something else than the default, like duration_policy
         bool fliteSettingsChanged = voice != FliteSpeechEngine.VoiceName || pitchRange != FliteSpeechEngine.DefaultPitchRangeHz;
-        if (engine != "flite" && fliteSettingsChanged) throw new AmpleException("AMP5351", "voice and pitch_range belong to the flite engine.");
+        if (engine != "flite" && fliteSettingsChanged) throw new AmpleException("AMP5351", "voice and pitch_range belong to the flite engine: remove those lines, or choose engine flite.");
         if (engine == "flite" && hasPhonemes && !FliteSpeechEngine.IsClustergen(voice))
         {
             try
@@ -175,7 +179,8 @@ internal sealed class SpeechRenderer : IBlockRenderer, IConfigurableRenderer, IB
             throw new AmpleException("AMP5351", $"The voice {voice} speaks text: phonemes belong to the voice kal16.");
         if (engine == "flite" && pitchRange is < 0 or > 200) throw new AmpleException("AMP5351", "The speech pitch_range must be between 0 and 200 Hz.");
         // the shaping of the flite voice: a new block carries the template defaults (off, 1, 0), which are only an error next to another engine when they ask for something else
-        if (engine != "flite" && (leadTrim || pauseScale != 1 || brightness != 0)) throw new AmpleException("AMP5351", "lead_trim, pause_scale and brightness belong to the flite engine.");
+        if (engine != "flite" && (leadTrim || pauseScale != 1 || brightness != 0)) throw new AmpleException("AMP5351", "lead_trim, pause_scale and brightness belong to the flite engine: "
+            + "remove those lines, or choose engine flite.");
         if (pauseScale is < 0 or > 4) throw new AmpleException("AMP5351", "The speech pause_scale must be between 0 and 4.");
         if (mode == "words" && (leadTrim || pauseScale != 1))
             throw new AmpleException("AMP5351", "lead_trim and pause_scale shape the text of the flite voice: words mode already starts every word with its note.");

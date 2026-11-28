@@ -194,7 +194,9 @@ public static partial class ControlBlocks
             string bandText = Text(r, "band").Equals("auto", StringComparison.OrdinalIgnoreCase) ? suggestion!.Band : Text(r, "band");
             int attackMs = Text(r, "attack").Equals("auto", StringComparison.OrdinalIgnoreCase) ? suggestion!.AttackMilliseconds : Milliseconds(Text(r, "attack"), 80);
             int releaseMs = Text(r, "release").Equals("auto", StringComparison.OrdinalIgnoreCase) ? suggestion!.ReleaseMilliseconds : Milliseconds(Text(r, "release"), 600);
-            long windowMs = Text(r, "baseline_window").Equals("auto", StringComparison.OrdinalIgnoreCase) ? suggestion!.BaselineSeconds * 1000L : Math.Max(1, Milliseconds(Text(r, "baseline_window"), 10000));
+            long windowMs = Text(r, "baseline_window").Equals("auto", StringComparison.OrdinalIgnoreCase)
+                ? suggestion!.BaselineSeconds * 1000L
+                : Math.Max(1, Milliseconds(UnitValues.With(Text(r, "baseline_window"), "s"), 10000));
             int[] band = Band(mono, rate, bandText);
             long[] series = Envelope(band, rate, attackMs, releaseMs, count, cancellationToken);
 
@@ -227,7 +229,7 @@ public static partial class ControlBlocks
             }
 
             // the gate: on at the threshold, and on for the hold time after the level has dropped below it
-            int threshold = (int)Math.Clamp(Fixed(Text(r, "threshold"), 300), 0, 1000);
+            int threshold = (int)Math.Clamp(Fixed(UnitValues.With(Text(r, "threshold"), "%"), 300), 0, 1000);
             int hold = Milliseconds(Text(r, "hold"), 500);
             int[] gate = new int[count];
             int lastAbove = int.MinValue;

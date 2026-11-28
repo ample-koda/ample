@@ -83,7 +83,7 @@
       "unit": "dB",
       "min": -60,
       "max": 48,
-      "doc": "Output gain, from -60 to +48 dB (a very quiet recording may need more than +12). Positive gain can clip."
+      "doc": "Output gain, from -60 to +48 dB (a very quiet recording may need more than +12). Positive gain can clip. fadein and fadeout work here and on an effect mix only."
     },
     {
       "name": "left_gain",
