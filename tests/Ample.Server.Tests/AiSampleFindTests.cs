@@ -1,3 +1,4 @@
+using Ample.Audio.IO;
 namespace Ample.Server.Tests;
 
 public sealed class AiSampleFindTests
@@ -32,5 +33,43 @@ public sealed class AiSampleFindTests
     public void The_find_samples_tool_has_its_route()
     {
         Assert.Contains(Routes.Catalog, op => op.Method == "GET" && op.Path == "/api/ai/context/find-samples");
+    }
+
+    [Fact]
+    public async Task A_search_page_or_metadata_is_read_up_to_its_limit_also_when_the_server_names_no_length()
+    {
+        using HttpClient http = AiService.SearchClient(new Huge());
+        await Assert.ThrowsAsync<HttpRequestException>(() => http.GetStringAsync("https://freesound.org/search/?q=kick"));
+    }
+
+    // a server that answers with a page of 50 MB and no Content-Length
+    private sealed class Huge : HttpMessageHandler
+    {
+        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken) =>
+            Task.FromResult(new HttpResponseMessage(System.Net.HttpStatusCode.OK) { Content = new StreamContent(new Endless(50_000_000)) });
+    }
+
+    private sealed class Endless(long length) : Stream
+    {
+        private long served;
+
+        public override bool CanRead => true;
+        public override bool CanSeek => false;
+        public override bool CanWrite => false;
+        public override long Length => throw new NotSupportedException();
+        public override long Position { get => served; set => throw new NotSupportedException(); }
+
+        public override int Read(byte[] buffer, int offset, int count)
+        {
+            int n = (int)Math.Min(count, length - served);
+            Array.Fill(buffer, (byte)'a', offset, n);
+            served += n;
+            return n;
+        }
+
+        public override void Flush() { }
+        public override long Seek(long offset, SeekOrigin origin) => throw new NotSupportedException();
+        public override void SetLength(long value) => throw new NotSupportedException();
+        public override void Write(byte[] buffer, int offset, int count) => throw new NotSupportedException();
     }
 }

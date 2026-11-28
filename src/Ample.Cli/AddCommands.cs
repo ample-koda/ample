@@ -1,5 +1,4 @@
 using System.CommandLine;
-using Ample.Audio.IO;
 using Ample.Core.Abstractions;
 using Ample.Storage.Projects;
 
@@ -30,7 +29,7 @@ internal static class AddCommands
                 string root = Path.GetFullPath(parse.GetValue(project) ?? Directory.GetCurrentDirectory());
                 if (!Directory.Exists(Path.Combine(root, ".ample"))) throw new AmpleException("AMP5243", $"'{root}' is not an AMPLE project (there is no .ample folder). Use --project.");
                 NewFile item = NewFileKinds.Build(parse.GetValue(kind)!, parse.GetValue(name)!, parse.GetValue(folder));
-                string full = ProjectPath.Resolve(root, item.Path);
+                string full = Ample.Audio.Engine.EngineFiles.Resolve(root, item.Path);
                 if (File.Exists(full) || Directory.Exists(full)) throw new AmpleException("AMP5243", $"There is already something called {item.Path}.");
                 if (item.IsFolder)
                 {
@@ -69,7 +68,7 @@ internal static class AddCommands
             {
                 string root = Path.GetFullPath(parse.GetValue(project) ?? Directory.GetCurrentDirectory());
                 string source = parse.GetValue(from)!.Replace('\\', '/').Trim('/'), destination = parse.GetValue(to)!.Replace('\\', '/').Trim('/');
-                string fullFrom = ProjectPath.Resolve(root, source), fullTo = ProjectPath.Resolve(root, destination);
+                string fullFrom = Ample.Audio.Engine.EngineFiles.Resolve(root, source), fullTo = Ample.Audio.Engine.EngineFiles.Resolve(root, destination);
                 bool directory = Directory.Exists(fullFrom);
                 if (!directory && !File.Exists(fullFrom)) throw new AmpleException("AMP5243", $"There is no {source} in the project.");
                 if (File.Exists(fullTo) || Directory.Exists(fullTo)) throw new AmpleException("AMP5243", $"{destination} already exists.");
@@ -77,7 +76,9 @@ internal static class AddCommands
                 if (!parse.GetValue(noRefactor))
                 {
                     List<(string Path, string Text)> files = [];
-                    foreach (string file in Directory.EnumerateFiles(root, "*.*", SearchOption.AllDirectories).Where(f => !f.Contains(Path.DirectorySeparatorChar + ".ample" + Path.DirectorySeparatorChar, StringComparison.Ordinal) && (f.EndsWith(".amplet", StringComparison.OrdinalIgnoreCase) || f.EndsWith(".module", StringComparison.OrdinalIgnoreCase))))
+                    foreach (string file in Ample.Audio.IO.LinkWalk.Files(root, "*")
+                        .Where(f => !f.Contains(Path.DirectorySeparatorChar + ".ample" + Path.DirectorySeparatorChar, StringComparison.Ordinal)
+                        && (f.EndsWith(".amplet", StringComparison.OrdinalIgnoreCase) || f.EndsWith(".module", StringComparison.OrdinalIgnoreCase))))
                     {
                         files.Add((Path.GetRelativePath(root, file).Replace('\\', '/'), File.ReadAllText(file)));
                     }
@@ -89,7 +90,11 @@ internal static class AddCommands
                 if (parse.GetValue(dryRun)) { output.WriteLine($"{plan.Edits.Count} change(s); nothing was moved."); return Task.FromResult(0); }
                 Directory.CreateDirectory(Path.GetDirectoryName(fullTo)!);
                 if (directory) Directory.Move(fullFrom, fullTo); else File.Move(fullFrom, fullTo);
-                foreach ((string path, string text) in plan.Texts) File.WriteAllText(ProjectPath.Resolve(root, ProjectRefactor.PathAfterMove(path, source, destination, directory)), text);
+                foreach ((string path, string text) in plan.Texts)
+                {
+                    string moved = ProjectRefactor.PathAfterMove(path, source, destination, directory);
+                    File.WriteAllText(Ample.Audio.Engine.EngineFiles.Resolve(root, moved), text);
+                }
                 output.WriteLine($"Moved {source} to {destination}; {plan.Edits.Count} reference(s) updated.");
                 return Task.FromResult(0);
             }

@@ -1,6 +1,5 @@
 using System.Globalization;
 using System.Text;
-using Ample.Audio.IO;
 using Ample.Audio.Midi;
 using Ample.Core.Abstractions;
 using Ample.Language;
@@ -137,7 +136,7 @@ public static class MidiModuleConverter
     {
         MidiModuleConversion conversion = Convert(file, name);
         string relative = "modules/" + name + ".module";
-        string target = ProjectPath.Resolve(projectRoot, relative);
+        string target = Ample.Audio.Engine.EngineFiles.Resolve(projectRoot, relative);
         if (File.Exists(target)) throw new AmpleException("AMP5504", $"The generated module path '{relative}' already exists.");
         Ample.Language.ModuleDefinition definition = Ample.Language.ModuleDefinition.Parse(conversion.Text);
         if (definition.Problems.Count > 0) throw new AmpleException("AMP5504", "The generated module failed its structural validation.");

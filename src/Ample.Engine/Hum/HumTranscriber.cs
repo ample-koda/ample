@@ -3,14 +3,14 @@ using System.Text;
 using System.Text.Json.Nodes;
 using Ample.Core.Abstractions;
 
-namespace Ample.Server;
+namespace Ample.Engine.Hum;
 
 /// <summary>What the user wants from a hummed melody: the tempo to count in, how fine the notes snap in time, whether they snap to a key, and where the clip starts.</summary>
 /// <param name="Tempo">Beats per minute of the song (the recording starts on the downbeat of bar <paramref name="StartBar"/>).</param>
 /// <param name="Grid">The smallest step in beats that the notes snap to (0.25 = a sixteenth, 0.5 = an eighth, 1 = a beat, 0 = no snapping).</param>
 /// <param name="Key">A key to snap the notes to ("C major", "A minor"), "auto" to snap to the key that fits best, or empty to leave the notes as they were sung.</param>
 /// <param name="StartBar">The bar the first beat of the recording is placed at.</param>
-internal sealed record HumOptions(double Tempo = 120, double Grid = 0.25, string Key = "", int StartBar = 1);
+public sealed record HumOptions(double Tempo = 120, double Grid = 0.25, string Key = "", int StartBar = 1);
 
 /// <summary>One note found in a hummed line.</summary>
 /// <param name="Start">Seconds from the start of the recording.</param>
@@ -18,16 +18,23 @@ internal sealed record HumOptions(double Tempo = 120, double Grid = 0.25, string
 /// <param name="Pitch">MIDI note number (60 = middle C).</param>
 /// <param name="Cents">How far the note was from that pitch, in cents (-50 to 50).</param>
 /// <param name="Strength">0 to 1: how clear the pitch was.</param>
-internal sealed record HumNote(double Start, double Duration, int Pitch, int Cents, double Strength);
+public sealed record HumNote(double Start, double Duration, int Pitch, int Cents, double Strength);
 
 /// <summary>What was found in a hummed line.</summary>
-internal sealed record HumResult(double Seconds, IReadOnlyList<HumNote> Notes, string Key, double KeyScore, string NotesText, int Voiced, string Quality);
+/// <param name="Seconds">The length of the recording.</param>
+/// <param name="Notes">The notes found.</param>
+/// <param name="Key">The key found or chosen.</param>
+/// <param name="KeyScore">How well the notes fit that key.</param>
+/// <param name="NotesText">The notes text of a midi-clip.</param>
+/// <param name="Voiced">How many frames had a clear pitch.</param>
+/// <param name="Quality">A word about how clear the recording was.</param>
+public sealed record HumResult(double Seconds, IReadOnlyList<HumNote> Notes, string Key, double KeyScore, string NotesText, int Voiced, string Quality);
 
 /// <summary>
 /// Finds the melody in a hummed (or sung or whistled) single line: the pitch of every moment (the YIN method), cut into notes, snapped in time to the tempo and optionally to a key, and written as the
 /// <c>notes</c> text of a <c>midi-clip</c>. It is an attempt, not a transcription: a hummed line is never exactly in tune or in time, so the result is meant to be listened to and corrected.
 /// </summary>
-internal static class HumTranscriber
+public static class HumTranscriber
 {
     private static readonly string[] Names = ["C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B"];
     private static readonly double[] Major = [6.35, 2.23, 3.48, 2.33, 4.38, 4.09, 2.52, 5.19, 2.39, 3.66, 2.29, 2.88];
@@ -72,6 +79,9 @@ internal static class HumTranscriber
         return facts;
     }
 
+    /// <summary>A MIDI pitch as a note name with its octave (60 is C4).</summary>
+    /// <param name="pitch">The pitch.</param>
+    /// <returns>The name.</returns>
     public static string NoteName(int pitch) => Names[((pitch % 12) + 12) % 12] + (pitch / 12 - 1).ToString(CultureInfo.InvariantCulture);
 
     /// <summary>Reads a WAV (PCM 16 bit, mono or stereo) into mono samples between -1 and 1.</summary>
@@ -124,6 +134,10 @@ internal static class HumTranscriber
         throw new AmpleException("AMP5470", "The WAV file has no audio data.");
     }
 
+    /// <summary>Finds the melody in a hummed line (a 16-bit PCM WAV) and snaps it to the options.</summary>
+    /// <param name="wav">The WAV bytes.</param>
+    /// <param name="options">Tempo, grid, key and start bar.</param>
+    /// <returns>The notes, the key and the notes text.</returns>
     public static HumResult Transcribe(byte[] wav, HumOptions options)
     {
         (float[] input, int inputRate) = ReadWav(wav);
@@ -451,6 +465,9 @@ internal static class HumTranscriber
         return text.ToString();
     }
 
+    /// <summary>The result as the JSON the server answers with.</summary>
+    /// <param name="r">The result.</param>
+    /// <returns>The JSON object.</returns>
     public static JsonObject ToJson(HumResult r) => new()
     {
         ["seconds"] = r.Seconds,

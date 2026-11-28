@@ -9,6 +9,7 @@ using Ample.Engine.Control;
 using Ample.Engine.Engine;
 using Ample.Language;
 using Ample.Plugins;
+using Ample.Plugins.Analysis;
 using Ample.Storage.BlackBox;
 using Ample.Storage.History;
 using Ample.Storage.Projects;
@@ -467,14 +468,8 @@ public sealed class ProjectSession : IAsyncDisposable
         }
     }
 
-    internal Task<AnalysisPluginResult> AnalyzeTranscriptionAsync(DiscoveredPlugin plugin, AnalysisJob job, bool allowGpu, CancellationToken cancellationToken)
-    {
-        if (plugin.Manifest.Needs.Network) throw new AmpleException("AMP5340", "Audio transcription plugins that need network access are not allowed.");
-        using JsonDocument options = JsonDocument.Parse(string.IsNullOrWhiteSpace(job.OptionsJson) ? "{}" : job.OptionsJson);
-        bool useGpu = options.RootElement.ValueKind != JsonValueKind.Object || !options.RootElement.TryGetProperty("computeDevice", out JsonElement device) || device.ValueKind != JsonValueKind.String || device.GetString() != "cpu";
-        DiscoveredPlugin selectedPlugin = plugin with { Manifest = plugin.Manifest with { Needs = plugin.Manifest.Needs with { Gpu = useGpu } } };
-        return pluginHost.AnalyzeWithOutputsAsync(selectedPlugin, job, question => !useGpu || allowGpu, true, cancellationToken);
-    }
+    internal Task<AnalysisPluginResult> AnalyzeTranscriptionAsync(DiscoveredPlugin plugin, AnalysisJob job, bool allowGpu, CancellationToken cancellationToken) =>
+        AudioTranscriptionJob.RunLocalAsync(pluginHost, plugin, job, allowGpu, cancellationToken);   // R5: the rule of the GPU and the network lives in one place
 
     internal const string PluginSettingsFile = ".ample/plugin-settings.json";
 
@@ -509,9 +504,7 @@ public sealed class ProjectSession : IAsyncDisposable
 
     /// <summary>The stored settings of a plugin as JSON (an empty object when there are none).</summary>
     internal IReadOnlyList<MachineRequest> PendingPluginApprovals() =>
-        MachineSettings.Pending(Root, PluginHost.Discover([
-            Path.Combine(AmpleRoot, "plugins"),
-            Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Ample", "plugins")]).Plugins, PluginSettingsJson);
+        MachineSettings.Pending(Root, PluginHost.Discover(Ample.Plugins.Analysis.AudioTranscriptionJob.InstalledPluginFolders(AmpleRoot)).Plugins, PluginSettingsJson);
 
     internal string PluginSettingsJson(string pluginId)
     {

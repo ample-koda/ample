@@ -2,14 +2,21 @@ using System.ComponentModel;
 using System.Diagnostics;
 using System.Text.Json;
 using Ample.Audio.Engine;
-using Ample.Plugins;
-using Ample.Plugins.Analysis;
 
-namespace Ample.Server;
+namespace Ample.Plugins.Analysis;
 
-/// <summary>Runs project stem separation on Faer while keeping validated results in the local analysis cache.</summary>
-internal static class FaerSeparation
+/// <summary>
+/// Runs project stem separation on Faer while keeping validated results in the local analysis cache. Shared by the server route and other hosts
+/// (R5, moved here from Ample.Server so both call the same service); ffmpeg is the one of the machine (the PATH), never named by a project.
+/// </summary>
+public static class FaerSeparation
 {
+    /// <summary>Separates a bounded WAV into vocals and backing on the machine's Faer connection, with progress, and returns the two stems in the job's out folder.</summary>
+    /// <param name="analysis">The job (its folder and its progress).</param>
+    /// <param name="input">The validated input WAV.</param>
+    /// <param name="source">What the input is.</param>
+    /// <param name="cancellationToken">Stops the job (the remote job is cancelled too).</param>
+    /// <returns>The result and the stems.</returns>
     public static async Task<AnalysisPluginResult> RunAsync(AnalysisJob analysis, string input, AudioInputInfo source, CancellationToken cancellationToken)
     {
         if (source.Channels is not (1 or 2)) throw new InvalidDataException("Faer separation accepts mono or stereo WAV audio.");

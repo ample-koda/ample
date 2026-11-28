@@ -1,5 +1,4 @@
 using System.Text;
-using Ample.Audio.IO;
 using Ample.Core.Abstractions;
 using Ample.Engine.Library;
 using Ample.Language;
@@ -97,7 +96,7 @@ public sealed class ModuleService(string projectRoot, Func<Ample.Storage.Library
                     continue;   // the proposal deletes this file
                 }
 
-                string full = ProjectPath.Resolve(projectRoot, candidate);
+                string full = Ample.Audio.Engine.EngineFiles.Resolve(projectRoot, candidate);
                 if (Working(candidate) is { } working) return working;   // the unsaved text of an open file
                 if (File.Exists(full)) return File.ReadAllText(full);
             }
@@ -404,7 +403,7 @@ public sealed class ModuleService(string projectRoot, Func<Ample.Storage.Library
         {
             try
             {
-                string full = ProjectPath.Resolve(projectRoot, relative);
+                string full = Ample.Audio.Engine.EngineFiles.Resolve(projectRoot, relative);
                 return File.Exists(full) ? File.ReadAllText(full) : null;
             }
             catch (AmpleException)
@@ -419,7 +418,8 @@ public sealed class ModuleService(string projectRoot, Func<Ample.Storage.Library
     {
         string folder = System.IO.Path.Combine(projectRoot, "modules");
         return Directory.Exists(folder)
-            ? [.. Directory.EnumerateFiles(folder, "*" + Extension, SearchOption.AllDirectories).Order(StringComparer.Ordinal).Select(f => (System.IO.Path.GetRelativePath(folder, f).Replace('\\', '/')[..^Extension.Length], f))]
+            ? [.. Ample.Audio.IO.LinkWalk.Files(folder, "*" + Extension)
+                .Order(StringComparer.Ordinal).Select(f => (System.IO.Path.GetRelativePath(folder, f).Replace('\\', '/')[..^Extension.Length], f))]
             : [];
     }
 
@@ -454,7 +454,7 @@ public sealed class ModuleService(string projectRoot, Func<Ample.Storage.Library
         {
             try
             {
-                string full = ProjectPath.Resolve(projectRoot, candidate);
+                string full = Ample.Audio.Engine.EngineFiles.Resolve(projectRoot, candidate);
                 if (File.Exists(full))
                 {
                     return full;

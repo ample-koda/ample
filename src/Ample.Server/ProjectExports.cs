@@ -2,7 +2,6 @@ using System.Collections.Concurrent;
 using System.Diagnostics;
 using System.Globalization;
 using System.IO.Compression;
-using Ample.Audio.IO;
 using Ample.Core.Abstractions;
 using Microsoft.AspNetCore.Http;
 
@@ -38,7 +37,7 @@ internal static class ProjectExports
     public static string Source(string root, string relative)
     {
         if (relative.Replace('\\', '/').Split('/').Any(part => part.Equals(".ample", StringComparison.OrdinalIgnoreCase))) throw new AmpleException("AMP5285", "Private project files cannot be exported.");
-        string full = ProjectPath.Resolve(root, relative);
+        string full = Ample.Audio.Engine.EngineFiles.Resolve(root, relative);
         if (!File.Exists(full) && !Directory.Exists(full)) throw new AmpleException("AMP5243", "The export source does not exist.");
         for (string? path = full; path is not null && !path.Equals(Path.GetFullPath(root), StringComparison.OrdinalIgnoreCase); path = Path.GetDirectoryName(path))
             if ((File.GetAttributes(path) & FileAttributes.ReparsePoint) != 0) throw new AmpleException("AMP5243", "Export does not follow project links.");

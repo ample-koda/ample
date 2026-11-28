@@ -21,6 +21,7 @@ using Ample.Storage.Takes;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Http.Features;
+using Ample.Engine.Hum;
 
 namespace Ample.Server;
 
@@ -351,8 +352,7 @@ public static class Routes
 
     private static TxExportRequest TxRequest(string path, string mode, bool includeMaster, bool compress, string? folder, string? name, bool whole = false, bool flac = false, string? approval = null) => new(path, mode.Length == 0 ? "full" : mode, includeMaster, compress, folder, name, whole, flac, approval);
 
-    private const long MaxTranscriptionAudioBytes = 128L * 1024 * 1024;
-    private const int MaxTranscriptionSeconds = 600;
+    private const long MaxTranscriptionAudioBytes = AudioTranscriptionJob.MaxAudioBytes;   // the length limit is the shared job's (R5)
     private sealed record StoredTranscriptionFile(string Path, string ContentType);
     private sealed record StoredTranscription(string Id, string ResultJson, SortedDictionary<string, StoredTranscriptionFile> Files);
     /// <summary>One entry of the project listing. <c>IsLink</c> marks a folder or file that is a link (a junction or symbolic link): the panel draws it with a link badge.</summary>
@@ -687,19 +687,6 @@ public static class Routes
 
     private static object ModuleDocView(ModuleDocState state, ProjectSession session) => DocView(state.Document, session.ParseModule(state.Document), session, Ample.Audio.Midi.MidiModuleFacts.FromSource(state.Source).UnsupportedFeatures);
 
-    private static SmfFile SelectTrackWithGlobalMeta(SmfFile source, int trackIndex)
-    {
-        List<SmfEvent> events = [.. source.Tracks[trackIndex].Events.Where(e => !(e.Kind == SmfEventKind.Meta && e.MetaType == 0x2F))];
-        foreach (SmfEvent item in source.Tracks.SelectMany(t => t.Events).Where(e => e.Kind == SmfEventKind.Meta && (e.MetaType is 0x51 or 0x58 or 0x59)))
-        {
-            if (events.Any(e => e.Tick == item.Tick && e.MetaType == item.MetaType && e.Payload.AsSpan().SequenceEqual(item.Payload))) continue;
-            events.Add(item);
-        }
-        long endTick = events.Select(e => e.Tick).DefaultIfEmpty(0).Max();
-        events.Add(new SmfEvent(endTick, SmfEventKind.Meta, 0, 0, 0, 0x2F, []));
-        return source with { Tracks = [new SmfTrack([.. events.OrderBy(e => e.Tick)])] };
-    }
-
     private static object[] ModuleUsesView(AmpleDocument parsed, ProjectSession session)
     {
         using Ample.Engine.Modules.ModuleService modules = new(session.Root, session.Library, session.Manifest.Id.ToString("D"));
@@ -858,7 +845,7 @@ public static class Routes
         add("GET", "/api/project/files", "project", "The files of the project (without .ample): path, size, modified (UTC) and, with hashes=1, sha256.", false, s is null ? null : (HttpContext c) =>
         {
             bool hashes = c.Request.Query["hashes"].ToString() == "1";
-            return Ok(Directory.EnumerateFiles(s.Root, "*", SearchOption.AllDirectories)
+            return Ok(Ample.Audio.IO.LinkWalk.Files(s.Root)
                 .Where(f => !ProjectPath.IsPrivate(Path.GetRelativePath(s.Root, f)))
                 .Select(f => new
                 {
@@ -1416,7 +1403,7 @@ public static class Routes
         add("GET", "/api/samples", "project", "The sample sets of the project: folders (up to three levels deep, outside .ample) that hold WAV files, with the base names (lower case, without .wav and without a layer or round robin suffix), how many layers and round robins are on disk (layers, roundRobins, and per voice in voices), the set.json numbers when present (offered), and how many names are notes (notes).", false, s is null ? null : () =>
         {
             List<object> sets = [];
-            foreach (string dir in Directory.EnumerateDirectories(s.Root, "*", SearchOption.AllDirectories).Order(StringComparer.Ordinal))
+            foreach (string dir in Ample.Audio.IO.LinkWalk.Folders(s.Root).Order(StringComparer.Ordinal))
             {
                 string rel = Path.GetRelativePath(s.Root, dir).Replace('\\', '/');
                 // security-ok: a relative path that comes from listing a folder or a package, already canonical (no text from a caller)
@@ -1481,7 +1468,7 @@ public static class Routes
             catch (SmfFormatException ex) { throw new AmpleException("AMP5501", ex.Message); }
             string track = Opt(b, "track") ?? "all";
             if (track != "all" && (!int.TryParse(track, out int trackIndex) || trackIndex < 0 || trackIndex >= parsed.Tracks.Count)) throw new AmpleException("AMP5503", "The MIDI track selector must be 'all' or a valid zero-based track number.");
-            SmfFile selected = track == "all" ? parsed : SelectTrackWithGlobalMeta(parsed, ParseInt(track, System.Globalization.CultureInfo.InvariantCulture));
+            SmfFile selected = track == "all" ? parsed : SmfTracks.SelectWithGlobalMeta(parsed, ParseInt(track, System.Globalization.CultureInfo.InvariantCulture));
             MidiModuleConversion result = await MidiModuleConverter.WriteAsync(selected, s.Root, Str(b, "name"), s.Bus, c.RequestAborted);
             int tempo = Math.Clamp((60_000_000 + parsed.TempoMap[0].MicrosecondsPerQuarter / 2) / parsed.TempoMap[0].MicrosecondsPerQuarter, 20, 300);
             return Ok(new { path = "modules/" + result.Name + ".module", result.Name, tempo, ppq = parsed.TicksPerQuarter, warnings = result.Warnings });
@@ -1558,71 +1545,25 @@ public static class Routes
 
             string requestedId = form["job"].ToString();
             string id = string.IsNullOrEmpty(requestedId) ? Guid.NewGuid().ToString("N") : requestedId;
-            if (!Guid.TryParseExact(id, "N", out _)) throw new AmpleException("AMP5344", "The transcription job id is invalid.");
-            string transcriptionRoot = Path.Combine(s.Root, ".ample", "transcriptions");
-            Directory.CreateDirectory(transcriptionRoot);
-            string jobFolder = Path.Combine(transcriptionRoot, id);
-            string leasePath = Path.Combine(transcriptionRoot, id + ".running");
-            string inputFolder = Path.Combine(jobFolder, "in");
-            bool ownsJob = false;
-            bool ownsLease = false;
-            try
-            {
-                using FileStream lease = new(leasePath, FileMode.CreateNew, FileAccess.Write, FileShare.None);
-                ownsLease = true;
-                if (Directory.Exists(jobFolder)) throw new AmpleException("AMP5344", "The transcription job id is already in use.");
-                Directory.CreateDirectory(jobFolder);
-                ownsJob = true;
-                Directory.CreateDirectory(inputFolder);
-                string inputPath = Path.Combine(inputFolder, "audio.wav");
-                await using (FileStream destination = new(inputPath, FileMode.CreateNew, FileAccess.Write, FileShare.None, 81920, FileOptions.Asynchronous | FileOptions.WriteThrough))
-                    await audio.CopyToAsync(destination, c.RequestAborted);
-                if (new FileInfo(inputPath).Length != audio.Length) throw new AmpleException("AMP5344", "The uploaded audio length changed while it was being received.");
-                AudioInputInfo sourceInfo;
-                try { sourceInfo = AudioInput.ValidateWav(inputPath, MaxTranscriptionAudioBytes, MaxTranscriptionSeconds); }
-                catch (InvalidDataException ex) { throw new AmpleException("AMP5344", ex.Message); }
-                AnalysisJob analysisJob = new(jobFolder, "transcription", options, TimeSpan.FromMinutes(30), progress => s.Events.Publish("analysis.progress", new { job = id, progress.Fraction, progress.Step, progress.StepFraction }));
-                AnalysisPluginResult analysis = remote ? await FaerSeparation.RunAsync(analysisJob, inputPath, sourceInfo, c.RequestAborted) : await s.AnalyzeTranscriptionAsync(plugin!, analysisJob, allowGpu, c.RequestAborted);
-                SortedDictionary<string, StoredTranscriptionFile> files = new(StringComparer.Ordinal);
-                string outputFolder = Path.Combine(jobFolder, "out");
-                foreach ((string role, string path) in analysis.Outputs)
+            // the job is the one other hosts run too (Ample.Plugins AudioTranscriptionJob): the same folder, checks and result.json
+            StoredAudioTranscription done = await AudioTranscriptionJob.RunAsync(
+                s.Root,
+                id,
+                async (inputPath, token) =>
                 {
-                    if (!ProjectPath.IsInside(outputFolder, path)) throw new AmpleException("AMP5272", "Transcription artifacts must be written under the job output folder.");
-                    string extension = Path.GetExtension(path).ToLowerInvariant();
-                    if (extension == ".wav")
-                    {
-                        AudioInputInfo stem;
-                        try { stem = AudioInput.ValidateWav(path, 512L * 1024 * 1024, MaxTranscriptionSeconds); }
-                        catch (InvalidDataException ex) { throw new AmpleException("AMP5344", "An analysis stem is not a valid bounded WAV: " + ex.Message); }
-                        if (stem.SampleRate != sourceInfo.SampleRate || stem.Frames != sourceInfo.Frames) throw new AmpleException("AMP5344", "An analysis stem is not aligned to the source audio timeline.");
-                    }
-                    else if (extension is ".mid" or ".midi")
-                    {
-                        FileInfo midiInfo = new(path);
-                        if (midiInfo.Length > SmfLimits.Standard.MaxFileBytes) throw new AmpleException("AMP5344", "A transcription MIDI output exceeds its size limit.");
-                        try { _ = SmfReader.Parse(await File.ReadAllBytesAsync(path, c.RequestAborted), SmfLimits.Standard); }
-                        catch (SmfFormatException ex) { throw new AmpleException("AMP5344", "A transcription MIDI output is invalid: " + ex.Message); }
-                    }
-                    else throw new AmpleException("AMP5344", "Analysis artifacts must be WAV audio or Standard MIDI files.");
-                    string relative = Path.GetRelativePath(outputFolder, path).Replace('\\', '/');
-                    if (files.Values.Any(existing => string.Equals(existing.Path, relative, StringComparison.OrdinalIgnoreCase))) throw new AmpleException("AMP5344", "Analysis artifact paths must be unique.");
-                    files.Add(role, new StoredTranscriptionFile(relative, extension is ".mid" or ".midi" ? "audio/midi" : "audio/wav"));
-                }
-                if (!files.TryGetValue("vocals", out StoredTranscriptionFile? vocals) || vocals.ContentType != "audio/wav" || !files.TryGetValue("backing", out StoredTranscriptionFile? backing) || backing.ContentType != "audio/wav")
-                    throw new AmpleException("AMP5344", "The analysis route must return aligned vocals and backing WAV stems.");
-                if (System.Text.Encoding.UTF8.GetByteCount(analysis.Json) > 8 * 1024 * 1024) throw new AmpleException("AMP5343", "The analysis metadata exceeds its size limit.");
-                StoredTranscription stored = new(id, analysis.Json, files);
-                string storedJson = JsonSerializer.Serialize(stored, Web);
-                if (System.Text.Encoding.UTF8.GetByteCount(storedJson) > 16 * 1024 * 1024) throw new AmpleException("AMP5343", "The completed transcription index exceeds its size limit.");
-                await AtomicFile.WriteTextAsync(s.Fs, Path.Combine(jobFolder, "result.json"), storedJson, c.RequestAborted);
-                return Ok(TranscriptionView(stored));
-            }
-            catch
-            {
-                if (ownsJob && Directory.Exists(jobFolder)) Directory.Delete(jobFolder, recursive: true);
-                throw;
-            }
-            finally { if (ownsLease && File.Exists(leasePath)) File.Delete(leasePath); }
+                    await using (FileStream destination = new(inputPath, FileMode.CreateNew, FileAccess.Write, FileShare.None, 81920, FileOptions.Asynchronous | FileOptions.WriteThrough))
+                        await audio.CopyToAsync(destination, token);
+                    if (new FileInfo(inputPath).Length != audio.Length) throw new AmpleException("AMP5344", "The uploaded audio length changed while it was being received.");
+                },
+                (analysisJob, inputPath, sourceInfo, token) => remote
+                    ? FaerSeparation.RunAsync(analysisJob, inputPath, sourceInfo, token)
+                    : s.AnalyzeTranscriptionAsync(plugin!, analysisJob, allowGpu, token),
+                options,
+                progress => s.Events.Publish("analysis.progress", new { job = id, progress.Fraction, progress.Step, progress.StepFraction }),
+                c.RequestAborted);
+            SortedDictionary<string, StoredTranscriptionFile> kept = new(StringComparer.Ordinal);
+            foreach ((string role, StoredAudioTranscriptionFile file) in done.Files) kept.Add(role, new StoredTranscriptionFile(file.Path, file.ContentType));
+            return Ok(TranscriptionView(new StoredTranscription(done.Id, done.ResultJson, kept)));
         });
         add("GET", "/api/audio/transcriptions/{id}", "analysis", "Returns local transcription provenance and URLs for its aligned audio and MIDI artifacts.", false, s is null ? null : (string id) => Ok(TranscriptionView(ReadTranscription(s.Root, id))));
         add("GET", "/api/audio/transcriptions/{id}/peaks", "analysis", "Returns a bounded waveform summary for a 16-bit source or stem WAV.", false, s is null ? null : (string id, HttpContext c) =>
@@ -1708,7 +1649,9 @@ public static class Routes
             DocSession session = await s.DocAsync(Str(body, "path"), c.RequestAborted).ConfigureAwait(false);
             AmpleDocument document = s.ParseExpanded(session);
             BlockNode block = document.Blocks.FirstOrDefault(candidate => candidate.Name == Str(body, "block") && candidate.Type == "midi-clip") ?? throw new AmpleException("AMP5501", "The block is not a midi-clip of this song.");
-            int bars = int.TryParse(block.Parameters.FirstOrDefault(p => p.Name == "bars")?.Value.Trim().Trim('"'), System.Globalization.NumberStyles.None, System.Globalization.CultureInfo.InvariantCulture, out int parsedBars) && parsedBars is > 0 and <= 512 ? parsedBars : 16;
+            int bars = int.TryParse(UnitValues.Bare(block.Parameters.FirstOrDefault(p => p.Name == "bars")?.Value.Trim().Trim('"') ?? string.Empty, "bars"),
+                System.Globalization.NumberStyles.None, System.Globalization.CultureInfo.InvariantCulture, out int parsedBars) && parsedBars is > 0 and <= 512
+                 ? parsedBars : 16;
             long tempoMilli = (long)((document.Project?.Tempo ?? 120) * 1000 + 0.5);
             RenderRequest request = new(block, s.Spec.Templates["midi-clip"], 44_100, FixedAudio.SamplesPerBar(44_100, tempoMilli), 1, bars, new HashSet<int>(Enumerable.Range(1, bars)), new Dictionary<string, byte[]>(), 0, s.Root);
             IReadOnlyList<RenderOutput> rendered = await BuiltInRenderers.All.Single(renderer => renderer.BlockType == "midi-clip").RenderAsync(request, c.RequestAborted);
@@ -2398,7 +2341,8 @@ public static class Routes
             List<AmpleDocument> songs = [];
             List<Ample.Language.ModuleUsage> modules = [];
             Ample.Engine.Modules.ModuleService service = new(s.Root, s.Library, s.Manifest.Id.ToString("D"));
-            foreach (string f in Directory.EnumerateFiles(s.Root, "*.amplet", SearchOption.AllDirectories).Where(f => !f.Contains(Path.DirectorySeparatorChar + ".ample" + Path.DirectorySeparatorChar, StringComparison.Ordinal)))
+            foreach (string f in Ample.Audio.IO.LinkWalk.Files(s.Root, "*.amplet")
+                .Where(f => !f.Contains(Path.DirectorySeparatorChar + ".ample" + Path.DirectorySeparatorChar, StringComparison.Ordinal)))
             {
                 Ample.Language.ExpandedSong expanded = service.Expand((await s.DocAsync(Path.GetRelativePath(s.Root, f).Replace('\\', '/'), c.RequestAborted)).Text, s.Spec);
                 songs.Add(Ample.Language.Parser.Parse(expanded.Text, s.Spec));
@@ -4071,8 +4015,7 @@ public static class Routes
     /// The folders plugins are started from: the ones that come with AMPLE and the ones the person installed. Never a folder inside the project: a plugin
     /// names the program to run, and a project can hold any file (it can be written through the text-file API or arrive with a project someone else made).
     /// </summary>
-    internal static string[] InstalledPluginFolders(string ampleRoot) =>
-        [Path.Combine(ampleRoot, "plugins"), Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Ample", "plugins")];
+    internal static string[] InstalledPluginFolders(string ampleRoot) => AudioTranscriptionJob.InstalledPluginFolders(ampleRoot);   // one list of the machine's plugin folders
 
     private static bool TextFile(string rel) => !ProjectPath.IsPrivate(rel) && TextExtensions.Contains(Path.GetExtension(rel).ToLowerInvariant());
 

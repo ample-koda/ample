@@ -1,5 +1,4 @@
 using System.CommandLine;
-using Ample.Audio.IO;
 using Ample.Core.Abstractions;
 using Ample.Docs;
 using Ample.Language;
@@ -34,7 +33,7 @@ internal static class NoteBakeCommands
                 {
                     try
                     {
-                        string full = ProjectPath.Resolve(folder, relative);
+                        string full = Ample.Audio.Engine.EngineFiles.Resolve(folder, relative);
                         return File.Exists(full) ? File.ReadAllText(full) : null;
                     }
                     catch (AmpleException)
@@ -50,7 +49,7 @@ internal static class NoteBakeCommands
                     : NoteBake.Bake(text, spec, parse.GetValue(block)!, parse.GetValue(stage), parse.GetValue(file), Read, NotePipeline.HardCap, modules.ReadMidiNotes);
                 if (outcome.FilePath is not null)
                 {
-                    string target = ProjectPath.Resolve(folder, outcome.FilePath);
+                    string target = Ample.Audio.Engine.EngineFiles.Resolve(folder, outcome.FilePath);
                     Directory.CreateDirectory(Path.GetDirectoryName(target)!);
                     File.WriteAllText(target, outcome.FileContent);
                 }

@@ -1,5 +1,6 @@
 using System.Text.Json;
 using Ample.Audio.Midi;
+using Ample.Engine.Hum;
 
 namespace Ample.Server.Tests;
 

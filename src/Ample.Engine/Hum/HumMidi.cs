@@ -1,10 +1,10 @@
 using System.Text.Json;
 using Ample.Audio.Midi;
 
-namespace Ample.Server;
+namespace Ample.Engine.Hum;
 
 /// <summary>Turns the notes found in a hum into a Standard MIDI File (one track, the tempo of the song), so the melody can be kept in a folder of the project.</summary>
-internal static class HumMidi
+public static class HumMidi
 {
     private const int TicksPerQuarter = 480;
 

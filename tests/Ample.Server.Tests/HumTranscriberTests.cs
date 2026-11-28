@@ -1,3 +1,4 @@
+using Ample.Engine.Hum;
 namespace Ample.Server.Tests;
 
 public sealed class HumTranscriberTests
