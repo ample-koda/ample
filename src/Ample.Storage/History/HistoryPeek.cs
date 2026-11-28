@@ -23,6 +23,7 @@ public static class HistoryPeek
     /// <returns>The points.</returns>
     public static IReadOnlyList<PeekedRevision> Newest(string projectRoot, int max = 20)
     {
+        if (Ample.Storage.Security.ProjectEncryption.IsEnabled(projectRoot)) return [];   // as JournalPeek: an encrypted project is not read
         string file = Path.Combine(projectRoot, ProjectLayout.AmpleFolder, "history.db");
         if (!File.Exists(file)) return [];
         SqliteConnectionStringBuilder how = new() { DataSource = file, Mode = SqliteOpenMode.ReadOnly, Pooling = false };
@@ -51,6 +52,7 @@ public static class HistoryPeek
     /// <returns>The point and the ids.</returns>
     public static (PeekedRevision Point, string? Before, string? After)? One(string projectRoot, string idStart, string path)
     {
+        if (Ample.Storage.Security.ProjectEncryption.IsEnabled(projectRoot)) return null;
         string file = Path.Combine(projectRoot, ProjectLayout.AmpleFolder, "history.db");
         if (!File.Exists(file)) return null;
         SqliteConnectionStringBuilder how = new() { DataSource = file, Mode = SqliteOpenMode.ReadOnly, Pooling = false };

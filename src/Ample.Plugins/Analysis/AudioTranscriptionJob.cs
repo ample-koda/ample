@@ -119,7 +119,9 @@ public static class AudioTranscriptionJob
             string outputFolder = Path.Combine(jobFolder, "out");
             foreach ((string role, string path) in analysis.Outputs)
             {
-                if (!ProjectPath.IsInside(outputFolder, path)) throw new AmpleException("AMP5272", "Transcription artifacts must be written under the job output folder.");
+                // also where it really is: an artifact that is a link out of the folder is refused (ProjectPath.Physical)
+                bool inside = ProjectPath.IsInside(outputFolder, path) && ProjectPath.IsPhysicallyInside(outputFolder, path);
+                if (!inside) throw new AmpleException("AMP5272", "Transcription artifacts must be written under the job output folder.");
                 string extension = Path.GetExtension(path).ToLowerInvariant();
                 if (extension == ".wav")
                 {

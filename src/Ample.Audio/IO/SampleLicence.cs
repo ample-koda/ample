@@ -8,10 +8,10 @@ public static partial class SampleLicence
     private static readonly string[] Hosts = ["freesound.org", "archive.org", "opengameart.org"];
     private static readonly string[] Extensions = [".wav", ".mp3", ".ogg", ".flac", ".aif", ".aiff"];
 
-    /// <summary>Gets a value that says whether an address is on one of the hosts a sample may come from (the host or one of its subdomains, over http or https, without a password).</summary>
+    /// <summary>Gets a value that says whether an address is on one of the hosts a sample may come from (the host or one of its subdomains, over https, without a password).</summary>
     /// <param name="uri">The address.</param>
     /// <returns>True when it is allowed.</returns>
-    public static bool AllowedHost(Uri uri) => uri.Scheme is "http" or "https" && string.IsNullOrEmpty(uri.UserInfo) && Hosts.Any(h
+    public static bool AllowedHost(Uri uri) => uri.Scheme == "https" && string.IsNullOrEmpty(uri.UserInfo) && Hosts.Any(h
         => uri.Host.Equals(h, StringComparison.OrdinalIgnoreCase) || uri.Host.EndsWith("." + h, StringComparison.OrdinalIgnoreCase));
 
     /// <summary>Gets the extension of an audio file that can be brought in (empty when the address is not one).</summary>
@@ -35,6 +35,19 @@ public static partial class SampleLicence
         }
 
         return zero.Success ? (true, "CC0 1.0", "https://creativecommons.org/publicdomain/zero/1.0/") : (true, "Public Domain Mark 1.0", "https://creativecommons.org/publicdomain/mark/1.0/");
+    }
+
+    /// <summary>Gets a value that says whether a page (or the metadata of an item) links a file: its file name appears on it, so the licence that was read belongs to that file.</summary>
+    /// <param name="body">The page text or metadata.</param>
+    /// <param name="file">The address of the file.</param>
+    /// <returns>True when the page names the file.</returns>
+    public static bool Links(string body, Uri file)
+    {
+        ArgumentNullException.ThrowIfNull(body);
+        ArgumentNullException.ThrowIfNull(file);
+        string name = file.Segments.Length == 0 ? string.Empty : file.Segments[^1];
+        if (name.Length < 3 || name.EndsWith('/')) return false;
+        return body.Contains(name, StringComparison.OrdinalIgnoreCase) || body.Contains(Uri.UnescapeDataString(name), StringComparison.OrdinalIgnoreCase);
     }
 
     /// <summary>Gets a file name for a fetched sample: the title, lower case letters and digits, with the extension.</summary>

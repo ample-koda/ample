@@ -45,6 +45,12 @@ internal sealed partial class AiService
 
             string body = await pageResponse.Content.ReadAsStringAsync(ct).ConfigureAwait(false);
             (bool ok, string licence, string evidence) = SampleLicence.Check(body.Length > 2_000_000 ? body[..2_000_000] : body);
+            if (ok && !SampleLicence.Links(body, file))
+            {
+                const string other = "That page does not link this file, so its licence may be of another sound. Give the file that the page offers.";
+                return new JsonObject { ["ok"] = false, ["licence"] = licence, ["note"] = other };
+            }
+
             if (!ok)
             {
                 return new JsonObject { ["ok"] = false, ["licence"] = licence, ["note"] = "AMPLE did not find a CC0 or public-domain licence on that page (" + licence + "), so the file is not fetched. Look for another sample, or give the owner the page and let them decide." };
@@ -153,6 +159,12 @@ internal sealed partial class AiService
 
             string html = await browserPage.ContentAsync().ConfigureAwait(false);
             (bool ok, string licence, string evidence) = SampleLicence.Check(html.Length > 2_000_000 ? html[..2_000_000] : html);
+            if (ok && !SampleLicence.Links(html, file))
+            {
+                const string other = "That page does not link this file, so its licence may be of another sound. Give the file that the page offers.";
+                return new JsonObject { ["ok"] = false, ["licence"] = licence, ["note"] = other };
+            }
+
             if (!ok)
             {
                 return new JsonObject { ["ok"] = false, ["licence"] = licence, ["note"] = "The page does not show a CC0 or public-domain licence (" + licence + "), even signed in, so the file is not fetched. Look for another sample." };
