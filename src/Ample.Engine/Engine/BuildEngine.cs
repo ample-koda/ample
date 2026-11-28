@@ -592,6 +592,12 @@ public sealed class BuildEngine(Takebank bank, SpecData spec, Guid projectId, st
                 pinned.Add(new PlanInput("sample", settingsHash, $"{sampleFolder}/{SampleSet.SettingsFile}"));
             }
 
+            // an SFZ file can mean something else while its bytes stay the same: how it is read is part of the plan
+            if (SampleSet.IsSfz(sampleFolder) || SampledInstruments.ExtraKitFolders(block).Any(SampleSet.IsSfz))
+            {
+                pinned.Add(new PlanInput("setting", "sfz-reading:" + SampleSet.SfzReading, "sfz"));
+            }
+
             // Kits named by the voice map or as the fallback are part of the plan as well.
             foreach (string extra in SampledInstruments.ExtraKitFolders(block).Where(f => f != sampleFolder))
             {

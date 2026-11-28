@@ -77,7 +77,9 @@ internal sealed class SequencerRenderer : IBlockRenderer
     public string BlockType => "sequencer";
     public string Id => "builtin.sequencer";
     // the version of the GM renderer is part of it: a sequencer plays its gm channels with that renderer, so a new GM sound must build the sequencer again
-    public string Version => "5/gm" + new SampledInstruments.Gm().Version;   // 5: a llama channel is read and its seed comes from a stable hash of its name (4: EngineMath)
+    // 6: vol and tune of a channel keep their decimals (#1467, #1485), so a sequence written before is a new take once (607-A); 5: a llama channel is read and its seed
+    // comes from a stable hash of its name (4: EngineMath)
+    public string Version => "6/gm" + new SampledInstruments.Gm().Version;
 
     public ValueTask<IReadOnlyList<RenderOutput>> RenderAsync(RenderRequest r, CancellationToken cancellationToken)
     {
