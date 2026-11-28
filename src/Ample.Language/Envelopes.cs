@@ -16,7 +16,12 @@ public static class Envelopes
     {
         ArgumentNullException.ThrowIfNull(block);
         string? written = block.Parameters.LastOrDefault(p => p.Name == "envelope")?.Value.Trim().Trim('"');
-        if (written is { Length: > 0 }) return written == "legacy" ? "legacy" : "precise";
+        if (written is { Length: > 0 })
+        {
+            return written is "legacy" or "precise"
+                ? written
+                : throw new Ample.Core.Abstractions.AmpleException("AMP5351", $"{block.Type} {block.Name}: envelope is precise or legacy, not '{written}'.");
+        }
         return block.Class == "pinned" && (block.Version == "1" || block.Version == "1.0") ? "legacy" : "precise";
     }
 }
