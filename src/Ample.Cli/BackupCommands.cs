@@ -55,6 +55,7 @@ internal static class BackupCommands
                 BackupReport r = new BackupStore(parse.GetValue(createTarget)!, Clock).Create(path, project.Manifest.Id, project.Manifest.Name, !parse.GetValue(noTakes), token);
                 BackupPolicy.Remember(path, Path.GetFullPath(parse.GetValue(createTarget)!), r.Id, Clock.UtcNow);
                 output.WriteLine($"Backup {r.Id}: {r.Files} files, {r.TotalBytes.ToString(CultureInfo.InvariantCulture)} bytes, {r.NewObjects} new stored file(s) ({r.NewBytes.ToString(CultureInfo.InvariantCulture)} bytes), {r.Milliseconds} ms");
+                foreach (string link in r.LinksLeftOut) output.WriteLine($"Not in the backup (a link that leads out of the project): {link}");
             }
 
             return 0;

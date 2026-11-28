@@ -333,7 +333,7 @@ internal sealed partial class AiService
         if (location == "work")
         {
             if (!Path.GetExtension(rel).Equals(".pdf", StringComparison.OrdinalIgnoreCase) || rel.Split('/').Any(x => x.Length > 0 && x[0] == '.')) throw new AmpleException("AMP5458", "There is no readable task-work PDF at that path.");
-            source = ProjectPath.Resolve(task.Workspace, rel);
+            source = Ample.Audio.Engine.EngineFiles.Resolve(task.Workspace, rel);
             string current = Path.GetFullPath(task.Workspace);
             foreach (string part in Path.GetRelativePath(current, source).Split(Path.DirectorySeparatorChar))
             {

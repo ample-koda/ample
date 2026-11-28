@@ -113,6 +113,7 @@ public static class ProjectPath
         ArgumentNullException.ThrowIfNull(fs);
         string full = Resolve(root, relative);
         string rootFull = Path.GetFullPath(root);
+        string rootReal = fs is PhysicalFileSystem ? Physical(rootFull) : rootFull;   // the project folder may itself lie behind a link
         string current = rootFull;
         foreach (string segment in Path.GetRelativePath(rootFull, full).Split(Path.DirectorySeparatorChar, StringSplitOptions.RemoveEmptyEntries))
         {
@@ -124,7 +125,9 @@ public static class ProjectPath
             }
 
             string targetFull = Path.GetFullPath(target);
-            if (!IsInside(rootFull, targetFull) && !(allowedLinkRoots ?? []).Any(r => IsInside(Path.GetFullPath(r), targetFull)))
+            bool inside = IsInside(rootFull, targetFull) || IsInside(rootReal, targetFull);
+            bool allowed = (allowedLinkRoots ?? []).Any(r => IsInside(Path.GetFullPath(r), targetFull) || (fs is PhysicalFileSystem && IsInside(Physical(r), targetFull)));
+            if (!inside && !allowed)
             {
                 throw new AmpleException("AMP5203", $"'{Path.GetRelativePath(rootFull, current)}' is a link that leads outside the project.");
             }
@@ -141,6 +144,49 @@ public static class ProjectPath
         string path = fullPath.TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
         return path.Equals(root, comparison) || path.StartsWith(root + Path.DirectorySeparatorChar, comparison);
     }
+
+    /// <summary>
+    /// Where a path really is on the disk: every part of it that is a link (a junction or a symbolic link) is followed, also a link in a folder on the way to
+    /// the target of another link, so a chain of links cannot hide where it ends. A part that does not exist is kept as written.
+    /// </summary>
+    /// <param name="path">The path.</param>
+    /// <returns>The full physical path.</returns>
+    /// <exception cref="IOException">More than 40 links had to be followed (a loop).</exception>
+    public static string Physical(string path)
+    {
+        ArgumentNullException.ThrowIfNull(path);
+        char[] separators = [Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar];
+        string full = Path.GetFullPath(path);
+        string current = Path.GetPathRoot(full) ?? string.Empty;
+        List<string> parts = [.. full[current.Length..].Split(separators, StringSplitOptions.RemoveEmptyEntries)];
+        int links = 0;
+        while (parts.Count > 0)
+        {
+            string next = Path.Combine(current, parts[0]);
+            parts.RemoveAt(0);
+            FileSystemInfo info = Directory.Exists(next) ? new DirectoryInfo(next) : new FileInfo(next);
+            string? target = info.Exists ? info.LinkTarget : null;
+            if (target is null)
+            {
+                current = next;
+                continue;
+            }
+
+            if (++links > 40) throw new IOException($"'{full}' passes more than 40 links.");
+            string resolved = Path.GetFullPath(target, current);   // a relative target is relative to the folder that holds the link
+            string root = Path.GetPathRoot(resolved) ?? string.Empty;
+            parts.InsertRange(0, resolved[root.Length..].Split(separators, StringSplitOptions.RemoveEmptyEntries));
+            current = root;
+        }
+
+        return current;
+    }
+
+    /// <summary>Determines whether a path lies inside a root folder where both really are on the disk (<see cref="Physical"/>), so no link leads out.</summary>
+    /// <param name="rootFull">The root folder.</param>
+    /// <param name="path">The path.</param>
+    /// <returns>True when it is inside.</returns>
+    public static bool IsPhysicallyInside(string rootFull, string path) => IsInside(Physical(rootFull), Physical(path));
 
     private static string Shown(string relative) => relative.Length > 80 ? relative[..80] + "..." : relative.Replace('\0', '?');
 }

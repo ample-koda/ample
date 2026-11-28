@@ -28,7 +28,7 @@ public static class BlockFiles
             {
                 string full = SampleSet.ResolveFolder(projectRoot, ampleRoot, folder);
                 if (!Directory.Exists(full)) return;
-                foreach (string wav in Directory.EnumerateFiles(full, "*.wav")) { Add(wav); setFiles?.Add(wav); }
+                foreach (string wav in EngineFiles.FilesIn(full, "*.wav")) { Add(wav); setFiles?.Add(wav); }
                 Add(Path.Combine(full, SampleSet.SettingsFile));
             }
             catch (AmpleException)
@@ -50,7 +50,7 @@ public static class BlockFiles
         {
             Add(BuiltInRenderers.LyricsFile(projectRoot, block));
             if (block.Type is "import-audio" or "sampler" or "convolution" or "ambience") Add(ImportAudioRenderer.FileOf(projectRoot, block));
-            if (block.Type == "voice-clone") Add(Ample.Audio.IO.ProjectPath.Resolve(projectRoot, Value("file")));
+            if (block.Type == "voice-clone") Add(EngineFiles.Resolve(projectRoot, Value("file")));
             if (block.Type == "midi") Add(BuiltInRenderers.MidiFile(projectRoot, block));
             if (block.Type is "gm" or "midi-render" or "midi")
             {

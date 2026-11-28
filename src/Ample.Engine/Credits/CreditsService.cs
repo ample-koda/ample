@@ -218,7 +218,9 @@ public static class CreditsService
         using Ample.Engine.Modules.ModuleService modules = new(projectRoot, library);
         List<AmpleDocument> songs = [];
         List<ModuleUsage> used = [];
-        foreach (string f in Directory.EnumerateFiles(projectRoot, "*.amplet", SearchOption.AllDirectories).Where(f => !f.Contains(Path.DirectorySeparatorChar + ".ample" + Path.DirectorySeparatorChar, StringComparison.Ordinal)).Order(StringComparer.Ordinal))
+        foreach (string f in Ample.Audio.IO.LinkWalk.Files(projectRoot, "*.amplet")
+            .Where(f => !f.Contains(Path.DirectorySeparatorChar + ".ample" + Path.DirectorySeparatorChar, StringComparison.Ordinal))
+            .Order(StringComparer.Ordinal))
         {
             ExpandedSong e = modules.Expand(File.ReadAllText(f), spec);
             songs.Add(Parser.Parse(e.Text, spec));

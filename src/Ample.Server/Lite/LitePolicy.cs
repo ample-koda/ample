@@ -115,6 +115,7 @@ public static partial class LitePolicy
         try
         {
             // the same rule as every project path of AMPLE (reserved names, bad characters, leaving the folder), checked against a dummy root: nothing touches the disk
+            // security-ok: only the name rules against a dummy root that does not exist; nothing is read or written
             _ = ProjectPath.Resolve(System.IO.Path.Combine(System.IO.Path.GetTempPath(), "lite-check"), path);
         }
         catch (Ample.Core.Abstractions.AmpleException ex)
@@ -268,6 +269,7 @@ public static partial class LitePolicy
             if (path.Length == 0) continue;
             try
             {
+                // security-ok: only the name rules against a dummy root that does not exist; nothing is read or written
                 _ = ProjectPath.Resolve(System.IO.Path.Combine(System.IO.Path.GetTempPath(), "lite-check"), path.Trim());
             }
             catch (Ample.Core.Abstractions.AmpleException)

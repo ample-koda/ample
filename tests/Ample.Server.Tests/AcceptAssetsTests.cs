@@ -97,4 +97,34 @@ public sealed class StageDeletionTests
             Directory.Delete(source, true);
         }
     }
+
+    [Fact]
+    public void The_engine_reads_the_linked_folders_of_a_stage_and_only_while_the_stage_lives()
+    {
+        // the engine refuses a link out of the folder it builds in, but a stage's folders are links into its own project
+        string source = Directory.CreateTempSubdirectory("ample-stage-src-").FullName;
+        string stage = Directory.CreateTempSubdirectory("ample-stage-dst-").FullName;
+        try
+        {
+            Directory.CreateDirectory(Path.Combine(source, "samples"));
+            File.WriteAllText(Path.Combine(source, "samples", "a.wav"), "a");
+            File.WriteAllText(Path.Combine(source, "song.amplet"), "old");
+
+            AiService.StageProject(source, stage, new Dictionary<string, string>(StringComparer.Ordinal) { ["song.amplet"] = "new" });
+
+            Assert.Equal(Path.Combine(stage, "samples", "a.wav"), Ample.Audio.Engine.EngineFiles.Resolve(stage, "samples/a.wav"));
+            bool linked = new DirectoryInfo(Path.Combine(stage, "samples")).LinkTarget is not null;
+            Ample.Audio.Engine.EngineFiles.ForgetLinks(stage);
+            if (linked)
+            {
+                Ample.Core.Abstractions.AmpleException refused = Assert.Throws<Ample.Core.Abstractions.AmpleException>(() => Ample.Audio.Engine.EngineFiles.Resolve(stage, "samples/a.wav"));
+                Assert.Equal("AMP5203", refused.DiagnosticCode);
+            }
+        }
+        finally
+        {
+            AiService.DeleteStage(stage);
+            Directory.Delete(source, true);
+        }
+    }
 }
