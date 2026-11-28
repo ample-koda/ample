@@ -70,6 +70,21 @@ public sealed class SpeechRendererTests : IDisposable
         Assert.Contains(HumanicoCalibratedSegments.CalibrationSha256, outputs[0].MetadataJson);
     }
 
+    [Fact]
+    public async Task A_number_with_its_unit_is_the_same_speech_and_the_same_take()
+    {
+        static string Song(string gain, string pitch) => "composition \"speech\" { ample 1 tempo 120 master-seed 7 }\n"
+            + "speech voice at 1 for 1 {\n  text \"hello\"\n  gain " + gain + "\n  pitch_hz " + pitch + "\n}\n";
+        using EngineRig rig = await EngineRig.CreateAsync();
+        BlockResult bare = (await rig.Engine.BuildAsync(EngineRig.Parse(Song("-3", "105")), new BuildOptions())).Blocks.Single(b => b.Block == "voice");
+        BlockResult united = (await rig.Engine.BuildAsync(EngineRig.Parse(Song("-3 dB", "105 Hz")), new BuildOptions())).Blocks.Single(b => b.Block == "voice");
+        Assert.NotNull(bare.TakeId);
+        Assert.Equal(bare.TakeId, united.TakeId);   // the same identity: the take is not made again
+        BlockResult wrong = (await rig.Engine.BuildAsync(EngineRig.Parse(Song("-3 Hz", "105")), new BuildOptions())).Blocks.Single(b => b.Block == "voice");
+        Assert.Equal("failed", wrong.Status);
+        Assert.Contains("with or without dB", wrong.Message);
+    }
+
     public void Dispose() => Directory.Delete(folder, true);
 
     private static RenderRequest Request(int firstBar, int barCount, IReadOnlySet<int> activeBars, IReadOnlyDictionary<string, string>? settings = null)
