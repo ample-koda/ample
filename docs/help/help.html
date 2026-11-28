@@ -6895,6 +6895,8 @@ settings <span class="tk-p">{</span> acestep.backend server <span class="tk-p">}
 <tr><td><a href="#AMP5255"><code>AMP5255</code></a></td><td>warning</td><td>An effect has no input to work on</td></tr>
 <tr><td><a href="#AMP5256"><code>AMP5256</code></a></td><td>warning</td><td>A drum voice comes from the fallback kit</td></tr>
 <tr><td><a href="#AMP5371"><code>AMP5371</code></a></td><td>error</td><td>An automation expression cannot be read</td></tr>
+<tr><td><a href="#AMP5372"><code>AMP5372</code></a></td><td>error</td><td>A song cannot set this plugin setting</td></tr>
+<tr><td><a href="#AMP5373"><code>AMP5373</code></a></td><td>error</td><td>The plugin settings of the project need your approval</td></tr>
 <tr><td><a href="#AMP5289"><code>AMP5289</code></a></td><td>warning</td><td>The project tempo differs from the tempo of a MIDI file</td></tr>
 <tr><td><a href="#AMP5260"><code>AMP5260</code></a></td><td>error</td><td>Seed is locked</td></tr>
 <tr><td><a href="#AMP5261"><code>AMP5261</code></a></td><td>error</td><td>Nothing to regenerate from</td></tr>
@@ -8025,6 +8027,22 @@ helper up(Notes source<span class="tk-p">,</span> Duration <span class="tk-t">de
 <div class="code"><span class="badge bad">example: AMP5371</span><pre><code class="language-amplet">gain <span class="tk-k">auto</span>(<span class="tk-n">1</span><span class="tk-p">,</span> <span class="tk-n">5</span>:<span class="tk-n">0</span>)</code></pre></div>
 <h3>Right</h3>
 <div class="code"><pre><code class="language-amplet">gain <span class="tk-k">auto</span>(<span class="tk-n">1</span>:<span class="tk-n">-60</span><span class="tk-p">,</span> <span class="tk-n">5</span>:<span class="tk-n">0</span><span class="tk-p">,</span> <span class="tk-n">33</span>:<span class="tk-n">0</span><span class="tk-p">,</span> <span class="tk-n">37</span>:<span class="tk-n">-60</span>)</code></pre></div>
+</article>
+<article class="card" id="AMP5372"><h2><code>AMP5372</code> A song cannot set this plugin setting</h2>
+<p><span class="badge bad">error</span> <span class="badge">runtime</span> <span class="badge">since 1.0</span></p>
+<p>Settings that name a program, a folder or a server reach out of the project: a song may not set them. Set them in the plugin settings of the project; each machine approves them once.</p>
+<h3>Wrong</h3>
+<div class="code"><span class="badge bad">example: AMP5372</span><pre><code class="language-amplet">settings <span class="tk-p">{</span> acestep.aceBinFolder C:/somewhere <span class="tk-p">}</span></code></pre></div>
+<h3>Right</h3>
+<div class="code"><pre><code class="language-amplet">settings <span class="tk-p">{</span> acestep.backend cli <span class="tk-p">}</span></code></pre></div>
+</article>
+<article class="card" id="AMP5373"><h2><code>AMP5373</code> The plugin settings of the project need your approval</h2>
+<p><span class="badge bad">error</span> <span class="badge">runtime</span> <span class="badge">since 1.0</span></p>
+<p>The project names a program, a folder or a server for a plugin. Nothing is started until you approve exactly these on this machine; a change asks again.</p>
+<h3>Wrong</h3>
+<div class="code"><span class="badge bad">example: AMP5373</span><pre><code class="language-amplet">a build before approving</code></pre></div>
+<h3>Right</h3>
+<div class="code"><pre><code class="language-amplet"><span class="tk-k">ample</span> plugins approve --project my-song</code></pre></div>
 </article>
 <article class="card" id="AMP5289"><h2><code>AMP5289</code> The project tempo differs from the tempo of a MIDI file</h2>
 <p><span class="badge warn">warning</span> <span class="badge">runtime</span> <span class="badge">since 1.0</span></p>
@@ -11535,6 +11553,15 @@ settings <span class="tk-p">{</span> audio.latencyCompensation <span class="tk-k
 <article class="card" id="cli-ample-cli-plugins"><h2><code>Ample.Cli plugins</code></h2>
 <p>Plugins.</p>
 </article>
+<article class="card" id="cli-ample-cli-plugins-approve"><h2><code>Ample.Cli plugins approve</code></h2>
+<p>Shows what a project asks of this machine for its plugins (programs, folders, servers) and approves it.</p>
+<ul>
+<li><code>--project</code>: The project folder.</li>
+<li><code>--root</code>: The AMPLE folder (default: found from the current folder upwards).</li>
+<li><code>--folder</code>: An extra folder with plugins.</li>
+<li><code>--yes</code>: Approve what is shown without asking (you have read it).</li>
+</ul>
+</article>
 <article class="card" id="cli-ample-cli-plugins-describe"><h2><code>Ample.Cli plugins describe</code></h2>
 <p>Shows a plugin&#39;s manifest and settings schema.</p>
 <ul>
@@ -12187,6 +12214,8 @@ settings <span class="tk-p">{</span> audio.latencyCompensation <span class="tk-k
 <tr><td><code>GET</code></td><td><code>/api/gpu</code></td><td>The free and total GPU memory (totals only) and the plugin processes that are kept warm. <small>Read only.</small></td></tr>
 <tr><td><code>POST</code></td><td><code>/api/gpu/release</code></td><td>Stops the kept-warm plugin processes now so their GPU memory is given back. <small>Changes state: journaled in AMPLE Redux as a command.</small></td></tr>
 <tr><td><code>GET</code></td><td><code>/api/plugins</code></td><td>The plugins that are found and any problems with them. <small>Read only.</small></td></tr>
+<tr><td><code>GET</code></td><td><code>/api/plugins/approvals</code></td><td>What this project asks of this machine for its plugins (programs, folders, servers) and nobody approved yet. <small>Read only.</small></td></tr>
+<tr><td><code>POST</code></td><td><code>/api/plugins/approvals</code></td><td>Approves, on this machine, exactly what was shown: the plugin and the hash. <small>Changes state: journaled in AMPLE Redux as a command.</small></td></tr>
 <tr><td><code>GET</code></td><td><code>/api/plugins/settings</code></td><td>The settings schema of a plugin and the values stored in this project (defaults filled in). <small>Read only.</small></td></tr>
 <tr><td><code>PUT</code></td><td><code>/api/plugins/settings</code></td><td>Validates and stores the settings of a plugin in the project (secrets only by reference). <small>Changes state: journaled in AMPLE Redux as a command.</small></td></tr>
 </tbody></table>

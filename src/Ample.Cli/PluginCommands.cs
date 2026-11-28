@@ -97,7 +97,33 @@ internal static class PluginCommands
             }
         });
 
-        return [new Command("plugins", "Plugins.") { list, describe, validate, run }];
+        Option<string> project = new("--project") { Description = "The project folder.", Required = true };
+        Option<bool> yes = new("--yes") { Description = "Approve what is shown without asking (you have read it)." };
+        Command approve = new("approve", "Shows what a project asks of this machine for its plugins (programs, folders, servers) and approves it.") { project, root, folder, yes };
+        approve.SetAction(p =>
+        {
+            string projectRoot = Path.GetFullPath(p.GetValue(project)!);
+            (IReadOnlyList<DiscoveredPlugin> plugins, _) = Find(p.GetValue(root), p.GetValue(folder));
+            IReadOnlyList<MachineRequest> pending = MachineSettings.Pending(projectRoot, plugins, plugin => MachineSettings.ProjectSettings(projectRoot, plugin));
+            if (pending.Count == 0) output.WriteLine("Nothing waits for approval.");
+            foreach (MachineRequest request in pending)
+            {
+                output.Write(MachineSettings.Describe(request));
+                output.Write("Approve this on this machine? Type yes: ");
+                if (!p.GetValue(yes) && Console.ReadLine()?.Trim() != "yes")
+                {
+                    output.WriteLine("Not approved.");
+                    return 1;
+                }
+
+                MachineSettings.Approve(projectRoot, request);
+                output.WriteLine("Approved. It stays approved until the settings or the program files change.");
+            }
+
+            return 0;
+        });
+
+        return [new Command("plugins", "Plugins.") { list, describe, validate, run, approve }];
     }
 
     internal static (IReadOnlyList<DiscoveredPlugin> Plugins, IReadOnlyList<string> Problems) Find(string? rootFolder, string? extra)

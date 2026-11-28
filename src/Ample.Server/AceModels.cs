@@ -18,6 +18,8 @@ internal static class AceModels
     internal static async Task<object> ListAsync(ProjectSession session, CancellationToken cancellationToken)
     {
         string stored = session.PluginSettingsJson("acestep");
+        // a server or folder the project names is not contacted or read before it is approved on this machine
+        if (session.PendingPluginApprovals().Any(r => r.Plugin == "acestep")) stored = "{}";
         JsonDocument? settings = null;
         string? settingsNote = null;
         try

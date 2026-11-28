@@ -351,11 +351,19 @@ public sealed class AceStepTests : IDisposable
         Directory.CreateDirectory(Path.Combine(root, "lyrics"));
         File.WriteAllText(Path.Combine(root, "lyrics", "words.lyr"), "[Verse]\n[bar 1] la la\n");
         Takebank bank = Takebank.Open(fs, new SystemClock(), root);
-        IReadOnlyList<IBlockRenderer> renderers = await PluginRenderer.CreateAsync(host, [Paths.Find("acestep")], Path.Combine(root, ".ample", "tmp", "jobs"), Settings(server.Endpoint, null));
+        // the endpoint comes from the project and counts after an approval on this machine; a song cannot set it
+        string approvals = Path.Combine(folder, "approved.json");
+        IReadOnlyList<IBlockRenderer> renderers = await PluginRenderer.CreateAsync(
+            host, [Paths.Find("acestep")], Path.Combine(root, ".ample", "tmp", "jobs"), Settings(server.Endpoint, null), projectRoot: root, approvalStore: approvals);
         BuildEngine engine = new(bank, Paths.Spec, project.Manifest.Id, root);
-        string song = "composition \"demo\" { ample 1  tempo 120  master-seed 7 }\nsettings { acestep.backend server acestep.endpoint " + server.Endpoint + " acestep.pollMs 20 }\nlyrics words at 1 for 1 {\n  lang en\n  file lyrics/words.lyr\n}\nai-voice vox at 1 for 1 {\n  voice anna\n  from words.words -> lyrics\n}\n";
+        string song = "composition \"demo\" { ample 1  tempo 120  master-seed 7 }\nsettings { acestep.backend server acestep.pollMs 20 }\n"
+            + "lyrics words at 1 for 1 {\n  lang en\n  file lyrics/words.lyr\n}\nai-voice vox at 1 for 1 {\n  voice anna\n  from words.words -> lyrics\n}\n";
         AmpleDocument doc = Parser.Parse(song, Paths.Spec);
 
+        BuildReport refused = await engine.BuildAsync(doc, new BuildOptions(ExtraRenderers: renderers));
+        Assert.Contains("approval", refused.Blocks.Single(b => b.Block == "vox").Message, StringComparison.Ordinal);
+        Assert.Empty((await server.RequestsAsync()).EnumerateArray());
+        MachineSettings.Approve(root, MachineSettings.Request(Paths.Find("acestep").Manifest, Settings(server.Endpoint, null))!, approvals);
         BuildReport first = await engine.BuildAsync(doc, new BuildOptions(ExtraRenderers: renderers));
         BlockResult vox = first.Blocks.Single(b => b.Block == "vox");
         Assert.True(vox.Status == "rendered", vox.Message);

@@ -1946,6 +1946,18 @@ public static class Routes
         });
         add("GET", "/api/gpu", "plugins", "The free and total GPU memory (totals only) and the plugin processes that are kept warm.", false, s is null ? null : () => Ok(s.GpuStatus()));
         add("POST", "/api/gpu/release", "plugins", "Stops the kept-warm plugin processes now so their GPU memory is given back.", true, s is null ? null : () => Ok(new { released = s.ReleaseGpu() }));
+        add("GET", "/api/plugins/approvals", "plugins", "What this project asks of this machine for its plugins (programs, folders, servers) and nobody approved yet.", false, s is null ? null : () =>
+            Ok(new { pending = s.PendingPluginApprovals().Select(r => new { plugin = r.Plugin, hash = r.Hash, text = Ample.Plugins.MachineSettings.Describe(r) }).ToArray() }));
+        add("POST", "/api/plugins/approvals", "plugins", "Approves, on this machine, exactly what was shown: the plugin and the hash.", true, s is null ? null : async (HttpContext c) =>
+        {
+            JsonElement b = await Body(c);
+            string plugin = Str(b, "plugin"), hash = Str(b, "hash");
+            Ample.Plugins.MachineRequest request = s.PendingPluginApprovals().FirstOrDefault(r => r.Plugin == plugin && r.Hash == hash)
+                ?? throw new AmpleException("AMP5373", "The settings changed since they were shown: read them again.");
+            Ample.Plugins.MachineSettings.Approve(s.Root, request);
+            s.ForgetRenderers();
+            return Ok(new { plugin, approved = true });
+        });
         add("GET", "/api/plugins/settings", "plugins", "The settings schema of a plugin and the values stored in this project (defaults filled in).", false, s is null ? null : (HttpContext c) =>
         {
             string id = c.Request.Query["id"].ToString();

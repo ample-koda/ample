@@ -452,7 +452,8 @@ public sealed class ProjectSession : IAsyncDisposable
         try
         {
             string jobsFolder = Path.Combine(Root, ".ample", "tmp", "jobs");
-            IReadOnlyList<IBlockRenderer> local = await PluginRenderer.CreateAsync(pluginHost, plugins.Where(p => p.Manifest.Id is not ("flaky" or "echo")), jobsFolder, cancellationToken: cancellationToken, settingsFor: PluginSettingsJson).ConfigureAwait(false);
+            IReadOnlyList<IBlockRenderer> local = await PluginRenderer.CreateAsync(pluginHost, plugins.Where(p => p.Manifest.Id is not ("flaky" or "echo")), jobsFolder,
+                cancellationToken: cancellationToken, settingsFor: PluginSettingsJson, projectRoot: Root).ConfigureAwait(false);
             FaerRoutes routes = ProjectFile.Parse(File.ReadAllText(projectPath)).Settings.Faer;
             pluginRenderers = FaerRouting.Apply(local, routes, jobsFolder);
             settingsStamp = stamp;
@@ -507,6 +508,11 @@ public sealed class ProjectSession : IAsyncDisposable
     internal int ReleaseGpu() => pluginHost.ReleaseWarm("released by the owner");
 
     /// <summary>The stored settings of a plugin as JSON (an empty object when there are none).</summary>
+    internal IReadOnlyList<MachineRequest> PendingPluginApprovals() =>
+        MachineSettings.Pending(Root, PluginHost.Discover([
+            Path.Combine(AmpleRoot, "plugins"),
+            Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Ample", "plugins")]).Plugins, PluginSettingsJson);
+
     internal string PluginSettingsJson(string pluginId)
     {
         string file = Path.Combine(Root, ".ample", "plugin-settings.json");

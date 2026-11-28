@@ -36,3 +36,13 @@ test('a missing program is a start error with the system code, an exit code is a
     e => e.kind === 'exit' && e.exitCode === 3 && /No module named/.test(e.stderr));
   await runProcess(node, ['-e', ''], { ctx: never, timeoutMs: 5000 });
 });
+
+test('the output of ace-synth is found under its numbered name', async () => {
+  const { cliOutput } = await import('./run-process.mjs');
+  const fs = await import('node:fs'), os = await import('node:os'), path = await import('node:path');
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'ace-out-'));
+  assert.throws(() => cliOutput(dir, 'synth'), /wrote no synth0.wav/);
+  fs.writeFileSync(path.join(dir, 'synth0.wav'), 'x');
+  assert.equal(cliOutput(dir, 'synth'), path.join(dir, 'synth0.wav'));
+  fs.rmSync(dir, { recursive: true, force: true });
+});

@@ -1,5 +1,6 @@
 using System.Globalization;
 using System.Text.Json;
+using System.Text.Json.Nodes;
 using Ample.Audio.Engine;
 
 namespace Ample.Plugins;
@@ -12,6 +13,8 @@ public sealed class PluginRenderer : IBlockRenderer, IConfigurableRenderer
     private readonly string jobsFolder;
     private readonly string settingsJson;
     private readonly TimeSpan? timeout;
+    private string? projectRoot;
+    private string? approvalStore;
 
     private PluginRenderer(PluginHost host, DiscoveredPlugin plugin, string blockType, string toolprintJson, string jobsFolder, string settingsJson, TimeSpan? timeout)
     {
@@ -43,7 +46,10 @@ public sealed class PluginRenderer : IBlockRenderer, IConfigurableRenderer
     public string ToolprintJson { get; }
 
     /// <summary>Creates one renderer per block type of each plugin. Each plugin is asked once for its description to learn its toolprint.</summary>
-    public static async Task<IReadOnlyList<IBlockRenderer>> CreateAsync(PluginHost host, IEnumerable<DiscoveredPlugin> plugins, string jobsFolder, string settingsJson = "{}", TimeSpan? timeout = null, Func<string, string>? settingsFor = null, CancellationToken cancellationToken = default)
+    public static async Task<IReadOnlyList<IBlockRenderer>> CreateAsync(
+        PluginHost host, IEnumerable<DiscoveredPlugin> plugins, string jobsFolder, string settingsJson = "{}",
+        TimeSpan? timeout = null, Func<string, string>? settingsFor = null,
+        string? projectRoot = null, string? approvalStore = null, CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(host);
         List<IBlockRenderer> list = [];
@@ -59,7 +65,14 @@ public sealed class PluginRenderer : IBlockRenderer, IConfigurableRenderer
 
             foreach (string block in p.Manifest.Blocks)
             {
-                list.Add(new PluginRenderer(host, p, block, JsonSerializer.Serialize(new { plugin = p.Manifest.Id, version = p.Manifest.Version, reported = toolprint, settingsSchema = JsonSerializer.Deserialize<JsonElement>(p.Manifest.SettingsSchemaJson) }), jobsFolder, filled, timeout));
+                string own = settingsFor?.Invoke(p.Manifest.Id) ?? settingsJson;
+                list.Add(new PluginRenderer(host, p, block, JsonSerializer.Serialize(new {
+                    plugin = p.Manifest.Id, version = p.Manifest.Version, reported = toolprint,
+                    settingsSchema = JsonSerializer.Deserialize<JsonElement>(p.Manifest.SettingsSchemaJson) }), jobsFolder, own, timeout)
+                {
+                    projectRoot = projectRoot,
+                    approvalStore = approvalStore,
+                });
             }
         }
 
@@ -86,6 +99,13 @@ public sealed class PluginRenderer : IBlockRenderer, IConfigurableRenderer
             }
         }
 
+        // security: what reaches out of the project is never the song's to say
+        if (MachineSettings.Names(plugin.Manifest).FirstOrDefault(name => request.Settings?.ContainsKey(name) == true) is { } named)
+        {
+            throw new Ample.Core.Abstractions.AmpleException("AMP5372", $"A song cannot set {plugin.Manifest.Id}.{named}: remove it from the settings line "
+                + "and set it in the plugin settings of the project, on this machine.");
+        }
+
         string typed = SettingsValidator.FromStrings(plugin.Manifest.SettingsSchemaJson, request.Settings ?? new Dictionary<string, string>());
         (IReadOnlyList<string> errors, string filled) = SettingsValidator.Validate(plugin.Manifest.SettingsSchemaJson, typed);
         string? missing = errors.FirstOrDefault(e => e.EndsWith("is required", StringComparison.Ordinal));
@@ -99,7 +119,23 @@ public sealed class PluginRenderer : IBlockRenderer, IConfigurableRenderer
 
         return errors.Count > 0
             ? throw new Ample.Core.Abstractions.AmpleException("AMP5279", $"The settings of plugin '{plugin.Manifest.Id}' in this song are not valid: {string.Join("; ", errors)}")
-            : filled;
+            : WithProjectSettings(filled);
+    }
+
+    // the machine settings of the project, when a person approved exactly these on this machine
+    private string WithProjectSettings(string filled)
+    {
+        if (MachineSettings.Request(plugin.Manifest, settingsJson) is not { } asked) return filled;
+        if (projectRoot is null || !MachineSettings.IsApproved(projectRoot, asked, approvalStore))
+        {
+            throw new Ample.Core.Abstractions.AmpleException("AMP5373", MachineSettings.Describe(asked)
+                + "This needs your approval on this machine: open the project in the Studio and say yes, or run: ample plugins approve --project <folder>");
+        }
+
+        JsonObject all = JsonNode.Parse(filled)!.AsObject();
+        JsonObject project = JsonNode.Parse(settingsJson)!.AsObject();
+        foreach (string name in asked.Values.Keys) all[name] = project[name]?.DeepClone();
+        return all.ToJsonString();
     }
 
     private static readonly TimeSpan LongRunWarning = TimeSpan.FromMinutes(5);

@@ -257,6 +257,8 @@ public sealed class PluginHost(ISecretProvider? secrets = null, long maxMessageB
 
                 foreach (JsonProperty property in properties.EnumerateObject())
                 {
+                    if (MachineSettings.Names(plugin.Manifest).Contains(property.Name)) continue;   // never a song's to set
+
                     JsonElement p = property.Value;
                     string detail = p.TryGetProperty("description", out JsonElement d) && d.ValueKind == JsonValueKind.String ? d.GetString()! : property.Name;
                     int stop = detail.IndexOf(". ", StringComparison.Ordinal);

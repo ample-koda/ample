@@ -8,7 +8,7 @@ import { fileURLToPath } from 'node:url';
 import { serve, wav } from '../sdk/ample-plugin.mjs';
 import { toChannels16, toMono16, wavChannels } from '../sdk/wav.mjs';
 import { soundEnd, stretch } from '../sdk/stretch.mjs';
-import { runProcess } from './run-process.mjs';
+import { cliOutput, runProcess } from './run-process.mjs';
 
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 // The synth answer is multipart/mixed with the fixed boundary of ace-server: one audio part (WAV here) followed by its latent part.
@@ -359,7 +359,7 @@ serve({
       if (ref && r.task_type === 'cover') synthArgs.push('--src-audio', 'ref.wav');
       await runCli(cliTool('ace-synth'), synthArgs, cliDir, ctx, remaining('synthesis'), cliTimeoutText('synthesis'));
       st.end();
-      return fs.readFileSync(path.join(cliDir, 'synth.wav'));
+      return fs.readFileSync(cliOutput(cliDir, 'synth'));
     } : async (r, ref) => {
       const id = ref
         ? await submitWithAudio('synthesis', r, { ref_audio: ref, ...(r.task_type === 'cover' ? { audio: ref } : {}) })
@@ -377,7 +377,7 @@ serve({
         cliTool('ace-synth'), ['--models', s.modelsFolder, '--request', 'extract.json', '--src-audio', 'source.wav'], cliDir, ctx,
         remaining('vocal extraction'), cliTimeoutText('vocal extraction'));
       st.end();
-      return fs.readFileSync(path.join(cliDir, 'extract.wav'));
+      return fs.readFileSync(cliOutput(cliDir, 'extract'));
     } : async (r, source) => {
       const id = await submitWithAudio('vocal extraction', r, { audio: source });
       ctx.log('info', 'vocal isolation requested');

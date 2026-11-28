@@ -3,6 +3,8 @@
 // started; code is the system error code) or 'exit' (exitCode is set); stderr holds the last 3000 characters the
 // program wrote there.
 import { spawn } from 'node:child_process';
+import fs from 'node:fs';
+import path from 'node:path';
 
 export function runProcess(exe, args, { cwd, ctx, timeoutMs, pollMs = 500 }) {
   return new Promise((resolve, reject) => {
@@ -33,4 +35,13 @@ export function runProcess(exe, args, { cwd, ctx, timeoutMs, pollMs = 500 }) {
       else finish('exit', 'exit code ' + code, false, { exitCode: code });
     });
   });
+}
+
+// ace-synth numbers what it writes after the request: synth.json gives synth0.wav
+export function cliOutput(dir, base) {
+  for (const name of [base + '0.wav', base + '.wav']) {
+    const file = path.join(dir, name);
+    if (fs.existsSync(file)) return file;
+  }
+  throw new Error('ace-synth wrote no ' + base + '0.wav; it left: ' + fs.readdirSync(dir).join(', '));
 }
