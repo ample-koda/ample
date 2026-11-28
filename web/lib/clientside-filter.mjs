@@ -19,7 +19,7 @@ export async function filterAudio(audio, params, tempo, firstBar, signal) {
   const shape = params.lfo_shape || 'sine';
   // an automated cutoff or resonance (auto/lfo/env, or the points of a control): one value per sample, joined by straight lines as the server (Automation.CurveAt)
   const perSample = (value, lo, hi) => {
-    const points = panPoints(value, barsamples, rate);
+    const points = panPoints(value, barsamples, rate, true);
     return points ? curveAt(points, Math.max(1, firstBar), barsamples, audio.channels[0]?.length || 0, (v) => Math.max(lo, Math.min(hi, v))) : null;
   };
   const cutoffs = perSample(params.cutoff, 20, 20000), resonances = perSample(params.resonance, 0, 100);

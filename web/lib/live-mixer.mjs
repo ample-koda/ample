@@ -1,7 +1,7 @@
 // The live mixer of a mixer or bus block: one gain and one balance per input lane, a sum, and (bus) one gain, a mute and the song-wide solo. Persistent Web Audio nodes: a fader
 // only sets AudioParams, so it is heard while it moves. The numbers are those of the server (Renderers.cs Mixer, PanTable): gains rounded to whole dB, pan l/c/r or -32..32 per input.
 import { panGains } from './mix-laws.mjs';
-import { serverRoundedDb } from './server-int.mjs';
+import { serverDb } from './server-int.mjs';
 const clamp = (value, min, max) => Math.max(min, Math.min(max, value));
 /** A whole number as the server reads it (int.TryParse): an optional sign and digits only. "-12.041", "6dB" or "x" are not numbers there, and the lane then gets 0. */
 export const wholeNumber = (token) => (/^\s*[+-]?\d{1,9}\s*$/.test(String(token ?? '')) ? Number.parseInt(token, 10) : null);
@@ -9,7 +9,7 @@ export const wholeNumber = (token) => (/^\s*[+-]?\d{1,9}\s*$/.test(String(token 
  * One level of the gains list of a mixer or bus as the server reads it (Effects.cs ReadRoundedDb, mixer v4): the leading number, with a decimal part rounded to the
  * nearest whole decibel (halves away from zero), so "-4.5" is -5, "-10.44" is -10 and "6dB" is 6; text that does not start with a number is null (the lane gets 0).
  */
-export const roundedDb = (token) => serverRoundedDb(token, null);
+export const roundedDb = (token) => serverDb(token, null);
 const words = (value, fallback) => String(value ?? fallback).replace(/^"|"$/g, '').trim().split(/\s+/).filter(Boolean);
 
 /** The pan of one lane as -32..32: l and left are -32, r and right 32, c, centre and center 0, or a number. */
@@ -17,8 +17,7 @@ export function panValue(token) {
   const text = String(token ?? 'c').toLowerCase();
   if (text === 'l' || text === 'left') return -32;
   if (text === 'r' || text === 'right') return 32;
-  const number = wholeNumber(text);
-  return number === null ? 0 : clamp(number, -32, 32);
+  return clamp(serverDb(text, 0), -32, 32);
 }
 
 /**

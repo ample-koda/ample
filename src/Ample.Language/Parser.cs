@@ -1577,14 +1577,8 @@ public static partial class Parser
                 (int Bars, bool Static, bool Single)? up = Upstream(b, new HashSet<string>(StringComparer.Ordinal));
                 if (b.Parts.Count == 0)
                 {
-                    // no placement and no bars of its own: the block covers the default 8 bars, and the music that feeds it may be longer (it is cut off there)
-                    if (up is { Static: true, Single: true } longer && longer.Bars > 8 && !b.Parameters.Any(p => p.Name == "bars"))
-                    {
-                        string header = b.Line >= 0 && b.Line < lines.Length ? lines[b.Line] : string.Empty;
-                        string word = b.Class + "@" + b.Version;
-                        Add(b.Line, "AMP2089", Severity.Warning, $"This block has no length (at ... for ...), so it covers 8 bars, but the music that feeds it is {longer.Bars} bars long: the rest is cut off.", new Opts { Needle = header.Contains(word, StringComparison.Ordinal) ? word : b.Name, Explicit = AutoLengthFix(header, b) });
-                    }
-
+                    // no placement and no bars of its own: music longer than the default 8 bars is not cut off, the block follows it ("for auto" by default)
+                    if (up is { Static: true, Single: true } longer && longer.Bars > 8 && !b.Parameters.Any(p => p.Name == "bars")) b.AutoBars = longer.Bars;
                     continue;
                 }
 
@@ -2165,40 +2159,32 @@ public static partial class Parser
 
                 foreach (Parameter p in b.Parameters)
                 {
-                    // a level the effects use in whole decibels (WholeDecibels: eq bands, thresholds, a ceiling, a duck depth): say so when it has a decimal part
-                    if (!WholeDecibels.Is(b.Type, p.Name)) continue;
-                    System.Text.RegularExpressions.Regex withDecimals = new(@"^([+-]?\d+\.\d+)\s*(?:dB)?$", System.Text.RegularExpressions.RegexOptions.IgnoreCase, TimeSpan.FromSeconds(2));
-                    System.Text.RegularExpressions.Match single = withDecimals.Match(p.Value.Trim().Trim('"').Trim());
-                    if (!single.Success) continue;
-                    int roundedLevel = (int)Math.Round(double.Parse(single.Groups[1].Value, CultureInfo.InvariantCulture), MidpointRounding.AwayFromZero);
-                    string levelText = roundedLevel.ToString(CultureInfo.InvariantCulture);
-                    string levelMessage = $"{b.Type} {p.Name}: \"{single.Groups[1].Value}\" has a decimal part, and the {b.Type} works in whole decibels;"
-                        + $" it is read as {levelText} dB.";
-                    Add(p.Line, "AMP2098", Severity.Warning, levelMessage,
-                        new Opts { Needle = single.Groups[1].Value, Hint = "Write a whole number, for example " + levelText + " dB." });
+                    if (WholeParameters.Is(b.Type, p.Name)
+                        && Fine.HasFraction(p.Value))   // one rule with the identity of a take: .5 and -.25 count too
+                    {
+                        Add(p.Line, "AMP2100", Severity.Warning, $"{b.Type} {p.Name} takes a whole number; the decimal part is not used.",
+                            new Opts { Needle = p.Name, Hint = "Write a whole number." });
+                    }
+
+                    // a number with another unit than the parameter's: the readers take the number and drop the unit, so say it
+                    if (!t.ParameterSpecs.TryGetValue(p.Name, out TemplateParameterSpec? united) || UnitValues.WrongUnit(p.Value, united.Unit) is not { } other) continue;
+                    string wrong = $"{b.Type} {p.Name}: the unit is {united.Unit}, not {other}.";
+                    Add(p.Line, "AMP2099", Severity.Warning, wrong, new Opts { Needle = p.Name, Hint = $"Write the number alone or with {united.Unit}." });
                 }
 
                 foreach (Parameter p in b.Parameters)
                 {
-                    // a list of levels (the gains of a mixer or a bus) is in whole decibels: say so when an entry has a decimal part or is not a number
+                    // a list of levels (the gains of a mixer or a bus): say so when an entry is not a number of decibels
                     bool isLevelList = t.ParameterSpecs.TryGetValue(p.Name, out TemplateParameterSpec? listSpec)
                         && listSpec.Kind == "channels" && string.Equals(listSpec.Unit, "dB", StringComparison.Ordinal);
                     if (!isLevelList) continue;
                     foreach (string entry in p.Value.Trim().Trim('"').Split(' ', StringSplitOptions.RemoveEmptyEntries))
                     {
-                        System.Text.RegularExpressions.Regex whole = new(@"^[+-]?\d+$", System.Text.RegularExpressions.RegexOptions.None, TimeSpan.FromSeconds(2));
-                        if (whole.IsMatch(entry)) continue;
-                        System.Text.RegularExpressions.Regex decimalPart = new(@"^([+-]?\d+(?:\.\d+)?)(?:dB)?$", System.Text.RegularExpressions.RegexOptions.IgnoreCase, TimeSpan.FromSeconds(2));
-                        System.Text.RegularExpressions.Match found = decimalPart.Match(entry);
-                        // the mixer rounds the same way (halves away from zero)
-                        int rounded = found.Success ? (int)Math.Round(double.Parse(found.Groups[1].Value, CultureInfo.InvariantCulture), MidpointRounding.AwayFromZero) : 0;
-                        string message = found.Success
-                            ? $"{b.Type} {p.Name}: \"{entry}\" has a decimal part, and the {b.Type} works in whole decibels; it is read as {rounded} dB."
-                            : $"{b.Type} {p.Name}: \"{entry}\" is not a number of decibels; it is read as 0 dB.";
-                        string hint = found.Success
-                            ? "Write a whole number, for example " + rounded.ToString(CultureInfo.InvariantCulture) + "."
-                            : "Write a whole number of decibels, for example -6.";
-                        Add(p.Line, "AMP2098", Severity.Warning, message, new Opts { Needle = entry, Hint = hint });
+                        System.Text.RegularExpressions.Regex level = new(@"^[+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:dB)?$",
+                            System.Text.RegularExpressions.RegexOptions.IgnoreCase, TimeSpan.FromSeconds(2));
+                        if (level.IsMatch(entry)) continue;
+                        string message = $"{b.Type} {p.Name}: \"{entry}\" is not a number of decibels; it is read as 0 dB.";
+                        Add(p.Line, "AMP2098", Severity.Warning, message, new Opts { Needle = entry, Hint = "Write a number of decibels, for example -6." });
                         break;
                     }
                 }
@@ -2608,19 +2594,6 @@ public static partial class Parser
         }
 
         private static string DidYou(string? near) => near is null ? string.Empty : $"Did you mean \"{near}\"?";
-
-        /// <summary>The quick fix "Use for auto" of AMP2089: " at 1 for auto" right after the name of the block (after a pre-release class word when there is one).</summary>
-        private static Fix? AutoLengthFix(string header, BlockNode b)
-        {
-            int typeAt = header.IndexOf(b.Type, StringComparison.Ordinal);
-            int nameAt = typeAt < 0 ? -1 : header.IndexOf(b.RawName, typeAt + b.Type.Length, StringComparison.Ordinal);
-            if (nameAt < 0) return null;
-            int after = nameAt + b.RawName.Length;
-            Match cls = Regex.Match(header[after..], @"^\s+(?:stable|pinned|live)(?:@\S+)?", RegexOptions.None, TimeSpan.FromSeconds(1));
-            if (cls.Success) after += cls.Length;
-            int col = CodePointColumn(header, after) + 1;
-            return new Fix("Use for auto", "replace", " at 1 for auto", b.Line + 1, col, col, false);
-        }
 
         private static int CodePointColumn(string raw, int utf16Index)
         {

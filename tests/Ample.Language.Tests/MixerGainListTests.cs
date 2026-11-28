@@ -1,6 +1,6 @@
 namespace Ample.Language.Tests;
 
-/// <summary>AMP2098: a list of levels (the gains of a mixer or a bus) is in whole decibels; the check says what the build does with an entry that is not.</summary>
+/// <summary>AMP2098: a list of levels (the gains of a mixer or a bus) takes decimals; the check says what the build does with an entry that is not a number.</summary>
 public sealed class MixerGainListTests
 {
     private static Diagnostic[] Warnings(string gains, string type = "mixer")
@@ -12,13 +12,10 @@ public sealed class MixerGainListTests
     }
 
     [Fact]
-    public void A_decimal_gain_is_a_warning_that_names_the_rounded_value()
+    public void A_decimal_gain_is_quiet()
     {
-        Diagnostic[] found = Warnings("0 -4.5");
-        Diagnostic one = Assert.Single(found);
-        Assert.Equal(Severity.Warning, one.Severity);
-        Assert.Contains("-5 dB", one.Message, StringComparison.Ordinal);
-        Assert.Single(Warnings("-12.041 0", "bus"));
+        Assert.Empty(Warnings("0 -4.5"));
+        Assert.Empty(Warnings("-12.041 0", "bus"));
     }
 
     [Fact]

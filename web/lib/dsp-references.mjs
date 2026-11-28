@@ -60,6 +60,23 @@ export const CONFORMANCE_PARAMS = {
   'delay~odd': { time: '37 ms', feedback: '22%', mix: '18%' },   // a time that is not a whole number of samples (37 ms at 44.1 kHz = 1631.7): the server truncates it, the song's 455 ms echo is the same case
   'volume~auto': { gain: 'auto(0.05s:0, 0.2s:-18, 0.35s:-3)' }, 'volume~fadeout': { gain: 'fadeout(0.1s, 0.25s, equal)' }, 'volume~fadein': { gain: 'fadein(0.05s, 0.3s, exp)' }, 'volume~lfo': { gain: 'lfo(2, -12, 0)' }, 'volume~fractional': { gain: '-12.041 dB' },
   'chorus~deep': { depth: '12', period: '700 ms', mix: '70' },
+  // values with decimals: the preview reads them as the server does
+  'reverb~decimals': { size: '50.5', decay: '60.5', mix: '40.5' },
+  'gate~decimals': { threshold: '-30.5 dB', attack: '2.5', hold: '40.5', release: '120.5' },
+  'limiter~decimals': { ceiling: '-6.5 dB', lookahead: '5.5', release: '100.5' },
+  'deesser~decimals': { frequency: '6000.5', threshold: '-40.5 dB', ratio: '2.5' },
+  'eq~decimals': { low: '3.5 dB', mid: '-2.25', high: '-0.5', low_hz: '250.5', high_hz: '3000.5' },
+  'filter~decimals': { cutoff: '800.5 Hz' },
+  'compressor~decimals': { threshold: '-18.5 dB', ratio: '1.5', attack: '2.5', release: '120.5', makeup: '1.5' },
+  'delay~decimals': { time: '187.5 ms', feedback: '35.5', mix: '30.5' },
+  'distortion~decimals': { drive: '12.5 dB', tone: '8000.5', level: '-3.5', mix: '80.5' },
+  'chorus~decimals': { depth: '5.5', period: '1500.5 ms', mix: '40.5' },
+  'flanger~decimals': { depth: '2.5 ms', period: '2000.5 ms', feedback: '50.5', mix: '40.5' },
+  'phaser~decimals': { period: '2500.5 ms', mix: '40.5' },
+  'pan~decimals': { pan: '12.5' },
+  'width~decimals': { width: '150.5' },
+  'volume~decimals': { gain: '-3.5 dB', left_gain: '-0.7', right_gain: '1.25' },
+  'pan~decimalcurve': { pan: 'auto(0s:-20.5, 0.2s:20.5, 0.35s:-8.25)' }, 'volume~decimalcurve': { gain: 'auto(0.05s:-0.5, 0.2s:-18.5, 0.35s:-3.25)' },
 };
 /** The block type of a conformance key ('pan~lfo' is a pan block). */
 export const blockOf = (key) => String(key).split('~')[0];

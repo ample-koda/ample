@@ -3,7 +3,7 @@ import { pause } from './yield-slice.mjs';
 /** Applies AMPLE's mid/side width matrix to stereo input; mono remains unchanged. */
 export async function widthAudio(audio, params, signal) {
   if (params.enabled === 'off' || audio.channels.length < 2) return audio;
-  const parsed = Number.parseInt(params.width, 10), width = Math.max(0, Math.min(200, Number.isFinite(parsed) ? parsed : 100));
+  const parsed = Number.parseFloat(params.width), width = Math.max(0, Math.min(200, Number.isFinite(parsed) ? parsed : 100));
   const left = new Float32Array(audio.channels[0].length), right = new Float32Array(audio.channels[1].length);
   for (let start = 0; start < left.length; start += 65536) {
     signal?.throwIfAborted();

@@ -165,12 +165,12 @@ public static class SfzReader
                 warnings.Add($"AMP5394: 'pitch_keytrack' other than 100 is not read yet (sample '{sampleName}'); the region keeps nearest-note pitch-shifting.");
             }
 
-            int tuneCents = Int(region, "tune") ?? 0;
-            int transposeSemitones = Int(region, "transpose") ?? 0;
-            int tune = Math.Clamp((int)Math.Round(tuneCents / 100.0, MidpointRounding.AwayFromZero) + transposeSemitones, -24, 24);
+            int tuneCents = Ample.Language.Decibels.Hundredths(region.Opcodes.GetValueOrDefault("tune"), 0) / 100;
+            int transposeCents = Ample.Language.Decibels.Hundredths(region.Opcodes.GetValueOrDefault("transpose"), 0);
+            int tune = Math.Clamp(tuneCents + transposeCents, -2400, 2400);   // cents
 
-            int volumeDb = Int(region, "volume") ?? Int(region, "gain") ?? 0;
-            int gainQ15 = FixedAudio.GainFromDbWide(Math.Clamp(volumeDb, -60, FixedAudio.WideMaxDb));
+            string volume = region.Opcodes.GetValueOrDefault("volume") ?? region.Opcodes.GetValueOrDefault("gain") ?? "0";
+            int gainQ15 = FixedAudio.GainFromCentiDb(Ample.Language.Decibels.Hundredths(volume, 0));
 
             int sequence = Int(region, "seq_position") ?? 1;
             int group = Int(region, "group") ?? 0;

@@ -146,18 +146,22 @@ export function peqResponse(frequency, params) {
   return db;
 }
 
-/**
- * The levels that the effects use in whole decibels (one table with src/Ample.Language/WholeDecibels.cs): a knob writes them rounded, as it shows them,
- * so the knob, the song and the build say the same number.
- */
-export const wholeDb = (type, name) => ({ eq: ['low', 'mid', 'high'], compressor: ['threshold', 'makeup'], limiter: ['ceiling'], gate: ['threshold'], deesser: ['threshold'], duck: ['depth'], master: ['limiter'] })[type]?.includes(name) ?? false;
+/** The values that keep their decimals (one table with src/Ample.Language/Fine.cs). */
+const FINE = {
+  compressor: ['ratio', 'attack', 'release'], deesser: ['ratio', 'frequency'], limiter: ['lookahead', 'release'], gate: ['attack', 'hold', 'release'],
+  delay: ['time', 'feedback', 'mix'], chorus: ['depth', 'period', 'mix'], flanger: ['depth', 'period', 'mix', 'feedback'], phaser: ['period', 'mix'],
+  reverb: ['size', 'decay', 'mix'], width: ['width'], bitcrusher: ['mix'], distortion: ['mix', 'tone'], eq: ['low_hz', 'high_hz'], duck: ['release'],
+  scratch: ['depth', 'mix'], filter: ['lfo_depth'], synth: ['attack', 'decay', 'release', 'sustain', 'detune'], sampler: ['release'],
+  bass: ['humanize'], piano: ['humanize'], guitar: ['humanize', 'stagger'], drums: ['humanize', 'swing'], pan: ['pan'], pitch: ['range'],
+};
+export const keepsDecimals = (type, name) => FINE[type]?.includes(name) ?? false;
 
 /**
  * How a knob moves and is written, from its unit and its smallest value: decibels in tenths, whole numbers otherwise, and
  * hundredths where the smallest value is between 0 and 1 (a knob from 0.1 ms must be able to say 0.5 ms). `step` is undefined for a continuous knob.
  */
-export function knobPrecision(unit, min, whole = false, templateStep = undefined) {
-  if (unit === 'dB') return { step: undefined, commit: whole ? 0 : 1, display: 0 };
+export function knobPrecision(unit, min, templateStep = undefined, fine = false) {
+  if (unit === 'dB' || fine) return { step: undefined, commit: 1, display: 0 };
   // a template that moves in a fraction (speech pause_scale: step 0.05) is written with as many decimals as its step (bug 21: 0.4 was written as 0)
   const fraction = Number(templateStep);
   if (fraction > 0 && fraction < 1) { const decimals = Math.min(4, (String(fraction).split('.')[1] || '').length); return { step: fraction, commit: decimals, display: decimals }; }

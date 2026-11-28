@@ -13,12 +13,15 @@ public sealed record StereoBuffer(short[] Left, short[] Right)
     public static StereoBuffer FromMono(short[] mono) => new(mono, (short[])mono.Clone());
 
     /// <summary>Pans a mono signal into a stereo buffer with the equal-power table.</summary>
-    public static StereoBuffer Pan(short[] mono, int pan)
+    public static StereoBuffer Pan(short[] mono, int pan) => PanCenti(mono, pan * 100);
+
+    /// <summary><see cref="Pan"/> with a position in hundredths.</summary>
+    public static StereoBuffer PanCenti(short[] mono, int centiPan)
     {
         short[] l = new short[mono.Length];
         short[] r = new short[mono.Length];
-        int gl = PanTable.LeftGain(pan);
-        int gr = PanTable.RightGain(pan);
+        int gl = PanTable.LeftGainCenti(centiPan);
+        int gr = PanTable.RightGainCenti(centiPan);
         for (int i = 0; i < mono.Length; i++)
         {
             l[i] = FixedAudio.Clip(PanTable.Apply(mono[i], gl));

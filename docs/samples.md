@@ -84,7 +84,7 @@ A `set` (not yet `kit`) value may name an `.sfz` file instead of a folder of not
 
 ## Per-set gain and tuning
 
-An optional `set.json` in the sample folder, `{ "gain": -3, "tune": 1 }`, evens out packs: `gain` is whole dB (-24 to 12) applied to every region of the set, `tune` is whole semitones (-24 to 24) by which the recordings sound sharp (they are played that much lower, drums included). Block parameters (`gain`, strum, pattern) stay as they are on top. The file is hashed into the plan (`set.json` as a `sample` input), so editing it makes a new take; a file that is not such an object fails the block with AMP5350. No file means gain 0 and tune 0, unchanged bytes.
+An optional `set.json` in the sample folder, `{ "gain": -3, "tune": 1 }`, evens out packs: `gain` is in dB (-24 to 12, decimals allowed) applied to every region of the set, `tune` is whole semitones (-24 to 24) by which the recordings sound sharp (they are played that much lower, drums included). Block parameters (`gain`, strum, pattern) stay as they are on top. The file is hashed into the plan (`set.json` as a `sample` input), so editing it makes a new take; a file that is not such an object fails the block with AMP5350. No file means gain 0 and tune 0, unchanged bytes.
 
 ## Sustain loops and an integer envelope (S08, 2026-10-15)
 

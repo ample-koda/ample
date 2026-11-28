@@ -8,7 +8,7 @@ import { curveAt } from './clientside-control-curves.mjs';
  * in straight lines per sample, is held between -60 and 0 and each point is turned into the limit (table gain * 32767 >> 15) before the lines are drawn. Null for a plain threshold.
  */
 export function thresholdLimits(value, samplesPerBar, rate, firstBar, length) {
-  const points = panPoints(value, samplesPerBar, rate);
+  const points = panPoints(value, samplesPerBar, rate, true);
   if (!points) return null;
   // the points are turned into limits first and the straight lines join the limits (a line in amplitude, not in dB), as the server does (valueOf of Automation.CurveAt)
   return curveAt(points, Math.max(1, firstBar), samplesPerBar, length, (v) => Math.floor(gainQ15(Math.max(-60, Math.min(0, v))) * 32767 / 32768));

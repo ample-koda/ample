@@ -1,12 +1,12 @@
 // The gain of a volume block, as the server computes it (VolumeRenderer.cs, Automation.cs, Fades.cs), for the offline preview and the live graph. All of it is whole numbers on the server (Q15 gains,
 // truncating divisions); here the same arithmetic, so a volume with auto(...), lfo(...), env(...), fadein(...) or fadeout(...) follows the render.
-//  - a static gain is the whole dB of the parameter (-12.041 is -12) taken from the gain table of the server (GainFromDbWide: 32768 * 1.12201845...^dB, rounded, -60..+48 dB);
+//  - a static gain is the dB of the parameter, decimals included, as the server computes it (GainFromCentiDb: 32768 * 1.12201845...^dB, rounded, -60..+48 dB);
 //  - auto/lfo/env: the gains of the points joined by straight lines in the gain (not in dB), the time counted from the start of the song, the take from bar `firstBar`;
 //  - fadein/fadeout(start, length[, lin|equal|exp]): the amount in Q15 per sample, equal power with an integer square root.
 import { panPoints } from './live-pan-auto.mjs';
 
 const STEP = 1.1220184543019634355910389464;
-/** The Q15 gain of a whole number of dB, -60..+48 (GainFromDbWide). */
+/** The Q15 gain of a level in dB, -60..+48 (GainFromCentiDb). */
 export const gainQ15Wide = (db) => Math.round(32768 * STEP ** Math.max(-60, Math.min(48, db)));
 
 const FADE = /^(fadein|fadeout)\((.*)\)$/s, POSITION = /^(\d{1,6})(?:\.(\d{1,6}))?\s*(s)?$/;
@@ -39,7 +39,7 @@ export function volumeCurve(text, samplesPerBar, rate, firstBar = 1) {
       return shapeOf(fade.shape, fade.fadeIn ? p : 32768 - p) / 32768;
     };
   }
-  const points = panPoints(text, samplesPerBar, rate);
+  const points = panPoints(text, samplesPerBar, rate, true);
   if (!points) return null;
   const gains = points.map((p) => gainQ15Wide(p.value));
   let segment = 0;
@@ -57,7 +57,7 @@ export function volumeCurve(text, samplesPerBar, rate, firstBar = 1) {
 export function automationFocus(text, samplesPerBar, rate) {
   const fade = parseFade(text, samplesPerBar, rate);
   if (fade) return fade.start;
-  const points = panPoints(text, samplesPerBar, rate);
+  const points = panPoints(text, samplesPerBar, rate, true);
   if (!points) return 0;
   const index = points.findIndex((p, i) => i + 1 < points.length && points[i + 1].value !== p.value);
   return index < 0 ? 0 : points[index].sample;

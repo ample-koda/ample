@@ -7,19 +7,24 @@ const TABLE_LEFT = Array.from({ length: 2 * RANGE + 1 }, (_, i) => isqrt((2 * RA
 const clampPan = (v) => Math.max(-RANGE, Math.min(RANGE, v));
 /** The Q15 gains of one pan position for a stereo sound (the far side quieter, the near side left alone) or a mono one (the power split). */
 export function panGainsQ15(pan, stereo = true) {
-  const l = TABLE_LEFT[clampPan(pan) + RANGE], r = TABLE_RIGHT[clampPan(pan) + RANGE];
+  // between two positions the gain is interpolated, as PanTable.LeftGainCenti does
+  const at = Math.round(clampPan(pan) * 100) + RANGE * 100, low = Math.floor(at / 100), part = at % 100;
+  const between = (table) => (part ? table[low] + Math.trunc((table[low + 1] - table[low]) * part / 100) : table[low]);
+  const l = between(TABLE_LEFT), r = between(TABLE_RIGHT);
   return stereo ? { left: Math.min(32768, Math.trunc(l * 32768 / TABLE_LEFT[RANGE])), right: Math.min(32768, Math.trunc(r * 32768 / TABLE_RIGHT[RANGE])) } : { left: l, right: r };
 }
 
 const wholeNumber = (text, signed) => ((signed ? /^[+-]?[0-9]+$/ : /^[0-9]+$/).test(text) ? Number(text) : null);
 
 /** The points [{ sample, value }] of an automation text, or null when it is not one the server reads (a control binding, a fade, a malformed text, a text that is not whole numbers). */
-export function panPoints(text, samplesPerBar, rate) {
+export function panPoints(text, samplesPerBar, rate, decibels = false) {
   if (Array.isArray(text)) return text.length ? text : null;   // the points of a control (clientside-control-curves.mjs connectedPoints)
   const t = String(text ?? '').trim(), call = /^(auto|lfo|env)\((.*)\)$/s.exec(t);
   if (!call) return null;
   const parts = call[2].split(',').map((p) => p.trim()).filter((p) => p !== '');
-  const value = (p) => wholeNumber(p.replace(/dB/g, '').trim(), true);
+  // a level in decibels keeps its decimals; a pan stays a whole number
+  const level = (text) => (/^[+-]?(\d+\.?\d*|\.\d+)$/.test(text) ? Math.round(Number(text) * 100) / 100 : null);
+  const value = (p) => { const text = p.replace(/dB/g, '').trim(); return decibels ? level(text) : wholeNumber(text, true); };
   if (call[1] === 'auto') {
     const points = [];
     for (const part of parts) {

@@ -1,6 +1,6 @@
 import { getToken } from '../../api.js';
 import { filterLaw, cutoffHz } from '../../../lib/live-filter-law.mjs';
-import { serverInt, serverRoundedDb } from '../../../lib/server-int.mjs';
+import { serverDb } from '../../../lib/server-int.mjs';
 import { gainQ15Wide, volumeCurve } from '../../../lib/volume-auto.mjs';
 import { panPoints, panCurve } from '../../../lib/live-pan-auto.mjs';
 import { gateLevel } from '../../../lib/trance-gate.mjs';
@@ -20,7 +20,7 @@ const playerClock = () => { const state = window.AMPLE_PLAYER?.state?.() || {}; 
 
 const CHORUS_BASE_MS = 20;   // same fixed base delay as the server's ModDelay(x, rate, 20, depth, period, 0, mix)
 // a level the effect uses in whole decibels (eq bands, compressor threshold and makeup, duck depth): rounded, as the server reads it
-const level = (params, name, fallback) => serverRoundedDb(params?.[name], fallback);
+const dbOf = (params, name, fallback) => serverDb(params?.[name], fallback);
 const number = (params, name, fallback) => {
   if (/^\s*(auto|lfo|env|fadein|fadeout)\(/.test(String(params[name] ?? ''))) return fallback;   // an expression is not a number: stripping its letters made auto(0s:0, 238s:0) read as 2380 (+48 dB)
   const value = Number.parseFloat(String(params[name] ?? '').replace(/[^+\-\d.e]/gi, ''));
@@ -88,7 +88,7 @@ function lfoNode(context, clock) {
 }
 
 /** The echo time in seconds as the server has it: the whole milliseconds of the parameter (455 ms, not 455.7) in whole samples (455 ms at 44.1 kHz is 20065, not 20065.5: half a sample made a 455 ms echo -28.6 dB from the render), or the note value of the sync. */
-export const delaySeconds = (params, rate, tempo) => (syncSamples(params, rate, tempo) || Math.max(1, Math.trunc(clamp(serverInt(params.time, 250), 1, 2000) * rate / 1000))) / rate;
+export const delaySeconds = (params, rate, tempo) => (syncSamples(params, rate, tempo) || Math.max(1, Math.trunc(clamp(serverDb(params.time, 250), 1, 2000) * rate / 1000))) / rate;
 
 // Persistent nodes: changing a knob never replaces or restarts the playing sample. `clock` ({ position(), loop(), tracked }) lets the LFOs follow the loop of the chain (see lfoNode).
 export function liveEffectGraph(context, source, output, type, initial, tempo, impulse, clock = null) {
@@ -117,8 +117,12 @@ export function liveEffectGraph(context, source, output, type, initial, tempo, i
       else { if (automated) { curve.clear(); automated = false; } set(stage.gain, 1); }
       // the gain in whole dB from the table of the server (-12.041 is -12); the written value of an automation is not a number: the curve above carries it
       // gain_precise (set by the preview of a curve being drawn, automation-preview.js) reads the decimal dB, the server's whole dB would step
-      const gain = automation ? 1 : params.gain_precise === 'on' ? 10 ** (clamp(number(params, 'gain', 0), -60, 48) / 20) : gainQ15Wide(clamp(serverInt(params.gain, 0), -60, 48)) / 32768, mono = params.mono === 'on';
-      paths.forEach((path, index) => { const sourceChannel = Math.floor(index / 2), outputChannel = index % 2, channel = outputChannel ? 'right' : 'left'; set(path.gain, params[channel] === 'off' ? 0 : gain * gainQ15Wide(clamp(serverInt(params[`${channel}_gain`], 0), -60, 48)) / 32768 * (mono ? .5 : sourceChannel === outputChannel ? 1 : 0)); });
+      const level0 = params.gain_precise === 'on' ? 10 ** (clamp(number(params, 'gain', 0), -60, 48) / 20) : gainQ15Wide(clamp(serverDb(params.gain, 0), -60, 48)) / 32768;
+      const gain = automation ? 1 : level0, mono = params.mono === 'on';
+      paths.forEach((path, index) => { const sourceChannel = Math.floor(index / 2), outputChannel = index % 2, channel = outputChannel ? 'right' : 'left';
+        set(path.gain, params[channel] === 'off' ? 0 : gain * gainQ15Wide(clamp(serverDb(params[`${channel}_gain`], 0), -60,
+        48)) / 32768 * (mono ? .5 : sourceChannel === outputChannel ? 1 : 0));
+        });
     };
   } else if (WORKLET_FX.has(type) && workletReady(context)) {
     // the exact flanger, phaser, EQ and parametric EQ: the cores of the offline renders (fx-core.mjs) in an AudioWorklet; the sweep of the flanger and phaser comes in on input 1, the mix stays in the graph
@@ -141,7 +145,7 @@ export function liveEffectGraph(context, source, output, type, initial, tempo, i
     updateEffect = (params) => {
       const [lowHz, highHz] = [number(params, 'low_hz', 250), number(params, 'high_hz', 3000)].sort((x, y) => x - y);   // in order, as the server (eq 3)
       set(low.frequency, lowHz); set(high.frequency, highHz); set(mid.frequency, Math.sqrt(lowHz * highHz));
-      set(low.gain, level(params, 'low', 0)); set(mid.gain, level(params, 'mid', 0)); set(high.gain, level(params, 'high', 0));
+      set(low.gain, dbOf(params, 'low', 0)); set(mid.gain, dbOf(params, 'mid', 0)); set(high.gain, dbOf(params, 'high', 0));
     };
   } else if (type === 'peq') {
     const stages = Array.from({ length: 6 }, () => node(context.createBiquadFilter()));
@@ -181,8 +185,8 @@ export function liveEffectGraph(context, source, output, type, initial, tempo, i
   } else if (type === 'compressor') {
     const compressor = node(context.createDynamicsCompressor()), makeup = node(context.createGain()); input.connect(compressor).connect(makeup).connect(wet);
     updateEffect = (params) => {
-      set(compressor.threshold, level(params, 'threshold', -18)); set(compressor.ratio, clamp(number(params, 'ratio', 4), 1, 20));
-      set(compressor.attack, number(params, 'attack', 10) / 1000); set(compressor.release, number(params, 'release', 120) / 1000); set(makeup.gain, 10 ** (level(params, 'makeup', 0) / 20));
+      set(compressor.threshold, dbOf(params, 'threshold', -18)); set(compressor.ratio, clamp(number(params, 'ratio', 4), 1, 20));
+      set(compressor.attack, number(params, 'attack', 10) / 1000); set(compressor.release, number(params, 'release', 120) / 1000); set(makeup.gain, 10 ** (dbOf(params, 'makeup', 0) / 20));
     };
   } else if (type === 'duck') {
     // the dips are queued on the audio clock a few hundred ms ahead (live-clock-gate.mjs), so the pumping does not jitter when the page is busy
@@ -190,7 +194,7 @@ export function liveEffectGraph(context, source, output, type, initial, tempo, i
     let params = initial;
     const gate = createClockGate(context, gain.gain, {
       clock: playerClock, stepSeconds: () => 60 / Math.max(1, Number(tempo) || 120) / 4, map: tempoMap([{ beat: 0, bpm: Math.max(1, Number(tempo) || 120) }]), stepBeats: .25,
-      stepEvents: (k, step) => duckStepEvents(params.pattern, k, step, level(params, 'depth', 10), number(params, 'release', 160) / 1000),
+      stepEvents: (k, step) => duckStepEvents(params.pattern, k, step, dbOf(params, 'depth', 10), number(params, 'release', 160) / 1000),
     });
     updateEffect = (values) => { params = values; gate.reset(); gate.tick(); };
     disposers.push(gate.dispose);
@@ -324,8 +328,12 @@ export function liveEffectGraph(context, source, output, type, initial, tempo, i
     // echo[n] = x[n-L] + feedback * echo[n-L] like the server: the first echo is one delay line, the repeats go round a second one, shorter by the render quantum that Web Audio adds inside a loop
     const delay = node(context.createDelay(2)), loop = node(context.createDelay(2)), echo = node(context.createGain()), feedback = node(context.createGain()), quantum = 128 / context.sampleRate;
     input.connect(delay).connect(echo).connect(wet); echo.connect(feedback).connect(loop).connect(echo);
-    updateEffect = (params) => { const time = delaySeconds(params, context.sampleRate, tempo); set(delay.delayTime, time); set(loop.delayTime, Math.max(quantum, time - quantum)); set(feedback.gain, clamp(serverInt(params.feedback, 35), 0, 90) / 100); };
-    updateMix = (params) => { const gains = additiveMix(clamp(serverInt(params.mix, 30), 0, 100)); set(dry.gain, gains.dry); set(wet.gain, gains.wet); };   // the server adds the echo to the untouched dry sound
+    updateEffect = (params) => { const time = delaySeconds(params, context.sampleRate, tempo);
+      set(delay.delayTime, time); set(loop.delayTime, Math.max(quantum, time - quantum));
+      set(feedback.gain, clamp(serverDb(params.feedback, 35), 0, 90) / 100);
+      };
+    updateMix = (params) => { const gains = additiveMix(clamp(serverDb(params.mix, 30), 0, 100));
+      set(dry.gain, gains.dry); set(wet.gain, gains.wet); };   // the server adds the echo to the untouched dry sound
   } else if (type === 'master') {
     // the end of the song: the limiter of the render (LimiterCore, ceiling as the master of the build uses it), then a loudness meter (BS.1770, lufs-core.mjs); the target is a reference
     if (!workletReady(context)) throw new Error(`The live master: ${whyNot('worklet') || 'the audio worklets are not ready yet, try again in a moment.'}`);
@@ -374,15 +382,16 @@ export function liveEffectGraph(context, source, output, type, initial, tempo, i
     });
     merger.connect(wet);
     updateEffect = (params) => {
-      const periodMs = clamp(serverInt(params.period, 1500), 100, 10000), periodSamples = Math.max(2, Math.floor(periodMs * context.sampleRate / 1000));
+      const periodMs = clamp(serverDb(params.period, 1500), 100, 10000), periodSamples = Math.max(2, Math.floor(periodMs * context.sampleRate / 1000));
       for (const { delay, lfo, lfoGain, channel } of lanes) {
         delay.delayTime.value = Math.trunc(CHORUS_BASE_MS * context.sampleRate / 1000) / context.sampleRate;   // the base is fixed (whole samples, as on the server): no smoothing, or the first 100 ms would sweep in from 0
-        set(lfoGain.gain, Math.trunc(clamp(serverInt(params.depth, 5), 1, 15) * context.sampleRate / 1000) / context.sampleRate);   // the depth in whole samples (5 ms at 44.1 kHz is 220), as ModDelay on the server
+        const depthMs = clamp(serverDb(params.depth, 5), 1, 15);
+        set(lfoGain.gain, Math.trunc(depthMs * context.sampleRate / 1000) / context.sampleRate);   // the depth in whole samples (5 ms at 44.1 kHz is 220), as ModDelay on the server
         const offset = channel ? Math.floor(periodSamples / 4) : 0;
         lfo.set({ hz: 1000 / periodMs, type: 'triangle', key: `tri:${periodSamples}:${offset}`, wave: () => triangleWave(periodSamples, offset) });
       }
     };
-    updateMix = (params) => { const gains = linearMix(clamp(serverInt(params.mix, 50), 0, 100)); set(dry.gain, gains.dry); set(wet.gain, gains.wet); };
+    updateMix = (params) => { const gains = linearMix(clamp(serverDb(params.mix, 50), 0, 100)); set(dry.gain, gains.dry); set(wet.gain, gains.wet); };
   } else if (type === 'convolution') {
     if (!impulse) throw new Error('Choose an impulse response before previewing convolution.');
     // two convolvers behind a gain pair: a new impulse (length, normalize, another file) is loaded into the idle one and crossfaded in over about 30 ms,
@@ -534,9 +543,9 @@ export function effectGraph(context, source, output, type, params, tempo, durati
   if (type === 'eq') {
     const low = context.createBiquadFilter(), mid = context.createBiquadFilter(), high = context.createBiquadFilter();
     const [lowHz, highHz] = [number(params, 'low_hz', 250), number(params, 'high_hz', 3000)].sort((x, y) => x - y);   // in order, as the server (eq 3)
-    low.type = 'lowshelf'; low.frequency.value = lowHz; low.gain.value = level(params, 'low', 0);
-    mid.type = 'peaking'; mid.frequency.value = Math.sqrt(lowHz * highHz); mid.Q.value = .8; mid.gain.value = level(params, 'mid', 0);
-    high.type = 'highshelf'; high.frequency.value = highHz; high.gain.value = level(params, 'high', 0);
+    low.type = 'lowshelf'; low.frequency.value = lowHz; low.gain.value = dbOf(params, 'low', 0);
+    mid.type = 'peaking'; mid.frequency.value = Math.sqrt(lowHz * highHz); mid.Q.value = .8; mid.gain.value = dbOf(params, 'mid', 0);
+    high.type = 'highshelf'; high.frequency.value = highHz; high.gain.value = dbOf(params, 'high', 0);
     source.connect(low).connect(mid).connect(high).connect(output); return;
   }
   if (type === 'peq') {
@@ -559,13 +568,13 @@ export function effectGraph(context, source, output, type, params, tempo, durati
   }
   if (type === 'compressor') {
     const compressor = context.createDynamicsCompressor(), makeup = context.createGain();
-    compressor.threshold.value = level(params, 'threshold', -18); compressor.ratio.value = clamp(number(params, 'ratio', 4), 1, 20);
+    compressor.threshold.value = dbOf(params, 'threshold', -18); compressor.ratio.value = clamp(number(params, 'ratio', 4), 1, 20);
     compressor.attack.value = number(params, 'attack', 10) / 1000; compressor.release.value = number(params, 'release', 120) / 1000;
-    makeup.gain.value = 10 ** (level(params, 'makeup', 0) / 20); source.connect(compressor).connect(makeup).connect(output); return;
+    makeup.gain.value = 10 ** (dbOf(params, 'makeup', 0) / 20); source.connect(compressor).connect(makeup).connect(output); return;
   }
   if (type === 'duck') {
     const gain = context.createGain(); source.connect(gain).connect(output);
-    for (const event of duckAutomationEvents(params.pattern, level(params, 'depth', 10), number(params, 'release', 160), duration, tempo)) {
+    for (const event of duckAutomationEvents(params.pattern, dbOf(params, 'depth', 10), number(params, 'release', 160), duration, tempo)) {
       gain.gain.setValueAtTime(event.floor, event.start); gain.gain.linearRampToValueAtTime(1, event.end);
     }
     return;
@@ -587,9 +596,9 @@ export function effectGraph(context, source, output, type, params, tempo, durati
     const time = clamp(syncSamples(params, context.sampleRate, tempo) / context.sampleRate || number(params, 'time', 250) / 1000, .001, 2), quantum = 128 / context.sampleRate;
     delay.delayTime.value = time;
     loop.delayTime.value = Math.max(quantum, time - quantum);
-    feedback.gain.value = clamp(serverInt(params.feedback, 35), 0, 90) / 100;
+    feedback.gain.value = clamp(serverDb(params.feedback, 35), 0, 90) / 100;
     source.connect(delay).connect(effect); effect.connect(feedback).connect(loop).connect(effect);
-    wetDry(context, source, effect, output, clamp(serverInt(params.mix, 30), 0, 100), 'additive'); return;
+    wetDry(context, source, effect, output, clamp(serverDb(params.mix, 30), 0, 100), 'additive'); return;
   }
   if (type === 'chorus') {
     const delay = context.createDelay(.05), lfo = context.createOscillator(), lfoGain = context.createGain(), effect = context.createGain();

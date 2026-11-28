@@ -7,7 +7,7 @@ import { cutoffAlpha } from './one-pole.mjs';
 const clamp = (value, min, max) => Math.max(min, Math.min(max, value));
 const read = (value, fallback, min, max) => {
   const parsed = Number.parseFloat(String(value ?? '').replace(/dBFS|dB|%|Hz/gi, '').trim());
-  return clamp(Number.isFinite(parsed) ? Math.trunc(parsed) : fallback, min, max);   // the server reads whole numbers
+  return clamp(Number.isFinite(parsed) ? Math.round(parsed * 100) / 100 : fallback, min, max);   // the server keeps hundredths
 };
 
 /** The shaped value of one driven sample: hard clip or the soft curve x / (1 + |x|). */

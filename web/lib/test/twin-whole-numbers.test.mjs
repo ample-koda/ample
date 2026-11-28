@@ -9,5 +9,5 @@ test('a delay time with a decimal part echoes where the server echoes it', async
   const signal = new AbortController().signal;
   const echoed = await delayAudio({ sampleRate: rate, channels: [click] }, { time: '187.5 ms', feedback: '0%', mix: '100%' }, signal);
   const first = echoed.channels[0].findIndex((v, i) => i > 0 && Math.abs(v) > 1e-6);
-  assert.equal(first, Math.floor(187 * rate / 1000));
+  assert.equal(first, Math.floor(187.5 * rate / 1000));
 });

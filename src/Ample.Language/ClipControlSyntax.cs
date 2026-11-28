@@ -33,11 +33,11 @@ public static partial class ClipControlSyntax
         text = Plain(text);
         if (unit == "onoff" && text is "on" or "off") return true;
         if (IsCurve(text)) return true;
+        if (unit == "db") return decimal.TryParse(text, NumberStyles.AllowLeadingSign | NumberStyles.AllowDecimalPoint, CultureInfo.InvariantCulture, out decimal level) && level is >= -96m and <= 0m;
         if (!int.TryParse(text, NumberStyles.AllowLeadingSign, CultureInfo.InvariantCulture, out int value)) return false;
         return unit switch
         {
             "percent" or "onoff" => value is >= 0 and <= 100,
-            "db" => value is >= -96 and <= 0,
             "pan" => value is >= -100 and <= 100,
             _ => value is >= 0 and <= 127,
         };

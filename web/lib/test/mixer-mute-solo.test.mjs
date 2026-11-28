@@ -50,12 +50,12 @@ test('the offline browser mix leaves out muted and non-soloed inputs', async () 
   assert.equal(await at({ mutes: 'on off', solos: 'on off' }), 0);
 });
 
-test('a lane gain is rounded to whole decibels as the server reads it (ReadRoundedDb), in the live and the local mixer (bugs 1 and 3)', async () => {
-  const cases = [['-4.5', -5], ['-10.44', -10], ['6dB', 6], ['+3', 3], ['-0.5', -1], ['x', null], ['.5', null], ['', null]];
+test('a lane gain keeps its decimals as the server reads it, in the live and the local mixer (bugs 1 and 3)', async () => {
+  const cases = [['-4.5', -4.5], ['-10.44', -10.44], ['6dB', 6], ['+3', 3], ['-0.5', -0.5], ['x', null], ['.5', 0.5], ['', null]];
   for (const [text, db] of cases) assert.equal(roundedDb(text), db, text);
-  assert.equal(laneSettings({ gains: '-10.44 6dB' }, 2).map((lane) => lane.gainDb).join(' '), '-10 6');
+  assert.equal(laneSettings({ gains: '-10.44 6dB' }, 2).map((lane) => lane.gainDb).join(' '), '-10.44 6');
   const mixed = await mixAudioBuffers([{ audio: { sampleRate: 48000, channels: [Float32Array.from([0.5])] }, index: 0 }], { gains: '-10.44', pan: 'c' });
-  assert.ok(Math.abs(mixed.channels[0][0] - 0.5 * 10 ** (-10 / 20)) < 0.002, String(mixed.channels[0][0]));
+  assert.ok(Math.abs(mixed.channels[0][0] - 0.5 * 10 ** (-10.44 / 20)) < 0.002, String(mixed.channels[0][0]));
 });
 
 test('pan follows the square-root table of the server, also as a number and as left/right, in both mixers (bugs 2 and 3)', async () => {

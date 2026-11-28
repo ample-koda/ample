@@ -7,7 +7,7 @@ export function stretchWorkingSetBytes(frames, channels) { return frames * chann
 
 /** The speed in percent of every sample when it is automated (auto, lfo, env, or the points of a control), as Effects.cs: held between 25 and 400. Null for a plain speed. */
 export function speedCurve(value, samplesPerBar, rate, firstBar, length) {
-  const points = panPoints(value, samplesPerBar, rate);
+  const points = panPoints(value, samplesPerBar, rate, true);
   return points ? curveAt(points, Math.max(1, firstBar), samplesPerBar, length, (v) => Math.max(25, Math.min(400, v))) : null;
 }
 

@@ -874,6 +874,7 @@ public sealed class SamplerTests : IDisposable
         PlanRecord plan = rig.Bank.GetPlan(rig.Bank.GetTake(first.Blocks.Single(b => b.Block == "d").TakeId!).PlanId).Plan;
         Assert.Equal(["samples/kit/hat.wav", "samples/kit/kick.wav", "samples/kit/snare.wav"], plan.Inputs.Where(i => i.Kind == "sample").Select(i => i.Toolprint));
         Assert.All(plan.Inputs.Where(i => i.Kind == "sample"), i => Assert.StartsWith("sha256:", i.Id, StringComparison.Ordinal));
+        Assert.DoesNotContain(plan.Inputs, i => i.Id.StartsWith("sfz-reading:", StringComparison.Ordinal));
 
         BuildReport again = await rig.Engine.BuildAsync(Parser.Parse(song, EngineRig.Spec));
         Assert.All(again.Blocks, b => Assert.Equal("cached", b.Status));
@@ -1017,6 +1018,8 @@ public sealed class SamplerTests : IDisposable
         PlanRecord plan = rig.Bank.GetPlan(rig.Bank.GetTake(block.TakeId!).PlanId).Plan;
         Assert.Contains(plan.Inputs, i => i.Kind == "sample" && i.Toolprint == "samples/gtr.sfz");
         Assert.Contains(plan.Inputs, i => i.Kind == "sample" && i.Toolprint == "samples/gtr/a2.wav");
+        // how an SFZ file is read is part of the plan: the same file can mean something else after a change of the reader (607-A)
+        Assert.Contains(plan.Inputs, i => i.Kind == "setting" && i.Id == "sfz-reading:" + SampleSet.SfzReading);
     }
 
     [Fact]

@@ -104,24 +104,25 @@ internal static class ClipControls
             foreach ((string value, string unit) in gains)
             {
                 string text = Plain(value);
-                int[] curve = int.TryParse(text, NumberStyles.AllowLeadingSign, CultureInfo.InvariantCulture, out int constant) ? Enumerable.Repeat(Math.Clamp(constant, -96, 0), length).ToArray()
-                    : Automation.Is(text) ? Automation.CurveAt(Automation.ParseSamples(text, samplesPerBar, rate), r.FirstBar, samplesPerBar, length, v => Math.Clamp(v, -96, 0)) : new int[length];
+                int[] curve = Automation.Is(text)
+                    ? Automation.CurveAt(Automation.ParseSamples(text, samplesPerBar, rate, 100), r.FirstBar, samplesPerBar, length, v => Math.Clamp(v, -9600, 0))
+                    : Enumerable.Repeat(Math.Clamp(Ample.Language.Decibels.Hundredths(text, 0), -9600, 0), length).ToArray();   // hundredths of a dB
                 for (int i = 0; i < length; i++) db[i] += curve[i];
             }
 
             int[]? panCurve = pan is null ? null
-                : int.TryParse(Plain(pan), NumberStyles.AllowLeadingSign, CultureInfo.InvariantCulture, out int fixedPan) ? Enumerable.Repeat(Math.Clamp(fixedPan, -100, 100), length).ToArray()
-                : Automation.Is(Plain(pan)) ? Automation.CurveAt(Automation.ParseSamples(Plain(pan), samplesPerBar, rate), r.FirstBar, samplesPerBar, length, v => Math.Clamp(v, -100, 100)) : null;
+                : !Automation.Is(Plain(pan)) ? Enumerable.Repeat(Math.Clamp(Ample.Language.Decibels.Hundredths(Plain(pan), 0), -10000, 10000), length).ToArray()
+                : Automation.CurveAt(Automation.ParseSamples(Plain(pan), samplesPerBar, rate, 100), r.FirstBar, samplesPerBar, length, v => Math.Clamp(v, -10000, 10000));
             short[] left = new short[length], right = new short[length];
             for (int i = 0; i < length; i++)
             {
-                int gain = db[i] <= -60 ? 0 : FixedAudio.GainFromDb(db[i]);
+                int gain = db[i] <= -6000 ? 0 : FixedAudio.GainFromCentiDb(Math.Min(db[i], 1200));
                 long l = (long)channels.Left[i] * gain >> 15, rr = (long)(stereo ? channels.Right[i] : channels.Left[i]) * gain >> 15;
                 if (panCurve is not null)
                 {
-                    int position = panCurve[i] * PanTable.Range / 100;
-                    if (stereo) { l = l * PanTable.LeftGain(position) >> 15; rr = rr * PanTable.RightGain(position) >> 15; }   // a balance on a stereo sound
-                    else { long mono = l; l = mono * PanTable.LeftGain(position) >> 15; rr = mono * PanTable.RightGain(position) >> 15; }
+                    int position = panCurve[i] * PanTable.Range / 100;   // hundredths of a pan step
+                    if (stereo) { l = l * PanTable.LeftGainCenti(position) >> 15; rr = rr * PanTable.RightGainCenti(position) >> 15; }   // a balance on a stereo sound
+                    else { long mono = l; l = mono * PanTable.LeftGainCenti(position) >> 15; rr = mono * PanTable.RightGainCenti(position) >> 15; }
                 }
 
                 left[i] = (short)Math.Clamp(l, short.MinValue, short.MaxValue);

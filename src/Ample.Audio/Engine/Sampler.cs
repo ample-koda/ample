@@ -100,6 +100,12 @@ public sealed class SampleSet
     /// <summary>Gets a value indicating whether a project-relative or <c>pack:</c> value names an <c>.sfz</c> file rather than a folder of WAVs.</summary>
     public static bool IsSfz(string value) => value.EndsWith(".sfz", StringComparison.OrdinalIgnoreCase);
 
+    /// <summary>
+    /// The version of how an SFZ file is read, part of the plan of every block that reads one: the file can be the same and mean something else.
+    /// 2: tune and transpose are cents with their decimals and volume keeps its decimals (#1467, #1485; 607-A, 2026-11-28).
+    /// </summary>
+    public const string SfzReading = "2";
+
     /// <summary>Build warnings from reading the set (today: only an <c>.sfz</c> set has any — unread opcodes, AMP5394); empty for a plain WAV folder.</summary>
     public IReadOnlyList<string> Warnings { get; } = [];
 

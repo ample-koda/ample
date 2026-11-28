@@ -1,6 +1,7 @@
 using System.Text;
 using System.Text.Json.Nodes;
 using Ample.Audio.Random;
+using Ample.Language;
 
 namespace Ample.Audio.Engine;
 
@@ -103,7 +104,7 @@ public static class MidiEffects
     private static IEnumerable<JsonObject> Quantize(RenderRequest r, IReadOnlyList<JsonObject> notes, Func<string, string> text)
     {
         decimal grid = text("grid") switch { "1/4" => 1m, "1/8" => 0.5m, "1/32" => 0.125m, "1/8t" => 1m / 3m, _ => 0.25m };
-        int strength = Math.Clamp(Int(text("strength"), 100), 0, 100);
+        decimal strength = Math.Clamp(Decibels.Hundredths(text("strength"), 10000), 0, 10000) / 100m;
         foreach (JsonObject note in notes)
         {
             decimal beat = Beat(note, "beat", 0), length = Beat(note, "beats", 1);
@@ -133,7 +134,7 @@ public static class MidiEffects
     {
         decimal step = text("rate") switch { "1/4" => 1m, "1/8" => 0.5m, "1/32" => 0.125m, _ => 0.25m };
         int octaves = Math.Clamp(Int(text("octaves"), 1), 1, 4);
-        int gate = Math.Clamp(Int(text("gate"), 80), 10, 100);
+        decimal gate = Math.Clamp(Decibels.Hundredths(text("gate"), 8000), 1000, 10000) / 100m;
         string pattern = text("pattern");
         StableRng rng = new(r.Seed ^ 0x415250454747494FUL);
         foreach (IGrouping<(int Bar, decimal Beat), JsonObject> chord in notes.GroupBy(n => (n["bar"]?.GetValue<int>() ?? 1, Beat(n, "beat", 0))).OrderBy(g => g.Key.Item1).ThenBy(g => g.Key.Item2))

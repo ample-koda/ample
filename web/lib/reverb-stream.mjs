@@ -9,6 +9,8 @@ const MAX_SIZE_FACTOR = (60 + 100) / 110;
 
 const clamp = (input, minimum, maximum) => Math.max(minimum, Math.min(maximum, input));
 const value = (input, fallback) => { const parsed = Number.parseFloat(input); return Number.isFinite(parsed) ? parsed : fallback; };
+// the server keeps the decimals of a value to hundredths
+const hundredths = (input) => Math.round(input * 100) / 100;
 const inputPcm = (input) => Math.round(clamp(input * (input < 0 ? 32768 : 32767), -32768, 32767));
 
 /** One channel of the room. channel 1 (the right) has slightly longer lines. */
@@ -25,8 +27,8 @@ export class ReverbStream {
 
   /** Takes size (1..100), decay (0..95) and mix (0..100) from the block's parameters (text or numbers). */
   configure(params) {
-    const size = Math.trunc(clamp(value(params.size, 50), 1, 100)), decay = Math.trunc(clamp(value(params.decay, 60), 0, 95));
-    this.mix = Math.trunc(clamp(value(params.mix, 25), 0, 100));
+    const size = hundredths(clamp(value(params.size, 50), 1, 100)), decay = hundredths(clamp(value(params.decay, 60), 0, 95));
+    this.mix = hundredths(clamp(value(params.mix, 25), 0, 100));
     this.feedback = 22938 + Math.trunc(9175 * decay / 95);
     const g = this.feedback / 32768;
     this.gain = Math.round(32768 * Math.sqrt(0.5 * (1 - (g * g)) / COMBS.length));

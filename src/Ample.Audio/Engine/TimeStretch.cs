@@ -40,14 +40,14 @@ internal static class TimeStretch
     /// <summary>Plays the sound faster (above 100 percent) or slower (below), cut or padded with silence to the same length.</summary>
     internal static int[] Speed(int[] x, int percent, int rate)
     {
-        int clamped = Math.Clamp(percent, 25, 400);
-        return clamped == 100 ? x : Stretch(x, x.Length, clamped * 65536L / 100, rate);
+        int clamped = Math.Clamp(percent, 2500, 40000);   // hundredths of a percent
+        return clamped == 10000 ? x : Stretch(x, x.Length, clamped * 65536L / 10000, rate);
     }
 
     /// <summary>Changes playback speed along the output timeline while keeping its length; each overlapping grain follows the speed at its start.</summary>
     internal static int[] Speed(int[] x, int[] percent, int rate)
     {
-        if (percent.Length == 0 || percent.All(value => value == 100)) return x;
+        if (percent.Length == 0 || percent.All(value => value == 10000)) return x;
         int grain = Math.Max(64, rate / 20), hopOut = grain / 2;
         int[] window = new int[grain];
         for (int i = 0; i < grain; i++) window[i] = (int)(32768L * Math.Min(i, grain - i) * 2 / grain);
@@ -59,7 +59,7 @@ internal static class TimeStretch
             if (inPos >= x.Length) break;
             for (int i = 0; i < grain && outPos + i < y.Length; i++)
                 if (inPos + i < x.Length) y[outPos + i] += (int)((long)x[inPos + i] * window[i] >> 15);
-            inPosQ16 += (long)hopOut * Math.Clamp(percent[Math.Min(outPos, percent.Length - 1)], 25, 400) * 65536 / 100;
+            inPosQ16 += (long)hopOut * Math.Clamp(percent[Math.Min(outPos, percent.Length - 1)], 2500, 40000) * 65536 / 10000;
         }
 
         return y;

@@ -108,7 +108,7 @@ public sealed class LatencyCompensationTests : IDisposable
         // a loud click through the limiter keeps its place: the renderers look ahead over the whole file, they do not delay it
         using EngineRig rig = await EngineRig.CreateAsync();
         byte[] click = Wav.Encode([.. Enumerable.Range(0, 4410).Select(i => i == 2000 ? (short)30000 : (short)0)], 44100);
-        byte[] limited = Ample.Audio.Engine.AudioEffects.LimitAudio(click, -6);
+        byte[] limited = Ample.Audio.Engine.AudioEffects.LimitAudio(click, -600);
         short[] before = Wav.Decode(click).Samples, after = Wav.Decode(limited).Samples;
         Assert.Equal(Array.FindIndex(before, v => v != 0), Array.FindIndex(after, v => v != 0));
         Assert.Equal(before.Length, after.Length);

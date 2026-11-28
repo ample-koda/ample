@@ -3,10 +3,10 @@ import assert from 'node:assert/strict';
 import { volumeAudio } from '../clientside-volume.mjs';
 import { volumeCurve, gainQ15Wide, automationFocus } from '../volume-auto.mjs';
 
-test('volume applies common/channel gain, mono fold and output mutes (whole dB, as the server)', () => {
+test('volume applies common/channel gain, mono fold and output mutes (decimals kept, as the server)', () => {
   const audio = { sampleRate: 1, channels: [Float32Array.of(0.5), Float32Array.of(-0.5)] };
-  const result = volumeAudio(audio, { gain: '6.0206 dB', left_gain: '0 dB', right_gain: '-12.0412 dB', mono: 'off', left: 'on', right: 'on' });
-  assert.ok(Math.abs(result.channels[0][0] - 0.5 * 65381 / 32768) < 1e-6, 'the 6.0206 dB of the text is the 6 dB of the server');
+  const result = volumeAudio(audio, { gain: '6 dB', left_gain: '0 dB', right_gain: '-12 dB', mono: 'off', left: 'on', right: 'on' });
+  assert.ok(Math.abs(result.channels[0][0] - 0.5 * 65381 / 32768) < 1e-6, 'a 6 dB gain');
   assert.ok(Math.abs(result.channels[1][0] + 0.5 * 65381 / 32768 * 8231 / 32768) < 1e-6);
   const mono = volumeAudio(audio, { mono: 'on', left: 'on', right: 'off' });
   assert.equal(mono.channels[0][0], 0);

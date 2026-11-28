@@ -1,7 +1,7 @@
 import { modDelayAudio } from './clientside-mod-delay.mjs';
-import { serverInt } from './server-int.mjs';
+import { serverDb } from './server-int.mjs';
 
-const number = serverInt;   // the server reads whole numbers: "5.5 ms" is 5
+const number = serverDb;   // the server keeps the decimals
 
 /** AMPLE flanger: 3 ms base, 1–3 ms triangle modulation and bounded feedback. */
 export function flangerAudio(audio, params, signal) {

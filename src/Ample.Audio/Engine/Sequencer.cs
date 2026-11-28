@@ -3,7 +3,6 @@ using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
 using Ample.Audio.Instruments;
-using Ample.Audio.IO;
 using Ample.Audio.Midi;
 using Ample.Core.Abstractions;
 using Ample.Language;
@@ -26,7 +25,7 @@ public static class SequencerFiles
             if (!string.IsNullOrWhiteSpace(embedded)) text = embedded;
             else
             {
-                string path = ProjectPath.Resolve(projectRoot, value!);
+                string path = EngineFiles.Resolve(projectRoot, value!);
                 if (!File.Exists(path)) return [];
                 files.Add(path);
                 text = File.ReadAllText(path);
@@ -54,7 +53,7 @@ public static class SequencerFiles
                 if (set.Contains('/', StringComparison.Ordinal))
                 {
                     string folder = SampleSet.ResolveFolder(projectRoot, ampleRoot, set);
-                    if (Directory.Exists(folder)) foreach (string wav in Directory.EnumerateFiles(folder, "*.wav")) { more.Add(wav); setFiles?.Add(wav); }
+                    if (Directory.Exists(folder)) foreach (string wav in EngineFiles.FilesIn(folder, "*.wav")) { more.Add(wav); setFiles?.Add(wav); }
                 }
             }
 
@@ -78,7 +77,9 @@ internal sealed class SequencerRenderer : IBlockRenderer
     public string BlockType => "sequencer";
     public string Id => "builtin.sequencer";
     // the version of the GM renderer is part of it: a sequencer plays its gm channels with that renderer, so a new GM sound must build the sequencer again
-    public string Version => "4/gm" + new SampledInstruments.Gm().Version;   // 4: the llama voice uses EngineMath (the same bits on every machine)
+    // 6: vol and tune of a channel keep their decimals (#1467, #1485), so a sequence written before is a new take once (607-A); 5: a llama channel is read and its seed
+    // comes from a stable hash of its name (4: EngineMath)
+    public string Version => "6/gm" + new SampledInstruments.Gm().Version;
 
     public ValueTask<IReadOnlyList<RenderOutput>> RenderAsync(RenderRequest r, CancellationToken cancellationToken)
     {
@@ -95,7 +96,7 @@ internal sealed class SequencerRenderer : IBlockRenderer
         else
         {
             if (file.Length == 0) throw new AmpleException("AMP5380", "The sequencer has no sequence: choose a sequences/<name>.ampleseq file of the project (Add > Sequence in the project panel makes one), or keep the sequence in the song.");
-            string path = ProjectPath.Resolve(r.ProjectRoot, file);
+            string path = EngineFiles.Resolve(r.ProjectRoot, file);
             if (!File.Exists(path)) throw new AmpleException("AMP5380", $"The sequence file '{file}' is not in the project.");
             sequenceText = File.ReadAllText(path);
         }
@@ -118,9 +119,9 @@ internal sealed class SequencerRenderer : IBlockRenderer
             short[] mono = RenderChannel(r, seq, channel, length, cache, cancellationToken);
             rendered++;
             r.Report?.Invoke(new ProgressReport((double)rendered / playing.Count, $"{channel.Name} ({rendered}/{playing.Count})", 1));
-            int gain = FixedAudio.GainFromDb(Math.Clamp(Db(channel.Get("vol")), -60, 12));
-            int pan = Math.Clamp(Db(channel.Get("pan")), -PanTable.Range, PanTable.Range);
-            long left = (long)gain * PanTable.LeftGain(pan) >> 15, right = (long)gain * PanTable.RightGain(pan) >> 15;
+            int gain = FixedAudio.GainFromCentiDb(Math.Clamp(Decibels.Hundredths(channel.Get("vol"), 0), -6000, 1200));
+            int pan = Math.Clamp(Decibels.Hundredths(channel.Get("pan"), 0), -(PanTable.Range * 100), (PanTable.Range * 100));
+            long left = (long)gain * PanTable.LeftGainCenti(pan) >> 15, right = (long)gain * PanTable.RightGainCenti(pan) >> 15;
             IEnumerable<(int[] L, int[] R)> targets = lanes.Where(l => l.Value.Contains(channel.Name)).Select(l => laneBuffers[l.Key]);
             (int[] L, int[] R)[] into = [(mixL, mixR), .. targets];
             for (int i = 0; i < length; i++)
@@ -131,7 +132,7 @@ internal sealed class SequencerRenderer : IBlockRenderer
             }
         }
 
-        int master = FixedAudio.GainFromDb(Math.Clamp(Db(Value("gain")), -60, 12));
+        int master = FixedAudio.GainFromCentiDb(Math.Clamp(Decibels.Hundredths(Value("gain"), 0), -6000, 1200));
         List<RenderOutput> outputs = [new RenderOutput("mix", Encode(mixL, mixR, master, r.SampleRate))];
         foreach ((int lane, (int[] l, int[] rr)) in laneBuffers.OrderBy(x => x.Key)) outputs.Add(new RenderOutput("lane" + lane.ToString(CultureInfo.InvariantCulture), Encode(l, rr, master, r.SampleRate)));
         return ValueTask.FromResult<IReadOnlyList<RenderOutput>>(outputs);
@@ -149,7 +150,16 @@ internal sealed class SequencerRenderer : IBlockRenderer
         return StereoWav.Encode(new StereoBuffer(l, rr), rate);
     }
 
-    private static int Db(string text) => int.TryParse(text.Replace("dB", string.Empty, StringComparison.Ordinal).Trim(), NumberStyles.AllowLeadingSign, CultureInfo.InvariantCulture, out int v) ? v : 0;
+
+    // a setting of a channel that counts: a value that is not a whole number is an error, not the default without a word
+    private static int Whole(SeqChannel channel, string name, int fallback)
+    {
+        string text = channel.Get(name);
+        if (text.Length == 0) return fallback;
+        return int.TryParse(text, NumberStyles.AllowLeadingSign, CultureInfo.InvariantCulture, out int value)
+            ? value
+            : throw new AmpleException("AMP5351", $"The channel setting {name}={text} must be a whole number.");
+    }
 
     private static int Velocity(char c) => c switch { 'X' => 32768, 'x' => 26000, 'o' => 14000, >= '1' and <= '9' => 32768 * (c - '0') / 9, _ => 0 };
 
@@ -176,7 +186,7 @@ internal sealed class SequencerRenderer : IBlockRenderer
         int spb = r.SamplesPerBar;
         short[]? drum = channel.Type == "drum" ? Load(r, "sample", channel.Get("sample"), cache) : null;
         short[]? loop = channel.Type == "loop" ? Load(r, "file", channel.Get("file"), cache) : null;
-        int loopBars = Math.Max(1, int.TryParse(channel.Get("bars", "1"), NumberStyles.None, CultureInfo.InvariantCulture, out int lb) ? lb : 1);
+        int loopBars = Math.Max(1, Whole(channel, "bars", 1));
         SampleSet? set = null;
         Instrument? instrument = null;
         Dictionary<(string, int), short[]> shifted = [];
@@ -191,9 +201,9 @@ internal sealed class SequencerRenderer : IBlockRenderer
 
         string voicing = channel.Get("voicing", "open");
         if (channel.Type == "guitar" && voicing is not ("open" or "triad" or "power")) throw new AmpleException("AMP5351", $"voicing must be open, triad or power (found '{voicing}').");
-        int stagger = Math.Clamp(int.TryParse(channel.Get("stagger", "22"), NumberStyles.None, CultureInfo.InvariantCulture, out int st) ? st : 22, 0, 80) * r.SampleRate / 1000;
+        int stagger = Fine.Samples(Math.Clamp(Decibels.Hundredths(channel.Get("stagger", "22"), 2200), 0, 8000), r.SampleRate);
         string wave = channel.Get("wave", channel.Type == "bass" ? "saw" : channel.Type == "piano" ? "triangle" : "square");
-        int shift = int.TryParse(channel.Get("shift", channel.Type == "bass" ? "-12" : "0"), NumberStyles.AllowLeadingSign, CultureInfo.InvariantCulture, out int sh) ? sh : 0;
+        int shift = Whole(channel, "shift", channel.Type == "bass" ? -12 : 0);
         int counter = 0;
         Dictionary<string, IReadOnlyList<StructuredMidiNote>> parsed = new(StringComparer.Ordinal);
         Dictionary<string, (string[] Strums, string[] Chords)> guitarRows = new(StringComparer.Ordinal);
@@ -352,9 +362,12 @@ internal sealed class SequencerRenderer : IBlockRenderer
             }
         }
 
-        (double[] left, double[] right) = DelayLlama.Render(notes, settings, r.SampleRate, length, r.Seed ^ (ulong)channel.Name.GetHashCode(StringComparison.Ordinal), bend: bend, cancellationToken: cancellationToken);
+        (double[] left, double[] right) = DelayLlama.Render(notes, settings, r.SampleRate, length, r.Seed ^ LlamaSeed(channel.Name), bend: bend, cancellationToken: cancellationToken);
         return [.. left.Select((v, i) => (short)Math.Clamp(Math.Round((v + right[i]) / 2 * 32767), short.MinValue, short.MaxValue))];
     }
+
+    /// <summary>The seed part of a llama channel: a stable hash of its name (string.GetHashCode differs per process, so a take would sound different after a restart).</summary>
+    internal static ulong LlamaSeed(string name) => Ample.Audio.Random.SipHash24.Hash(0, 0, Encoding.UTF8.GetBytes(name));
 
     // the row of a guitar channel: strum bars (D d U u x .), then the word chords and one chord name for each bar
     private static (string[] Strums, string[] Chords) ParseGuitarRow(SeqChannel channel, SeqPattern pattern, string row)
