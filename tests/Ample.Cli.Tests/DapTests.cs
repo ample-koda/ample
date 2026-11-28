@@ -116,6 +116,97 @@ public sealed class DapTests
     }
 
     [Fact]
+    public async Task A_conditional_breakpoint_is_offered_and_does_not_stop_while_its_condition_is_false()
+    {
+        string folder = Path.Combine(Path.GetTempPath(), "ample-dap-c-" + Guid.NewGuid().ToString("N"));
+        try
+        {
+            using (OpenProject project = await ProjectStore.CreateAsync(
+                new PhysicalFileSystem(), new SystemClock(), new GuidV7Generator(), folder, "dap", null, CancellationToken.None))
+            {
+                _ = project;
+            }
+
+            string song = Path.Combine(folder, "nested.amplet");
+            await File.WriteAllTextAsync(song, NestedSong);
+            using AnonymousPipeServerStream toAdapter = new(PipeDirection.Out);
+            using AnonymousPipeServerStream fromAdapter = new(PipeDirection.In);
+            using AnonymousPipeClientStream adapterIn = new(PipeDirection.In, toAdapter.ClientSafePipeHandle);
+            using AnonymousPipeClientStream adapterOut = new(PipeDirection.Out, fromAdapter.ClientSafePipeHandle);
+            using DapCommands.DapSession session = new(adapterIn, adapterOut);
+            Task adapter = Task.Run(() => session.RunAsync(CancellationToken.None));
+
+            Send(toAdapter, 1, "initialize");
+            Assert.True((bool?)ReadUntil(fromAdapter, m => (int?)m["request_seq"] == 1)["body"]!["supportsConditionalBreakpoints"]);
+            ReadUntil(fromAdapter, m => (string?)m["event"] == "initialized");
+            Send(toAdapter, 2, "launch", new JsonObject { ["program"] = song });
+            JsonObject conditional = new() { ["line"] = 4, ["condition"] = "marker == 999" };   // marker is 5 in the caller
+            Send(toAdapter, 3, "setBreakpoints", new JsonObject { ["source"] = new JsonObject { ["path"] = song }, ["breakpoints"] = new JsonArray(conditional) });
+            Send(toAdapter, 4, "configurationDone");
+            Assert.Equal("terminated", (string?)ReadUntil(fromAdapter, m => (string?)m["event"] is "stopped" or "terminated")["event"]);
+            Send(toAdapter, 5, "disconnect");
+            await adapter.WaitAsync(TimeSpan.FromSeconds(20));
+        }
+        finally
+        {
+            try { Directory.Delete(folder, true); }
+            catch (IOException) { }
+        }
+    }
+
+    [Fact]
+    public async Task A_condition_that_cannot_be_read_is_not_verified_and_its_first_stop_says_why_in_the_console()
+    {
+        string folder = Path.Combine(Path.GetTempPath(), "ample-dap-u-" + Guid.NewGuid().ToString("N"));
+        try
+        {
+            using (OpenProject project = await ProjectStore.CreateAsync(
+                new PhysicalFileSystem(), new SystemClock(), new GuidV7Generator(), folder, "dap", null, CancellationToken.None))
+            {
+                _ = project;
+            }
+
+            string song = Path.Combine(folder, "nested.amplet");
+            await File.WriteAllTextAsync(song, NestedSong);
+            using AnonymousPipeServerStream toAdapter = new(PipeDirection.Out);
+            using AnonymousPipeServerStream fromAdapter = new(PipeDirection.In);
+            using AnonymousPipeClientStream adapterIn = new(PipeDirection.In, toAdapter.ClientSafePipeHandle);
+            using AnonymousPipeClientStream adapterOut = new(PipeDirection.Out, fromAdapter.ClientSafePipeHandle);
+            using DapCommands.DapSession session = new(adapterIn, adapterOut);
+            Task adapter = Task.Run(() => session.RunAsync(CancellationToken.None));
+
+            Send(toAdapter, 1, "initialize");
+            Assert.True((bool?)ReadUntil(fromAdapter, m => (int?)m["request_seq"] == 1)["body"]!["supportsConditionalBreakpoints"]);
+            ReadUntil(fromAdapter, m => (string?)m["event"] == "initialized");
+            Send(toAdapter, 2, "launch", new JsonObject { ["program"] = song });
+            JsonObject conditional = new() { ["line"] = 4, ["condition"] = "marker ==" };   // no value after ==: it cannot be read
+            Send(toAdapter, 3, "setBreakpoints", new JsonObject { ["source"] = new JsonObject { ["path"] = song }, ["breakpoints"] = new JsonArray(conditional) });
+            JsonNode answer = ReadUntil(fromAdapter, m => (int?)m["request_seq"] == 3)["body"]!["breakpoints"]![0]!;
+            Assert.False((bool?)answer["verified"]);
+            Assert.Contains("is not a condition", (string?)answer["message"], StringComparison.Ordinal);
+            Send(toAdapter, 4, "configurationDone");
+            JsonNode said = ReadUntil(fromAdapter, m => (string?)m["event"] is "stopped" or "terminated"
+                || ((string?)m["event"] == "output" && ((string?)m["body"]?["output"] ?? string.Empty).Contains("cannot be read", StringComparison.Ordinal)));
+            Assert.Equal("output", (string?)said["event"]);   // said before the stop
+            Assert.Contains("nested.amplet:4", (string?)said["body"]!["output"], StringComparison.Ordinal);
+            Assert.Equal("stopped", (string?)ReadUntil(fromAdapter, m => (string?)m["event"] is "stopped" or "terminated")["event"]);
+            for (int seq = 6; ; seq++)   // the helper may run more than once: continue until the build ends
+            {
+                Assert.True(seq < 50, "the build did not end");
+                Send(toAdapter, seq, "continue", new JsonObject { ["threadId"] = 1 });
+                if ((string?)ReadUntil(fromAdapter, m => (string?)m["event"] is "stopped" or "terminated")["event"] == "terminated") break;
+            }
+            Send(toAdapter, 5, "disconnect");
+            await adapter.WaitAsync(TimeSpan.FromSeconds(20));
+        }
+        finally
+        {
+            try { Directory.Delete(folder, true); }
+            catch (IOException) { }
+        }
+    }
+
+    [Fact]
     public async Task A_breakpoint_in_a_component_file_stops_there_with_the_component_name_as_frame()
     {
         string folder = Path.Combine(Path.GetTempPath(), "ample-dap-c-" + Guid.NewGuid().ToString("N"));

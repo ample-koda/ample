@@ -17,8 +17,8 @@ namespace Ample.Audio.Engine;
 public static class EngineFiles
 {
     private static readonly PhysicalFileSystem Disk = new();
-    // paths compare as the file system does: without case on Windows, with case elsewhere
-    private static readonly StringComparer PathComparer = OperatingSystem.IsWindows() ? StringComparer.OrdinalIgnoreCase : StringComparer.Ordinal;
+    // paths compare as the file system does (PathNames: the one rule)
+    private static readonly StringComparer PathComparer = Ample.Core.Abstractions.PathNames.Comparer;
     private static readonly ConcurrentDictionary<string, string[]> LinkRoots = new(PathComparer);
 
     /// <summary>Resolves a path a block names inside the project folder it is built in.</summary>

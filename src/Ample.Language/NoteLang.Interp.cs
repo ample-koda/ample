@@ -1199,7 +1199,17 @@ public static partial class NotePipeline
                 List<DebugVariable> variables = Describe(env);
                 List<IReadOnlyList<DebugVariable>> frames = [variables];
                 for (int k = callerEnvs.Count - 1; k >= 0; k--) frames.Add(callerEnvs[k] is { } callerEnv ? Describe(callerEnv) : []);
-                debug(new DebugStop(statement.Start, statement.End, SiteOfRange(statement.Start, statement.End), StackSnapshot()) { Variables = variables, FrameVariables = frames });
+                // a debugger may keep the build waiting here: that time is not the pipeline's, so its time budget does not count it
+                Legacy.PauseClock();
+                try
+                {
+                    SourceSite? site = SiteOfRange(statement.Start, statement.End);
+                    debug(new DebugStop(statement.Start, statement.End, site, StackSnapshot()) { Variables = variables, FrameVariables = frames });
+                }
+                finally
+                {
+                    Legacy.ResumeClock();
+                }
             }
             switch (statement)
             {
