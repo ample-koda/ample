@@ -9,7 +9,7 @@ import { barBeats } from './meter.mjs';
  */
 export async function panAudio(audio, params, signal, tempo = 120, firstBar = 1) {
   if (params.enabled === 'off') return audio;
-  const rate = audio.sampleRate, samplesPerBar = Math.floor(rate * (barBeats() * 60) / (Number(tempo) || 120)), points = panPoints(params.pan, samplesPerBar, rate);
+  const rate = audio.sampleRate, samplesPerBar = Math.floor(rate * (barBeats() * 60) / (Number(tempo) || 120)), points = panPoints(params.pan, samplesPerBar, rate, true);
   if (points) {
     const stereo = audio.channels.length > 1, from = stereo ? audio.channels.slice(0, 2) : [audio.channels[0], audio.channels[0]], curves = ['left', 'right'].map((side) => panCurve(points, Math.max(1, firstBar), samplesPerBar, side, stereo)), result = [];
     for (let channel = 0; channel < 2; channel++) {
@@ -24,7 +24,7 @@ export async function panAudio(audio, params, signal, tempo = 120, firstBar = 1)
     }
     return { sampleRate: rate, channels: result };
   }
-  const pan = Math.max(-32, Math.min(32, Number.parseInt(params.pan, 10) || 0));
+  const pan = Math.max(-32, Math.min(32, Number.parseFloat(params.pan) || 0));
   const { left: leftScale, right: rightScale } = panGains(pan, audio.channels.length > 1);   // the table of the server (PanTable)
   const channels = audio.channels.length > 1 ? audio.channels.slice(0, 2) : [audio.channels[0], audio.channels[0]], result = [];
   for (let channel = 0; channel < 2; channel++) {

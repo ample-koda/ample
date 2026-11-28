@@ -29,8 +29,8 @@ internal sealed class SendRenderer : IBlockRenderer
 
             stereo |= ChannelAudio.IsStereo(input);
             (StereoBuffer buffer, rate) = ChannelAudio.Decode(input);
-            int db = levels.Length >= i && int.TryParse(levels[i - 1].Replace("dB", string.Empty, StringComparison.Ordinal), System.Globalization.NumberStyles.AllowLeadingSign, System.Globalization.CultureInfo.InvariantCulture, out int parsed) ? Math.Clamp(parsed, -60, 12) : -12;
-            int send = db <= -60 ? 0 : FixedAudio.GainFromDb(db);
+            int db = Math.Clamp(Ample.Language.Decibels.Hundredths(levels.Length >= i ? levels[i - 1] : null, -1200), -6000, 1200);
+            int send = db <= -6000 ? 0 : FixedAudio.GainFromCentiDb(db);
             for (int n = 0; n < length && n < buffer.Left.Length; n++)
             {
                 throughLeft[n] += buffer.Left[n];

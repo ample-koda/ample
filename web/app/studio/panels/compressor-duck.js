@@ -1,5 +1,5 @@
 import { infoNote, infoToggle } from './info.js';
-import { clamp, compressorOutput, duckGain, releaseInSteps, wholeDb } from '../../../lib/studio-math.js';
+import { clamp, compressorOutput, duckGain, releaseInSteps } from '../../../lib/studio-math.js';
 import { el } from '../../ui.js';
 import { knob } from '../knob.js';
 import { registerStudioPanel } from './registry.js';
@@ -11,8 +11,7 @@ const ns = 'http://www.w3.org/2000/svg';
 const valueOf = (params, key, fallback) => { const value = Number.parseFloat(String(params[key] ?? '').replace(/[a-z ]/gi, '')); return Number.isFinite(value) ? value : fallback; };
 // a knob draws its own name and its value is a button: inside a label every click on the knob would also click that button (issue 188)
 const control = (label, widget) => el(widget.classList?.contains('studio-knob') ? 'div' : 'label', { className: 'studio-panel-control' }, [el('span', { textContent: label }), widget]);
-// a level the effect uses in whole decibels is written rounded, as shown (wholeDb)
-const places = (context, name, unit) => (unit === 'dB' && !wholeDb(context.type, name) ? 1 : 0);
+const places = (context, name, unit) => (unit === 'dB' ? 1 : 0);
 const write = (context, name, value, unit = '') => context.commit(name, `${typeof value === 'number' ? Number(value.toFixed(places(context, name, unit))) : value}${unit ? ` ${unit}` : ''}`);
 const svg = (tag, attributes) => { const node = document.createElementNS(ns, tag); Object.entries(attributes).forEach(([name, value]) => node.setAttribute(name, String(value))); return node; };
 

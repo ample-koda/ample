@@ -11,7 +11,7 @@ export function pitchWorkingSetBytes(frames, channels, method) { return frames *
  */
 export function pitchCurve(text, rangeText, sampleRate, tempo, firstBar, length) {
   const samplesPerBar = Math.floor(barBeats() * 60 * sampleRate * 1000 / Math.round(tempo * 1000));
-  const points = panPoints(text, samplesPerBar, sampleRate);
+  const points = panPoints(text, samplesPerBar, sampleRate, true);
   if (!points) throw new Error('Only a pitch curve with points is previewed here.');
   const range = Math.min(48, Math.max(0, Number.parseInt(String(rangeText ?? '').replace(/^"|"$/g, ''), 10) || 0));
   // the engine joins the points in hundredths of a semitone (whole numbers)

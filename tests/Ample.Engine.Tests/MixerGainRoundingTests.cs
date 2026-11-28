@@ -3,7 +3,7 @@ using Ample.Engine.Engine;
 
 namespace Ample.Core.Tests;
 
-/// <summary>The levels of a mixer are in whole decibels: an entry with a decimal part rounds to the nearest one (it used to count as 0 dB without a word).</summary>
+/// <summary>The levels of a mixer keep their decimals.</summary>
 public class MixerGainRoundingTests
 {
     private static async Task<short[]> MixAsync(string gains)
@@ -21,17 +21,15 @@ public class MixerGainRoundingTests
     }
 
     [Theory]
-    [InlineData("-4.5", "-5")]
-    [InlineData("-4.4", "-4")]
-    [InlineData("-4.6", "-5")]
-    [InlineData("-5.0", "-5")]
-    [InlineData("-4.5dB", "-5")]
-    [InlineData("+2.5", "3")]
-    public async Task A_decimal_gain_is_the_nearest_whole_decibel(string written, string whole)
+    [InlineData("-4.5", "-4", "-5")]
+    [InlineData("-0.5dB", "0", "-1")]
+    [InlineData("+2.5", "2", "3")]
+    public async Task A_decimal_gain_lies_between_the_whole_decibels(string written, string low, string high)
     {
-        short[] expected = await MixAsync("0 " + whole);
-        Assert.Equal(expected, await MixAsync("0 " + written));
-        Assert.NotEqual(await MixAsync("0 0"), await MixAsync("0 " + written));
+        short[] mixed = await MixAsync("0 " + written);
+        Assert.NotEqual(await MixAsync("0 " + low), mixed);
+        Assert.NotEqual(await MixAsync("0 " + high), mixed);
+        Assert.Equal(await MixAsync("0 -5"), await MixAsync("0 -5.0 dB".Replace(" dB", "dB", StringComparison.Ordinal)));
     }
 
     [Fact]

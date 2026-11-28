@@ -1,7 +1,7 @@
 import { modDelayAudio } from './clientside-mod-delay.mjs';
-import { serverInt } from './server-int.mjs';
+import { serverDb } from './server-int.mjs';
 
-const number = serverInt;   // the server reads whole numbers: "5.5 ms" is 5
+const number = serverDb;   // the server keeps the decimals
 
 /** AMPLE chorus: 20 ms base, 1–15 ms triangle modulation, no feedback. */
 export function chorusAudio(audio, params, signal) {

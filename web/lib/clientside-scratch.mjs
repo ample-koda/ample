@@ -5,7 +5,8 @@ export function scratchWorkingSetBytes(frames, channels) {
 }
 
 export function processScratchBuffer(inputChannels, params, sampleRate, samplesPerBar, firstBar, signal) {
-  const groups = parseGroups(params.pattern), bars = parseBars(params.bars), depth = Math.trunc(clamp(read(params.depth, 120), 10, 600) * sampleRate / 1000), mix = Math.trunc(clamp(read(params.mix, 100), 0, 100));
+  const groups = parseGroups(params.pattern), bars = parseBars(params.bars), depth = Math.trunc(clamp(Number.parseFloat(params.depth ?? 120) || 120, 10, 600) * sampleRate / 1000);
+  const mix = clamp(Number.parseFloat(params.mix ?? 100) || 0, 0, 100);
   return inputChannels.map((input) => {
     const frames = input.length, source = new Int32Array(frames), output = new Float32Array(frames);
     for (let i = 0; i < frames; i++) { if ((i & 0xFFFF) === 0) signal?.throwIfAborted(); source[i] = inputPcm(input[i]); output[i] = source[i] / 32768; }

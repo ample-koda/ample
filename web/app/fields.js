@@ -16,7 +16,7 @@ import { parentFolder } from '../lib/filepicker-model.mjs';
 import { parseVoiceMap, voiceSamplePath } from '../lib/stepseq-model.js';
 
 const MAX_SEED = 18446744073709551615n;
-import { channelCount, isNumeric, joinChannels, rangeOf, readNumber, splitChannels, stripUnit, wholeDb, withUnit } from '../lib/numfield-model.js';
+import { channelCount, isNumeric, joinChannels, rangeOf, readNumber, splitChannels, stripUnit, withUnit } from '../lib/numfield-model.js';
 
 let listId = 0;
 
@@ -26,10 +26,10 @@ export function kindOf(name, meta) {
   return isNumeric(name, meta) ? 'number' : 'text';
 }
 
-function select(options, value, disabled, title, onPick) {
+function select(options, value, disabled, title, onPick, emptyLabel = '') {
   const known = options.includes(value) || value === '';
   const s = el('select', { disabled, title });
-  if (value === '') s.append(el('option', { value: '', textContent: 'choose...', selected: true }));
+  if (value === '' || emptyLabel) s.append(el('option', { value: '', textContent: emptyLabel || 'choose...', selected: value === '' }));
   options.forEach((o) => s.append(el('option', { value: o, textContent: o, selected: o === value })));
   if (!known) s.append(el('option', { value, textContent: `${value} (not in the list)`, selected: true }));
   s.onchange = () => onPick(s.value);
@@ -148,7 +148,12 @@ export function fieldFor(k, meta, value, o) {
       // a component writes its numbers tight (-3dB, 35%), the built-in blocks with a space (-3 dB)
       return numberField({ value: stripUnit(value, meta?.unit), range: rangeOf(k, meta), unit: meta?.unit, disabled: o.disabled, title, onCommit: (t) => commit(meta?.tight && meta.unit ? `${t}${meta.unit}` : withUnit(t, meta?.unit)) });
     }
-    case 'choice': return meta.quoted ? select(meta.options ?? [], String(value).replace(/^"|"$/g, ''), o.disabled, title, (v) => commit(`"${v}"`)) : select(meta.options ?? [], value, o.disabled, title, commit);
+    case 'choice': {
+      const empty = o.tpl === 'speech' && k === 'voice' ? '(default)' : '';
+      return meta.quoted
+        ? select(meta.options ?? [], String(value).replace(/^"|"$/g, ''), o.disabled, title, (v) => commit(v === '' ? '' : `"${v}"`), empty)
+        : select(meta.options ?? [], value, o.disabled, title, commit, empty);
+    }
     case 'combo': return combo(meta.options ?? [], value, o.disabled, title, meta.placeholder, commit);
     case 'engine': return engineField({ blockType: o.tpl, value, disabled: o.disabled, title, commit: (text) => commit(text === '' ? '' : `"${text}"`) });
     case 'seed': {
@@ -182,7 +187,7 @@ export function fieldFor(k, meta, value, o) {
             disabled: o.disabled,
             title: `input ${i + 1}, ${meta.unit || ''}`,
             // the renderer reads whole dB only: a typed fraction is saved as the whole number it plays as
-            onCommit: (t) => write(meta.unit === 'dB' ? wholeDb(t) : t),
+            onCommit: (t) => write(meta.unit === 'dB' ? String(t).trim().replace(/\s*dB$/i, '') : t),
           });
         row.append(el('div', { className: 'chan' }, [label, control]));
       });

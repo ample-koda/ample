@@ -15,6 +15,19 @@ public static class PanTable
     /// <summary>Gets the right gain (Q15) for a pan position, clamped to the range.</summary>
     public static int RightGain(int pan) => Right[Math.Clamp(pan, -Range, Range) + Range];
 
+    /// <summary><see cref="LeftGain"/> for a position in hundredths: between two positions the gain is interpolated.</summary>
+    public static int LeftGainCenti(int centiPan) => Between(Left, centiPan);
+
+    /// <summary><see cref="RightGain"/> for a position in hundredths.</summary>
+    public static int RightGainCenti(int centiPan) => Between(Right, centiPan);
+
+    private static int Between(int[] table, int centiPan)
+    {
+        int at = Math.Clamp(centiPan, -Range * 100, Range * 100) + (Range * 100);
+        int low = at / 100, part = at % 100;
+        return part == 0 ? table[low] : table[low] + ((table[low + 1] - table[low]) * part / 100);
+    }
+
     /// <summary>Applies Q15 gain to a sample.</summary>
     public static int Apply(int sample, int gainQ15) => (int)((long)sample * gainQ15 >> 15);
 

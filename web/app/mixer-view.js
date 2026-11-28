@@ -173,8 +173,11 @@ function laneStrip(node, i, ctx) {
   const lane = laneOf(graph, node.id, i);
   const src = lane?.source;
   const name = src ? (src.title || src.id) : '';
-  const readout = el('output', { textContent: `${Number(gains[i]) || 0} dB` });
-  const range = el('input', { type: 'range', className: 'mixfader', min: '-60', max: '12', step: '1', value: String(Number(gains[i]) || 0), 'aria-label': `${node.id} input ${i + 1} gain${name ? ` (${name})` : ''}`, 'aria-valuetext': `${Number(gains[i]) || 0} dB`, title: 'Gain in dB (double-click: 0 dB)' });
+  const readout = el('output', { textContent: `${Number.parseFloat(gains[i]) || 0} dB` });
+  const range = el('input', {
+    type: 'range', className: 'mixfader', min: '-60', max: '12', step: '0.1', value: String(Number.parseFloat(gains[i]) || 0),
+    'aria-label': `${node.id} input ${i + 1} gain${name ? ` (${name})` : ''}`, 'aria-valuetext': `${Number(gains[i]) || 0} dB`,
+    title: 'Gain in dB (double-click: 0 dB)' });
   // while the fader moves it is heard at once when the live chain of this mixer plays; the song is written on release (change)
   range.oninput = () => { readout.textContent = `${range.value} dB`; range.setAttribute('aria-valuetext', `${range.value} dB`); const live = [...gains]; live[i] = range.value; chainPreview(node.id, 'gains', `"${live.join(' ')}"`); };
   range.onchange = () => { gains[i] = range.value; writeGains(node, gains); };
@@ -227,7 +230,10 @@ function stripFor(node, graph) {
     const isMaster = node.tpl === 'master', pname = isMaster ? 'limiter' : 'gain', lo = isMaster ? -12 : -60, hi = isMaster ? 0 : 12;
     const gain = Number.parseFloat(String(node.params[pname] ?? (isMaster ? '-1' : '0')).replace(/"/g, '')) || 0;
     const readout = el('output', { textContent: `${gain} dB` });
-    const range = el('input', { type: 'range', className: 'mixfader mixstripfader', min: String(lo), max: String(hi), step: '1', value: String(gain), 'aria-label': isMaster ? `${node.id} limiter ceiling` : `${node.id} gain`, 'aria-valuetext': `${gain} dB`, title: isMaster ? 'Level of the master: the ceiling of its limiter in dB (double-click: -1 dB)' : 'Gain in dB (double-click: 0 dB)' });
+    const range = el('input', {
+      type: 'range', className: 'mixfader mixstripfader', min: String(lo), max: String(hi), step: '0.1',
+      value: String(gain), 'aria-label': isMaster ? `${node.id} limiter ceiling` : `${node.id} gain`,
+      'aria-valuetext': `${gain} dB`, title: isMaster ? 'Level of the master: the ceiling of its limiter in dB (double-click: -1 dB)' : 'Gain in dB (double-click: 0 dB)' });
     range.oninput = () => { readout.textContent = `${range.value} dB`; range.setAttribute('aria-valuetext', `${range.value} dB`); };
     range.onchange = () => edit([{ type: 'setParameter', block: node.id, name: pname, value: isMaster ? `"${range.value} dB"` : range.value }]);
     range.ondblclick = () => { range.value = isMaster ? '-1' : '0'; range.dispatchEvent(new Event('change')); readout.textContent = `${range.value} dB`; };

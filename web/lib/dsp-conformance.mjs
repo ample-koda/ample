@@ -46,6 +46,10 @@ export async function offlineDeviations(vectors = loadVectors()) {
  * offline: the JS port of "Build and play preview"; live: the Web Audio graph or worklet of the live chain.
  */
 export const OFFLINE_LIMITS_DB = {
+  'reverb~decimals': -78, 'gate~decimals': -117, 'limiter~decimals': -78, 'deesser~decimals': -56, 'eq~decimals': -56,
+  'filter~decimals': -57, 'compressor~decimals': -72, 'delay~decimals': -82, 'distortion~decimals': -71, 'chorus~decimals': -73,
+  'flanger~decimals': -71, 'phaser~decimals': -67, 'pan~decimals': -78, 'width~decimals': -79, 'volume~decimals': -76,
+  'pan~decimalcurve': -78, 'volume~decimalcurve': -74,
   reverb: -70, gate: -60, limiter: -78, deesser: -50, eq: -55, peq: -80, filter: -55, compressor: -70, delay: -75, distortion: -70, chorus: -77, flanger: -70, phaser: -60, pan: -75, width: -75, volume: -70, tremolo: -75,
   'chorus~deep': -74, 'volume~auto': -75, 'volume~fadeout': -75, 'volume~fadein': -75, 'volume~lfo': -70, 'volume~fractional': -68, 'delay~odd': -75, 'filter~highpass': -54, 'filter~sweep': -66, 'filter~resonant': -86, 'filter~slope24': -86, 'pan~lfo': -78, 'pan~auto': -78,
 };

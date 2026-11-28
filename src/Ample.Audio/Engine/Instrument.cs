@@ -7,7 +7,7 @@ namespace Ample.Audio.Engine;
 /// <param name="KeyHi">Highest note played from this region without nearest-note fallback.</param>
 /// <param name="VelLo">Lowest velocity (0..32768) of the region.</param>
 /// <param name="VelHi">Highest velocity (0..32768) of the region.</param>
-/// <param name="Tune">Extra tuning in semitones.</param>
+/// <param name="Tune">Extra tuning in cents (hundredths of a semitone).</param>
 /// <param name="GainQ15">Extra gain, 32768 is unity.</param>
 /// <param name="LoopMode">Loop mode: <c>none</c> (the only one played so far).</param>
 /// <param name="LoopStart">Loop start in samples.</param>

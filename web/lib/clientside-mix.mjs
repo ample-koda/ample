@@ -1,6 +1,6 @@
 import { limiterAudio } from './clientside-limiter.mjs';
 import { pause } from './yield-slice.mjs';
-import { serverRoundedDb } from './server-int.mjs';
+import { serverDb } from './server-int.mjs';
 import { audibleLanes, balanceGains, panValue, roundedDb } from './live-mixer.mjs';
 import { barBeats } from './meter.mjs';
 
@@ -71,7 +71,7 @@ export async function sendAudioBuffers(inputs, options, signal) {
 /** Limits before slicing, like the server master; target is a loudness reference only. */
 export async function masterAudioBuffer(audio, options, tempo, signal) {
   if (options.enabled === 'off') return audio;
-  const limited = await limiterAudio(audio, { ceiling: Math.max(-12, Math.min(0, serverRoundedDb(options.limiter, -1))), release: 100, lookahead: 5 }, signal);
+  const limited = await limiterAudio(audio, { ceiling: Math.max(-12, Math.min(0, serverDb(options.limiter, -1))), release: 100, lookahead: 5 }, signal);
   let first = Math.max(1, Number.parseInt(options.slice_from, 10) || 1);
   let end = Number.parseInt(options.slice_to, 10) || Math.ceil(audio.channels[0].length / (audio.sampleRate * (barBeats() * 60) / tempo));
   if (end < first) throw new Error('The master slice ends before it starts.');

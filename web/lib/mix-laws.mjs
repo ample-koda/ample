@@ -3,7 +3,7 @@
 /** Pan gains like PanTable: position -32..32, left = sqrt((64 - i) / 64), right = sqrt(i / 64) with i = pan + 32 (a power split, not sin/cos).
  *  A stereo sound is balanced: both gains are divided by the centre gain and capped at 1 (the near side is left alone). */
 export function panGains(pan, stereo) {
-  const i = Math.max(-32, Math.min(32, Math.trunc(pan) || 0)) + 32;
+  const i = Math.max(-32, Math.min(32, Number(pan) || 0)) + 32;
   const left = Math.sqrt((64 - i) / 64), right = Math.sqrt(i / 64);
   return stereo ? { left: Math.min(1, left / Math.SQRT1_2), right: Math.min(1, right / Math.SQRT1_2) } : { left, right };
 }

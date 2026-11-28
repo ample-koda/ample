@@ -82,6 +82,45 @@ public static class FixedAudio
     /// <summary>Gets the Q15 gain (32768 = 1.0) for a whole number of decibels from -60 to +48 (the volume block: a very quiet recording needs more than +12 dB).</summary>
     public static int GainFromDbWide(int db) => GainQ15[Math.Clamp(db, -60, WideMaxDb) + 60];
 
+    // 10^(1/2000), one hundredth of a decibel, as e^(ln 10 / 2000) summed in decimal: the same on every machine
+    private static readonly decimal[] CentiFactors = BuildCentiFactors();
+
+    /// <summary>The Q15 gain for hundredths of a decibel, -60 to +48 dB. A whole number of decibels gives the table's own value.</summary>
+    /// <param name="centiDb">The level in hundredths of a decibel (-350 is -3.5 dB).</param>
+    /// <returns>The gain (32768 is 0 dB).</returns>
+    public static int GainFromCentiDb(int centiDb)
+    {
+        centiDb = Math.Clamp(centiDb, -6000, WideMaxDb * 100);
+        int part = ((centiDb % 100) + 100) % 100;
+        int whole = GainQ15[((centiDb - part) / 100) + 60];
+        if (part == 0) return whole;
+        return (int)Math.Round(32768m * ExactGain((centiDb - part) / 100) * CentiFactors[part], MidpointRounding.AwayFromZero);
+    }
+
+    private static decimal ExactGain(int db)
+    {
+        const decimal Step = 1.1220184543019634355910389464m;
+        decimal g = 1m;
+        for (int i = 0; i < Math.Abs(db); i++) g = db > 0 ? g * Step : g / Step;
+        return g;
+    }
+
+    private static decimal[] BuildCentiFactors()
+    {
+        const decimal X = 2.3025850929940456840179914547m / 2000m;
+        decimal step = 1m, term = 1m;
+        for (int n = 1; n <= 12; n++)
+        {
+            term = term * X / n;
+            step += term;
+        }
+
+        decimal[] factors = new decimal[100];
+        factors[0] = 1m;
+        for (int i = 1; i < factors.Length; i++) factors[i] = factors[i - 1] * step;
+        return factors;
+    }
+
     /// <summary>Sawtooth from a 32-bit phase, range -32768..32767.</summary>
     public static int Saw(uint phase) => (int)(phase >> 16) - 32768;
 

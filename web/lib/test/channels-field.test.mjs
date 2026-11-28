@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { channelCount, joinChannels, splitChannels, wholeDb } from '../numfield-model.js';
+import { channelCount, joinChannels, splitChannels } from '../numfield-model.js';
 
 test('a channels field shows the declared count when the value is shorter or as long', () => {
   assert.equal(channelCount('0 0 0 0', 4), 4);
@@ -33,18 +33,3 @@ test('a short value is padded with the fallback up to the declared count', () =>
   assert.deepEqual(words, ['-2', '0', '0', '0']);
 });
 
-test('a typed fraction is written as the whole number the renderer reads (issue 89)', () => {
-  assert.equal(wholeDb('-6.5'), '-6');
-  assert.equal(wholeDb('-6.6'), '-7');
-  assert.equal(wholeDb('2.4'), '2');
-  assert.equal(wholeDb('7'), '7');
-  assert.equal(wholeDb('-0.4'), '0');
-});
-
-test('a value with its unit or spaces is read, and something that is not a number is kept as it is', () => {
-  assert.equal(wholeDb(' -3 dB '), '-3');
-  assert.equal(wholeDb('-3.2dB'), '-3');
-  assert.equal(wholeDb('loud'), 'loud');
-  assert.equal(wholeDb(''), '');
-  assert.equal(wholeDb(undefined), '');
-});

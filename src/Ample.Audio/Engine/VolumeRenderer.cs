@@ -1,4 +1,5 @@
 using System.Buffers.Binary;
+using Ample.Language;
 
 namespace Ample.Audio.Engine;
 
@@ -16,11 +17,15 @@ internal sealed class VolumeRenderer : IBlockRenderer
         (StereoBuffer channels, int rate) = ChannelAudio.Decode(input);
         bool bypass = Value("enabled") == "off";
         // the gain can be automated: auto(bar:dB, ...) gives one gain per sample
-        int[]? curve = bypass || !Automation.Is(Value("gain")) ? null : Fades.Is(Value("gain")) ? Fades.Amount(Fades.Parse(Value("gain")), request.SampleRate, request.SamplesPerBar, request.FirstBar, channels.Length) : Automation.CurveAt(Automation.ParseSamples(Value("gain"), request.SamplesPerBar, request.SampleRate), request.FirstBar, request.SamplesPerBar, channels.Length, v => FixedAudio.GainFromDbWide(Math.Clamp(v, -60, FixedAudio.WideMaxDb)));
-        int gain = bypass || curve is not null ? 32768 : FixedAudio.GainFromDbWide(AudioEffects.Read(Value("gain"), 0));
+        int[]? curve = bypass || !Automation.Is(Value("gain")) ? null
+            : Fades.Is(Value("gain")) ? Fades.Amount(Fades.Parse(Value("gain")), request.SampleRate, request.SamplesPerBar, request.FirstBar, channels.Length)
+            : Automation.CurveAt(
+            Automation.ParseSamples(Value("gain"), request.SamplesPerBar, request.SampleRate, 100), request.FirstBar, request.SamplesPerBar, channels.Length,
+            FixedAudio.GainFromCentiDb);
+        int gain = bypass || curve is not null ? 32768 : FixedAudio.GainFromCentiDb(Decibels.Hundredths(Value("gain"), 0));
         // the master gain and the channel gain are multiplied once, not per sample
-        int leftBase = bypass ? 32768 : FixedAudio.GainFromDbWide(AudioEffects.Read(Value("left_gain"), 0));
-        int rightBase = bypass ? 32768 : FixedAudio.GainFromDbWide(AudioEffects.Read(Value("right_gain"), 0));
+        int leftBase = bypass ? 32768 : FixedAudio.GainFromCentiDb(Decibels.Hundredths(Value("left_gain"), 0));
+        int rightBase = bypass ? 32768 : FixedAudio.GainFromCentiDb(Decibels.Hundredths(Value("right_gain"), 0));
         long leftGain = (long)gain * leftBase;
         long rightGain = (long)gain * rightBase;
         bool mono = Value("mono") == "on", left = Value("left") != "off", right = Value("right") != "off";
