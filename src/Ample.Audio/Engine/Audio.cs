@@ -94,10 +94,17 @@ public static class FixedAudio
         int part = ((centiDb % 100) + 100) % 100;
         int whole = GainQ15[((centiDb - part) / 100) + 60];
         if (part == 0) return whole;
-        return (int)Math.Round(32768m * ExactGain((centiDb - part) / 100) * CentiFactors[part], MidpointRounding.AwayFromZero);
+        return (int)Math.Round(32768m * ExactGains[((centiDb - part) / 100) + 60] * CentiFactors[part], MidpointRounding.AwayFromZero);
     }
 
-    private static decimal ExactGain(int db)
+    // the exact gain of every whole decibel from -60 to +48, made once: a gain with decimals is then one multiplication, also inside a per-sample automation loop
+    // (the loop below ran up to 60 decimal steps for every sample). The same numbers as before, bit for bit (a test compares every hundredth).
+    private static readonly decimal[] ExactGains = [.. Enumerable.Range(-60, WideMaxDb + 61).Select(ExactGain)];
+
+    /// <summary>The exact gain of a whole number of decibels, as a decimal (the source of <see cref="GainFromCentiDb"/>).</summary>
+    /// <param name="db">The decibels.</param>
+    /// <returns>The gain.</returns>
+    internal static decimal ExactGain(int db)
     {
         const decimal Step = 1.1220184543019634355910389464m;
         decimal g = 1m;

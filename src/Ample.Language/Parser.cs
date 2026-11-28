@@ -2160,7 +2160,7 @@ public static partial class Parser
                 foreach (Parameter p in b.Parameters)
                 {
                     if (WholeParameters.Is(b.Type, p.Name)
-                        && System.Text.RegularExpressions.Regex.IsMatch(p.Value, @"^\W*\d+\.\d*[1-9]", System.Text.RegularExpressions.RegexOptions.None, TimeSpan.FromSeconds(2)))
+                        && Fine.HasFraction(p.Value))   // one rule with the identity of a take: .5 and -.25 count too
                     {
                         Add(p.Line, "AMP2100", Severity.Warning, $"{b.Type} {p.Name} takes a whole number; the decimal part is not used.",
                             new Opts { Needle = p.Name, Hint = "Write a whole number." });
