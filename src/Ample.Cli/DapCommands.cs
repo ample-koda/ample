@@ -26,23 +26,21 @@ internal static class DapCommands
     internal sealed class DapSession(Stream input, Stream output) : IDisposable
     {
         private readonly object writeLock = new();
-        private readonly Dictionary<string, HashSet<int>> breakpoints = new(StringComparer.OrdinalIgnoreCase);
-        private readonly SemaphoreSlim resume = new(0);
         private readonly CancellationTokenSource stop = new();
         private int seq;
         private string program = string.Empty;
         private string project = string.Empty;
-        private volatile bool stepping;
-        private volatile NotePipeline.DebugStop? current;
-        private int lastLine = -1;
+        private BuildDebugger? debugger;   // the one debugger of a build, shared with other hosts (stops, steps, frames)
         private Task? build;
+
+        // made on the message loop at the first request that needs it; the build's thread only reads it after configurationDone
+        private BuildDebugger Debugger => debugger ??= new BuildDebugger(ResolveFile, OnPaused);
 
         public void Dispose()
         {
             stop.Cancel();
-            resume.Release();
+            debugger?.Dispose();
             stop.Dispose();
-            resume.Dispose();
         }
 
         public async Task<int> RunAsync(CancellationToken token)
@@ -84,7 +82,7 @@ internal static class DapCommands
                 case "launch":
                     program = Path.GetFullPath((string?)args?["program"] ?? string.Empty);
                     project = Path.GetFullPath((string?)args?["project"] ?? FindProject(program));
-                    stepping = (bool?)args?["stopOnEntry"] ?? false;
+                    if ((bool?)args?["stopOnEntry"] ?? false) Debugger.StopOnEntry();
                     break;
                 case "setBreakpoints":
                     SetBreakpoints(args, body);
@@ -116,17 +114,21 @@ internal static class DapCommands
                     break;
                 case "continue":
                     body["allThreadsContinued"] = true;
-                    Resume(false);
+                    Debugger.Resume(DebugResume.Continue);
                     break;
                 case "next":
+                    Debugger.Resume(DebugResume.StepOver);
+                    break;
                 case "stepIn":
+                    Debugger.Resume(DebugResume.StepInto);
+                    break;
                 case "stepOut":
-                    Resume(true);
+                    Debugger.Resume(DebugResume.StepOut);
                     break;
                 case "disconnect":
                     Respond(request, true, body, null);
                     stop.Cancel();
-                    resume.Release();
+                    debugger?.Abort();
                     return false;
                 default:
                     success = false;
@@ -160,14 +162,8 @@ internal static class DapCommands
                 verified.Add(new JsonObject { ["verified"] = true, ["line"] = line });
             }
 
-            lock (breakpoints) breakpoints[path] = lines;
+            Debugger.SetBreakpoints(path, lines);
             body["breakpoints"] = verified;
-        }
-
-        private void Resume(bool step)
-        {
-            stepping = step;
-            resume.Release();
         }
 
         private async Task RunBuildAsync()
@@ -176,7 +172,7 @@ internal static class DapCommands
             int exit;
             try
             {
-                NotePipeline.AmbientDebug.Value = OnStatement;
+                NotePipeline.AmbientDebug.Value = Debugger.Hook;
                 string wav = Path.Combine(Path.GetTempPath(), "ample-debug-" + Guid.NewGuid().ToString("N") + ".wav");
                 exit = await BuildCommands.RunDirectAsync(text, program, project, wav, stop.Token);
                 if (File.Exists(wav)) File.Delete(wav);
@@ -196,26 +192,13 @@ internal static class DapCommands
             Event("terminated", null);
         }
 
-        /// <summary>Called on the build's thread before each statement of helper code: stops when a breakpoint or a step asks for it.</summary>
-        private void OnStatement(NotePipeline.DebugStop at)
+        /// <summary>Called on the build's thread when the shared debugger makes the build wait (a breakpoint, a step or the entry).</summary>
+        private void OnPaused(DebugPause pause) => Event("stopped", new JsonObject
         {
-            if (at.Site is null || stop.IsCancellationRequested) return;
-            string file = ResolveFile(at.Site.Origin);
-            bool onBreakpoint;
-            lock (breakpoints) onBreakpoint = breakpoints.TryGetValue(file, out HashSet<int>? lines) && lines.Contains(at.Site.Line);
-            if (!stepping && !onBreakpoint) return;
-            if (at.Site.Line == lastLine && !onBreakpoint) return;   // several statements of one line stop once when stepping
-            lastLine = at.Site.Line;
-            current = at;
-            Event("stopped", new JsonObject
-            {
-                ["reason"] = onBreakpoint ? "breakpoint" : "step",
-                ["threadId"] = 1,
-                ["allThreadsStopped"] = true,
-            });
-            resume.Wait(stop.Token);
-            current = null;
-        }
+            ["reason"] = pause.Reason,
+            ["threadId"] = 1,
+            ["allThreadsStopped"] = true,
+        });
 
         private string ResolveFile(string origin)
         {
@@ -224,49 +207,38 @@ internal static class DapCommands
             return File.Exists(relative) ? Path.GetFullPath(relative) : origin;
         }
 
+        // frame 0 is where the statement runs now (in the innermost helper); frame k is the call that leads into frame k-1,
+        // made from the next helper out (or from a block's expression, called "block"); the frames come from the shared debugger
         private JsonArray Frames()
         {
             JsonArray frames = [];
-            NotePipeline.DebugStop? at = current;
-            if (at is null) return frames;
-            // frame 0 is where the statement runs now (in the innermost helper); frame k is the call that leads into frame k-1,
-            // made from the next helper out (or from a block's expression, called "block")
-            if (at.Site is { } site) frames.Add(Frame(0, at.Stack.Count > 0 ? at.Stack[0].Name : "block", site));
-            for (int k = 0; k < at.Stack.Count; k++)
+            foreach (DebugFrame frame in debugger?.Current?.Frames ?? [])
             {
-                if (at.Stack[k].Site is not { } callSite) continue;
-                frames.Add(Frame(k + 1, k + 1 < at.Stack.Count ? at.Stack[k + 1].Name : "block", callSite));
+                frames.Add(new JsonObject
+                {
+                    ["id"] = frame.Id,
+                    ["name"] = frame.Name,
+                    ["source"] = new JsonObject { ["name"] = Path.GetFileName(frame.File), ["path"] = frame.File },
+                    ["line"] = frame.Line,
+                    ["column"] = frame.Column,
+                });
             }
 
             return frames;
         }
 
+        // one scope per frame: its reference is the frame id + 1
         private JsonArray Variables(int reference)
         {
             JsonArray variables = [];
-            IReadOnlyList<NotePipeline.DebugVariable> list = current is { } at && reference >= 1 && reference <= at.FrameVariables.Count
-                ? at.FrameVariables[reference - 1]
-                : [];
-            foreach (NotePipeline.DebugVariable v in list)
+            DebugFrame? frame = debugger?.Current?.Frames.FirstOrDefault(f => f.Id == reference - 1);
+            foreach (NotePipeline.DebugVariable v in frame?.Variables ?? [])
             {
                 variables.Add(new JsonObject { ["name"] = v.Name, ["value"] = v.Value, ["type"] = v.Type, ["variablesReference"] = 0 });
             }
 
             return variables;
         }
-
-        /// <summary>A component's helper has an internal name (__c_&lt;id&gt;_&lt;version&gt;): show the component's id part.</summary>
-        private static string FriendlyName(string name) =>
-            name.StartsWith("__c_", StringComparison.Ordinal) ? System.Text.RegularExpressions.Regex.Replace(name[4..], "_[0-9]+_[0-9]+_[0-9]+$", string.Empty) : name;
-
-        private JsonObject Frame(int id, string name, SourceSite site) => new()
-        {
-            ["id"] = id,
-            ["name"] = FriendlyName(name),
-            ["source"] = new JsonObject { ["name"] = Path.GetFileName(ResolveFile(site.Origin)), ["path"] = ResolveFile(site.Origin) },
-            ["line"] = site.Line,
-            ["column"] = site.Col,
-        };
 
         private void Respond(JsonNode request, bool success, JsonObject body, string? error)
         {
