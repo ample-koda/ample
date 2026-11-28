@@ -335,7 +335,7 @@ public sealed partial class Library : IDisposable
         List<string> lines = [];
         try
         {
-            foreach (string f in Directory.EnumerateFiles(folder, "*", SearchOption.AllDirectories).Where(f => !Path.GetFileName(f).StartsWith('.')).Take(1000))
+            foreach (string f in Ample.Audio.IO.LinkWalk.Files(folder).Where(f => !Path.GetFileName(f).StartsWith('.')).Take(1000))
             {
                 lines.Add(Path.GetRelativePath(folder, f).Replace('\\', '/') + "|" + new FileInfo(f).Length.ToString(CultureInfo.InvariantCulture));
             }
