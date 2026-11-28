@@ -310,7 +310,7 @@ internal static class BuildCommands
         {
             int size = BinaryPrimitives.ReadInt32LittleEndian(wav.AsSpan(at + 4));
             if (wav.AsSpan(at, 4).SequenceEqual("fmt "u8) && at + 10 <= wav.Length - 2) return BinaryPrimitives.ReadInt16LittleEndian(wav.AsSpan(at + 10));
-            if (size < 0) return 0;
+            if (size < 0 || size > wav.Length - at - 8) return 0;   // a chunk that claims more than the file holds ends the search (no overflow of at)
             at += 8 + size + (size & 1);
         }
 
