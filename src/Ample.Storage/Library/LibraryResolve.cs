@@ -93,7 +93,7 @@ public sealed partial class Library
         string path;
         try
         {
-            path = Ample.Audio.IO.ProjectPath.Resolve(root, relative);
+            path = Ample.Audio.Engine.EngineFiles.Resolve(root, relative);
         }
         catch (AmpleException)
         {

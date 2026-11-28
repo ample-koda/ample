@@ -88,7 +88,9 @@ internal static class QualityCreditsCommands
             using ModuleService modules = ModuleService.WithUserLibrary(projectRoot, Clock);
             List<AmpleDocument> songs = [];
             List<ModuleUsage> used = [];
-            foreach (string f in Directory.EnumerateFiles(projectRoot, "*.amplet", SearchOption.AllDirectories).Where(f => !f.Contains(Path.DirectorySeparatorChar + ".ample" + Path.DirectorySeparatorChar, StringComparison.Ordinal)).Order(StringComparer.Ordinal))
+            foreach (string f in Ample.Audio.IO.LinkWalk.Files(projectRoot, "*.amplet")
+                .Where(f => !f.Contains(Path.DirectorySeparatorChar + ".ample" + Path.DirectorySeparatorChar, StringComparison.Ordinal))
+                .Order(StringComparer.Ordinal))
             {
                 ExpandedSong e = modules.Expand(await File.ReadAllTextAsync(f, token), spec);
                 songs.Add(Parser.Parse(e.Text, spec));

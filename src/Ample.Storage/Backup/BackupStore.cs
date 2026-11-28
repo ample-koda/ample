@@ -42,7 +42,7 @@ public sealed class BackupStore
     public static IEnumerable<(string Rel, string Full)> ProjectFiles(string projectRoot, bool includeTakes)
     {
         string root = Path.GetFullPath(projectRoot);
-        foreach (string full in Directory.EnumerateFiles(root, "*", SearchOption.AllDirectories).Order(StringComparer.Ordinal))
+        foreach (string full in Ample.Audio.IO.LinkWalk.Files(root).Order(StringComparer.Ordinal))
         {
             string rel = Path.GetRelativePath(root, full).Replace('\\', '/');
             string name = Path.GetFileName(rel);
@@ -67,6 +67,13 @@ public sealed class BackupStore
 
             yield return (rel, full);
         }
+    }
+
+    /// <summary>The links of a project that a backup leaves out (relative paths with <c>/</c>): they lead out of the project, or back to a folder above them.</summary>
+    public static IReadOnlyList<string> LinksLeftOut(string projectRoot)
+    {
+        string root = Path.GetFullPath(projectRoot);
+        return [.. Ample.Audio.IO.LinkWalk.LeftOut(root).Select(full => Path.GetRelativePath(root, full).Replace('\\', '/')).Order(StringComparer.Ordinal)];
     }
 
     /// <summary>Makes a backup of a project (a consistent copy of the database, every other file as it is).</summary>
@@ -145,7 +152,10 @@ public sealed class BackupStore
             string file = Path.Combine(target, "backups", id + ".json");
             Ample.Audio.IO.RawFiles.WriteText(file + ".part", JsonSerializer.Serialize(manifest, Indented) + "\n");
             File.Move(file + ".part", file, true);
-            return new BackupReport(id, entries.Length, newObjects, newBytes, entries.Sum(e => e.Size), sw.ElapsedMilliseconds);
+            return new BackupReport(id, entries.Length, newObjects, newBytes, entries.Sum(e => e.Size), sw.ElapsedMilliseconds)
+            {
+                LinksLeftOut = LinksLeftOut(projectRoot),
+            };
         }
         finally
         {
@@ -287,7 +297,7 @@ public sealed class BackupStore
         foreach (BackupEntry e in m.Entries)
         {
             cancellationToken.ThrowIfCancellationRequested();
-            CopyVerified(e, Ample.Audio.IO.ProjectPath.Resolve(root, e.Path));
+            CopyVerified(e, Ample.Audio.Engine.EngineFiles.Resolve(root, e.Path));
         }
     }
 

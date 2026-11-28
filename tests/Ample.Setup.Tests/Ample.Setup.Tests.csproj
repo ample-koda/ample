@@ -22,5 +22,6 @@
     <Compile Include="../../src/Ample.Setup/PackOutcome.cs" Link="Wizard/PackOutcome.cs" />
     <Compile Include="../../src/Ample.Setup/HubSettingsMerge.cs" Link="Wizard/HubSettingsMerge.cs" />
     <Compile Include="../../src/Ample.Setup/ExtrasResult.cs" Link="Wizard/ExtrasResult.cs" />
+    <Compile Include="../../src/Ample.Setup/FixPolicy.cs" Link="Wizard/FixPolicy.cs" />
   </ItemGroup>
 </Project>

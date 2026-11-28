@@ -109,7 +109,7 @@ internal static class BlackboxCommands
         simulateCrash.SetAction(async (p, t) => await Run(output, p.GetValue(project), true, async (open, journal, bus) =>
         {
             string rel = p.GetValue(crashFile)!;
-            string full = Ample.Audio.IO.ProjectPath.Resolve(open.Root, rel);
+            string full = Ample.Audio.Engine.EngineFiles.Resolve(open.Root, rel);
             string pre = System.Text.Json.JsonSerializer.Serialize(new { path = rel, existed = File.Exists(full), text = File.Exists(full) ? await File.ReadAllTextAsync(full, t) : null });
             await journal.AppendAsync("cli", "file.write", "start", Guid.NewGuid().ToString("N"), System.Text.Json.JsonSerializer.Serialize(new { path = rel }), pre, null, t);
             output.WriteLine("The black box now holds an unfinished command.");

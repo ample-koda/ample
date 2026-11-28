@@ -129,7 +129,7 @@ public static class Archive
             foreach (BackupEntry e in manifest.Entries)
             {
                 ZipArchiveEntry entry = zip.GetEntry("files/" + e.Path) ?? throw new AmpleException("AMP5302", $"The archive is missing '{e.Path}'.");
-                string dest = ProjectPath.Resolve(staging, e.Path);
+                string dest = Ample.Audio.Engine.EngineFiles.Resolve(staging, e.Path);
                 Directory.CreateDirectory(Path.GetDirectoryName(dest)!);
                 SafeZip.ExtractEntry(entry, dest, 8L << 30);
                 if (BackupStore.HashFile(dest) != e.Hash)

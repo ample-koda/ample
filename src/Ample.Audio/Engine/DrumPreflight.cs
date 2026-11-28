@@ -39,7 +39,7 @@ public static partial class DrumPreflight
             }
 
             HashSet<string> voices = new(StringComparer.OrdinalIgnoreCase);
-            foreach (string file in Directory.EnumerateFiles(full, "*.wav"))
+            foreach (string file in EngineFiles.FilesIn(full, "*.wav"))
             {
                 voices.Add(SampleName.Parse(Path.GetFileNameWithoutExtension(file)).Base);
             }

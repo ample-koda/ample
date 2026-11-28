@@ -255,7 +255,7 @@ internal static class TxImport
         Dictionary<long, List<string>> bySize = [];
         if (targetExists)
         {
-            foreach (string file in Directory.EnumerateFiles(targetRoot, "*", SearchOption.AllDirectories))
+            foreach (string file in Ample.Audio.IO.LinkWalk.Files(targetRoot))
             {
                 string relative = Path.GetRelativePath(targetRoot, file).Replace('\\', '/');
                 // security-ok: a relative path that comes from listing a folder or a package, already canonical (no text from a caller)

@@ -18,7 +18,7 @@ public static class SoundFontAsset
     /// <summary>Resolves a project file or installed pack, using the server's AMPLE root when one is known.</summary>
     public static string Resolve(string projectRoot, string? ampleRoot, string reference)
     {
-        if (!string.Equals(reference, GeneralMidi, StringComparison.Ordinal)) return ProjectPath.Resolve(projectRoot, reference);
+        if (!string.Equals(reference, GeneralMidi, StringComparison.Ordinal)) return Ample.Audio.Engine.EngineFiles.Resolve(projectRoot, reference);
         PackLookup lookup = AmpleHome.LookupPackFile(AmpleHome.DefaultPath(), ampleRoot, projectRoot, "licensed/musescore-general/MuseScore_General.sf2");
         return lookup.Path ?? throw new AmpleException("AMP5311", "The General MIDI soundfont pack is not installed. Searched: " + string.Join("; ", lookup.Searched) + ". Run 'ample packs link <folder>' or 'node tools/fetch-gm-soundfont.mjs --download'.");
     }

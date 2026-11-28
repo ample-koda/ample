@@ -73,7 +73,7 @@ internal static class ModuleCommands
                 throw new AmpleException("AMP5326", $"The module file is damaged: {def.Problems[0]}");
             }
 
-            string target = Ample.Audio.IO.ProjectPath.Resolve(project, "modules/" + def.Name + ModuleService.Extension);
+            string target = Ample.Audio.Engine.EngineFiles.Resolve(project, "modules/" + def.Name + ModuleService.Extension);
             Directory.CreateDirectory(Path.GetDirectoryName(target)!);
             if (File.Exists(target))
             {

@@ -23,7 +23,11 @@ public sealed record BackupManifest(int Format, string Id, Guid ProjectId, strin
 /// <param name="NewBytes">Bytes written to the store.</param>
 /// <param name="TotalBytes">Bytes of all files.</param>
 /// <param name="Milliseconds">How long it took.</param>
-public sealed record BackupReport(string Id, int Files, int NewObjects, long NewBytes, long TotalBytes, long Milliseconds);
+public sealed record BackupReport(string Id, int Files, int NewObjects, long NewBytes, long TotalBytes, long Milliseconds)
+{
+    /// <summary>Gets the links that were not followed: they lead out of the project, so their files are not in the backup.</summary>
+    public IReadOnlyList<string> LinksLeftOut { get; init; } = [];
+}
 
 /// <summary>The result of rehashing a backup.</summary>
 /// <param name="Id">The backup.</param>

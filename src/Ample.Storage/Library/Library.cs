@@ -197,7 +197,7 @@ public sealed partial class Library : IDisposable
             throw new AmpleException("AMP5290", $"The linked folder '{m.Name}' is not reachable.");
         }
 
-        return Ample.Audio.IO.ProjectPath.Resolve(m.Path, relative);
+        return Ample.Audio.Engine.EngineFiles.Resolve(m.Path, relative);
     }
 
     /* ---------- assets ---------- */

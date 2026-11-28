@@ -208,7 +208,7 @@ internal static class ComponentsApi
     public static IReadOnlyList<object> Files(ProjectSession s)
     {
         List<object> found = [];
-        foreach (string f in Directory.EnumerateFiles(s.Root, "*" + ModuleService.ComponentExtension, SearchOption.AllDirectories).Order(StringComparer.Ordinal))
+        foreach (string f in Ample.Audio.IO.LinkWalk.Files(s.Root, "*" + ModuleService.ComponentExtension).Order(StringComparer.Ordinal))
         {
             string relative = Path.GetRelativePath(s.Root, f).Replace('\\', '/');
             // security-ok: a relative path that comes from listing a folder or a package, already canonical (no text from a caller)

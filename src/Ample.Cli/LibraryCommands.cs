@@ -215,7 +215,9 @@ internal static class LibraryCommands
         Ample.Engine.Modules.ModuleService service = new(project, (LibraryService?)lib);
         List<AmpleDocument> docs = [];
         List<ModuleUsage> used = [];
-        foreach (string f in Directory.EnumerateFiles(project, "*.amplet", SearchOption.AllDirectories).Where(f => !f.Contains(Path.DirectorySeparatorChar + ".ample" + Path.DirectorySeparatorChar, StringComparison.Ordinal)).Order(StringComparer.Ordinal))
+        foreach (string f in Ample.Audio.IO.LinkWalk.Files(project, "*.amplet")
+            .Where(f => !f.Contains(Path.DirectorySeparatorChar + ".ample" + Path.DirectorySeparatorChar, StringComparison.Ordinal))
+            .Order(StringComparer.Ordinal))
         {
             ExpandedSong expanded = service.Expand(File.ReadAllText(f), spec);
             docs.Add(Parser.Parse(expanded.Text, spec));
