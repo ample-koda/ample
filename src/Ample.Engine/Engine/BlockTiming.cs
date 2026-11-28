@@ -60,9 +60,7 @@ internal static class BlockTiming
     internal static BlockNode Local(BlockNode block)
     {
         int offset = IsTimeline(block) || block.Parts.Count == 0 ? 0 : block.Parts.Min(p => p.At) - 1;
-        BlockNode copy = new() { AutoBars = block.AutoBars,
-            Type = block.Type, Name = block.Name, RawName = block.RawName, Class = block.Class, Version = block.Version, Freeze = block.Freeze,
-            Line = block.Line, CloseLine = block.CloseLine, Skipped = block.Skipped };
+        BlockNode copy = block.CopyHeader();
         copy.Parts.AddRange(block.Parts.Select(p => p with { At = p.At - offset }));
         copy.Flags.AddRange(block.Flags);
         copy.Froms.AddRange(block.Froms.Where(f => !f.Disabled));

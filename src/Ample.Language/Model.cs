@@ -149,6 +149,16 @@ public sealed class BlockNode
 
     /// <summary>Gets or sets a value indicating whether the header was too broken to keep the block in semantic checks.</summary>
     public bool Skipped { get; set; }
+
+    /// <summary>
+    /// A new block with the same header: every property that is not a list (type, names, class and version, freeze, the follow-on length, lines). The caller adds
+    /// the lists it needs. One copy for every place that makes a changed block, so a new property is never lost on the way (a test compares every property).
+    /// </summary>
+    /// <returns>The copy, with empty lists.</returns>
+    public BlockNode CopyHeader() => new()
+    {
+        AutoBars = AutoBars, Type = Type, Name = Name, RawName = RawName, Class = Class, Version = Version, Freeze = Freeze, Line = Line, CloseLine = CloseLine, Skipped = Skipped,
+    };
 }
 
 /// <summary>A <c>use &lt;module&gt;[@version] as &lt;name&gt; { ... }</c> statement: an instance of a reusable module. Its body gives the module's parameters (<c>name value</c>) and binds its inputs (<c>from block.output -&gt; input</c>).</summary>
