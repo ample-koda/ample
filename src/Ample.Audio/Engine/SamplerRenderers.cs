@@ -14,7 +14,7 @@ namespace Ample.Audio.Engine;
 /// The instruments that play real recordings: a drum kit (the <c>drums</c> block with <c>kit samples/&lt;folder&gt;</c>) and a guitar (the <c>guitar</c> block with
 /// <c>set samples/&lt;folder&gt;</c>). Everything is integer arithmetic, so the same files, notes and seed give the same samples on every machine.
 /// </summary>
-internal static class SampledInstruments
+internal static partial class SampledInstruments
 {
     /// <summary>The steps of a bar are sixteenth notes: 16 in 4/4, 12 in 3/4 or 6/8, 20 in 5/4.</summary>
     private static int StepsOf(RenderRequest r) => Math.Max(1, (int)Math.Round(4 * r.BeatsPerBar));
@@ -29,7 +29,8 @@ internal static class SampledInstruments
 
     private static string Param(RenderRequest r, string name, string fallback) => r.Block.Parameters.FirstOrDefault(p => p.Name == name)?.Value.Trim().Trim('"') is { Length: > 0 } v ? v : (r.Template.Parameters.TryGetValue(name, out string? d) && d.Length > 0 ? d : fallback);
 
-    private static int IntParam(RenderRequest r, string name, int fallback) => int.TryParse(Param(r, name, string.Empty), NumberStyles.AllowLeadingSign, CultureInfo.InvariantCulture, out int v) ? v : fallback;
+    private static int IntParam(RenderRequest r, string name, int fallback) =>   // the leading whole number: a unit after it is not part of it
+        AudioEffects.Read(Param(r, name, string.Empty).Trim().Trim('"'), fallback);
 
     private static SampleSet Set(RenderRequest r, string folder, bool asDrumKit = false)
     {
@@ -56,7 +57,7 @@ internal static class SampledInstruments
         return [.. first.Select(o => o.Role == audioRole ? o with { Data = joined } : o)];
     }
 
-    private sealed class MidiControlLane(MidiPerformanceEvent[] events)
+    internal sealed class MidiControlLane(MidiPerformanceEvent[] events)
     {
         internal readonly record struct State(int Volume, int Expression, int Bend, bool PedalDown);
         public MidiPerformanceEvent[] Events { get; } = events;
@@ -117,25 +118,6 @@ internal static class SampledInstruments
         return points;
     }
 
-    private static void Mix(short[] buffer, short[] sample, int at, int gainQ15, int maxLength, int fade)
-    {
-        int n = Math.Min(sample.Length, maxLength);
-        for (int i = 0; i < n && at + i < buffer.Length; i++)
-        {
-            if (at + i < 0)
-            {
-                continue;
-            }
-
-            long v = (long)sample[i] * gainQ15 >> 15;
-            if (fade > 0 && i > n - fade)
-            {
-                v = v * (n - i) / fade;
-            }
-
-            buffer[at + i] = FixedAudio.Clip(buffer[at + i] + v);
-        }
-    }
 
     /// <summary>General MIDI instrument playback from a project SoundFont preset.</summary>
     public sealed class Gm : IBlockRenderer, IBlockRouter
@@ -154,6 +136,127 @@ internal static class SampledInstruments
 
         public ValueTask<IReadOnlyList<RenderOutput>> RenderAsync(RenderRequest r, CancellationToken cancellationToken)
         {
+            Sf2Plan plan = PlanOf(r, cancellationToken);
+            bool stereo = plan.Stereo;
+            int gainQ15 = plan.GainQ15;
+            List<string> warnings = plan.Warnings;
+            string limiter = plan.SoftLimit ? "soft" : "off";
+            int length = plan.Length;
+            // the eight accumulation buffers are scratch (only the limited copies leave this method): they come from the pool, zeroed, and may be longer than length
+            List<long[]> rented = [];
+            long[] Scratch() { long[] a = ScratchPool.Rent<long>(length, clear: true); rented.Add(a); return a; }
+            try
+            {
+                long[] buffer = Scratch();
+                long[]? rightBuffer = stereo ? Scratch() : null;
+                // the reverb send: every note at its reverb send (generator 16 and controller 91, SF2 8.1.3 and 8.4.9), after its pan, so a song can put its own reverb on it
+                // (the sends and the reference are only made when a note really sends, or level auto asks for the reference: an array of zeros is never made)
+                long[]? sendBuffer = null;
+                long[]? sendRight = null;
+                // the chorus send the same way (generator 15 and controller 93)
+                long[]? chorusBuffer = null;
+                long[]? chorusRight = null;
+                // the level reference: the same notes without volume, expression and the soft pedal, so level auto evens out the preset and keeps the dynamics the song asks for
+                long[]? referenceLeft = plan.LevelAuto ? Scratch() : null;
+                long[]? referenceRight = plan.LevelAuto && stereo ? Scratch() : null;
+                foreach (Sf2Note note in plan.Notes)
+                {
+                    Sf2Voice voice = new(plan, note, length);
+                    Sf2Frame f = default;
+                    while (voice.Next(ref f))
+                    {
+                        if (!f.Heard) continue;
+                        int target = voice.Start + voice.Frame - 1;
+                        buffer[target] += f.Left;
+                        if (f.SendLeft != 0 || f.SendRight != 0)
+                        {
+                            sendBuffer ??= Scratch();
+                            if (stereo) sendRight ??= Scratch();
+                            sendBuffer[target] += f.SendLeft;
+                            if (sendRight is not null) sendRight[target] += f.SendRight;
+                        }
+
+                        if (f.ChorusLeft != 0 || f.ChorusRight != 0)
+                        {
+                            chorusBuffer ??= Scratch();
+                            if (stereo) chorusRight ??= Scratch();
+                            chorusBuffer[target] += f.ChorusLeft;
+                            if (chorusRight is not null) chorusRight[target] += f.ChorusRight;
+                        }
+
+                        if (referenceLeft is not null) referenceLeft[target] += f.ReferenceLeft;
+                        if (rightBuffer is null) continue;
+                        rightBuffer[target] += f.Right;
+                        if (referenceRight is not null) referenceRight[target] += f.ReferenceRight;
+                    }
+                }
+
+                if (plan.LevelAuto)
+                {
+                    // presets differ a lot in level (an acoustic piano can be 40 dB below a bass): the loudest sample of the reference (the notes without volume,
+                    // expression and soft pedal; without those it is the audio itself) goes to -6 dBFS at unity gain, and the gain parameter trims from there
+                    long peak = 0;
+                    for (int i = 0; i < length; i++) peak = Math.Max(peak, Math.Abs(referenceLeft![i]));
+                    if (referenceRight is not null) for (int i = 0; i < length; i++) peak = Math.Max(peak, Math.Abs(referenceRight[i]));
+                    long unity = gainQ15 > 0 ? peak * 32768 / gainQ15 : 0;
+                    if (unity > 0)
+                    {
+                        for (int i = 0; i < length; i++)
+                        {
+                            buffer[i] = buffer[i] * 16423 / unity;
+                            if (sendBuffer is not null) sendBuffer[i] = sendBuffer[i] * 16423 / unity;
+                            if (rightBuffer is not null) rightBuffer[i] = rightBuffer[i] * 16423 / unity;
+                            if (sendRight is not null) sendRight[i] = sendRight[i] * 16423 / unity;
+                            if (chorusBuffer is not null) chorusBuffer[i] = chorusBuffer[i] * 16423 / unity;
+                            if (chorusRight is not null) chorusRight[i] = chorusRight[i] * 16423 / unity;
+                        }
+                    }
+                }
+
+                // a voice that is still sounding when the block ends is cut there: it fades out softly, so that no click is heard where the next block of the instrument goes on
+                foreach (long[]? tail in new[] { buffer, rightBuffer, sendBuffer, sendRight, chorusBuffer, chorusRight }) EndDeclick.Apply(tail, length, r.SampleRate);
+                short[] Limited(long[] samples)
+                {
+                    short[] limited = new short[length];
+                    for (int i = 0; i < length; i++) limited[i] = FixedAudio.Limit(samples[i], limiter == "soft");
+                    return limited;
+                }
+
+                short[] pcm = Limited(buffer);
+                byte[] audio = rightBuffer is null
+                    ? Wav.Encode(pcm, r.SampleRate, cancellationToken)
+                    : StereoWav.Encode(new StereoBuffer(pcm, Limited(rightBuffer)), r.SampleRate);
+                // no note sends anything: silence of the same length (a mono file, the same bytes for every such render, so the takebank keeps it once)
+                byte[] Send(long[]? left, long[]? right)
+                {
+                    bool silent = left is null || !Any(left) && !(right is not null && Any(right));
+                    bool Any(long[] a)
+                    {
+                        for (int i = 0; i < length; i++) if (a[i] != 0) return true;
+                        return false;
+                    }
+                    if (silent) return Wav.Encode(new short[length], r.SampleRate, cancellationToken);
+                    return right is null
+                        ? Wav.Encode(Limited(left!), r.SampleRate, cancellationToken)
+                        : StereoWav.Encode(new StereoBuffer(Limited(left!), Limited(right)), r.SampleRate);
+                }
+
+                return ValueTask.FromResult<IReadOnlyList<RenderOutput>>([
+                    new RenderOutput("audio", audio),
+                new RenderOutput("send", Send(sendBuffer, sendRight)),
+                new RenderOutput("chorus", Send(chorusBuffer, chorusRight)),
+                new RenderOutput("warnings", Encoding.UTF8.GetBytes(string.Join('\n', warnings))),
+            ]);
+            }
+            finally
+            {
+                foreach (long[] a in rented) ScratchPool.Return(a);
+            }
+        }
+
+        /// <summary>The plan of a take (W19): the font, the preset's zones and the notes, read as Build reads them; the streaming twin plays the same plan.</summary>
+        internal static Sf2Plan PlanOf(RenderRequest r, CancellationToken cancellationToken)
+        {
             string file = Param(r, "file", "");
             if (file.Length == 0) throw new AmpleException("AMP5311", "The GM instrument needs a project SoundFont file.");
             string path = SoundFontAsset.Resolve(r.ProjectRoot, r.AmpleRoot, file);
@@ -169,7 +272,7 @@ internal static class SampledInstruments
             if (program is < 0 or > 127 || bankNumber is < 0 or > 16383 || channel is < -1 or > 15) throw new AmpleException("AMP5311", "The GM program, bank or channel is outside its supported range.");
             int presetBank = channel == 9 && bankNumber == 0 ? 128 : bankNumber;
             int presetProgram = program;
-            int gainQ15 = FixedAudio.GainFromDbWide(AudioEffects.ReadDb(Param(r, "gain", string.Empty), 0, -24, FixedAudio.WideMaxDb));
+            int gainQ15 = FixedAudio.GainFromCentiDb(Math.Max(-2400, Ample.Language.Decibels.Hundredths(Param(r, "gain", string.Empty), 0)));
             Sf2Bank bank;
             IReadOnlyList<Sf2PlayableRegion> regions;
             List<string> warnings = [];
@@ -196,7 +299,6 @@ internal static class SampledInstruments
 
             string limiter = Param(r, "limiter", "soft");
             if (limiter is not ("soft" or "off")) throw new AmpleException("AMP5352", "The limiter must be 'soft' or 'off'.");
-            long[] buffer = new long[checked(r.BarCount * r.SamplesPerBar)];
             // PR06: a per-note `pan` (from the piano roll's note-property extension) also makes the output stereo, same as a pan generator or CC10
             bool notesHavePan = false;
             if (r.Inputs.TryGetValue("notes", out byte[]? panScanData))
@@ -228,16 +330,6 @@ internal static class SampledInstruments
             }
 
             bool stereo = regions.Any(z => z.PanPermille != 0) || performance.Any(e => e.Kind == SmfEventKind.ControlChange && e.Data1 == 10) || notesHavePan;
-            long[]? rightBuffer = stereo ? new long[buffer.Length] : null;
-            // the reverb send: every note at its reverb send (generator 16 and controller 91, SF2 8.1.3 and 8.4.9), after its pan, so a song can put its own reverb on it
-            long[] sendBuffer = new long[buffer.Length];
-            long[]? sendRight = stereo ? new long[buffer.Length] : null;
-            // the chorus send the same way (generator 15 and controller 93)
-            long[] chorusBuffer = new long[buffer.Length];
-            long[]? chorusRight = stereo ? new long[buffer.Length] : null;
-            // the level reference: the same notes without volume, expression and the soft pedal, so level auto evens out the preset and keeps the dynamics the song asks for
-            long[] referenceLeft = new long[buffer.Length];
-            long[]? referenceRight = stereo ? new long[buffer.Length] : null;
             Dictionary<int, int[]> samples = [];   // with the extra bits of 24-bit samples (Sf2Bank.ExtraBits) below the 16
             Dictionary<(int Sample, int Alpha), int[]> smoothed = [];   // a sample low-passed for notes that read it faster than the output rate (see PlaySf2Note)
             MidiTempoPoint[]? tempoTimeline = r.MidiTempoMap is { Count: > 0 } tempos ? TempoTimeline(tempos) : null;
@@ -325,6 +417,7 @@ internal static class SampledInstruments
             }
             foreach (List<(int Start, int End, int Pitch)> sortedPath in slidePaths.Values) sortedPath.Sort((a, b) => a.Start.CompareTo(b.Start));
 
+            List<Sf2Note> notes = [];
             for (int i = 0; i < pending.Count; i++)
             {
                 var (pStart, pDuration, pPitch, pVelocity, pChannel, _, pRegions, pLane, pPan, pCut, pFine, pRel, _) = pending[i];
@@ -343,40 +436,12 @@ internal static class SampledInstruments
                         }
                     }
 
-                    PlaySf2Note(buffer, rightBuffer, sendBuffer, sendRight, chorusBuffer, chorusRight, referenceLeft, referenceRight, bank, samples, smoothed, region, pPitch, pVelocity, pStart, pDuration, gainQ15, r.SampleRate, pLane, pPan, pCut, pFine, pRel, slidePath, chokeAt);
+                    notes.Add(new Sf2Note(region, pPitch, pVelocity, pStart, pDuration, pLane, pPan, pCut, pFine, pRel, slidePath, chokeAt));
                 }
             }
-            if (Param(r, "level", "auto") != "raw")
-            {
-                // presets differ a lot in level (an acoustic piano can be 40 dB below a bass): the loudest sample goes to -6 dBFS at unity gain, and the gain parameter trims from there
-                // presets differ a lot in level: the loudest sample of the reference (the notes without volume, expression and soft pedal; without those it is the audio itself) goes to -6 dBFS at unity gain
-                long peak = 0;
-                foreach (long sample in referenceLeft) peak = Math.Max(peak, Math.Abs(sample));
-                if (referenceRight is not null) foreach (long sample in referenceRight) peak = Math.Max(peak, Math.Abs(sample));
-                long unity = gainQ15 > 0 ? peak * 32768 / gainQ15 : 0;
-                if (unity > 0)
-                {
-                    for (int i = 0; i < buffer.Length; i++)
-                    {
-                        buffer[i] = buffer[i] * 16423 / unity;
-                        sendBuffer[i] = sendBuffer[i] * 16423 / unity;
-                        if (rightBuffer is not null) rightBuffer[i] = rightBuffer[i] * 16423 / unity;
-                        if (sendRight is not null) sendRight[i] = sendRight[i] * 16423 / unity;
-                        chorusBuffer[i] = chorusBuffer[i] * 16423 / unity;
-                        if (chorusRight is not null) chorusRight[i] = chorusRight[i] * 16423 / unity;
-                    }
-                }
-            }
-
-            // a voice that is still sounding when the block ends is cut there: it fades out softly, so that no click is heard where the next block of the instrument goes on
-            foreach (long[]? tail in new[] { buffer, rightBuffer, sendBuffer, sendRight, chorusBuffer, chorusRight }) EndDeclick.Apply(tail, r.SampleRate);
-            short[] pcm = [.. buffer.Select(sample => FixedAudio.Limit(sample, limiter == "soft"))];
-            byte[] audio = rightBuffer is null ? Wav.Encode(pcm, r.SampleRate, cancellationToken) : StereoWav.Encode(new StereoBuffer(pcm, [.. rightBuffer.Select(sample => FixedAudio.Limit(sample, limiter == "soft"))]), r.SampleRate);
-            // no note sends anything: silence of the same length (a mono file, the same bytes for every such render, so the takebank keeps it once)
-            byte[] Send(long[] left, long[]? right) => !left.Any(sample => sample != 0) && !(right?.Any(sample => sample != 0) ?? false) ? Wav.Encode(new short[buffer.Length], r.SampleRate, cancellationToken)
-                : right is null ? Wav.Encode([.. left.Select(sample => FixedAudio.Limit(sample, limiter == "soft"))], r.SampleRate, cancellationToken)
-                : StereoWav.Encode(new StereoBuffer([.. left.Select(sample => FixedAudio.Limit(sample, limiter == "soft"))], [.. right.Select(sample => FixedAudio.Limit(sample, limiter == "soft"))]), r.SampleRate);
-            return ValueTask.FromResult<IReadOnlyList<RenderOutput>>([new RenderOutput("audio", audio), new RenderOutput("send", Send(sendBuffer, sendRight)), new RenderOutput("chorus", Send(chorusBuffer, chorusRight)), new RenderOutput("warnings", Encoding.UTF8.GetBytes(string.Join('\n', warnings)))]);
+            bool levelAuto = Param(r, "level", "auto") != "raw";
+            return new Sf2Plan(
+                bank, regions, samples, smoothed, notes, checked(r.BarCount * r.SamplesPerBar), stereo, gainQ15, limiter == "soft", levelAuto, r.SampleRate, warnings);
         }
 
         private static long Microbeats(JsonElement value)
@@ -399,360 +464,6 @@ internal static class SampledInstruments
             return sample <= 0 ? 0 : sample >= (long)request.BarCount * request.SamplesPerBar ? checked(request.BarCount * request.SamplesPerBar) : (int)sample;
         }
 
-        /// <summary>One event of the channel into its controllers: control changes (with RPN, NRPN and reset), the pitch wheel, channel pressure; key pressure only for this key.</summary>
-        private static void Feed(Sf2Controllers controllers, MidiPerformanceEvent ev, int key)
-        {
-            switch (ev.Kind)
-            {
-                case SmfEventKind.ControlChange: controllers.Control(ev.Data1, ev.Data2); break;
-                case SmfEventKind.PitchBend: controllers.PitchWheel = ev.Data1 | ev.Data2 << 7; break;
-                case SmfEventKind.ChannelPressure: controllers.ChannelPressure = ev.Data1; break;
-                case SmfEventKind.PolyphonicPressure when ev.Data1 == key: controllers.PolyPressure = ev.Data2; break;
-            }
-        }
-
-        /// <summary>Four one-pole low passes in a row over a whole sample (the anti-alias filter of a note read faster than the output rate).</summary>
-        private static int[] AntiAlias(int[] source, long alpha, int extraBits)
-        {
-            int[] y = new int[source.Length];
-            int top = short.MaxValue << extraBits, bottom = short.MinValue << extraBits;
-            long a = 0, b = 0, c = 0, d = 0;
-            for (int i = 0; i < source.Length; i++)
-            {
-                a += alpha * (source[i] - a) >> 15;
-                b += alpha * (a - b) >> 15;
-                c += alpha * (b - c) >> 15;
-                d += alpha * (c - d) >> 15;
-                y[i] = (int)Math.Clamp(d, bottom, top);
-            }
-
-            return y;
-        }
-
-        private static void PlaySf2Note(long[] output, long[]? right, long[] send, long[]? sendRight, long[] chorus, long[]? chorusRight, long[] reference, long[]? referenceRight, Sf2Bank bank, Dictionary<int, int[]> samples, Dictionary<(int Sample, int Alpha), int[]> smoothed, Sf2PlayableRegion region, int pitch, int velocity, int start, int duration, int gainQ15, int outputRate, MidiControlLane? lane, int notePan, int noteCut, int noteFine, int noteRel, IReadOnlyList<(int Start, int End, int Pitch)>? slidePath, int chokeAt = int.MaxValue)
-        {
-            // a zone with a fixed key (generator 46) or velocity (47) plays every note at that key or velocity (SF2 8.1.2)
-            if (region.Generators is { } fixedGens)
-            {
-                if (fixedGens[46] is >= 0 and <= 127) pitch = fixedGens[46];
-                if (fixedGens[47] is >= 1 and <= 127) velocity = fixedGens[47];
-            }
-
-            Sf2Sample header = bank.Samples[region.Sample];
-            if (!samples.TryGetValue(region.Sample, out int[]? source)) samples[region.Sample] = source = bank.ReadSampleFrames(region.Sample);
-            int extraBits = bank.ExtraBits;
-            int sampleStart = region.Start - checked((int)header.Start);
-            int sampleEnd = region.End - checked((int)header.Start);
-            int loopStart = region.LoopStart - checked((int)header.Start);
-            int loopEnd = region.LoopEnd - checked((int)header.Start);
-            // the settings of this note: the zone's generators with the modulators of its key and velocity (SF2 9.5); a zone made by hand keeps its own fields
-            Sf2NoteSettings note = Sf2Program.Note(region, pitch, velocity);
-            bool modelled = region.Generators is not null;
-            // scale tuning (generator 56): cents per key away from the root; 0 plays every key at the root's pitch
-            long ratioQ16 = InstrumentMath.CentsToRatioQ16((long)(pitch - region.Root) * note.ScaleTuning + note.TuneCents);
-            long stepQ16 = Math.Max(1, ratioQ16 * header.Rate / outputRate);
-            // A note that reads its sample faster than one source sample per output sample (played more than a semitone above its root, or a sample of a higher rate than
-            // the output) folds the highs of the sample back below the output's Nyquist: aliasing, heard as hiss and grit. Such a note reads a copy of the sample that is
-            // low-passed first, just below the new Nyquist (four one-pole stages, -3 dB together at 0.9 of it), cached per sample and cutoff.
-            int[] read = source;
-            if (stepQ16 > 69468)
-            {
-                int rate = checked((int)header.Rate);
-                int cutoffHz = (int)Math.Max(20, (long)rate * 65536 * 9 / (20L * stepQ16));
-                long alpha = AudioEffects.CutoffCoefficient((int)Math.Min(rate / 2 - 1, (long)cutoffHz * 230 / 100), rate);
-                if (!smoothed.TryGetValue((region.Sample, (int)alpha), out int[]? low)) smoothed[(region.Sample, (int)alpha)] = low = AntiAlias(source, alpha, extraBits);
-                read = low;
-            }
-
-            int attack = modelled ? Sf2Program.Frames(note.VolAttackTc, (uint)outputRate) : checked((int)((long)region.Attack * outputRate / header.Rate));
-            int decay = modelled ? Sf2Program.Frames(note.VolDecayTc, (uint)outputRate) : checked((int)((long)region.Decay * outputRate / header.Rate));
-            // PR06: a per-note `rel` (0-5000 ms, -1 = the instrument's own default) replaces the SF2 region's own release time outright
-            int release = noteRel >= 0 ? Math.Max(1, checked((int)((long)noteRel * outputRate / 1000))) : Math.Max(outputRate / 100, modelled ? Sf2Program.Frames(note.VolReleaseTc, (uint)outputRate) : checked((int)((long)region.Release * outputRate / header.Rate)));
-            int antiClickAttack = Math.Max(1, outputRate * 4 / 1000);
-            IntegerEnvelope envelope = new(attack, decay, modelled ? FixedAudio.GainFromDb(-Math.Clamp(note.VolSustainCb / 10, 0, 96)) : region.SustainQ15, release);
-            Sf2ModEnvelope modEnvelope = new(note.ModEnv, outputRate);
-            bool loopUntilRelease = region.Generators is { } loopGens && loopGens[54] == 3;
-            // the two LFOs of the zone: the modulation LFO moves pitch, filter and volume, the vibrato LFO the pitch; the modulation envelope can move the pitch too
-            Sf2Lfo modLfo = new(note.Lfos.ModDelay, note.Lfos.ModFreq, outputRate), vibLfo = new(note.Lfos.VibDelay, note.Lfos.VibFreq, outputRate);
-            bool lfoPitch = note.Lfos.ModToPitch != 0 || note.Lfos.VibToPitch != 0 || note.ModEnvToPitchCents != 0;
-            int lfoCents = 0, appliedLfoCents = int.MinValue, lfoVolumeQ15 = 32768;
-            // a zone from a soundfont gets the SF2 volume envelope (delay, hold, a fall linear in decibels); a zone made by hand keeps the linear one
-            Sf2VolEnvelope? volEnvelope = modelled ? new Sf2VolEnvelope(note.VolDelayTc, note.VolAttackTc, note.VolHoldTc, note.VolDecayTc, note.VolSustainCb, release, outputRate) : null;
-            int noteOff = start + duration;
-            int eventIndex = lane?.LowerBound(start) ?? 0;
-            if (lane is not null)
-            {
-                int stopIndex = lane.NextStop[eventIndex];
-                if (stopIndex < lane.Events.Length && lane.Events[stopIndex].Sample < noteOff) noteOff = Math.Max(start + 1, lane.Events[stopIndex].Sample);
-                int offIndex = lane.LowerBound(noteOff);
-                if (lane.Before[offIndex].PedalDown)
-                {
-                    int releaseIndex = lane.NextRelease[offIndex];
-                    if (releaseIndex < lane.Events.Length) noteOff = Math.Max(start + 1, lane.Events[releaseIndex].Sample);
-                }
-
-                // sostenuto (controller 66): pressed while this note sounds, it holds the note until it is let go (a note that starts while it is down is not held)
-                for (int i = eventIndex; i < lane.Events.Length && lane.Events[i].Sample < noteOff; i++)
-                {
-                    MidiPerformanceEvent press = lane.Events[i];
-                    if (press.Kind != SmfEventKind.ControlChange || press.Data1 != 66 || press.Data2 < 64) continue;
-                    int up = output.Length;
-                    for (int j = i + 1; j < lane.Events.Length; j++)
-                    {
-                        MidiPerformanceEvent u = lane.Events[j];
-                        if (u.Kind == SmfEventKind.ControlChange && (u.Data1 == 66 && u.Data2 < 64 || u.Data1 is 120 or 121 or 123)) { up = u.Sample; break; }
-                    }
-
-                    noteOff = Math.Max(noteOff, up);
-                    break;
-                }
-            }
-            duration = Math.Max(1, noteOff - start);
-            int chokeFade = Math.Max(1, outputRate / 200);   // a choked note fades out in 5 ms, so the cut does not click
-            int frames = Math.Min(Math.Min(output.Length - Math.Max(0, start), checked(duration + release)), chokeAt == int.MaxValue ? int.MaxValue : chokeAt + chokeFade);
-            long phaseQ16 = (long)sampleStart << 16;
-            // the attenuation of the note in centibels (the zone and its velocity modulators; the default one is velocity to attenuation, concave, about 40 log10(v/127) dB) as a gain
-            static int GainOfAttenuation(int centibels) => (int)(InstrumentMath.CentsToRatioQ16(-((long)centibels * 199315 / 10000)) >> 1);
-            int velocityQ15 = GainOfAttenuation(note.AttenuationCb);
-            int referenceQ15 = velocityQ15;   // velocity and the zone without the controllers: the level reference of level auto
-            int zoneGainQ15 = modelled ? 32768 : region.GainQ15;   // a modelled zone has its own attenuation in the note already
-            MidiControlLane.State initial = lane is null ? new MidiControlLane.State(127, 127, 8192, false) : lane.Before[eventIndex];
-            // PR06: a per-note `fine` (-100..100 cents) sets the resting pitch bend before the note starts (the renderer's bend range is a
-            // fixed +-200 cents, see bendCents below); an actual PitchBend event still overrides it below, unchanged.
-            int volume = initial.Volume, expression = initial.Expression;
-            int bend = noteFine != 0 && (initial.Bend - 8192) * 200 / 8192 == noteFine
-                ? initial.Bend
-                : noteFine != 0 ? Math.Clamp(8192 + noteFine * 8192 / 200, 0, 16383) : initial.Bend;
-            int appliedBend = int.MinValue, appliedGlide = int.MinValue;
-            MidiPerformanceEvent[] controls = lane?.Events ?? [];
-            // controller 1 (modulation wheel) is vibrato up to 50 cents at 5 Hz; controller 74 (brightness, 64 = untouched) closes a one-pole low-pass below 64.
-            // PR06: a per-note `cut` (0-100, 100 = open) sets the resting brightness before the note starts; an actual CC74 event still overrides it below, unchanged.
-            int modulation = 0, brightness = noteCut != 100 ? (int)Math.Clamp(64 + ((long)(noteCut - 100) * 64 / 100), 0, 64) : 64, appliedVibrato = int.MinValue, vibrato = 0;
-            for (int c = 0; c < eventIndex && c < controls.Length; c++)
-            {
-                if (controls[c].Kind != SmfEventKind.ControlChange) continue;
-                if (controls[c].Data1 == 1) modulation = controls[c].Data2;
-                else if (controls[c].Data1 == 74) brightness = controls[c].Data2;
-            }
-
-            // A zone from a soundfont reads the controllers of its channel through its modulators (SF2 8.4 and its own): volume and expression lower the attenuation on
-            // a concave curve, the modulation wheel deepens the vibrato LFO, the reverb and chorus controllers set the sends, and a soundfont's own controller modulators
-            // (a modulation wheel that opens the filter, a breath controller) move the note while it sounds. The settings are read again when a controller changes.
-            // the controllers of the channel as they stand when the note starts: the pitch-wheel range (RPN 0) for every zone, and for a zone from a soundfont everything its
-            // modulators read (pressure, NRPN offsets); a zone made by hand does not read them otherwise
-            Sf2Controllers channel = new();
-            if (notePan != 0) channel.Cc[10] = (int)Math.Clamp(64 + ((long)notePan * 63 / 100), 1, 127);   // a per-note pan is the resting pan, as below
-            for (int c = 0; c < eventIndex && c < controls.Length; c++) Feed(channel, controls[c], pitch);
-            // the soft pedal (controller 67) down when the note starts: 4 dB softer and, for a soundfont zone, an octave darker (MIDI leaves the amount to the instrument)
-            int softValue = channel.Cc[67];
-            for (int c = eventIndex; c < controls.Length && controls[c].Sample <= start; c++) if (controls[c].Kind == SmfEventKind.ControlChange && controls[c].Data1 == 67) softValue = controls[c].Data2;   // pressed at the note's own start counts
-            int softCb = softValue >= 64 ? 40 : 0, softCents = softCb > 0 ? 1200 : 0;
-            velocityQ15 = GainOfAttenuation(note.AttenuationCb + softCb);
-            channel.Cc[7] = volume;
-            channel.Cc[11] = expression;
-            channel.PitchWheel = bend;
-            Sf2Controllers? live = modelled ? channel : null;
-            bool liveChanged = false;
-            if (live is not null)
-            {
-                note = Sf2Program.Note(region, pitch, velocity, live);
-                velocityQ15 = GainOfAttenuation(note.AttenuationCb + softCb);
-                lfoPitch = note.Lfos.ModToPitch != 0 || note.Lfos.VibToPitch != 0 || note.ModEnvToPitchCents != 0;
-            }
-
-            long lowpass = 0;
-            // the low pass of the zone (initialFilterFc, generator 8, absolute cents), moved by the modulation envelope (generator 11, cents at its peak), with its
-            // resonance (initialFilterQ, generator 9: the peak above the level below the cutoff, in centibels; 0 is no peak, a Butterworth). A two-pole state-variable
-            // filter, 12 dB an octave as SF2 asks; as in FluidSynth a resonant filter is turned down by 1 / sqrt(Q), so the peak does not jump out. Open from 13500 cents.
-            double svfK = 1, svfGain = 1, svfA1 = 0, svfA2 = 0, svfA3 = 0, ic1 = 0, ic2 = 0;
-            bool filterOn = false;
-            int filterCentsNow = int.MinValue;
-            {
-                double q = Math.Pow(10, ((note.FilterQCb / 10.0) - 3.01) / 20);
-                svfK = 1 / q;
-                svfGain = q > 1 ? 1 / Math.Sqrt(q) : 1;
-            }
-
-            void SetFilter(int cents)
-            {
-                double hz = 8.176 * Math.Pow(2, cents / 1200.0);
-                if (cents >= 13500 || hz >= outputRate * 0.45) { filterOn = false; return; }
-                double g = Math.Tan(Math.PI * hz / outputRate);
-                svfA1 = 1 / (1 + (g * (g + svfK)));
-                svfA2 = g * svfA1;
-                svfA3 = g * svfA2;
-                filterOn = true;
-            }
-
-            // pan: the pan generator of the zone plus controller 10 (64 is the middle). PR06: a per-note `pan` (-100..100) sets the resting pan
-            // before the note starts; an actual CC10 event still overrides it below, unchanged.
-            int panController = notePan != 0 ? (int)Math.Clamp(64 + ((long)notePan * 63 / 100), 1, 127) : 64;
-            for (int c = 0; c < eventIndex && c < controls.Length; c++) if (controls[c].Kind == SmfEventKind.ControlChange && controls[c].Data1 == 10) panController = controls[c].Data2;
-            // A sustain-looped sample keeps looping (its own designed, smooth loop seam) straight through the release: `frames` is hard-capped
-            // at duration+release and `envelope.Gain` reaches exactly 0 by the end of it (see above), so there is no risk of a bell or pad
-            // "ringing on forever" by letting the loop keep going - the envelope alone silences it. An earlier version exited the loop exactly
-            // at the note-off frame instead (playing on into whatever raw data follows loopEnd); that produced an audible click/tick on many
-            // real instruments (the exit point rarely lands on the loop's own smooth seam, and the data just past loopEnd is often not meant
-            // to be played back at all), confirmed by an isolated A/B render comparison and a listening check (2026-10-15).
-            for (int frame = 0; frame < frames; frame++)
-            {
-                int target = start + frame;
-                if (target < 0 || target >= output.Length) continue;
-                while (eventIndex < controls.Length && controls[eventIndex].Sample <= target)
-                {
-                    MidiPerformanceEvent ev = controls[eventIndex++];
-                    if (ev.Kind == SmfEventKind.PitchBend) bend = ev.Data1 | ev.Data2 << 7;
-                    else if (ev.Kind != SmfEventKind.ControlChange) { }
-                    else if (ev.Data1 == 7) volume = ev.Data2;
-                    else if (ev.Data1 == 11) expression = ev.Data2;
-                    else if (ev.Data1 == 1) modulation = ev.Data2;
-                    else if (ev.Data1 == 74) brightness = ev.Data2;
-                    else if (ev.Data1 == 10) panController = ev.Data2;
-                    else if (ev.Data1 == 121) { volume = 127; expression = 127; bend = 8192; modulation = 0; brightness = 64; }
-                    Feed(channel, ev, pitch);
-                    if (live is not null) liveChanged = true;
-                }
-                // sample mode 3 (generator 54): loop while the key is held, then play on through the end of the sample
-                bool looping = region.Loop && !(loopUntilRelease && frame >= duration);
-                int sourceIndex = (int)(phaseQ16 >> 16);
-                if (looping && sourceIndex >= loopEnd) { sourceIndex = loopStart; phaseQ16 = (long)sourceIndex << 16; }
-                if (sourceIndex < sampleStart || sourceIndex >= sampleEnd) break;
-                int next = sourceIndex + 1;
-                if (looping && next >= loopEnd) next = loopStart;
-                else if (next >= sampleEnd) next = sampleEnd - 1;
-                int fraction = (int)(phaseQ16 & 0xFFFF);
-                long interpolated = ((long)read[sourceIndex] * (65536 - fraction) + (long)read[next] * fraction) >> 16;
-                int env = volEnvelope is { } sf2Envelope ? sf2Envelope.Gain(frame, duration) : envelope.Gain(frame, duration);
-                if (frame < antiClickAttack) env = (int)((long)env * frame / antiClickAttack);
-                if (frame >= chokeAt) env = (int)((long)env * Math.Max(0, chokeAt + chokeFade - frame) / chokeFade);
-                int tailFade = Math.Max(1, checked((int)(header.Rate / 500)));
-                if (!looping && sampleEnd - sourceIndex < tailFade) env = (int)((long)env * (sampleEnd - sourceIndex) / tailFade);
-                if (brightness < 64)
-                {
-                    long alpha = 2048 + ((long)brightness * brightness * (32768 - 2048) / (63 * 63));
-                    lowpass += (interpolated - lowpass) * alpha >> 15;
-                    interpolated = lowpass;
-                }
-
-                if ((frame & 15) == 0)
-                {
-                    if (liveChanged && live is not null)
-                    {
-                        // a controller changed: the settings of the note again, with what they move while it sounds (level, tuning, filter and resonance, LFO depths)
-                        liveChanged = false;
-                        Sf2NoteSettings previous = note;
-                        note = Sf2Program.Note(region, pitch, velocity, live);
-                        velocityQ15 = GainOfAttenuation(note.AttenuationCb + softCb);
-                        // times that a modulator moved: the LFOs keep their phase, the envelopes change only the phases still to come (SF2 leaves this to the player; FluidSynth does the same)
-                        if (note.Lfos != previous.Lfos)
-                        {
-                            modLfo = modLfo.Retuned(new Sf2Lfo(note.Lfos.ModDelay, note.Lfos.ModFreq, outputRate), frame);
-                            vibLfo = vibLfo.Retuned(new Sf2Lfo(note.Lfos.VibDelay, note.Lfos.VibFreq, outputRate), frame);
-                        }
-
-                        if (note.ModEnv != previous.ModEnv) modEnvelope = modEnvelope.Following(new Sf2ModEnvelope(note.ModEnv, outputRate), frame, duration);
-                        if (volEnvelope is { } current && (note.VolDelayTc, note.VolAttackTc, note.VolHoldTc, note.VolDecayTc, note.VolSustainCb) != (previous.VolDelayTc, previous.VolAttackTc, previous.VolHoldTc, previous.VolDecayTc, previous.VolSustainCb))
-                            volEnvelope = current.Following(new Sf2VolEnvelope(note.VolDelayTc, note.VolAttackTc, note.VolHoldTc, note.VolDecayTc, note.VolSustainCb, release, outputRate), frame, duration);
-                        lfoPitch = note.Lfos.ModToPitch != 0 || note.Lfos.VibToPitch != 0 || note.ModEnvToPitchCents != 0;
-                        if (!lfoPitch) lfoCents = 0;
-                        if (note.Lfos.ModToVolume == 0) lfoVolumeQ15 = 32768;
-                        double liveQ = Math.Pow(10, ((note.FilterQCb / 10.0) - 3.01) / 20);
-                        svfK = 1 / liveQ;
-                        svfGain = liveQ > 1 ? 1 / Math.Sqrt(liveQ) : 1;
-                        filterCentsNow = int.MinValue;
-                        appliedBend = int.MinValue;
-                    }
-
-                    int modLfoNow = modLfo.At(frame);
-                    if (lfoPitch) lfoCents = (int)(((long)note.Lfos.ModToPitch * modLfoNow + (long)note.Lfos.VibToPitch * vibLfo.At(frame) + (long)note.ModEnvToPitchCents * modEnvelope.Level(frame, duration)) / 32768);
-                    if (note.Lfos.ModToVolume != 0) lfoVolumeQ15 = Sf2VolEnvelope.GainOfCb(-(long)note.Lfos.ModToVolume * modLfoNow / 32768);   // as FluidSynth: the attenuation swings by the LFO times -amount (a tremolo)
-                    int cents = note.FilterCents - (modelled ? softCents : 0) + (int)((long)note.ModEnvToFilterCents * modEnvelope.Level(frame, duration) / 32768) + (int)((long)note.Lfos.ModToFilter * modLfoNow / 32768);
-                    if (cents != filterCentsNow) { filterCentsNow = cents; SetFilter(cents); }
-                }
-
-                if (filterOn)
-                {
-                    double v3 = interpolated - ic2;
-                    double v1 = (svfA1 * ic1) + (svfA2 * v3);
-                    double v2 = ic2 + (svfA2 * ic1) + (svfA3 * v3);
-                    ic1 = (2 * v1) - ic1;
-                    ic2 = (2 * v2) - ic2;
-                    interpolated = (long)Math.Round(v2 * svfGain);
-                }
-                else
-                {
-                    ic1 = 0;
-                    ic2 = interpolated;   // open: the filter follows the sound, so closing it again does not click
-                }
-
-                long sample = interpolated * velocityQ15 >> 15;
-                sample >>= extraBits;   // 24-bit samples: back to the 16-bit scale after the filters had the low bits
-                sample = sample * zoneGainQ15 >> 15;
-                sample = sample * gainQ15 >> 15;
-                sample = sample * env >> 15;
-                if (lfoVolumeQ15 != 32768) sample = sample * lfoVolumeQ15 >> 15;
-                int controllerGainQ15 = live is not null ? 32768 : volume * expression * 32768 / (127 * 127);   // a soundfont zone has volume and expression in its attenuation
-                long voiced = sample * controllerGainQ15 / 32768;
-                long referenceSample = sample;
-                if (referenceQ15 != velocityQ15 || controllerGainQ15 != 32768)
-                {
-                    referenceSample = (interpolated * referenceQ15 >> 15) >> extraBits;
-                    referenceSample = referenceSample * zoneGainQ15 >> 15;
-                    referenceSample = referenceSample * gainQ15 >> 15;
-                    referenceSample = referenceSample * env >> 15;
-                    if (lfoVolumeQ15 != 32768) referenceSample = referenceSample * lfoVolumeQ15 >> 15;
-                }
-
-                int reverbSend = note.ReverbPermille, chorusSend = note.ChorusPermille;
-                if (right is null)
-                {
-                    output[target] += voiced;
-                    reference[target] += referenceSample;
-                    if (reverbSend > 0) send[target] += voiced * reverbSend / 1000;
-                    if (chorusSend > 0) chorus[target] += voiced * chorusSend / 1000;
-                }
-                else
-                {
-                    // a soundfont zone has controller 10 in its pan through its modulator; a zone made by hand adds it here
-                    int position = Math.Clamp((note.PanPermille * PanTable.Range / 500) + (live is not null ? 0 : (panController - 64) * PanTable.Range / 63), -PanTable.Range, PanTable.Range);
-                    long left = voiced * PanTable.LeftGain(position) >> 15, rightSide = voiced * PanTable.RightGain(position) >> 15;
-                    output[target] += left;
-                    reference[target] += referenceSample * PanTable.LeftGain(position) >> 15;
-                    if (referenceRight is not null) referenceRight[target] += referenceSample * PanTable.RightGain(position) >> 15;
-                    right[target] += rightSide;
-                    if (reverbSend > 0)
-                    {
-                        send[target] += left * reverbSend / 1000;
-                        if (sendRight is not null) sendRight[target] += rightSide * reverbSend / 1000;
-                    }
-
-                    if (chorusSend > 0)
-                    {
-                        chorus[target] += left * chorusSend / 1000;
-                        if (chorusRight is not null) chorusRight[target] += rightSide * chorusSend / 1000;
-                    }
-                }
-                if (live is null && modulation > 0 && frame % 32 == 0)   // a zone made by hand: the modulation wheel is a vibrato of up to 50 cents at 5 Hz
-                {
-                    int p = (int)((long)frame * 5 * 1024 / outputRate % 1024);
-                    int triangle = p < 512 ? p - 256 : 768 - p;   // -256..256
-                    vibrato = modulation * 50 / 127 * triangle / 256;
-                }
-                else if (modulation == 0 || live is not null) vibrato = 0;
-                int glideCents = slidePath is null ? 0 : NoteGlide.Cents(pitch, target, slidePath);
-                if (bend != appliedBend || vibrato != appliedVibrato || glideCents != appliedGlide || lfoCents != appliedLfoCents)
-                {
-                    // the pitch wheel: a soundfont zone has it in its tuning through its modulator (with the range of RPN 0), a zone made by hand bends here by that range
-                    int bendCents = (live is not null ? 0 : (bend - 8192) * channel.BendRangeCents / 8192) + vibrato + glideCents + lfoCents;
-                    appliedVibrato = vibrato;
-                    appliedLfoCents = lfoCents;
-                    long bentRatioQ16 = InstrumentMath.CentsToRatioQ16((long)(pitch - region.Root) * note.ScaleTuning + note.TuneCents + bendCents);
-                    stepQ16 = Math.Max(1, bentRatioQ16 * header.Rate / outputRate);
-                    appliedBend = bend; appliedGlide = glideCents;
-                }
-                phaseQ16 += stepQ16;
-            }
-        }
     }
 
     /// <summary>
@@ -796,12 +507,13 @@ internal static class SampledInstruments
             if (amount <= 0) return (0, 32768);
             int jitter = (int)((rng.Next() >> 40) % 2001) - 1000;     // -1000 .. 1000
             int loud = (int)((rng.Next() >> 40) % 2001) - 1000;
-            int offset = (int)((long)jitter * amount * sampleRate / 100 * 6 / 1000 / 1000);
-            return (offset, 32768 + (int)((long)loud * amount * 32768 / 100 * 15 / 100 / 1000));
+            int offset = (int)((long)jitter * amount * sampleRate / 10000 * 6 / 1000 / 1000);
+            return (offset, 32768 + (int)((long)loud * amount * 32768 / 10000 * 15 / 100 / 1000));
         }
     }
 
-    private static int Humanize(RenderRequest r) => Math.Clamp(IntParam(r, "humanize", 0), 0, 100);
+    private static int Humanize(RenderRequest r) =>   // hundredths of a percent
+        Math.Clamp(Ample.Language.Decibels.Hundredths(Param(r, "humanize", string.Empty), 0), 0, 10000);
 
     /// <summary>A MIDI velocity (1 to 127) on the 0 to 32768 scale of the layers.</summary>
     private static int MidiVelocity(int midi) => midi * 32768 / 127;
@@ -887,6 +599,32 @@ internal static class SampledInstruments
 
     public static ValueTask<IReadOnlyList<RenderOutput>> Drums(RenderRequest r, string folder)
     {
+        KitHits made = KitHitsOf(r, folder);
+        short[] buf = new short[r.BarCount * r.SamplesPerBar];
+        ToneHit.AddInto(buf, made.Left);
+        RenderOutput warnings = new("warnings", Encoding.UTF8.GetBytes(string.Join('\n', made.Warnings)));
+        if (made.Right is { } hits)
+        {
+            short[] right = new short[buf.Length];
+            ToneHit.AddInto(right, hits);
+            return ValueTask.FromResult<IReadOnlyList<RenderOutput>>([new RenderOutput("audio", StereoWav.Encode(new StereoBuffer(buf, right), r.SampleRate)), warnings]);
+        }
+
+        return ValueTask.FromResult<IReadOnlyList<RenderOutput>>([new RenderOutput("audio", Wav.Encode(buf, r.SampleRate)), warnings]);
+    }
+
+    /// <summary>The hits of a kit (W21) in the order the take adds them: the left (or only) channel, and the right one when a voice is panned.</summary>
+    /// <param name="Left">The hits of the left or only channel.</param>
+    /// <param name="Right">The hits of the right channel, or null for a mono take.</param>
+    /// <param name="Warnings">The warnings of the kit.</param>
+    internal sealed record KitHits(List<ToneHit> Left, List<ToneHit>? Right, List<string> Warnings);
+
+    /// <summary>The hits of a kit as Build adds them (Build and the streaming twin share them, W21).</summary>
+    /// <param name="r">The request (one channel of the files: 0 the mono mix, 1 left, 2 right).</param>
+    /// <param name="folder">The kit.</param>
+    /// <returns>The hits.</returns>
+    internal static KitHits KitHitsOf(RenderRequest r, string folder)
+    {
         SampleSet kit = Set(r, folder, asDrumKit: true);
         string pattern = Param(r, "pattern", "beat-A");
         // the named patterns and the section sequence of the block (plan patterns P01); without a song the block plays its pattern on every bar
@@ -916,21 +654,21 @@ internal static class SampledInstruments
                         {
                             mute = true;
                         }
-                        else if (option.Length > 1 && option[0] == 'l' && int.TryParse(option[1..], System.Globalization.NumberStyles.AllowLeadingSign, System.Globalization.CultureInfo.InvariantCulture, out int l))
+                        else if (option.Length > 1 && option[0] == 'l' && Ample.Language.Decibels.Hundredths(option[1..], int.MinValue) is int l && l != int.MinValue)
                         {
-                            levelDb = Math.Clamp(l, -24, 12);
+                            levelDb = Math.Clamp(l, -2400, 1200);   // hundredths of a dB
                         }
-                        else if (option.Length > 1 && option[0] == 't' && int.TryParse(option[1..], System.Globalization.NumberStyles.AllowLeadingSign, System.Globalization.CultureInfo.InvariantCulture, out int tn))
+                        else if (option.Length > 1 && option[0] == 't' && Ample.Language.Decibels.Hundredths(option[1..], int.MinValue) is int tn && tn != int.MinValue)
                         {
-                            voiceTune = Math.Clamp(tn, -24, 24);
+                            voiceTune = Math.Clamp(tn, -2400, 2400);   // hundredths of a semitone
                         }
-                        else if (option.Length > 1 && option[0] == 's' && int.TryParse(option[1..], System.Globalization.NumberStyles.None, System.Globalization.CultureInfo.InvariantCulture, out int sw))
+                        else if (option.Length > 1 && option[0] == 's' && Ample.Language.Decibels.Hundredths(option[1..], -1) is int sw && sw >= 0)
                         {
-                            voiceSwing = Math.Clamp(sw, 0, 60);
+                            voiceSwing = Math.Clamp(sw, 0, 6000);   // hundredths of a percent
                         }
-                        else if (option.Length > 1 && option[0] == 'p' && int.TryParse(option[1..], System.Globalization.NumberStyles.AllowLeadingSign, System.Globalization.CultureInfo.InvariantCulture, out int pn))
+                        else if (option.Length > 1 && option[0] == 'p' && Ample.Language.Decibels.Hundredths(option[1..], int.MinValue) is int pn && pn != int.MinValue)
                         {
-                            pan = Math.Clamp(pn, -PanTable.Range, PanTable.Range);
+                            pan = Math.Clamp(pn, -(PanTable.Range * 100), (PanTable.Range * 100));   // hundredths
                         }
                         else
                         {
@@ -963,11 +701,10 @@ internal static class SampledInstruments
         foreach (string defined in song.Patterns.Keys) _ = VoicesOf(defined);   // a wrong grid is reported even when the song does not use it
         IReadOnlyList<string> sequence = song.Expand();
 
-        int swing = Math.Clamp(IntParam(r, "swing", 0), 0, 60);
-        int human = Math.Clamp(IntParam(r, "humanize", 0), 0, 100);
+        int swing = Math.Clamp(Ample.Language.Decibels.Hundredths(Param(r, "swing", string.Empty), 0), 0, 6000);   // hundredths of a percent
+        int human = Humanize(r);
         StableRng rng = new(r.Seed);
         RoundRobins robins = new(r.Seed);
-        short[] buf = new short[r.BarCount * r.SamplesPerBar];
         int stepsPerBar = DrumSteps(r);
         int stepLength = r.SamplesPerBar / stepsPerBar;
         // The block's own choke parameter is voice-name text, independent of any .sfz kit. An .sfz kit's own
@@ -1050,21 +787,21 @@ internal static class SampledInstruments
                         continue;
                     }
 
-                    int at = barStart + (s * stepLength) + (s % 2 == 1 ? stepLength * (ownSwing >= 0 ? ownSwing : swing) / 100 : 0);
+                    int at = barStart + (s * stepLength) + (s % 2 == 1 ? stepLength * (ownSwing >= 0 ? ownSwing : swing) / 10000 : 0);
                     int velocity = Velocity(c);
                     if (human > 0)
                     {
                         long jitter = (long)((rng.Next() >> 40) % 2001) - 1000;                               // -1000 .. 1000
-                        velocity = (int)Math.Clamp(velocity + (velocity * jitter * human / 500_000), 2000, 32768);  // up to 20 % louder or softer at humanize 100
-                        at += (int)((((long)((rng.Next() >> 40) % 1001)) - 500) * human * r.SampleRate / 10_000_000);  // up to 5 ms early or late at humanize 100
+                        velocity = (int)Math.Clamp(velocity + ((long)velocity * jitter * human / 50_000_000), 2000, 32768);  // up to 20 % louder or softer at humanize 100
+                        at += (int)((((long)((rng.Next() >> 40) % 1001)) - 500) * human * r.SampleRate / 1_000_000_000);  // up to 5 ms early or late at humanize 100
                     }
 
                     Region region = RegionResolver.PickVoice(source.Instrument, sourceName, velocity, robins.Next(voice))!;
                     short[] sample = region.Sample.Samples;
-                    int shift = voiceTune - region.Tune;       // the tune of the set moves the sample down, the tune of the voice moves it up or down on top of that
+                    int shift = voiceTune - region.Tune;   // cents       // the tune of the set moves the sample down, the tune of the voice moves it up or down on top of that
                     if (shift != 0 && !tuned.TryGetValue((region.Sample.Name, shift), out sample!))
                     {
-                        sample = tuned[(region.Sample.Name, shift)] = SampleSet.Shift(region.Sample.Samples, shift);
+                        sample = tuned[(region.Sample.Name, shift)] = SampleSet.ShiftCents(region.Sample.Samples, shift);
                     }
 
                     // the set's envelope (set.json) shapes a one-shot hit: attack, decay to the sustain level over the sample, the release at its end (a loop never applies to a hit)
@@ -1077,7 +814,7 @@ internal static class SampledInstruments
                     long hitGain = (long)(velocity * 3 / 4) * region.GainQ15 >> 15;
                     if (levelDb != 0)
                     {
-                        hitGain = hitGain * FixedAudio.GainFromDb(levelDb) >> 15;
+                        hitGain = hitGain * FixedAudio.GainFromCentiDb(levelDb) >> 15;
                     }
 
                     hits.Add((at, voice, sample, (int)hitGain, pan, region.Polyphony, region.Group, region.OffBy));
@@ -1117,7 +854,8 @@ internal static class SampledInstruments
         // SFZ03: an .sfz kit's own off_time overrides the fixed ~7 ms choke fade for the whole block.
         int fade = kit.ChokeFadeMs is { } chokeFadeMs ? Math.Max(1, chokeFadeMs) * r.SampleRate / 1000 : r.SampleRate * 7 / 1000;
         bool stereo = hits.Any(h => h.Pan != 0);
-        short[]? right = stereo ? new short[buf.Length] : null;
+        List<ToneHit> left = [];
+        List<ToneHit>? right = stereo ? [] : null;
         for (int hitId = 0; hitId < hits.Count; hitId++)
         {
             if (polyphonySkip.Contains(hitId))
@@ -1153,30 +891,111 @@ internal static class SampledInstruments
             int hitLength = cut >= 0 ? cut : length, hitFade = cut >= 0 ? Math.Min(fade, cut) : 0;
             if (stereo)
             {
-                Mix(buf, sample, at, (int)((long)gain * PanTable.LeftGain(pan) >> 15), hitLength, hitFade);
-                Mix(right!, sample, at, (int)((long)gain * PanTable.RightGain(pan) >> 15), hitLength, hitFade);
+                left.Add(new MixHit(at, sample, (int)((long)gain * PanTable.LeftGainCenti(pan) >> 15), hitLength, hitFade, 0));
+                right!.Add(new MixHit(at, sample, (int)((long)gain * PanTable.RightGainCenti(pan) >> 15), hitLength, hitFade, 0));
             }
             else
             {
-                Mix(buf, sample, at, gain, hitLength, hitFade);
+                left.Add(new MixHit(at, sample, gain, hitLength, hitFade, 0));
             }
         }
 
-        if (stereo)
-        {
-            return ValueTask.FromResult<IReadOnlyList<RenderOutput>>([new RenderOutput("audio", StereoWav.Encode(new StereoBuffer(buf, right!), r.SampleRate)), new RenderOutput("warnings", System.Text.Encoding.UTF8.GetBytes(string.Join('\n', warnings)))]);
-        }
+        return new KitHits(left, right, warnings);
+    }
 
-        return ValueTask.FromResult<IReadOnlyList<RenderOutput>>([new RenderOutput("audio", Wav.Encode(buf, r.SampleRate)), new RenderOutput("warnings", System.Text.Encoding.UTF8.GetBytes(string.Join('\n', warnings)))]);
+    /// <summary>
+    /// A live note of keys, a bass set or the guitar (W21): the note as the block plays one (a bass an octave down), held for eight seconds or until it is
+    /// let go (the stream fades it), at the block's gain; the release sample of a set is not played live. Made off the audio thread.
+    /// </summary>
+    /// <param name="r">The request (one channel of the files).</param>
+    /// <param name="folder">The set.</param>
+    /// <returns>The maker of a live note (pitch, velocity, how many came before).</returns>
+    internal static Func<int, int, ulong, ToneHit?> LiveSet(RenderRequest r, string folder)
+    {
+        Instrument notes = Pitched(Set(r, folder), folder);
+        int gain = FixedAudio.GainFromCentiDb(Math.Max(-2400, Ample.Language.Decibels.Hundredths(Param(r, "gain", string.Empty), 0)));
+        int down = r.Block.Type == "bass" ? 12 : 0;
+        Dictionary<(string, int), short[]> shifted = [];
+        int held = r.SampleRate * 8;
+        return (pitch, velocity, count) =>
+        {
+            int amp = r.Block.Type switch
+            {
+                "bass" => (int)((long)gain * 20000 / 32768 * velocity / 96),
+                "guitar" => (int)((long)MidiVelocity(velocity) * gain / 32768 * 11 / 25),
+                _ => (int)((long)gain * 11000 / 32768 * velocity / 96),
+            };
+            int played = Math.Clamp(pitch - down, 0, 127);
+            HitSink sink = new(null);
+            lock (shifted)
+            {
+                int counter = (int)(count % int.MaxValue);
+                if (notes.NeedsPerFrameModulation)
+                {
+                    PlayExpressiveNote(sink, notes, played, MidiVelocity(velocity), counter, 0, held, amp, r, NeutralExpression(0, held, played, velocity), []);
+                }
+                else
+                {
+                    PlayNote(sink, notes, shifted, played, MidiVelocity(velocity), counter, 0, held, amp, r.SampleRate);
+                }
+            }
+
+            return sink.Hits.Count > 0 ? sink.Hits[0] : null;
+        };
+    }
+
+    /// <summary>A live hit of a kit (W21): a General MIDI drum note as the kit's voice (the built-in drums' map), at the velocity, from its start.</summary>
+    /// <param name="r">The request (one channel of the files).</param>
+    /// <param name="folder">The kit.</param>
+    /// <returns>The maker of a live hit (pitch, velocity, how many came before), or null when the kit cannot be read.</returns>
+    internal static Func<int, int, ulong, ToneHit?> LiveKit(RenderRequest r, string folder)
+    {
+        SampleSet kit = Set(r, folder, asDrumKit: true);
+        return (pitch, velocity, count) =>
+        {
+            string voice = BuiltInRenderers.LiveDrumVoice(pitch);
+            if (!kit.Instrument.HasVoice(voice)) return null;
+            Region region = RegionResolver.PickVoice(kit.Instrument, voice, velocity * 32768 / 127, (int)(count % int.MaxValue))!;
+            long gain = (long)(velocity * 32768 / 127 * 3 / 4) * region.GainQ15 >> 15;
+            short[] sample = region.Tune == 0 ? region.Sample.Samples : SampleSet.ShiftCents(region.Sample.Samples, -region.Tune);
+            return new MixHit(0, sample, (int)gain, sample.Length, 0, pitch);
+        };
     }
 
     internal static Instrument Pitched(SampleSet set, string folder) => set.Instrument.HasPitched ? set.Instrument : throw new AmpleException("AMP5350", $"The sample folder '{folder}' has no files named by note (like c4.wav, f#3.wav, eb2.wav).");
 
-    internal static void PlayNote(short[] buf, Instrument instrument, Dictionary<(string, int), short[]> shifted, int midi, int velocity, int counter, int start, int length, int amp, int sampleRate, bool legato = false)
+    internal static void PlayNote(
+        short[] buf, Instrument instrument, Dictionary<(string, int), short[]> shifted, int midi, int velocity, int counter, int start, int length, int amp,
+        int sampleRate, bool legato = false) =>
+        PlayNote(new HitSink(buf), instrument, shifted, midi, velocity, counter, start, length, amp, sampleRate, legato);
+
+    /// <summary>
+    /// Where the hits of the sample-set player go (W21): straight into a take (Build, one note after the other, so a note's arrays live no longer than the
+    /// note), or into a list (the streaming twin, which adds the same hits at each frame in the same order).
+    /// </summary>
+    /// <param name="buffer">The take, or null to keep the hits.</param>
+    internal sealed class HitSink(short[]? buffer)
+    {
+        /// <summary>Gets the hits kept (only without a take).</summary>
+        public List<ToneHit> Hits { get; } = [];
+
+        /// <summary>Adds a hit: into the take at once, or to the list.</summary>
+        /// <param name="hit">The hit.</param>
+        public void Add(ToneHit hit)
+        {
+            if (buffer is null) Hits.Add(hit);
+            else ToneHit.AddInto(buffer, hit);
+        }
+    }
+
+    /// <summary>One note of the sample-set player as its hits (the note, then its release sample), in the order Build adds them (W21).</summary>
+    internal static void PlayNote(
+        HitSink sink, Instrument instrument, Dictionary<(string, int), short[]> shifted, int midi, int velocity, int counter, int start, int length, int amp,
+        int sampleRate, bool legato = false)
     {
         int inputAmp = amp;
         Region region = RegionResolver.Pick(instrument, midi, velocity, counter, legato)!;
-        int shift = midi - region.Root - region.Tune;
+        int shift = ((midi - region.Root) * 100) - region.Tune;   // cents
         amp = (int)((long)amp * region.GainQ15 >> 15);
         if (region.VelCurve is { } curve) amp = (int)((long)amp * curve[Math.Clamp(velocity * 127 / 32768, 0, 127)] >> 15);
         amp = (int)((long)amp * XfadeGainQ15(region, velocity) >> 15);
@@ -1191,15 +1010,15 @@ internal static class SampledInstruments
         {
             short[] preShift = region.FilterCutoffHz > 0 ? ApplyFilter(region.Sample.Samples, EffectiveCutoffHz(region, velocity), region.FilterPoles, sampleRate, region.ResonanceDb) : region.Sample.Samples;
             preShift = Loop(region, preShift, shift, neededFrames);
-            sample = SampleSet.Shift(preShift, shift);
+            sample = SampleSet.ShiftCents(preShift, shift);
         }
         else if (region.FilterCutoffHz > 0)
         {
-            sample = SampleSet.Shift(ApplyFilter(region.Sample.Samples, region.FilterCutoffHz, region.FilterPoles, sampleRate, region.ResonanceDb), shift);
+            sample = SampleSet.ShiftCents(ApplyFilter(region.Sample.Samples, region.FilterCutoffHz, region.FilterPoles, sampleRate, region.ResonanceDb), shift);
         }
         else if (!shifted.TryGetValue((region.Sample.Name, shift), out sample!))
         {
-            sample = shifted[(region.Sample.Name, shift)] = SampleSet.Shift(region.Sample.Samples, shift);
+            sample = shifted[(region.Sample.Name, shift)] = SampleSet.ShiftCents(region.Sample.Samples, shift);
         }
 
         if (region.Envelope is { } env)
@@ -1211,20 +1030,20 @@ internal static class SampledInstruments
                 shaped[i] = FixedAudio.Clip((long)sample[i] * env.Gain(i, length) >> 15);
             }
 
-            Mix(buf, shaped, start, amp, n, 0);
+            sink.Add(new MixHit(start, shaped, amp, n, 0, midi));
         }
         else
         {
-            Mix(buf, sample, start, amp, length, Math.Min(sampleRate * 12 / 100, length));
+            sink.Add(new MixHit(start, sample, amp, length, Math.Min(sampleRate * 12 / 100, length), midi));
         }
 
         // S08: a release-triggered companion (<name>_rel.wav, or SFZ trigger=release) plays at note-off, from the
         // same velocity/round-robin stream, independent of the main hit's own fade/loop/envelope shaping above.
         if (RegionResolver.PickRelease(instrument, midi, velocity, counter) is { } release)
         {
-            short[] relSample = SampleSet.Shift(release.Sample.Samples, midi - release.Root - release.Tune);
+            short[] relSample = SampleSet.ShiftCents(release.Sample.Samples, ((midi - release.Root) * 100) - release.Tune);
             int relAmp = (int)((long)inputAmp * release.GainQ15 >> 15);
-            Mix(buf, relSample, start + length, relAmp, relSample.Length, Math.Min(sampleRate * 12 / 100, relSample.Length));
+            sink.Add(new MixHit(start + length, relSample, relAmp, relSample.Length, Math.Min(sampleRate * 12 / 100, relSample.Length), midi));
         }
     }
 
@@ -1238,7 +1057,7 @@ internal static class SampledInstruments
             return preShiftSource;
         }
 
-        long ratioQ16 = SampleSet.RatioQ16Of(shift);
+        long ratioQ16 = SampleSet.RatioQ16OfCents(shift);
         int neededSourceFrames = (int)(((long)neededOutputFrames * ratioQ16 >> 16) + 2);
         if (neededSourceFrames <= preShiftSource.Length)
         {
@@ -1317,7 +1136,10 @@ internal static class SampledInstruments
         return [.. y.Select(v => FixedAudio.Clip(v))];
     }
 
-    internal static void PlayExpressiveNote(short[] buffer, Instrument instrument, int pitch, int velocity, int counter, int start, int held, int amp, RenderRequest request, SampleNoteExpression expression, IReadOnlyList<(int Start, int End, int Pitch)> path, bool legato = false)
+    /// <summary>One note of the sample-set player with its expression (pan, fine, release, cut, a slide, a pitch LFO, a filter envelope) as its hits (W21).</summary>
+    internal static void PlayExpressiveNote(
+        HitSink sink, Instrument instrument, int pitch, int velocity, int counter, int start, int held, int amp, RenderRequest request,
+        SampleNoteExpression expression, IReadOnlyList<(int Start, int End, int Pitch)> path, bool legato = false)
     {
         int inputAmp = amp;
         Region region = RegionResolver.Pick(instrument, pitch, velocity, counter, legato)!;
@@ -1326,13 +1148,9 @@ internal static class SampledInstruments
         bool hasFilterEnvelope = region.FilterEnvelope is not null;
         short[] source = region.FilterCutoffHz > 0 && !hasFilterEnvelope ? ApplyFilter(region.Sample.Samples, EffectiveCutoffHz(region, velocity), region.FilterPoles, request.SampleRate, region.ResonanceDb) : region.Sample.Samples;
         int filterEnvelopeBaseHz = EffectiveCutoffHz(region, velocity);
-        long filterEnvPole1 = 0;
-        long filterEnvPole2 = 0;
         // S08: a region envelope applies only when the note itself does not already carry an explicit release (expression.Rel >= 0 always wins - a
         // per-note override is more specific than the sample's own authored envelope); unchanged (today's fixed hold+linear-release) otherwise.
         IntegerEnvelope? regionEnvelope = expression.Rel < 0 ? region.Envelope : null;
-        long phase = 0;
-        long filtered = 0;
         int release = expression.Rel < 0 ? request.SampleRate * 12 / 100 : Math.Max(1, expression.Rel * request.SampleRate / 1000);
         int tail = regionEnvelope is { } re ? re.TotalLength(held) : Math.Max(1, held + release);
         LoopPlayer? loop = region.LoopMode == "sustain" ? new LoopPlayer(source, region.LoopStart, region.LoopEnd, region.LoopCrossfade) : null;
@@ -1344,46 +1162,88 @@ internal static class SampledInstruments
         amp = (int)((long)amp * XfadeGainQ15(region, velocity) >> 15);
         if (expression.Pan != 0) amp = (int)((long)amp * panGain >> 15);
         int alpha = Math.Clamp(expression.Cut * 32767 / 100, 128, 32767);
-        for (int frame = 0; frame < tail && (loop is not null || phase >> 16 < source.Length - 1); frame++)
-        {
-            int at = start + frame;
-            if (at >= buffer.Length) break;
-            int index = (int)(phase >> 16);
-            int fraction = (int)(phase & 65535);
-            long value = loop is { } lp
-                ? ((long)lp.At(index) * (65536 - fraction) + (long)lp.At(index + 1) * fraction) >> 16
-                : ((long)source[index] * (65536 - fraction) + (long)source[index + 1] * fraction) >> 16;
-            if (hasFilterEnvelope)
-            {
-                long envGain = region.FilterEnvelope!.Value.Gain(frame, held);
-                long cutoffCents = (long)region.FilterEnvelopeDepthCents * envGain / 32768;
-                int frameCutoffHz = (int)Math.Clamp((long)filterEnvelopeBaseHz * InstrumentMath.CentsToRatioQ16(cutoffCents) >> 16, 1, request.SampleRate / 2 - 1);
-                long envAlpha = AudioEffects.Coefficient(frameCutoffHz, request.SampleRate);
-                filterEnvPole1 += (value - filterEnvPole1) * envAlpha >> 15;
-                value = region.FilterPoles >= 2 ? (filterEnvPole2 += (filterEnvPole1 - filterEnvPole2) * envAlpha >> 15) : filterEnvPole1;
-            }
-
-            filtered += (value - filtered) * alpha >> 15;
-            long envelope = regionEnvelope is { } re2 ? re2.Gain(frame, held) : frame < held ? 32768 : (long)(tail - frame) * 32768 / release;
-            if (at >= 0) buffer[at] = FixedAudio.Clip(buffer[at] + filtered * amp * envelope / (32768L * 32768));
-            long lfoCents = 0;
-            if (region.LfoFreqMilliHz != 0 && frame >= region.LfoDelaySamples)
-            {
-                long lfoFrame = frame - region.LfoDelaySamples;
-                long lfoPhaseQ16 = lfoFrame * region.LfoFreqMilliHz % (1000L * request.SampleRate) * 65536 / (1000L * request.SampleRate);
-                lfoCents = (long)region.LfoDepthCents * LfoTriangleQ15(lfoPhaseQ16) / 32768;
-            }
-
-            long cents = (long)(pitch - region.Root - region.Tune) * 100 + expression.Fine + NoteGlide.Cents(pitch, at, path) + lfoCents;
-            phase += Math.Max(1, InstrumentMath.CentsToRatioQ16(cents));
-        }
+        int rate = request.SampleRate;
+        ExpressiveVoice voice = new(source, loop, region, filterEnvelopeBaseHz, alpha, amp, held, release, regionEnvelope, rate, expression.Fine, path);
+        sink.Add(new ExpressiveHit(start, tail, pitch, voice));
 
         // S08: a release-triggered companion (<name>_rel.wav, or SFZ trigger=release) plays at note-off.
         if (RegionResolver.PickRelease(instrument, pitch, velocity, counter) is { } releaseRegion)
         {
-            short[] relSample = SampleSet.Shift(releaseRegion.Sample.Samples, pitch - releaseRegion.Root - releaseRegion.Tune);
+            short[] relSample = SampleSet.ShiftCents(releaseRegion.Sample.Samples, ((pitch - releaseRegion.Root) * 100) - releaseRegion.Tune);
             int relAmp = (int)((long)inputAmp * releaseRegion.GainQ15 >> 15);
-            Mix(buffer, relSample, start + held, relAmp, relSample.Length, Math.Min(request.SampleRate * 12 / 100, relSample.Length));
+            sink.Add(new MixHit(start + held, relSample, relAmp, relSample.Length, Math.Min(request.SampleRate * 12 / 100, relSample.Length), pitch));
+        }
+    }
+
+    /// <summary>What an expressive note plays (W21): the source or its loop, the region, the filters, the level, the release and the slide path.</summary>
+    internal sealed record ExpressiveVoice(
+        short[] Source, LoopPlayer? Loop, Region Region, int FilterEnvelopeBaseHz, int Alpha, int Amp, int Held, int Release, IntegerEnvelope? RegionEnvelope,
+        int Rate, int Fine, IReadOnlyList<(int Start, int End, int Pitch)> Path);
+
+    /// <summary>
+    /// One expressive note of the sample-set player, a frame at a time (W21): the source read at a moving phase (fine, slide, pitch LFO), the filter
+    /// envelope, the one-pole cut, the envelope and the level. Build and the streaming twin step the same code; once the source is played out (without a
+    /// loop) the note gives 0, which adds nothing, as Build stopped there.
+    /// </summary>
+    internal sealed class ExpressiveHit(long start, int tail, int pitch, ExpressiveVoice v) : ToneHit(start, tail, pitch)
+    {
+        private long phase;
+        private long filtered;
+        private long pole1;
+        private long pole2;
+        private bool ended;
+
+        protected override int Sample(int frame)
+        {
+            if (ended || (v.Loop is null && phase >> 16 >= v.Source.Length - 1))
+            {
+                ended = true;
+                return 0;
+            }
+
+            Region region = v.Region;
+            int index = (int)(phase >> 16);
+            int fraction = (int)(phase & 65535);
+            long value = v.Loop is { } lp
+                ? ((long)lp.At(index) * (65536 - fraction) + (long)lp.At(index + 1) * fraction) >> 16
+                : ((long)v.Source[index] * (65536 - fraction) + (long)v.Source[index + 1] * fraction) >> 16;
+            if (region.FilterEnvelope is { } filterEnvelope)
+            {
+                long envGain = filterEnvelope.Gain(frame, v.Held);
+                long cutoffCents = (long)region.FilterEnvelopeDepthCents * envGain / 32768;
+                long hz = (long)v.FilterEnvelopeBaseHz * InstrumentMath.CentsToRatioQ16(cutoffCents) >> 16;
+                int frameCutoffHz = (int)Math.Clamp(hz, 1, v.Rate / 2 - 1);
+                long envAlpha = AudioEffects.Coefficient(frameCutoffHz, v.Rate);
+                pole1 += (value - pole1) * envAlpha >> 15;
+                value = region.FilterPoles >= 2 ? (pole2 += (pole1 - pole2) * envAlpha >> 15) : pole1;
+            }
+
+            filtered += (value - filtered) * v.Alpha >> 15;
+            long envelope = v.RegionEnvelope is { } re2
+                ? re2.Gain(frame, v.Held)
+                : frame < v.Held ? 32768 : (long)(Total - frame) * 32768 / v.Release;
+            long sample = filtered * v.Amp * envelope / (32768L * 32768);
+            long lfoCents = 0;
+            if (region.LfoFreqMilliHz != 0 && frame >= region.LfoDelaySamples)
+            {
+                long lfoFrame = frame - region.LfoDelaySamples;
+                long lfoPhaseQ16 = lfoFrame * region.LfoFreqMilliHz % (1000L * v.Rate) * 65536 / (1000L * v.Rate);
+                lfoCents = (long)region.LfoDepthCents * LfoTriangleQ15(lfoPhaseQ16) / 32768;
+            }
+
+            int at = (int)(Start + frame);
+            long cents = ((long)(Pitch - region.Root) * 100) - region.Tune + v.Fine + NoteGlide.Cents(Pitch, at, v.Path) + lfoCents;
+            phase += Math.Max(1, InstrumentMath.CentsToRatioQ16(cents));
+            return Bound(sample);
+        }
+
+        protected override void Restart()
+        {
+            phase = 0;
+            filtered = 0;
+            pole1 = 0;
+            pole2 = 0;
+            ended = false;
         }
     }
 
@@ -1400,9 +1260,19 @@ internal static class SampledInstruments
     /// <summary>A piano (or any pitched instrument) from a sample folder: every note that arrives plays at its place and length, from the nearest recorded note moved to the right pitch.</summary>
     public static ValueTask<IReadOnlyList<RenderOutput>> Keys(RenderRequest r, string folder)
     {
-        Instrument notes = Pitched(Set(r, folder), folder);
-        int gain = FixedAudio.GainFromDbWide(AudioEffects.ReadDb(Param(r, "gain", string.Empty), 0, -24, FixedAudio.WideMaxDb));
         short[] buf = new short[r.BarCount * r.SamplesPerBar];
+        KeysInto(r, folder, new HitSink(buf));
+        return ValueTask.FromResult<IReadOnlyList<RenderOutput>>([new RenderOutput("audio", Wav.Encode(buf, r.SampleRate))]);
+    }
+
+    /// <summary>The notes of a piano from a sample folder as their hits, in the order Build adds them (W21).</summary>
+    /// <param name="r">The request (one channel of the files).</param>
+    /// <param name="folder">The set.</param>
+    /// <param name="sink">Where the hits go.</param>
+    internal static void KeysInto(RenderRequest r, string folder, HitSink sink)
+    {
+        Instrument notes = Pitched(Set(r, folder), folder);
+        int gain = FixedAudio.GainFromCentiDb(Math.Max(-2400, Ample.Language.Decibels.Hundredths(Param(r, "gain", string.Empty), 0)));
         Dictionary<(string, int), short[]> shifted = [];
         RoundRobins robins = new(r.Seed);
         Humanizer human = new(r.Seed, Humanize(r), r.SampleRate);
@@ -1425,12 +1295,13 @@ internal static class SampledInstruments
                 int amp = (int)((long)gain * 11000 / 32768 * note.Velocity / 96 * loud >> 15);
                 bool legato = notes.HasTriggerVariants && note.Start < previousEnd;
                 if (notes.HasTriggerVariants) previousEnd = Math.Max(previousEnd, note.Start + note.Held);
-                PlayExpressiveNote(buf, notes, note.Pitch, MidiVelocity(note.Velocity), robins.Next("notes"), note.Start + offset, note.Held, amp, r, note, expressionPlan.Paths.GetValueOrDefault(i) ?? [], legato);
+                IReadOnlyList<(int Start, int End, int Pitch)> path = expressionPlan.Paths.GetValueOrDefault(i) ?? [];
+                PlayExpressiveNote(sink, notes, note.Pitch, MidiVelocity(note.Velocity), robins.Next("notes"), note.Start + offset, note.Held, amp, r, note, path, legato);
             }
 
             if (expressionPlan.Voices.Count > 0)
             {
-                return ValueTask.FromResult<IReadOnlyList<RenderOutput>>([new RenderOutput("audio", Wav.Encode(buf, r.SampleRate))]);
+                return;
             }
             // No explicit note-expression list at all (plain chords-driven content): fall through to the ordinary
             // note-event loop below, still played through PlayExpressiveNote so an LFO still applies.
@@ -1446,12 +1317,14 @@ internal static class SampledInstruments
                 int amp = (int)((long)gain * 11000 / 32768 * vel / 96 * loud >> 15);
                 bool legato = notes.HasTriggerVariants && start < previousEnd;
                 if (notes.HasTriggerVariants) previousEnd = Math.Max(previousEnd, start + length);
-                if (notes.NeedsPerFrameModulation) PlayExpressiveNote(buf, notes, pitch, MidiVelocity(vel), robins.Next("notes"), start, length, amp, r, NeutralExpression(start, length, pitch, vel), [], legato);
-                else PlayNote(buf, notes, shifted, pitch, MidiVelocity(vel), robins.Next("notes"), start, length, amp, r.SampleRate, legato);
+                if (notes.NeedsPerFrameModulation)
+                {
+                    SampleNoteExpression neutral = NeutralExpression(start, length, pitch, vel);
+                    PlayExpressiveNote(sink, notes, pitch, MidiVelocity(vel), robins.Next("notes"), start, length, amp, r, neutral, [], legato);
+                }
+                else PlayNote(sink, notes, shifted, pitch, MidiVelocity(vel), robins.Next("notes"), start, length, amp, r.SampleRate, legato);
             }
         }
-
-        return ValueTask.FromResult<IReadOnlyList<RenderOutput>>([new RenderOutput("audio", Wav.Encode(buf, r.SampleRate))]);
     }
 
     /// <summary>A neutral <see cref="SampleNoteExpression"/> (no pan/fine/release/cut change) used to force a note through <see cref="PlayExpressiveNote"/>
@@ -1461,9 +1334,19 @@ internal static class SampledInstruments
     /// <summary>A bass from a sample folder: the root of each bar (an octave under the lowest note that arrives) on every beat.</summary>
     public static ValueTask<IReadOnlyList<RenderOutput>> Bass(RenderRequest r, string folder)
     {
-        Instrument notes = Pitched(Set(r, folder), folder);
-        int gain = FixedAudio.GainFromDbWide(AudioEffects.ReadDb(Param(r, "gain", string.Empty), 0, -24, FixedAudio.WideMaxDb));
         short[] buf = new short[r.BarCount * r.SamplesPerBar];
+        BassInto(r, folder, new HitSink(buf));
+        return ValueTask.FromResult<IReadOnlyList<RenderOutput>>([new RenderOutput("audio", Wav.Encode(buf, r.SampleRate))]);
+    }
+
+    /// <summary>The notes of a bass from a sample folder as their hits, in the order Build adds them (W21).</summary>
+    /// <param name="r">The request (one channel of the files).</param>
+    /// <param name="folder">The set.</param>
+    /// <param name="sink">Where the hits go.</param>
+    internal static void BassInto(RenderRequest r, string folder, HitSink sink)
+    {
+        Instrument notes = Pitched(Set(r, folder), folder);
+        int gain = FixedAudio.GainFromCentiDb(Math.Max(-2400, Ample.Language.Decibels.Hundredths(Param(r, "gain", string.Empty), 0)));
         Dictionary<(string, int), short[]> shifted = [];
         RoundRobins robins = new(r.Seed);
         int beat = (int)(r.SamplesPerBar / r.BeatsPerBar);
@@ -1478,9 +1361,9 @@ internal static class SampledInstruments
                 (int offset, int loud) = human.Next();
                 int amp = (int)((long)gain * 20000 / 32768 * note.Velocity / 96 * loud >> 15);
                 IReadOnlyList<(int Start, int End, int Pitch)> path = expressionPlan.Paths.GetValueOrDefault(i)?.Select(p => (p.Start, p.End, p.Pitch - 12)).ToArray() ?? [];
-                PlayExpressiveNote(buf, notes, note.Pitch - 12, MidiVelocity(note.Velocity), robins.Next("notes"), note.Start + offset, note.Held, amp, r, note, path);
+                PlayExpressiveNote(sink, notes, note.Pitch - 12, MidiVelocity(note.Velocity), robins.Next("notes"), note.Start + offset, note.Held, amp, r, note, path);
             }
-            return ValueTask.FromResult<IReadOnlyList<RenderOutput>>([new RenderOutput("audio", Wav.Encode(buf, r.SampleRate))]);
+            return;
         }
         foreach (int bar in r.ActiveBars.Where(b => b >= r.FirstBar && b < r.FirstBar + r.BarCount).Order())
         {
@@ -1497,12 +1380,18 @@ internal static class SampledInstruments
                 (int offset, int loud) = human.Next();
                 int at = ((bar - r.FirstBar) * r.SamplesPerBar) + (b * beat) + offset;
                 int amp = (int)((long)gain * 20000 / 32768 * low.Velocity / 96 * loud >> 15);
-                if (expression is null && !notes.NeedsPerFrameModulation) PlayNote(buf, notes, shifted, low.Pitch - 12, MidiVelocity(low.Velocity), robins.Next("notes"), at, beat + (r.SampleRate / 8), amp, r.SampleRate);
-                else PlayExpressiveNote(buf, notes, low.Pitch - 12, MidiVelocity(low.Velocity), robins.Next("notes"), at, beat, amp, r, expression ?? NeutralExpression(at, beat, low.Pitch - 12, MidiVelocity(low.Velocity)), []);
+                int pitch = low.Pitch - 12, velocity = MidiVelocity(low.Velocity);
+                if (expression is null && !notes.NeedsPerFrameModulation)
+                {
+                    PlayNote(sink, notes, shifted, pitch, velocity, robins.Next("notes"), at, beat + (r.SampleRate / 8), amp, r.SampleRate);
+                }
+                else
+                {
+                    SampleNoteExpression played = expression ?? NeutralExpression(at, beat, pitch, velocity);
+                    PlayExpressiveNote(sink, notes, pitch, velocity, robins.Next("notes"), at, beat, amp, r, played, []);
+                }
             }
         }
-
-        return ValueTask.FromResult<IReadOnlyList<RenderOutput>>([new RenderOutput("audio", Wav.Encode(buf, r.SampleRate))]);
     }
 
     /// <summary>The guitar: a strum pattern over the chords that arrive as notes, played from recorded notes pitched to the nearest sample.</summary>
@@ -1536,6 +1425,17 @@ internal static class SampledInstruments
             }
 
             if (r.Probe is null && r.SampleChannel == 0) return Stereo(r, pass => RenderAsync(pass, cancellationToken));
+            short[] buf = new short[r.BarCount * r.SamplesPerBar];
+            Into(r, folder, new HitSink(buf));
+            return ValueTask.FromResult<IReadOnlyList<RenderOutput>>([new RenderOutput("audio", Wav.Encode(buf, r.SampleRate, cancellationToken))]);
+        }
+
+        /// <summary>The strums of the guitar as their hits, in the order Build adds them (W21).</summary>
+        /// <param name="r">The request (one channel of the files).</param>
+        /// <param name="folder">The set.</param>
+        /// <param name="sink">Where the hits go.</param>
+        internal static void Into(RenderRequest r, string folder, HitSink sink)
+        {
             SampleSet set = Set(r, folder);
             Instrument notes = Pitched(set, folder);
 
@@ -1571,11 +1471,11 @@ internal static class SampledInstruments
                 strumBars[name] = Cut(own, strumSteps);
             }
 
-            int staggerSamples = Math.Clamp(IntParam(r, "stagger", 22), 0, 80) * r.SampleRate / 1000;
-            int gainQ15 = FixedAudio.GainFromDbWide(AudioEffects.ReadDb(Param(r, "gain", string.Empty), 0, -24, FixedAudio.WideMaxDb));
+            int staggerSamples = Ample.Language.Fine.Samples(Math.Clamp(Ample.Language.Decibels.Hundredths(Param(r, "stagger", string.Empty), 2200), 0, 8000), r.SampleRate);
+            int gainQ15 = FixedAudio.GainFromCentiDb(Math.Max(-2400, Ample.Language.Decibels.Hundredths(Param(r, "gain", string.Empty), 0)));
             int stepsPerBar = DrumSteps(r);   // the steps parameter, else four for every beat
             int stepLength = r.SamplesPerBar / stepsPerBar;
-            short[] buf = new short[r.BarCount * r.SamplesPerBar];
+            int total = r.BarCount * r.SamplesPerBar;
             List<(int At, int[] Chord, bool Down, int Velocity, bool Mute)> events = [];
             foreach (int bar in r.ActiveBars.Where(b => b >= r.FirstBar && b < r.FirstBar + r.BarCount).Order())
             {
@@ -1614,7 +1514,7 @@ internal static class SampledInstruments
                     continue;
                 }
 
-                int until = e + 1 < events.Count ? events[e + 1].At : buf.Length;
+                int until = e + 1 < events.Count ? events[e + 1].At : total;
                 int[] order = down ? chord : [.. Enumerable.Reverse(chord)];   // not chord.Reverse(): newer compilers pick the in-place span Reverse, which returns nothing
                 for (int i = 0; i < order.Length; i++)
                 {
@@ -1628,12 +1528,10 @@ internal static class SampledInstruments
                     SampleNoteExpression? expression = sourceIndex < 0 ? null : expressionPlan.Voices[sourceIndex];
                     (int Start, int End, int Pitch)[] path = sourceIndex < 0 ? [] : expressionPlan.Paths.GetValueOrDefault(sourceIndex)?.Select(p => (p.Start, p.End, p.Pitch + midi - expression!.Pitch)).ToArray() ?? [];
                     if (!notes.NeedsPerFrameModulation && (expression is null || expression.Pan == 0 && expression.Fine == 0 && expression.Rel < 0 && expression.Cut == 100 && path.Length == 0))
-                        PlayNote(buf, notes, shifted, midi, velocity, robins.Next("notes"), start, length, amp, r.SampleRate);
-                    else PlayExpressiveNote(buf, notes, midi, velocity, robins.Next("notes"), start, length, amp, r, expression ?? NeutralExpression(start, length, midi, velocity), path);
+                        PlayNote(sink, notes, shifted, midi, velocity, robins.Next("notes"), start, length, amp, r.SampleRate);
+                    else PlayExpressiveNote(sink, notes, midi, velocity, robins.Next("notes"), start, length, amp, r, expression ?? NeutralExpression(start, length, midi, velocity), path);
                 }
             }
-
-            return ValueTask.FromResult<IReadOnlyList<RenderOutput>>([new RenderOutput("audio", Wav.Encode(buf, r.SampleRate, cancellationToken))]);
         }
 
         private static int[] Pitches(RenderRequest r, int bar)

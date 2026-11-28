@@ -44,6 +44,24 @@ internal sealed class Sf2Controllers
         Cc[10] = 64;
     }
 
+    /// <summary>Puts every value back to the state of a new channel (a voice that starts again; nothing is allocated).</summary>
+    public void Clear()
+    {
+        Array.Clear(Cc);
+        Array.Clear(NrpnOffsets);
+        Cc[7] = 127;
+        Cc[11] = 127;
+        Cc[10] = 64;
+        ChannelPressure = 0;
+        PitchWheel = 8192;
+        PitchWheelSensitivity = 2;
+        BendRangeCents = 200;
+        PolyPressure = 0;
+        rpnMsb = rpnLsb = nrpnMsb = nrpnLsb = 127;
+        dataMsb = dataLsb = 0;
+        nrpnSelected = false;
+    }
+
     /// <summary>
     /// Plays one control change: its value, and what it means for the registered and non-registered parameters (data entry 6 and 38 after 101/100 or 99/98) and
     /// for a reset of all controllers (121: the controllers and parameter numbers go back, volume and pan stay, as MIDI asks; the pitch-wheel range stays too).

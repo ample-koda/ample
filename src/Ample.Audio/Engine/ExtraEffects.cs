@@ -140,9 +140,11 @@ internal abstract class ExtraEffect : IBlockRenderer
     protected static string Text(RenderRequest r, string name) => r.Block.Parameters.FirstOrDefault(p => p.Name == name)?.Value.Trim().Trim('"') is { Length: > 0 } v ? v : r.Template.Parameters.GetValueOrDefault(name) ?? string.Empty;
 
     /// <summary>Reads a number that may be followed by a unit word (dB, %, s, ms, Hz, LUFS).</summary>
-    protected static double Num(RenderRequest r, string name, double fallback)
+    protected static double Num(RenderRequest r, string name, double fallback) => NumberOf(Text(r, name), fallback);
+
+    /// <summary>The leading number of a parameter's text (a unit after it is ignored), or the fallback; shared with the streaming twins.</summary>
+    internal static double NumberOf(string t, double fallback)
     {
-        string t = Text(r, name);
         int end = 0;
         while (end < t.Length && (char.IsDigit(t[end]) || t[end] is '.' || (end == 0 && t[end] is '-' or '+')))
         {

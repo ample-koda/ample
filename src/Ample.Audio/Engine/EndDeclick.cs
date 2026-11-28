@@ -13,31 +13,46 @@ internal static class EndDeclick
     /// Fades out the last <see cref="Milliseconds"/> of the buffer, but only when something is still sounding at its end: a buffer that ends in silence stays exactly as it was. The gain falls from one to
     /// zero on a smooth step (3x² - 2x³), so the last sample is zero.
     /// </summary>
-    internal static void Apply(long[]? buffer, int sampleRate)
+    internal static void Apply(long[]? buffer, int sampleRate) => Apply(buffer, buffer?.Length ?? 0, sampleRate);
+
+    /// <summary>The same for the first <paramref name="length"/> samples of a buffer that may be longer (a pooled one).</summary>
+    internal static void Apply(long[]? buffer, int length, int sampleRate)
     {
-        if (buffer is null || buffer.Length < 2)
+        if (buffer is null || length < 2)
         {
             return;
         }
 
-        int fade = Math.Min(buffer.Length, sampleRate * Milliseconds / 1000);
-        if (fade < 2 || !Sounding(buffer))
+        int fade = FadeOf(length, sampleRate);
+        if (fade < 2 || !Sounding(buffer, length))
         {
             return;
         }
 
         for (int k = 0; k < fade; k++)
         {
-            long x = (long)(fade - 1 - k) * 32768 / (fade - 1);   // 1.0 at the start of the fade, 0 at the last sample (fifteen bits behind the point)
-            long gain = ((3 * x * x) - (2 * x * x * x / 32768)) / 32768;
-            int at = buffer.Length - fade + k;
-            buffer[at] = buffer[at] * gain / 32768;
+            int at = length - fade + k;
+            buffer[at] = Faded(buffer[at], k, fade);
         }
     }
 
-    private static bool Sounding(long[] buffer)
+    /// <summary>How many samples at the end of a buffer of <paramref name="length"/> fade out (fewer than 2: none).</summary>
+    internal static int FadeOf(int length, int sampleRate) => Math.Min(length, sampleRate * Milliseconds / 1000);
+
+    /// <summary>A sample at place <paramref name="k"/> of the fade (one rule for Build and the streaming twins).</summary>
+    internal static long Faded(long value, int k, int fade)
     {
-        for (int i = Math.Max(0, buffer.Length - 8); i < buffer.Length; i++)
+        long x = (long)(fade - 1 - k) * 32768 / (fade - 1);   // 1.0 at the start of the fade, 0 at the last sample (fifteen bits behind the point)
+        long gain = ((3 * x * x) - (2 * x * x * x / 32768)) / 32768;
+        return value * gain / 32768;
+    }
+
+    /// <summary>The number of samples at the end that decide whether the fade is applied (one of them is not 0).</summary>
+    internal const int Watched = 8;
+
+    private static bool Sounding(long[] buffer, int length)
+    {
+        for (int i = Math.Max(0, length - Watched); i < length; i++)
         {
             if (buffer[i] != 0)
             {

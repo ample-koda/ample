@@ -205,25 +205,90 @@ public static partial class BuiltInRenderers
     private static SampledInstruments.Humanizer HumanizerOf(RenderRequest r)
     {
         string text = r.Block.Parameters.FirstOrDefault(p => p.Name == "humanize")?.Value.Trim().Trim('"') ?? string.Empty;
-        return new SampledInstruments.Humanizer(r.Seed, Math.Clamp(AudioEffects.Read(text, 0), 0, 100), r.SampleRate);
+        return new SampledInstruments.Humanizer(r.Seed, Math.Clamp(Decibels.Hundredths(text, 0), 0, 10000), r.SampleRate);
     }
 
     /// <summary>Applies the <c>gain</c> parameter (dB) to the sound of a built-in instrument that has no sample set; 0 dB (or no parameter) leaves the samples as they are.</summary>
     private static short[] WithGain(RenderRequest r, short[] buf)
     {
-        string text = r.Block.Parameters.FirstOrDefault(p => p.Name == "gain")?.Value.Trim().Trim('"') ?? string.Empty;
-        int db = Math.Clamp(AudioEffects.Read(text, 0), -24, FixedAudio.WideMaxDb);
-        if (db == 0) return buf;
-        int gain = FixedAudio.GainFromDbWide(db);
+        int gain = ToneGain(r);
+        if (gain == 0) return buf;
         for (int i = 0; i < buf.Length; i++) buf[i] = FixedAudio.Clip((long)buf[i] * gain / 32768);
         return buf;
     }
+
+    /// <summary>The <c>gain</c> of a built-in bass or piano as the factor the take is scaled by after the sum (32768 is 0 dB), or 0 when it is left as it is.</summary>
+    /// <param name="r">The request.</param>
+    /// <returns>The factor, or 0.</returns>
+    internal static int ToneGain(RenderRequest r)
+    {
+        string text = r.Block.Parameters.FirstOrDefault(p => p.Name == "gain")?.Value.Trim().Trim('"') ?? string.Empty;
+        int db = Math.Clamp(Decibels.Hundredths(text, 0), -2400, FixedAudio.WideMaxDb * 100);
+        return db == 0 ? 0 : FixedAudio.GainFromCentiDb(db);
+    }
+
+    /// <summary>The hits of a built-in instrument that adds hits into its take (W18, W20: bass, piano, drums), in the take's order; null for another block.</summary>
+    /// <param name="r">The request as the build makes it.</param>
+    /// <returns>The hits, or null.</returns>
+    internal static List<ToneHit>? ToneHitsOf(RenderRequest r) => r.Block.Type switch
+    {
+        "bass" => Bass.HitsOf(r),
+        "piano" => Piano.HitsOf(r),
+        "drums" => Drums.HitsOf(r),
+        _ => null,
+    };
+
+    /// <summary>The voice a General MIDI drum note plays live (the built-in drums and a kit, W20, W21).</summary>
+    /// <param name="pitch">The MIDI pitch.</param>
+    /// <returns>The voice name.</returns>
+    internal static string LiveDrumVoice(int pitch) => Drums.Voice(pitch);
+
+    /// <summary>A live note of a built-in instrument (W18, W20), made off the audio thread.</summary>
+    /// <param name="r">The request of the block.</param>
+    /// <param name="pitch">The MIDI pitch.</param>
+    /// <param name="velocity">1 to 127.</param>
+    /// <param name="count">How many live notes were played before (a drum's own noise).</param>
+    /// <returns>The hit.</returns>
+    internal static ToneHit LiveToneHit(RenderRequest r, int pitch, int velocity, ulong count) => r.Block.Type switch
+    {
+        "bass" => Bass.Live(r.SampleRate, pitch, velocity),
+        "piano" => Piano.Live(r.SampleRate, pitch, velocity),
+        _ => Drums.Live(r, pitch, velocity, count),
+    };
+
+    /// <summary>
+    /// The plans of a SoundFont take (W19): one for a gm block and a midi-render block that plays notes; one per bank, program and channel for the midi
+    /// block and a midi-render block that plays a sequence (then the parts are summed and limited). Null for another block. Build renders the same plans.
+    /// </summary>
+    /// <param name="r">The request as the build makes it.</param>
+    /// <returns>The plans, whether they are summed, whether the sum is soft-limited and whether it is stereo; or null.</returns>
+    internal static (IReadOnlyList<SampledInstruments.Sf2Plan> Plans, bool Summed, bool SoftLimit, bool Stereo)? SoundFontPlansOf(RenderRequest r)
+    {
+        (IReadOnlyList<RenderRequest> Parts, bool SoftLimit)? parts = r.Block.Type switch
+        {
+            "midi" => Midi.AudioParts(r),
+            "midi-render" => MidiRender.AudioParts(r),
+            _ => null,
+        };
+        if (parts is { } summed)
+        {
+            SampledInstruments.Sf2Plan[] plans = [.. summed.Parts.Select(p => SampledInstruments.Gm.PlanOf(p, CancellationToken.None))];
+            return (plans, true, summed.SoftLimit, !AsksMono(r.Block) && plans.Any(p => p.Stereo));
+        }
+
+        if (r.Block.Type is not ("gm" or "midi-render")) return null;
+        SampledInstruments.Sf2Plan plan = SampledInstruments.Gm.PlanOf(r, CancellationToken.None);
+        return ([plan], false, plan.SoftLimit, plan.Stereo);
+    }
+
+    /// <summary>Whether a MIDI player was asked for one channel (<c>channels mono</c>): then its parts are summed as one, as before they could be stereo.</summary>
+    private static bool AsksMono(BlockNode block) => block.Parameters.FirstOrDefault(p => p.Name == "channels")?.Value.Trim().Trim('"') == "mono";
 
     /// <summary>Resolves the project-owned MIDI file named by a midi block, or null when no file is selected.</summary>
     public static string? MidiFile(string projectRoot, BlockNode block)
     {
         if (block.Type != "midi" || block.Parameters.FirstOrDefault(p => p.Name == "file")?.Value.Trim().Trim('"') is not { Length: > 0 } value) return null;
-        string path = Ample.Audio.IO.ProjectPath.Resolve(projectRoot, value);
+        string path = EngineFiles.Resolve(projectRoot, value);
         return File.Exists(path) && new FileInfo(path).Length <= SmfLimits.Standard.MaxFileBytes ? path : null;
     }
 
@@ -377,21 +442,11 @@ public static partial class BuiltInRenderers
     {
         public string BlockType => "midi";
         public string Id => "builtin.midi";
-        public string Version => "8";
+        public string Version => "9";   // 9: stereo parts stay stereo
 
         public async ValueTask<IReadOnlyList<RenderOutput>> RenderAsync(RenderRequest r, CancellationToken cancellationToken)
         {
-            string value = r.Block.Parameters.FirstOrDefault(p => p.Name == "file")?.Value.Trim().Trim('"') ?? string.Empty;
-            if (value.Length == 0) throw new AmpleException("AMP5501", "The MIDI block needs a project MIDI file.");
-            string path = Ample.Audio.IO.ProjectPath.Resolve(r.ProjectRoot, value);
-            FileInfo info = new(path);
-            if (!info.Exists || info.Length > SmfLimits.Standard.MaxFileBytes) throw new AmpleException("AMP5501", "The MIDI file is missing or exceeds the supported size limit.");
-            byte[] sourceBytes = ReadMidiFile(path);
-            SmfFile file;
-            try { file = SmfReader.Parse(sourceBytes, SmfLimits.Standard); }
-            catch (SmfFormatException ex) { throw new AmpleException("AMP5501", ex.Message); }
-            string selected = r.Block.Parameters.FirstOrDefault(p => p.Name == "track")?.Value.Trim().Trim('"') ?? "all";
-            int[] tracks = selected == "all" ? [.. Enumerable.Range(0, file.Tracks.Count)] : int.TryParse(selected, NumberStyles.None, CultureInfo.InvariantCulture, out int track) && track >= 0 && track < file.Tracks.Count ? [track] : throw new AmpleException("AMP5503", "The MIDI track selector must be 'all' or a valid zero-based track number.");
+            (byte[] sourceBytes, SmfFile file, int[] tracks) = ReadSource(r);
             List<(int Bar, int Pitch, long Beat, long Length, int Velocity, int Channel, int Bank, int Program)> notes = [];
             List<(long StartTick, long EndTick, int Pitch, int Velocity, int Channel, int Bank, int Program)> sourceNotes = [];
             List<string> warnings = [];
@@ -404,7 +459,7 @@ public static partial class BuiltInRenderers
             {
                 MidiNotePairing pairing = MidiNotePairer.Pair(file.Tracks[index], index);
                 warnings.AddRange(pairing.Warnings);
-                sourceNotes.AddRange(pairing.Notes.Select(n => (n.StartTick, n.EndTick, n.Pitch, n.Velocity, n.Channel, n.Bank, n.Program)));
+                sourceNotes.AddRange(pairing.Notes.Select(SourceNote));
                 if (file.Tracks[index].Events.Any(e => e.Kind == SmfEventKind.ControlChange)) warnings.Add("controllers are not represented in note output");
                 if (file.Tracks[index].Events.Any(e => e.Kind is SmfEventKind.PitchBend or SmfEventKind.PolyphonicPressure or SmfEventKind.ChannelPressure)) warnings.Add("bends and pressure events are not represented in note output");
                 if (pairing.Notes.Any(n => n.StartTick / (4L * ppq) != (n.EndTick - 1) / (4L * ppq))) warnings.Add("notes crossing bars are split into adjacent note events");
@@ -442,6 +497,62 @@ public static partial class BuiltInRenderers
             warnings.AddRange(audio.Where(o => o.Role == "warnings").SelectMany(o => Encoding.UTF8.GetString(o.Data).Split('\n', StringSplitOptions.RemoveEmptyEntries)));
             string warningText = string.Join('\n', warnings.Distinct(StringComparer.Ordinal));
             return [new RenderOutput("notes", noteOutput), new RenderOutput("sequence", sourceBytes), .. audio.Where(o => o.Role == "audio"), new RenderOutput("warnings", Encoding.UTF8.GetBytes(warningText))];
+        }
+
+        /// <summary>The MIDI file of the block and the tracks it plays (AMP5501, AMP5503).</summary>
+        internal static (byte[] Bytes, SmfFile File, int[] Tracks) ReadSource(RenderRequest r)
+        {
+            string value = r.Block.Parameters.FirstOrDefault(p => p.Name == "file")?.Value.Trim().Trim('"') ?? string.Empty;
+            if (value.Length == 0) throw new AmpleException("AMP5501", "The MIDI block needs a project MIDI file.");
+            string path = EngineFiles.Resolve(r.ProjectRoot, value);
+            FileInfo info = new(path);
+            if (!info.Exists || info.Length > SmfLimits.Standard.MaxFileBytes)
+            {
+                throw new AmpleException("AMP5501", "The MIDI file is missing or exceeds the supported size limit.");
+            }
+
+            byte[] sourceBytes = ReadMidiFile(path);
+            SmfFile file;
+            try { file = SmfReader.Parse(sourceBytes, SmfLimits.Standard); }
+            catch (SmfFormatException ex) { throw new AmpleException("AMP5501", ex.Message); }
+            return (sourceBytes, file, Tracks(r, file));
+        }
+
+        /// <summary>The tracks a block plays: all, or the one its track parameter names (AMP5503).</summary>
+        internal static int[] Tracks(RenderRequest r, SmfFile file)
+        {
+            string selected = r.Block.Parameters.FirstOrDefault(p => p.Name == "track")?.Value.Trim().Trim('"') ?? "all";
+            if (selected == "all") return [.. Enumerable.Range(0, file.Tracks.Count)];
+            return int.TryParse(selected, NumberStyles.None, CultureInfo.InvariantCulture, out int track) && track >= 0 && track < file.Tracks.Count
+                ? [track]
+                : throw new AmpleException("AMP5503", "The MIDI track selector must be 'all' or a valid zero-based track number.");
+        }
+
+        /// <summary>A paired note of the file as the audio of a MIDI player reads it.</summary>
+        internal static (long StartTick, long EndTick, int Pitch, int Velocity, int Channel, int Bank, int Program) SourceNote(MidiNoteSpan n) =>
+            (n.StartTick, n.EndTick, n.Pitch, n.Velocity, n.Channel, n.Bank, n.Program);
+
+        /// <summary>
+        /// The parts of the audio of the midi block (W19): the notes of the file at its tempo map, tied over the bar lines, one GM request per bank, program and
+        /// channel, and whether the sum is soft-limited. Build renders them in <see cref="RenderMidiAudio"/>, the streaming twin plays them.
+        /// </summary>
+        internal static (IReadOnlyList<RenderRequest> Parts, bool SoftLimit) AudioParts(RenderRequest r)
+        {
+            (_, SmfFile file, int[] tracks) = ReadSource(r);
+            int ppq = file.TicksPerQuarter;
+            if (ppq <= 0) throw new AmpleException("AMP5501", "The MIDI division is invalid.");
+            List<(long StartTick, long EndTick, int Pitch, int Velocity, int Channel, int Bank, int Program)> sourceNotes = [];
+            foreach (int index in tracks) sourceNotes.AddRange(MidiNotePairer.Pair(file.Tracks[index], index).Notes.Select(SourceNote));
+            HashSet<(int Bar, int Pitch, int Channel)> ties = [];
+            var audioNotes = MapTempoNotes(r, file, sourceNotes, ppq, [], ties);
+            string limiter = LimiterOf(r);
+            return (GroupRequests(r, audioNotes, ppq, "pack:musescore-general", 0, file, tracks, ties, limiter), limiter == "soft");
+        }
+
+        internal static string LimiterOf(RenderRequest request)
+        {
+            string limiter = request.Block.Parameters.FirstOrDefault(p => p.Name == "limiter")?.Value.Trim().Trim('"') ?? "soft";
+            return limiter is "soft" or "off" ? limiter : throw new AmpleException("AMP5352", "The limiter must be 'soft' or 'off'.");
         }
 
         private static byte[] SerializeNotes(IEnumerable<(int Bar, int Pitch, long Beat, long Length, int Velocity, int Channel, int Bank, int Program)> notes, int ppq, HashSet<(int Bar, int Pitch, int Channel)>? ties = null)
@@ -520,23 +631,55 @@ public static partial class BuiltInRenderers
 
         public static async ValueTask<IReadOnlyList<RenderOutput>> RenderMidiAudio(RenderRequest request, IReadOnlyList<(int Bar, int Pitch, long Beat, long Length, int Velocity, int Channel, int Bank, int Program)> notes, int ppq, string soundFont, int gain, SmfFile file, IReadOnlyList<int> tracks, CancellationToken cancellationToken, HashSet<(int Bar, int Pitch, int Channel)>? ties = null)
         {
-            string limiter = request.Block.Parameters.FirstOrDefault(p => p.Name == "limiter")?.Value.Trim().Trim('"') ?? "soft";
-            if (limiter is not ("soft" or "off")) throw new AmpleException("AMP5352", "The limiter must be 'soft' or 'off'.");
+            string limiter = LimiterOf(request);
             long[] mixed = new long[checked(request.BarCount * request.SamplesPerBar)];
+            long[]? mixedRight = null;   // made at the first stereo part: until then the sum is the same on both sides
+            bool monoAsked = AsksMono(request.Block);
             SampledInstruments.Gm renderer = new();
             List<string> warnings = [];
+            foreach (RenderRequest gmRequest in GroupRequests(request, notes, ppq, soundFont, gain, file, tracks, ties, limiter))
+            {
+                cancellationToken.ThrowIfCancellationRequested();
+                IReadOnlyList<RenderOutput> outputs = await renderer.RenderAsync(gmRequest, cancellationToken).ConfigureAwait(false);
+                byte[] part = outputs.Single(o => o.Role == "audio").Data;
+                warnings.AddRange(outputs.Where(o => o.Role == "warnings").SelectMany(o => Encoding.UTF8.GetString(o.Data).Split('\n', StringSplitOptions.RemoveEmptyEntries)));
+                if (!monoAsked && ChannelAudio.IsStereo(part))
+                {
+                    // a part with a place in the stereo field (controller 10, pan generators, a note's pan) keeps it: the sum is stereo from here on
+                    mixedRight ??= [.. mixed];
+                    (StereoBuffer both, _) = ChannelAudio.Decode(part);
+                    for (int i = 0; i < mixed.Length; i++) { mixed[i] += both.Left[i]; mixedRight[i] += both.Right[i]; }
+                    continue;
+                }
+
+                (short[] samples, _) = Wav.Decode(part);
+                for (int i = 0; i < mixed.Length; i++) mixed[i] += samples[i];
+                if (mixedRight is not null) for (int i = 0; i < mixed.Length; i++) mixedRight[i] += samples[i];
+            }
+            short[] Limited(long[] sum) => [.. sum.Select(sample => FixedAudio.Limit(sample, limiter == "soft"))];
+            byte[] wav = mixedRight is null
+                ? Wav.Encode(Limited(mixed), request.SampleRate)
+                : StereoWav.Encode(new StereoBuffer(Limited(mixed), Limited(mixedRight)), request.SampleRate);
+            return [new RenderOutput("audio", wav), new RenderOutput("warnings", Encoding.UTF8.GetBytes(string.Join('\n', warnings.Distinct(StringComparer.Ordinal))))];
+        }
+
+        /// <summary>One GM request per bank, program and channel of the notes, with the controllers of that channel at their samples (one rule for Build and the twin).</summary>
+        internal static List<RenderRequest> GroupRequests(
+            RenderRequest request, IReadOnlyList<(int Bar, int Pitch, long Beat, long Length, int Velocity, int Channel, int Bank, int Program)> notes, int ppq,
+            string soundFont, int gain, SmfFile file, IReadOnlyList<int> tracks, HashSet<(int Bar, int Pitch, int Channel)>? ties, string limiter)
+        {
+            List<RenderRequest> requests = [];
             SmfTempo[] tempoMap = [.. file.TempoMap];
             BigInteger[] tempoElapsed = new BigInteger[tempoMap.Length];
             for (int i = 1; i < tempoMap.Length; i++) tempoElapsed[i] = tempoElapsed[i - 1] + (BigInteger)(tempoMap[i].Tick - tempoMap[i - 1].Tick) * tempoMap[i - 1].MicrosecondsPerQuarter;
             foreach (var group in notes.GroupBy(n => (n.Bank, n.Program, n.Channel)))
             {
-                cancellationToken.ThrowIfCancellationRequested();
                 BlockNode instrument = new() { Type = "gm", Name = "midi-playback" };
                 instrument.Parameters.Add(new Parameter("file", soundFont, 0));
                 instrument.Parameters.Add(new Parameter("bank", group.Key.Bank.ToString(CultureInfo.InvariantCulture), 0));
                 instrument.Parameters.Add(new Parameter("program", group.Key.Program.ToString(CultureInfo.InvariantCulture), 0));
                 instrument.Parameters.Add(new Parameter("channel", group.Key.Channel.ToString(CultureInfo.InvariantCulture), 0));
-                instrument.Parameters.Add(new Parameter("gain", gain.ToString(CultureInfo.InvariantCulture), 0));
+                instrument.Parameters.Add(new Parameter("gain", (gain / 100m).ToString(CultureInfo.InvariantCulture), 0));
                 instrument.Parameters.Add(new Parameter("limiter", limiter, 0));
                 instrument.Parameters.Add(new Parameter("engine", request.Block.Parameters.FirstOrDefault(p => p.Name == "engine")?.Value ?? "integer", 0));
                 byte[] groupNotes = SerializeNotes(group, ppq, ties);
@@ -544,14 +687,10 @@ public static partial class BuiltInRenderers
                     .Where(e => e.Channel == group.Key.Channel && e.Kind is SmfEventKind.ControlChange or SmfEventKind.PitchBend or SmfEventKind.ChannelPressure or SmfEventKind.PolyphonicPressure)
                     .Select(e => new MidiPerformanceEvent(TickToSample(request, file.TicksPerQuarter, tempoMap, tempoElapsed, e.Tick), e.Kind, e.Channel, e.Data1, e.Data2))
                     .OrderBy(e => e.Sample)];
-                RenderRequest gmRequest = request with { Block = instrument, Inputs = new Dictionary<string, byte[]> { ["notes"] = groupNotes }, PerformanceEvents = controls };
-                IReadOnlyList<RenderOutput> outputs = await renderer.RenderAsync(gmRequest, cancellationToken).ConfigureAwait(false);
-                (short[] samples, _) = Wav.Decode(outputs.Single(o => o.Role == "audio").Data);
-                warnings.AddRange(outputs.Where(o => o.Role == "warnings").SelectMany(o => Encoding.UTF8.GetString(o.Data).Split('\n', StringSplitOptions.RemoveEmptyEntries)));
-                for (int i = 0; i < mixed.Length; i++) mixed[i] += samples[i];
+                requests.Add(request with { Block = instrument, Inputs = new Dictionary<string, byte[]> { ["notes"] = groupNotes }, PerformanceEvents = controls });
             }
-            short[] pcm = [.. mixed.Select(sample => FixedAudio.Limit(sample, limiter == "soft"))];
-            return [new RenderOutput("audio", Wav.Encode(pcm, request.SampleRate)), new RenderOutput("warnings", Encoding.UTF8.GetBytes(string.Join('\n', warnings.Distinct(StringComparer.Ordinal))))];
+
+            return requests;
         }
 
         private static int TickToSample(RenderRequest request, int ppq, SmfTempo[] tempos, BigInteger[] elapsedAtTempo, long tick)
@@ -595,7 +734,7 @@ public static partial class BuiltInRenderers
 
         public string BlockType => "midi-render";
         public string Id => "builtin.midi-render";
-        public string Version => "6/gm" + new SampledInstruments.Gm().Version;   // notes are played with the GM renderer, so its version is part of this one
+        public string Version => "7/gm" + new SampledInstruments.Gm().Version;   // notes are played with the GM renderer, so its version is part of this one
         public async ValueTask<IReadOnlyList<RenderOutput>> RenderAsync(RenderRequest r, CancellationToken cancellationToken)
         {
             if (!r.Inputs.TryGetValue("sequence", out byte[]? sourceBytes))
@@ -603,30 +742,8 @@ public static partial class BuiltInRenderers
                 if (!r.Inputs.ContainsKey("notes")) throw new AmpleException("AMP5505", "Connect a MIDI sequence or MIDI notes to the converter.");
                 return [.. (await new SampledInstruments.Gm().RenderAsync(r, cancellationToken).ConfigureAwait(false)).Where(o => o.Role is not ("send" or "chorus"))];   // the converter has no send outputs
             }
-            SmfFile file;
-            try { file = SmfReader.Parse(sourceBytes, SmfLimits.Standard); }
-            catch (SmfFormatException ex) { throw new AmpleException("AMP5501", ex.Message); }
-            string selected = r.Block.Parameters.FirstOrDefault(p => p.Name == "track")?.Value.Trim().Trim('"') ?? "all";
-            int[] tracks = selected == "all" ? [.. Enumerable.Range(0, file.Tracks.Count)] : int.TryParse(selected, NumberStyles.None, CultureInfo.InvariantCulture, out int track) && track >= 0 && track < file.Tracks.Count ? [track] : throw new AmpleException("AMP5503", "The MIDI track selector must be 'all' or a valid zero-based track number.");
-            int ppq = file.TicksPerQuarter;
-            List<(long StartTick, long EndTick, int Pitch, int Velocity, int Channel, int Bank, int Program)> sourceNotes = [];
             List<string> warnings = [];
-            if (file.TimeSignatures.Any(t => Math.Abs(t.Numerator * 4.0 / (1 << t.DenominatorPower) - r.BeatsPerBar) > 1e-9)) warnings.Add("the meter of the MIDI file differs from the meter of the song: the audio follows the time of the file, so it does not fall on the bar lines of the song (write meter on the composition line)");
-            if (file.Tracks.SelectMany(t => t.Events).Any(e => e.Kind == SmfEventKind.ControlChange && e.Data1 is not (0 or 7 or 11 or 32 or 64 or 120 or 121 or 123))) warnings.Add("Some MIDI controllers are preserved by the sequence but not applied to audio");
-            if (file.Tracks.SelectMany(t => t.Events).Any(e => e.Kind is SmfEventKind.PolyphonicPressure or SmfEventKind.ChannelPressure)) warnings.Add("MIDI pressure events are preserved by the sequence but not applied to audio");
-            foreach (int index in tracks)
-            {
-                MidiNotePairing pairing = MidiNotePairer.Pair(file.Tracks[index], index);
-                warnings.AddRange(pairing.Warnings);
-                sourceNotes.AddRange(pairing.Notes.Select(n => (n.StartTick, n.EndTick, n.Pitch, n.Velocity, n.Channel, n.Bank, n.Program)));
-            }
-            int gain = AudioEffects.ReadDb(r.Block.Parameters.FirstOrDefault(p => p.Name == "gain")?.Value, 0, -24, FixedAudio.WideMaxDb);
-            string soundFont = r.Block.Parameters.FirstOrDefault(p => p.Name == "file")?.Value.Trim().Trim('"') ?? "pack:musescore-general";
-            // the part of a note after a bar line continues the note (it is not struck again), as in the midi block
-            HashSet<(int Bar, int Pitch, int Channel)> ties = [];
-            IReadOnlyList<(int Bar, int Pitch, long Beat, long Length, int Velocity, int Channel, int Bank, int Program)> notes = Midi.MapTempoNotes(r, file, sourceNotes, ppq, warnings, ties);
-            int? bankOverride = SourceOverride(r, "bank", 16_383), programOverride = SourceOverride(r, "program", 127);
-            if (bankOverride is not null || programOverride is not null) notes = [.. notes.Select(n => (n.Bar, n.Pitch, n.Beat, n.Length, n.Velocity, n.Channel, bankOverride ?? n.Bank, programOverride ?? n.Program))];
+            (var notes, int ppq, string soundFont, int gain, SmfFile file, int[] tracks, HashSet<(int Bar, int Pitch, int Channel)> ties) = AudioNotes(r, sourceBytes, warnings);
             IReadOnlyList<RenderOutput> audio;
             try { audio = await Midi.RenderMidiAudio(r, notes, ppq, soundFont, gain, file, tracks, cancellationToken, ties).ConfigureAwait(false); }
             catch (AmpleException ex) when (ex.DiagnosticCode == "AMP5311" && ex.Message.Contains("pack is not installed", StringComparison.Ordinal))
@@ -636,6 +753,48 @@ public static partial class BuiltInRenderers
             }
             warnings.AddRange(audio.Where(o => o.Role == "warnings").SelectMany(o => Encoding.UTF8.GetString(o.Data).Split('\n', StringSplitOptions.RemoveEmptyEntries)));
             return [.. audio.Where(o => o.Role == "audio"), new RenderOutput("warnings", Encoding.UTF8.GetBytes(string.Join('\n', warnings.Distinct(StringComparer.Ordinal))))];
+        }
+
+        /// <summary>
+        /// The parts of the audio of a midi-render block that plays a sequence (W19): one GM request per bank, program and channel, and whether the sum is
+        /// soft-limited; null when it plays notes (then it is the GM player itself). Build renders the same parts.
+        /// </summary>
+        internal static (IReadOnlyList<RenderRequest> Parts, bool SoftLimit)? AudioParts(RenderRequest r)
+        {
+            if (!r.Inputs.TryGetValue("sequence", out byte[]? sourceBytes)) return null;
+            (var notes, int ppq, string soundFont, int gain, SmfFile file, int[] tracks, HashSet<(int Bar, int Pitch, int Channel)> ties) = AudioNotes(r, sourceBytes, []);
+            string limiter = Midi.LimiterOf(r);
+            return (Midi.GroupRequests(r, notes, ppq, soundFont, gain, file, tracks, ties, limiter), limiter == "soft");
+        }
+
+        // the notes of the sequence as the audio plays them (the tempo map of the file, ties over the bar lines, the bank and program overrides), with the warnings
+        private static (IReadOnlyList<(int Bar, int Pitch, long Beat, long Length, int Velocity, int Channel, int Bank, int Program)> Notes, int Ppq, string SoundFont,
+            int Gain, SmfFile File, int[] Tracks, HashSet<(int Bar, int Pitch, int Channel)> Ties) AudioNotes(RenderRequest r, byte[] sourceBytes, List<string> warnings)
+        {
+            SmfFile file;
+            try { file = SmfReader.Parse(sourceBytes, SmfLimits.Standard); }
+            catch (SmfFormatException ex) { throw new AmpleException("AMP5501", ex.Message); }
+            int[] tracks = Midi.Tracks(r, file);
+            int ppq = file.TicksPerQuarter;
+            List<(long StartTick, long EndTick, int Pitch, int Velocity, int Channel, int Bank, int Program)> sourceNotes = [];
+            if (file.TimeSignatures.Any(t => Math.Abs(t.Numerator * 4.0 / (1 << t.DenominatorPower) - r.BeatsPerBar) > 1e-9)) warnings.Add("the meter of the MIDI file differs from the meter of the song: the audio follows the time of the file, so it does not fall on the bar lines of the song (write meter on the composition line)");
+            if (file.Tracks.SelectMany(t => t.Events).Any(e => e.Kind == SmfEventKind.ControlChange && e.Data1 is not (0 or 7 or 11 or 32 or 64 or 120 or 121 or 123))) warnings.Add("Some MIDI controllers are preserved by the sequence but not applied to audio");
+            if (file.Tracks.SelectMany(t => t.Events).Any(e => e.Kind is SmfEventKind.PolyphonicPressure or SmfEventKind.ChannelPressure)) warnings.Add("MIDI pressure events are preserved by the sequence but not applied to audio");
+            foreach (int index in tracks)
+            {
+                MidiNotePairing pairing = MidiNotePairer.Pair(file.Tracks[index], index);
+                warnings.AddRange(pairing.Warnings);
+                sourceNotes.AddRange(pairing.Notes.Select(Midi.SourceNote));
+            }
+            int gain = Math.Clamp(Decibels.Hundredths(r.Block.Parameters.FirstOrDefault(p => p.Name == "gain")?.Value, 0),
+                -2400, FixedAudio.WideMaxDb * 100);   // hundredths of a dB
+            string soundFont = r.Block.Parameters.FirstOrDefault(p => p.Name == "file")?.Value.Trim().Trim('"') ?? "pack:musescore-general";
+            // the part of a note after a bar line continues the note (it is not struck again), as in the midi block
+            HashSet<(int Bar, int Pitch, int Channel)> ties = [];
+            IReadOnlyList<(int Bar, int Pitch, long Beat, long Length, int Velocity, int Channel, int Bank, int Program)> notes = Midi.MapTempoNotes(r, file, sourceNotes, ppq, warnings, ties);
+            int? bankOverride = SourceOverride(r, "bank", 16_383), programOverride = SourceOverride(r, "program", 127);
+            if (bankOverride is not null || programOverride is not null) notes = [.. notes.Select(n => (n.Bar, n.Pitch, n.Beat, n.Length, n.Velocity, n.Channel, bankOverride ?? n.Bank, programOverride ?? n.Program))];
+            return (notes, ppq, soundFont, gain, file, tracks, ties);
         }
 
         private static int? SourceOverride(RenderRequest request, string name, int maximum)
@@ -675,14 +834,27 @@ public static partial class BuiltInRenderers
                 return SampledInstruments.Stereo(r, pass => SampledInstruments.Drums(pass, folder));
             }
 
+            short[] buf = Buffer(r);
+            ToneHit.AddInto(buf, HitsOf(r));
+            return Audio(r, "audio", buf);
+        }
+
+        /// <summary>
+        /// The hits of the built-in drums in the order the take adds them: the hits of beat-A and beat-B bar by bar, then the hits of the voice grids (after the
+        /// choke rules). Each noise hit gets the block's noise stream where the renderer reached it.
+        /// </summary>
+        internal static List<ToneHit> HitsOf(RenderRequest r)
+        {
+            List<ToneHit> tones = [];
+            int total = r.BarCount * r.SamplesPerBar;
             string pattern = r.Block.Parameters.FirstOrDefault(p => p.Name == "pattern")?.Value ?? "beat-A";
             string ParamText(string name) => r.Block.Parameters.FirstOrDefault(p => p.Name == name)?.Value ?? string.Empty;
             int Percent(string name, int maximum) => double.TryParse(ParamText(name).Trim().Trim('"').TrimEnd('%', ' '), NumberStyles.Float, CultureInfo.InvariantCulture, out double v) ? Math.Clamp((int)v, 0, maximum) : 0;
             DrumSong song = DrumSong.Parse(ParamText("patterns"), ParamText("song"), ["beat-A", "beat-B"]);
             IReadOnlyList<string> sequence = song.Expand();
-            short[] buf = Buffer(r);
             Ample.Audio.Random.StableRng noise = new(r.Seed), jitter = new(r.Seed + 1);
-            int swing = Percent("swing", 60), human = Percent("humanize", 100);
+            double swing = Math.Clamp(Decibels.Hundredths(ParamText("swing"), 0), 0, 6000) / 100.0;
+            int human = Percent("humanize", 100);
             int stepsInBar = SampledInstruments.DrumSteps(r);   // 16 in 4/4, 12 in 3/4, or the steps parameter
             int step = r.SamplesPerBar / stepsInBar;
             bool plainSteps = stepsInBar == Math.Max(1, (int)Math.Round(4 * r.BeatsPerBar));   // the steps of a bar are the usual ones: beat-A and beat-B keep their own sound
@@ -720,8 +892,8 @@ public static partial class BuiltInRenderers
                                 continue;
                             }
 
-                            int at = barStart + (s * step) + (s % 2 == 1 ? step * (ownSwing >= 0 ? ownSwing : swing) / 100 : 0);
-                            double loudness = level / 100.0 * Math.Pow(10, levelDb / 20.0);
+                            int at = barStart + (s * step) + (s % 2 == 1 ? (int)(step * (ownSwing >= 0 ? ownSwing / 100.0 : swing) / 100) : 0);
+                            double loudness = level / 100.0 * Math.Pow(10, levelDb / 2000.0);
                             if (human > 0)
                             {
                                 loudness *= 1 + (((long)((jitter.Next() >> 40) % 2001) - 1000) * human / 500_000.0);      // up to 20 % louder or softer at humanize 100
@@ -741,17 +913,17 @@ public static partial class BuiltInRenderers
                     int at = barStart + s * step;
                     if (kick.Contains(s))
                     {
-                        Hit(buf, at, step * 4, true, 30000, noise, 60_000_000, 40_000_000);
+                        Hit(tones, total, at, step * 4, true, 30000, noise, 60_000_000, 40_000_000);
                     }
 
                     if (s is 4 or 12)
                     {
-                        Hit(buf, at, step * 3, false, 18000, noise);
+                        Hit(tones, total, at, step * 3, false, 18000, noise);
                     }
 
                     if (s % 2 == 0)
                     {
-                        Hit(buf, at, step, false, 6000, noise);
+                        Hit(tones, total, at, step, false, 6000, noise);
                     }
                 }
             }
@@ -767,11 +939,38 @@ public static partial class BuiltInRenderers
                     length = Math.Min(length, Math.Max(1, next - hit.At));
                 }
 
-                Hit(buf, hit.At, length, hit.Kind.Tonal, hit.Amp, noise, hit.Kind.High, hit.Kind.Drop);
+                Hit(tones, total, hit.At, length, hit.Kind.Tonal, hit.Amp, noise, hit.Kind.High, hit.Kind.Drop);
             }
 
-            return Audio(r, "audio", buf);
+            return tones;
         }
+
+        /// <summary>A live hit (W20): a General MIDI drum note as the voice of the built-in sound (36 kick, 38 snare, 42 hat, 46 open hat, toms, clap, rim, cymbals).</summary>
+        internal static DrumHit Live(RenderRequest r, int pitch, int velocity, ulong count)
+        {
+            DrumVoice kind = VoiceOf(Voice(pitch));
+            int step = r.SamplesPerBar / SampledInstruments.DrumSteps(r);
+            Ample.Audio.Random.StableRng noise = new(r.Seed ^ (count * 0x9E3779B97F4A7C15UL));
+            return new DrumHit(0, Math.Max(1, step * kind.Steps), kind.Tonal, (int)((long)kind.Amp * velocity / 127), noise, kind.High, kind.Drop, pitch);
+        }
+
+        /// <summary>The voice a General MIDI drum note plays (live notes of the drums and of a kit, W20, W21).</summary>
+        /// <param name="pitch">The MIDI pitch.</param>
+        /// <returns>The voice name.</returns>
+        internal static string Voice(int pitch) => pitch switch
+        {
+            35 or 36 => "kick",
+            38 or 40 => "snare",
+            37 => "rim",
+            39 => "clap",
+            41 or 43 or 45 => "tom-low",
+            47 or 48 => "tom",
+            50 => "tom-hi",
+            46 => "open",
+            49 or 52 or 55 or 57 => "crash",
+            51 or 53 or 59 => "ride",
+            _ => "hat",
+        };
 
         /// <summary>The built-in voices: kick and toms are pitched hits that fall, the others bursts of noise of different length (a rim is a click, a clap a short burst, a crash a long one). A voice the built-in sound does not know sounds like a closed hat.</summary>
         private static DrumVoice VoiceOf(string voice)
@@ -826,13 +1025,13 @@ public static partial class BuiltInRenderers
                         {
                             mute = true;
                         }
-                        else if (option.Length > 1 && option[0] == 'l' && int.TryParse(option[1..], NumberStyles.AllowLeadingSign, CultureInfo.InvariantCulture, out int l))
+                        else if (option.Length > 1 && option[0] == 'l' && Decibels.Hundredths(option[1..], int.MinValue) is int l && l != int.MinValue)
                         {
-                            levelDb = Math.Clamp(l, -24, 12);
+                            levelDb = Math.Clamp(l, -2400, 1200);   // hundredths of a dB
                         }
-                        else if (option.Length > 1 && option[0] == 's' && int.TryParse(option[1..], NumberStyles.None, CultureInfo.InvariantCulture, out int sw))
+                        else if (option.Length > 1 && option[0] == 's' && Decibels.Hundredths(option[1..], -1) is int sw && sw >= 0)
                         {
-                            swing = Math.Clamp(sw, 0, 60);
+                            swing = Math.Clamp(sw, 0, 6000);   // hundredths of a percent
                         }
                     }
 
@@ -855,25 +1054,13 @@ public static partial class BuiltInRenderers
             return level > 0;
         }
 
-        private static void Hit(short[] buf, int start, int length, bool tonal, int amp, Ample.Audio.Random.StableRng noise, long high = 60_000_000, long drop = 40_000_000)
+        // one hit: a noise hit takes the noise stream as it is now, and the stream goes on past the numbers the hit uses inside the take
+        private static void Hit(
+            List<ToneHit> played, int total, int start, int length, bool tonal, int amp, Ample.Audio.Random.StableRng noise, long high = 60_000_000, long drop = 40_000_000)
         {
-            uint phase = 0;
-            for (int i = 0; i < length && start + i < buf.Length; i++)
-            {
-                int env = (int)((long)amp * (length - i) / length);
-                int sample;
-                if (tonal)
-                {
-                    phase += (uint)(high - ((long)i * drop / length));
-                    sample = (int)((long)FixedAudio.Triangle(phase) * env / 32768);
-                }
-                else
-                {
-                    sample = (int)(((long)(noise.Next() >> 48) - 32768) * env / 32768);
-                }
-
-                buf[start + i] = FixedAudio.Clip(buf[start + i] + sample);
-            }
+            played.Add(new DrumHit(start, length, tonal, amp, tonal ? null : noise, high, drop, 0));
+            if (tonal) return;
+            for (int i = 0; i < length && start + i < total; i++) noise.Next();
         }
     }
 
@@ -893,6 +1080,14 @@ public static partial class BuiltInRenderers
             }
 
             short[] buf = Buffer(r);
+            ToneHit.AddInto(buf, HitsOf(r));
+            return Audio(r, "audio", WithGain(r, buf));
+        }
+
+        /// <summary>The hits of the built-in bass in the order the take adds them: per bar the lowest note an octave down, one falling square per beat.</summary>
+        internal static List<ToneHit> HitsOf(RenderRequest r)
+        {
+            List<ToneHit> hits = [];
             SampledInstruments.Humanizer human = HumanizerOf(r);
             int beat = (int)(r.SamplesPerBar / r.BeatsPerBar);
             foreach (int bar in r.ActiveBars.Where(b => b >= r.FirstBar && b < r.FirstBar + r.BarCount).Order())
@@ -903,28 +1098,25 @@ public static partial class BuiltInRenderers
                     continue;
                 }
 
-                uint inc = FixedAudio.Increment(notes.Min() - 12, r.SampleRate);
-                uint phase = 0;
+                int pitch = notes.Min() - 12;
+                uint inc = FixedAudio.Increment(pitch, r.SampleRate);
+                uint phase = 0;   // the phase goes on from beat to beat in the bar
                 for (int b = 0; b < (int)Math.Ceiling(r.BeatsPerBar); b++)
                 {
                     (int offset, int loud) = human.On ? human.Next() : (0, 32768);
-                    for (int i = 0; i < beat && (b * beat) + i < r.SamplesPerBar; i++)
-                    {
-                        phase += inc;
-                        int idx = (bar - r.FirstBar) * r.SamplesPerBar + b * beat + i + offset;
-                        if (idx < 0 || idx >= buf.Length)
-                        {
-                            continue;
-                        }
-
-                        long env = 20000L * (beat - i) / beat * loud / 32768;
-                        buf[idx] = FixedAudio.Clip(buf[idx] + (FixedAudio.Square(phase) * env / 20000));
-                    }
+                    int count = Math.Max(0, Math.Min(beat, r.SamplesPerBar - (b * beat)));
+                    long start = ((long)(bar - r.FirstBar) * r.SamplesPerBar) + (b * beat) + offset;
+                    hits.Add(new BassHit(start, count, inc, phase, beat, loud, pitch + 12));
+                    phase += inc * (uint)count;
                 }
             }
 
-            return Audio(r, "audio", WithGain(r, buf));
+            return hits;
         }
+
+        /// <summary>A live note of the bass (W18): the note an octave down, falling over a second.</summary>
+        internal static BassHit Live(int rate, int pitch, int velocity) =>
+            new BassHit(0, rate, FixedAudio.Increment(pitch - 12, rate), 0, rate, velocity * 32768 / 127, pitch);
     }
 
     private sealed class Piano : IBlockRenderer
@@ -943,6 +1135,14 @@ public static partial class BuiltInRenderers
             }
 
             short[] buf = Buffer(r);
+            ToneHit.AddInto(buf, HitsOf(r));
+            return Audio(r, "audio", WithGain(r, buf));
+        }
+
+        /// <summary>The notes of the built-in piano in the order the take adds them (bar by bar, in the order of the notes input).</summary>
+        internal static List<ToneHit> HitsOf(RenderRequest r)
+        {
+            List<ToneHit> hits = [];
             SampledInstruments.Humanizer human = HumanizerOf(r);
             foreach (int bar in r.ActiveBars.Where(b => b >= r.FirstBar && b < r.FirstBar + r.BarCount).Order())
             {
@@ -952,19 +1152,16 @@ public static partial class BuiltInRenderers
                     (int offset, int loud) = human.On ? human.Next() : (0, 32768);
                     int start = Math.Max(0, barStart + (int)(beat * r.SamplesPerBar / r.BeatsPerBar) + offset);
                     int length = Math.Max(1, (int)(beats * r.SamplesPerBar / r.BeatsPerBar));
-                    uint inc = FixedAudio.Increment(note, r.SampleRate);
-                    uint phase = 0;
-                    for (int i = 0; i < length && start + i < buf.Length; i++)
-                    {
-                        phase += inc;
-                        long env = 9000L * (length - i) / length * loud / 32768;
-                        buf[start + i] = FixedAudio.Clip(buf[start + i] + (((FixedAudio.Triangle(phase) + FixedAudio.Saw(phase)) / 2) * env / 32768));
-                    }
+                    hits.Add(new PianoHit(start, length, FixedAudio.Increment(note, r.SampleRate), loud, note));
                 }
             }
 
-            return Audio(r, "audio", WithGain(r, buf));
+            return hits;
         }
+
+        /// <summary>A live note of the piano (W18): it falls to nothing over two seconds.</summary>
+        internal static PianoHit Live(int rate, int pitch, int velocity) =>
+            new PianoHit(0, 2 * rate, FixedAudio.Increment(pitch, rate), velocity * 32768 / 127, pitch);
     }
 
     private sealed class Mixer(string blockType) : IBlockRenderer
@@ -986,67 +1183,98 @@ public static partial class BuiltInRenderers
         public ValueTask<IReadOnlyList<RenderOutput>> RenderAsync(RenderRequest r, CancellationToken cancellationToken)
         {
             string[] gains = (r.Block.Parameters.FirstOrDefault(p => p.Name == "gains")?.Value ?? "0 0 0 0").Trim('"').Split(' ', StringSplitOptions.RemoveEmptyEntries);
-            long[] sum = new long[r.BarCount * r.SamplesPerBar];
-            // pan (left, centre, right or a number from -32 to 32 per input) and channels stereo make the mix stereo even when every input is mono; without them the mix is as before
-            string[] pans = (r.Block.Parameters.FirstOrDefault(p => p.Name == "pan")?.Value ?? "c").Trim('"').Split(' ', StringSplitOptions.RemoveEmptyEntries);
-            int PanOf(int k) => k - 1 < pans.Length ? pans[k - 1].ToLowerInvariant() switch { "l" or "left" => -PanTable.Range, "r" or "right" => PanTable.Range, "c" or "centre" or "center" => 0, var n => int.TryParse(n, NumberStyles.AllowLeadingSign, CultureInfo.InvariantCulture, out int v) ? Math.Clamp(v, -PanTable.Range, PanTable.Range) : 0 } : 0;
-            // mutes and solos (mixer and bus): one on/off per input; with any solo on only the soloed inputs are heard, a mute on a soloed input still wins (the maths of the bus solo, per input)
-            string[] mutes = (r.Block.Parameters.FirstOrDefault(p => p.Name == "mutes")?.Value ?? "").Trim('"').Split(' ', StringSplitOptions.RemoveEmptyEntries);
-            string[] solos = (r.Block.Parameters.FirstOrDefault(p => p.Name == "solos")?.Value ?? "").Trim('"').Split(' ', StringSplitOptions.RemoveEmptyEntries);
-            bool On(string[] list, int k) => k - 1 < list.Length && list[k - 1].Equals("on", StringComparison.OrdinalIgnoreCase);
-            bool anySolo = Enumerable.Range(1, 16).Any(k => On(solos, k));
-            bool placed = Enumerable.Range(1, 16).Any(k => PanOf(k) != 0) || r.Block.Parameters.FirstOrDefault(p => p.Name == "channels")?.Value.Trim().Trim('"') == "stereo";
-            long[]? rightSum = placed || r.Inputs.Values.Any(data => ChannelAudio.IsStereo(data)) ? new long[sum.Length] : null;
-            // a bus has one more gain for the whole sum and a mute
-            bool muted = blockType == "bus" && r.Block.Parameters.FirstOrDefault(p => p.Name == "mute")?.Value.Trim().Trim('"') == "on";
-            int busDb = blockType == "bus" ? AudioEffects.ReadDb(r.Block.Parameters.FirstOrDefault(p => p.Name == "gain")?.Value, 0, -60, FixedAudio.WideMaxDb) : 0;
-            int busGain = muted ? 0 : FixedAudio.GainFromDbWide(busDb);
-            for (int k = 1; k <= 16; k++)
+            int mixLength = r.BarCount * r.SamplesPerBar;   // the length of the mix; the rented sums may be longer, so it is mixLength below, never sum.Length
+            long[] sum = ScratchPool.Rent<long>(mixLength, clear: true);   // scratch: added to input by input, then turned into samples and gone
+            long[]? rightRented = null;
+            try
             {
-                if (!r.Inputs.TryGetValue("in" + k, out byte[]? data))
+                // pan (left, centre, right or a number from -32 to 32 per input) and channels stereo make the mix stereo even when every input is mono; without them the mix is as before
+                string[] pans = (r.Block.Parameters.FirstOrDefault(p => p.Name == "pan")?.Value ?? "c").Trim('"').Split(' ', StringSplitOptions.RemoveEmptyEntries);
+                int PanOf(int k) => k - 1 < pans.Length
+                    ? pans[k - 1].ToLowerInvariant() switch
+                    {
+                        "l" or "left" => -(PanTable.Range * 100),
+                        "r" or "right" => (PanTable.Range * 100),
+                        "c" or "centre" or "center" => 0,
+                        var text => Math.Clamp(Decibels.Hundredths(text, 0), -(PanTable.Range * 100), (PanTable.Range * 100)),
+                    }
+                    : 0;
+                // mutes and solos (mixer and bus): one on/off per input; with any solo on only the soloed inputs are heard, a mute on a soloed input still wins (the maths of the bus solo, per input)
+                string[] mutes = (r.Block.Parameters.FirstOrDefault(p => p.Name == "mutes")?.Value ?? "").Trim('"').Split(' ', StringSplitOptions.RemoveEmptyEntries);
+                string[] solos = (r.Block.Parameters.FirstOrDefault(p => p.Name == "solos")?.Value ?? "").Trim('"').Split(' ', StringSplitOptions.RemoveEmptyEntries);
+                bool On(string[] list, int k) => k - 1 < list.Length && list[k - 1].Equals("on", StringComparison.OrdinalIgnoreCase);
+                bool anySolo = Enumerable.Range(1, 16).Any(k => On(solos, k));
+                bool placed = Enumerable.Range(1, 16).Any(k => PanOf(k) != 0) || r.Block.Parameters.FirstOrDefault(p => p.Name == "channels")?.Value.Trim().Trim('"') == "stereo";
+                long[]? rightSum = placed || r.Inputs.Values.Any(data => ChannelAudio.IsStereo(data)) ? (rightRented = ScratchPool.Rent<long>(mixLength, clear: true)) : null;
+                // a bus has one more gain for the whole sum and a mute
+                bool muted = blockType == "bus" && r.Block.Parameters.FirstOrDefault(p => p.Name == "mute")?.Value.Trim().Trim('"') == "on";
+                int busDb = blockType == "bus" ? Decibels.Hundredths(r.Block.Parameters.FirstOrDefault(p => p.Name == "gain")?.Value, 0) : 0;
+                int busGain = muted ? 0 : FixedAudio.GainFromCentiDb(busDb);
+                for (int k = 1; k <= 16; k++)
                 {
-                    continue;
+                    if (!r.Inputs.TryGetValue("in" + k, out byte[]? data))
+                    {
+                        continue;
+                    }
+
+                    int db = k - 1 < gains.Length ? Decibels.Hundredths(gains[k - 1], 0) : 0;
+                    int gain = On(mutes, k) || (anySolo && !On(solos, k)) ? 0 : FixedAudio.GainFromCentiDb(db);
+                    if (rightSum is not null)
+                    {
+                        (StereoBuffer channels, _) = ChannelAudio.Decode(data);
+                        int pan = PanOf(k);
+                        int leftScale = pan == 0 ? 32768 : (int)Math.Min(32768, (long)PanTable.LeftGainCenti(pan) * 32768 / PanTable.LeftGain(0));
+                        int rightScale = pan == 0 ? 32768 : (int)Math.Min(32768, (long)PanTable.RightGainCenti(pan) * 32768 / PanTable.RightGain(0));
+                        (int from, int to, long shift) = Overlap(r, k, mixLength, channels.Length);
+                        for (int i = from; i < to; i++)
+                        {
+                            int at = (int)(i - shift);
+                            sum[i] += (long)PanTable.Apply(channels.Left[at], leftScale) * gain / 32768;
+                            rightSum[i] += (long)PanTable.Apply(channels.Right[at], rightScale) * gain / 32768;
+                        }
+                        continue;
+                    }
+                    (short[] samples, _) = Wav.Decode(data);
+                    (int start, int end, long offset) = Overlap(r, k, mixLength, samples.Length);
+                    for (int i = start; i < end; i++)
+                    {
+                        sum[i] += (long)samples[(int)(i - offset)] * gain / 32768;
+                    }
                 }
 
-                int db = k - 1 < gains.Length ? AudioEffects.ReadRoundedDb(gains[k - 1], 0) : 0;   // whole decibels: 4.5 is read as 5 (it used to be read as 0)
-                int gain = On(mutes, k) || (anySolo && !On(solos, k)) ? 0 : FixedAudio.GainFromDbWide(db);
+                if (blockType == "bus")
+                {
+                    for (int i = 0; i < mixLength; i++) { sum[i] = sum[i] * busGain / 32768; if (rightSum is not null) rightSum[i] = rightSum[i] * busGain / 32768; }
+                }
+
+                // channels mono: the two sides are added into one (the mean), so the mix is a plain mono file even when an input is stereo
+                if (rightSum is not null && r.Block.Parameters.FirstOrDefault(p => p.Name == "channels")?.Value.Trim().Trim('"') == "mono")
+                {
+                    for (int i = 0; i < mixLength; i++) sum[i] = (sum[i] + rightSum[i]) / 2;
+                    rightSum = null;
+                }
+
                 if (rightSum is not null)
                 {
-                    (StereoBuffer channels, _) = ChannelAudio.Decode(data);
-                    int pan = PanOf(k);
-                    int leftScale = pan == 0 ? 32768 : (int)Math.Min(32768, (long)PanTable.LeftGain(pan) * 32768 / PanTable.LeftGain(0));
-                    int rightScale = pan == 0 ? 32768 : (int)Math.Min(32768, (long)PanTable.RightGain(pan) * 32768 / PanTable.RightGain(0));
-                    (int from, int to, long shift) = Overlap(r, k, sum.Length, channels.Length);
-                    for (int i = from; i < to; i++)
+                    short[] leftOut = new short[mixLength], rightOut = new short[mixLength];
+                    for (int i = 0; i < mixLength; i++)
                     {
-                        int n = (int)(i - shift);
-                        sum[i] += (long)PanTable.Apply(channels.Left[n], leftScale) * gain / 32768;
-                        rightSum[i] += (long)PanTable.Apply(channels.Right[n], rightScale) * gain / 32768;
+                        leftOut[i] = FixedAudio.Limit(sum[i], true);
+                        rightOut[i] = FixedAudio.Limit(rightSum[i], true);
                     }
-                    continue;
+
+                    return ValueTask.FromResult<IReadOnlyList<RenderOutput>>([new RenderOutput("mix", StereoWav.Encode(new StereoBuffer(leftOut, rightOut), r.SampleRate))]);
                 }
-                (short[] samples, _) = Wav.Decode(data);
-                (int start, int end, long offset) = Overlap(r, k, sum.Length, samples.Length);
-                for (int i = start; i < end; i++)
-                {
-                    sum[i] += (long)samples[(int)(i - offset)] * gain / 32768;
-                }
-            }
 
-            if (blockType == "bus")
+                short[] mono = new short[mixLength];
+                for (int i = 0; i < mixLength; i++) mono[i] = FixedAudio.Limit(sum[i], true);
+                return Audio(r, "mix", mono);
+            }
+            finally
             {
-                for (int i = 0; i < sum.Length; i++) { sum[i] = sum[i] * busGain / 32768; if (rightSum is not null) rightSum[i] = rightSum[i] * busGain / 32768; }
+                ScratchPool.Return(sum);
+                ScratchPool.Return(rightRented);
             }
-
-            // channels mono: the two sides are added into one (the mean), so the mix is a plain mono file even when an input is stereo
-            if (rightSum is not null && r.Block.Parameters.FirstOrDefault(p => p.Name == "channels")?.Value.Trim().Trim('"') == "mono")
-            {
-                for (int i = 0; i < sum.Length; i++) sum[i] = (sum[i] + rightSum[i]) / 2;
-                rightSum = null;
-            }
-
-            if (rightSum is not null) return ValueTask.FromResult<IReadOnlyList<RenderOutput>>([new RenderOutput("mix", StereoWav.Encode(new StereoBuffer([.. sum.Select(sample => FixedAudio.Limit(sample, true))], [.. rightSum.Select(sample => FixedAudio.Limit(sample, true))]), r.SampleRate))]);
-            return Audio(r, "mix", [.. sum.Select(sample => FixedAudio.Limit(sample, true))]);
         }
     }
 
@@ -1067,7 +1295,7 @@ public static partial class BuiltInRenderers
 
             // the limiter parameter is the ceiling: peaks above it are pulled down (look-ahead, no clipping); quieter music passes untouched
             string text = r.Block.Parameters.FirstOrDefault(p => p.Name == "limiter")?.Value.Trim().Trim('"') is { Length: > 0 } v ? v : r.Template.Parameters.GetValueOrDefault("limiter") ?? "-1 dB";
-            byte[] limited = AudioEffects.LimitAudio(data, Math.Clamp(AudioEffects.ReadRoundedDb(text, -1), -12, 0));   // whole decibels, rounded (AudioEffects.IsWholeDb)
+            byte[] limited = AudioEffects.LimitAudio(data, Math.Clamp(Decibels.Hundredths(text, -100), -1200, 0));
             return ValueTask.FromResult<IReadOnlyList<RenderOutput>>([new RenderOutput("master", Slice(r, limited))]);
         }
 
@@ -1135,7 +1363,7 @@ public static partial class BuiltInRenderers
 
         try
         {
-            string full = Ample.Audio.IO.ProjectPath.Resolve(projectRoot, value);
+            string full = EngineFiles.Resolve(projectRoot, value);
             return File.Exists(full) && new FileInfo(full).Length > 0 ? full : null;
         }
         catch (AmpleException)

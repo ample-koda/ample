@@ -125,6 +125,31 @@ internal sealed class Sf2Bank
     /// <summary>Reads one sample with all its bits: 16-bit frames shifted up by <see cref="ExtraBits"/> with the low byte of sm24 below them, or a decoded SF3 sample.</summary>
     public int[] ReadSampleFrames(int sampleIndex)
     {
+        // read-only and shared by every block (and thread) that uses this bank: nobody writes into a returned array; the cache stops growing at CacheCapBytes
+        if (_frames.TryGetValue(sampleIndex, out int[]? cached)) return cached;
+        int[] made = ReadSampleFramesUncached(sampleIndex);
+        if (Interlocked.Add(ref _cachedBytes, made.Length * 4L) <= CacheCapBytes) return _frames.GetOrAdd(sampleIndex, made);
+        Interlocked.Add(ref _cachedBytes, -made.Length * 4L);
+        return made;
+    }
+
+    private const long CacheCapBytes = 256L * 1024 * 1024;
+    private long _cachedBytes;
+    private readonly System.Collections.Concurrent.ConcurrentDictionary<int, int[]> _frames = new();
+    private readonly System.Collections.Concurrent.ConcurrentDictionary<(int Sample, int Alpha), int[]> _smoothed = new();
+
+    /// <summary>Gets the anti-alias copy of a sample for a cutoff, made once per bank (read-only, shared, under the same cap as the frames).</summary>
+    internal int[] Smoothed(int sampleIndex, int alpha, Func<int[]> make)
+    {
+        if (_smoothed.TryGetValue((sampleIndex, alpha), out int[]? cached)) return cached;
+        int[] made = make();
+        if (Interlocked.Add(ref _cachedBytes, made.Length * 4L) <= CacheCapBytes) return _smoothed.GetOrAdd((sampleIndex, alpha), made);
+        Interlocked.Add(ref _cachedBytes, -made.Length * 4L);
+        return made;
+    }
+
+    private int[] ReadSampleFramesUncached(int sampleIndex)
+    {
         short[] high = ReadSampleData(sampleIndex);
         int[] frames = new int[high.Length];
         if (!Has24Bit || Samples[sampleIndex].Compressed)

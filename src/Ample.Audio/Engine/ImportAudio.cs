@@ -1,4 +1,3 @@
-using Ample.Audio.IO;
 using Ample.Core.Abstractions;
 using Ample.Language;
 
@@ -48,11 +47,53 @@ internal sealed class ImportAudioRenderer : IBlockRenderer
             return null;
         }
 
-        string full = ProjectPath.Resolve(projectRoot, value);
+        string full = EngineFiles.Resolve(projectRoot, value);
         return File.Exists(full) ? full : null;
     }
 
     public ValueTask<IReadOnlyList<RenderOutput>> RenderAsync(RenderRequest r, CancellationToken cancellationToken)
+    {
+        ImportTake take = TakeOf(r, WindowedReads);
+        bool[] seam = new bool[take.Left.Length];
+        short[] left = Placed(take.Left, seam);
+        short[]? right = take.Right is { } other ? Placed(other, null) : null;
+        return ValueTask.FromResult(Outputs(left, right, seam, r.SampleRate));
+    }
+
+    // Build's way of writing a placed channel: every place through the function the twin asks (W23)
+    private static short[] Placed(AudioCut.Placement placed, bool[]? seam)
+    {
+        short[] result = new short[placed.Length];
+        for (int i = 0; i < result.Length; i++)
+        {
+            result[i] = placed.At(i, out bool join);
+            if (seam is not null && join) seam[i] = true;
+        }
+
+        return result;
+    }
+
+    /// <summary>The take of an import-audio block as a function of the place (W23): the file read once (as Build reads it), placed per channel.</summary>
+    /// <param name="Left">The left (or only) channel.</param>
+    /// <param name="Right">The right channel of a stereo file at the song's rate, or null.</param>
+    internal sealed record ImportTake(AudioCut.Placement Left, AudioCut.Placement? Right) : IFrameSource
+    {
+        /// <inheritdoc />
+        public int Channels => Right is null ? 1 : 2;
+
+        /// <inheritdoc />
+        public long Length => Left.Length;
+
+        /// <inheritdoc />
+        public short At(long frame, int channel) => (channel == 0 || Right is null ? Left : Right).At(frame, out _);
+    }
+
+    /// <summary>Reads the file of an import-audio block and places it (the errors are Build's).</summary>
+    /// <param name="r">The request.</param>
+    /// <param name="windowedReads">Whether a short excerpt is read without the rest of the file.</param>
+    /// <returns>The take.</returns>
+    /// <exception cref="AmpleException">AMP5350 when the file is missing or cannot be used.</exception>
+    internal static ImportTake TakeOf(RenderRequest r, bool windowedReads = true)
     {
         string? value = r.Block.Parameters.FirstOrDefault(p => p.Name == "file")?.Value.Trim().Trim('"');
         if (string.IsNullOrEmpty(value))
@@ -64,7 +105,7 @@ internal sealed class ImportAudioRenderer : IBlockRenderer
         // only a stretch of the file can be used (start and end in seconds), and it can repeat to fill the block
         string Param(string name) => r.Block.Parameters.FirstOrDefault(p => p.Name == name)?.Value ?? string.Empty;
         // a short excerpt of a long WAV file reads only its own frames; what is measured from the start of the file (the loop points) is moved by where the excerpt begins (issue 293)
-        (byte[] bytes, int windowStart, bool windowed) = WindowedReads ? AudioFile.ReadWavWindow(path, r.SampleRate, Param("start"), Param("end")) : (AudioFile.ReadWav(path), 0, false);
+        (byte[] bytes, int windowStart, bool windowed) = windowedReads ? AudioFile.ReadWavWindow(path, r.SampleRate, Param("start"), Param("end")) : (AudioFile.ReadWav(path), 0, false);
         int length = r.BarCount * r.SamplesPerBar;
         int startBar = r.Block.Parts.Count > 0 ? r.Block.Parts[0].At : 1;
         long offset = (long)(r.FirstBar - startBar) * r.SamplesPerBar;
@@ -97,16 +138,14 @@ internal sealed class ImportAudioRenderer : IBlockRenderer
             {
                 StereoBuffer source = StereoWav.Decode(bytes).Buffer;
                 (int Start, int End) both = AudioCut.Range(source.Length, r.SampleRate, windowed ? null : Param("start"), windowed ? null : Param("end"), null, null);
-                bool[] joins = new bool[length];
-                short[] left = AudioCut.Place(AudioCut.Take(source.Left, both), offset, length, loop, fade, curve, LoopOf(both).From, LoopOf(both).To, joins);
-                short[] right = AudioCut.Place(AudioCut.Take(source.Right, both), offset, length, loop, fade, curve, LoopOf(both).From, LoopOf(both).To);
-                return ValueTask.FromResult(Outputs(left, right, joins, r.SampleRate));
+                AudioCut.Placement left = new(AudioCut.Take(source.Left, both), offset, length, loop, fade, curve, LoopOf(both).From, LoopOf(both).To);
+                AudioCut.Placement right = new(AudioCut.Take(source.Right, both), offset, length, loop, fade, curve, LoopOf(both).From, LoopOf(both).To);
+                return new ImportTake(left, right);
             }
 
             short[] mono = SampleSet.ReadWav(bytes, r.SampleRate);
             (int Start, int End) one = AudioCut.Range(mono.Length, r.SampleRate, windowed ? null : Param("start"), windowed ? null : Param("end"), null, null);
-            bool[] seam = new bool[length];
-            return ValueTask.FromResult(Outputs(AudioCut.Place(AudioCut.Take(mono, one), offset, length, loop, fade, curve, LoopOf(one).From, LoopOf(one).To, seam), null, seam, r.SampleRate));
+            return new ImportTake(new AudioCut.Placement(AudioCut.Take(mono, one), offset, length, loop, fade, curve, LoopOf(one).From, LoopOf(one).To), null);
         }
         catch (InvalidDataException ex)
         {

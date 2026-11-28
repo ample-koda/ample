@@ -9,9 +9,13 @@ internal sealed class NormalizeRenderer : ExtraEffect
 
     public override string Determinism => "exact";
 
-    protected override IReadOnlyList<RenderOutput> Process(RenderRequest r, CancellationToken cancellationToken)
+    /// <summary>The largest absolute sample of the input (both channels of a stereo one).</summary>
+    /// <param name="left">The left (or only) channel.</param>
+    /// <param name="right">The right channel.</param>
+    /// <param name="stereo">Whether the right channel counts.</param>
+    /// <returns>The peak.</returns>
+    internal static double PeakOf(short[] left, short[] right, bool stereo)
     {
-        (short[] left, short[] right, int rate, bool stereo) = Input(r);
         double peak = 0;
         foreach (short v in left)
         {
@@ -26,24 +30,45 @@ internal sealed class NormalizeRenderer : ExtraEffect
             }
         }
 
+        return peak;
+    }
+
+    /// <summary>The one gain of a normalize (linear), from the peak and the integrated loudness of its whole input; shared with the Fuse twin (W30).</summary>
+    /// <param name="peak">The peak of the input (<see cref="PeakOf"/>).</param>
+    /// <param name="lufs">The integrated loudness of the input, asked only in the loudness mode.</param>
+    /// <param name="mode">The mode text.</param>
+    /// <param name="peakTarget">The target peak in dBFS.</param>
+    /// <param name="loudnessTarget">The target loudness in LUFS.</param>
+    /// <param name="maxGain">The largest gain in dB.</param>
+    /// <returns>The gain.</returns>
+    internal static double GainOf(double peak, Func<double?> lufs, string mode, double peakTarget, double loudnessTarget, double maxGain)
+    {
         double gainDb = 0;
         if (peak > 0)
         {
             double peakDb = 20 * Math.Log10(peak / 32768);
-            if (Text(r, "mode") == "loudness")
+            if (mode == "loudness")
             {
-                double? lufs = Loudness.IntegratedLufs(stereo ? [left, right] : [left], rate);
-                gainDb = lufs is null ? 0 : Num(r, "loudness", -18) - lufs.Value;
+                double? measured = lufs();
+                gainDb = measured is null ? 0 : loudnessTarget - measured.Value;
                 gainDb = Math.Min(gainDb, -0.1 - peakDb);
             }
             else
             {
-                gainDb = Num(r, "peak", -1) - peakDb;
+                gainDb = peakTarget - peakDb;
             }
         }
 
-        gainDb = Math.Clamp(gainDb, -60, Num(r, "max_gain", 48));
-        double g = Dsp.DbToLinear(gainDb);
+        gainDb = Math.Clamp(gainDb, -60, maxGain);
+        return Dsp.DbToLinear(gainDb);
+    }
+
+    protected override IReadOnlyList<RenderOutput> Process(RenderRequest r, CancellationToken cancellationToken)
+    {
+        (short[] left, short[] right, int rate, bool stereo) = Input(r);
+        double peak = PeakOf(left, right, stereo);
+        double g = GainOf(
+            peak, () => Loudness.IntegratedLufs(stereo ? [left, right] : [left], rate), Text(r, "mode"), Num(r, "peak", -1), Num(r, "loudness", -18), Num(r, "max_gain", 48));
         short[] l = new short[left.Length];
         short[] rr = stereo ? new short[right.Length] : l;
         for (int i = 0; i < left.Length; i++)

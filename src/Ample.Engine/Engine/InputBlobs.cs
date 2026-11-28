@@ -11,6 +11,7 @@ internal sealed class InputBlobs(long budgetBytes)
 {
     private readonly ConcurrentDictionary<string, Lazy<Task<byte[]>>> loads = new(StringComparer.Ordinal);
     private long held;
+    private readonly Queue<(string Id, long Length)> order = new();   // oldest first, under its own lock
 
     /// <summary>How many loads were really made (the rest were served from the bytes already read).</summary>
     public int LoadsMade { get; private set; }
@@ -36,11 +37,24 @@ internal sealed class InputBlobs(long budgetBytes)
     {
         LoadsMade++;
         byte[] bytes = await load().ConfigureAwait(false);
-        if (Interlocked.Add(ref held, bytes.Length) > budgetBytes)
+        if (bytes.Length > budgetBytes)
         {
-            // over the budget: the readers that are waiting still get these bytes, a later block reads them again
+            // too big to keep: the readers that are waiting still get these bytes, a later block reads them again
             loads.TryRemove(dataId, out _);
-            Interlocked.Add(ref held, -bytes.Length);
+            return bytes;
+        }
+
+        lock (order)
+        {
+            // the oldest bytes go first, so the cache of a long session keeps the takes the blocks read last
+            order.Enqueue((dataId, bytes.Length));
+            held += bytes.Length;
+            while (held > budgetBytes && order.Count > 1)
+            {
+                (string oldId, long oldLength) = order.Dequeue();
+                loads.TryRemove(oldId, out _);
+                held -= oldLength;
+            }
         }
 
         return bytes;
@@ -49,7 +63,11 @@ internal sealed class InputBlobs(long budgetBytes)
     /// <summary>Lets go of everything (the build is over).</summary>
     public void Clear()
     {
-        loads.Clear();
-        Interlocked.Exchange(ref held, 0);
+        lock (order)
+        {
+            loads.Clear();
+            order.Clear();
+            held = 0;
+        }
     }
 }

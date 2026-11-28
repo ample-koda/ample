@@ -1,5 +1,6 @@
 using System.Text.Json.Nodes;
 using Ample.Core.Abstractions;
+using Ample.Language;
 
 namespace Ample.Audio.Engine;
 
@@ -19,14 +20,33 @@ internal sealed class OneShotSamplerRenderer : IBlockRenderer
     {
         // a stereo file is played once per channel and the two renders are joined (A02)
         if (r.Probe is null && r.SampleChannel == 0) return SampledInstruments.Stereo(r, pass => RenderAsync(pass, cancellationToken));
-        string Text(string name) => r.Block.Parameters.FirstOrDefault(p => p.Name == name)?.Value.Trim().Trim('"') is { Length: > 0 } v ? v : r.Template.Parameters.GetValueOrDefault(name) ?? string.Empty;
-        int Number(string name, int fallback) => AudioEffects.Read(Text(name), fallback);
         short[] buffer = new short[r.BarCount * r.SamplesPerBar];
-        if (Text("enabled") == "off")
-        {
-            return ValueTask.FromResult<IReadOnlyList<RenderOutput>>([new RenderOutput("audio", Wav.Encode(buffer, r.SampleRate, cancellationToken))]);
-        }
+        ToneHit.AddInto(buffer, HitsOf(r));
+        return ValueTask.FromResult<IReadOnlyList<RenderOutput>>([new RenderOutput("audio", Wav.Encode(buffer, r.SampleRate, cancellationToken))]);
+    }
 
+    /// <summary>
+    /// The notes of the sampler in the order the take adds them (W21): the file of the channel the request plays, moved to each note's pitch. A stereo file
+    /// tells the request's probe, as the render does.
+    /// </summary>
+    /// <param name="r">The request (one channel of the file: 0 the mono mix, 1 left, 2 right).</param>
+    /// <returns>The hits; none when the block is off.</returns>
+    internal static List<ToneHit> HitsOf(RenderRequest r) => HitsOf(r, out _);
+
+    /// <summary>The notes of the sampler, and what a live note needs of it.</summary>
+    /// <param name="r">The request.</param>
+    /// <param name="live">What a live note needs: the file, its root, the hold mode, the fade and the gain; null when the block is off.</param>
+    /// <returns>The hits.</returns>
+    internal static List<ToneHit> HitsOf(RenderRequest r, out LiveSample? live)
+    {
+        live = null;
+        string Text(string name) => r.Block.Parameters.FirstOrDefault(p => p.Name == name)?.Value.Trim().Trim('"') is { Length: > 0 } v
+            ? v
+            : r.Template.Parameters.GetValueOrDefault(name) ?? string.Empty;
+        int Number(string name, int fallback) => AudioEffects.Read(Text(name), fallback);
+        List<ToneHit> hits = [];
+        if (Text("enabled") == "off") return hits;
+        long total = (long)r.BarCount * r.SamplesPerBar;
         string value = Text("file");
         string path = ImportAudioRenderer.FileOf(r.ProjectRoot, r.Block) ?? throw new AmpleException("AMP5350", string.IsNullOrEmpty(value) ? "The sampler block has no file: choose a WAV file of the project." : $"The audio file '{value}' is not in the project.");
         short[] sample;
@@ -43,8 +63,8 @@ internal sealed class OneShotSamplerRenderer : IBlockRenderer
 
         int root = Math.Clamp(Number("root", 60), 0, 127);
         bool hold = Text("mode") == "hold";
-        int fade = Math.Max(1, Math.Clamp(Number("release", 30), 1, 2000) * r.SampleRate / 1000);
-        int gain = FixedAudio.GainFromDbWide(Math.Clamp(Number("gain", 0), -36, FixedAudio.WideMaxDb));
+        int fade = Math.Max(1, Fine.Samples(Math.Clamp(Decibels.Hundredths(Text("release"), 3000), 100, 200000), r.SampleRate));
+        int gain = FixedAudio.GainFromCentiDb(Math.Clamp(Decibels.Hundredths(Text("gain"), 0), -3600, FixedAudio.WideMaxDb * 100));
         Dictionary<int, short[]> shifted = [];
         JsonObject notes = r.Inputs.TryGetValue("notes", out byte[]? bytes) && JsonNode.Parse(bytes) is JsonObject parsed ? parsed : [];
         foreach (JsonObject note in (notes["notes"] as JsonArray ?? []).OfType<JsonObject>())
@@ -67,23 +87,25 @@ internal sealed class OneShotSamplerRenderer : IBlockRenderer
 
             int length = hold ? Math.Min(pitched.Length, Math.Max(1, (int)(beats * r.SamplesPerBar / r.BeatsPerBarDecimal))) : pitched.Length;
             long noteGain = (long)velocity * gain / 127;
-            for (int i = 0; i < length && start + i < buffer.Length; i++)
-            {
-                if (start + i < 0)
-                {
-                    continue;
-                }
-
-                long v = (long)pitched[i] * noteGain >> 15;
-                if (hold && i > length - fade)
-                {
-                    v = v * (length - i) / fade;
-                }
-
-                buffer[start + i] = FixedAudio.Clip(buffer[start + i] + v);
-            }
+            if (start < total) hits.Add(new SamplerHit(start, pitched, length, noteGain, hold, fade, root + semitones));
         }
 
-        return ValueTask.FromResult<IReadOnlyList<RenderOutput>>([new RenderOutput("audio", Wav.Encode(buffer, r.SampleRate, cancellationToken))]);
+        live = new LiveSample(sample, root, hold, fade, gain);
+        return hits;
     }
+
+    /// <summary>A live note of the sampler (W21), made off the audio thread: the file moved to the pitch, held until it is let go (a one-shot plays to its end).</summary>
+    /// <param name="live">The sampler's file and settings.</param>
+    /// <param name="pitch">The MIDI pitch.</param>
+    /// <param name="velocity">1 to 127.</param>
+    /// <returns>The hit.</returns>
+    internal static SamplerHit LiveHit(LiveSample live, int pitch, int velocity)
+    {
+        int semitones = Math.Clamp(pitch - live.Root, -36, 36);
+        short[] pitched = semitones == 0 ? live.Sample : SampleSet.Shift(live.Sample, semitones);
+        return new SamplerHit(0, pitched, pitched.Length, (long)Math.Clamp(velocity, 1, 127) * live.Gain / 127, false, live.Fade, pitch);
+    }
+
+    /// <summary>The file of a sampler and what a live note needs of its settings.</summary>
+    internal sealed record LiveSample(short[] Sample, int Root, bool Hold, int Fade, int Gain);
 }

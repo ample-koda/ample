@@ -28,8 +28,8 @@ internal static class Sf2Fixture
     public static byte[] Build((string Name, int Frames, (uint S, uint E) Loop, int Pitch)[] samples,
         (string Name, Zone[] Zones)[] insts, (string Name, int Program, int Bank, Zone[] Zones)[] presets, byte[]? ogg = null, bool sm24 = false)
     {
-        var smpl = new MemoryStream();
-        var shdr = new MemoryStream();
+        var smpl = new System.IO.MemoryStream();
+        var shdr = new System.IO.MemoryStream();
         uint pos = 0;
         foreach (var s in samples)
         {
@@ -43,8 +43,8 @@ internal static class Sf2Fixture
         {
             // SF3: the first sample is this Ogg Vorbis stream; start and end are its bytes, the loop is relative to the decoded start, the type says mono and Ogg (0x11)
             var s = samples[0];
-            smpl = new MemoryStream(); W(smpl, ogg); if ((ogg.Length & 1) != 0) smpl.WriteByte(0);
-            shdr = new MemoryStream();
+            smpl = new System.IO.MemoryStream(); W(smpl, ogg); if ((ogg.Length & 1) != 0) smpl.WriteByte(0);
+            shdr = new System.IO.MemoryStream();
             W(shdr, Name20(s.Name)); W32(shdr, 0); W32(shdr, (uint)ogg.Length); W32(shdr, s.Loop.S); W32(shdr, s.Loop.E);
             W32(shdr, 22050); shdr.WriteByte((byte)s.Pitch); shdr.WriteByte(0); W16(shdr, 0); W16(shdr, 0x11);
         }
@@ -58,17 +58,17 @@ internal static class Sf2Fixture
         // sm24: one low byte for every frame of smpl, (frame * 37) mod 256, so a test can tell the low bits apart
         var sdta = sm24 ? Chunks(("smpl", smpl.ToArray()), ("sm24", Enumerable.Range(0, (int)(smpl.Length / 2)).Select(i => (byte)(i * 37)).ToArray())) : Chunks(("smpl", smpl.ToArray()));
         var pdta = Chunks(("phdr", phdr), ("pbag", pbag), ("pmod", pmod), ("pgen", pgen), ("inst", inst), ("ibag", ibag), ("imod", imod), ("igen", igen), ("shdr", shdr.ToArray()));
-        var body = new MemoryStream();
+        var body = new System.IO.MemoryStream();
         W(body, Encoding.ASCII.GetBytes("sfbk"));
         List(body, "INFO", info); List(body, "sdta", sdta); List(body, "pdta", pdta);
-        var file = new MemoryStream();
+        var file = new System.IO.MemoryStream();
         W(file, Encoding.ASCII.GetBytes("RIFF")); W32(file, (uint)body.Length); W(file, body.ToArray());
         return file.ToArray();
     }
 
     private static (byte[] Bag, byte[] Gen, byte[] Mod, byte[] Head) Zones((string Name, Zone[] Zones)[] items, int headSize, (int Program, int Bank)[]? pb = null)
     {
-        var bag = new MemoryStream(); var gen = new MemoryStream(); var head = new MemoryStream();
+        var bag = new System.IO.MemoryStream(); var gen = new System.IO.MemoryStream(); var head = new System.IO.MemoryStream();
         uint bagCount = 0, genCount = 0;
         for (var n = 0; n < items.Length; n++)
         {
@@ -94,14 +94,18 @@ internal static class Sf2Fixture
 
     private static byte[] Chunks(params (string Id, byte[] Data)[] chunks)
     {
-        var m = new MemoryStream();
+        var m = new System.IO.MemoryStream();
         foreach (var (id, d) in chunks) { W(m, Encoding.ASCII.GetBytes(id)); W32(m, (uint)d.Length); W(m, d); if ((d.Length & 1) != 0) m.WriteByte(0); }
         return m.ToArray();
     }
 
-    private static void List(Stream s, string kind, byte[] inner) { W(s, Encoding.ASCII.GetBytes("LIST")); W32(s, (uint)(inner.Length + 4)); W(s, Encoding.ASCII.GetBytes(kind)); W(s, inner); }
+    private static void List(System.IO.Stream s, string kind, byte[] inner)
+    {
+        W(s, Encoding.ASCII.GetBytes("LIST")); W32(s, (uint)(inner.Length + 4)); W(s, Encoding.ASCII.GetBytes(kind)); W(s, inner);
+    }
+
     private static byte[] Name20(string n) { var b = new byte[20]; Encoding.ASCII.GetBytes(n, 0, Math.Min(19, n.Length), b, 0); return b; }
-    private static void W(Stream s, byte[] b) => s.Write(b, 0, b.Length);
-    private static void W16(Stream s, short v) { Span<byte> b = stackalloc byte[2]; BinaryPrimitives.WriteInt16LittleEndian(b, v); s.Write(b); }
-    private static void W32(Stream s, uint v) { Span<byte> b = stackalloc byte[4]; BinaryPrimitives.WriteUInt32LittleEndian(b, v); s.Write(b); }
+    private static void W(System.IO.Stream s, byte[] b) => s.Write(b, 0, b.Length);
+    private static void W16(System.IO.Stream s, short v) { Span<byte> b = stackalloc byte[2]; BinaryPrimitives.WriteInt16LittleEndian(b, v); s.Write(b); }
+    private static void W32(System.IO.Stream s, uint v) { Span<byte> b = stackalloc byte[4]; BinaryPrimitives.WriteUInt32LittleEndian(b, v); s.Write(b); }
 }

@@ -21,6 +21,22 @@ public sealed partial class StableRng
         s3 = expander.Next();
     }
 
+    /// <summary>Takes the state of another stream: from here this one gives the numbers the other would give (a hit that starts again, W20).</summary>
+    /// <param name="other">The stream to copy.</param>
+    internal void CopyFrom(StableRng other)
+    {
+        (s0, s1, s2, s3) = (other.s0, other.s1, other.s2, other.s3);
+    }
+
+    /// <summary>A copy of the stream at its current state.</summary>
+    /// <returns>The copy.</returns>
+    internal StableRng Clone()
+    {
+        StableRng copy = new(0);
+        copy.CopyFrom(this);
+        return copy;
+    }
+
     /// <summary>Returns the next 64-bit value.</summary>
     public ulong Next()
     {
