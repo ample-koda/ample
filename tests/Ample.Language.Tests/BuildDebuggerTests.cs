@@ -159,6 +159,32 @@ public sealed class BuildDebuggerTests
     }
 
     [Fact]
+    public async Task Disposing_while_the_build_waits_ends_it_with_a_cancellation_not_a_disposed_semaphore()
+    {
+        using Build build = new();
+        build.Debugger.SetBreakpoints(SongFile, [3]);
+        Task running = build.Run(At(3, 0));
+        build.Next();
+        build.Debugger.Dispose();
+        Exception thrown = await Assert.ThrowsAnyAsync<Exception>(() => running);
+        Assert.IsAssignableFrom<OperationCanceledException>(thrown);
+    }
+
+    [Fact]
+    public async Task A_breakpoint_that_is_removed_and_set_again_has_no_old_condition()
+    {
+        using Build build = new();
+        build.Debugger.SetBreakpoints(SongFile, [3]);
+        build.Debugger.SetConditions(SongFile, new Dictionary<int, string> { [3] = "x == 1" });
+        build.Debugger.SetBreakpoints(SongFile, []);
+        build.Debugger.SetBreakpoints(SongFile, [3]);   // a host that sets the line again without a condition
+        Task running = build.Run(At(3, 0));
+        build.Next();   // x is not a variable here, so the old condition would not have stopped
+        build.Debugger.Resume(DebugResume.Continue);
+        await Ends(running);
+    }
+
+    [Fact]
     public async Task Abort_wakes_a_waiting_build_with_a_cancellation_and_nothing_waits_after_it()
     {
         using Build build = new();

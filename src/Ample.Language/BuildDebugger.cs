@@ -109,6 +109,13 @@ public sealed class BuildDebugger : IDisposable
         {
             if (set.Count == 0) breakpoints.Remove(file);
             else breakpoints[file] = set;
+
+            // a line that is no longer a breakpoint takes its condition with it, so a breakpoint set there again later does not find an old condition
+            if (conditions.TryGetValue(file, out Dictionary<int, string>? byLine))
+            {
+                foreach (int line in byLine.Keys.Where(line => !set.Contains(line)).ToList()) byLine.Remove(line);
+                if (byLine.Count == 0) conditions.Remove(file);
+            }
         }
     }
 
@@ -151,10 +158,9 @@ public sealed class BuildDebugger : IDisposable
     /// <inheritdoc />
     public void Dispose()
     {
+        // only cancel: a build thread that waits wakes with a cancellation and still releases its semaphore in its finally, so the semaphores
+        // (no wait handle is ever made) and the token source are left to the collector instead of being disposed under that thread
         abort.Cancel();
-        abort.Dispose();
-        resume.Dispose();
-        single.Dispose();
     }
 
     /// <summary>The frames of a statement: frame 0 where it runs, then the call sites outwards; a call without a place is left out.</summary>

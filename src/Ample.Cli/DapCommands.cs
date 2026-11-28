@@ -76,6 +76,7 @@ internal static class DapCommands
             {
                 case "initialize":
                     body["supportsConfigurationDoneRequest"] = true;
+                    body["supportsConditionalBreakpoints"] = true;   // a condition is read by DebugCondition
                     Respond(request, true, body, null);
                     Event("initialized", null);
                     return true;
@@ -154,15 +155,22 @@ internal static class DapCommands
         {
             string path = Path.GetFullPath((string?)args?["source"]?["path"] ?? string.Empty);
             HashSet<int> lines = [];
+            Dictionary<int, string> conditions = [];
             JsonArray verified = [];
             foreach (JsonNode? bp in args?["breakpoints"]?.AsArray() ?? [])
             {
                 int line = (int?)bp?["line"] ?? 0;
+                string condition = (string?)bp?["condition"] ?? string.Empty;
+                string? problem = condition.Length == 0 ? null : DebugCondition.Check(condition);
                 lines.Add(line);
-                verified.Add(new JsonObject { ["verified"] = true, ["line"] = line });
+                if (condition.Length > 0) conditions[line] = condition;   // one that cannot be read stops, as in every host (DebugCondition)
+                JsonObject answer = new() { ["verified"] = problem is null, ["line"] = line };
+                if (problem is not null) answer["message"] = problem;   // a condition that cannot be read is said
+                verified.Add(answer);
             }
 
             Debugger.SetBreakpoints(path, lines);
+            Debugger.SetConditions(path, conditions);
             body["breakpoints"] = verified;
         }
 

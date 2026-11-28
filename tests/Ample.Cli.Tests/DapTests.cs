@@ -116,6 +116,45 @@ public sealed class DapTests
     }
 
     [Fact]
+    public async Task A_conditional_breakpoint_is_offered_and_does_not_stop_while_its_condition_is_false()
+    {
+        string folder = Path.Combine(Path.GetTempPath(), "ample-dap-c-" + Guid.NewGuid().ToString("N"));
+        try
+        {
+            using (OpenProject project = await ProjectStore.CreateAsync(
+                new PhysicalFileSystem(), new SystemClock(), new GuidV7Generator(), folder, "dap", null, CancellationToken.None))
+            {
+                _ = project;
+            }
+
+            string song = Path.Combine(folder, "nested.amplet");
+            await File.WriteAllTextAsync(song, NestedSong);
+            using AnonymousPipeServerStream toAdapter = new(PipeDirection.Out);
+            using AnonymousPipeServerStream fromAdapter = new(PipeDirection.In);
+            using AnonymousPipeClientStream adapterIn = new(PipeDirection.In, toAdapter.ClientSafePipeHandle);
+            using AnonymousPipeClientStream adapterOut = new(PipeDirection.Out, fromAdapter.ClientSafePipeHandle);
+            using DapCommands.DapSession session = new(adapterIn, adapterOut);
+            Task adapter = Task.Run(() => session.RunAsync(CancellationToken.None));
+
+            Send(toAdapter, 1, "initialize");
+            Assert.True((bool?)ReadUntil(fromAdapter, m => (int?)m["request_seq"] == 1)["body"]!["supportsConditionalBreakpoints"]);
+            ReadUntil(fromAdapter, m => (string?)m["event"] == "initialized");
+            Send(toAdapter, 2, "launch", new JsonObject { ["program"] = song });
+            JsonObject conditional = new() { ["line"] = 4, ["condition"] = "marker == 999" };   // marker is 5 in the caller
+            Send(toAdapter, 3, "setBreakpoints", new JsonObject { ["source"] = new JsonObject { ["path"] = song }, ["breakpoints"] = new JsonArray(conditional) });
+            Send(toAdapter, 4, "configurationDone");
+            Assert.Equal("terminated", (string?)ReadUntil(fromAdapter, m => (string?)m["event"] is "stopped" or "terminated")["event"]);
+            Send(toAdapter, 5, "disconnect");
+            await adapter.WaitAsync(TimeSpan.FromSeconds(20));
+        }
+        finally
+        {
+            try { Directory.Delete(folder, true); }
+            catch (IOException) { }
+        }
+    }
+
+    [Fact]
     public async Task A_breakpoint_in_a_component_file_stops_there_with_the_component_name_as_frame()
     {
         string folder = Path.Combine(Path.GetTempPath(), "ample-dap-c-" + Guid.NewGuid().ToString("N"));

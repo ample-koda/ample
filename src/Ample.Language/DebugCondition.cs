@@ -8,6 +8,7 @@ namespace Ample.Language;
 /// so a condition is small on purpose: one or more clauses joined by <c>&amp;&amp;</c>, each <c>name</c> (set: not empty, not 0, not false) or
 /// <c>name op value</c> with <c>==</c> <c>!=</c> <c>&lt;</c> <c>&lt;=</c> <c>&gt;</c> <c>&gt;=</c>; numbers compare as numbers, anything else as text (quotes around the value are optional).
 /// A watch expression is the name of a variable (a dotted path reads the text of that name as it is shown). A condition that cannot be read stops the build (the person must see it).
+/// The clauses are split at every <c>&amp;&amp;</c>, also one inside quotes: a value cannot contain it.
 /// </summary>
 public static class DebugCondition
 {
