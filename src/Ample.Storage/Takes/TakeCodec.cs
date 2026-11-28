@@ -8,7 +8,7 @@ namespace Ample.Storage.Takes;
 /// same bytes, so the content address, the plan ids and every take id stay as they were); silence and quiet passages shrink to almost nothing.
 /// Files that do not start with the container's magic are plain data and are read as they are.
 /// </summary>
-public static class TakeCodec
+public static partial class TakeCodec
 {
     private static readonly byte[] Magic = "AMPZ"u8.ToArray();
     private const int HeaderLength = 4 + 1 + 8;
