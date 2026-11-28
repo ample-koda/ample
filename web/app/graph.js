@@ -3,7 +3,11 @@
 
 import { autoLayout } from './geometry.js';
 import { tieGroups } from '../lib/midi-events.js';
+import { pinnedAtOne } from '../lib/dynamics-core.mjs';
 
+// a compressor, gate or de-esser pinned at 1.0 sounds as version 1.0 (server: Envelopes); a written envelope line wins
+const withEnvelope = (b, params) => (b.class === 'pinned' && pinnedAtOne(b.version) && ['compressor', 'gate', 'deesser'].includes(b.type)
+  && !params.envelope ? { ...params, envelope: 'legacy' } : params);
 const BUILTIN_EFFECT_TYPES = new Set(['eq', 'filter', 'compressor', 'duck', 'distortion', 'delay', 'reverb', 'volume']);
 
 /**
@@ -49,7 +53,7 @@ export function flatGraph(doc, templates) {
       ver: b.version || (t ? t.version : ''),
       dyn: !!(t && t.dynamic),
       plugin: t ? t.plugin : null,
-      params: Object.fromEntries(b.parameters.map((q) => [q.name, q.value])),
+      params: withEnvelope(b, Object.fromEntries(b.parameters.map((q) => [q.name, q.value]))),
       flags: b.flags,
       disabledBy: disabled.get(b.name) || null,
       freeze: b.freeze,

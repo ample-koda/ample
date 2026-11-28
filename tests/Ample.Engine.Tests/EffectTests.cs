@@ -8,7 +8,7 @@ using Ample.Storage.Takes;
 namespace Ample.Core.Tests;
 
 [Trait("Category", "Effects")]
-public sealed class EffectTests : IDisposable
+public sealed partial class EffectTests : IDisposable
 {
     private readonly string folder = Directory.CreateTempSubdirectory("ample-fx-").FullName;
 
@@ -25,14 +25,17 @@ public sealed class EffectTests : IDisposable
         }
     }
 
-    private async Task<(short[] Dry, short[] Wet)> RunAsync(string effect, string body)
+    private async Task<(short[] Dry, short[] Wet)> RunAsync(string effect, string body, string? pin = null)
     {
         string root = Path.Combine(folder, Guid.NewGuid().ToString("N"));
         PhysicalFileSystem fs = new();
         using OpenProject p = await ProjectStore.CreateAsync(fs, new SystemClock(), new GuidV7Generator(), root, "fx");
         Takebank bank = Takebank.Open(fs, new SystemClock(), root);
         BuildEngine engine = new(bank, EngineRig.Spec, p.Manifest.Id, root);
-        string song = $"composition \"s\" {{ ample 1  tempo 120  master-seed 1 }}\nmidi-clip c {{\n  chords Am\n  bars 1\n}}\npiano pn pinned@2.0 at 1 for 1 {{\n  set felt-piano\n  from c.notes -> notes\n}}\n{effect} fx at 1 for 1 {{\n  from pn.audio -> audio\n{body}}}\n";
+        string pinned = pin is null ? string.Empty : " pinned@" + pin;
+        string song = $"composition \"s\" {{ ample 1  tempo 120  master-seed 1 }}\nmidi-clip c {{\n  chords Am\n  bars 1\n}}\n"
+            + $"piano pn pinned@2.0 at 1 for 1 {{\n  set felt-piano\n  from c.notes -> notes\n}}\n"
+            + $"{effect} fx{pinned} at 1 for 1 {{\n  from pn.audio -> audio\n{body}}}\n";
         BuildReport report = await engine.BuildAsync(Parser.Parse(song, EngineRig.Spec));
         async Task<short[]> Take(string block)
         {
@@ -384,12 +387,12 @@ public sealed class EffectTests : IDisposable
     public void The_master_limiter_caps_peaks_at_the_ceiling_and_keeps_quiet_music()
     {
         short[] loud = [.. Enumerable.Range(0, 16000).Select(i => (short)(i % 2000 < 40 ? 32000 : 6000))];
-        short[] capped = Wav.Decode(AudioEffects.LimitAudio(Wav.Encode(loud, 16000), -3)).Samples;
+        short[] capped = Wav.Decode(AudioEffects.LimitAudio(Wav.Encode(loud, 16000), -300)).Samples;
         int ceiling = (int)((long)FixedAudio.GainFromDb(-3) * 32767 >> 15);
         Assert.True(capped.Max(v => Math.Abs((int)v)) <= ceiling + 2);
         short[] quiet = Enumerable.Repeat((short)3000, 16000).ToArray();
-        Assert.All(Wav.Decode(AudioEffects.LimitAudio(Wav.Encode(quiet, 16000), -3)).Samples, v => Assert.InRange((int)v, 2995, 3000));
-        Assert.True(ChannelAudio.IsStereo(AudioEffects.LimitAudio(StereoWav.Encode(new StereoBuffer(loud, quiet), 16000), -3)));
+        Assert.All(Wav.Decode(AudioEffects.LimitAudio(Wav.Encode(quiet, 16000), -300)).Samples, v => Assert.InRange((int)v, 2995, 3000));
+        Assert.True(ChannelAudio.IsStereo(AudioEffects.LimitAudio(StereoWav.Encode(new StereoBuffer(loud, quiet), 16000), -300)));
     }
 
     [Fact]

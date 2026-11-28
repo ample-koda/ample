@@ -2,7 +2,7 @@
 // AudioWorklet (dynamics-worklet.mjs) both run these classes, so the sound you hear while a knob moves is the sound of the render, sample for sample (the pattern of the
 // Delay Llama). process(ins, outs, from, to) reads ins[channel][i] and writes outs[channel][i] for i in [from, to); all channels are linked (one detector).
 import { cutoffAlpha } from './one-pole.mjs';
-import { serverInt, serverRoundedDb } from './server-int.mjs';
+import { serverDb } from './server-int.mjs';
 
 const clamp = (value, min, max) => Math.max(min, Math.min(max, value));
 /** A number from a parameter text such as "-50 dB" or "5 ms" (any unit words are ignored). */
@@ -10,6 +10,13 @@ export const readNumber = (value, fallback, unitPattern = /db|ms/gi) => {
   const parsed = Number.parseFloat(String(value ?? '').replace(unitPattern, '').trim());
   return Number.isFinite(parsed) ? parsed : fallback;
 };
+
+// ---- envelope legacy: version 1.0 of the gate, de-esser and compressor, in the whole numbers of the server (server: Envelopes) ----
+/** True for a pin at version one however it is written (1, 1.0, 1.0.0, 1.00), as the server reads it (Envelopes.AtVersionOne). */
+export const pinnedAtOne = (version) => /^0*1(\.0+)*$/.test(String(version ?? ''));
+const isLegacy = (params) => String(params.envelope ?? '').replace(/"/g, '') === 'legacy';
+/** The server's threshold in whole 16-bit steps: the table gain * 32767 >> 15. */
+const wholeThreshold = (linear) => Math.trunc(Math.trunc(linear * 32768) * 32767 / 32768);
 
 // ---- the shared envelope followers ----
 /** Peak follower: jumps up to a louder level at once and falls by a fraction of itself per sample (release / 4 samples to fall by e). */
@@ -25,13 +32,15 @@ export class GateCore {
 
   configure(params) {
     const rate = this.rate;
-    this.threshold = 10 ** (clamp(serverRoundedDb(params.threshold, -50), -80, 0) / 20);   // whole decibels, rounded (gate 2)
+    this.legacy = isLegacy(params);
+    this.threshold = 10 ** (clamp(serverDb(params.threshold, -50), -80, 0) / 20);
     this.attack = Math.max(1, Math.trunc(clamp(readNumber(params.attack, 5), 1, 200) * rate / 1000));
     this.hold = Math.trunc(clamp(readNumber(params.hold, 80), 0, 1000) * rate / 1000);
     this.release = Math.max(1, Math.trunc(clamp(readNumber(params.release, 150), 5, 2000) * rate / 1000));
   }
 
   process(ins, outs, from, to) {
+    if (this.legacy) { this.processWhole(ins, outs, from, to); return; }
     let { gain, envelope, open } = this;
     for (let i = from; i < to; i++) {
       let level = 0;
@@ -46,6 +55,24 @@ export class GateCore {
     }
     this.gain = gain; this.envelope = envelope; this.open = open;
   }
+
+  // legacy: envelope and gain in whole steps with truncating division, so a small step is lost (the envelope stays above a quiet sound, the gate does not close)
+  processWhole(ins, outs, from, to) {
+    const threshold = wholeThreshold(this.threshold), fall = Math.max(1, Math.trunc(this.release / 4));
+    let envelope = Math.trunc(this.envelope), gain = Math.trunc(this.gain * 32768), { open } = this;
+    for (let i = from; i < to; i++) {
+      let level = 0;
+      for (const channel of ins) level = Math.max(level, Math.abs(Math.round(channel[i] * 32768)));
+      envelope = level > envelope ? level : envelope - Math.trunc(envelope / fall);
+      if (envelope > threshold) open = this.hold;
+      else if (open > 0) open--;
+      const target = open > 0 || envelope > threshold ? 32768 : 0;
+      gain += target > gain ? Math.max(1, Math.trunc((target - gain) / this.attack)) : Math.trunc((target - gain) / this.release);
+      gain = clamp(gain, 0, 32768);
+      for (let c = 0; c < ins.length; c++) outs[c][i] = ins[c][i] * (gain / 32768);
+    }
+    this.gain = gain / 32768; this.envelope = envelope; this.open = open;
+  }
 }
 
 /** AMPLE de-esser: attenuates the band above `frequency` with a linked detector. */
@@ -55,8 +82,9 @@ export class DeesserCore {
   configure(params) {
     const rate = this.rate;
     const hz = clamp(Number.parseFloat(String(params.frequency ?? '6000').replace('Hz', '')) || 6000, 2000, rate / 2 - 100);
+    this.legacy = isLegacy(params);
     this.coefficient = cutoffAlpha(hz, rate);   // as on the server (de-esser version 2)
-    this.threshold = 10 ** (clamp(serverRoundedDb(params.threshold, -30), -60, 0) / 20);   // whole decibels, rounded (de-esser 3)
+    this.threshold = 10 ** (clamp(serverDb(params.threshold, -30), -60, 0) / 20);
     this.ratio = clamp(Number.parseFloat(params.ratio) || 4, 1, 20);
     this.attack = Math.max(1, Math.floor(rate / 2000)); this.release = Math.max(1, Math.floor(rate / 50));
   }
@@ -71,8 +99,15 @@ export class DeesserCore {
         low[c] += this.coefficient * (ins[c][i] - low[c]);
         level = Math.max(level, Math.abs(ins[c][i] - low[c]));
       }
-      envelope = followSmooth(envelope, level, this.attack, this.release);
-      const gain = envelope > this.threshold ? (this.threshold + (envelope - this.threshold) / this.ratio) / envelope : 1;
+      let gain;
+      if (this.legacy) {   // the envelope in whole 16-bit steps, as version 1.0
+        const units = Math.round(level * 32768), limit = wholeThreshold(this.threshold);
+        envelope += Math.trunc((units - envelope) / (units > envelope ? this.attack : this.release));
+        gain = envelope > limit && envelope > 0 ? Math.trunc((limit + Math.trunc((envelope - limit) / this.ratio)) * 32768 / envelope) / 32768 : 1;
+      } else {
+        envelope = followSmooth(envelope, level, this.attack, this.release);
+        gain = envelope > this.threshold ? (this.threshold + (envelope - this.threshold) / this.ratio) / envelope : 1;
+      }
       for (let c = 0; c < ins.length; c++) outs[c][i] = low[c] + (ins[c][i] - low[c]) * gain;
     }
     this.envelope = envelope;
@@ -92,10 +127,10 @@ export class LimiterCore {
 
   configure(params) {
     const rate = this.rate;
-    const ceilingDb = clamp(serverRoundedDb(params.ceiling, -1), -24, 0);   // whole decibels, rounded (limiter 2)
+    const ceilingDb = clamp(serverDb(params.ceiling, -1), -24, 0);
     this.ceiling = Math.floor(gainQ15(ceilingDb) * 32767 / 32768) / 32768;   // the ceiling in whole 16-bit steps, as a fraction of full scale
-    this.release = Math.max(1, Math.trunc(clamp(serverInt(params.release, 100), 10, 1000) * rate / 1000));
-    const look = Math.max(1, Math.trunc(clamp(serverInt(params.lookahead, 5), 1, 20) * rate / 1000));
+    this.release = Math.max(1, Math.trunc(clamp(serverDb(params.release, 100), 10, 1000) * rate / 1000));
+    const look = Math.max(1, Math.trunc(clamp(serverDb(params.lookahead, 5), 1, 20) * rate / 1000));
     if (look !== this.look) this.reset(look);
   }
 
@@ -150,11 +185,12 @@ export class CompressorCore {
 
   configure(params) {
     const rate = this.rate;
-    this.threshold = 10 ** (clamp(serverRoundedDb(params.threshold, -18), -60, 0) / 20);   // whole decibels, rounded (compressor 7)
+    this.threshold = 10 ** (clamp(serverDb(params.threshold, -18), -60, 0) / 20);
     this.ratio = clamp(readNumber(params.ratio, 4, /db|ms|hz/gi), 1, 20);
     this.attack = Math.max(1, Math.trunc(clamp(readNumber(params.attack, 10, /db|ms|hz/gi), 1, 500) * rate / 1000));
     this.release = Math.max(1, Math.trunc(clamp(readNumber(params.release, 120, /db|ms|hz/gi), 5, 2000) * rate / 1000));
-    this.makeup = 10 ** (clamp(serverRoundedDb(params.makeup, 0), 0, 12) / 20);
+    this.makeup = 10 ** (clamp(serverDb(params.makeup, 0), 0, 12) / 20);
+    this.legacy = String(params.envelope ?? '').replace(/"/g, '') === 'legacy';   // compressor 1.0 (server: Envelopes)
     this.keyHz = clamp(readNumber(params.keyFilter, 0, /db|ms|hz/gi), 0, 8000);
     this.alpha = cutoffAlpha(this.keyHz, this.keyRate);
   }
@@ -178,11 +214,13 @@ export class CompressorCore {
           level = Math.max(level, Math.abs(value));
         }
       } else for (const channel of ins) level = Math.max(level, Math.abs(channel[i]));
-      // the server keeps the envelope in whole 16-bit steps and divides with truncation (Effects.Compress): a step smaller than the attack or release time in samples is lost, so the
+      // legacy: the server of version 1.0 keeps the envelope in whole 16-bit steps and divides with truncation: a step smaller than the attack or release time in samples is lost, so the
       // envelope stops that far from the level (about -12 dBFS on the way down at a 180 ms release) and the compression is held. Float math here made the live sound 2.3 dB louder.
-      envelope += Math.trunc((Math.round(level * 32768) - envelope) / (level * 32768 > envelope ? this.attack : this.release));
+      const step = (Math.round(level * 32768) - envelope) / (Math.round(level * 32768) > envelope ? this.attack : this.release);
+      envelope += this.legacy ? Math.trunc(step) : step;   // precise (1.1): nothing is lost
+      const heard = Math.floor(envelope);
       const limit = limits ? limits[i] : Math.trunc(this.threshold * 32767);
-      const gain = envelope > limit && envelope > 0 ? Math.trunc((limit + Math.trunc((envelope - limit) / this.ratio)) * 32768 / envelope) / 32768 : 1;
+      const gain = heard > limit && heard > 0 ? Math.trunc((limit + Math.trunc((heard - limit) / this.ratio)) * 32768 / heard) / 32768 : 1;
       for (let c = 0; c < ins.length; c++) outs[c][i] = ins[c][i] * gain * this.makeup;
     }
     this.envelope = envelope;

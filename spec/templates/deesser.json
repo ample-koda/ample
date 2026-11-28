@@ -3,7 +3,7 @@
   "title": "De-esser",
   "category": "Effects",
   "class": "stable",
-  "version": "1.0",
+  "version": "1.1",
   "dynamic": false,
   "livePreview": true,
   "clientPreview": true,
@@ -49,6 +49,17 @@
     }
   ],
   "parameters": [
+    {
+      "name": "envelope",
+      "type": "text",
+      "default": "precise",
+      "kind": "choice",
+      "options": [
+        "precise",
+        "legacy"
+      ],
+      "doc": "How the level follower counts. precise lets go completely. legacy is version 1.0: it stays above the sound after a loud part (a long release keeps compressing, a gate does not close). A block pinned at 1.0 is legacy unless it says otherwise."
+    },
     {
       "name": "enabled",
       "type": "text",

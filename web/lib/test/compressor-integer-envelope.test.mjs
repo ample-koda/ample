@@ -16,7 +16,7 @@ function serverCompress(channels, rate, { threshold, ratio, attack, release, mak
 }
 const run = (channels, params, rate = 48000) => { const core = new CompressorCore(rate); core.configure(params); const out = channels.map((c) => new Float32Array(c.length)); core.process(channels, out, 0, channels[0].length); return out; };
 const noise = (n, seed, amp) => { let s = seed; return Float32Array.from({ length: n }, (_, i) => { s = (s * 1103515245 + 12345) & 0x7fffffff; return Math.round(((s / 0x7fffffff) * 2 - 1) * amp * Math.sin(i / 3000) * 32768) / 32768; }); };
-const params = { threshold: '-24 dB', ratio: '2', attack: '20 ms', release: '180 ms', makeup: '2 dB' };
+const params = { threshold: '-24 dB', ratio: '2', attack: '20 ms', release: '180 ms', makeup: '2 dB', envelope: 'legacy' };
 
 test('the live compressor follows the server in whole numbers: a vocal-like signal stays within -55 dB of the integer reference', () => {
   const left = noise(48000 * 4, 7, 0.6), right = noise(48000 * 4, 11, 0.5);
@@ -29,10 +29,15 @@ test('the live compressor follows the server in whole numbers: a vocal-like sign
 test('after a loud burst the envelope stops above the threshold (a step below the release time is lost), so a quiet tone stays compressed', () => {
   const rate = 48000, n = rate * 2, input = new Float32Array(n);
   for (let i = 0; i < n; i++) input[i] = (i < rate * 0.3 ? 0.5 : 0.04) * Math.sin(2 * Math.PI * 440 * i / rate);
-  const out = run([input], { threshold: '-24 dB', ratio: '4', attack: '10 ms', release: '180 ms', makeup: '0 dB' })[0];
+  const settings = { threshold: '-24 dB', ratio: '4', attack: '10 ms', release: '180 ms', makeup: '0 dB' };
+  const out = run([input], { ...settings, envelope: 'legacy' })[0];
+  const free = run([input], settings)[0];
+  let c = 0, d = 0;
+  for (let i = rate * 1.5; i < n; i++) { c += free[i] ** 2; d += input[i] ** 2; }
+  assert.ok(Math.abs(10 * Math.log10(c / d)) < 0.1, 'precise (the default) lets go completely');
   let a = 0, b = 0;
   for (let i = rate * 1.5; i < n; i++) { a += out[i] ** 2; b += input[i] ** 2; }
   assert.ok(10 * Math.log10(a / b) < -0.5, 'float math released the gain back to 0 dB here (about +0 dB); the server holds it');
-  const core = new CompressorCore(rate); core.configure({ release: '180 ms' });
+  const core = new CompressorCore(rate); core.configure({ release: '180 ms', envelope: 'legacy' });
   assert.equal(Number.isInteger(core.envelope), true);
 });
