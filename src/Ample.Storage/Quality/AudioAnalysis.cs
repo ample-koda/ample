@@ -4,11 +4,21 @@ using Ample.Audio.Engine;
 
 namespace Ample.Storage.Quality;
 
+/// <summary>How the quality check reads the true peak (<c>truePeak</c> in <c>.ample/quality.json</c>).</summary>
+public enum TruePeakMethod
+{
+    /// <summary>ITU-R BS.1770 Annex 2 (the 48-tap filter), the same function as the master line of <c>ample build</c>: the default.</summary>
+    Bs1770,
+
+    /// <summary>The older estimate: 4x oversampling with a cubic between neighbours. Faster, and close to the standard; for very long takes.</summary>
+    Fast,
+}
+
 /// <summary>What was measured on one audio take.</summary>
 /// <param name="SampleRate">Samples per second.</param>
 /// <param name="Seconds">Length.</param>
 /// <param name="PeakDb">Sample peak in dBFS.</param>
-/// <param name="TruePeakDb">Reconstructed peak (4x oversampled) in dBTP.</param>
+/// <param name="TruePeakDb">Reconstructed peak in dBTP, the highest of the channels (read as <see cref="TruePeakMethod"/> says).</param>
 /// <param name="ClippedRuns">How many runs of three or more full-scale samples.</param>
 /// <param name="DcOffset">Mean value, -1..1.</param>
 /// <param name="Lufs">Integrated loudness (ITU-R BS.1770-4, gated), or null when the take is too short or silent.</param>
@@ -110,7 +120,10 @@ public static class AudioAnalysis
     public static AudioMetrics Measure(float[] samples, int sampleRate) => Measure([samples], sampleRate);
 
     /// <summary>Measures the channels of a take: peaks, clipping and DC of the worse channel, the loudness of all channels together, silence where every channel is quiet.</summary>
-    public static AudioMetrics Measure(IReadOnlyList<float[]> channels, int sampleRate)
+    /// <param name="channels">One array per channel.</param>
+    /// <param name="sampleRate">Samples per second.</param>
+    /// <param name="truePeak">How the true peak is read (the policy's <c>truePeak</c>).</param>
+    public static AudioMetrics Measure(IReadOnlyList<float[]> channels, int sampleRate, TruePeakMethod truePeak = TruePeakMethod.Bs1770)
     {
         ArgumentNullException.ThrowIfNull(channels);
         if (channels.Count == 0) throw new ArgumentException("There is no channel to measure.", nameof(channels));
@@ -145,8 +158,8 @@ public static class AudioAnalysis
             if (Math.Abs(own) > Math.Abs(dc)) dc = own;
         }
 
-        double truePeak = channels.Max(TruePeak);
-        return new AudioMetrics(sampleRate, seconds, Db(peak), Db(truePeak), clipped, dc, Lufs(channels, sampleRate), LongestSilence(channels, sampleRate));
+        double truePeakAmplitude = channels.Max(c => truePeak == TruePeakMethod.Fast ? FastTruePeak(c) : TruePeak(c));
+        return new AudioMetrics(sampleRate, seconds, Db(peak), Db(truePeakAmplitude), clipped, dc, Lufs(channels, sampleRate), LongestSilence(channels, sampleRate));
     }
 
     /// <summary>The full EBU R128 profile of mono samples.</summary>
@@ -214,6 +227,27 @@ public static class AudioAnalysis
 
     // one rule, one function: the true peak of the master readout (BS.1770 Annex 2)
     private static double TruePeak(float[] x) => Ample.Audio.Engine.Loudness.TruePeak(x);
+
+    // the older estimate (TruePeakMethod.Fast): 4x oversampling with a Catmull-Rom cubic between neighbours
+    private static double FastTruePeak(float[] x)
+    {
+        double peak = 0;
+        for (int i = 0; i < x.Length - 1; i++)
+        {
+            double p0 = x[Math.Max(0, i - 1)];
+            double p1 = x[i];
+            double p2 = x[i + 1];
+            double p3 = x[Math.Min(x.Length - 1, i + 2)];
+            for (int k = 0; k < 4; k++)
+            {
+                double t = k / 4.0;
+                double v = 0.5 * ((2 * p1) + ((-p0 + p2) * t) + (((2 * p0) - (5 * p1) + (4 * p2) - p3) * t * t) + (((-p0) + (3 * p1) - (3 * p2) + p3) * t * t * t));
+                peak = Math.Max(peak, Math.Abs(v));
+            }
+        }
+
+        return Math.Max(peak, x.Length == 0 ? 0 : Math.Abs(x[^1]));
+    }
 
     /// <summary>Integrated loudness after ITU-R BS.1770-4 for one channel: K-weighting, 400 ms blocks every 100 ms, absolute gate -70 LUFS, relative gate -10 LU.</summary>
     /// <remarks>One function with the master readout and the normalize block (<see cref="Loudness.IntegratedLufs(float[], int)"/>, Z26).</remarks>
