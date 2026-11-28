@@ -186,4 +186,43 @@ public sealed class ScratchPoolTests : IDisposable
             Assert.Contains(without, v => v != 0);
         }
     }
+    [Fact]
+    public void A_lower_budget_lets_go_of_what_is_above_it_and_zero_empties_the_pool()
+    {
+        ScratchPool.BudgetBytes = 512L * 1024 * 1024;
+        ScratchPool.Clear();
+        int[][] arrays = [.. Enumerable.Range(0, 8).Select(_ => ScratchPool.Rent<int>(65_536))];
+        foreach (int[] array in arrays) ScratchPool.Return(array);
+        Assert.Equal(8L * 65_536 * 4, ScratchPool.RetainedBytes);
+        ScratchPool.BudgetBytes = 3L * 65_536 * 4;
+        Assert.True(ScratchPool.RetainedBytes <= 3L * 65_536 * 4);
+        ScratchPool.BudgetBytes = 0;
+        Assert.Equal(0, ScratchPool.RetainedBytes);
+        (long hits, _, _) = ScratchPool.Counters;
+        ScratchPool.Rent<int>(65_536);
+        Assert.Equal(hits, ScratchPool.Counters.Hits);   // nothing is served from an empty pool
+    }
+
+    [Fact]
+    public async Task Clear_while_other_threads_rent_and_return_keeps_the_count_of_held_bytes_right()
+    {
+        ScratchPool.BudgetBytes = 512L * 1024 * 1024;
+        ScratchPool.Clear();
+        using CancellationTokenSource stop = new(TimeSpan.FromSeconds(2));
+        Task[] workers = [.. Enumerable.Range(0, 4).Select(_ => Task.Run(() =>
+        {
+            while (!stop.IsCancellationRequested) ScratchPool.Return(ScratchPool.Rent<long>(4096));
+        }))];
+        while (!stop.IsCancellationRequested) ScratchPool.Clear();
+        await Task.WhenAll(workers);
+        ScratchPool.Clear();
+        Assert.Equal(0, ScratchPool.RetainedBytes);   // every array taken out was subtracted once: never below zero, nothing left over
+    }
+
+    [Fact]
+    public void A_length_the_pool_cannot_serve_is_refused()
+    {
+        Assert.Equal(ScratchPool.MaxLength, ScratchPool.SizeFor(ScratchPool.MaxLength));
+        Assert.Throws<ArgumentOutOfRangeException>(() => ScratchPool.SizeFor(ScratchPool.MaxLength + 1));
+    }
 }

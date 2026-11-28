@@ -16,19 +16,26 @@ internal sealed class InputBlobs(long budgetBytes)
     /// <summary>How many loads were really made (the rest were served from the bytes already read).</summary>
     public int LoadsMade { get; private set; }
 
-    /// <summary>The bytes of a take, read with <paramref name="load"/> when no other block is reading or has just read them. The array is shared: read it, never write into it.</summary>
-    public async Task<byte[]> GetAsync(string dataId, Func<Task<byte[]>> load)
+    /// <summary>
+    /// The bytes of a take, read with <paramref name="load"/> when no other block is reading or has just read them. The array is shared: read it, never write into it.
+    /// The load does not take a caller's token (several callers may wait for it); a caller whose token is cancelled stops waiting, the others still get the bytes.
+    /// </summary>
+    /// <param name="key">What the bytes are (the project and the data id).</param>
+    /// <param name="load">Reads the bytes.</param>
+    /// <param name="cancellationToken">Stops this caller's wait.</param>
+    /// <returns>The bytes.</returns>
+    public async Task<byte[]> GetAsync(string key, Func<Task<byte[]>> load, CancellationToken cancellationToken = default)
     {
-        ArgumentNullException.ThrowIfNull(dataId);
+        ArgumentNullException.ThrowIfNull(key);
         ArgumentNullException.ThrowIfNull(load);
-        Lazy<Task<byte[]>> entry = loads.GetOrAdd(dataId, _ => new Lazy<Task<byte[]>>(() => Remember(dataId, load), LazyThreadSafetyMode.ExecutionAndPublication));
+        Lazy<Task<byte[]>> entry = loads.GetOrAdd(key, _ => new Lazy<Task<byte[]>>(() => Remember(key, load), LazyThreadSafetyMode.ExecutionAndPublication));
         try
         {
-            return await entry.Value.ConfigureAwait(false);
+            return await entry.Value.WaitAsync(cancellationToken).ConfigureAwait(false);
         }
-        catch
+        catch when (entry.Value.IsFaulted || entry.Value.IsCanceled)
         {
-            loads.TryRemove(new KeyValuePair<string, Lazy<Task<byte[]>>>(dataId, entry));   // a failed or cancelled load is not kept
+            loads.TryRemove(new KeyValuePair<string, Lazy<Task<byte[]>>>(key, entry));   // a failed load is not kept; a caller that only stopped waiting leaves it
             throw;
         }
     }

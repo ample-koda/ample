@@ -19,11 +19,18 @@ public static class ScratchPool
     private static long overflowBytes;
     private static long budgetBytes = 512L * 1024 * 1024;
 
-    /// <summary>Gets or sets how many bytes of returned arrays the pool keeps (0 turns the pool off: every array is allocated and dropped as before).</summary>
+    /// <summary>
+    /// Gets or sets how many bytes of returned arrays the pool keeps (0 turns the pool off: every array is allocated and dropped as before). A lower budget lets go of
+    /// the arrays above it at once, so 0 also empties the pool.
+    /// </summary>
     public static long BudgetBytes
     {
         get => Interlocked.Read(ref budgetBytes);
-        set => Interlocked.Exchange(ref budgetBytes, Math.Max(0, value));
+        set
+        {
+            Interlocked.Exchange(ref budgetBytes, Math.Max(0, value));
+            Trim(Math.Max(0, value));
+        }
     }
 
     private static long hits;
@@ -82,21 +89,31 @@ public static class ScratchPool
     }
 
     /// <summary>Lets go of every array the pool holds (the memory comes back to the collector).</summary>
-    public static void Clear()
+    public static void Clear() => Trim(0);
+
+    // takes arrays out until the pool holds at most the given bytes; every array taken out is subtracted, so rents and returns on other threads keep the count right
+    private static void Trim(long keep)
     {
-        Bucket<int>.Free.Clear();
-        Bucket<long>.Free.Clear();
-        Bucket<short>.Free.Clear();
-        Bucket<double>.Free.Clear();
-        Interlocked.Exchange(ref retainedBytes, 0);
+        Bucket<int>.Trim(keep);
+        Bucket<long>.Trim(keep);
+        Bucket<short>.Trim(keep);
+        Bucket<double>.Trim(keep);
     }
 
     /// <summary>The length of the arrays that serve a request: small ones to a power of two, big ones to a whole number of 64 K elements.</summary>
     /// <param name="length">The length asked for.</param>
     /// <returns>The length of the array that is made or lent.</returns>
-    public static int SizeFor(int length) => length <= Step
-        ? (int)System.Numerics.BitOperations.RoundUpToPowerOf2((uint)Math.Max(16, length))
-        : (int)Math.Min(int.MaxValue / 2, ((long)length + Step - 1) / Step * Step);
+    /// <exception cref="ArgumentOutOfRangeException">The length is above <see cref="MaxLength"/>: no array of the pool can hold it.</exception>
+    public static int SizeFor(int length)
+    {
+        ArgumentOutOfRangeException.ThrowIfGreaterThan(length, MaxLength);
+        return length <= Step
+            ? (int)System.Numerics.BitOperations.RoundUpToPowerOf2((uint)Math.Max(16, length))
+            : (int)(((long)length + Step - 1) / Step * Step);
+    }
+
+    /// <summary>The longest array the pool serves (a whole number of 64 K elements, half of the longest .NET array).</summary>
+    public const int MaxLength = int.MaxValue / 2 / Step * Step;
 
     private static long Bytes<T>(T[] array)
         where T : unmanaged => (long)array.Length * System.Runtime.CompilerServices.Unsafe.SizeOf<T>();
@@ -105,5 +122,13 @@ public static class ScratchPool
         where T : unmanaged
     {
         public static readonly ConcurrentDictionary<int, ConcurrentStack<T[]>> Free = new();
+
+        public static void Trim(long keep)
+        {
+            foreach (ConcurrentStack<T[]> stack in Free.Values)
+            {
+                while (RetainedBytes > keep && stack.TryPop(out T[]? array)) Interlocked.Add(ref retainedBytes, -Bytes(array));
+            }
+        }
     }
 }

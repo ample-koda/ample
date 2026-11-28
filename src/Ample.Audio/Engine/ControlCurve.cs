@@ -167,7 +167,7 @@ public static class ControlBinding
         }
 
         if (points.Count == 0) return (block, points);
-        BlockNode copy = new() { Type = block.Type, Name = block.Name, RawName = block.RawName, Class = block.Class, Version = block.Version, Freeze = block.Freeze, Line = block.Line, CloseLine = block.CloseLine, Skipped = block.Skipped };
+        BlockNode copy = block.CopyHeader();
         copy.Parts.AddRange(block.Parts);
         copy.Flags.AddRange(block.Flags);
         copy.Parameters.AddRange(block.Parameters.Select(p => replaced.TryGetValue(p.Name, out string? value) ? p with { Value = value } : p));

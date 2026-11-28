@@ -41,7 +41,8 @@ public sealed record BuildOptions(string Intent = "bake", BarRange? Range = null
     /// <summary>Gets whether to only work out the plan of every block and look for its take (a dry run): nothing is rendered or stored, a block without a take is <c>stale</c>.</summary>
     public bool PlanOnly { get; init; }
 
-    /// <summary>Gets what is called with the result of each block as soon as it is done (its take id included), on the build's own loop; null for none.</summary>
+    /// <summary>Gets what is called with the result of each block as soon as it is done (its take id included), on the build's own loop; null for none. It must not throw:
+    /// it runs inside the build's loop, so an exception ends the build (as for <c>Progress</c>).</summary>
     public Action<BlockResult>? Finished { get; init; }
 
     /// <summary>Gets several blocks to build with what feeds them, in one build (Pulse: the notes of every note block in one pass); null for <see cref="Only"/>.</summary>
@@ -591,13 +592,15 @@ public sealed class BuildEngine(Takebank bank, SpecData spec, Guid projectId, st
                 FromLine from = f;
                 loads.Add(async () =>
                 {
-                    byte[] input = await SharedInputs.GetAsync(dataId, async () =>
+                    // per project: another project's bytes are never used for this one, even when their id is the same. The load itself runs
+                    // without this build's token (another build may wait for it); this build stops waiting when it is cancelled
+                    byte[] input = await SharedInputs.GetAsync(projectRoot + "|" + dataId, async () =>
                     {
                         await using Stream s = bank.OpenData(dataId);
                         using MemoryStream ms = new();
-                        await s.CopyToAsync(ms, cancellationToken).ConfigureAwait(false);
+                        await s.CopyToAsync(ms, CancellationToken.None).ConfigureAwait(false);
                         return ms.ToArray();
-                    }).ConfigureAwait(false);
+                    }, cancellationToken).ConfigureAwait(false);
 
                     bool placed = PlacedAt(doc, spec, owner, from) > 0;
                     if (placed && owner.Type is "mixer" or "bus")
@@ -927,7 +930,7 @@ public sealed class BuildEngine(Takebank bank, SpecData spec, Guid projectId, st
 
     private static BlockNode WithParameters(BlockNode block, IReadOnlyDictionary<string, string> values)
     {
-        BlockNode copy = new() { Type = block.Type, Name = block.Name, RawName = block.RawName, Class = block.Class, Version = block.Version, Freeze = block.Freeze, Line = block.Line, CloseLine = block.CloseLine, Skipped = block.Skipped };
+        BlockNode copy = block.CopyHeader();
         copy.Parts.AddRange(block.Parts);
         copy.Flags.AddRange(block.Flags);
         copy.Parameters.AddRange(block.Parameters.Select(parameter => values.TryGetValue(parameter.Name, out string? value) ? parameter with { Value = value } : parameter));
@@ -1023,7 +1026,7 @@ public sealed class BuildEngine(Takebank bank, SpecData spec, Guid projectId, st
     {
         static bool Is(BlockNode b, string name, string value) => b.Type == "bus" && b.Parameters.Any(p => p.Name == name && p.Value.Trim().Trim('"') == value);
         if (block.Type != "bus" || Is(block, "solo", "on") || !doc.Blocks.Any(b => Is(b, "solo", "on"))) return block;
-        BlockNode copy = new() { Type = block.Type, Name = block.Name, RawName = block.RawName, Class = block.Class, Version = block.Version, Freeze = block.Freeze, Line = block.Line, CloseLine = block.CloseLine, Skipped = block.Skipped };
+        BlockNode copy = block.CopyHeader();
         copy.Parts.AddRange(block.Parts);
         copy.Flags.AddRange(block.Flags);
         copy.Froms.AddRange(block.Froms);
@@ -1085,7 +1088,7 @@ public sealed class BuildEngine(Takebank bank, SpecData spec, Guid projectId, st
         double barSeconds = 240.0 / (doc.Project?.Tempo > 0 ? doc.Project.Tempo : 120.0);
         int estimate = Math.Max(1, (int)Math.Ceiling(((syllables / 4.0) + (lines * 0.6)) * 1.15 / barSeconds));
         length = Math.Min(length, estimate);
-        BlockNode copy = new() { Type = block.Type, Name = block.Name, RawName = block.RawName, Class = block.Class, Version = block.Version, Freeze = block.Freeze, Line = block.Line, CloseLine = block.CloseLine, Skipped = block.Skipped };
+        BlockNode copy = block.CopyHeader();
         copy.Parts.AddRange(block.Parts);
         copy.Flags.AddRange(block.Flags);
         copy.Froms.AddRange(block.Froms);
@@ -1101,16 +1104,14 @@ public sealed class BuildEngine(Takebank bank, SpecData spec, Guid projectId, st
         return type != "speech" && HasFractionalLevel(type, parameter) ? value + " (decimals)" : value;
     }
 
-    // levels with a decimal part were cut off or rounded before; the mark makes such a take again, and no other take
-    private static readonly System.Text.RegularExpressions.Regex Fraction =
-        new(@"\d\.\d*[1-9]", System.Text.RegularExpressions.RegexOptions.None, TimeSpan.FromSeconds(2));
+    // levels with a decimal part were cut off or rounded before; the mark (Fine.HasFraction) makes such a take again, and no other take
 
     private static bool HasFractionalLevel(string type, Parameter parameter) =>
         (type == "sequencer" || parameter.Name is "gain" or "left_gain" or "right_gain" or "gains" or "levels" || Decibels.Is(type, parameter.Name) || Fine.Is(type, parameter.Name)
             || parameter.Name is "attack" or "decay" or "release" or "sustain" or "mix" or "keyFilter"
             or "humanize" or "lfo_depth" or "detune" or "depth" or "strength" or "gate" or "semitones" or "pan" or "swing" or "stagger" or "range"
             or "patterns" or "pattern" or "beat-A" or "beat-B" or "cutoff" or "resonance" or "speed")
-        && Fraction.IsMatch(parameter.Value);
+        && Fine.HasFraction(parameter.Value);   // one rule with AMP2100: .5 and -.25 count too
 
     /// <summary>The identity of a block's source for caching: type, name, class and version, parts, parameters, connections. The flags (bake, lock, refresh) and layout are not part of it, so baking a block does not change its key.</summary>
     public static string Fingerprint(BlockNode b)
