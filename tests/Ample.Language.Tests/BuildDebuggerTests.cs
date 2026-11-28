@@ -318,4 +318,47 @@ public sealed class BuildDebuggerTests
         PipeResult result = await running;
         Assert.DoesNotContain(result.Errors, e => e.Id == "cap-time");
     }
+
+    [Fact]
+    public async Task A_step_belongs_to_the_thread_that_was_stepped_and_another_thread_at_a_breakpoint_does_not_use_it_up()
+    {
+        using Build build = new();
+        build.Debugger.SetBreakpoints(SongFile, [5]);
+        Task one = build.Run(At(5, 0), At(6, 0));
+        Task two = build.Run(At(5, 0), At(9, 0));
+
+        DebugPause first = build.Next();
+        Assert.Equal("breakpoint", first.Reason);
+        build.Debugger.Resume(DebugResume.StepOver);   // meant for the thread that waits now
+        DebugPause second = build.Next();
+        Assert.Equal("breakpoint", second.Reason);    // the other thread reaches the same breakpoint
+        Assert.Equal(5, second.Line);
+        build.Debugger.Resume(DebugResume.Continue);  // that thread runs on, and its line 9 is no step of anyone
+        DebugPause third = build.Next();
+        Assert.Equal("step", third.Reason);           // the step of the first thread is still there
+        Assert.Equal(6, third.Line);
+        build.Debugger.Resume(DebugResume.Continue);
+        await Ends(one);
+        await Ends(two);
+        Assert.Empty(build.Pauses);
+    }
+
+    [Fact]
+    public async Task The_file_of_a_breakpoint_is_compared_as_the_file_system_compares_names()
+    {
+        using Build build = new();
+        build.Debugger.SetBreakpoints(SongFile.ToUpperInvariant(), [5]);
+        Task run = build.Run(At(5, 0));
+        if (OperatingSystem.IsWindows())
+        {
+            Assert.Equal("breakpoint", build.Next().Reason);   // one file on Windows, whatever the case
+            build.Debugger.Resume(DebugResume.Continue);
+        }
+        else
+        {
+            Assert.True(build.NoPauseWithin(300), "another file (another case) stopped at the breakpoint");
+        }
+
+        await Ends(run);
+    }
 }
