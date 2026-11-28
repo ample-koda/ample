@@ -226,8 +226,10 @@ public static class ComponentEmbedding
     /// <param name="spec">The language data.</param>
     /// <param name="alias">An alias for the import (<c>import "file" as alias</c>): the first segment of the exported names is replaced by it, which is how two components with the same name are told apart; or null.</param>
     /// <param name="builtIn">True for a component that ships with AMPLE: no import line is written, only the instance.</param>
+    /// <param name="version">A version to pin the instance to (<c>pinned@version</c>), or null for the default one.</param>
     /// <returns>The new text and what was added.</returns>
-    public static ComponentImportAdd AddImport(string songText, string importPath, string? componentName, bool addBlock, SpecData spec, string? alias = null, bool builtIn = false)
+    public static ComponentImportAdd AddImport(
+        string songText, string importPath, string? componentName, bool addBlock, SpecData spec, string? alias = null, bool builtIn = false, string? version = null)
     {
         ArgumentNullException.ThrowIfNull(songText);
         ArgumentNullException.ThrowIfNull(importPath);
@@ -261,8 +263,9 @@ public static class ComponentEmbedding
             block = stem;
             for (int n = 2; taken.Contains(block); n++) block = stem + n.ToString(CultureInfo.InvariantCulture);
             while (lines.Count > 0 && lines[^1].Trim().Length == 0) lines.RemoveAt(lines.Count - 1);
-            lines.AddRange(["", $"{componentName} {block} {{", "}", string.Empty]);
-            added.Add($"{componentName} {block} {{");
+            string pin = string.IsNullOrWhiteSpace(version) ? string.Empty : " pinned@" + version.Trim();   // a chosen version of the component
+            lines.AddRange(["", $"{componentName} {block}{pin} {{", "}", string.Empty]);
+            added.Add($"{componentName} {block}{pin} {{");
             added.Add("}");
         }
 

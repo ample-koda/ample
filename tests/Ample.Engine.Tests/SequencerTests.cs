@@ -187,6 +187,23 @@ public sealed class SequencerTests
     }
 
     [Fact]
+    public async Task A_llama_channel_is_read_written_again_and_sung()
+    {
+        const string seq = "sequencer 1\nchannel choir llama vowel=30 voice=60 glide=120\npattern p bars=1\n  choir 1:0:1:60:96\n"
+            + "playlist\n  clip p track=1 at=1 for=1\n";
+        SequenceFile file = SequenceFile.Parse(seq);
+        Assert.Equal("llama", file.Channels.Single().Type);
+        Assert.Equal("30", file.Channels.Single().Get("vowel"));
+        Assert.Equal(seq, file.Format());
+        Assert.Contains("llama", SequenceFile.Types);
+        using EngineRig rig = await RigAsync(seq);
+        BuildReport report = await Build(rig, Song().Replace("for 4", "for 1", StringComparison.Ordinal));
+        Assert.Equal("rendered", report.Blocks.Single().Status);
+        StereoBuffer mix = Role(rig, report, "mix");
+        Assert.Contains(mix.Left.Take(Bar), s => s != 0);              // the voice sings its note (it was AMP5380 before)
+    }
+
+    [Fact]
     public async Task The_sequencer_does_not_follow_the_master_seed()
     {
         using EngineRig rig = await RigAsync();

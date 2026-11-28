@@ -82,7 +82,7 @@ public sealed class SequenceFile
     public const int LaneCount = 8;
 
     /// <summary>Gets the channel types.</summary>
-    public static IReadOnlyList<string> Types { get; } = ["drum", "loop", "notes", "bass", "piano", "guitar", "gm"];
+    public static IReadOnlyList<string> Types { get; } = ["drum", "loop", "notes", "bass", "piano", "guitar", "gm", "llama"];
 
     /// <summary>Gets the channels in order.</summary>
     public IReadOnlyList<SeqChannel> Channels { get; init; } = [];

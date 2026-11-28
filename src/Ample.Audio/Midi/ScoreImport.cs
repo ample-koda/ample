@@ -39,6 +39,8 @@ public static class ScoreImport
         public List<(int Bar, long Tick, char Kind, int Data1, int Data2)> Events { get; } = [];
     }
 
+    private const int MaxRowTicks = 960_000;
+
     /// <summary>Imports a Standard MIDI File.</summary>
     public static ScoreImportResult FromMidi(byte[] data, string title, int barsPerPattern, bool compress = false)
     {
@@ -67,7 +69,10 @@ public static class ScoreImport
         // the unit of the warped time: the greatest common divisor of the tempos, so that every tick of the file lands on a whole unit (2 units a tick when a part runs at twice the speed of the first tempo)
         static long Gcd(long x, long y) { while (y != 0) (x, y) = (y, x % y); return x; }
         long unit = tempos.Length > 1 ? tempos.Select(t => (long)t.MicrosecondsPerQuarter).Aggregate(Gcd) : micros0;
-        int outPpq = tempos.Length > 1 ? checked((int)(file.TicksPerQuarter * micros0 / unit)) : file.TicksPerQuarter;
+        // a rows file counts at most 1,000,000 ticks a quarter (that number itself means decimal beats): finer than that, the places are rounded to the nearest tick
+        long exact = tempos.Length > 1 ? file.TicksPerQuarter * micros0 / unit : file.TicksPerQuarter;
+        int outPpq = exact <= MaxRowTicks ? (int)exact : file.TicksPerQuarter * (MaxRowTicks / file.TicksPerQuarter);
+        BigInteger scale = (BigInteger)file.TicksPerQuarter * micros0;
         long Warp(long tick)
         {
             if (tempos.Length <= 1) return tick;
@@ -79,7 +84,7 @@ public static class ScoreImport
             }
 
             BigInteger elapsed = elapsedAt[low] + ((BigInteger)(tick - tempos[low].Tick) * tempos[low].MicrosecondsPerQuarter);
-            return (long)(elapsed / unit);
+            return (long)(((elapsed * outPpq) + (scale / 2)) / scale);
         }
 
         long barTicks = (long)Math.Round(beatsPerBar * outPpq);
