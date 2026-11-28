@@ -511,7 +511,7 @@ public sealed partial class StorageService(Takebank bank, string projectRoot, st
 
     /// <summary>
     /// Plans the clean-up of one song's takes (Tools menu of the Studio): every take of its blocks that only a cache rule keeps (current, input,
-    /// recent, kept), never a chosen, final or baked one. A block name is project-wide, so a block of the same name in another song loses its takes too.
+    /// recent, kept, superseded, missing), never a chosen, final or baked one. A block name is project-wide, so a block of the same name in another song loses its takes too.
     /// </summary>
     /// <param name="songBlocks">The names of the song's blocks.</param>
     /// <returns>The dry run.</returns>
