@@ -49,7 +49,7 @@ public sealed record Sf2Overview(
         }
         catch (Sf2FormatException ex)
         {
-            throw new AmpleException("AMP5311", ex.Message.StartsWith("AMP5311: ", StringComparison.Ordinal) ? ex.Message[9..] : ex.Message);
+            throw Refused(ex);
         }
     }
 
@@ -64,7 +64,7 @@ public sealed record Sf2Overview(
         }
         catch (Sf2FormatException ex)
         {
-            throw new AmpleException("AMP5311", ex.Message);
+            throw Refused(ex);
         }
     }
 
@@ -77,6 +77,10 @@ public sealed record Sf2Overview(
         text = text.Trim();
         return text.Length > MaxName ? text[..MaxName] : text;
     }
+
+    // one message for a file and for bytes: the reader may already start its message with the code, which the exception carries on its own
+    private static AmpleException Refused(Sf2FormatException ex) =>
+        new("AMP5311", ex.Message.StartsWith("AMP5311: ", StringComparison.Ordinal) ? ex.Message["AMP5311: ".Length..] : ex.Message);
 
     private static Sf2Overview From(Sf2Bank bank)
     {
