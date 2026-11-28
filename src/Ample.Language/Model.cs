@@ -64,7 +64,10 @@ public sealed record Parameter(string Name, string Value, int Line)
     public int ValueColumn { get; init; }
 
     /// <summary>Gets the value as a number when it is one.</summary>
-    public double? Number => double.TryParse(Value, System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out double d) && NumberLike(Value) ? d : null;
+    public double? Number => double.TryParse(Plain, System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out double d) && NumberLike(Plain) ? d : null;
+
+    // "4 bars" is the number 4 for the length of a clip
+    private string Plain => Name == "bars" ? UnitValues.Bare(Value, "bars") : Value;
 
     private static bool NumberLike(string s) => System.Text.RegularExpressions.Regex.IsMatch(s, "^-?\\d+(\\.\\d+)?$", System.Text.RegularExpressions.RegexOptions.None, TimeSpan.FromSeconds(1));
 }
@@ -96,6 +99,9 @@ public sealed record BlockDirective(string Name, string Value, int Line);
 /// <summary>A block of a song.</summary>
 public sealed class BlockNode
 {
+    /// <summary>Gets or sets the length a block without a placement and without <c>bars</c> takes from the longer music that feeds it; null: the usual rule.</summary>
+    public int? AutoBars { get; set; }
+
     /// <summary>Gets or sets the block type (first header word).</summary>
     public string Type { get; set; } = string.Empty;
 
@@ -143,6 +149,16 @@ public sealed class BlockNode
 
     /// <summary>Gets or sets a value indicating whether the header was too broken to keep the block in semantic checks.</summary>
     public bool Skipped { get; set; }
+
+    /// <summary>
+    /// A new block with the same header: every property that is not a list (type, names, class and version, freeze, the follow-on length, lines). The caller adds
+    /// the lists it needs. One copy for every place that makes a changed block, so a new property is never lost on the way (a test compares every property).
+    /// </summary>
+    /// <returns>The copy, with empty lists.</returns>
+    public BlockNode CopyHeader() => new()
+    {
+        AutoBars = AutoBars, Type = Type, Name = Name, RawName = RawName, Class = Class, Version = Version, Freeze = Freeze, Line = Line, CloseLine = CloseLine, Skipped = Skipped,
+    };
 }
 
 /// <summary>A <c>use &lt;module&gt;[@version] as &lt;name&gt; { ... }</c> statement: an instance of a reusable module. Its body gives the module's parameters (<c>name value</c>) and binds its inputs (<c>from block.output -&gt; input</c>).</summary>

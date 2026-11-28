@@ -36,8 +36,22 @@ internal static class BlockTiming
         if (block.Parts.Count > 0) return block.Parts.Max(p => p.At + p.Length) - block.Parts.Min(p => p.At);
         if (block.Parameters.FirstOrDefault(p => p.Name == "bars") is { Number: double bars }) return Math.Max(1, (int)bars);
         if (inferred?.Invoke(block) is int known) return Math.Max(1, known);
+        if (block.AutoBars is int followed) return followed;
         // a curve or a follow that is not placed lasts as long as the song (a control that stops after 8 bars would leave what it steers behind); what reads it (map, fire) follows
         if (block.Type is "curve" or "follow") return Math.Max(8, document.Blocks.Where(b => b.Parts.Count > 0).Select(b => b.Parts.Max(p => p.At + p.Length) - 1).DefaultIfEmpty(8).Max());
+        // a send sums up to four inputs, as a mixer does: it lasts as long as the longest of them (Z79), not as the first one or 8 bars
+        if (block.Type == "send")
+        {
+            List<int> lengths = [];   // every wire into a send is one of its inputs, however the song names the port
+            foreach (FromLine from in block.Froms.Where(f => !f.Disabled))
+            {
+                BlockNode? source = document.Blocks.FirstOrDefault(b => b.Name == from.Block);
+                if (source is not null && !IsTimeline(source)) lengths.Add(Bars(source, document, [.. visited], inferred));
+            }
+
+            if (lengths.Count > 0) return lengths.Max();
+        }
+
         FromLine? input = block.Froms.Where(f => !f.Disabled).FirstOrDefault(f => f.Input is "in" or "render_in" or "notes");
         BlockNode? parent = document.Blocks.FirstOrDefault(b => b.Name == input?.Block);
         return parent is null || IsTimeline(parent) ? 8 : Bars(parent, document, visited, inferred);
@@ -46,7 +60,7 @@ internal static class BlockTiming
     internal static BlockNode Local(BlockNode block)
     {
         int offset = IsTimeline(block) || block.Parts.Count == 0 ? 0 : block.Parts.Min(p => p.At) - 1;
-        BlockNode copy = new() { Type = block.Type, Name = block.Name, RawName = block.RawName, Class = block.Class, Version = block.Version, Freeze = block.Freeze, Line = block.Line, CloseLine = block.CloseLine, Skipped = block.Skipped };
+        BlockNode copy = block.CopyHeader();
         copy.Parts.AddRange(block.Parts.Select(p => p with { At = p.At - offset }));
         copy.Flags.AddRange(block.Flags);
         copy.Froms.AddRange(block.Froms.Where(f => !f.Disabled));
