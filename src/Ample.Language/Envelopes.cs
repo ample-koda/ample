@@ -22,6 +22,15 @@ public static class Envelopes
                 ? written
                 : throw new Ample.Core.Abstractions.AmpleException("AMP5351", $"{block.Type} {block.Name}: envelope is precise or legacy, not '{written}'.");
         }
-        return block.Class == "pinned" && (block.Version == "1" || block.Version == "1.0") ? "legacy" : "precise";
+        return block.Class == "pinned" && AtVersionOne(block.Version) ? "legacy" : "precise";
+    }
+
+    // version one however it is written: 1, 1.0, 1.0.0 (the parser takes any number of parts for a block pin), 1.00
+    private static bool AtVersionOne(string version)
+    {
+        string[] parts = version.Split('.');
+        return parts.All(p => p.Length > 0 && p.All(char.IsAsciiDigit))
+            && int.TryParse(parts[0], System.Globalization.NumberStyles.None, System.Globalization.CultureInfo.InvariantCulture, out int major) && major == 1
+            && parts.Skip(1).All(p => p.All(c => c == '0'));
     }
 }

@@ -19,4 +19,20 @@ public sealed class SmallGuardTests
         const string song = "composition \"x\" { ample 1  tempo 100  master-seed 1 }\n";
         Assert.Throws<ArgumentException>(() => ComponentEmbedding.AddImport(song, "lib/pad.amplec", "pad", true, Corpus.Spec, version: "1.0 {\n}\nmaster m"));
     }
+
+    [Theory]
+    [InlineData("pinned", "1", "legacy")]
+    [InlineData("pinned", "1.0", "legacy")]
+    [InlineData("pinned", "1.0.0", "legacy")]   // the parser takes three parts for a block pin too
+    [InlineData("pinned", "1.00", "legacy")]
+    [InlineData("pinned", "1.1", "precise")]
+    [InlineData("pinned", "1.10", "precise")]
+    [InlineData("pinned", "10.0", "precise")]
+    [InlineData("pinned", "2.0", "precise")]
+    [InlineData("stable", "1.0", "precise")]
+    public void A_block_pinned_at_version_one_has_the_old_envelope_however_the_version_is_written(string cls, string version, string expected)
+    {
+        BlockNode block = new() { Type = "compressor", Name = "c", Class = cls, Version = version };
+        Assert.Equal(expected, Envelopes.Of(block));
+    }
 }

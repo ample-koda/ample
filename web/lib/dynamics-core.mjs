@@ -12,6 +12,8 @@ export const readNumber = (value, fallback, unitPattern = /db|ms/gi) => {
 };
 
 // ---- envelope legacy: version 1.0 of the gate, de-esser and compressor, in the whole numbers of the server (server: Envelopes) ----
+/** True for a pin at version one however it is written (1, 1.0, 1.0.0, 1.00), as the server reads it (Envelopes.AtVersionOne). */
+export const pinnedAtOne = (version) => /^0*1(\.0+)*$/.test(String(version ?? ''));
 const isLegacy = (params) => String(params.envelope ?? '').replace(/"/g, '') === 'legacy';
 /** The server's threshold in whole 16-bit steps: the table gain * 32767 >> 15. */
 const wholeThreshold = (linear) => Math.trunc(Math.trunc(linear * 32768) * 32767 / 32768);
