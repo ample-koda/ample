@@ -9,7 +9,11 @@ namespace Ample.Plugins.Analysis;
 /// <param name="Samples">Mono samples, -1..1.</param>
 /// <param name="SampleRate">Samples per second.</param>
 /// <param name="OptionsJson">Analyser options as JSON (for example <c>{"tempo":120}</c>), or <c>{}</c>.</param>
-public sealed record AnalysisInput(float[] Samples, int SampleRate, string OptionsJson = "{}");
+public sealed record AnalysisInput(float[] Samples, int SampleRate, string OptionsJson = "{}")
+{
+    /// <summary>Gets the channels of the take (one for mono); the mono <see cref="Samples"/> when not given.</summary>
+    public IReadOnlyList<float[]> Channels { get; init; } = [Samples];
+}
 
 /// <summary>A reference analyser. It is pure given the input: the same samples and options always give the same JSON, and the result is checked against <c>spec/schema/analysis-&lt;kind&gt;.schema.json</c>.</summary>
 public interface IAnalyzer
@@ -333,16 +337,16 @@ public sealed class LoudnessAnalyzer : IAnalyzer
     public string Id => "loudness";
 
     /// <inheritdoc />
-    public string Version => "1.0";
+    public string Version => "1.1";   // 1.1: every channel is measured (BS.1770 sums them), no longer a mono mixdown (605-A)
 
     /// <inheritdoc />
-    public string Description => "EBU R128 loudness profile of mono audio.";
+    public string Description => "EBU R128 loudness profile of the audio (every channel, as BS.1770 sums them).";
 
     /// <inheritdoc />
     public string Analyze(AnalysisInput input)
     {
         ArgumentNullException.ThrowIfNull(input);
-        LoudnessProfile p = AudioAnalysis.Profile(input.Samples, input.SampleRate);
+        LoudnessProfile p = AudioAnalysis.Profile(input.Channels, input.SampleRate);
         return JsonSerializer.Serialize(new { integratedLufs = Dsp.Round(p.IntegratedLufs, 2), momentaryMaxLufs = Dsp.Round(p.MomentaryMaxLufs, 2), shortTermMaxLufs = Dsp.Round(p.ShortTermMaxLufs, 2), loudnessRange = Dsp.Round(p.LoudnessRange, 2), truePeakDb = Dsp.Round(p.TruePeakDb, 2), seconds = Dsp.Round(input.Samples.Length / (double)input.SampleRate, 3) }, Dsp.Json);
     }
 }
