@@ -433,7 +433,7 @@ body:has(dialog.mls-panel[data-window="max"]) .koda-gaze{z-index:1099}
 .koda .pet .tealline{stroke:var(--k-fire,var(--k-teal))}
 /* The ribbon tail burns too */
 .koda .pet .tail{fill:var(--k-fire,var(--k-teal));stroke:var(--k-fire,var(--k-teal))}
-.koda .pet .fs{stop-color:#19e3c8;transition:stop-color .6s}
+.koda .pet .fs{stop-color:var(--k-teal,#19e3c8);transition:stop-color .6s}
 .koda .pet[data-mode=bare] .fs-yellow,.koda .pet[data-mode=bare] .fs-orange,.koda .pet[data-mode=bare] .fs-red{stop-color:var(--fc)}
 .koda .pet .sweat{opacity:0;transition:opacity .6s;pointer-events:none}
 .koda .pet[data-mode=bare] .sweat{opacity:1}
