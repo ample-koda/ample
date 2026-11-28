@@ -70,6 +70,26 @@ public sealed class ScoreImportAndLogTests
         Assert.Equal(2, notes.Count);
     }
 
+    [Fact]
+    public void A_score_whose_tempos_share_no_common_unit_is_counted_in_at_most_a_million_ticks_a_quarter_rounded_to_the_nearest()
+    {
+        // 500000 and 500001 microseconds a quarter have no common divisor above 1: the exact count would be 240,000,000 ticks a quarter
+        byte[] track =
+        [
+            0x00, 0xFF, 0x51, 0x03, 0x07, 0xA1, 0x20,   // tempo 500000
+            0x00, 0x90, 0x3C, 0x64,                      // C4 on
+            0x83, 0x60, 0xFF, 0x51, 0x03, 0x07, 0xA1, 0x21,   // after 480 ticks: tempo 500001
+            0x00, 0x80, 0x3C, 0x40,                      // C4 off (one quarter)
+            0x83, 0x60, 0x90, 0x40, 0x50,                // E4 on 480 ticks later
+            0x83, 0x60, 0x80, 0x40, 0x40,                // off after 480 ticks
+            0x00, 0xFF, 0x2F, 0x00,
+        ];
+        List<byte> bytes = [.. "MThd"u8.ToArray(), 0, 0, 0, 6, 0, 0, 0, 1, 0x01, 0xE0, .. "MTrk"u8.ToArray(), 0, 0, 0, (byte)track.Length, .. track];
+        ScoreImportResult result = ScoreImport.FromMidi([.. bytes], "warp", 4);
+        Assert.Contains("1:0:960000:60:100", result.SequenceText, StringComparison.Ordinal);   // 960000 = 480 x 2000: the largest multiple of the file's 480 within the limit
+        Assert.Contains("1:1920002:", result.SequenceText, StringComparison.Ordinal);          // 2.000002 quarters at the first tempo, rounded to the nearest tick
+    }
+
     private static string MusicXmlWithPercussion() => """
         <?xml version="1.0" encoding="UTF-8"?>
         <score-partwise version="3.1">

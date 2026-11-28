@@ -22,7 +22,9 @@ public static class SmfTracks
             events.Add(item);
         }
 
-        long endTick = events.Select(e => e.Tick).DefaultIfEmpty(0).Max();
+        // the end is the later of the track's own end (its trailing silence) and the last event that is left (a tempo change of another track may come later)
+        long ownEnd = source.Tracks[trackIndex].Events.Where(e => e.Kind == SmfEventKind.Meta && e.MetaType == 0x2F).Select(e => e.Tick).DefaultIfEmpty(0).Max();
+        long endTick = Math.Max(ownEnd, events.Select(e => e.Tick).DefaultIfEmpty(0).Max());
         events.Add(new SmfEvent(endTick, SmfEventKind.Meta, 0, 0, 0, 0x2F, []));
         return source with { Tracks = [new SmfTrack([.. events.OrderBy(e => e.Tick)])] };
     }
