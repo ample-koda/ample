@@ -8,7 +8,6 @@ import { NOTE_SIGNATURES, NOTE_TYPES } from '../lib/note-catalog.mjs';
 import { activeParam, argumentNote, callContext, signatureOf, typedCompletion } from '../lib/note-typed.mjs';
 import { assertionsForSong, helperItems, helpersOfText } from './song-helpers.js';
 import { helperDiagnostics } from '../lib/note-lang.mjs';
-import { lengthDiagnostics } from '../lib/block-length.mjs';
 import { withoutSilenced } from '../lib/ignore-comments.mjs';
 import { blankBlocks, docDiagnostics, docMarkdown, docsOf, hoverText } from '../lib/doc-comments.mjs';
 import { NOTE_BUILTINS } from '../lib/note-catalog.mjs';
@@ -1537,19 +1536,6 @@ function showDiagnostics() {
   renderProblems(); gutter(); overlay(); status();
 }
 
-/** The bars of the notes of a midi-clip as the browser can work them out (a literal, or a pipeline with the helpers of the song); null when it cannot. */
-function clipBarsOf(block, text) {
-  try {
-    const clips = (S.doc?.blocks || []).filter((b) => b.type === 'midi-clip');
-    const value = (b) => String(b.parameters?.find((p) => p.name === 'notes')?.value ?? '').trim().replace(/^"|"$/g, '');
-    const sources = Object.fromEntries(clips.filter((b) => b.name !== block.name && value(b)).map((b) => [b.name, value(b)]));
-    const own = value(block);
-    if (!own) return null;
-    const r = evaluate(own, { sources, tempo: S.doc?.project?.tempo ?? 120, beatsPerBar: Number(S.doc?.project?.beatsPerBar) || 4, helpers: helpersOfText(text), assertions: assertionsForSong(text) });
-    return r.errors.length ? null : Math.max(1, Math.ceil(r.span / 4_000_000));
-  } catch { return null; }
-}
-
 /** Without the language server: the checks of the helpers that the browser can do by itself (the same ones, from the shared corpus), shown like the diagnostics of the server. */
 function localDiagnostics() {
   const ta = $('#se-ta');
@@ -1558,7 +1544,8 @@ function localDiagnostics() {
   // a block comment is read as blanks (the same lines), like the parser of the server does; one that is never closed is an error
   const blanked = blankBlocks(text.replace(/\r\n/g, '\n'));
   const open = blanked.unterminated < 0 ? [] : [{ code: 'AMP1116', severity: 1, message: 'This block comment is never closed: it runs to the end of the file.', range: { start: { line: blanked.unterminated, character: 0 }, end: { line: blanked.unterminated, character: (text.split('\n')[blanked.unterminated] || '').length } } }];
-  SE.allDiags = withoutSilenced([...open, ...helperDiagnostics(blanked.text, helpersOfText(text)), ...docDiagnostics(text.replace(/\r\n/g, '\n').split('\n'), blanked.text.split('\n'), helpersOfText(text)), ...lengthDiagnostics(S.doc?.blocks || [], blanked.text.split('\n'), { clipBars: (block) => clipBarsOf(block, text) })], text);
+  SE.allDiags = withoutSilenced([...open, ...helperDiagnostics(blanked.text, helpersOfText(text)), ...docDiagnostics(
+      text.replace(/\r\n/g, '\n').split('\n'), blanked.text.split('\n'), helpersOfText(text))], text);
   showDiagnostics();
 }
 

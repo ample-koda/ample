@@ -148,15 +148,16 @@ public sealed class NoteTypesTests
     private const string Song = "composition \"x\" { ample 1  tempo 100  master-seed 1 }\n\nmidi score {\n  file scores/a.mid\n  bars 18\n}\n\n";
 
     [Fact]
-    public void A_render_without_a_length_that_is_fed_by_a_longer_midi_is_warned_with_the_for_auto_fix_which_then_takes_the_length_of_the_midi()
+    public void A_render_without_a_length_that_is_fed_by_a_longer_midi_follows_it_and_a_shorter_one_keeps_eight_bars()
     {
-        var cut = Parser.Parse(Song + "midi-render sound {\n  from score.sequence -> sequence\n}\n", Corpus.Spec);
-        Diagnostic warning = Assert.Single(cut.Diagnostics, d => d.Code == "AMP2089");
-        Assert.Equal(Severity.Warning, warning.Severity);
-        Assert.NotNull(warning.Fix);
-        var auto = Parser.Parse(Song + "midi-render sound at 1 for auto {\n  from score.sequence -> sequence\n}\n", Corpus.Spec);
-        Assert.DoesNotContain(auto.Diagnostics, d => d.Code is "AMP2089" or "AMP2036");
-        Assert.Equal(18, auto.Blocks.Single(b => b.Name == "sound").Parts[0].Length);
+        var longer = Parser.Parse(Song + "midi-render sound {\n  from score.sequence -> sequence\n}\n", Corpus.Spec);
+        Assert.DoesNotContain(longer.Diagnostics, d => d.Code is "AMP2089" or "AMP2036");
+        Assert.Equal(18, longer.Blocks.Single(b => b.Name == "sound").AutoBars);
+        Assert.Empty(longer.Blocks.Single(b => b.Name == "sound").Parts);
+        var shorter = Parser.Parse(Song.Replace("bars 18", "bars 6") + "midi-render sound {\n  from score.sequence -> sequence\n}\n", Corpus.Spec);
+        Assert.Null(shorter.Blocks.Single(b => b.Name == "sound").AutoBars);
+        var written = Parser.Parse(Song + "midi-render sound {\n  bars 4\n  from score.sequence -> sequence\n}\n", Corpus.Spec);
+        Assert.Null(written.Blocks.Single(b => b.Name == "sound").AutoBars);
     }
 
     [Fact]

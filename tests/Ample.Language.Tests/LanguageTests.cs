@@ -28,6 +28,21 @@ public sealed class EditsAndQueriesTests
     }
 
     [Fact]
+    public void Set_parts_keeps_an_auto_length_as_auto_unless_the_part_says_it_has_a_number()
+    {
+        const string AutoSong = "composition \"t\" { ample 1  tempo 100  master-seed 1 }\n\nmidi-clip a at 1 for auto, 5 for 2 {\n  notes 1:0:1:60:96\n}\n";
+        AmpleDocument doc = Parse(AutoSong);
+        Part[] same = [.. doc.Blocks.First(b => b.Name == "a").Parts];
+        Assert.True(same[0].Auto);
+        Assert.Contains("at 1 for auto, 5 for 2 {", Apply(AutoSong, Edits.SetParts(doc, "a", same)), StringComparison.Ordinal);   // nothing changed: nothing is flattened
+        string moved = Apply(AutoSong, Edits.SetParts(doc, "a", [same[0] with { At = 3 }, same[1]]));
+        Assert.Contains("at 3 for auto, 5 for 2 {", moved, StringComparison.Ordinal);                                         // moved: still auto
+        string longer = Apply(AutoSong, Edits.SetParts(doc, "a", [same[0] with { Length = 4, Auto = false }, same[1]]));
+        Assert.Contains("at 1 for 4, 5 for 2 {", longer, StringComparison.Ordinal);                                           // a chosen length is a number
+        Assert.DoesNotContain(Parse(moved).Diagnostics, d => d.Severity == Severity.Error);
+    }
+
+    [Fact]
     public void Set_parts_updates_and_validates_arrangement_placements()
     {
         string placed = Apply(Song, Edits.SetParts(Parse(Song), "chords", [new Part(3, 4, "intro"), new Part(9, 2, "")]));

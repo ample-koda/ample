@@ -251,7 +251,14 @@ public static class Edits
         int open = raw.LastIndexOf('{');
         if (open < 0) return EditResult.Refuse($"Block \"{block}\" has no open header.");
         int placement = FindPlacement(raw, open);
-        string value = string.Join(", ", parts.Select(p => $"{p.At.ToString(System.Globalization.CultureInfo.InvariantCulture)} for {p.Length.ToString(System.Globalization.CultureInfo.InvariantCulture)}" + (p.Name.Length > 0 ? $" as {Quote(p.Name)}" : string.Empty)));
+        static string PartText(Part p)
+        {
+            string at = p.At.ToString(System.Globalization.CultureInfo.InvariantCulture);
+            string length = p.Auto ? "auto" : p.Length.ToString(System.Globalization.CultureInfo.InvariantCulture);   // an auto length stays auto
+            return $"{at} for {length}" + (p.Name.Length > 0 ? $" as {Quote(p.Name)}" : string.Empty);
+        }
+
+        string value = string.Join(", ", parts.Select(PartText));
         string next = placement >= 0
             ? raw[..placement] + $"at {value} " + raw[open..]
             : raw[..open].TrimEnd() + $" at {value} " + raw[open..];

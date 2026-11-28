@@ -64,7 +64,10 @@ public sealed record Parameter(string Name, string Value, int Line)
     public int ValueColumn { get; init; }
 
     /// <summary>Gets the value as a number when it is one.</summary>
-    public double? Number => double.TryParse(Value, System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out double d) && NumberLike(Value) ? d : null;
+    public double? Number => double.TryParse(Plain, System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out double d) && NumberLike(Plain) ? d : null;
+
+    // "4 bars" is the number 4 for the length of a clip
+    private string Plain => Name == "bars" ? UnitValues.Bare(Value, "bars") : Value;
 
     private static bool NumberLike(string s) => System.Text.RegularExpressions.Regex.IsMatch(s, "^-?\\d+(\\.\\d+)?$", System.Text.RegularExpressions.RegexOptions.None, TimeSpan.FromSeconds(1));
 }
@@ -96,6 +99,9 @@ public sealed record BlockDirective(string Name, string Value, int Line);
 /// <summary>A block of a song.</summary>
 public sealed class BlockNode
 {
+    /// <summary>Gets or sets the length a block without a placement and without <c>bars</c> takes from the longer music that feeds it; null: the usual rule.</summary>
+    public int? AutoBars { get; set; }
+
     /// <summary>Gets or sets the block type (first header word).</summary>
     public string Type { get; set; } = string.Empty;
 
