@@ -78,6 +78,14 @@ internal static partial class SampleFinder
 
 internal sealed partial class AiService
 {
+    /// <summary>The most bytes a search page or a metadata answer may have: a server that names no length cannot fill the memory (register 81).</summary>
+    internal const int SearchPageLimit = 4_000_000;
+
+    /// <summary>The client of the sample search: a short timeout and at most <see cref="SearchPageLimit"/> bytes per answer, counted as they arrive.</summary>
+    /// <param name="handler">The handler (public addresses only in the server).</param>
+    internal static HttpClient SearchClient(HttpMessageHandler handler) =>
+        new(handler) { Timeout = TimeSpan.FromSeconds(25), MaxResponseContentBufferSize = SearchPageLimit };
+
     /// <summary>
     /// Finds real samples for the AI by itself: the CC0 search of Freesound (and the public-domain search of the Internet Archive) is read without a sign-in and without JavaScript, every candidate page is read
     /// and its licence checked, and what comes back is ready for ample_fetch_sample (page and file). Read-only; nothing is downloaded.
@@ -98,7 +106,7 @@ internal sealed partial class AiService
         int wanted = Math.Clamp(limit <= 0 ? 5 : limit, 1, 8);
         string where = source.Trim().ToLowerInvariant();
         using SocketsHttpHandler handler = new() { AllowAutoRedirect = true, MaxAutomaticRedirections = 4, ConnectCallback = ConnectPublicOnlyAsync, ConnectTimeout = TimeSpan.FromSeconds(15) };
-        using HttpClient http = new(handler) { Timeout = TimeSpan.FromSeconds(25) };
+        using HttpClient http = SearchClient(handler);
         http.DefaultRequestHeaders.UserAgent.ParseAdd("AMPLE/1.0 (+AI assistant sample search for the owner)");
         List<JsonObject> found = [];
         JsonArray notes = [];
