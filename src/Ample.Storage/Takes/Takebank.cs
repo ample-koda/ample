@@ -195,6 +195,19 @@ public sealed partial class Takebank
         }
     }
 
+    /// <summary>Determines whether the data is a packed take container (only WAV sound is packed), by its first four bytes and without decoding it.</summary>
+    /// <param name="dataId">The data id.</param>
+    /// <returns>True when the file starts the container; false when it is plain or missing.</returns>
+    public bool IsPackedData(string dataId)
+    {
+        string path = DataPath(dataId);
+        if (!fs.FileExists(path)) return false;
+        using Stream raw = fs.OpenRead(path);
+        byte[] start = new byte[4];
+        int got = raw.ReadAtLeast(start, start.Length, throwOnEndOfStream: false);
+        return got == 4 && TakeCodec.IsContainer(start);
+    }
+
     /// <summary>Opens a stored blob for reading (a compressed take is decoded: the bytes are exactly the bytes that were stored).</summary>
     /// <exception cref="AmpleException">AMP5221 when the file is missing.</exception>
     public Stream OpenData(string dataId)
@@ -225,6 +238,32 @@ public sealed partial class Takebank
         return fs.OpenRead(path);
     }
 
+    /// <summary>Opens stored data as a seekable stream without decoding a compressed take into memory.</summary>
+    /// <remarks>The scratch factory is called only for a compressed take. The returned stream owns that scratch.</remarks>
+    public Stream OpenDataSeekable(string dataId, Func<Stream> createScratch, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(createScratch);
+        cancellationToken.ThrowIfCancellationRequested();
+        string path = DataPath(dataId);
+        if (!fs.FileExists(path)) throw new AmpleException("AMP5221", $"The data {dataId} is not on disk.");
+        Stream raw = fs.OpenRead(path);
+        try
+        {
+            byte[] start = new byte[4];
+            int got = raw.ReadAtLeast(start, start.Length, throwOnEndOfStream: false);
+            raw.Position = 0;
+            cancellationToken.ThrowIfCancellationRequested();
+            if (got != start.Length || !TakeCodec.IsContainer(start)) return raw;
+            Stream scratch = createScratch();
+            try { return TakeCodec.DecodeSeekable(raw, scratch, cancellationToken); }
+            finally { raw.Dispose(); }
+        }
+        catch
+        {
+            raw.Dispose();
+            throw;
+        }
+    }
     /// <summary>
     /// Compresses a plain WAV blob in place (the content address does not change). The packed file is decoded and rehashed before it replaces the plain one,
     /// so a failure never costs data. Returns the bytes given back (0 when it was not worth it or not plain WAV).

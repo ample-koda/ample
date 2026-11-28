@@ -1,5 +1,6 @@
 using System.Globalization;
 using System.Security.Cryptography;
+using System.Text;
 using Ample.Audio.IO;
 using Ample.Core.Abstractions;
 using Ample.Language;
@@ -165,7 +166,7 @@ public sealed class SampleSet
             try
             {
                 string full = ResolveFolder(projectRoot, ampleRoot, value);
-                if (IsSfz(value) ? File.Exists(full) : Directory.Exists(full) && Directory.EnumerateFiles(full, "*.wav").Any())
+                if (IsSfz(value) ? File.Exists(full) : Directory.Exists(full) && EngineFiles.FilesIn(full, "*.wav").Any())
                 {
                     return value;
                 }
@@ -214,8 +215,10 @@ public sealed class SampleSet
         try
         {
             using System.Text.Json.JsonDocument doc = System.Text.Json.JsonDocument.Parse(File.ReadAllBytes(path));
-            int gain = doc.RootElement.TryGetProperty("gain", out System.Text.Json.JsonElement g) ? g.GetInt32() : 0;
-            int tune = doc.RootElement.TryGetProperty("tune", out System.Text.Json.JsonElement t) ? t.GetInt32() : 0;
+            int gain = doc.RootElement.TryGetProperty("gain", out System.Text.Json.JsonElement g)
+                ? (int)Math.Round(Math.Clamp(g.GetDecimal(), -1000m, 1000m) * 100m, MidpointRounding.AwayFromZero) : 0;   // hundredths of a dB
+            int tune = doc.RootElement.TryGetProperty("tune", out System.Text.Json.JsonElement t)
+                ? (int)Math.Round(Math.Clamp(t.GetDecimal(), -1000m, 1000m) * 100m, MidpointRounding.AwayFromZero) : 0;   // cents
             Dictionary<string, (int, int, int)> loops = new(StringComparer.Ordinal);
             if (doc.RootElement.TryGetProperty("loops", out System.Text.Json.JsonElement loopsEl) && loopsEl.ValueKind == System.Text.Json.JsonValueKind.Object)
             {
@@ -244,11 +247,12 @@ public sealed class SampleSet
                     Math.Max(0, holdMs) * sampleRate / 1000);
             }
 
-            return (gain == 0 ? 32768 : FixedAudio.GainFromDbWide(Math.Clamp(gain, -24, FixedAudio.WideMaxDb)), Math.Clamp(tune, -24, 24), loops, envelope);
+            return (gain == 0 ? 32768 : FixedAudio.GainFromCentiDb(Math.Max(-2400, gain)), Math.Clamp(tune, -2400, 2400), loops, envelope);
         }
         catch (Exception ex) when (ex is System.Text.Json.JsonException or InvalidOperationException or FormatException)
         {
-            throw new AmpleException("AMP5350", $"The settings of '{folder}' ({SettingsFile}) cannot be used: it must be an object with whole-number gain (dB), tune (semitones), and optional loops/envelope objects.");
+            throw new AmpleException("AMP5350", $"The settings of '{folder}' ({SettingsFile}) cannot be used: it must be an object with number gain (dB), "
+                + $"tune (semitones), and optional loops/envelope objects.");
         }
     }
 
@@ -266,7 +270,7 @@ public sealed class SampleSet
             return [.. Sfz.SfzReader.Read(full, 44100).UsedFiles.Select(f => (f.RelativePath, f.Hash))];
         }
 
-        return [.. Directory.EnumerateFiles(full, "*.wav").Order(StringComparer.Ordinal).Select(f => (Path.GetFileNameWithoutExtension(f).ToLowerInvariant(), "sha256:" + FileHashCache.Sha256Hex(f)))];
+        return [.. EngineFiles.FilesIn(full, "*.wav").Order(StringComparer.Ordinal).Select(f => (Path.GetFileNameWithoutExtension(f).ToLowerInvariant(), "sha256:" + FileHashCache.Sha256Hex(f)))];
     }
 
     /// <summary>Loads the folder at a sample rate.</summary>
@@ -306,11 +310,62 @@ public sealed class SampleSet
             throw new AmpleException("AMP5350", $"The sample folder '{folder}' is not in the project.");
         }
 
+        string key = FolderKey(full, folder, sampleRate, channel);
+        lock (FolderCache)
+        {
+            if (FolderCache.TryGetValue(key, out SampleSet? cached)) return cached;
+        }
+
+        SampleSet loaded = LoadFolder(full, folder, sampleRate, channel);
+        long bytes = loaded.Files.Values.Sum(f => (long)f.Samples.Length * 2);
+        lock (FolderCache)
+        {
+            if (bytes <= FolderCacheBudget)
+            {
+                while (FolderCacheBytes + bytes > FolderCacheBudget && FolderCache.Count > 0)
+                {
+                    string oldest = FolderCacheOrder.Dequeue();
+                    if (FolderCache.Remove(oldest, out SampleSet? gone)) FolderCacheBytes -= gone.Files.Values.Sum(f => (long)f.Samples.Length * 2);
+                }
+
+                if (FolderCache.TryAdd(key, loaded))
+                {
+                    FolderCacheOrder.Enqueue(key);
+                    FolderCacheBytes += bytes;
+                }
+            }
+        }
+
+        return loaded;
+    }
+
+    // A set of WAV files is read-only once loaded, so the same folder (same file contents, rate and channel) is shared between blocks and builds instead of being decoded again.
+    private static readonly Dictionary<string, SampleSet> FolderCache = new(StringComparer.Ordinal);
+    private static readonly Queue<string> FolderCacheOrder = new();
+    private static long FolderCacheBytes;
+    private const long FolderCacheBudget = 384L * 1024 * 1024;
+
+    private static string FolderKey(string full, string folder, int sampleRate, int channel)
+    {
+        StringBuilder key = new();
+        key.Append(full).Append('|').Append(folder).Append('|').Append(sampleRate).Append('|').Append(channel);
+        foreach (string file in EngineFiles.FilesIn(full, "*.wav").Order(StringComparer.Ordinal))
+        {
+            key.Append('|').Append(Path.GetFileName(file)).Append(':').Append(FileHashCache.Sha256Hex(file));
+        }
+
+        string settings = Path.Combine(full, SettingsFile);
+        if (File.Exists(settings)) key.Append("|set:").Append(FileHashCache.Sha256Hex(settings));
+        return key.ToString();
+    }
+
+    private static SampleSet LoadFolder(string full, string folder, int sampleRate, int channel)
+    {
         (int gainQ15, int tune, IReadOnlyDictionary<string, (int Start, int End, int Crossfade)> loops, IntegerEnvelope? envelope) = ReadSettings(full, folder, sampleRate);
         Dictionary<string, SampleFile> files = [];
         Dictionary<string, List<(int Layer, int RoundRobin)>> variants = [];
         bool anyStereo = false;
-        foreach (string file in Directory.EnumerateFiles(full, "*.wav").Order(StringComparer.Ordinal))
+        foreach (string file in EngineFiles.FilesIn(full, "*.wav").Order(StringComparer.Ordinal))
         {
             (string name, int layer, int rr) = SampleName.Parse(Path.GetFileNameWithoutExtension(file));
             if (!variants.TryGetValue(name, out List<(int Layer, int RoundRobin)>? list))
@@ -336,7 +391,7 @@ public sealed class SampleSet
 
     internal static string ResolveFolder(string projectRoot, string? ampleRoot, string folder)
     {
-        if (!folder.StartsWith("pack:", StringComparison.Ordinal)) return ProjectPath.Resolve(projectRoot, folder);
+        if (!folder.StartsWith("pack:", StringComparison.Ordinal)) return EngineFiles.Resolve(projectRoot, folder);
         string relative = folder["pack:".Length..];
         if (relative.Length == 0 || Path.IsPathRooted(relative) || relative.Split('/', '\\').Any(part => part == "..")) throw new AmpleException("AMP5311", "The installed-pack sample path must be relative to a pack folder.");
         IReadOnlyList<string> searched = [.. AmpleHome.PackFolders(AmpleHome.DefaultPath(), ampleRoot, projectRoot).Select(root => Path.Combine(root, relative.Replace('/', Path.DirectorySeparatorChar)))];
@@ -484,6 +539,16 @@ public sealed class SampleSet
         ArgumentNullException.ThrowIfNull(sample);
         return semitones == 0 ? sample : Resample(sample, RatioQ16[Math.Clamp(semitones, -24, 24) + 24]);
     }
+
+    /// <summary><see cref="Shift"/> by hundredths of a semitone; a whole number of semitones takes the same step as before.</summary>
+    public static short[] ShiftCents(short[] sample, int cents)
+    {
+        ArgumentNullException.ThrowIfNull(sample);
+        return cents % 100 == 0 ? Shift(sample, cents / 100) : Resample(sample, TimeStretch.RatioQ16Cents(Math.Clamp(cents, -2400, 2400)));
+    }
+
+    /// <summary>The read step of <see cref="ShiftCents"/> in Q16.</summary>
+    internal static long RatioQ16OfCents(int cents) => cents % 100 == 0 ? RatioQ16Of(cents / 100) : TimeStretch.RatioQ16Cents(Math.Clamp(cents, -2400, 2400));
 
     /// <summary>The MIDI note a file name stands for (<c>a2</c>, <c>eb3</c>, <c>c#4</c>; C4 is 60), or null when it is not a note name.</summary>
     public static int? NoteOf(string name)

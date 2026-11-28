@@ -63,6 +63,14 @@ public sealed class OpenCountTests
             Takebank bank = Takebank.Open(fs, new SystemClock(), root);
             BuildEngine engine = new(bank, EngineRig.Spec, project.Manifest.Id, root);
 
+            // the same song built first in another project (as another test of the same run may do): its bytes must not serve this project's cold build
+            string other = Path.Combine(folder, "other");
+            using (OpenProject otherProject = await ProjectStore.CreateAsync(new PhysicalFileSystem(), new SystemClock(), new GuidV7Generator(), other, "engine"))
+            {
+                Takebank otherBank = Takebank.Open(new PhysicalFileSystem(), new SystemClock(), other);
+                await new BuildEngine(otherBank, EngineRig.Spec, otherProject.Manifest.Id, other).BuildAsync(EngineRig.Parse(EngineRig.Hello));
+            }
+
             BuildReport cold = await engine.BuildAsync(EngineRig.Parse(EngineRig.Hello));
             Assert.All(cold.Blocks, block => Assert.Equal("rendered", block.Status));
             Assert.True(counter.Opens > 0, "a cold build reads the audio of the blocks before a block");   // the counter really counts

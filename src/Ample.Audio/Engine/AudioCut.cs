@@ -74,58 +74,102 @@ internal static class AudioCut
     internal static short[] Place(short[] stretch, long offset, int length, bool loop, int crossfade = 0, FadeCurve curve = FadeCurve.EqualPower, int loopFrom = 0, int loopTo = -1, bool[]? seam = null)
     {
         short[] result = new short[length];
-        if (stretch.Length == 0) return result;
-        if (!loop)
-        {
-            for (int i = 0; i < length; i++)
-            {
-                long at = offset + i;
-                if (at >= 0 && at < stretch.Length) result[i] = stretch[at];
-            }
-
-            return result;
-        }
-
-        int from = Math.Clamp(loopFrom, 0, stretch.Length - 1);
-        int to = loopTo < 0 ? stretch.Length : Math.Clamp(loopTo, from + 1, stretch.Length);
-        ReadOnlySpan<short> intro = stretch.AsSpan(0, from), body = stretch.AsSpan(from, to - from), outro = stretch.AsSpan(to);
-        int fade = Math.Clamp(crossfade, 0, body.Length / 2);
-        int period = body.Length - fade;
-        (double In, double Out)[] weights = [.. Enumerable.Range(0, fade).Select(j => Weights(curve, (j + 0.5) / fade))];
-        int join = Math.Min(fade, intro.Length);
-        long start = intro.Length - join;   // where the first pass of the loop begins: it overlaps the end of the intro
+        Placement placed = new(stretch, offset, length, loop, crossfade, curve, loopFrom, loopTo);
         for (int i = 0; i < length; i++)
         {
-            long at = offset + i;
-            if (at < 0) continue;
-            if (at < start) { result[i] = intro[(int)at]; continue; }
-            long x = at - start;
-            if (at < intro.Length)
-            {
-                // the intro hands over to the first pass of the loop
-                result[i] = join > 0 ? Blend(intro[(int)at], body[(int)x], weights[(int)(x * fade / join)]) : intro[(int)at];
-                if (seam is not null && join > 0) seam[i] = true;
-                continue;
-            }
-
-            long y = at - start;
-            if (fade > 0 && y >= period && y % period < fade) { int p = (int)(y % period); result[i] = Blend(body[period + p], body[p], weights[p]); if (seam is not null) seam[i] = true; }
-            else result[i] = body[(int)(y % period)];
-        }
-
-        if (outro.Length > 0)
-        {
-            int outroFade = Math.Min(fade, outro.Length);
-            long from0 = length - outro.Length;
-            for (long i = Math.Max(0, from0); i < length; i++)
-            {
-                int j = (int)(i - from0);
-                result[i] = j < outroFade ? Blend(result[i], outro[j], weights[j * fade / Math.Max(1, outroFade)]) : outro[j];
-                if (seam is not null && j < outroFade) seam[i] = true;
-            }
+            result[i] = placed.At(i, out bool join);
+            if (seam is not null && join) seam[i] = true;
         }
 
         return result;
+    }
+
+    /// <summary>
+    /// The samples of <see cref="Place"/> as a function of the place (W23): Build writes them one after the other, the streaming twin of an import-audio
+    /// block asks the place the song is at. No allocation in <see cref="At"/>.
+    /// </summary>
+    internal sealed class Placement
+    {
+        private readonly short[] stretch;
+        private readonly long offset;
+        private readonly int length;
+        private readonly bool loop;
+        private readonly int from;
+        private readonly int to;
+        private readonly int fade;
+        private readonly int period;
+        private readonly (double In, double Out)[] weights;
+        private readonly int join;
+        private readonly long start;
+        private readonly int outroFade;
+        private readonly long outroFrom;
+
+        /// <summary>Initializes a new instance of the <see cref="Placement"/> class (the parameters of <see cref="Place"/>).</summary>
+        public Placement(short[] stretch, long offset, int length, bool loop, int crossfade = 0, FadeCurve curve = FadeCurve.EqualPower, int loopFrom = 0, int loopTo = -1)
+        {
+            this.stretch = stretch;
+            this.offset = offset;
+            this.length = length;
+            this.loop = loop && stretch.Length > 0;
+            weights = [];
+            if (!this.loop) return;
+            from = Math.Clamp(loopFrom, 0, stretch.Length - 1);
+            to = loopTo < 0 ? stretch.Length : Math.Clamp(loopTo, from + 1, stretch.Length);
+            fade = Math.Clamp(crossfade, 0, (to - from) / 2);
+            period = (to - from) - fade;
+            weights = [.. Enumerable.Range(0, fade).Select(j => Weights(curve, (j + 0.5) / fade))];
+            join = Math.Min(fade, from);
+            start = from - join;   // where the first pass of the loop begins: it overlaps the end of the intro
+            int outro = stretch.Length - to;
+            outroFade = Math.Min(fade, outro);
+            outroFrom = outro > 0 ? length - outro : long.MaxValue;
+        }
+
+        /// <summary>Gets the length in samples.</summary>
+        public int Length => length;
+
+        /// <summary>The sample at a place of the block, and whether it lies in a join of the loop.</summary>
+        /// <param name="i">The place, from 0.</param>
+        /// <param name="seam">Whether the place is in a join (the intro handing over, a loop's crossfade, the outro coming in).</param>
+        /// <returns>The sample.</returns>
+        public short At(long i, out bool seam)
+        {
+            seam = false;
+            if (i < 0 || i >= length || stretch.Length == 0) return 0;
+            long at = offset + i;
+            if (!loop) return at >= 0 && at < stretch.Length ? stretch[at] : (short)0;
+            short value = Looped(at, ref seam);
+            if (i < Math.Max(0, outroFrom)) return value;
+            int j = (int)(i - outroFrom);
+            if (j >= outroFade) return stretch[to + j];
+            seam = true;
+            return Blend(value, stretch[to + j], weights[j * fade / Math.Max(1, outroFade)]);
+        }
+
+        // the loop's own sample (before the outro): the intro, the hand-over to the first pass, then the passes with their crossfades
+        private short Looped(long at, ref bool seam)
+        {
+            if (at < 0) return 0;
+            if (at < start) return stretch[at];
+            long x = at - start;
+            if (at < from)
+            {
+                // the intro hands over to the first pass of the loop
+                if (join == 0) return stretch[at];
+                seam = true;
+                return Blend(stretch[at], stretch[from + (int)x], weights[(int)(x * fade / join)]);
+            }
+
+            long y = at - start;
+            if (fade > 0 && y >= period && y % period < fade)
+            {
+                int p = (int)(y % period);
+                seam = true;
+                return Blend(stretch[from + period + p], stretch[from + p], weights[p]);
+            }
+
+            return stretch[from + (int)(y % period)];
+        }
     }
 }
 

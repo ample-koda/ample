@@ -235,6 +235,31 @@ public sealed class ExtraEffectsTests : IDisposable
         Assert.Equal(expectedHash, actualHash);
     }
 
+    // Z63: the profile and the gain of a frame moved into functions the live twin shares (DenoiseRenderer.ProfileOf, CleanFrame); these digests were
+    // recorded with the code before that move, so the build's bytes are proven unchanged
+    [Theory]
+    [InlineData("auto", "memory", false, "B7A6B775B6908916329CDDCA19170AE904545000773A33A6CE8DCEF930AF3020")]
+    [InlineData("auto", "speed", false, "B7A6B775B6908916329CDDCA19170AE904545000773A33A6CE8DCEF930AF3020")]
+    [InlineData("auto", "memory", true, "D5B025264F809CBB2922CC1E9C6A95276AD287E94C8EB954F0BA4526A833BD88")]
+    [InlineData("start", "auto", true, "C73FD3FD64934CE72A3BC1A3268087E9CC6FD99E1FCEB7962962A82BD1EF1E2B")]
+    public async Task Denoise_bytes_stay_those_of_the_code_before_the_live_twin(string noise, string optimize, bool stereo, string expectedHash)
+    {
+        short[] left = Noise(Rate * 3, 1000, 4), right = Noise(Rate * 3, 600, 8);
+        for (int i = 0; i < left.Length; i++) left[i] = (short)Math.Clamp(left[i] + (i / 2000 % 3 == 0 ? (i / 9 % 2 == 0 ? 9000 : -9000) : 0), short.MinValue, short.MaxValue);
+        byte[] input = stereo ? StereoWav.Encode(new StereoBuffer(left, right), Rate) : Wav.Encode(left, Rate);
+        Dictionary<string, string> parameters = new()
+        {
+            ["noise"] = noise,
+            ["optimize"] = optimize,
+            ["learn"] = "0.4",
+            ["learn_from"] = "0.5",
+            ["reduction"] = "18",
+            ["sensitivity"] = "70",
+        };
+        byte[] output = (await RenderAsync("denoise", parameters, input, bars: 3)).Single(o => o.Role == "out").Data;
+        Assert.Equal(expectedHash, Convert.ToHexString(SHA256.HashData(output)));
+    }
+
     [Fact]
     public async Task Denoise_optimize_is_an_execution_policy_that_never_changes_the_sound()
     {

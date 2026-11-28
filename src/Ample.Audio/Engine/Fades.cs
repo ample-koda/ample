@@ -174,12 +174,18 @@ internal sealed class CrossfadeRenderer : IBlockRenderer
         for (int i = 0; i < length; i++)
         {
             if ((i & 4095) == 0) cancellationToken.ThrowIfCancellationRequested();
-            long l = (i < a.Length ? (long)a.Left[i] * outAmount[i] : 0) + (i < b.Length ? (long)b.Left[i] * inAmount[i] : 0);
-            long r = (i < a.Length ? (long)a.Right[i] * outAmount[i] : 0) + (i < b.Length ? (long)b.Right[i] * inAmount[i] : 0);
-            left[i] = FixedAudio.Clip(l / 32768);
-            right[i] = FixedAudio.Clip(r / 32768);
+            left[i] = Mix(i < a.Length ? a.Left[i] : 0, outAmount[i], i < b.Length ? b.Left[i] : 0, inAmount[i]);
+            right[i] = Mix(i < a.Length ? a.Right[i] : 0, outAmount[i], i < b.Length ? b.Right[i] : 0, inAmount[i]);
         }
 
         return ValueTask.FromResult<IReadOnlyList<RenderOutput>>([new RenderOutput("out", StereoWav.Encode(new StereoBuffer(left, right), rate))]);
     }
+
+    /// <summary>One sample of the crossfade (Build and the live twin, W24): a faded out by its amount, b faded in by its amount (0 to 32768), summed.</summary>
+    /// <param name="a">The sample of a (0 past its end).</param>
+    /// <param name="outAmount">The amount of a.</param>
+    /// <param name="b">The sample of b (0 past its end).</param>
+    /// <param name="inAmount">The amount of b.</param>
+    /// <returns>The sample.</returns>
+    internal static short Mix(long a, int outAmount, long b, int inAmount) => FixedAudio.Clip(((a * outAmount) + (b * inAmount)) / 32768);
 }

@@ -22,6 +22,37 @@ public sealed class SynthNoteTests
         return (await new SynthRenderer().RenderAsync(request, CancellationToken.None)).Single(o => o.Role == "audio").Data;
     }
 
+    // every feature of the synth at once (waves, detune, pan, fine, cut, own release, tie, slide, portamento, the block's low pass), as a fingerprint:
+    // the per-note stepper that Build and the streaming twin share (PR B, 2026-11-26) must give the very bytes of the renderer before it
+    [Theory]
+    [InlineData("saw", "fcecb0b4d2bbd2f2")]
+    [InlineData("noise", "f455ac11423b6352")]
+    [InlineData("sine", "97269fa6f7c7d0b3")]
+    public async Task Synth_renders_the_same_bytes_as_before_the_shared_stepper(string wave, string expected)
+    {
+        BlockNode block = new() { Type = "synth", Name = "voice" };
+        foreach ((string name, string value) in new[] { ("wave", wave), ("attack", "7"), ("decay", "60"), ("sustain", "55"), ("release", "90"), ("detune", "12"), ("cutoff", "3000"), ("gain", "-3") })
+        {
+            block.Parameters.Add(new Parameter(name, value, 0));
+        }
+
+        object[] notes =
+        [
+            new { bar = 1, beat = 0, beats = 0.5, pitch = 60, velocity = 100, pan = -40 },
+            new { bar = 1, beat = 0.5, beats = 0.5, pitch = 64, velocity = 80, fine = 30, cut = 40, rel = 20 },
+            new { bar = 1, beat = 1, beats = 1, pitch = 67, velocity = 90 },
+            new { bar = 1, beat = 1.5, beats = 0.5, pitch = 72, velocity = 90, slide = true },
+            new { bar = 1, beat = 2, beats = 0.5, pitch = 55, velocity = 70, pan = 60 },
+            new { bar = 1, beat = 2.5, beats = 0.5, pitch = 59, velocity = 70, port = 40 },
+            new { bar = 1, beat = 3, beats = 1, pitch = 48, velocity = 110 },
+            new { bar = 2, beat = 0, beats = 0.5, pitch = 48, velocity = 110, tie = true },
+        ];
+        Dictionary<string, byte[]> inputs = new(StringComparer.Ordinal) { ["notes"] = JsonSerializer.SerializeToUtf8Bytes(new { notes }) };
+        RenderRequest request = new(block, EngineRig.Spec.Templates["synth"], Rate, Rate * 4, 1, 2, new HashSet<int> { 1, 2 }, inputs, 0, "fixture");
+        byte[] audio = (await new SynthRenderer().RenderAsync(request, CancellationToken.None)).Single(o => o.Role == "audio").Data;
+        Assert.Equal(expected, Convert.ToHexStringLower(System.Security.Cryptography.SHA256.HashData(audio))[..16]);
+    }
+
     [Fact]
     public async Task Synth_note_properties_change_only_the_intended_voice()
     {

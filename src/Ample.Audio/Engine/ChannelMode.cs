@@ -6,12 +6,12 @@ namespace Ample.Audio.Engine;
 /// The channel mode of a block (A01): <c>auto</c> leaves the audio as the block made it (stereo when an input or the source is stereo, mono otherwise),
 /// <c>mono</c> sums a stereo output to mono, <c>stereo</c> duplicates a mono output into two equal channels. A <c>master</c> block can set the default for the song.
 /// </summary>
-internal static class ChannelMode
+public static class ChannelMode
 {
     internal const string Auto = "auto", Mono = "mono", Stereo = "stereo";
 
     /// <summary>Gets the effective mode of a block: its own <c>channels</c> parameter, else the one of the master block, else <c>auto</c>.</summary>
-    internal static string Of(BlockNode block, AmpleDocument doc)
+    public static string Of(BlockNode block, AmpleDocument doc)
     {
         static string? Read(BlockNode b) => b.Parameters.FirstOrDefault(p => p.Name == "channels")?.Value.Trim().Trim('"');
         string? own = Read(block);

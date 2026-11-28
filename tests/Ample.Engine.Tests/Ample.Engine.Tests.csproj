@@ -10,6 +10,7 @@
     <ProjectReference Include="../../src/Ample.Engine/Ample.Engine.csproj" />
     <Compile Include="..\Ample.Audio.Tests\Instruments\Lcg.cs" Link="Shared\Lcg.cs" />
     <Compile Include="..\Ample.Audio.Tests\Instruments\Sf2Fixture.cs" Link="Shared\Sf2Fixture.cs" />
+    <Compile Include="..\Ample.Audio.Tests\Instruments\Sf2Songs.cs" Link="Shared\Sf2Songs.cs" />
     <Compile Include="..\Ample.Storage.Tests\HistoryRig.cs" Link="Shared\HistoryRig.cs" />
   </ItemGroup>
 </Project>
