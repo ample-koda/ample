@@ -35,3 +35,12 @@ export function speechShown(params, engine, voice = 'kal16') {
   const own = engine === 'flite' ? FLITE_VOICE_DEFAULTS[voice] ?? FLITE_VOICE_DEFAULTS.kal16 : {};
   return { ...SPEECH_DEFAULTS, ...own, ...params };
 }
+
+/** The text without the tags that only the flite engine reads (pitch, rate, range, emph, break). */
+export const withoutTags = (text) => String(text).replace(/<\/?(pitch|rate|range|emph|break)(?![A-Za-z0-9])[^<>]*>/g, '');
+
+/** The written lines that only the flite engine takes: they go when another engine is chosen. */
+export function linesToDrop(engine, params) {
+  if (engine === 'flite') return [];
+  return ['voice', 'pitch_range', 'lead_trim', 'pause_scale', 'brightness', 'lexicon', 'spell'].filter((name) => params?.[name] !== undefined);
+}

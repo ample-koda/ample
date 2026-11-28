@@ -1,6 +1,7 @@
 import { isQuoted, quoteLiteral, unquoteLiteral } from '../lib/string-literal.mjs';
 import { SEED_LINE } from '../lib/seed-line.mjs';
 import { aceDefaults, withEngineModel } from '../lib/ace-generation.mjs';
+import { linesToDrop, withoutTags } from '../lib/speech-defaults.mjs';
 import { propertiesIn, renderComponentUi, usesLayout } from './component-ui.js';
 import { liveOptions } from './component-live-ui.js';
 const MAX_SEED = 18446744073709551615n;
@@ -530,7 +531,8 @@ export function renderProps() {
     const withChip = (control) => (binding ? el('div', {}, [control, propertyChip(n.id, k, binding, ro || locked)]) : control);
     const tip = locked ? 'Locked: unlock the block to change its parameters' : fixed ? `Fixed by the chosen model: a turbo model works with ${k} ${params[k]} only. Choose a Base or SFT model in the plugin settings to change it.` : (meta && meta.documentation ? meta.documentation : '');
     const conflict = fixed && String(n.params[k] ?? '').trim() !== '' && String(n.params[k]).trim() !== String(params[k]);   // stored value the turbo model refuses: stays editable so it can be repaired
-    const field0 = fieldFor(k, meta, display, { disabled: ro || locked, title: tip, tpl: n.tpl, params: n.params, save: (text) => edit([text === '' && ['file', 'sampleset', 'engine'].includes(kindOf(k, meta)) ? { type: 'removeParameter', block: n.id, name: k } : { type: 'setParameter', block: n.id, name: k, value: kindOf(k, meta) === 'engine' ? text : toStored(text) }]) });   // the engine field writes its own quotes
+    const saveText = (text) => saveField(n, k, meta, toStored, text);   // the engine field writes its own quotes
+    const field0 = fieldFor(k, meta, display, { disabled: ro || locked, title: tip, tpl: n.tpl, params: n.params, save: saveText });
     let field = field0;
     if (field0 && fixed) {
       const noteId = `fixed-${n.id}-${k}`;
@@ -817,3 +819,32 @@ export function renderStructure() {
 }
 
 export { fit, selectAll, up, container, flat };
+
+/** Writes one field: an emptied file, sample set or engine takes its line away, and a speech engine takes the lines it refuses with it. */
+function saveField(n, k, meta, toStored, text) {
+  const kind = kindOf(k, meta);
+  if (text === '' && ['file', 'sampleset', 'engine'].includes(kind)) return edit([{ type: 'removeParameter', block: n.id, name: k }]);
+  const value = kind === 'engine' ? text : toStored(text);   // the engine field writes its own quotes
+  if (n.tpl === 'speech' && k === 'engine') return edit(engineSwitchOps(n, value));
+  if (n.tpl === 'speech' && k === 'voice') return edit(voiceOps(n, text.replace(/^"|"$/g, ''), value));
+  return edit([{ type: 'setParameter', block: n.id, name: k, value }]);
+}
+
+/** An emptied voice takes its line away; a voice chosen for another engine chooses flite too. */
+function voiceOps(n, voice, value) {
+  if (voice === '') return [{ type: 'removeParameter', block: n.id, name: 'voice' }];
+  const set = { type: 'setParameter', block: n.id, name: 'voice', value };
+  const flite = String(n.params?.engine ?? '').replace(/^"|"$/g, '') === 'flite';
+  return flite ? [set] : [{ type: 'setParameter', block: n.id, name: 'engine', value: '"flite"' }, set];
+}
+
+/** A new speech engine, and the lines of the old one that it refuses (the same rule as the speech panel). */
+function engineSwitchOps(n, value) {
+  const drop = linesToDrop(String(value).replace(/^"|"$/g, ''), n.params);
+  const ops = [{ type: 'setParameter', block: n.id, name: 'engine', value }, ...drop.map((name) => ({ type: 'removeParameter', block: n.id, name }))];
+  const text = n.params?.text;
+  if (String(value).replace(/^"|"$/g, '') !== 'flite' && text !== undefined && withoutTags(text) !== String(text)) {
+    ops.push({ type: 'setParameter', block: n.id, name: 'text', value: withoutTags(text) });
+  }
+  return ops;
+}

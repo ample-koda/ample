@@ -53,3 +53,15 @@ test('every voice of the flite engine names the range that it sings in words mod
     assert.ok(high >= 2 * low, `${voice}: the range is wider than an octave, so that every note can be folded into it`);
   }
 });
+
+test('another engine drops the written lines that only flite takes', async () => {
+  const { linesToDrop } = await import('../speech-defaults.mjs');
+  const params = { engine: '"flite"', voice: '"rms"', pitch_range: '23', gain: '0', lead_trim: 'on' };
+  assert.deepEqual(linesToDrop('humanico', params), ['voice', 'pitch_range', 'lead_trim']);
+  assert.deepEqual(linesToDrop('flite', params), []);
+});
+
+test('the tags of the flite engine are taken out of a text and the words stay', async () => {
+  const { withoutTags } = await import('../speech-defaults.mjs');
+  assert.equal(withoutTags('<emph>say</emph> <pitch value="+2">this</pitch><break/> 1 < 2'), 'say this 1 < 2');
+});
