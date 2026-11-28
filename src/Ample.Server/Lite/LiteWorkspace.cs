@@ -1,4 +1,3 @@
-using Ample.Audio.IO;
 
 namespace Ample.Server.Lite;
 
@@ -34,7 +33,7 @@ public sealed class LiteWorkspace : IDisposable
         {
             foreach (LiteFile file in files)
             {
-                string full = ProjectPath.Resolve(root, file.Path);
+                string full = Ample.Audio.Engine.EngineFiles.Resolve(root, file.Path);
                 if (!full.StartsWith(root + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase)) throw new LiteRejectedException("AMPL909", 400, "A path leaves the project.");
                 Directory.CreateDirectory(Path.GetDirectoryName(full)!);
                 File.WriteAllBytes(full, file.Data);

@@ -3,7 +3,6 @@ using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
 using Ample.Audio.Engine;
-using Ample.Audio.IO;
 using Ample.Core.Abstractions;
 using Ample.Engine.Engine;
 using Ample.Language;
@@ -232,7 +231,7 @@ public static class Bundles
         HashSet<string> conflicts = new(StringComparer.Ordinal);
         foreach (BundleFileRef file in info.Files)
         {
-            string target = ProjectPath.Resolve(projectRoot, file.Path);
+            string target = Ample.Audio.Engine.EngineFiles.Resolve(projectRoot, file.Path);
             if (File.Exists(target))
             {
                 if (!string.Equals(Hash(File.ReadAllBytes(target)), file.Sha256, StringComparison.Ordinal)) conflicts.Add(file.Path);

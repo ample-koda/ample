@@ -1,6 +1,5 @@
 using System.Text.Json;
 using System.Text.Json.Nodes;
-using Ample.Audio.IO;
 using Ample.Engine.Modules;
 using Ample.Language;
 
@@ -19,7 +18,7 @@ internal sealed partial class AiService
         string rel = AiContext.Norm(path ?? string.Empty);
         if (rel.StartsWith("project/", StringComparison.OrdinalIgnoreCase)) rel = rel[8..];
         if (rel.Length == 0) rel = task.Request.Song;
-        string file = ProjectPath.Resolve(task.ProjectDir, rel);
+        string file = Ample.Audio.Engine.EngineFiles.Resolve(task.ProjectDir, rel);
         if (!File.Exists(file)) throw new Ample.Core.Abstractions.AmpleException("AMP5458", $"There is no song '{rel}' in the proposal (check the path with ample_project).");
         string root = Path.Combine(task.Workspace, "project");
         (IReadOnlyList<ComponentListing> components, IReadOnlyList<Diagnostic> issues) = ComponentCatalog.List(s.Modules(root), File.ReadAllText(file), s.Spec);
@@ -82,7 +81,7 @@ internal sealed partial class AiService
         string rel = AiContext.Norm(path ?? string.Empty);
         if (rel.StartsWith("project/", StringComparison.OrdinalIgnoreCase)) rel = rel[8..];
         if (rel.Length == 0) rel = task.Request.Song;
-        string file = ProjectPath.Resolve(task.ProjectDir, rel);
+        string file = Ample.Audio.Engine.EngineFiles.Resolve(task.ProjectDir, rel);
         string root = Path.Combine(task.Workspace, "project");
         string songText = File.Exists(file) ? File.ReadAllText(file) : string.Empty;
         JsonNode library = JsonSerializer.SerializeToNode(ComponentLibrary.Build(s.Modules(root), root, s.Spec, songText, refresh: false))!;

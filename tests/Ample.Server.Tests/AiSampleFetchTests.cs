@@ -1,3 +1,4 @@
+using Ample.Audio.IO;
 namespace Ample.Server.Tests;
 
 public sealed class AiSampleFetchTests

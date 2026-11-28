@@ -15,6 +15,7 @@ using Ample.Storage.History;
 using Ample.Storage.Projects;
 using Ample.Storage.Takes;
 using Microsoft.Playwright;
+using Ample.Engine.Hum;
 
 namespace Ample.Server;
 
@@ -736,7 +737,7 @@ internal sealed partial class AiService(ProjectSession s) : IAsyncDisposable
     private List<(string Path, string Text)> RefactorSources(string? songPath = null, string? songText = null)
     {
         List<(string Path, string Text)> sources = [];
-        foreach (string file in Directory.EnumerateFiles(s.Root, "*", SearchOption.AllDirectories))
+        foreach (string file in Ample.Audio.IO.LinkWalk.Files(s.Root))
         {
             string extension = Path.GetExtension(file);
             if (!extension.Equals(".amplet", StringComparison.OrdinalIgnoreCase) && !extension.Equals(".module", StringComparison.OrdinalIgnoreCase)) continue;
@@ -1088,22 +1089,7 @@ internal sealed partial class AiService(ProjectSession s) : IAsyncDisposable
     }
 
     /// <summary>Connects only to addresses of the public internet, whatever the name says (also after a redirect).</summary>
-    private static async ValueTask<Stream> ConnectPublicOnlyAsync(SocketsHttpConnectionContext context, CancellationToken ct)
-    {
-        System.Net.IPAddress[] addresses = await System.Net.Dns.GetHostAddressesAsync(context.DnsEndPoint.Host, ct).ConfigureAwait(false);
-        System.Net.IPAddress? chosen = addresses.FirstOrDefault(IsPublic) ?? throw new HttpRequestException("That address is not on the public internet, so it is not fetched.");
-        System.Net.Sockets.Socket socket = new(System.Net.Sockets.SocketType.Stream, System.Net.Sockets.ProtocolType.Tcp) { NoDelay = true };
-        try
-        {
-            await socket.ConnectAsync(new System.Net.IPEndPoint(chosen, context.DnsEndPoint.Port), ct).ConfigureAwait(false);
-            return new System.Net.Sockets.NetworkStream(socket, ownsSocket: true);
-        }
-        catch
-        {
-            socket.Dispose();
-            throw;
-        }
-    }
+    private static ValueTask<Stream> ConnectPublicOnlyAsync(SocketsHttpConnectionContext context, CancellationToken ct) => Ample.Audio.IO.PublicWeb.ConnectPublicOnlyAsync(context, ct);
 
     /// <summary>The address of a download for the assistant must be public: one rule for the downloads and for the browser (<see cref="IsPublicAddress"/>).</summary>
     internal static bool IsPublic(System.Net.IPAddress ip) => IsPublicAddress(ip);
@@ -2133,7 +2119,7 @@ Answer in English, whatever language the question is in, unless the user asks fo
 
         if (task.Request.Scope == "project")
         {
-            foreach (string f in Directory.EnumerateFiles(s.Root, "*", SearchOption.AllDirectories))
+            foreach (string f in Ample.Audio.IO.LinkWalk.Files(s.Root))
             {
                 string rel = Rel(f);
                 // security-ok: a relative path that comes from listing a folder or a package, already canonical (no text from a caller)
@@ -2962,7 +2948,7 @@ Answer in English, whatever language the question is in, unless the user asks fo
         else
         {
             // no file named: every file that was changed or added (a song, a sequence, a JSON file...)
-            foreach (string f in Directory.EnumerateFiles(task.ProjectDir, "*", SearchOption.AllDirectories))
+            foreach (string f in Ample.Audio.IO.LinkWalk.Files(task.ProjectDir))
             {
                 string rel = Path.GetRelativePath(task.ProjectDir, f).Replace('\\', '/');
                 // security-ok: a relative path that comes from listing a folder or a package, already canonical (no text from a caller)
@@ -3121,8 +3107,8 @@ Answer in English, whatever language the question is in, unless the user asks fo
         if (!extensions.Contains(Path.GetExtension(source), StringComparer.OrdinalIgnoreCase) || !extensions.Contains(Path.GetExtension(destination), StringComparer.OrdinalIgnoreCase)) throw new AmpleException("AMP5458", "Only proposal text files can be moved.");
         if (workspaceSource && source != Path.GetFileName(source)) throw new AmpleException("AMP5458", "Workspace recovery accepts only a text file at the workspace root.");
         if (ProjectPath.IsPrivate(source) || ProjectPath.IsPrivate(destination)) throw new AmpleException("AMP5458", "Internal project files cannot be moved.");
-        string from = ProjectPath.Resolve(workspaceSource ? task.Workspace : task.ProjectDir, source);
-        string to = ProjectPath.Resolve(task.ProjectDir, destination);
+        string from = Ample.Audio.Engine.EngineFiles.Resolve(workspaceSource ? task.Workspace : task.ProjectDir, source);
+        string to = Ample.Audio.Engine.EngineFiles.Resolve(task.ProjectDir, destination);
         if (!File.Exists(from) || File.Exists(to)) throw new AmpleException("AMP5458", "Source must exist and destination must not exist; no overwrite is allowed.");
         Directory.CreateDirectory(Path.GetDirectoryName(to)!);
         File.Move(from, to);
@@ -3175,7 +3161,7 @@ Answer in English, whatever language the question is in, unless the user asks fo
         if (name.Length == 0) throw new AmpleException("AMP5458", "Give source: an audio file of the project, or workspace/<path> for a fetched preview.");
         if (!SampleSourceExtensions.Contains(Path.GetExtension(name), StringComparer.OrdinalIgnoreCase)) throw new AmpleException("AMP5458", "The source must be an audio file (wav, mp3, flac, ogg, aiff or m4a).");
         if (ProjectPath.IsPrivate(name)) throw new AmpleException("AMP5458", "Internal project files cannot be analysed.");
-        string from = ProjectPath.Resolve(workspaceSource ? task.Workspace : task.ProjectDir, name);
+        string from = Ample.Audio.Engine.EngineFiles.Resolve(workspaceSource ? task.Workspace : task.ProjectDir, name);
         if (!workspaceSource && !File.Exists(from) && liveRoot is not null)
         {
             string live = ProjectPath.Resolve(new PhysicalFileSystem(), liveRoot, name);
@@ -3219,14 +3205,14 @@ Answer in English, whatever language the question is in, unless the user asks fo
         if (rel.StartsWith("project/", StringComparison.OrdinalIgnoreCase)) rel = rel[8..];
         if (rel.Length == 0)
         {
-            string? changed = Directory.EnumerateFiles(task.ProjectDir, "*.amplet", SearchOption.AllDirectories)
+            string? changed = Ample.Audio.IO.LinkWalk.Files(task.ProjectDir, "*.amplet")
                 .Select(f => Path.GetRelativePath(task.ProjectDir, f).Replace('\\', '/'))
                 // security-ok: a relative path that comes from listing a folder or a package, already canonical (no text from a caller)
                 .FirstOrDefault(f => !f.StartsWith(".ample/", StringComparison.Ordinal) && (!task.Baseline.TryGetValue(f, out string? was) || was != SafeRead(Path.Combine(task.ProjectDir, f))));
             rel = changed ?? throw new AmpleException("AMP5458", "Give path: the song (.amplet) to look at.");
         }
 
-        string file = ProjectPath.Resolve(task.ProjectDir, rel);
+        string file = Ample.Audio.Engine.EngineFiles.Resolve(task.ProjectDir, rel);
         if (!File.Exists(file)) throw new AmpleException("AMP5458", $"There is no song '{rel}' in the proposal (check the path with ample_project).");
         string root = Path.Combine(task.Workspace, "project");
         AmpleDocument doc = s.Modules(root).ParseExpanded(File.ReadAllText(file), s.Spec);
@@ -3252,14 +3238,14 @@ Answer in English, whatever language the question is in, unless the user asks fo
         if (!SampleSourceExtensions.Contains(Path.GetExtension(source), StringComparer.OrdinalIgnoreCase)) throw new AmpleException("AMP5458", "The source must be an audio file (wav, mp3, flac, ogg, aiff or m4a).");
         if (!string.Equals(Path.GetExtension(destination), ".wav", StringComparison.OrdinalIgnoreCase) || !destination.Contains('/', StringComparison.Ordinal)) throw new AmpleException("AMP5458", "The destination must be a .wav inside a folder of the project, for example samples/campfire/c4.wav (the folder is the sample set).");
         if (ProjectPath.IsPrivate(source) || ProjectPath.IsPrivate(destination)) throw new AmpleException("AMP5458", "Internal project files cannot be used.");
-        string from = ProjectPath.Resolve(workspaceSource ? task.Workspace : task.ProjectDir, source);
+        string from = Ample.Audio.Engine.EngineFiles.Resolve(workspaceSource ? task.Workspace : task.ProjectDir, source);
         if (!workspaceSource && !File.Exists(from) && liveRoot is not null)
         {
             string live = ProjectPath.Resolve(new PhysicalFileSystem(), liveRoot, source);
             if (File.Exists(live)) from = live;
         }
 
-        string to = ProjectPath.Resolve(task.ProjectDir, destination);
+        string to = Ample.Audio.Engine.EngineFiles.Resolve(task.ProjectDir, destination);
         if (!File.Exists(from)) throw new AmpleException("AMP5458", $"There is no audio file '{source}' to use (check the path with ample_project, or use workspace/<path> for a fetched preview).");
         if (File.Exists(to)) throw new AmpleException("AMP5458", $"The destination '{destination}' already exists in the proposal; no overwrite is allowed. Use another name (a layer is name_v2_r1.wav).");
         byte[] wav = SampleSetTools.ReadAsWav(from);
@@ -3271,7 +3257,7 @@ Answer in English, whatever language the question is in, unless the user asks fo
         if (wantLoop || envelope is not null)
         {
             string folder = destination[..destination.LastIndexOf('/')];
-            string settingsPath = ProjectPath.Resolve(task.ProjectDir, folder + "/" + SampleSet.SettingsFile);
+            string settingsPath = Ample.Audio.Engine.EngineFiles.Resolve(task.ProjectDir, folder + "/" + SampleSet.SettingsFile);
             string? liveSettings = liveRoot is null ? null : ProjectPath.Resolve(new PhysicalFileSystem(), liveRoot, folder + "/" + SampleSet.SettingsFile);
             string existing = File.Exists(settingsPath) ? File.ReadAllText(settingsPath) : liveSettings is not null && File.Exists(liveSettings) ? File.ReadAllText(liveSettings) : string.Empty;
             LoopPoints? loop = wantLoop ? SampleSetTools.FindLoop(wav) : null;
@@ -3312,7 +3298,7 @@ Answer in English, whatever language the question is in, unless the user asks fo
         string[] extensions = workspaceSource ? CopyableAssetExtensions : CopyableTextExtensions;
         if (!extensions.Contains(Path.GetExtension(source), StringComparer.OrdinalIgnoreCase) || !extensions.Contains(Path.GetExtension(destination), StringComparer.OrdinalIgnoreCase)) throw new AmpleException("AMP5458", workspaceSource ? "Only an image, PDF, text file, MIDI or MusicXML score or MP3 audio preview fetched by AMPLE can be staged this way. A fetched score is staged into the project (for example scores/<name>.mid) and then read with ample_import_score." : "Only proposal text files can be copied.");
         if (ProjectPath.IsPrivate(source) || ProjectPath.IsPrivate(destination)) throw new AmpleException("AMP5458", "Internal project files cannot be copied.");
-        string from = ProjectPath.Resolve(workspaceSource ? task.Workspace : task.ProjectDir, source);
+        string from = Ample.Audio.Engine.EngineFiles.Resolve(workspaceSource ? task.Workspace : task.ProjectDir, source);
         // a file the task did not stage (a linked sequence of a scope-file task) is copied from the project as it is now
         if (!workspaceSource && !File.Exists(from) && liveRoot is not null)
         {
@@ -3320,7 +3306,7 @@ Answer in English, whatever language the question is in, unless the user asks fo
             if (File.Exists(live)) from = live;
         }
 
-        string to = ProjectPath.Resolve(task.ProjectDir, destination);
+        string to = Ample.Audio.Engine.EngineFiles.Resolve(task.ProjectDir, destination);
         if (!File.Exists(from)) throw new AmpleException("AMP5458", $"There is no source file '{source}' in the project to copy (check the path with ample_project).");
         // the working folder is written by the assistant (its sandbox may make a link there); the server follows a link with the rights of the server, so a link is never copied
         if (workspaceSource && HasLink(task.Workspace, from)) throw new AmpleException("AMP5458", $"'{source}' is, or lies inside, a link; links are not copied.");
@@ -3350,9 +3336,13 @@ Answer in English, whatever language the question is in, unless the user asks fo
         if (location == "work")
         {
             if (Path.GetFileName(rel).Equals("rpc.log", StringComparison.OrdinalIgnoreCase) || rel.Split('/').Any(x => x.Length > 0 && x[0] == '.') || !WorkTextExtensions.Contains(Path.GetExtension(rel), StringComparer.OrdinalIgnoreCase)) return null;
-            string workFile = ProjectPath.Resolve(task.Workspace, rel);
+            string workFile = Ample.Audio.Engine.EngineFiles.Resolve(task.Workspace, rel);
             // the copy of the project files is in the folder project/: a path as the song names it (without project/) is read from there
-            if (!File.Exists(workFile) && !rel.StartsWith("project/", StringComparison.OrdinalIgnoreCase) && File.Exists(ProjectPath.Resolve(task.Workspace, "project/" + rel))) workFile = ProjectPath.Resolve(task.Workspace, "project/" + rel);
+            if (!File.Exists(workFile) && !rel.StartsWith("project/", StringComparison.OrdinalIgnoreCase))
+            {
+                string underProject = Ample.Audio.Engine.EngineFiles.Resolve(task.Workspace, "project/" + rel);
+                if (File.Exists(underProject)) workFile = underProject;
+            }
             string current = Path.GetFullPath(task.Workspace);
             foreach (string part in Path.GetRelativePath(current, workFile).Split(Path.DirectorySeparatorChar))
             {
@@ -3706,7 +3696,7 @@ Answer in English, whatever language the question is in, unless the user asks fo
 
     private static bool ProposalUses(AiTask task, OfferedFile o)
     {
-        foreach (string f in Directory.Exists(task.ProjectDir) ? Directory.EnumerateFiles(task.ProjectDir, "*", SearchOption.AllDirectories) : [])
+        foreach (string f in Directory.Exists(task.ProjectDir) ? Ample.Audio.IO.LinkWalk.Files(task.ProjectDir) : [])
         {
             string rel = Path.GetRelativePath(task.ProjectDir, f).Replace(Path.DirectorySeparatorChar, '/');
             if (rel.StartsWith("samples/offered/", StringComparison.Ordinal) || ProjectPath.IsPrivate(rel))
@@ -3743,11 +3733,10 @@ Answer in English, whatever language the question is in, unless the user asks fo
             return found;   // a task that has no working copy has nothing staged
         }
 
-        foreach (string f in Directory.EnumerateFiles(task.ProjectDir, "*", SearchOption.AllDirectories))
+        foreach (string f in Ample.Audio.IO.LinkWalk.Files(task.ProjectDir))
         {
             string rel = Path.GetRelativePath(task.ProjectDir, f).Replace('\\', '/');
-            bool skipped = ProjectPath.IsPrivate(rel) || rel.StartsWith("samples/offered/", StringComparison.Ordinal) || offered.Contains(rel);
-            if (skipped || File.Exists(ProjectPath.Resolve(s.Fs, s.Root, rel))) continue;
+            if (ProjectPath.IsPrivate(rel) || rel.StartsWith("samples/offered/", StringComparison.Ordinal) || offered.Contains(rel) || File.Exists(ProjectPath.Resolve(s.Fs, s.Root, rel))) continue;
             // the assistant writes in this folder: a link in it (to a file or a folder elsewhere) is not a file of the proposal, Accept would copy what it points at into the project
             if (HasLink(task.ProjectDir, f)) continue;
             FileInfo info = new(f);
@@ -4114,7 +4103,7 @@ Answer in English, whatever language the question is in, unless the user asks fo
         try
         {
             Dictionary<string, string> proposed = new(StringComparer.Ordinal);
-            foreach (string f in Directory.EnumerateFiles(task.ProjectDir, "*", SearchOption.AllDirectories))
+            foreach (string f in Ample.Audio.IO.LinkWalk.Files(task.ProjectDir))
             {
                 string rel = Path.GetRelativePath(task.ProjectDir, f).Replace('\\', '/');
                 byte[] bytes = await File.ReadAllBytesAsync(f, ct).ConfigureAwait(false);
@@ -4532,7 +4521,7 @@ Answer in English, whatever language the question is in, unless the user asks fo
         int count = 0;
         if (Directory.Exists(task.ProjectDir))
         {
-            foreach (string f in Directory.EnumerateFiles(task.ProjectDir, "*", SearchOption.AllDirectories))
+            foreach (string f in Ample.Audio.IO.LinkWalk.Files(task.ProjectDir))
             {
                 FileInfo info = new(f);
                 ticks = Math.Max(ticks, info.LastWriteTimeUtc.Ticks);
@@ -5012,7 +5001,7 @@ Answer in English, whatever language the question is in, unless the user asks fo
 
         List<AiChange> fresh = [];
         Dictionary<string, string> now = new(StringComparer.Ordinal);
-        foreach (string f in Directory.EnumerateFiles(task.ProjectDir, "*", SearchOption.AllDirectories))
+        foreach (string f in Ample.Audio.IO.LinkWalk.Files(task.ProjectDir))
         {
             string rel = Path.GetRelativePath(task.ProjectDir, f).Replace('\\', '/');
             if (ProjectPath.IsPrivate(rel) || rel.StartsWith("samples/offered/", StringComparison.Ordinal) || rel.Split('/').Any(p => p is ".." or ""))
@@ -5363,6 +5352,8 @@ Answer in English, whatever language the question is in, unless the user asks fo
         string source, string stage, Dictionary<string, string> proposed, HashSet<string>? removed = null)
     {
         StageBudget budget = new();
+        // the folders of the stage are links into the project (LinkDirectory): the engine may follow them into it, and only for this stage
+        Ample.Audio.Engine.EngineFiles.AllowLinks(stage, source);
         HashSet<string> dirs = new(StringComparer.OrdinalIgnoreCase) { string.Empty };
 
         // the folder of a file that the proposal deletes is a real folder of the stage (never a link to the project),
@@ -5448,20 +5439,20 @@ Answer in English, whatever language the question is in, unless the user asks fo
             // try the next way
         }
 
-        long size = Directory.EnumerateFiles(target, "*", SearchOption.AllDirectories).Sum(x => new FileInfo(x).Length);
+        long size = Ample.Audio.IO.LinkWalk.Files(target).Sum(x => new FileInfo(x).Length);
         if (size > budget.Left)
         {
             throw new StageException($"The folder {Path.GetFileName(target)} could not be linked and is too big to copy ({size / 1_000_000} MB).");
         }
 
         budget.Left -= size;
-        foreach (string dir in Directory.EnumerateDirectories(target, "*", SearchOption.AllDirectories))
+        foreach (string dir in Ample.Audio.IO.LinkWalk.Folders(target))
         {
             Directory.CreateDirectory(Path.Combine(link, Path.GetRelativePath(target, dir)));
         }
 
         Directory.CreateDirectory(link);
-        foreach (string file in Directory.EnumerateFiles(target, "*", SearchOption.AllDirectories))
+        foreach (string file in Ample.Audio.IO.LinkWalk.Files(target))
         {
             File.Copy(file, Path.Combine(link, Path.GetRelativePath(target, file)), true);
         }
@@ -5475,12 +5466,10 @@ Answer in English, whatever language the question is in, unless the user asks fo
 
     internal static void DeleteStage(string root)
     {
-        foreach (string d in Directory.EnumerateDirectories(root, "*", SearchOption.AllDirectories).OrderByDescending(x => x.Length).ToList())
+        Ample.Audio.Engine.EngineFiles.ForgetLinks(root);
+        foreach (string d in Ample.Audio.IO.LinkWalk.FolderLinks(root))
         {
-            if (Directory.Exists(d) && new DirectoryInfo(d).Attributes.HasFlag(FileAttributes.ReparsePoint))
-            {
-                Directory.Delete(d, false);
-            }
+            if (Directory.Exists(d)) Directory.Delete(d, false);
         }
 
         Directory.Delete(root, true);
@@ -5698,7 +5687,7 @@ Answer in English, whatever language the question is in, unless the user asks fo
 
         foreach ((string path, string text) in rebased)
         {
-            string target = ProjectPath.Resolve(task.ProjectDir, path);
+            string target = Ample.Audio.Engine.EngineFiles.Resolve(task.ProjectDir, path);
             Directory.CreateDirectory(Path.GetDirectoryName(target)!);
             await File.WriteAllTextAsync(target, text).ConfigureAwait(false);
         }

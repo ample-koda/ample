@@ -2,16 +2,15 @@ using System.Globalization;
 using System.Text;
 using System.Text.Json.Nodes;
 using Ample.Core.Abstractions;
-using Ample.Storage.Projects;
 
-namespace Ample.Server;
+namespace Ample.Storage.Projects;
 
 /// <summary>
 /// The notes the AI assistant keeps for later tasks, at two levels: the whole project (taste, agreements, decisions) and one song (what it is for, what was tried). They live in the
 /// <c>.ample</c> folder of the project as Markdown files, never in a song, never in the temporary copy that Codex edits, and they are not part of an export of a song. The assistant reads
 /// and writes them with the tools <c>ample_memory_read</c> and <c>ample_memory_write</c>; the owner can edit the files too.
 /// </summary>
-internal static class AiMemory
+public static class AiMemory
 {
     /// <summary>The longest text one write may bring.</summary>
     public const int MaxWrite = 6_000;
