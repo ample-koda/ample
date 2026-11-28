@@ -31,6 +31,8 @@ internal static class DapCommands
         private string program = string.Empty;
         private string project = string.Empty;
         private BuildDebugger? debugger;   // the one debugger of a build, shared with other hosts (stops, steps, frames)
+        // the breakpoints whose condition cannot be read (they stop every time): path + line -> why; said in the debug console at their first stop
+        private readonly System.Collections.Concurrent.ConcurrentDictionary<string, string> unreadable = new(Ample.Core.Abstractions.PathNames.Comparer);
         private Task? build;
 
         // made on the message loop at the first request that needs it; the build's thread only reads it after configurationDone
@@ -156,6 +158,7 @@ internal static class DapCommands
             string path = Path.GetFullPath((string?)args?["source"]?["path"] ?? string.Empty);
             HashSet<int> lines = [];
             Dictionary<int, string> conditions = [];
+            Dictionary<int, string> problems = [];
             JsonArray verified = [];
             foreach (JsonNode? bp in args?["breakpoints"]?.AsArray() ?? [])
             {
@@ -167,7 +170,11 @@ internal static class DapCommands
                 JsonObject answer = new() { ["verified"] = problem is null, ["line"] = line };
                 if (problem is not null) answer["message"] = problem;   // a condition that cannot be read is said
                 verified.Add(answer);
+                if (problem is not null) problems[line] = problem;
             }
+
+            foreach (string key in unreadable.Keys.Where(k => k.StartsWith(path + "\n", Ample.Core.Abstractions.PathNames.Comparison))) unreadable.TryRemove(key, out _);
+            foreach ((int line, string problem) in problems) unreadable[UnreadableKey(path, line)] = problem;
 
             Debugger.SetBreakpoints(path, lines);
             Debugger.SetConditions(path, conditions);
@@ -201,12 +208,27 @@ internal static class DapCommands
         }
 
         /// <summary>Called on the build's thread when the shared debugger makes the build wait (a breakpoint, a step or the entry).</summary>
-        private void OnPaused(DebugPause pause) => Event("stopped", new JsonObject
+        private void OnPaused(DebugPause pause)
         {
-            ["reason"] = pause.Reason,
-            ["threadId"] = 1,
-            ["allThreadsStopped"] = true,
-        });
+            // a breakpoint whose condition cannot be read stops every time: its first stop says why in the debug console, next to the grey breakpoint
+            if (pause.Reason == "breakpoint" && unreadable.TryRemove(UnreadableKey(pause.File, pause.Line), out string? why))
+            {
+                Event("output", new JsonObject
+                {
+                    ["category"] = "console",
+                    ["output"] = $"The condition of the breakpoint at {Path.GetFileName(pause.File)}:{pause.Line} cannot be read, so it stops every time. {why}\n",
+                });
+            }
+
+            Event("stopped", new JsonObject
+            {
+                ["reason"] = pause.Reason,
+                ["threadId"] = 1,
+                ["allThreadsStopped"] = true,
+            });
+        }
+
+        private static string UnreadableKey(string path, int line) => path + "\n" + line.ToString(System.Globalization.CultureInfo.InvariantCulture);
 
         private string ResolveFile(string origin)
         {
