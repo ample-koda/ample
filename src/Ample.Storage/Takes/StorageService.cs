@@ -492,14 +492,41 @@ public sealed partial class StorageService(Takebank bank, string projectRoot, st
     /// <summary>Plans a clean-up (a dry run): the takes to tombstone and the blobs that go with them, never anything protected.</summary>
     /// <param name="includeReasons">Which reclaimable reasons to include (null: all).</param>
     /// <param name="tempFolders">Temporary working folders (of finished AI tasks, older temporary files) that may go too, with their size.</param>
-    public StorageCleanPlan Plan(IReadOnlySet<string>? includeReasons = null, IReadOnlyList<(string Path, long Bytes)>? tempFolders = null)
+    public StorageCleanPlan Plan(IReadOnlySet<string>? includeReasons = null, IReadOnlyList<(string Path, long Bytes)>? tempFolders = null) =>
+        Plan(includeReasons, tempFolders, null);
+
+    // the protections a clean-up of one song lifts: those that only keep a cache warm. Chosen, final and baked takes stay, also for the song.
+    private static readonly string[] SongClearable = ["current", "input", "recent", "kept", "superseded", "missing"];
+
+    /// <summary>Whether a take is cleared by a clean-up of one song: it belongs to one of the song's blocks and only cache rules keep it.</summary>
+    /// <param name="take">The take as classified.</param>
+    /// <param name="songBlocks">The names of the song's blocks.</param>
+    /// <returns>True when it goes.</returns>
+    public static bool ClearableForSong(StorageTake take, IReadOnlySet<string> songBlocks)
+    {
+        ArgumentNullException.ThrowIfNull(take);
+        ArgumentNullException.ThrowIfNull(songBlocks);
+        return songBlocks.Contains(take.Block) && (!take.Protected || SongClearable.Contains(take.Reason));
+    }
+
+    /// <summary>
+    /// Plans the clean-up of one song's takes (Tools menu of the Studio): every take of its blocks that only a cache rule keeps (current, input,
+    /// recent, kept), never a chosen, final or baked one. A block name is project-wide, so a block of the same name in another song loses its takes too.
+    /// </summary>
+    /// <param name="songBlocks">The names of the song's blocks.</param>
+    /// <returns>The dry run.</returns>
+    public StorageCleanPlan PlanSong(IReadOnlySet<string> songBlocks) => Plan(null, null, songBlocks);
+
+    private StorageCleanPlan Plan(IReadOnlySet<string>? includeReasons, IReadOnlyList<(string Path, long Bytes)>? tempFolders, IReadOnlySet<string>? songBlocks)
     {
         StorageSettings.EnsureReadable(projectRoot);
         DataMap map = LoadData();
         List<StorageTake> takes = Classify(map);
-        HashSet<string> keepData = [.. takes.Where(t => t.Protected).SelectMany(t => map.DataOf(t.TakeId))];
-        List<StorageTake> victims = [.. takes.Where(t => !t.Protected && (includeReasons is null || includeReasons.Contains(t.Reason)))];
+        List<StorageTake> victims = songBlocks is null
+            ? [.. takes.Where(t => !t.Protected && (includeReasons is null || includeReasons.Contains(t.Reason)))]
+            : [.. takes.Where(t => ClearableForSong(t, songBlocks))];
         HashSet<string> victimIds = [.. victims.Select(v => v.TakeId)];
+        HashSet<string> keepData = [.. takes.Where(t => t.Protected && !victimIds.Contains(t.TakeId)).SelectMany(t => map.DataOf(t.TakeId))];
         // a blob that a take outside the plan (or a tombstoned-later take) still uses stays
         HashSet<string> stillUsed = [.. takes.Where(t => !victimIds.Contains(t.TakeId)).SelectMany(t => map.DataOf(t.TakeId)), .. keepData];
         List<string> dataIds = [.. victims.SelectMany(v => map.DataOf(v.TakeId)).Distinct(StringComparer.Ordinal).Where(d => !stillUsed.Contains(d) && map.Exists(d)).Order(StringComparer.Ordinal)];
@@ -520,7 +547,19 @@ public sealed partial class StorageService(Takebank bank, string projectRoot, st
     /// <param name="plan">The dry run.</param>
     /// <param name="progress">Progress receiver.</param>
     /// <param name="cancellationToken">Cancellation; stops between blobs and leaves a consistent store.</param>
-    public async Task<StorageProgress> RunAsync(StorageCleanPlan plan, IProgress<StorageProgress>? progress, CancellationToken cancellationToken)
+    public Task<StorageProgress> RunAsync(StorageCleanPlan plan, IProgress<StorageProgress>? progress, CancellationToken cancellationToken) =>
+        RunAsync(plan, progress, null, cancellationToken);
+
+    /// <summary>Runs a planned clean-up of one song (<see cref="PlanSong"/>), checked again against a fresh classification with the same song rule.</summary>
+    /// <param name="plan">The dry run.</param>
+    /// <param name="songBlocks">The names of the song's blocks, as for the plan.</param>
+    /// <param name="progress">Progress receiver.</param>
+    /// <param name="cancellationToken">Cancellation.</param>
+    /// <returns>The final progress.</returns>
+    public Task<StorageProgress> RunSongAsync(StorageCleanPlan plan, IReadOnlySet<string> songBlocks, IProgress<StorageProgress>? progress, CancellationToken cancellationToken) =>
+        RunAsync(plan, progress, songBlocks ?? throw new ArgumentNullException(nameof(songBlocks)), cancellationToken);
+
+    private async Task<StorageProgress> RunAsync(StorageCleanPlan plan, IProgress<StorageProgress>? progress, IReadOnlySet<string>? songBlocks, CancellationToken cancellationToken)
     {
         cancellationToken.ThrowIfCancellationRequested();
         StorageSettings.EnsureReadable(projectRoot);
@@ -528,9 +567,9 @@ public sealed partial class StorageService(Takebank bank, string projectRoot, st
         string? archive = CheckArchive(settings.ArchivePath);
         DataMap map = LoadData();
         List<StorageTake> fresh = Classify(map);
-        HashSet<string> allowed = [.. fresh.Where(t => !t.Protected).Select(t => t.TakeId)];
+        HashSet<string> allowed = [.. fresh.Where(t => songBlocks is null ? !t.Protected : ClearableForSong(t, songBlocks)).Select(t => t.TakeId)];
         List<string> takeIds = [.. plan.TakeIds.Where(allowed.Contains)];
-        HashSet<string> keep = [.. fresh.Where(t => t.Protected || !takeIds.Contains(t.TakeId)).SelectMany(t => map.DataOf(t.TakeId))];
+        HashSet<string> keep = [.. fresh.Where(t => !takeIds.Contains(t.TakeId)).SelectMany(t => map.DataOf(t.TakeId))];
         List<string> blobs = [.. plan.DataIds.Where(d => !keep.Contains(d) && bank.DataExists(d))];
         long total = blobs.Sum(bank.DiskSizeOfData);
         int done = 0;

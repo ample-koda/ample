@@ -102,6 +102,47 @@ public sealed class StorageServiceTests
         }
     }
 
+    private static async Task<string> MakeForAsync(Takebank bank, string block, string settings, string sound)
+    {
+        TakeTicket ticket = await bank.BeginAsync(TakeFixtures.Plan("block:" + block, settings) with { BlockPath = block });
+        TakeRecord take = await ticket.CommitAsync([("audio", TakeFixtures.Bytes(sound))]);
+        return take.TakeId;
+    }
+
+    [Fact]
+    public async Task Clearing_a_song_removes_its_current_takes_but_not_other_songs_or_baked_takes()
+    {
+        // Tools > Clear the takes of this song (owner, 2026-11-27): the current take of the song's blocks goes too, a take named in a source stays
+        (string root, Takebank bank) = await TakeFixtures.NewBankAsync();
+        try
+        {
+            string melody = await MakeForAsync(bank, "melody", "{\"v\":1}", "melody sound");
+            string drums = await MakeForAsync(bank, "drums", "{\"v\":1}", "drums sound");
+            string baked = await MakeForAsync(bank, "pad", "{\"v\":1}", "pad sound");
+            string other = await MakeForAsync(bank, "other", "{\"v\":1}", "the other song");
+            File.WriteAllText(Path.Combine(root, "song.amplet"), "# baked: " + baked + "\n");
+            HashSet<string> song = new(StringComparer.Ordinal) { "melody", "drums", "pad" };
+            StorageService service = Service(root, bank);
+            Assert.Empty(service.Plan().TakeIds);   // the ordinary clean-up keeps every current take
+
+            StorageCleanPlan plan = service.PlanSong(song);
+            Assert.Equal(new[] { drums, melody }.Order(StringComparer.Ordinal), plan.TakeIds);
+            Assert.True(plan.Bytes > 0);
+            StorageProgress done = await service.RunSongAsync(plan, song, null, CancellationToken.None);
+            Assert.Equal(plan.Bytes, done.Bytes);
+            Assert.True(bank.GetTake(melody).Tombstoned);
+            Assert.True(bank.GetTake(drums).Tombstoned);
+            Assert.False(bank.GetTake(baked).Tombstoned);   // baked: named in a source
+            Assert.False(bank.GetTake(other).Tombstoned);   // a block of another song
+            Assert.All(bank.GetTake(other).Data, d => Assert.True(bank.DataExists(d.DataId)));
+            Assert.Empty(service.PlanSong(song).TakeIds);
+        }
+        finally
+        {
+            TakeFixtures.Cleanup(root);
+        }
+    }
+
     [Fact]
     public async Task The_overview_adds_up_and_the_settings_have_defaults_and_can_be_saved()
     {
