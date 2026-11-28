@@ -26,8 +26,39 @@ export const EMO = {
 const note = (x, y, c, d) => `<g class="nt" style="--dx:${d}px;--rot:${d > 0 ? 25 : -20}deg"><ellipse cx="${x}" cy="${y}" rx="7" ry="5" fill="${c}" transform="rotate(-20 ${x} ${y})"/><path d="M${x + 6} ${y - 2}V${y - 20}q6 2 8 8" fill="none" stroke="${c}" stroke-width="3" stroke-linecap="round"/></g>`;
 const heart = (x, y) => `<path class="heart" d="M${x} ${y + 6}c-9-6-12-12-7-16 3-2 6-1 7 3 1-4 4-5 7-3 5 4 2 10-7 16z"/>`;
 
+let uid = 0;
+// Bare metal fire: the body (everything teal) is filled with this vertical gradient from y=40 to y=200;
+// outside bare metal every stop is teal, so the picture is unchanged. The stop colours fade in 0.6 s (CSS)
+const FIRE = [['yellow', 0, '#FFD25A'], ['orange', 0.16, '#FF9A3D'], ['red', 0.40, '#FF4F6A'], ['teal', 0.68, '#19E3C8']];
+const fireDefs = (id) => `<defs>
+    <linearGradient id="kf${id}" class="fire" gradientUnits="userSpaceOnUse" x1="0" y1="40" x2="0" y2="200">
+      ${FIRE.map(([n, o, c]) => `<stop class="fs fs-${n}" offset="${o}" style="--fc:${c}"/>`).join('')}<stop class="fs fs-end" offset="1"/>
+    </linearGradient>
+  <linearGradient id="ks${id}" gradientUnits="userSpaceOnUse" x1="0" y1="124" x2="0" y2="139">
+    <stop offset="0" stop-color="#FF4FD8"/>
+    <stop offset=".36" stop-color="#FF4FD8"/>
+    <stop offset=".36" stop-color="#FFE05A"/>
+    <stop offset=".64" stop-color="#FFE05A"/>
+    <stop offset=".64" stop-color="#2DE2FF"/>
+    <stop offset="1" stop-color="#2DE2FF"/>
+    </linearGradient>
+  <linearGradient id="kh${id}" gradientUnits="userSpaceOnUse" x1="115" y1="0" x2="133" y2="0">
+    <stop offset="0" stop-color="#000" stop-opacity=".33"/>
+    <stop offset=".3" stop-color="#000" stop-opacity="0"/>
+    <stop offset=".45" stop-color="#fff" stop-opacity=".25"/>
+    <stop offset="1" stop-color="#000" stop-opacity=".38"/>
+    </linearGradient>
+    </defs>`;
+const sweatband = (id) => `<g class="sweat" aria-hidden="true">
+    <rect x="115" y="124" width="18" height="15" rx="3.5" fill="url(#ks${id})"/>
+    <rect x="115" y="124" width="18" height="15" rx="3.5" fill="url(#kh${id})"/>
+    <path d="M118 125V138M121 125V138M124 125V138M127 125V138M130 125V138" stroke="rgba(8,32,31,.19)" stroke-width=".8"/>
+    <rect x="115" y="124" width="18" height="15" rx="3.5" fill="none" stroke="rgba(8,32,31,.5)" stroke-width="1.2"/>
+    </g>`;
+
 export function kodaMarkup(label = 'Koda, a teal eighth note with a face') {
-  return `<svg class="pet" viewBox="0 0 260 240" data-emo="neutral" data-eyes="open" role="img" aria-label="${label}">
+  const id = ++uid;
+  return `<svg class="pet" viewBox="0 0 260 240" data-emo="neutral" data-eyes="open" role="img" aria-label="${label}" style="--k-fire:url(#kf${id})">${fireDefs(id)}
   <ellipse class="shadow" cx="130" cy="222" rx="56" ry="7"/>
   <path class="wave" d="M60 222H200"/>
   <path class="tail glow" d=""/>
@@ -37,6 +68,7 @@ export function kodaMarkup(label = 'Koda, a teal eighth note with a face') {
     <path class="tealline glow beam" pathLength="100" d="M124 52L205 70" style="stroke-width:13;stroke-linecap:butt"/>
     <g class="note1">
       <path class="tealline glow" d="M124 164V52" style="stroke-width:9"/>
+      ${sweatband(id)}
       <g class="h1">
         <ellipse class="teal glow" cx="92" cy="172" rx="36" ry="26" transform="rotate(-20 92 172)"/>
         <ellipse class="blush" cx="66" cy="182" rx="8" ry="5"/><ellipse class="blush" cx="117" cy="168" rx="8" ry="5"/>
@@ -125,6 +157,7 @@ export class Koda {
     host.innerHTML = kodaMarkup(label);
     this.host = host;
     this.svg = host.querySelector('svg');
+    this.fire = [...this.svg.querySelectorAll('.fs-orange, .fs-red, .fs-teal')];
     this.all = this.svg.querySelector('.all');
     this.tailEl = this.svg.querySelector('.tail');
     this.mouth = this.svg.querySelector('.mouthpath');
@@ -174,7 +207,7 @@ export class Koda {
   setRisk(unsafe, bare = false) {
     const was = !!this.unsafe;
     this.unsafe = !!unsafe;
-    if (unsafe && bare) this.svg.dataset.mode = 'bare'; else delete this.svg.dataset.mode;   // bare metal: the headband and the glow go from red towards purple and pink
+    if (unsafe && bare) this.svg.dataset.mode = 'bare'; else delete this.svg.dataset.mode;   // bare metal: the body burns (a flickering fire gradient) and a sweatband shows; the headband stays
     if (this.unsafe) this.svg.dataset.risk = 'unsafe'; else delete this.svg.dataset.risk;
     this.cfg = this.#tail(TAILS[this.emotion] ?? TAILS.neutral);
     if (was !== this.unsafe) this.#transform(this.unsafe);
@@ -203,6 +236,7 @@ export class Koda {
   setVariant(n) { this.svg.dataset.cv = String(((Number(n) || 0) % 3 + 3) % 3); }
   pause(flag) { this.paused = !!flag; if (!flag) wake(); }
   step(t) {
+    this.#flicker(t);
     // where the tail is fixed, with the turn and the movement of the body (the animation of the picture) taken into account
     const css = getComputedStyle(this.all).transform;
     let a = 1, b = 0, c = 0, d = 1, e = 0, f = 0;
@@ -214,6 +248,15 @@ export class Koda {
     if (this.prev) { dx = (rect.left - this.prev.left) * k; dy = (rect.top - this.prev.top) * k; if (Math.abs(dx) + Math.abs(dy) > 200) dx = dy = 0; }
     this.prev = rect;
     this.tailEl.setAttribute('d', stepTail(this.tail, { bx: ox + a * px + c * py + e, by: oy + b * px + d * py + f, rot: Math.atan2(b, a), t, dx, dy, cfg: this.cfg, still: still() }));
+  }
+  /** Fire: the stops of orange, red and teal sway a little (two sines each); only offsets change, and only in bare metal (static for reduced motion). */
+  #flicker(t) {
+    const bare = this.svg.dataset.mode === 'bare';
+    if (!bare && !this.flicked) return;
+    const s = still() || !bare ? 0 : t / 1000;
+    const base = [0.16, 0.40, 0.68], sp = [[7.1, 13.3], [5.3, 11.7], [4.1, 9.2]];
+    this.fire.forEach((st, i) => st.setAttribute('offset', (base[i] + (s ? 0.05 * Math.sin(s * sp[i][0] + i) + 0.025 * Math.sin(s * sp[i][1] + 2 * i) : 0)).toFixed(4)));
+    this.flicked = bare;
   }
   destroy() { instances.delete(this); this.host.replaceChildren(); }
 }
