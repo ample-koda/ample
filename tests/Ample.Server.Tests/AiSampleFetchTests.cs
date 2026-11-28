@@ -47,4 +47,38 @@ public sealed class AiSampleFetchTests
     {
         Assert.Contains(Routes.Catalog, op => op.Method == "GET" && op.Path == "/api/ai/context/fetch-sample");
     }
+
+    [Fact]
+    public async Task A_licence_page_is_read_up_to_its_limit_also_when_the_server_names_no_length()
+    {
+        // a page without a Content-Length that never ends: only the limit is read, the rest never reaches memory
+        Endless page = new();
+        string body = await SampleLicence.ReadPageAsync(page, 1000, CancellationToken.None);
+        Assert.Equal(1000, body.Length);
+        Assert.True(page.Served <= 1000 + 81920, $"read {page.Served} bytes");
+        Assert.Equal("short", await SampleLicence.ReadPageAsync(new MemoryStream("short"u8.ToArray()), 1000, CancellationToken.None));
+    }
+
+    private sealed class Endless : Stream
+    {
+        public long Served { get; private set; }
+
+        public override bool CanRead => true;
+        public override bool CanSeek => false;
+        public override bool CanWrite => false;
+        public override long Length => throw new NotSupportedException();
+        public override long Position { get => Served; set => throw new NotSupportedException(); }
+
+        public override int Read(byte[] buffer, int offset, int count)
+        {
+            Array.Fill(buffer, (byte)'a', offset, count);
+            Served += count;
+            return count;
+        }
+
+        public override void Flush() { }
+        public override long Seek(long offset, SeekOrigin origin) => throw new NotSupportedException();
+        public override void SetLength(long value) => throw new NotSupportedException();
+        public override void Write(byte[] buffer, int offset, int count) => throw new NotSupportedException();
+    }
 }

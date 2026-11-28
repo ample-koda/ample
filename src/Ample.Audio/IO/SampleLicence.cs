@@ -37,6 +37,30 @@ public static partial class SampleLicence
         return zero.Success ? (true, "CC0 1.0", "https://creativecommons.org/publicdomain/zero/1.0/") : (true, "Public Domain Mark 1.0", "https://creativecommons.org/publicdomain/mark/1.0/");
     }
 
+    /// <summary>
+    /// Reads a licence page as text, at most <paramref name="limit"/> bytes, counting what really arrives: a server that names no length (or a wrong one)
+    /// cannot make the whole page land in memory. What is past the limit is not read.
+    /// </summary>
+    /// <param name="page">The body of the response.</param>
+    /// <param name="limit">The most bytes that are read.</param>
+    /// <param name="cancellationToken">Cancellation.</param>
+    /// <returns>The text of the bytes that were read (UTF-8).</returns>
+    public static async Task<string> ReadPageAsync(Stream page, int limit, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(page);
+        ArgumentOutOfRangeException.ThrowIfNegative(limit);
+        byte[] buffer = new byte[limit];
+        int got = 0;
+        while (got < limit)
+        {
+            int read = await page.ReadAsync(buffer.AsMemory(got, limit - got), cancellationToken).ConfigureAwait(false);
+            if (read == 0) break;
+            got += read;
+        }
+
+        return System.Text.Encoding.UTF8.GetString(buffer, 0, got);
+    }
+
     /// <summary>Gets a value that says whether a page (or the metadata of an item) links a file: its file name appears on it, so the licence that was read belongs to that file.</summary>
     /// <param name="body">The page text or metadata.</param>
     /// <param name="file">The address of the file.</param>

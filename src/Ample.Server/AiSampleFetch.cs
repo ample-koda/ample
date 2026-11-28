@@ -43,8 +43,10 @@ internal sealed partial class AiService
                 return new JsonObject { ["ok"] = false, ["note"] = $"The page could not be read ({(int)pageResponse.StatusCode}) or it moved to another site." };
             }
 
-            string body = await pageResponse.Content.ReadAsStringAsync(ct).ConfigureAwait(false);
-            (bool ok, string licence, string evidence) = SampleLicence.Check(body.Length > 2_000_000 ? body[..2_000_000] : body);
+            // at most 2 MB of the page, counted as it arrives (a page without a Content-Length is not read whole into memory)
+            await using Stream pageStream = await pageResponse.Content.ReadAsStreamAsync(ct).ConfigureAwait(false);
+            string body = await SampleLicence.ReadPageAsync(pageStream, 2_000_000, ct).ConfigureAwait(false);
+            (bool ok, string licence, string evidence) = SampleLicence.Check(body);
             if (ok && !SampleLicence.Links(body, file))
             {
                 const string other = "That page does not link this file, so its licence may be of another sound. Give the file that the page offers.";
