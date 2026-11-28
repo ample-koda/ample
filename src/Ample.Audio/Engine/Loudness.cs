@@ -13,14 +13,33 @@ public static class Loudness
     public static double? IntegratedLufs(IReadOnlyList<short[]> channels, int sampleRate)
     {
         ArgumentNullException.ThrowIfNull(channels);
+        if (channels.Count == 0) throw new ArgumentException("A loudness measurement needs at least one channel.", nameof(channels));
+        return channels[0].Length < sampleRate * 400 / 1000 ? null : IntegratedLufsOfWeighted([.. channels.Select(c => KWeight(c, sampleRate))], sampleRate);
+    }
+
+    /// <summary>Gets the integrated loudness of mono float samples in -1..1 (the quality check of Ample.Storage measures with it: one function, Z26).</summary>
+    /// <param name="samples">The samples.</param>
+    /// <param name="sampleRate">The sample rate.</param>
+    public static double? IntegratedLufs(float[] samples, int sampleRate)
+    {
+        ArgumentNullException.ThrowIfNull(samples);
+        return samples.Length < sampleRate * 400 / 1000 ? null : IntegratedLufsOfWeighted([KWeight(ToDouble(samples), sampleRate)], sampleRate);
+    }
+
+    /// <summary>Gets the integrated loudness of channels that are already K-weighted (<see cref="KWeight(double[], int)"/>), or null when too short or below the gate.</summary>
+    /// <param name="weighted">The K-weighted channels (equally weighted).</param>
+    /// <param name="sampleRate">The sample rate.</param>
+    public static double? IntegratedLufsOfWeighted(IReadOnlyList<double[]> weighted, int sampleRate)
+    {
+        SameLength(weighted);
+        ArgumentNullException.ThrowIfNull(weighted);
         int block = sampleRate * 400 / 1000, hop = sampleRate * 100 / 1000;
-        int length = channels[0].Length;
-        if (length < block)
+        int length = weighted[0].Length;
+        if (length < block || block <= 0 || hop <= 0)
         {
             return null;
         }
 
-        double[][] weighted = [.. channels.Select(c => KWeight(c, sampleRate))];
         List<double> energies = [];
         for (int start = 0; start + block <= length; start += hop)
         {
@@ -51,8 +70,163 @@ public static class Loudness
         return gated.Count == 0 ? null : Lufs(gated.Average());
     }
 
-    private static double[] KWeight(short[] x, int rate)
+    /// <summary>
+    /// Gets the highest short-term loudness (a 3 second window, a new one every 100 ms, no gating, ITU-R BS.1770 / EBU R128) of one or more channels,
+    /// or null when the sound is shorter than the window or silent.
+    /// </summary>
+    /// <param name="channels">The channels (equally weighted).</param>
+    /// <param name="sampleRate">The sample rate.</param>
+    public static double? ShortTermMaxLufs(IReadOnlyList<short[]> channels, int sampleRate)
     {
+        ArgumentNullException.ThrowIfNull(channels);
+        if (channels.Count == 0) throw new ArgumentException("A loudness measurement needs at least one channel.", nameof(channels));
+        return channels[0].Length < sampleRate * 3 ? null : ShortTermMaxLufsOfWeighted([.. channels.Select(c => KWeight(c, sampleRate))], sampleRate);
+    }
+
+    /// <summary>Gets the highest short-term loudness of channels that are already K-weighted (see <see cref="ShortTermMaxLufs"/>).</summary>
+    /// <param name="weighted">The K-weighted channels (equally weighted).</param>
+    /// <param name="sampleRate">The sample rate.</param>
+    public static double? ShortTermMaxLufsOfWeighted(IReadOnlyList<double[]> weighted, int sampleRate)
+    {
+        SameLength(weighted);
+        ArgumentNullException.ThrowIfNull(weighted);
+        int window = sampleRate * 3, hop = sampleRate / 10, length = weighted[0].Length;
+        if (length < window || hop <= 0)
+        {
+            return null;
+        }
+
+        double[][] prefix = [.. weighted.Select(c =>
+        {
+            double[] sums = new double[c.Length + 1];
+            for (int i = 0; i < c.Length; i++)
+            {
+                sums[i + 1] = sums[i] + (c[i] * c[i]);
+            }
+
+            return sums;
+        })];
+        double best = 0;
+        for (int start = 0; start + window <= length; start += hop)
+        {
+            double z = 0;
+            foreach (double[] sums in prefix)
+            {
+                z += (sums[start + window] - sums[start]) / window;
+            }
+
+            best = Math.Max(best, z);
+        }
+
+        return best <= 0 ? null : -0.691 + (10 * Math.Log10(best));
+    }
+
+    /// <summary>
+    /// Gets the true peak in dBTP of one or more channels after ITU-R BS.1770-4/-5 Annex 2: 4 times oversampling with the 48 tap, 4 phase
+    /// interpolating FIR of the annex (its coefficient table, in floating point, so the 12.04 dB attenuation step is not needed), the absolute value,
+    /// and 20 log10. Like libebur128, the result is never below the highest sample (the annex filter reads a lone full sample 0.25 dB low).
+    /// Minus infinity for silence.
+    /// </summary>
+    /// <param name="channels">The channels.</param>
+    public static double TruePeakDb(IReadOnlyList<short[]> channels)
+    {
+        ArgumentNullException.ThrowIfNull(channels);
+        double peak = 0;
+        foreach (short[] x in channels)
+        {
+            peak = Math.Max(peak, TruePeakOf(x, 1 / 32768d));
+        }
+
+        return peak > 0 ? 20 * Math.Log10(peak) : double.NegativeInfinity;
+    }
+
+    /// <summary>
+    /// Gets the true peak of float samples in -1..1 as an amplitude (1 is full scale), by the same Annex 2 rule as <see cref="TruePeakDb"/>: the one function
+    /// for both (the quality check of Ample.Storage measures with it, Z23). For samples that are 16-bit values divided by 32768 the result is the same bits.
+    /// </summary>
+    /// <param name="samples">The samples.</param>
+    public static double TruePeak(float[] samples)
+    {
+        ArgumentNullException.ThrowIfNull(samples);
+        return TruePeakOf(samples, 1);
+    }
+
+    // the Annex 2 rule on one channel, as an amplitude: the samples times scale, the highest sample as the floor
+    private static double TruePeakOf<T>(T[] x, double scale)
+        where T : System.Numerics.INumberBase<T>
+    {
+        double[][] phases = TruePeakPhases;
+        int taps = phases[0].Length;
+        double peak = 0;
+        for (int i = 0; i < x.Length; i++)
+        {
+            peak = Math.Max(peak, Math.Abs(double.CreateTruncating(x[i]) * scale));
+        }
+
+        // the zero-stuffed stream through the filter, also the tail after the last sample (n up to Length + taps - 2)
+        for (int n = 0; n < x.Length + taps - 1; n++)
+        {
+            foreach (double[] h in phases)
+            {
+                double v = 0;
+                for (int j = Math.Max(0, n - x.Length + 1); j < taps && j <= n; j++)
+                {
+                    v += h[j] * double.CreateTruncating(x[n - j]);
+                }
+
+                peak = Math.Max(peak, Math.Abs(v * scale));
+            }
+        }
+
+        return peak;
+    }
+
+    // ITU-R BS.1770-5 (11/2023) Annex 2, the table "order 48, 4-phase, FIR interpolating": phase 3 is phase 0 reversed and phase 2 is phase 1 reversed
+    private static readonly double[] TruePeakPhase0 =
+    [
+        0.0017089843750, 0.0109863281250, -0.0196533203125, 0.0332031250000, -0.0594482421875, 0.1373291015625,
+        0.9721679687500, -0.1022949218750, 0.0476074218750, -0.0266113281250, 0.0148925781250, -0.0083007812500,
+    ];
+
+    private static readonly double[] TruePeakPhase1 =
+    [
+        -0.0291748046875, 0.0292968750000, -0.0517578125000, 0.0891113281250, -0.1665039062500, 0.4650878906250,
+        0.7797851562500, -0.2003173828125, 0.1015625000000, -0.0582275390625, 0.0330810546875, -0.0189208984375,
+    ];
+
+    private static readonly double[][] TruePeakPhases = [TruePeakPhase0, TruePeakPhase1, [.. TruePeakPhase1.Reverse()], [.. TruePeakPhase0.Reverse()]];
+
+    private static double[] KWeight(short[] x, int rate) => KWeight([.. x.Select(v => v / 32768d)], rate);
+
+    private static double[] ToDouble(float[] x)
+    {
+        double[] y = new double[x.Length];
+        for (int i = 0; i < x.Length; i++)
+        {
+            y[i] = x[i];
+        }
+
+        return y;
+    }
+
+    // the channels of one measurement: at least one, all as long as the first (a sum over channels reads them at the same index)
+    private static void SameLength(IReadOnlyList<double[]> channels)
+    {
+        ArgumentNullException.ThrowIfNull(channels);
+        if (channels.Count == 0) throw new ArgumentException("A loudness measurement needs at least one channel.", nameof(channels));
+        if (channels.Any(c => c is null || c.Length != channels[0].Length)) throw new ArgumentException("The channels of a loudness measurement must be equally long.", nameof(channels));
+    }
+
+    /// <summary>
+    /// The K-weighting of ITU-R BS.1770 (a high shelf for the head, then a high-pass at 38 Hz, coefficients derived for the sample rate as in libebur128): the
+    /// one function for the master readout, the normalize and meter blocks and the quality check.
+    /// </summary>
+    /// <param name="x">The samples in -1..1.</param>
+    /// <param name="rate">The sample rate.</param>
+    /// <returns>The weighted samples.</returns>
+    public static double[] KWeight(double[] x, int rate)
+    {
+        ArgumentNullException.ThrowIfNull(x);
         // stage 1: the high shelf of the head, stage 2: a high-pass at 38 Hz (coefficients derived for the sample rate, as in libebur128)
         double f0 = 1681.974450955533, g = 3.999843853973347, q = 0.7071752369554196;
         double k = Math.Tan(Math.PI * f0 / rate), vh = Math.Pow(10, g / 20), vb = Math.Pow(vh, 0.4996667741545416);
@@ -64,7 +238,7 @@ public static class Loudness
         double d = 1 + (k1 / q1) + (k1 * k1);
         double[] highB = [1, -2, 1];
         double[] highA = [1, 2 * ((k1 * k1) - 1) / d, (1 - (k1 / q1) + (k1 * k1)) / d];
-        return Biquad(Biquad([.. x.Select(v => v / 32768d)], shelfB, shelfA), highB, highA);
+        return Biquad(Biquad(x, shelfB, shelfA), highB, highA);
     }
 
     private static double[] Biquad(double[] x, double[] b, double[] a)

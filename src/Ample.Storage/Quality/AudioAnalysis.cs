@@ -1,5 +1,6 @@
 using System.Buffers.Binary;
 using System.Text;
+using Ample.Audio.Engine;
 
 namespace Ample.Storage.Quality;
 
@@ -22,12 +23,39 @@ public sealed record AudioMetrics(int SampleRate, double Seconds, double PeakDb,
 /// <param name="TruePeakDb">Reconstructed peak in dBTP.</param>
 public sealed record LoudnessProfile(double? IntegratedLufs, double? MomentaryMaxLufs, double? ShortTermMaxLufs, double? LoudnessRange, double TruePeakDb);
 
-/// <summary>Plain audio measurements on mono samples, written for clarity: the same numbers on every machine up to floating point rounding.</summary>
+/// <summary>
+/// Plain audio measurements, written for clarity: the same numbers on every machine up to floating point rounding. A stereo take is measured per channel (peaks,
+/// clipping and DC of the worse channel, loudness as BS.1770 sums the channel energies), as the master readout of the command line does (605-A, 2026-11-28).
+/// </summary>
 public static class AudioAnalysis
 {
-    /// <summary>Reads 16-bit PCM WAV (1 or 2 channels, mixed down to mono) as floats in -1..1.</summary>
+    /// <summary>Reads 16-bit PCM WAV (1 or 2 channels, mixed down to mono) as floats in -1..1: for analyses of pitch, tempo and the like.</summary>
     /// <exception cref="InvalidDataException">The data is not 16-bit PCM WAV.</exception>
     public static (float[] Samples, int SampleRate) ReadWav(ReadOnlySpan<byte> bytes)
+    {
+        (float[][] channels, int rate) = ReadChannels(bytes);
+        return (Mix(channels), rate);
+    }
+
+    /// <summary>The mono mixdown of channels (their mean).</summary>
+    public static float[] Mix(IReadOnlyList<float[]> channels)
+    {
+        ArgumentNullException.ThrowIfNull(channels);
+        if (channels.Count == 1) return channels[0];
+        float[] samples = new float[channels.Min(c => c.Length)];
+        for (int i = 0; i < samples.Length; i++)
+        {
+            float sum = 0;
+            foreach (float[] c in channels) sum += c[i];
+            samples[i] = sum / channels.Count;
+        }
+
+        return samples;
+    }
+
+    /// <summary>Reads 16-bit PCM WAV (1 or 2 channels) as floats in -1..1, one array per channel: for the measurements of level and loudness.</summary>
+    /// <exception cref="InvalidDataException">The data is not 16-bit PCM WAV.</exception>
+    public static (float[][] Channels, int SampleRate) ReadChannels(ReadOnlySpan<byte> bytes)
     {
         if (bytes.Length < 44 || Encoding.ASCII.GetString(bytes[..4]) != "RIFF" || Encoding.ASCII.GetString(bytes.Slice(8, 4)) != "WAVE")
         {
@@ -60,19 +88,16 @@ public static class AudioAnalysis
 
                 int available = Math.Min(size < 0 ? int.MaxValue : size, bytes.Length - body);
                 int frames = available / (2 * channels);
-                float[] samples = new float[frames];
+                float[][] all = [.. Enumerable.Range(0, channels).Select(_ => new float[frames])];
                 for (int i = 0; i < frames; i++)
                 {
-                    float sum = 0;
                     for (int c = 0; c < channels; c++)
                     {
-                        sum += BinaryPrimitives.ReadInt16LittleEndian(bytes[(body + ((i * channels) + c) * 2)..]) / 32768f;
+                        all[c][i] = BinaryPrimitives.ReadInt16LittleEndian(bytes[(body + ((i * channels) + c) * 2)..]) / 32768f;
                     }
-
-                    samples[i] = sum / channels;
                 }
 
-                return (samples, rate);
+                return (all, rate);
             }
 
             pos = body + size + (size & 1);
@@ -81,45 +106,60 @@ public static class AudioAnalysis
         throw new InvalidDataException("The WAV file has no audio data.");
     }
 
-    /// <summary>Measures samples.</summary>
-    public static AudioMetrics Measure(float[] samples, int sampleRate)
+    /// <summary>Measures mono samples.</summary>
+    public static AudioMetrics Measure(float[] samples, int sampleRate) => Measure([samples], sampleRate);
+
+    /// <summary>Measures the channels of a take: peaks, clipping and DC of the worse channel, the loudness of all channels together, silence where every channel is quiet.</summary>
+    public static AudioMetrics Measure(IReadOnlyList<float[]> channels, int sampleRate)
     {
-        ArgumentNullException.ThrowIfNull(samples);
-        double seconds = samples.Length / (double)sampleRate;
+        ArgumentNullException.ThrowIfNull(channels);
+        if (channels.Count == 0) throw new ArgumentException("There is no channel to measure.", nameof(channels));
+        double seconds = channels[0].Length / (double)sampleRate;
         double peak = 0;
-        double sum = 0;
+        double dc = 0;
         int clipped = 0;
-        int run = 0;
-        foreach (float s in samples)
+        foreach (float[] samples in channels)
         {
-            double a = Math.Abs(s);
-            peak = Math.Max(peak, a);
-            sum += s;
-            if (a >= 0.9999)
+            double sum = 0;
+            int run = 0;
+            foreach (float s in samples)
             {
-                run++;
-                if (run == 3)
+                double a = Math.Abs(s);
+                peak = Math.Max(peak, a);
+                sum += s;
+                if (a >= 0.9999)
                 {
-                    clipped++;
+                    run++;
+                    if (run == 3)
+                    {
+                        clipped++;
+                    }
+                }
+                else
+                {
+                    run = 0;
                 }
             }
-            else
-            {
-                run = 0;
-            }
+
+            double own = samples.Length == 0 ? 0 : sum / samples.Length;
+            if (Math.Abs(own) > Math.Abs(dc)) dc = own;
         }
 
-        double dc = samples.Length == 0 ? 0 : sum / samples.Length;
-        return new AudioMetrics(sampleRate, seconds, Db(peak), Db(TruePeak(samples)), clipped, dc, Lufs(samples, sampleRate), LongestSilence(samples, sampleRate));
+        double truePeak = channels.Max(TruePeak);
+        return new AudioMetrics(sampleRate, seconds, Db(peak), Db(truePeak), clipped, dc, Lufs(channels, sampleRate), LongestSilence(channels, sampleRate));
     }
 
     /// <summary>The full EBU R128 profile of mono samples.</summary>
-    public static LoudnessProfile Profile(float[] samples, int sampleRate)
+    public static LoudnessProfile Profile(float[] samples, int sampleRate) => Profile([samples], sampleRate);
+
+    /// <summary>The full EBU R128 profile of the channels of a take (BS.1770: the energies of the channels are summed).</summary>
+    public static LoudnessProfile Profile(IReadOnlyList<float[]> channels, int sampleRate)
     {
-        ArgumentNullException.ThrowIfNull(samples);
-        double[] w = KWeight(samples, sampleRate);
-        double[] momentary = BlockLoudness(w, (int)(0.4 * sampleRate), (int)(0.1 * sampleRate));
-        double[] shortTerm = BlockLoudness(w, 3 * sampleRate, sampleRate);
+        ArgumentNullException.ThrowIfNull(channels);
+        if (channels.Count == 0) throw new ArgumentException("There is no channel to measure.", nameof(channels));
+        double[][] weighted = [.. channels.Select(c => Loudness.KWeight([.. c.Select(v => (double)v)], sampleRate))];   // one K-weighting with the master readout (Z26)
+        double[] momentary = BlockLoudness(weighted, (int)(0.4 * sampleRate), (int)(0.1 * sampleRate));
+        double[] shortTerm = BlockLoudness(weighted, 3 * sampleRate, sampleRate);   // the loudness range steps a second; the highest short-term value steps 100 ms below
         double? range = null;
         if (shortTerm.Length > 0)
         {
@@ -135,23 +175,30 @@ public static class AudioAnalysis
             }
         }
 
-        return new LoudnessProfile(Lufs(samples, sampleRate), momentary.Length == 0 ? null : momentary.Max(), shortTerm.Length == 0 ? null : shortTerm.Max(), range, Db(TruePeak(samples)));
+        return new LoudnessProfile(
+            Loudness.IntegratedLufsOfWeighted(weighted, sampleRate), momentary.Length == 0 ? null : momentary.Max(), Loudness.ShortTermMaxLufsOfWeighted(weighted, sampleRate), range,
+            Db(channels.Max(TruePeak)));
     }
 
-    private static double[] BlockLoudness(double[] w, int block, int step)
+    // the loudness of each block: the mean energies of the channels summed (BS.1770, every channel weight 1 for mono and stereo)
+    private static double[] BlockLoudness(double[][] weighted, int block, int step)
     {
-        if (block <= 0 || step <= 0 || w.Length < block)
+        int length = weighted.Min(w => w.Length);
+        if (block <= 0 || step <= 0 || length < block)
         {
             return [];
         }
 
         List<double> values = [];
-        for (int start = 0; start + block <= w.Length; start += step)
+        for (int start = 0; start + block <= length; start += step)
         {
             double sum = 0;
-            for (int i = start; i < start + block; i++)
+            foreach (double[] w in weighted)
             {
-                sum += w[i] * w[i];
+                for (int i = start; i < start + block; i++)
+                {
+                    sum += w[i] * w[i];
+                }
             }
 
             values.Add(-0.691 + (10 * Math.Log10(Math.Max(sum / block, 1e-20))));
@@ -165,120 +212,42 @@ public static class AudioAnalysis
     /// <summary>The decibel value of a linear amplitude (-infinity is reported as -200).</summary>
     public static double Db(double amplitude) => amplitude <= 1e-10 ? -200 : 20 * Math.Log10(amplitude);
 
-    private static double TruePeak(float[] x)
-    {
-        // 4x oversampling with a Catmull-Rom cubic between neighbours: a simple, honest estimate of the reconstructed peak.
-        double peak = 0;
-        for (int i = 0; i < x.Length - 1; i++)
-        {
-            double p0 = x[Math.Max(0, i - 1)];
-            double p1 = x[i];
-            double p2 = x[i + 1];
-            double p3 = x[Math.Min(x.Length - 1, i + 2)];
-            for (int k = 0; k < 4; k++)
-            {
-                double t = k / 4.0;
-                double v = 0.5 * ((2 * p1) + ((-p0 + p2) * t) + (((2 * p0) - (5 * p1) + (4 * p2) - p3) * t * t) + (((-p0) + (3 * p1) - (3 * p2) + p3) * t * t * t));
-                peak = Math.Max(peak, Math.Abs(v));
-            }
-        }
-
-        return Math.Max(peak, x.Length == 0 ? 0 : Math.Abs(x[^1]));
-    }
+    // one rule, one function: the true peak of the master readout (BS.1770 Annex 2)
+    private static double TruePeak(float[] x) => Ample.Audio.Engine.Loudness.TruePeak(x);
 
     /// <summary>Integrated loudness after ITU-R BS.1770-4 for one channel: K-weighting, 400 ms blocks every 100 ms, absolute gate -70 LUFS, relative gate -10 LU.</summary>
-    public static double? Lufs(float[] x, int rate)
+    /// <remarks>One function with the master readout and the normalize block (<see cref="Loudness.IntegratedLufs(float[], int)"/>, Z26).</remarks>
+    public static double? Lufs(float[] x, int rate) => Loudness.IntegratedLufs(x, rate);
+
+    /// <summary>Integrated loudness of the channels of a take (BS.1770-4: the energies of the channels are summed after K-weighting).</summary>
+    public static double? Lufs(IReadOnlyList<float[]> channels, int rate)
     {
-        int block = (int)(0.4 * rate);
-        int step = (int)(0.1 * rate);
-        if (x.Length < block || block <= 0 || step <= 0)
-        {
-            return null;
-        }
-
-        double[] w = KWeight(x, rate);
-        List<double> energies = [];
-        for (int start = 0; start + block <= w.Length; start += step)
-        {
-            double sum = 0;
-            for (int i = start; i < start + block; i++)
-            {
-                sum += w[i] * w[i];
-            }
-
-            energies.Add(sum / block);
-        }
-
-        double Loud(double e) => -0.691 + (10 * Math.Log10(Math.Max(e, 1e-20)));
-        List<double> above = [.. energies.Where(e => Loud(e) > -70)];
-        if (above.Count == 0)
-        {
-            return null;
-        }
-
-        double relative = Loud(above.Average()) - 10;
-        List<double> gated = [.. above.Where(e => Loud(e) > relative)];
-        return gated.Count == 0 ? null : Loud(gated.Average());
+        ArgumentNullException.ThrowIfNull(channels);
+        return channels.Count == 1 ? Loudness.IntegratedLufs(channels[0], rate)
+            : Loudness.IntegratedLufsOfWeighted([.. channels.Select(c => Loudness.KWeight([.. c.Select(v => (double)v)], rate))], rate);
     }
 
-    private static double[] KWeight(float[] x, int rate)
+    private static double LongestSilence(IReadOnlyList<float[]> channels, int rate)
     {
-        // The two filters of BS.1770 (a high shelf and a high pass), with the coefficients derived for any sample rate.
-        double[] y = Biquad(x.Select(v => (double)v).ToArray(), Shelf(rate));
-        return Biquad(y, HighPass(rate));
-    }
-
-    private static (double B0, double B1, double B2, double A1, double A2) Shelf(int fs)
-    {
-        const double F0 = 1681.974450955533;
-        const double G = 3.999843853973347;
-        const double Q = 0.7071752369554196;
-        double k = Math.Tan(Math.PI * F0 / fs);
-        double vh = Math.Pow(10, G / 20);
-        double vb = Math.Pow(vh, 0.4996667741545416);
-        double a0 = 1 + (k / Q) + (k * k);
-        return ((vh + (vb * k / Q) + (k * k)) / a0, 2 * ((k * k) - vh) / a0, (vh - (vb * k / Q) + (k * k)) / a0, 2 * ((k * k) - 1) / a0, (1 - (k / Q) + (k * k)) / a0);
-    }
-
-    private static (double B0, double B1, double B2, double A1, double A2) HighPass(int fs)
-    {
-        const double F0 = 38.13547087602444;
-        const double Q = 0.5003270373238773;
-        double k = Math.Tan(Math.PI * F0 / fs);
-        double a0 = 1 + (k / Q) + (k * k);
-        return (1, -2, 1, 2 * ((k * k) - 1) / a0, (1 - (k / Q) + (k * k)) / a0);
-    }
-
-    private static double[] Biquad(double[] x, (double B0, double B1, double B2, double A1, double A2) c)
-    {
-        double[] y = new double[x.Length];
-        double z1 = 0;
-        double z2 = 0;
-        for (int i = 0; i < x.Length; i++)
-        {
-            double v = (c.B0 * x[i]) + z1;
-            z1 = (c.B1 * x[i]) - (c.A1 * v) + z2;
-            z2 = (c.B2 * x[i]) - (c.A2 * v);
-            y[i] = v;
-        }
-
-        return y;
-    }
-
-    private static double LongestSilence(float[] x, int rate)
-    {
-        // 50 ms windows below -60 dBFS RMS count as silence; the stretches before the first and after the last sound do not count.
+        // 50 ms windows below -60 dBFS RMS in every channel count as silence; the stretches before the first and after the last sound do not count.
         int window = Math.Max(1, rate / 20);
+        int length = channels.Min(c => c.Length);
         List<bool> quiet = [];
-        for (int start = 0; start + window <= x.Length; start += window)
+        for (int start = 0; start + window <= length; start += window)
         {
-            double sum = 0;
-            for (int i = start; i < start + window; i++)
+            bool all = true;
+            foreach (float[] x in channels)
             {
-                sum += x[i] * x[i];
+                double sum = 0;
+                for (int i = start; i < start + window; i++)
+                {
+                    sum += x[i] * x[i];
+                }
+
+                all &= Db(Math.Sqrt(sum / window)) < -60;
             }
 
-            quiet.Add(Db(Math.Sqrt(sum / window)) < -60);
+            quiet.Add(all);
         }
 
         int first = quiet.IndexOf(false);

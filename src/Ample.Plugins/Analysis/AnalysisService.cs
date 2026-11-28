@@ -156,18 +156,18 @@ public sealed class AnalysisService
             bytes = ms.ToArray();
         }
 
-        float[] samples;
+        float[][] channels;
         int rate;
         try
         {
-            (samples, rate) = AudioAnalysis.ReadWav(bytes);
+            (channels, rate) = AudioAnalysis.ReadChannels(bytes);
         }
         catch (InvalidDataException ex)
         {
             throw new AmpleException("AMP5342", "The audio of this take cannot be analysed: " + ex.Message);
         }
 
-        string json = analyzer.Analyze(new AnalysisInput(samples, rate, optionsJson));
+        string json = analyzer.Analyze(new AnalysisInput(AudioAnalysis.Mix(channels), rate, optionsJson) { Channels = channels });
         IReadOnlyList<string> problems = AnalysisSchema.Validate(analyzer.Id, json);
         if (problems.Count > 0)
         {

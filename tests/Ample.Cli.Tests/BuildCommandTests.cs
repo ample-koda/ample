@@ -1,3 +1,4 @@
+using System.Globalization;
 using Ample.Audio.Engine;
 
 namespace Ample.Cli.Tests;
@@ -47,6 +48,22 @@ public sealed class BuildCommandTests : IDisposable
         (short[] previewSamples, int previewRate) = Wav.Decode(await File.ReadAllBytesAsync(Path.Combine(folder, "preview.wav")));
         Assert.Equal(Ample.Engine.Engine.BuildEngine.PreviewRate, previewRate);
         Assert.Equal(2 * 2 * Ample.Engine.Engine.BuildEngine.PreviewRate, previewSamples.Length);   // two bars of two seconds
+    }
+
+    [Fact]
+    public async Task The_master_line_measures_both_channels_of_a_stereo_song()
+    {
+        string project = Path.Combine(folder, "st");
+        Assert.Equal(0, Run("new", project).Code);
+        string song = Path.Combine(project, "song.amplet");
+        await File.WriteAllTextAsync(song, Song.Replace("mixer mix {\n", "mixer mix {\n  pan l\n", StringComparison.Ordinal));
+        (int code, string text) = Run("build", song);
+        Assert.Equal(0, code);
+        (StereoBuffer sound, int rate) = StereoWav.Decode(await File.ReadAllBytesAsync(Path.Combine(project, "out", "song.wav")));
+        double lufs = Loudness.IntegratedLufs([sound.Left, sound.Right], rate)!.Value;
+        double peak = Math.Max(AudioMeter.PeakDbfs(sound.Left), AudioMeter.PeakDbfs(sound.Right));
+        Assert.Contains("loudness " + lufs.ToString("0.0", CultureInfo.InvariantCulture) + " LUFS", text, StringComparison.Ordinal);
+        Assert.Contains("peak " + AudioMeter.Format(peak), text, StringComparison.Ordinal);
     }
 
     [Theory]

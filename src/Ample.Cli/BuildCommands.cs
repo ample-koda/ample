@@ -1,3 +1,4 @@
+using System.Buffers.Binary;
 using System.CommandLine;
 using System.Globalization;
 using System.Text;
@@ -164,11 +165,20 @@ internal static class BuildCommands
                 await using Stream data = bank.OpenData(take.Data[0].DataId);
                 using MemoryStream ms = new();
                 await data.CopyToAsync(ms, token);
-                (short[] samples, int rate) = Wav.Decode(ms.ToArray());
+                // both channels of a stereo master: a mono mixdown read 3 dB and more too low and could hide the peak of one side
+                byte[] master = ms.ToArray();
+                bool stereo = WavChannels(master) == 2;
+                (short[][] channels, int rate) = MasterChannels(master, stereo);
+                short[] samples = channels[0];
+                short[] all = [.. channels.SelectMany(c => c)];
                 string target = outFile ?? Path.Combine(projectRoot, "out", Path.GetFileNameWithoutExtension(song) + ".wav");
                 Directory.CreateDirectory(Path.GetDirectoryName(Path.GetFullPath(target))!);
-                AudioFile.WriteAs(ms.ToArray(), target);
-                output.WriteLine($"master: {samples.Length.ToString(CultureInfo.InvariantCulture)} samples at {rate.ToString(CultureInfo.InvariantCulture)} Hz, peak {AudioMeter.Format(AudioMeter.PeakDbfs(samples))}, rms {AudioMeter.Format(AudioMeter.RmsDbfs(samples))}, loudness {(Loudness.IntegratedLufs(samples, rate) is { } lufs ? lufs.ToString("0.0", CultureInfo.InvariantCulture) + " LUFS" : "n/a")}; written to {target}");
+                AudioFile.WriteAs(master, target);
+                string length = samples.Length.ToString(CultureInfo.InvariantCulture), hertz = rate.ToString(CultureInfo.InvariantCulture);
+                string peak = AudioMeter.Format(AudioMeter.PeakDbfs(all)), rms = AudioMeter.Format(AudioMeter.RmsDbfs(all));
+                double? lufs = Loudness.IntegratedLufs(channels, rate);
+                string loudness = lufs is { } l ? l.ToString("0.0", CultureInfo.InvariantCulture) + " LUFS" : "n/a";
+                output.WriteLine($"master: {length} samples at {hertz} Hz, peak {peak}, rms {rms}, loudness {loudness}; written to {target}");
             }
 
             if (only is not null && outFile is not null && !bakeFlag && report.Blocks.FirstOrDefault(b => b.Block == only)?.TakeId is { } blockTake)
@@ -291,5 +301,31 @@ internal static class BuildCommands
         }
 
         throw new AmpleException("AMP5210", $"No AMPLE project found at or above '{start}'.");
+    }
+
+    // the channel count of a WAV, read from its fmt chunk (0 when there is none)
+    private static int WavChannels(byte[] wav)
+    {
+        for (int at = 12; at + 8 <= wav.Length;)
+        {
+            int size = BinaryPrimitives.ReadInt32LittleEndian(wav.AsSpan(at + 4));
+            if (wav.AsSpan(at, 4).SequenceEqual("fmt "u8) && at + 10 <= wav.Length - 2) return BinaryPrimitives.ReadInt16LittleEndian(wav.AsSpan(at + 10));
+            if (size < 0 || size > wav.Length - at - 8) return 0;   // a chunk that claims more than the file holds ends the search (no overflow of at)
+            at += 8 + size + (size & 1);
+        }
+
+        return 0;
+    }
+
+    private static (short[][] Channels, int Rate) MasterChannels(byte[] wav, bool stereo)
+    {
+        if (stereo)
+        {
+            (StereoBuffer both, int stereoRate) = StereoWav.Decode(wav);
+            return ([both.Left, both.Right], stereoRate);
+        }
+
+        (short[] mono, int rate) = Wav.Decode(wav);
+        return ([mono], rate);
     }
 }

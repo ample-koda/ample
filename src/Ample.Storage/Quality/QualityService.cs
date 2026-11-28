@@ -146,8 +146,8 @@ public sealed class QualityService
                     bytes = ms.ToArray();
                 }
 
-                (float[] samples, int rate) = AudioAnalysis.ReadWav(bytes);
-                AudioMetrics m = AudioAnalysis.Measure(samples, rate);
+                (float[][] channels, int rate) = AudioAnalysis.ReadChannels(bytes);
+                AudioMetrics m = AudioAnalysis.Measure(channels, rate);
                 result = new QualityResult(read.Take.TakeId, block, clock.UtcNow, m, Evaluate(m, block, read.Plan.Plan.Intent, policy), null);
             }
             catch (Exception ex) when (ex is InvalidDataException or IOException)
