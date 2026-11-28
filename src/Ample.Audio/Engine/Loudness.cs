@@ -13,6 +13,7 @@ public static class Loudness
     public static double? IntegratedLufs(IReadOnlyList<short[]> channels, int sampleRate)
     {
         ArgumentNullException.ThrowIfNull(channels);
+        if (channels.Count == 0) throw new ArgumentException("A loudness measurement needs at least one channel.", nameof(channels));
         return channels[0].Length < sampleRate * 400 / 1000 ? null : IntegratedLufsOfWeighted([.. channels.Select(c => KWeight(c, sampleRate))], sampleRate);
     }
 
@@ -30,6 +31,7 @@ public static class Loudness
     /// <param name="sampleRate">The sample rate.</param>
     public static double? IntegratedLufsOfWeighted(IReadOnlyList<double[]> weighted, int sampleRate)
     {
+        SameLength(weighted);
         ArgumentNullException.ThrowIfNull(weighted);
         int block = sampleRate * 400 / 1000, hop = sampleRate * 100 / 1000;
         int length = weighted[0].Length;
@@ -77,6 +79,7 @@ public static class Loudness
     public static double? ShortTermMaxLufs(IReadOnlyList<short[]> channels, int sampleRate)
     {
         ArgumentNullException.ThrowIfNull(channels);
+        if (channels.Count == 0) throw new ArgumentException("A loudness measurement needs at least one channel.", nameof(channels));
         return channels[0].Length < sampleRate * 3 ? null : ShortTermMaxLufsOfWeighted([.. channels.Select(c => KWeight(c, sampleRate))], sampleRate);
     }
 
@@ -85,6 +88,7 @@ public static class Loudness
     /// <param name="sampleRate">The sample rate.</param>
     public static double? ShortTermMaxLufsOfWeighted(IReadOnlyList<double[]> weighted, int sampleRate)
     {
+        SameLength(weighted);
         ArgumentNullException.ThrowIfNull(weighted);
         int window = sampleRate * 3, hop = sampleRate / 10, length = weighted[0].Length;
         if (length < window || hop <= 0)
@@ -205,9 +209,17 @@ public static class Loudness
         return y;
     }
 
+    // the channels of one measurement: at least one, all as long as the first (a sum over channels reads them at the same index)
+    private static void SameLength(IReadOnlyList<double[]> channels)
+    {
+        ArgumentNullException.ThrowIfNull(channels);
+        if (channels.Count == 0) throw new ArgumentException("A loudness measurement needs at least one channel.", nameof(channels));
+        if (channels.Any(c => c is null || c.Length != channels[0].Length)) throw new ArgumentException("The channels of a loudness measurement must be equally long.", nameof(channels));
+    }
+
     /// <summary>
     /// The K-weighting of ITU-R BS.1770 (a high shelf for the head, then a high-pass at 38 Hz, coefficients derived for the sample rate as in libebur128): the
-    /// one function for the master readout, the normalize and meter blocks and the quality check (Z26).
+    /// one function for the master readout, the normalize and meter blocks and the quality check.
     /// </summary>
     /// <param name="x">The samples in -1..1.</param>
     /// <param name="rate">The sample rate.</param>

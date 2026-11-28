@@ -166,13 +166,14 @@ internal static class BuildCommands
                 using MemoryStream ms = new();
                 await data.CopyToAsync(ms, token);
                 // both channels of a stereo master: a mono mixdown read 3 dB and more too low and could hide the peak of one side
-                bool stereo = BinaryPrimitives.ReadInt16LittleEndian(ms.ToArray().AsSpan(22)) == 2;
-                (short[][] channels, int rate) = MasterChannels(ms.ToArray(), stereo);
+                byte[] master = ms.ToArray();
+                bool stereo = WavChannels(master) == 2;
+                (short[][] channels, int rate) = MasterChannels(master, stereo);
                 short[] samples = channels[0];
                 short[] all = [.. channels.SelectMany(c => c)];
                 string target = outFile ?? Path.Combine(projectRoot, "out", Path.GetFileNameWithoutExtension(song) + ".wav");
                 Directory.CreateDirectory(Path.GetDirectoryName(Path.GetFullPath(target))!);
-                AudioFile.WriteAs(ms.ToArray(), target);
+                AudioFile.WriteAs(master, target);
                 string length = samples.Length.ToString(CultureInfo.InvariantCulture), hertz = rate.ToString(CultureInfo.InvariantCulture);
                 string peak = AudioMeter.Format(AudioMeter.PeakDbfs(all)), rms = AudioMeter.Format(AudioMeter.RmsDbfs(all));
                 double? lufs = Loudness.IntegratedLufs(channels, rate);
@@ -300,6 +301,20 @@ internal static class BuildCommands
         }
 
         throw new AmpleException("AMP5210", $"No AMPLE project found at or above '{start}'.");
+    }
+
+    // the channel count of a WAV, read from its fmt chunk (0 when there is none)
+    private static int WavChannels(byte[] wav)
+    {
+        for (int at = 12; at + 8 <= wav.Length;)
+        {
+            int size = BinaryPrimitives.ReadInt32LittleEndian(wav.AsSpan(at + 4));
+            if (wav.AsSpan(at, 4).SequenceEqual("fmt "u8) && at + 10 <= wav.Length - 2) return BinaryPrimitives.ReadInt16LittleEndian(wav.AsSpan(at + 10));
+            if (size < 0) return 0;
+            at += 8 + size + (size & 1);
+        }
+
+        return 0;
     }
 
     private static (short[][] Channels, int Rate) MasterChannels(byte[] wav, bool stereo)
