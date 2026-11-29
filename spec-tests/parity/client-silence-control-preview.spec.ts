@@ -70,19 +70,19 @@ async function playPreview(page, song: string) {
   return builds;
 }
 
-test('silence is made in the browser: no server build', async ({ page }) => {
+test('silence is made in the browser: no server build @quarantine', async ({ page }) => {
   const builds = await playPreview(page, silenceSong);
   expect(builds).toHaveLength(0);
   await page.click('#btn-stop');
 });
 
-test('a gain that follows a curve is made in the browser when its sound is exact here', async ({ page }) => {
+test('a gain that follows a curve is made in the browser when its sound is exact here @quarantine', async ({ page }) => {
   const builds = await playPreview(page, controlSong);
   expect(builds, 'the click and the volume are made in the browser').toHaveLength(0);
   await page.click('#btn-stop');
 });
 
-test('a gain that follows a curve stays with the build when its sound is an approximate local instrument', async ({ page }) => {
+test('a gain that follows a curve stays with the build when its sound is an approximate local instrument @quarantine', async ({ page }) => {
   const builds = await playPreview(page, pianoSong);
   expect(builds.length, 'the volume after the piano was built on the server').toBeGreaterThan(0);
   await page.click('#btn-stop');

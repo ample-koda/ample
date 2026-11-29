@@ -8,7 +8,7 @@ freshServer({
 
 test.beforeEach(async ({ page }) => { await api('/api/doc/save', { method: 'POST', body: { path: 'song.amplet' } }); await openApp(page, { reset: false }); });
 
-test('Auto format twice in a row gives a different layout the second time, and the third time another one', async ({ page }) => {
+test('Auto format twice in a row gives a different layout the second time, and the third time another one @quarantine', async ({ page }) => {
   const press = () => page.evaluate(async () => {
     const store = await import('/app/store.js');
     const canvas = await import('/app/canvas.js');

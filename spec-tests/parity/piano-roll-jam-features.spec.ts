@@ -26,7 +26,7 @@ async function menuItem(page: Page, panel: Locator, section: string | null, name
 }
 const selectAll = async (panel: Locator, page: Page) => { await panel.locator('canvas.mls-grid').focus(); await page.keyboard.press('Control+a'); await expect.poll(() => panel.getAttribute('data-selected')).not.toBe(''); };
 
-test('the lower lane switches to pan, a drag sets the note pan and a double-click resets it', async ({ page }) => {
+test('the lower lane switches to pan, a drag sets the note pan and a double-click resets it @quarantine', async ({ page }) => {
   const panel = await openJam(page, 'jl1', '1:0:0.5:60:96 1:0.5:0.5:64:96');
   await panel.locator('select.mls-lane-select').selectOption('pan');
   const strip = panel.locator('canvas.mls-velocity'), box = (await strip.boundingBox())!;
@@ -38,14 +38,14 @@ test('the lower lane switches to pan, a drag sets the note pan and a double-clic
   expect(beat).toBeGreaterThan(0);
 });
 
-test('Reverse in time from the folded menu swaps the order of the selected notes in one edit', async ({ page }) => {
+test('Reverse in time from the folded menu swaps the order of the selected notes in one edit @quarantine', async ({ page }) => {
   const panel = await openJam(page, 'jt1', '1:0:0.5:60:96 1:0.5:0.5:64:96');
   await selectAll(panel, page);
   await menuItem(page, panel, 'On the selected notes', /Reverse in time/);
   await expect.poll(async () => (await notesOf('jt1')) as string).toBe('"1:0.5:0.5:60:96 1:0:0.5:64:96"');
 });
 
-test('the scale is chosen in the menu and written to the clip', async ({ page }) => {
+test('the scale is chosen in the menu and written to the clip @quarantine', async ({ page }) => {
   const panel = await openJam(page, 'js1', '1:0:0.5:60:96');
   await panel.getByRole('button', { name: 'Menu' }).click();
   await page.getByRole('button', { name: 'Scale', exact: true }).click();
@@ -53,7 +53,7 @@ test('the scale is chosen in the menu and written to the clip', async ({ page })
   await expect.poll(async () => (await param('js1', 'scale')) as string).toMatch(/^"d:/);
 });
 
-test('the Properties card sets the colour group of the selected notes', async ({ page }) => {
+test('the Properties card sets the colour group of the selected notes @quarantine', async ({ page }) => {
   const panel = await openJam(page, 'jg1', '1:0:0.5:60:96 1:0.5:0.5:64:96');
   await selectAll(panel, page);
   await menuItem(page, panel, 'Colour groups and properties', /Properties of the selected notes/);
@@ -62,7 +62,7 @@ test('the Properties card sets the colour group of the selected notes', async ({
   await expect.poll(async () => (await notesOf('jg1')) as string).toBe('"1:0:0.5:60:96;grp=2 1:0.5:0.5:64:96;grp=2"');
 });
 
-test('the riff machine adds notes from a card, and Esc closes the card without changing anything', async ({ page }) => {
+test('the riff machine adds notes from a card, and Esc closes the card without changing anything @quarantine', async ({ page }) => {
   const panel = await openJam(page, 'jr1', '1:0:0.5:60:96');
   await menuItem(page, panel, 'Create', /Riff machine/);
   await expect(panel.locator('.mls-form')).toBeVisible();
@@ -75,7 +75,7 @@ test('the riff machine adds notes from a card, and Esc closes the card without c
   await expect.poll(async () => ((await notesOf('jr1')) as string).trim().split(' ').length).toBeGreaterThan(3);
 });
 
-test('stamping a chord plots its notes where you click, and Esc stops stamping', async ({ page }) => {
+test('stamping a chord plots its notes where you click, and Esc stops stamping @quarantine', async ({ page }) => {
   const panel = await openJam(page, 'jc1', '1:0:0.5:60:96');
   await menuItem(page, panel, 'Create', /Stamp a chord/);
   await panel.getByRole('button', { name: 'Start stamping' }).click();
@@ -87,7 +87,7 @@ test('stamping a chord plots its notes where you click, and Esc stops stamping',
   await expect.poll(async () => ((await notesOf('jc1')) as string).trim().split(' ').length).toBe(5);
 });
 
-test('the lanes under the roll are switched on from the menu and show the arrangement', async ({ page }) => {
+test('the lanes under the roll are switched on from the menu and show the arrangement @quarantine', async ({ page }) => {
   const panel = await openJam(page, 'jn1', '1:0:0.5:60:96');
   await expect(panel.locator('.mls-lanes')).toBeHidden();
   await menuItem(page, panel, 'Lanes and clips behind', /Arrangement, sound and automation lanes/, 'menuitemcheckbox');

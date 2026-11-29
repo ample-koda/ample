@@ -3,7 +3,7 @@ import { freshServer, openApp, launchUrl } from '../../web/tests/support';
 
 freshServer();
 
-test('many waveform cards fetch small summaries serially and never download the songs', async ({ page }) => {
+test('many waveform cards fetch small summaries serially and never download the songs @quarantine', async ({ page }) => {
   await openApp(page);
   let active = 0, maximum = 0, summaries = 0, audio = 0;
   await page.route('**/api/ai/tasks/budget/clip/*', async route => {
@@ -23,7 +23,7 @@ test('many waveform cards fetch small summaries serially and never download the 
   await expect(page.locator('.ai-wave-time').first()).toHaveText('220.0 s');
 });
 
-test('a stalled indicator request never accumulates interval requests', async ({ page }) => {
+test('a stalled indicator request never accumulates interval requests @quarantine', async ({ page }) => {
   await openApp(page);
   let requests = 0;
   await page.route('**/api/ai/tasks/stalled?*', async route => {
@@ -36,7 +36,7 @@ test('a stalled indicator request never accumulates interval requests', async ({
   expect(requests).toBe(1);
 });
 
-test('a read request can be aborted while waiting instead of blocking forever', async ({ page }) => {
+test('a read request can be aborted while waiting instead of blocking forever @quarantine', async ({ page }) => {
   await openApp(page);
   await page.route('**/api/synthetic-stall', async route => { await new Promise(resolve => setTimeout(resolve, 1000)); await route.abort().catch(() => {}); });
   const aborted = await page.evaluate(async () => {

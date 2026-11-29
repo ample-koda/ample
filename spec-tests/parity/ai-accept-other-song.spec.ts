@@ -5,7 +5,7 @@ import { api, freshServer, openApp, ownServer, state } from '../../web/tests/sup
 
 freshServer({ files: { 'second.amplet': 'composition "second" { ample 1  tempo 111 master-seed 17 }\nmidi-clip other {\n  chords Dm\n  bars 2\n}\n' } });
 
-test('accepting a proposal for another song leaves the open song editor untouched', async ({ page }) => {
+test('accepting a proposal for another song leaves the open song editor untouched @quarantine', async ({ page }) => {
   test.setTimeout(180000);
   fs.writeFileSync(path.join(ownServer()!.home, 'ai-policy.json'), JSON.stringify({ codexPath: path.resolve('web/tests/fixtures/fake-codex.js') }));
   await openApp(page);

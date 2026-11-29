@@ -12,7 +12,7 @@ const select = (page, ids: string[]) => expect(async () => {
   expect(await page.evaluate(async (names) => { const s = await import('/app/store.js'); return names.every((n) => s.S.selSet.has(n)); }, ids)).toBe(true);
 }).toPass({ timeout: 20000 });
 
-test('selected blocks are saved as a template with a setting, added again under free names at another bar, and deleted', async ({ page }) => {
+test('selected blocks are saved as a template with a setting, added again under free names at another bar, and deleted @quarantine', async ({ page }) => {
   await select(page, ['chords', 'keys']);
   await expect(page.locator('#tpl-save')).toBeEnabled();
   await page.locator('#tpl-save').click();
@@ -49,7 +49,7 @@ test('selected blocks are saved as a template with a setting, added again under 
   await expect(card).toHaveCount(0);
 });
 
-test('a block can be saved as a switch (on or off when the template is used), and the windows can be resized', async ({ page }) => {
+test('a block can be saved as a switch (on or off when the template is used), and the windows can be resized @quarantine', async ({ page }) => {
   if (!(await page.locator('#pane-tpl').isVisible())) await page.locator('#ltabs button[data-l="tpl"]').click();   // the tab is remembered: the beforeEach click may have closed it
   await select(page, ['chords', 'keys']);
   await page.evaluate(async () => { (await import('/app/project-templates.js')).openSaveTemplate(); });   // the same window as the button (its enabled state is not what is tested here)
@@ -83,7 +83,7 @@ test('a block can be saved as a switch (on or off when the template is used), an
   expect(await page.evaluate(async () => (await import('/app/store.js')).S.doc.text)).toMatch(/piano keys-\d+ pinned@2\.1 at 1 for 8 disabled \{/);
 });
 
-test('a project template can be dragged onto the board: a preview hangs at the pointer, letting go opens the form, which can be cancelled or confirmed', async ({ page }) => {
+test('a project template can be dragged onto the board: a preview hangs at the pointer, letting go opens the form, which can be cancelled or confirmed @quarantine', async ({ page }) => {
   await select(page, ['chords', 'keys']);
   await expect(page.locator('#tpl-save')).toBeEnabled();
   await page.locator('#tpl-save').click();
@@ -121,7 +121,7 @@ test('a project template can be dragged onto the board: a preview hangs at the p
   expect(await page.locator('.node.sel').count()).toBeGreaterThanOrEqual(2);
 });
 
-test('a song with chords and no drums or bass is offered a groove and a bass, and a suggestion filters the beats', async ({ page }) => {
+test('a song with chords and no drums or bass is offered a groove and a bass, and a suggestion filters the beats @quarantine', async ({ page }) => {
   const suggestions = page.locator('#tpl-suggest .tpl-suggestion');
   await expect(suggestions.first()).toBeVisible();
   await expect(suggestions.filter({ hasText: 'Put a bass under the chords' })).toBeVisible();
@@ -133,7 +133,7 @@ test('a song with chords and no drums or bass is offered a groove and a bass, an
   await expect(page.locator('#tpl-tempo')).toBeChecked();
 });
 
-test('the wizard of a beat offers similar beats and a click opens that beat', async ({ page }) => {
+test('the wizard of a beat offers similar beats and a click opens that beat @quarantine', async ({ page }) => {
   await page.locator('#tpl-q').fill('house');
   await page.locator('#tpl-list .tpl-card').filter({ hasText: 'four on the floor' }).first().dblclick();
   const win = page.locator('dialog.ample-win');

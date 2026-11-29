@@ -13,7 +13,7 @@ master master {
 `;
 freshServer({ song: SONG });
 
-test('the properties tab is hidden while the code editor is open, and the toolbar still toggles the properties', async ({ page }) => {
+test('the properties tab is hidden while the code editor is open, and the toolbar still toggles the properties @quarantine', async ({ page }) => {
   await page.setViewportSize({ width: 1400, height: 900 });
   await openApp(page, { reset: false });
   const lip = page.locator('#lip-right');

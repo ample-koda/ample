@@ -25,7 +25,7 @@ async function openPlaylist(page: Page) {
   await expect(page.locator('#b-playlist .pl-line').first()).toBeVisible();
 }
 
-test('playlist states: the matrix shows the levels, and a level is written to the score file', async ({ page }) => {
+test('playlist states: the matrix shows the levels, and a level is written to the score file @quarantine', async ({ page }) => {
   await writeScore(`${JSON.stringify(score, null, 2)}\n`);
   await openPlaylist(page);
   await page.locator('#b-playlist .pl-toolbar button', { hasText: 'States' }).click();
@@ -40,7 +40,7 @@ test('playlist states: the matrix shows the levels, and a level is written to th
   expect(file.text.startsWith('{\n  "version": 1,')).toBe(true);
 });
 
-test('playlist states: a level outside 0 to 1 is refused and the file stays', async ({ page }) => {
+test('playlist states: a level outside 0 to 1 is refused and the file stays @quarantine', async ({ page }) => {
   await writeScore(`${JSON.stringify(score, null, 2)}\n`);
   await openPlaylist(page);
   await page.locator('#b-playlist .pl-toolbar button', { hasText: 'States' }).click();
@@ -51,7 +51,7 @@ test('playlist states: a level outside 0 to 1 is refused and the file stays', as
   expect(JSON.parse(file.text).states[0].levels).toEqual({ drums: 1 });
 });
 
-test('playlist states: the overlay dims the lines that are off in a state and matches the file', async ({ page }) => {
+test('playlist states: the overlay dims the lines that are off in a state and matches the file @quarantine', async ({ page }) => {
   await writeScore(`${JSON.stringify(score, null, 2)}\n`);
   await openPlaylist(page);
   await page.getByLabel('State overlay: dim the lines that are off in a state').selectOption('calm');

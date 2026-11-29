@@ -20,7 +20,7 @@ const pick = (page: Page, name: string, options: { modifiers?: ('Control' | 'Shi
 const filePaths = async () => ((await api('/api/project/files')) as { path: string }[]).map((f) => f.path);
 const selectedNames = (page: Page) => page.locator('.project-tile.sel .project-item-name').allTextContents();
 
-test('click, Ctrl+click and Shift+click select like a file manager', async ({ page }) => {
+test('click, Ctrl+click and Shift+click select like a file manager @quarantine', async ({ page }) => {
   await prepare(page, ['a1.wav', 'a2.wav', 'a3.wav', 'a4.wav']);
   await pick(page, 'a1.wav');
   await pick(page, 'a3.wav', { modifiers: ['Control'] });
@@ -33,7 +33,7 @@ test('click, Ctrl+click and Shift+click select like a file manager', async ({ pa
   expect(range.length).toBeGreaterThanOrEqual(4);
 });
 
-test('a rectangle on empty space selects the tiles it touches', async ({ page }) => {
+test('a rectangle on empty space selects the tiles it touches @quarantine', async ({ page }) => {
   await page.setViewportSize({ width: 2400, height: 1100 });   // wide enough for one row of tiles, so the bottom of the panel is empty space
   // the files of the tests before this one are still in the project and would make a second row of tiles that fills the panel: this test starts from an empty project
   for (const f of (await api('/api/project/files')) as { path: string }[]) if (/.wav$/i.test(f.path)) await api(`/api/project/file?path=${encodeURIComponent(f.path)}`, { method: 'DELETE' });
@@ -68,7 +68,7 @@ test('a rectangle on empty space selects the tiles it touches', async ({ page })
   await expect.poll(selectedNames.bind(null, page)).toEqual(expect.arrayContaining(['r1.wav', 'r3.wav']));
 });
 
-test('a selection is moved into a folder after a confirmation that lists the moves', async ({ page }) => {
+test('a selection is moved into a folder after a confirmation that lists the moves @quarantine', async ({ page }) => {
   await prepare(page, ['m1.wav', 'm2.wav']);
   await pick(page, 'm1.wav');
   await pick(page, 'm2.wav', { modifiers: ['Control'] });

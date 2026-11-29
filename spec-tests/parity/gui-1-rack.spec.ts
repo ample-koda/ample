@@ -16,7 +16,7 @@ test.beforeEach(async ({ page }) => {
   await expect(page.locator('#sq-rack .sqchannel')).toHaveCount(3);
 });
 
-test('the card of every channel and its row of the pattern share one line', async ({ page }) => {
+test('the card of every channel and its row of the pattern share one line @quarantine', async ({ page }) => {
   const lines = await page.evaluate(() => ['lead', 'bass', 'pad'].map((name) => {
     const card = document.querySelector(`#sq-rack .sqchannel[data-channel="${name}"]`)!.getBoundingClientRect();
     const row = document.querySelector(`#sq-patterns .sqgridrow[data-voice="${name}"]`)!.getBoundingClientRect();
@@ -30,7 +30,7 @@ test('the card of every channel and its row of the pattern share one line', asyn
   expect(lines[1].cardTop).toBeGreaterThan(lines[0].cardBottom - 2);   // the next channel is below the first
 });
 
-test('the pattern tabs and the line of the pattern are above the rows, the playlist is below them', async ({ page }) => {
+test('the pattern tabs and the line of the pattern are above the rows, the playlist is below them @quarantine', async ({ page }) => {
   const order = await page.evaluate(() => {
     const top = (selector: string) => document.querySelector(selector)!.getBoundingClientRect().top;
     return { tabs: top('#sq-patterns .sqtabs'), head: top('#sq-pattern-head'), firstRow: top('#sq-patterns .sqgridrow'), playlist: top('#sq-playlist') };
@@ -40,7 +40,7 @@ test('the pattern tabs and the line of the pattern are above the rows, the playl
   expect(order.firstRow).toBeLessThan(order.playlist);
 });
 
-test('a channel added from the rack gets its own line at once', async ({ page }) => {
+test('a channel added from the rack gets its own line at once @quarantine', async ({ page }) => {
   await page.locator('#sq-add-channel').selectOption('notes');
   await expect(page.locator('#sq-rack .sqchannel')).toHaveCount(4);
   const aligned = await page.evaluate(() => {

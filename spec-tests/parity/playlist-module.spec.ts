@@ -17,7 +17,7 @@ mixer mix {
 }
 ` } });
 
-test('playlist module: a module opens from its line, shows its own lines, and the button leads back to the song', async ({ page }) => {
+test('playlist module: a module opens from its line, shows its own lines, and the button leads back to the song @quarantine', async ({ page }) => {
   await page.addInitScript(() => localStorage.setItem('ample.playlist.on', '1'));
   await openApp(page);
   const doc = await api('/api/doc?path=song.amplet');

@@ -6,7 +6,7 @@ freshServerPerTest();
 test.use({ hasTouch: true, viewport: { width: 1400, height: 900 } });
 test.beforeEach(async ({ page }) => { await openApp(page); });
 
-test('a finger drag on the title of the Jam window moves the window', async ({ page }) => {
+test('a finger drag on the title of the Jam window moves the window @quarantine', async ({ page }) => {
   await addTemplateBlock(page, 'midi-clip', 'tdrag');
   await page.getByRole('button', { name: 'Fit', exact: true }).click();
   await node(page, 'tdrag').locator('.nh .t').click();

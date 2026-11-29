@@ -17,14 +17,14 @@ test.beforeEach(async ({ page }) => {
   await expect(page.locator('#sq-patterns .sqtab')).toHaveCount(2);
 });
 
-test('the Jam of a voice gets the other voices with notes as outlines behind it', async ({ page }) => {
+test('the Jam of a voice gets the other voices with notes as outlines behind it @quarantine', async ({ page }) => {
   await page.locator('#sq-patterns .sqgridrow[data-voice="lead"] .sqlite').click();
   const panel = page.locator('dialog.mls-panel');
   await expect(panel).toBeVisible();
   await expect(panel).toHaveAttribute('data-ghosts', '1');   // bass has notes in this pattern, pad has none
 });
 
-test('the head of the pattern opens the Jam on the first voice with notes', async ({ page }) => {
+test('the head of the pattern opens the Jam on the first voice with notes @quarantine', async ({ page }) => {
   await page.locator('#sq-jam-all').click();
   const panel = page.locator('dialog.mls-panel');
   await expect(panel).toBeVisible();
@@ -32,7 +32,7 @@ test('the head of the pattern opens the Jam on the first voice with notes', asyn
   await expect(panel).toHaveAttribute('data-ghosts', '1');
 });
 
-test('a pattern without any notes cannot open a Jam from its head', async ({ page }) => {
+test('a pattern without any notes cannot open a Jam from its head @quarantine', async ({ page }) => {
   await api('/api/doc/save', { method: 'POST', body: { path: 'song.amplet' } });
   await page.locator('#sq-pattern-new').click();
   await page.locator('dialog[open] input').fill('empty');

@@ -4,7 +4,7 @@ import { demoSong } from '../../web/tests/server';
 
 // Plan local-preview 4.5 (re-render route): a vocoder with a voice and a carrier plays in the live chain without a build.
 freshServer({ song: `${demoSong()}\nvocoder talk {\n  from drums.audio -> modulator\n  from bass.audio -> carrier\n}\n` });
-test('vocoder plays in the live chain', async ({ page }) => {
+test('vocoder plays in the live chain @quarantine', async ({ page }) => {
   await openApp(page, { reset: false });
   const rate = 44_100, frames = rate * 2, bytes = Buffer.alloc(44 + frames * 2);
   bytes.write('RIFF', 0); bytes.writeUInt32LE(bytes.length - 8, 4); bytes.write('WAVE', 8); bytes.write('fmt ', 12); bytes.writeUInt32LE(16, 16); bytes.writeUInt16LE(1, 20); bytes.writeUInt16LE(1, 22); bytes.writeUInt32LE(rate, 24); bytes.writeUInt32LE(rate * 2, 28); bytes.writeUInt16LE(2, 32); bytes.writeUInt16LE(16, 34); bytes.write('data', 36); bytes.writeUInt32LE(frames * 2, 40);

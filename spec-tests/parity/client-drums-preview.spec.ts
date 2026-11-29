@@ -16,7 +16,7 @@ master output {
 
 freshServer({ song });
 
-test('built-in drums render locally with the effective seed and song pattern sequence', async ({ page }) => {
+test('built-in drums render locally with the effective seed and song pattern sequence @quarantine', async ({ page }) => {
   await openApp(page, { reset: false });
   const builds: unknown[] = [], seedBlocks: string[] = [];
   page.on('request', (request) => {

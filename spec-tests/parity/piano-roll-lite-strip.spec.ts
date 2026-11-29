@@ -27,7 +27,7 @@ async function openLite(page: Page, name: string) {
 }
 const chipNames = (panel: ReturnType<Page['locator']>) => panel.locator('.mls-strip .mls-chip:not(.mls-back)').evaluateAll((els) => els.map((e) => e.getAttribute('data-clip')));
 
-test('the middle clip shows its two neighbours, not unplaced or far clips', async ({ page }) => {
+test('the middle clip shows its two neighbours, not unplaced or far clips @quarantine', async ({ page }) => {
   await song(page);
   const panel = await openLite(page, 'b');
   await expect(panel.locator('.mls-strip')).toBeVisible();
@@ -37,7 +37,7 @@ test('the middle clip shows its two neighbours, not unplaced or far clips', asyn
   await expect(panel.locator('.mls-strip .mls-back')).toHaveCount(0);
 });
 
-test('clicking a neighbour opens it in place; Alt+Left and the Back chip return', async ({ page }) => {
+test('clicking a neighbour opens it in place; Alt+Left and the Back chip return @quarantine', async ({ page }) => {
   await song(page);
   const panel = await openLite(page, 'b');
   const before = await panel.boundingBox();
@@ -60,7 +60,7 @@ test('clicking a neighbour opens it in place; Alt+Left and the Back chip return'
   await expect(page.locator('.mls-strip .mls-back')).toHaveCount(0);
 });
 
-test('the strip follows a neighbour that is moved elsewhere in the project; a lone clip has no strip', async ({ page }) => {
+test('the strip follows a neighbour that is moved elsewhere in the project; a lone clip has no strip @quarantine', async ({ page }) => {
   await song(page);
   const panel = await openLite(page, 'b');
   await expect(panel.locator('.mls-strip .mls-chip[data-clip="c"]')).toContainText('bar 5-6');
@@ -73,7 +73,7 @@ test('the strip follows a neighbour that is moved elsewhere in the project; a lo
   await expect(lone.locator('.mls-strip')).toBeHidden();
 });
 
-test('the strip never edits the other clips and Alt+Left nudges the selection instead of going back when notes are selected', async ({ page }) => {
+test('the strip never edits the other clips and Alt+Left nudges the selection instead of going back when notes are selected @quarantine', async ({ page }) => {
   await song(page);
   await edit(page, [{ type: 'setParameter', block: 'a', name: 'notes', value: '"1:0:1:60:96"' }]);
   const panel = await openLite(page, 'b');

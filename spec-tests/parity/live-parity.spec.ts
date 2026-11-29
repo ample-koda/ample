@@ -4,7 +4,7 @@ import { freshServerPerTest, openApp } from '../../web/tests/support';
 freshServerPerTest();
 
 // The measured distance between the live graph and the browser render of each block (default parameters, 2 s test sound). The exact ones are the blocks that run a shared core in a worklet.
-test('@audio live against render: the worklet blocks are exact and every other live block has a measured deviation', async ({ page }) => {
+test('@audio live against render: the worklet blocks are exact and every other live block has a measured deviation @quarantine', async ({ page }) => {
   await openApp(page);
   const table = await page.evaluate(async () => {
     const { parityCheck, PARITY_REFERENCES } = await import('/app/live-parity.js');

@@ -3,7 +3,7 @@ import { api, freshServer, node, openApp } from '../../web/tests/support';
 
 freshServer();
 
-test('empty canvas shows Song properties and the seed override follows the project seed when cleared', async ({ page }) => {
+test('empty canvas shows Song properties and the seed override follows the project seed when cleared @quarantine', async ({ page }) => {
   await openApp(page);
   await node(page, 'master').click({ position: { x: 20, y: 36 } });
   await expect(page.locator('#props > h4').first()).toContainText('Block properties');

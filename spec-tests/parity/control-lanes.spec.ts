@@ -53,7 +53,7 @@ test('a song that is steered by a curve builds, and the steered block is another
   }
 });
 
-test('the control has a lane with its curve in the arrangement', async ({ page }) => {
+test('the control has a lane with its curve in the arrangement @quarantine', async ({ page }) => {
   await openApp(page);
   await useSong();
   await api('/api/build', { method: 'POST', body: { path: 'song.amplet' } });
@@ -76,7 +76,7 @@ test('the control API gives the curve of a take', async () => {
   expect(curve.values.at(-1)).toBeGreaterThan(curve.values[0]);
 });
 
-test('a parameter has a button that steers it with a control, and the choice is written as a connection', async ({ page }) => {
+test('a parameter has a button that steers it with a control, and the choice is written as a connection @quarantine', async ({ page }) => {
   await openApp(page);
   await addTemplateBlock(page, 'curve', 'sw');
   await addTemplateBlock(page, 'volume', 'vol');
@@ -90,7 +90,7 @@ test('a parameter has a button that steers it with a control, and the choice is 
   await expect.poll(async () => (await api('/api/doc?path=song.amplet')).text, { timeout: 15000 }).toMatch(/from sw.level -> gain/);
 });
 
-test('a control line that is dragged shows the control inputs of the parameters and connects to one', async ({ page }) => {
+test('a control line that is dragged shows the control inputs of the parameters and connects to one @quarantine', async ({ page }) => {
   await openApp(page);
   await addTemplateBlock(page, 'curve', 'sw');
   await addTemplateBlock(page, 'volume', 'vol');

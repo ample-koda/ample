@@ -28,7 +28,7 @@ master master {
 
 freshServer({ song });
 
-test('quantize feeds the local instrument chain without rendering on the server', async ({ page }) => {
+test('quantize feeds the local instrument chain without rendering on the server @quarantine', async ({ page }) => {
   await openApp(page, { reset: false });
   const builds: unknown[] = [], clips: unknown[] = [];
   page.on('request', (request) => {

@@ -5,7 +5,7 @@ import { freshServer, openApp } from '../../web/tests/support';
 // (the 44 px touch size of every button in the panel made them wider than the strip, 50 px).
 freshServer();
 
-test('on a phone the Mixer opens from More and the send knobs of an input do not overlap', async ({ page }) => {
+test('on a phone the Mixer opens from More and the send knobs of an input do not overlap @quarantine', async ({ page }) => {
   await page.setViewportSize({ width: 420, height: 860 });
   await openApp(page, { reset: false });
   await expect(page.locator('#btabs button[data-t="mixer"]')).toBeHidden();

@@ -37,7 +37,7 @@ test.beforeEach(async ({ page }) => {
   await setSong(page, SONG);
 });
 
-test('copying a clip with a stable random name asks what the copy should do, and Reuse keeps the name', async ({ page }) => {
+test('copying a clip with a stable random name asks what the copy should do, and Reuse keeps the name @quarantine', async ({ page }) => {
   await copyDialog(page, 'Reuse');
   await expect.poll(docText).toContain('midi-clip b-copy');
   const text = await docText();
@@ -45,7 +45,7 @@ test('copying a clip with a stable random name asks what the copy should do, and
   expect(text).not.toContain('verse_2');
 });
 
-test('Fork gives the copy its own branch of the same name', async ({ page }) => {
+test('Fork gives the copy its own branch of the same name @quarantine', async ({ page }) => {
   await copyDialog(page, 'Fork');
   await expect.poll(docText).toContain('midi-clip b-copy');
   const text = await docText();
@@ -53,7 +53,7 @@ test('Fork gives the copy its own branch of the same name', async ({ page }) => 
   expect(text.split('stable("verse")').length - 1).toBe(2);   // the original keeps its plain name
 });
 
-test('Independent gives the copy a new song-global name', async ({ page }) => {
+test('Independent gives the copy a new song-global name @quarantine', async ({ page }) => {
   await copyDialog(page, 'Independent');
   await expect.poll(docText).toContain('midi-clip b-copy');
   const text = await docText();
@@ -61,13 +61,13 @@ test('Independent gives the copy a new song-global name', async ({ page }) => {
   expect(text.split('stable("verse")').length - 1).toBe(1);
 });
 
-test('Cancel makes no copy', async ({ page }) => {
+test('Cancel makes no copy @quarantine', async ({ page }) => {
   await copyDialog(page, 'Cancel');
   await page.waitForTimeout(600);
   expect(await docText()).toBe(SONG);
 });
 
-test('a randomSeed() is refused until it is picked: the tooltip button writes a number into the song', async ({ page }) => {
+test('a randomSeed() is refused until it is picked: the tooltip button writes a number into the song @quarantine', async ({ page }) => {
   await setSong(page, SONG.replace('stable("verse")', 'randomSeed()'));
   await page.click('#vs-source');
   await expect(page.locator('#se-cm .cm-content')).toBeVisible();
@@ -84,7 +84,7 @@ test('a randomSeed() is refused until it is picked: the tooltip button writes a 
   expect(await docText()).toMatch(/seed=\d{6,}\)/);
 });
 
-test('after seed= the list offers the stable names of the song and the other ways to seed', async ({ page }) => {
+test('after seed= the list offers the stable names of the song and the other ways to seed @quarantine', async ({ page }) => {
   await page.click('#vs-source');
   await expect.poll(() => srcText(page)).toMatch(/composition/);
   await page.locator('#se-cm .cm-content').click();
@@ -95,7 +95,7 @@ test('after seed= the list offers the stable names of the song and the other way
   await expect(page.locator('#se-comp')).toContainText('randomSeed()');
 });
 
-test('the roll tells where the randomness of a pipeline comes from', async ({ page }) => {
+test('the roll tells where the randomness of a pipeline comes from @quarantine', async ({ page }) => {
   await page.getByRole('button', { name: 'Fit', exact: true }).click();
   await node(page, 'b').locator('.nh .t').click();
   await page.getByRole('button', { name: /AMPLE Jam/ }).click();

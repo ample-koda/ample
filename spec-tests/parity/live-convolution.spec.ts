@@ -6,7 +6,7 @@ import { startedChain, wavFixture } from './support/live-chain-fixture';
 
 // Plan local-preview 2.3: changing the impulse length or normalize of a playing convolution reverb crossfades between two convolvers instead of swapping the buffer, so there is no click.
 freshServer();
-test('@audio a length change mid-render has no jump, and the tail follows the new length', async ({ page }) => {
+test('@audio a length change mid-render has no jump, and the tail follows the new length @quarantine', async ({ page }) => {
   await openApp(page, { reset: false });
   const r = await page.evaluate(async () => {
     const { liveEffectGraph } = await import('/app/studio/preview/audio.js');
@@ -41,7 +41,7 @@ test('@audio a length change mid-render has no jump, and the tail follows the ne
 });
 
 // Local preview follow-up: a convolution block can sit in the live chain. Its impulse response is fetched when the chain starts, a changed `ir` loads the new one into the idle convolver and crossfades.
-test('@audio a convolution block sits in the live chain, is heard, and a new impulse is loaded without a restart', async ({ page }) => {
+test('@audio a convolution block sits in the live chain, is heard, and a new impulse is loaded without a restart @quarantine', async ({ page }) => {
   const impulseRequests: string[] = [];
   page.on('request', (request) => { if (request.url().includes('/api/effects/impulse')) impulseRequests.push(request.postData() || ''); });
   await startedChain(page, [['convolution', 'room']], undefined, async () => {

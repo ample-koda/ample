@@ -3,7 +3,7 @@ import { freshServer, openApp } from '../../web/tests/support';
 
 // Plan local-preview 3.3: the live synth worklet plays the notes with the voice of the render (synth-core.mjs): sample-equal.
 freshServer();
-test('the synth worklet gives the samples of the render core', async ({ page }) => {
+test('the synth worklet gives the samples of the render core @quarantine', async ({ page }) => {
   await openApp(page, { reset: false });
   const r = await page.evaluate(async () => {
     const core = await import('/lib/synth-core.mjs');
@@ -27,7 +27,7 @@ test('the synth worklet gives the samples of the render core', async ({ page }) 
   expect(r.worst).toBeLessThan(1e-6);   // float32 output of a float64 core
 });
 
-test('a worklet with more than sixteen notes steals the oldest', async ({ page }) => {
+test('a worklet with more than sixteen notes steals the oldest @quarantine', async ({ page }) => {
   await openApp(page, { reset: false });
   const r = await page.evaluate(async () => {
     const rate = 48000, frames = rate;

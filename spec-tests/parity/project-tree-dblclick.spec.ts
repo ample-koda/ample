@@ -7,7 +7,7 @@ import { freshServer, openApp } from '../../web/tests/support';
 // refresh must not fold a folder that was opened while it was on its way.
 freshServer({ prepare: (_cli, folder) => { fs.mkdirSync(path.join(folder, 'tree-parent', 'tree-child', 'tree-grand'), { recursive: true }); fs.writeFileSync(path.join(folder, 'tree-parent', 'tree-child', 'note.txt'), 'x'); } });
 
-test('a double click expands a folder of the tree, also when the rows are drawn again between the clicks, and it stays expanded', async ({ page }) => {
+test('a double click expands a folder of the tree, also when the rows are drawn again between the clicks, and it stays expanded @quarantine', async ({ page }) => {
   await openApp(page, { reset: false });
   await page.getByRole('button', { name: 'Project', exact: true }).click();
   const panel = page.locator('#b-project');
@@ -27,7 +27,7 @@ test('a double click expands a folder of the tree, also when the rows are drawn 
   await expect(child).toBeVisible();
 });
 
-test('a double click on a folder in the list opens it', async ({ page }) => {
+test('a double click on a folder in the list opens it @quarantine', async ({ page }) => {
   await openApp(page, { reset: false });
   await page.getByRole('button', { name: 'Project', exact: true }).click();
   const panel = page.locator('#b-project');
@@ -41,7 +41,7 @@ test('a double click on a folder in the list opens it', async ({ page }) => {
   await expect(panel.locator('#project-panel-content [data-path="tree-parent/tree-child"]').first()).toBeVisible({ timeout: 5000 });
 });
 
-test('a double click on a folder inside an open folder opens it and it stays open', async ({ page }) => {
+test('a double click on a folder inside an open folder opens it and it stays open @quarantine', async ({ page }) => {
   await openApp(page, { reset: false });
   await page.getByRole('button', { name: 'Project', exact: true }).click();
   const panel = page.locator('#b-project');

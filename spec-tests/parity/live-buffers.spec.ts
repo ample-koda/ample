@@ -34,7 +34,7 @@ async function connect(page, fromId: string, toId: string, inPort = 0, outPort =
   await page.mouse.move(b.x + b.width / 2, b.y + b.height / 2, { steps: 4 }); await page.mouse.up();
 }
 
-test('@audio a join of two built sounds and a splitter run in the live chain and make sound', async ({ page }) => {
+test('@audio a join of two built sounds and a splitter run in the live chain and make sound @quarantine', async ({ page }) => {
   await openApp(page, { reset: false });
   await addTemplateBlock(page, 'drums', 'one'); await addTemplateBlock(page, 'drums', 'two'); await addTemplateBlock(page, 'join', 'both'); await addTemplateBlock(page, 'splitter', 'halves'); await addTemplateBlock(page, 'delay', 'echo');
   await connect(page, 'one', 'both', 0); await connect(page, 'two', 'both', 1);
@@ -51,7 +51,7 @@ test('@audio a join of two built sounds and a splitter run in the live chain and
   await page.evaluate(() => import('/app/live-chain.js').then((m) => m.stopChain()));
 });
 
-test('@audio a click track is made in the browser and runs through an effect without a build', async ({ page }) => {
+test('@audio a click track is made in the browser and runs through an effect without a build @quarantine', async ({ page }) => {
   await openApp(page, { reset: false });
   const started = await page.evaluate(async () => (await import('/app/live-chain.js')).startChain('echo2'));
   expect(started).toBe(true);

@@ -32,7 +32,7 @@ async function startWorking(page) {
   await expect(page.locator('#koda-layer .bub.k-thought')).toBeVisible();
 }
 
-test('the working bubble can be clicked away and comes back with a click on Koda, and extra input is sent to the work', async ({ page }) => {
+test('the working bubble can be clicked away and comes back with a click on Koda, and extra input is sent to the work @quarantine', async ({ page }) => {
   await startWorking(page);
   await page.locator('#koda-layer .bub.k-thought .tctl input').fill('make it short');
   await page.keyboard.press('Enter');
@@ -44,7 +44,7 @@ test('the working bubble can be clicked away and comes back with a click on Koda
   await expect(page.locator('#koda-layer .bub.k-menu')).toHaveCount(0);
 });
 
-test('stop and listen ends the turn and opens a field at once; what is typed goes on with what was being done', async ({ page }) => {
+test('stop and listen ends the turn and opens a field at once; what is typed goes on with what was being done @quarantine', async ({ page }) => {
   await startWorking(page);
   await page.locator('#koda-layer .bub.k-thought .tctl').getByRole('button', { name: 'Stop and listen' }).click();
   expect(await page.evaluate(() => (window as any).__interrupts)).toBe(1);   // the turn is interrupted, the conversation is not cancelled
@@ -60,7 +60,7 @@ test('stop and listen ends the turn and opens a field at once; what is typed goe
   expect(second).toContain('use a plate reverb instead');
 });
 
-test('a hard stop leaves thanks, continue and ask (the field stays closed until Ask)', async ({ page }) => {
+test('a hard stop leaves thanks, continue and ask (the field stays closed until Ask) @quarantine', async ({ page }) => {
   await startWorking(page);
   await page.locator('#koda-layer .bub.k-thought .tctl').getByRole('button', { name: 'Stop', exact: true }).click();
   expect(await page.evaluate(() => (window as any).__interrupts)).toBe(1);

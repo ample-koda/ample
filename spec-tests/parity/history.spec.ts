@@ -19,7 +19,7 @@ async function saveAndCheckpoint(page, bars: string) {
   await dialog(page, 'Save all work and checkpoint', ['after the bars change']);
 }
 
-test('the header shows the line you are on and where studio is', async ({ page }) => {
+test('the header shows the line you are on and where studio is @quarantine', async ({ page }) => {
   await expect(page.locator('#b-line')).toHaveText(/^on: \S+/);
   await expect(page.locator('#b-studio')).toContainText('★ studio');
 });

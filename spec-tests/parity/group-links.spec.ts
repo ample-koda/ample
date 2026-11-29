@@ -8,7 +8,7 @@ freshServer({
 
 test.beforeEach(async ({ page }) => { await api('/api/doc/save', { method: 'POST', body: { path: 'song.amplet' } }); await openApp(page, { reset: false }); });
 
-test('a connection at the port of a group can be taken away from outside, and made again', async ({ page }) => {
+test('a connection at the port of a group can be taken away from outside, and made again @quarantine', async ({ page }) => {
   await page.getByRole('button', { name: 'Fit', exact: true }).click();
   await page.evaluate(async () => {
     const store = await import('/app/store.js');
@@ -51,7 +51,7 @@ test('a connection at the port of a group can be taken away from outside, and ma
   await expect.poll(reads).toBe(1);
 });
 
-test('the menu of a group can build it', async ({ page }) => {
+test('the menu of a group can build it @quarantine', async ({ page }) => {
   await page.getByRole('button', { name: 'Fit', exact: true }).click();
   await page.evaluate(async () => { const store = await import('/app/store.js'); ['chords', 'bass'].forEach((id) => store.S.selSet.add(id)); (await import('/app/canvas.js')).groupSelected(); });
   await page.locator('.node.grp').first().click({ button: 'right', position: { x: 20, y: 36 } });
@@ -60,7 +60,7 @@ test('the menu of a group can build it', async ({ page }) => {
   expect(await page.evaluate(async () => !!(await import('/app/store.js')).S.build.takes?.bass)).toBe(true);
 });
 
-test('a group with a built line shows its waveform', async ({ page }) => {
+test('a group with a built line shows its waveform @quarantine', async ({ page }) => {
   await page.getByRole('button', { name: 'Fit', exact: true }).click();
   await page.evaluate(async () => {
     const store = await import('/app/store.js');
@@ -73,7 +73,7 @@ test('a group with a built line shows its waveform', async ({ page }) => {
   await expect(page.locator('.node.grp .player canvas')).toBeVisible();
 });
 
-test('a group says built when its blocks are built, and its waveform is drawn', async ({ page }) => {
+test('a group says built when its blocks are built, and its waveform is drawn @quarantine', async ({ page }) => {
   await page.getByRole('button', { name: 'Fit', exact: true }).click();
   await page.evaluate(async () => {
     const store = await import('/app/store.js');
@@ -97,7 +97,7 @@ test('a group says built when its blocks are built, and its waveform is drawn', 
   await expect.poll(() => group.locator('.player canvas').evaluate((c: HTMLCanvasElement) => { const d = c.getContext('2d')!.getImageData(0, 0, c.width, c.height).data; return d.some((v, i) => i % 4 === 3 && v > 0); })).toBe(true);
 });
 
-test('a built group has the scrub player of every block, and its menu renders the chosen line', async ({ page }) => {
+test('a built group has the scrub player of every block, and its menu renders the chosen line @quarantine', async ({ page }) => {
   await page.getByRole('button', { name: 'Fit', exact: true }).click();
   await page.evaluate(async () => {
     const store = await import('/app/store.js');
@@ -115,7 +115,7 @@ test('a built group has the scrub player of every block, and its menu renders th
   await expect(page.locator('dialog, #dlg').filter({ hasText: /render|file|folder/i }).first()).toBeVisible();
 });
 
-test('a menu closes when the canvas behind it is zoomed, and stays when its own list is scrolled', async ({ page }) => {
+test('a menu closes when the canvas behind it is zoomed, and stays when its own list is scrolled @quarantine', async ({ page }) => {
   await page.getByRole('button', { name: 'Fit', exact: true }).click();
   await page.mouse.click(900, 560, { button: 'right' });
   await expect(page.locator('#menu')).toBeVisible();

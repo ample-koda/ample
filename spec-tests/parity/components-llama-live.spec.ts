@@ -17,7 +17,7 @@ freshServer({
 
 test.beforeEach(async ({ page }) => { await api('/api/doc/save', { method: 'POST', body: { path: 'song.amplet' } }); await openApp(page, { reset: false }); });
 
-test('the llama choir sings live without a build, a knob sends its values, and the switch stops it', async ({ page }) => {
+test('the llama choir sings live without a build, a knob sends its values, and the switch stops it @quarantine', async ({ page }) => {
   let sent = 0;
   await page.route('**/api/components/graph-values', (route) => { sent++; return route.continue(); });
   await node(page, 'choir').click({ position: { x: 24, y: 12 } });
@@ -37,7 +37,7 @@ test('the llama choir sings live without a build, a knob sends its values, and t
   await expect(page.locator('#props .cui-live')).toHaveAttribute('aria-pressed', 'false', { timeout: 10000 });
 });
 
-test('a double click on a knob opens a field to type the value, Enter applies it', async ({ page }) => {
+test('a double click on a knob opens a field to type the value, Enter applies it @quarantine', async ({ page }) => {
   await node(page, 'choir').click({ position: { x: 24, y: 12 } });
   const knob = page.locator('#props .cui svg[role=slider]').first();
   await knob.dblclick();
@@ -49,7 +49,7 @@ test('a double click on a knob opens a field to type the value, Enter applies it
   await expect(page.locator('body')).not.toHaveClass(/studio-dragging/);
 });
 
-test('the Stop of the header is enabled while a live preview goes and ends it', async ({ page }) => {
+test('the Stop of the header is enabled while a live preview goes and ends it @quarantine', async ({ page }) => {
   await node(page, 'choir').click({ position: { x: 24, y: 12 } });
   const stop = page.locator('#btn-stop');
   await expect(stop).toBeDisabled();

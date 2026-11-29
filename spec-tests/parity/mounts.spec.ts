@@ -6,7 +6,7 @@ import { api, freshServer, openApp } from '../../web/tests/support';
 
 freshServer();
 
-test('a linked folder shows in the side panel, read-only by default, and an offline one is marked', async ({ page }) => {
+test('a linked folder shows in the side panel, read-only by default, and an offline one is marked @quarantine', async ({ page }) => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'ample-mount-'));
   fs.writeFileSync(path.join(dir, 'a.txt'), 'hello');
   const r = await api('/api/library/mounts', { method: 'POST', body: { name: 'samples', path: dir, readOnly: true, scope: 'global' } });

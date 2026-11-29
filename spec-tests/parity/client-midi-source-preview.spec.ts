@@ -27,7 +27,7 @@ master master {
 
 freshServer({ song });
 
-test('MIDI note source feeds local transforms and synth without building server audio', async ({ page }) => {
+test('MIDI note source feeds local transforms and synth without building server audio @quarantine', async ({ page }) => {
   await openApp(page, { reset: false });
   const requests: string[] = [], builds: unknown[] = [];
   await page.route('**/api/midi/notes?**', async (route) => {

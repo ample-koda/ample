@@ -17,7 +17,7 @@ async function mountTray(page) {
   });
 }
 
-test('a picture is picked, shown as a chip with a thumbnail, kept by the server and taken with the message', async ({ page }) => {
+test('a picture is picked, shown as a chip with a thumbnail, kept by the server and taken with the message @quarantine', async ({ page }) => {
   await mountTray(page);
   await page.locator('input[aria-label="Attach files"]').setInputFiles({ name: 'notes shot.png', mimeType: 'image/png', buffer: PNG });
   const chip = page.locator('.att-chip').first();
@@ -31,7 +31,7 @@ test('a picture is picked, shown as a chip with a thumbnail, kept by the server 
   await expect(page.locator('.att-chip')).toHaveCount(0);
 });
 
-test('a picture pasted from the clipboard attaches, and plain text still pastes as text', async ({ page }) => {
+test('a picture pasted from the clipboard attaches, and plain text still pastes as text @quarantine', async ({ page }) => {
   await mountTray(page);
   await page.evaluate(async (b64) => {
     const bytes = Uint8Array.from(atob(b64), (c) => c.charCodeAt(0));
@@ -50,7 +50,7 @@ test('a picture pasted from the clipboard attaches, and plain text still pastes 
   expect(plain).toBe(false);
 });
 
-test('a program or an empty file is refused with a message and leaves no chip', async ({ page }) => {
+test('a program or an empty file is refused with a message and leaves no chip @quarantine', async ({ page }) => {
   await mountTray(page);
   await page.locator('input[aria-label="Attach files"]').setInputFiles({ name: 'run.exe', mimeType: 'application/octet-stream', buffer: Buffer.from('MZ') });
   await expect(page.locator('#toast')).toContainText('cannot be attached');

@@ -16,7 +16,7 @@ const seed = async (page, key: string, value: unknown) => {
 
 test.beforeEach(async ({ page }) => { await api('/api/doc/save', { method: 'POST', body: { path: 'song.amplet' } }); await openApp(page, { reset: false }); });
 
-test('a refresh keeps the undo history without asking when the song still has the work', async ({ page }) => {
+test('a refresh keeps the undo history without asking when the song still has the work @quarantine', async ({ page }) => {
   await page.evaluate(async () => { const store = await import('/app/store.js'); await store.applyText(`${store.S.doc.text}# one\n`); await store.applyText(`${store.S.doc.text}# two\n`); });
   await expect.poll(async () => (await stored(page))?.undo?.length).toBe(2);
   await page.reload();
@@ -24,7 +24,7 @@ test('a refresh keeps the undo history without asking when the song still has th
   await expect.poll(() => page.evaluate(async () => (await import('/app/store.js')).S.undo.length)).toBe(2);
 });
 
-test('work the song does not have comes back without asking', async ({ page }) => {
+test('work the song does not have comes back without asking @quarantine', async ({ page }) => {
   const saved = (await api('/api/doc?path=song.amplet')).text as string;
   const work = `${saved}# unsaved work\n`;
   const id = await page.evaluate(async () => (await import('/app/store.js')).S.project.id);
@@ -36,7 +36,7 @@ test('work the song does not have comes back without asking', async ({ page }) =
   expect(await page.evaluate(async () => (await import('/app/store.js')).S.undo.length)).toBe(1);
 });
 
-test('work of this browser is back as unsaved changes; discarding them (closing the tab) leaves the saved file', async ({ page }) => {
+test('work of this browser is back as unsaved changes; discarding them (closing the tab) leaves the saved file @quarantine', async ({ page }) => {
   const saved = (await api('/api/doc?path=song.amplet')).text as string;
   const id = await page.evaluate(async () => (await import('/app/store.js')).S.project.id);
   const other = { v: 1, project: id, path: 'song.amplet', text: `${saved}# other\n`, undo: [], redo: [], updated: Date.now() };

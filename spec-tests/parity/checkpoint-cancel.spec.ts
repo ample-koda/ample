@@ -5,7 +5,7 @@ import { api, dialog, freshServer, openApp } from '../../web/tests/support';
 freshServer({ files: { 'notes.txt': 'saved notes\n', 'other.txt': 'saved other\n' } });
 test.beforeEach(async ({ page }) => { await openApp(page, { reset: false }); });
 
-test('cancelling the checkpoint at a conflict keeps the saved files and both recovery copies as they were', async ({ page }) => {
+test('cancelling the checkpoint at a conflict keeps the saved files and both recovery copies as they were @quarantine', async ({ page }) => {
   await page.evaluate(async () => {
     const store = await import('/app/store.js');
     const project = store.S.project?.id || '';

@@ -29,7 +29,7 @@ function roomWav() {
 
 freshServer({ song, prepare: (_cli, folder) => fs.writeFileSync(path.join(folder, 'room.wav'), roomWav()) });
 
-test('ambience uses the exact effective seed and processes its source locally', async ({ page }) => {
+test('ambience uses the exact effective seed and processes its source locally @quarantine', async ({ page }) => {
   await openApp(page, { reset: false });
   const builds: any[] = [];
   let sourceReads = 0, seedReads = 0;

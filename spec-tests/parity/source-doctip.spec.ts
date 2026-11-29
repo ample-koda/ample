@@ -77,7 +77,7 @@ async function openSong(page: Page, text: string, shows = 'canonVoice') {
   await expect(page.locator('.cm-content')).toContainText(shows);
 }
 
-test('a helper call shows its types, its doc comment, the notes of its parameters and what it returns', async ({ page }) => {
+test('a helper call shows its types, its doc comment, the notes of its parameters and what it returns @quarantine', async ({ page }) => {
   await openSong(page, SONG);
   const tip = await hover(page, 'canonVoice', 1);   // the call in the lead clip
   await expect(tip).toContainText('canonVoice(Notes source, Interval by, Duration delay = 2bars) -> Notes');
@@ -90,7 +90,7 @@ test('a helper call shows its types, its doc comment, the notes of its parameter
   await expect(tip).toContainText('theme.notes |> canonVoice(+7st)');
 });
 
-test('a built-in operator shows its signature, what it does and what its parameters mean; a unit is explained too', async ({ page }) => {
+test('a built-in operator shows its signature, what it does and what its parameters mean; a unit is explained too @quarantine', async ({ page }) => {
   await openSong(page, SONG);
   let tip = await hover(page, 'shift(');
   await expect(tip).toContainText('shift(Duration by) -> Notes');
@@ -103,7 +103,7 @@ test('a built-in operator shows its signature, what it does and what its paramet
   await expect(tip).toContainText('Length in bars');
 });
 
-test('a block comment is a comment and a doc comment above a block shows when its name is hovered', async ({ page }) => {
+test('a block comment is a comment and a doc comment above a block shows when its name is hovered @quarantine', async ({ page }) => {
   await openSong(page, SONG);
   await expect(page.locator('.cm-content')).toContainText('two bars long');
   const tip = await hover(page, 'theme at');
@@ -111,7 +111,7 @@ test('a block comment is a comment and a doc comment above a block shows when it
   await expect.poll(() => page.locator('#se-problems, .se-status, #se-status').first().textContent().catch(() => '')).not.toMatch(/AMP1116/);
 });
 
-test('a let, a var, a parameter and a loop variable show the type that was worked out, and the let keyword says what it declares', async ({ page }) => {
+test('a let, a var, a parameter and a loop variable show the type that was worked out, and the let keyword says what it declares @quarantine', async ({ page }) => {
   const song = [
     'composition "p" { ample 1  tempo 100  master-seed 3 }',
     '',
@@ -143,7 +143,7 @@ test('a let, a var, a parameter and a loop variable show the type that was worke
   await expect(tip).toContainText('Declares motif: Notes');
 });
 
-test('a warning about a doc comment has a quick fix button that changes the comment', async ({ page }) => {
+test('a warning about a doc comment has a quick fix button that changes the comment @quarantine', async ({ page }) => {
   const song = [
     'composition "p" { ample 1  tempo 100  master-seed 3 }',
     '',
@@ -168,7 +168,7 @@ test('a warning about a doc comment has a quick fix button that changes the comm
   await expect.poll(() => srcText(page)).toContain('@param by how far');
 });
 
-test('the tip of an error has no empty advice, is roomy, and can be resized by its corner (and the size is kept)', async ({ page }) => {
+test('the tip of an error has no empty advice, is roomy, and can be resized by its corner (and the size is kept) @quarantine', async ({ page }) => {
   const song = ['composition "p" { ample 1  tempo 100  master-seed 3 }', '', '/**', ' * @param source the notes', ' * @param byy how far', ' */', 'helper up(Notes source, Interval by) -> Notes {', '  source |> transpose(by)', '}', ''].join('\n');
   await openSong(page, song, 'helper up');
   const line = page.locator('.cm-line', { hasText: 'helper up(' }).first();

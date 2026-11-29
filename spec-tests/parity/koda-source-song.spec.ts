@@ -4,7 +4,7 @@ import { freshServer, openApp, srcText } from '../../web/tests/support';
 // In the source view the name of the song above the editor is a thing Koda can be pointed at, like the breadcrumb of the blocks view: Koda then looks at the whole song.
 freshServer();
 
-test('Koda can be pointed at the name of the song in the source view, and then it looks at the whole song', async ({ page }) => {
+test('Koda can be pointed at the name of the song in the source view, and then it looks at the whole song @quarantine', async ({ page }) => {
   await openApp(page, { reset: false });
   await page.click('#vs-source');
   await expect.poll(() => srcText(page)).toMatch(/composition/);

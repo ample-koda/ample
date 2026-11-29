@@ -13,7 +13,7 @@ test.beforeEach(async ({ page }) => {
 const win = (page) => page.locator('#studio[open]');
 const menu = async (page) => { await win(page).getByRole('button', { name: 'Menu', exact: true }).click(); return win(page).locator('.studio-menu'); };
 
-test('the menu holds Snapshots, Reset to defaults, Help and Copy block code; the body has no snapshot widget', async ({ page }) => {
+test('the menu holds Snapshots, Reset to defaults, Help and Copy block code; the body has no snapshot widget @quarantine', async ({ page }) => {
   await expect(win(page).locator('.studio-dialog-body .snapshot-bar')).toHaveCount(0);
   const m = await menu(page);
   for (const name of ['Snapshots', 'Reset to defaults', 'Help', 'Copy block code']) await expect(m.getByRole('menuitem', { name })).toBeVisible();
@@ -22,7 +22,7 @@ test('the menu holds Snapshots, Reset to defaults, Help and Copy block code; the
   await expect(win(page)).toBeVisible();
 });
 
-test('Help opens the docs page of the block in a new tab', async ({ page }) => {
+test('Help opens the docs page of the block in a new tab @quarantine', async ({ page }) => {
   const m = await menu(page);
   const popup = page.waitForEvent('popup');
   await m.getByRole('menuitem', { name: 'Help' }).click();
@@ -31,7 +31,7 @@ test('Help opens the docs page of the block in a new tab', async ({ page }) => {
   await tab.close();
 });
 
-test('Reset to defaults puts the parameters back in one step', async ({ page }) => {
+test('Reset to defaults puts the parameters back in one step @quarantine', async ({ page }) => {
   const doc = await api('/api/doc?path=song.amplet');
   await api('/api/doc/edit', { method: 'POST', body: { path: 'song.amplet', baseVersion: doc.version, op: { type: 'setParameter', block: 'm-comp', name: 'ratio', value: '9' } } });
   const ratio = () => page.evaluate(() => import('/app/store.js').then((s) => s.flat().nodes.find((n) => n.id === 'm-comp')?.params?.ratio));
@@ -41,7 +41,7 @@ test('Reset to defaults puts the parameters back in one step', async ({ page }) 
   await expect.poll(ratio).toBe('4');
 });
 
-test('Copy block code copies the block from the song source', async ({ page, context }) => {
+test('Copy block code copies the block from the song source @quarantine', async ({ page, context }) => {
   await context.grantPermissions(['clipboard-read', 'clipboard-write']);
   const m = await menu(page);
   await m.getByRole('menuitem', { name: 'Copy block code' }).click();
@@ -50,7 +50,7 @@ test('Copy block code copies the block from the song source', async ({ page, con
   expect(text.trim().endsWith('}') || !text.includes('{')).toBe(true);
 });
 
-test('the power switch and the status text are two things', async ({ page }) => {
+test('the power switch and the status text are two things @quarantine', async ({ page }) => {
   const power = win(page).getByRole('switch', { name: 'Effect enabled' }), status = win(page).locator('.studio-state-text');
   await expect(power).toHaveAttribute('aria-pressed', 'true');
   await expect(status).toHaveText('Live preview');

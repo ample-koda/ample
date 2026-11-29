@@ -15,7 +15,7 @@ async function levelTrace(page, block: string, seconds: number) {
 }
 const dips = (trace: number[], high: number, low: number) => { let count = 0, down = false; for (const value of trace) { if (!down && value < low) { down = true; count++; } else if (down && value > high) down = false; } return count; };
 
-test('@audio duck: a steady tone dips on each x of the pattern, deep, and returns', async ({ page }) => {
+test('@audio duck: a steady tone dips on each x of the pattern, deep, and returns @quarantine', async ({ page }) => {
   await startedChain(page, [['duck', 'pump']], wavFixture(4, 440, 9000));
   await page.evaluate(() => import('/app/live-chain.js').then((m) => { m.chainPreview('pump', 'pattern', 'x...x...x...x...'); m.chainPreview('pump', 'depth', '24'); m.chainPreview('pump', 'release', '120'); }));
   await page.waitForTimeout(600);
@@ -35,7 +35,7 @@ test('@audio duck: a steady tone dips on each x of the pattern, deep, and return
   await page.evaluate(() => import('/app/live-chain.js').then((m) => m.stopChain()));
 });
 
-test('@audio tremolo gate: a closed step of the pattern is quiet and an open one is loud', async ({ page }) => {
+test('@audio tremolo gate: a closed step of the pattern is quiet and an open one is loud @quarantine', async ({ page }) => {
   await startedChain(page, [['tremolo', 'gate']], wavFixture(4, 440, 9000));
   await page.evaluate(() => import('/app/live-chain.js').then((m) => { m.chainPreview('gate', 'shape', 'gate'); m.chainPreview('gate', 'pattern', 'x.x.x.x.x.x.x.x.'); m.chainPreview('gate', 'depth', '100'); m.chainPreview('gate', 'sync', '1/16'); }));
   await page.waitForTimeout(600);

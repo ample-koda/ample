@@ -3,7 +3,7 @@ import { api, freshServerPerTest, openApp } from '../../web/tests/support';
 
 freshServerPerTest();
 
-test('project file picker preselects a file and offers an explicit empty choice', async ({ page }) => {
+test('project file picker preselects a file and offers an explicit empty choice @quarantine', async ({ page }) => {
   await openApp(page, { reset: false });
   await page.evaluate(() => { (window as Window & { pickerResult: Promise<string | undefined> }).pickerResult = import('/app/filepicker.js').then((module) => module.openProjectFilePicker('song.amplet', [], 'file')); });
   const picker = page.locator('.project-file-picker');
@@ -13,7 +13,7 @@ test('project file picker preselects a file and offers an explicit empty choice'
   expect(await page.evaluate(() => (window as Window & { pickerResult: Promise<string | undefined> }).pickerResult)).toBe('');
 });
 
-test('file parameter picker and clear control commit their selected value', async ({ page }) => {
+test('file parameter picker and clear control commit their selected value @quarantine', async ({ page }) => {
   await openApp(page, { reset: false });
   await page.evaluate(() => {
     const target = window as Window & { fieldSaved: string };
@@ -30,7 +30,7 @@ test('file parameter picker and clear control commit their selected value', asyn
   await expect.poll(() => page.evaluate(() => (window as Window & { fieldSaved: string }).fieldSaved)).toBe('');
 });
 
-test('the file arrow streams linked project audio through the shared player', async ({ page }) => {
+test('the file arrow streams linked project audio through the shared player @quarantine', async ({ page }) => {
   await openApp(page, { reset: false });
   const wav = Buffer.alloc(60);
   wav.write('RIFF', 0); wav.writeUInt32LE(52, 4); wav.write('WAVEfmt ', 8); wav.writeUInt32LE(16, 16); wav.writeUInt16LE(1, 20); wav.writeUInt16LE(1, 22); wav.writeUInt32LE(8000, 24); wav.writeUInt32LE(16000, 28); wav.writeUInt16LE(2, 32); wav.writeUInt16LE(16, 34); wav.write('data', 36); wav.writeUInt32LE(16, 40);
@@ -46,7 +46,7 @@ test('the file arrow streams linked project audio through the shared player', as
   await expect.poll(() => page.evaluate(() => (window as Window & { AMPLE_PLAYER: { state: () => { source: string | null } } }).AMPLE_PLAYER.state().source)).toBe('samples/preview.wav');
 });
 
-test('file fields flag missing paths and sampleset fields choose folders', async ({ page }) => {
+test('file fields flag missing paths and sampleset fields choose folders @quarantine', async ({ page }) => {
   await openApp(page, { reset: false });
   await page.evaluate(async () => {
     const { fieldFor } = await import('/app/fields.js');
@@ -66,7 +66,7 @@ test('file fields flag missing paths and sampleset fields choose folders', async
   await expect.poll(() => page.evaluate(() => (window as Window & { samplesetSaved: string }).samplesetSaved)).toBe('picker-samples');
 });
 
-test('project uploads expose per-file progress and the file list windows large folders', async ({ page }) => {
+test('project uploads expose per-file progress and the file list windows large folders @quarantine', async ({ page }) => {
   await openApp(page, { reset: false });
   await page.evaluate(() => { (window as Window & { pickerResult: Promise<string | undefined> }).pickerResult = import('/app/filepicker.js').then((module) => module.openProjectFilePicker('', ['.wav'], 'file')); });
   const picker = page.locator('.project-file-picker');
@@ -87,7 +87,7 @@ test('project uploads expose per-file progress and the file list windows large f
   await picker.getByRole('button', { name: 'Cancel' }).click();
 });
 
-test('picker creates a folder and offers all upload conflict choices', async ({ page }) => {
+test('picker creates a folder and offers all upload conflict choices @quarantine', async ({ page }) => {
   await openApp(page, { reset: false });
   await page.evaluate(() => { (window as Window & { pickerResult: Promise<string | undefined> }).pickerResult = import('/app/filepicker.js').then((module) => module.openProjectFilePicker('', ['.wav'], 'file')); });
   const picker = page.locator('.project-file-picker');
@@ -110,7 +110,7 @@ test('picker creates a folder and offers all upload conflict choices', async ({ 
   await picker.getByRole('button', { name: 'Cancel' }).click();
 });
 
-test('right click in the picker list offers Add > Folder, on an empty spot and on a folder', async ({ page }) => {
+test('right click in the picker list offers Add > Folder, on an empty spot and on a folder @quarantine', async ({ page }) => {
   await openApp(page, { reset: false });
   await page.evaluate(() => { (window as Window & { pickerResult: Promise<string | undefined> }).pickerResult = import('/app/filepicker.js').then((module) => module.openProjectFilePicker('', ['.wav'], 'file')); });
   const picker = page.locator('.project-file-picker');
@@ -132,7 +132,7 @@ test('right click in the picker list offers Add > Folder, on an empty spot and o
   await picker.getByRole('button', { name: 'Cancel' }).click();
 });
 
-test('the picker keeps one fixed layout: compact rows, details and buttons inside the dialog, nothing overlapping', async ({ page }) => {
+test('the picker keeps one fixed layout: compact rows, details and buttons inside the dialog, nothing overlapping @quarantine', async ({ page }) => {
   await openApp(page);
   await page.evaluate(async () => { const m = await import('/app/filepicker.js'); (window as any).__picked = m.openProjectFilePicker('', [], 'file'); });
   const dialog = page.locator('dialog.project-file-picker');

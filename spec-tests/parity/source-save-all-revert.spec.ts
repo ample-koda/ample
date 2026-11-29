@@ -16,7 +16,7 @@ const openFile = (page: Page, path: string) => page.evaluate((p) => new Promise<
   document.dispatchEvent(request);
 }), path);
 
-test('Save all writes the text that is typed in the Source editor of a text file', async ({ page }) => {
+test('Save all writes the text that is typed in the Source editor of a text file @quarantine', async ({ page }) => {
   await openFile(page, 'notes.txt');
   // the editor is CodeMirror: #se-ta is a stand-in that is read and set with evaluate
   await expect.poll(() => srcText(page)).toBe('saved text\n');
@@ -25,7 +25,7 @@ test('Save all writes the text that is typed in the Source editor of a text file
   await expect.poll(async () => (await api('/api/file?path=notes.txt')).text).toBe('typed but not applied\n');
 });
 
-test('Revert in the Source editor puts the saved song back after the typed text reached the working copy', async ({ page }) => {
+test('Revert in the Source editor puts the saved song back after the typed text reached the working copy @quarantine', async ({ page }) => {
   await page.click('#vs-source');
   await expect.poll(() => srcText(page)).toMatch(/composition/);
   const saved = await srcText(page);

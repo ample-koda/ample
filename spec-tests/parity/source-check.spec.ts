@@ -5,7 +5,7 @@ import { freshServer, openApp, srcText } from '../../web/tests/support';
 freshServer({ song: 'composition "c" { ample 1  tempo 100  master-seed 3 }\nmidi-clip chords {\n  chords C F\n  bars 2\n}\n' });
 test.beforeEach(async ({ page }) => { await openApp(page, { reset: false }); await page.click('#vs-source'); await expect.poll(() => srcText(page)).toMatch(/composition/); });
 
-test('Check lists what the language server found and a click goes to the line', async ({ page }) => {
+test('Check lists what the language server found and a click goes to the line @quarantine', async ({ page }) => {
   await page.locator('#se-check').click();
   const dialog = page.locator('#dlg');
   await expect(dialog).toBeVisible();

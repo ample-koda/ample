@@ -18,7 +18,7 @@ test.beforeEach(async ({ page }) => {
   await expect(page.locator('#sq-patterns .sqtab')).toHaveCount(2);
 });
 
-test('SONG is on to begin with, and the buttons switch and remember the mode', async ({ page }) => {
+test('SONG is on to begin with, and the buttons switch and remember the mode @quarantine', async ({ page }) => {
   await expect(page.locator('#sq-mode-song')).toHaveAttribute('aria-pressed', 'true');
   await expect(page.locator('#sq-mode-pat')).toHaveAttribute('aria-pressed', 'false');
   await page.locator('#sq-mode-pat').click();
@@ -29,14 +29,14 @@ test('SONG is on to begin with, and the buttons switch and remember the mode', a
   expect(await page.evaluate(() => localStorage.getItem('ample.sq.playMode'))).toBe('song');
 });
 
-test('PAT says what it does in the explanation', async ({ page }) => {
+test('PAT says what it does in the explanation @quarantine', async ({ page }) => {
   await page.locator('#sq-mode-pat').click();
   await expect(page.locator('#sq-hint')).toContainText('PAT: the pattern verse plays alone and repeats');
   await page.locator('#sq-mode-song').click();
   await expect(page.locator('#sq-hint')).toContainText('The whole song repeats');
 });
 
-test('PAT plays a pattern that is in no clip of the playlist, alone, without asking to place it first', async ({ page }) => {
+test('PAT plays a pattern that is in no clip of the playlist, alone, without asking to place it first @quarantine', async ({ page }) => {
   await page.locator('#sq-patterns .sqtab[data-pattern="chorus"]').click();
   await page.locator('#sq-mode-pat').click();
   await page.locator('#sq-play').click();

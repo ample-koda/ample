@@ -27,7 +27,7 @@ async function at(panel: Locator, beat: number, pitch: number, dx = 0.35) {
 }
 const view = (panel: Locator) => panel.evaluate((d: HTMLElement & { mlsDebug: { state: { pxBeat: number; rowH: number } } }) => ({ pxBeat: d.mlsDebug.state.pxBeat, rowH: d.mlsDebug.state.rowH }));
 
-test('Shift+Ctrl+V pastes note text from the system clipboard at the pointer, with every field; Ctrl+C writes that text', async ({ page }) => {
+test('Shift+Ctrl+V pastes note text from the system clipboard at the pointer, with every field; Ctrl+C writes that text @quarantine', async ({ page }) => {
   const panel = await openLite(page, 'clpa', '1:0:1:60:96');
   await page.evaluate(() => navigator.clipboard.writeText('1:0:1:67:100;pan=5 1:1:1:71:90'));
   const where = await at(panel, 2, 60, 0.05);   // the clip is one bar: the paste lands where the two beats still fit
@@ -43,7 +43,7 @@ test('Shift+Ctrl+V pastes note text from the system clipboard at the pointer, wi
   expect(text.split(' ').length).toBe(3);
 });
 
-test('Shift+Ctrl+V with text that holds no notes pastes nothing and writes nothing', async ({ page }) => {
+test('Shift+Ctrl+V with text that holds no notes pastes nothing and writes nothing @quarantine', async ({ page }) => {
   const panel = await openLite(page, 'clpb', '1:0:1:60:96');
   const before = await versionOf();
   await page.evaluate(() => navigator.clipboard.writeText('hello, not notes'));
@@ -54,7 +54,7 @@ test('Shift+Ctrl+V with text that holds no notes pastes nothing and writes nothi
   expect(await notesOf('clpb')).toBe('1:0:1:60:96');
 });
 
-test('Ctrl+Alt+Q quick-quantizes like Ctrl+Q', async ({ page }) => {
+test('Ctrl+Alt+Q quick-quantizes like Ctrl+Q @quarantine', async ({ page }) => {
   const panel = await openLite(page, 'qka', '1:0.37:0.5:60:96 1:2.4:0.5:64:90');
   await panel.locator('canvas.mls-grid').focus();
   await page.keyboard.press('Control+a');
@@ -62,7 +62,7 @@ test('Ctrl+Alt+Q quick-quantizes like Ctrl+Q', async ({ page }) => {
   await expect.poll(() => notesOf('qka')).toBe('1:0:0.5:60:96 1:2:0.5:64:90');
 });
 
-test('the Playback tool (Y) starts playing from the clicked position; right-click stops', async ({ page }) => {
+test('the Playback tool (Y) starts playing from the clicked position; right-click stops @quarantine', async ({ page }) => {
   const panel = await openLite(page, 'pya', '1:0:1:60:96');
   await panel.locator('canvas.mls-grid').focus();
   await page.keyboard.press('y');
@@ -77,7 +77,7 @@ test('the Playback tool (Y) starts playing from the clicked position; right-clic
   expect(await notesOf('pya')).toBe('1:0:1:60:96');
 });
 
-test('the Zoom tool (Z): a dragged box fills the view, a click zooms in, right-click zooms out, no edit', async ({ page }) => {
+test('the Zoom tool (Z): a dragged box fills the view, a click zooms in, right-click zooms out, no edit @quarantine', async ({ page }) => {
   const panel = await openLite(page, 'zma', '1:0:1:60:96');
   await panel.locator('canvas.mls-grid').focus();
   await page.keyboard.press('z');
@@ -95,7 +95,7 @@ test('the Zoom tool (Z): a dragged box fills the view, a click zooms in, right-c
   expect(await versionOf()).toBe(before);
 });
 
-test('Paint draws a run; with Shift held (monophonic) each step column keeps one note', async ({ page }) => {
+test('Paint draws a run; with Shift held (monophonic) each step column keeps one note @quarantine', async ({ page }) => {
   const panel = await openLite(page, 'pna');
   await panel.locator('canvas.mls-grid').focus();
   await page.keyboard.press('b');

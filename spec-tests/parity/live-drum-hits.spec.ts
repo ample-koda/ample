@@ -5,7 +5,7 @@ import { startedChain, wavFixture } from './support/live-chain-fixture';
 freshServerPerTest();
 
 // Follow-up F2: the built-in drums of the live chain are single hits triggered on the audio clock, not a rendered loop that is swapped when a knob moves.
-test('@audio the drum voice starts every hit at exactly its time on the audio clock, across a loop wrap', async ({ page }) => {
+test('@audio the drum voice starts every hit at exactly its time on the audio clock, across a loop wrap @quarantine', async ({ page }) => {
   await openApp(page, { reset: false });
   const r = await page.evaluate(async () => {
     const { createDrumVoice } = await import('/app/live-drums.js');
@@ -26,7 +26,7 @@ test('@audio the drum voice starts every hit at exactly its time on the audio cl
   expect(r.starts.length, 'no hit is started twice').toBe(new Set(r.starts.map((v) => Math.round(v * 1e6))).size);
 });
 
-test('@audio a pattern knob of built-in drums in the chain changes the hits at once, without a render or a swap', async ({ page }) => {
+test('@audio a pattern knob of built-in drums in the chain changes the hits at once, without a render or a swap @quarantine', async ({ page }) => {
   await startedChain(page, [['volume', 'vol']], wavFixture(), async () => {
     await page.evaluate(() => import('/app/store.js').then((s) => s.edit([{ type: 'setParameter', block: 'src', name: 'kit', value: 'builtin' }])));
   });

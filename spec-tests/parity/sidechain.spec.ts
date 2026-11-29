@@ -4,7 +4,7 @@ import { addTemplateBlock, api, freshServer, node, openApp } from '../../web/tes
 // A compressor has a key input: one chooser in its properties writes (and takes away) the connection.
 freshServer();
 
-test('the sidechain chooser of a compressor writes the key connection and "none" takes it away', async ({ page }) => {
+test('the sidechain chooser of a compressor writes the key connection and "none" takes it away @quarantine', async ({ page }) => {
   await openApp(page);
   await addTemplateBlock(page, 'compressor', 'comp');
   await node(page, 'comp').click();

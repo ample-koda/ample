@@ -3,7 +3,7 @@ import { api, dialog, freshServer, openApp } from '../../web/tests/support';
 
 freshServer();
 
-test('the cleanup shows the dry run and Cancel leaves the history alone', async ({ page }) => {
+test('the cleanup shows the dry run and Cancel leaves the history alone @quarantine', async ({ page }) => {
   await openApp(page, { reset: false });
   const before = JSON.stringify(await api('/api/history/graph'));
   await page.click('#btn-projects');

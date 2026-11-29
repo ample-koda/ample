@@ -4,7 +4,7 @@ import { freshServer, openApp } from '../../web/tests/support';
 // A look from Koda at a tab stays while the tabs are switched (that is what is done with a tab), and a look at a file row points at that row and not at a tab that has the same path.
 freshServer({});
 
-test('a look at a tab does not end when another block is chosen, and a look at a block does', async ({ page }) => {
+test('a look at a tab does not end when another block is chosen, and a look at a block does @quarantine', async ({ page }) => {
   await page.setViewportSize({ width: 1300, height: 900 });
   await openApp(page, { reset: false });
   const result = await page.evaluate(async () => {

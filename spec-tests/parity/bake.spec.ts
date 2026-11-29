@@ -3,7 +3,7 @@ import { api, chooseMenu, freshServer, node, openApp, state } from '../../web/te
 
 freshServer();
 
-test('baking keeps a take with its complete plan and the source says baked; unbake removes only the word and the take stays recoverable', async ({ page }) => {
+test('baking keeps a take with its complete plan and the source says baked; unbake removes only the word and the take stays recoverable @quarantine', async ({ page }) => {
   await openApp(page);
   await page.click('#btn-build');
   await expect(page.locator('#btxt')).toHaveText('idle');

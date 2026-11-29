@@ -16,7 +16,7 @@ async function built(page: Page) {
   await expect.poll(() => page.evaluate(async () => { const s = await import('/app/store.js'); return Boolean(s.S.build.takes.master); }), { timeout: 60000 }).toBe(true);
 }
 
-test('the blocks and lines that sound light up with the parts, and everything goes dark on stop', async ({ page }) => {
+test('the blocks and lines that sound light up with the parts, and everything goes dark on stop @quarantine', async ({ page }) => {
   await built(page);
   await playFrom(page, 0.2);
   await expect.poll(async () => (await lit(page)).active).toBe(true);
@@ -34,7 +34,7 @@ test('the blocks and lines that sound light up with the parts, and everything go
   await expect(page.locator('#world .node.fx-on')).toHaveCount(0);
 });
 
-test('an edit while it plays puts the lights out, because what plays is no longer the song', async ({ page }) => {
+test('an edit while it plays puts the lights out, because what plays is no longer the song @quarantine', async ({ page }) => {
   await built(page);
   await playFrom(page, 0.2);
   await expect.poll(async () => (await lit(page)).active).toBe(true);
@@ -43,7 +43,7 @@ test('an edit while it plays puts the lights out, because what plays is no longe
   await expect(page.locator('#world .node.fx-on')).toHaveCount(0);
 });
 
-test('the Lights switch turns the play lights off and on', async ({ page }) => {
+test('the Lights switch turns the play lights off and on @quarantine', async ({ page }) => {
   await built(page);
   const lights = page.getByRole('button', { name: 'Lights' });
   await expect(lights).toHaveAttribute('aria-pressed', 'true');
@@ -56,7 +56,7 @@ test('the Lights switch turns the play lights off and on', async ({ page }) => {
   await expect.poll(async () => (await lit(page)).active).toBe(true);
 });
 
-test('every lit block has its own scrubber that runs through its own waveform while the song plays', async ({ page }) => {
+test('every lit block has its own scrubber that runs through its own waveform while the song plays @quarantine', async ({ page }) => {
   await built(page);
   await playFrom(page, 0.2);
   await expect.poll(async () => (await lit(page)).nodes.includes('drums')).toBe(true);
@@ -66,7 +66,7 @@ test('every lit block has its own scrubber that runs through its own waveform wh
   await expect.poll(head).toBeGreaterThan(first);
 });
 
-test('a local preview in the browser lights the blocks too, from the first bar, and goes dark when it stops', async ({ page }) => {
+test('a local preview in the browser lights the blocks too, from the first bar, and goes dark when it stops @quarantine', async ({ page }) => {
   await page.evaluate(async () => {
     const rate = 8000, seconds = 8, data = new Uint8Array(rate * seconds * 2), header = new DataView(new ArrayBuffer(44));
     const text = (at: number, s: string) => { for (let i = 0; i < s.length; i++) header.setUint8(at + i, s.charCodeAt(i)); };

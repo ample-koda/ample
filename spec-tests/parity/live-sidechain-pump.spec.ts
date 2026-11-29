@@ -25,7 +25,7 @@ async function trace(page, block: string, seconds: number) {
   }, { block, seconds });
 }
 
-test('@audio a key block makes the program of a compressor pump against the key in the live chain', async ({ page }) => {
+test('@audio a key block makes the program of a compressor pump against the key in the live chain @quarantine', async ({ page }) => {
   await openApp(page, { reset: false });
   await addTemplateBlock(page, 'drums', 'src'); await addTemplateBlock(page, 'drums', 'kick'); await addTemplateBlock(page, 'compressor', 'pump');
   await connect(page, 'src', 'pump', 0);

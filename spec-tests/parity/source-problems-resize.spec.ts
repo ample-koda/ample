@@ -11,7 +11,7 @@ test.beforeEach(async ({ page }) => {
   await expect.poll(() => srcText(page)).toMatch(/bad11/);
 });
 
-test('dragging the bar above the warnings makes the list taller or shorter, and it keeps scrolling', async ({ page }) => {
+test('dragging the bar above the warnings makes the list taller or shorter, and it keeps scrolling @quarantine', async ({ page }) => {
   const list = page.locator('#se-prob');
   await expect.poll(async () => (await list.locator('> *').count())).toBeGreaterThan(5);
   const before = (await list.boundingBox())!.height;

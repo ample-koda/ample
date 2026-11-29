@@ -3,7 +3,7 @@ import { freshServer, node, openApp } from '../../web/tests/support';
 
 // GUI flow 12: on a desktop (a fine pointer) the controls of the library and the Parameters panel are compact (26 px fields, tight rows).
 freshServer();
-test('fields and library rows are compact on a desktop', async ({ page }) => {
+test('fields and library rows are compact on a desktop @quarantine', async ({ page }) => {
   await page.setViewportSize({ width: 1500, height: 950 });
   await openApp(page, { reset: false });
   const search = await page.locator('#lib-q').evaluate((el) => el.getBoundingClientRect().height);

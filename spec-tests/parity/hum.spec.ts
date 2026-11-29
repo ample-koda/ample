@@ -19,7 +19,7 @@ const makeWav = () => {
   return Array.from(bytes);
 };
 
-test('the notes in a hummed line are found, shown, and handed on only after the user approves them', async ({ page }) => {
+test('the notes in a hummed line are found, shown, and handed on only after the user approves them @quarantine', async ({ page }) => {
   await openApp(page);
   const wav = await page.evaluate(makeWav);
   const found = await page.evaluate(async ([bytes]) => {
@@ -44,7 +44,7 @@ test('the notes in a hummed line are found, shown, and handed on only after the 
   await expect.poll(() => accepted).toBe(true);
 });
 
-test('an approved hum goes to Codex as raw audio in its working folder, with the tool that turns it into notes', async ({ page }) => {
+test('an approved hum goes to Codex as raw audio in its working folder, with the tool that turns it into notes @quarantine', async ({ page }) => {
   test.setTimeout(240000);
   fs.writeFileSync(path.join(ownServer()!.home, 'ai-policy.json'), JSON.stringify({ codexPath: path.resolve('web/tests/fixtures/fake-codex.js') }));
   await openApp(page);

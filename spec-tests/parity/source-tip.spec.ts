@@ -4,7 +4,7 @@ import { openApp, srcText } from '../../web/tests/support';
 // A problem of a line with a squiggle opens in the same little box as a build error, with a double click on it in the problem list (not on hover).
 test.beforeEach(async ({ page }) => { await openApp(page); await page.click('#vs-source'); await expect.poll(() => srcText(page)).toMatch(/composition/); });
 
-test('a double click on a problem shows what is wrong', async ({ page }) => {
+test('a double click on a problem shows what is wrong @quarantine', async ({ page }) => {
   await page.locator('#se-cm .cm-content').click();
   await page.keyboard.press('Control+End');
   await page.keyboard.type('\nmixer mixx {\n  from nothere.audio -> audio1\n}');

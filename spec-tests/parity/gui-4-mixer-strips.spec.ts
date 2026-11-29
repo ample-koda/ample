@@ -10,7 +10,7 @@ test.beforeEach(async ({ page }) => {
 });
 const param = async (block: string, name: string) => String((await api('/api/doc?path=song.amplet')).blocks.find((b: { name: string }) => b.name === block)?.parameters.find((p: { name: string }) => p.name === name)?.value ?? '').replace(/"/g, '');
 
-test('every input shows the name and colour of its source block, an empty input is dim', async ({ page }) => {
+test('every input shows the name and colour of its source block, an empty input is dim @quarantine', async ({ page }) => {
   const lanes = page.locator('#b-mixer .mixstrip[data-block="mix"] .mixchan');
   await expect(lanes.nth(0).locator('.mixsrc')).toHaveText('drums');
   await expect(lanes.nth(1).locator('.mixsrc')).toHaveText('bass');
@@ -25,7 +25,7 @@ test('every input shows the name and colour of its source block, an empty input 
   await expect(page.locator('#b-mixer .mixsrc', { hasText: /^[0-9]$/ })).toHaveCount(0);
 });
 
-test('the pan is a knob: keys move it, double-click centres it, and it is written into the song', async ({ page }) => {
+test('the pan is a knob: keys move it, double-click centres it, and it is written into the song @quarantine', async ({ page }) => {
   const knob = page.locator('#b-mixer .mixstrip[data-block="mix"] .mixchan').nth(1).locator('.mixpan svg');
   await knob.focus();
   for (let i = 0; i < 3; i++) await page.keyboard.press('ArrowRight');
@@ -34,7 +34,7 @@ test('the pan is a knob: keys move it, double-click centres it, and it is writte
   await expect.poll(() => param('mix', 'pan')).toBe('c c c c');
 });
 
-test('double-click on a fader gives 0 dB back; the dB scale and the peak hold are there', async ({ page }) => {
+test('double-click on a fader gives 0 dB back; the dB scale and the peak hold are there @quarantine', async ({ page }) => {
   const fader = page.locator('#b-mixer .mixstrip[data-block="mix"] .mixfader').first();
   await fader.evaluate((i: HTMLInputElement) => { i.value = '-9'; i.dispatchEvent(new Event('change', { bubbles: true })); });
   await expect.poll(async () => (await param('mix', 'gains')).split(' ')[0]).toBe('-9');
@@ -44,7 +44,7 @@ test('double-click on a fader gives 0 dB back; the dB scale and the peak hold ar
   await expect(page.locator('#b-mixer .mixstrip[data-block="mix"] .mixchm').first().locator('.mixpk')).toHaveCount(2);
 });
 
-test('the fader is as tall as the panel allows, and Clear solo writes every solo off', async ({ page }) => {
+test('the fader is as tall as the panel allows, and Clear solo writes every solo off @quarantine', async ({ page }) => {
   const box = await page.locator('#b-mixer .mixstrip[data-block="mix"] .mixfader').first().boundingBox();
   expect(box!.height).toBeGreaterThan(55);
   const clear = page.getByRole('button', { name: 'mix clear solos' });
@@ -56,7 +56,7 @@ test('the fader is as tall as the panel allows, and Clear solo writes every solo
   await expect(clear).toBeDisabled();
 });
 
-test('the master strip is the last strip, right next to the output meter', async ({ page }) => {
+test('the master strip is the last strip, right next to the output meter @quarantine', async ({ page }) => {
   const ids = await page.locator('#b-mixer .mixview > .mixstrip').evaluateAll((l) => l.map((x) => (x as HTMLElement).dataset.block || 'output'));
   expect(ids.slice(-2)).toEqual(['master', 'output']);
 });

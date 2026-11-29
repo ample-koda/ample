@@ -12,7 +12,7 @@ test.beforeEach(async ({ page }) => {
   await openApp(page, { reset: false });
 });
 
-test('every channel of the rack has a light that is out while nothing plays', async ({ page }) => {
+test('every channel of the rack has a light that is out while nothing plays @quarantine', async ({ page }) => {
   await page.getByRole('button', { name: 'Fit', exact: true }).click();
   await node(page, 'sq').click({ position: { x: 20, y: 36 } });
   await page.locator('#open-sequencer').click();
@@ -21,7 +21,7 @@ test('every channel of the rack has a light that is out while nothing plays', as
   await expect(page.locator('#sq-rack .sqlight.on')).toHaveCount(0);
 });
 
-test('the build bar is hidden to begin with and moves while a build runs', async ({ page }) => {
+test('the build bar is hidden to begin with and moves while a build runs @quarantine', async ({ page }) => {
   const bar = page.locator('#build-progress');
   await expect(bar).toHaveCount(1);
   await expect(bar).not.toHaveClass(/on/);

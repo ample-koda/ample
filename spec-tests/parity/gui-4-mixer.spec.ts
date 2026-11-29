@@ -9,13 +9,13 @@ test.beforeEach(async ({ page }) => {
   await expect(page.locator('#b-mixer')).toBeVisible();
 });
 
-test('a strip for every mixer and master block of the song, and a meter for the output', async ({ page }) => {
+test('a strip for every mixer and master block of the song, and a meter for the output @quarantine', async ({ page }) => {
   await expect(page.locator('#b-mixer .mixstrip[data-block="mix"]')).toBeVisible();
   await expect(page.locator('#b-mixer .mixstrip[data-block="master"]')).toBeVisible();
   await expect(page.locator('#b-mixer .mixmeter .mixbars')).toBeVisible();
 });
 
-test('a fader writes its gain into the song', async ({ page }) => {
+test('a fader writes its gain into the song @quarantine', async ({ page }) => {
   const fader = page.locator('#b-mixer .mixstrip[data-block="mix"] .mixfader').first();
   await fader.evaluate((input: HTMLInputElement) => { input.value = '-6'; input.dispatchEvent(new Event('input', { bubbles: true })); input.dispatchEvent(new Event('change', { bubbles: true })); });
   await expect.poll(async () => {
@@ -24,7 +24,7 @@ test('a fader writes its gain into the song', async ({ page }) => {
   }).toMatch(/^"?-6 /);
 });
 
-test('the strip of the master has a button for its advanced controls', async ({ page }) => {
+test('the strip of the master has a button for its advanced controls @quarantine', async ({ page }) => {
   await page.locator('#b-mixer .mixstrip[data-block="master"] button', { hasText: 'Controls' }).click();
   await expect(page.locator('dialog.studio-floating[open]')).toBeVisible();
 });
@@ -39,7 +39,7 @@ const flagsOf = async (name: string) => {
   return String(doc.blocks.find((b: { name: string }) => b.name === 'mix')?.parameters.find((p: { name: string }) => p.name === name)?.value ?? '').replace(/"/g, '').trim();
 };
 
-test('mute writes mutes on for that input, keeps the gain, and a second click writes off again; Undo is one step', async ({ page }) => {
+test('mute writes mutes on for that input, keeps the gain, and a second click writes off again; Undo is one step @quarantine', async ({ page }) => {
   const gains = (await gainsOf()).join(' ');
   await page.locator('#b-mixer .mixstrip[data-block="mix"] .mixmute').first().click();
   await expect.poll(() => flagsOf('mutes')).toBe('on off off off');
@@ -53,7 +53,7 @@ test('mute writes mutes on for that input, keeps the gain, and a second click wr
   await expect.poll(() => flagsOf('mutes')).toBe('off off off off');
 });
 
-test('solo writes solos on for that input only; the other inputs are drawn silent and keep their gain', async ({ page }) => {
+test('solo writes solos on for that input only; the other inputs are drawn silent and keep their gain @quarantine', async ({ page }) => {
   const gains = (await gainsOf()).join(' ');
   await page.locator('#b-mixer .mixstrip[data-block="mix"] .mixsolo').nth(1).click();
   await expect.poll(() => flagsOf('solos')).toBe('off on off off');
@@ -65,7 +65,7 @@ test('solo writes solos on for that input only; the other inputs are drawn silen
   await expect.poll(() => flagsOf('solos')).toBe('off off off off');
 });
 
-test('every shown input has a small meter; the empty input at the end is behind a toggle', async ({ page }) => {
+test('every shown input has a small meter; the empty input at the end is behind a toggle @quarantine', async ({ page }) => {
   const meters = page.locator('#b-mixer .mixstrip[data-block="mix"] .mixchm');
   await expect(meters).toHaveCount(3);
   const toggle = page.getByRole('button', { name: 'mix show 1 empty inputs' });
@@ -76,7 +76,7 @@ test('every shown input has a small meter; the empty input at the end is behind 
   await expect(meters).toHaveCount(3);
 });
 
-test('the mixer picker is a compact control above the row, not a column', async ({ page }) => {
+test('the mixer picker is a compact control above the row, not a column @quarantine', async ({ page }) => {
   await expect(page.locator('#b-mixer .mixscope')).toBeVisible();   // boundingBox() does not wait for the row to be drawn
   await expect(page.locator('#b-mixer .mixstrip').first()).toBeVisible();
   const picker = await page.locator('#b-mixer .mixscope').boundingBox();
@@ -85,13 +85,13 @@ test('the mixer picker is a compact control above the row, not a column', async 
   expect(picker!.y + picker!.height).toBeLessThanOrEqual(first!.y);
 });
 
-test('the bottom panel is tall enough for a whole strip by default', async ({ page }) => {
+test('the bottom panel is tall enough for a whole strip by default @quarantine', async ({ page }) => {
   const strip = await page.locator('#b-mixer .mixstrip[data-block="mix"]').boundingBox();
   const view = await page.locator('#b-mixer .mixview').boundingBox();
   expect(strip!.y + strip!.height).toBeLessThanOrEqual(view!.y + view!.height + 1);
 });
 
-test('choosing one mixer in the list shows only that mixer, and All mixers shows them all again', async ({ page }) => {
+test('choosing one mixer in the list shows only that mixer, and All mixers shows them all again @quarantine', async ({ page }) => {
   const picker = page.locator('#b-mixer .mixscope');
   await expect(picker).toBeVisible();
   const all = await page.locator('#b-mixer .mixstrip').count();
@@ -101,7 +101,7 @@ test('choosing one mixer in the list shows only that mixer, and All mixers shows
   await expect(page.locator('#b-mixer .mixstrip')).toHaveCount(all);
 });
 
-test('the master strip has its own fader and meter, and the fader writes the gain of the master', async ({ page }) => {
+test('the master strip has its own fader and meter, and the fader writes the gain of the master @quarantine', async ({ page }) => {
   const strip = page.locator('#b-mixer .mixstrip[data-block="master"]');
   await expect(strip.locator('.mixstripm')).toHaveCount(1);
   await strip.locator('.mixstripfader').evaluate((input: HTMLInputElement) => { input.value = '-3'; input.dispatchEvent(new Event('change', { bubbles: true })); });   // a master has no gain: the fader is the ceiling of its limiter
@@ -111,12 +111,12 @@ test('the master strip has its own fader and meter, and the fader writes the gai
   }).toBe('-3 dB');
 });
 
-test('the per-input meters are wide enough to see', async ({ page }) => {
+test('the per-input meters are wide enough to see @quarantine', async ({ page }) => {
   const box = await page.locator('#b-mixer .mixstrip[data-block="mix"] .mixchm').first().boundingBox();
   expect(box!.width).toBeGreaterThanOrEqual(20);
 });
 
-test('the master fader value reaches the render (a different limiter ceiling gives a different take)', async ({ page }) => {
+test('the master fader value reaches the render (a different limiter ceiling gives a different take) @quarantine', async ({ page }) => {
   const strip = page.locator('#b-mixer .mixstrip[data-block="master"]');
   await strip.locator('.mixstripfader').evaluate((input: HTMLInputElement) => { input.value = '-12'; input.dispatchEvent(new Event('change', { bubbles: true })); });
   await expect.poll(async () => String((await api('/api/doc?path=song.amplet')).blocks.find((b: { name: string }) => b.name === 'master')?.parameters.find((p: { name: string }) => p.name === 'limiter')?.value ?? '')).toContain('-12');

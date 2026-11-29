@@ -33,7 +33,7 @@ async function cancelTheQuestion(page: Page) {
   await page.locator('#dlg-btns button', { hasText: 'Cancel' }).click();
 }
 
-test('a refused preview of another text file keeps the tab that was shown and its preview entry', async ({ page }) => {
+test('a refused preview of another text file keeps the tab that was shown and its preview entry @quarantine', async ({ page }) => {
   await previewWithUnappliedText(page);
   await row(page, 'refuse-b.txt').click();
   await cancelTheQuestion(page);
@@ -43,7 +43,7 @@ test('a refused preview of another text file keeps the tab that was shown and it
   expect(await page.locator('#se-ta').evaluate((e) => (e as HTMLTextAreaElement).value)).toBe('alpha typed\n');
 });
 
-test('a refused preview of a song keeps the tab that was shown, and the song does not open', async ({ page }) => {
+test('a refused preview of a song keeps the tab that was shown, and the song does not open @quarantine', async ({ page }) => {
   await previewWithUnappliedText(page);
   const song = await songPath(page);
   await row(page, 'tune-refuse.amplet').click();

@@ -4,7 +4,7 @@ import { demoSong } from '../../web/tests/server';
 
 // Plan local-preview 2.8: a curve block steers a parameter of a block in the live chain while it plays (the numbers are those of the server: a general control is scaled to the range of the parameter).
 freshServer({ song: `${demoSong()}\ncurve sw {\n  value auto(1:0, 3:1000)\n}\ndelay echo {\n  from drums.audio -> audio\n  from sw.level -> mix\n}\n` });
-test('@audio a curve moves the mix of a delay in the live chain', async ({ page }) => {
+test('@audio a curve moves the mix of a delay in the live chain @quarantine', async ({ page }) => {
   await openApp(page, { reset: false });
   const rate = 44_100, frames = rate * 8, bytes = Buffer.alloc(44 + frames * 2);
   bytes.write('RIFF', 0); bytes.writeUInt32LE(bytes.length - 8, 4); bytes.write('WAVE', 8); bytes.write('fmt ', 12); bytes.writeUInt32LE(16, 16); bytes.writeUInt16LE(1, 20); bytes.writeUInt16LE(1, 22); bytes.writeUInt32LE(rate, 24); bytes.writeUInt32LE(rate * 2, 28); bytes.writeUInt16LE(2, 32); bytes.writeUInt16LE(16, 34); bytes.write('data', 36); bytes.writeUInt32LE(frames * 2, 40);

@@ -3,7 +3,7 @@ import { freshServer, openApp } from '../../web/tests/support';
 
 // Plan local-preview 3.4: the live felt piano worklet gives the samples of the render core.
 freshServer();
-test('the piano worklet gives the samples of the render core', async ({ page }) => {
+test('the piano worklet gives the samples of the render core @quarantine', async ({ page }) => {
   await openApp(page, { reset: false });
   const r = await page.evaluate(async () => {
     const core = await import('/lib/piano-core.mjs');

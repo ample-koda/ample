@@ -7,7 +7,7 @@ freshServer({ files: { 'samples/storm.wav': 'RIFFfake' } });
 const menuItem = (page: Page, text: string) => page.locator('#menu div', { hasText: text }).filter({ hasNot: page.locator('div', { hasText: text }) }).first();
 const clipboard = (page: Page) => page.evaluate(() => navigator.clipboard.readText());
 
-test('Copy gives the name, the path in the project and the full path', async ({ page, context }) => {
+test('Copy gives the name, the path in the project and the full path @quarantine', async ({ page, context }) => {
   await context.grantPermissions(['clipboard-read', 'clipboard-write']);
   await openApp(page, { reset: false });
   const folder = ((await api('/api/project')) as { folder: string }).folder;

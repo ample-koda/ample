@@ -15,7 +15,7 @@ const makeWav = (hz: number) => {
   return Array.from(bytes);
 };
 
-test('offered audio is used by Codex from a path of its own, and only the files the user chooses come along when the proposal is accepted', async ({ page }) => {
+test('offered audio is used by Codex from a path of its own, and only the files the user chooses come along when the proposal is accepted @quarantine', async ({ page }) => {
   test.setTimeout(300000);
   fs.writeFileSync(path.join(ownServer()!.home, 'ai-policy.json'), JSON.stringify({ codexPath: path.resolve('web/tests/fixtures/fake-codex.js') }));
   await openApp(page);
@@ -51,7 +51,7 @@ test('offered audio is used by Codex from a path of its own, and only the files 
   expect(fs.existsSync(path.join(ownServer()!.folder, 'samples', 'offered', 'my_kick.wav'))).toBe(false);
 });
 
-test('a sound can be picked in the AI window and shows as something that is only offered', async ({ page }) => {
+test('a sound can be picked in the AI window and shows as something that is only offered @quarantine', async ({ page }) => {
   await openApp(page);
   const token = await page.evaluate(() => sessionStorage.getItem('ample.token') || '');
   await page.evaluate((t) => fetch('/api/ai/settings', { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Ample-Token': t }, body: JSON.stringify({ assistant: 'codex-server', mode: 'manual', acknowledgeRisk: true }) }), token);

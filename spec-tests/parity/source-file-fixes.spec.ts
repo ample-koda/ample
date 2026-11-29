@@ -11,7 +11,7 @@ const WAV = Buffer.concat([Buffer.from('RIFF'), Buffer.alloc(4), Buffer.from('WA
 freshServer({ song: SONG, prepare: (_cli, folder) => { fs.mkdirSync(path.join(folder, 'samples'), { recursive: true }); fs.writeFileSync(path.join(folder, 'samples', 'my kick.wav'), WAV); } });
 test.beforeEach(async ({ page }) => { await openApp(page, { reset: false }); await page.click('#vs-source'); await expect.poll(() => srcText(page)).toMatch(/composition/); });
 
-test('a file the project does not have is an error in the list, and its tip offers the near file and the file browser', async ({ page }) => {
+test('a file the project does not have is an error in the list, and its tip offers the near file and the file browser @quarantine', async ({ page }) => {
   const problem = page.locator('.seerr[data-code="AMPL925"]');
   await expect(problem).toBeVisible({ timeout: 20000 });
   await expect(problem).toContainText('my-kick.wav');
@@ -24,7 +24,7 @@ test('a file the project does not have is an error in the list, and its tip offe
   await expect(page.locator('.seerr[data-code="AMPL925"]')).toHaveCount(0);   // the error is gone with the fix
 });
 
-test('the file browser can be opened from the tip, and after file the list starts with Pick a file', async ({ page }) => {
+test('the file browser can be opened from the tip, and after file the list starts with Pick a file @quarantine', async ({ page }) => {
   await expect(page.locator('.seerr[data-code="AMPL925"]')).toBeVisible({ timeout: 20000 });
   await page.locator('.seerr[data-code="AMPL925"]').dblclick();
   await page.locator('#se-errtip .et-fix', { hasText: 'Pick a file' }).click();

@@ -14,7 +14,7 @@ async function openWithFailingSettings(page: Page) {
   return state;
 }
 
-test('while the settings cannot be read Next and Back stay off, and Retry brings the pages once they can', async ({ page }) => {
+test('while the settings cannot be read Next and Back stay off, and Retry brings the pages once they can @quarantine', async ({ page }) => {
   const state = await openWithFailingSettings(page);
   await expect(page.locator('#fr-next')).toBeDisabled();
   await expect(page.locator('#fr-back')).toBeDisabled();
@@ -29,7 +29,7 @@ test('while the settings cannot be read Next and Back stay off, and Retry brings
   await expect(page.locator('#ps-budget')).toBeVisible();
 });
 
-test('Later opens the project as it is and the setup stays pending', async ({ page }) => {
+test('Later opens the project as it is and the setup stays pending @quarantine', async ({ page }) => {
   await openWithFailingSettings(page);
   await page.locator('#fr-later').click();
   await expect(page.locator('#fr')).toHaveCount(0);

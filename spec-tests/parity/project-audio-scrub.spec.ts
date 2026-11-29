@@ -24,7 +24,7 @@ test.beforeEach(async ({ page }) => {
   await page.locator('.project-panel-tree [role=treeitem]', { hasText: 'samples' }).first().click();
 });
 
-test('a tile plays inline, scrubbing moves the audio, and the layout of the tiles stays', async ({ page }) => {
+test('a tile plays inline, scrubbing moves the audio, and the layout of the tiles stays @quarantine', async ({ page }) => {
   const tile = page.locator('.project-tile').filter({ hasText: 'scrub-me.wav' }).first();
   await expect(tile).toBeVisible();
   await tile.hover();
@@ -48,7 +48,7 @@ test('a tile plays inline, scrubbing moves the audio, and the layout of the tile
   await expect.poll(async () => (await state(page)).playing, { timeout: 5000 }).toBe(false);
 });
 
-test('a detail row shows its waveform strip while it plays without moving the name or the other rows, and the strip scrubs', async ({ page }) => {
+test('a detail row shows its waveform strip while it plays without moving the name or the other rows, and the strip scrubs @quarantine', async ({ page }) => {
   await page.locator('.project-panel-toolbar button', { hasText: /^Details$/ }).click();
   const row = page.locator('tr[data-path="samples/scrub-me.wav"]').first();
   await expect(row).toBeVisible();

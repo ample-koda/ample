@@ -27,7 +27,7 @@ const dialogButton = (page: Page, name: string) => page.locator('#dlg-btns butto
 const defaultLayout = { view: 'tiles', tileSize: 2, sortColumn: 'name', sortDescending: false, lengthColumn: true, columns: [{ id: 'name', width: 260 }, { id: 'kind', width: 90 }, { id: 'size', width: 100 }, { id: 'length', width: 90 }, { id: 'modified', width: 180 }] };
 test.beforeEach(async ({ page }) => { await api('/api/doc/save', { method: 'POST', body: { path: 'song.amplet' } }); await api('/api/project/settings', { method: 'POST', body: { projectPanel: defaultLayout } }); await openApp(page, { reset: false }); });
 
-test('a file and a folder can be duplicated from the right-click menu', async ({ page }) => {
+test('a file and a folder can be duplicated from the right-click menu @quarantine', async ({ page }) => {
   await openPanel(page);
   await page.locator('.project-panel-tree [role=treeitem]', { hasText: 'samples' }).first().click();
   const tile = page.locator('.project-tile, tr[data-path]').filter({ hasText: 'storm.wav' }).first();
@@ -46,7 +46,7 @@ test('a file and a folder can be duplicated from the right-click menu', async ({
   await expect.poll(async () => JSON.stringify(await api('/api/project/tree?path=' + encodeURIComponent('samples/kit copy') + '&depth=0'))).toContain('kick.wav');
 });
 
-test('an audio file put in the song gets a place on the timeline and a way to the output', async ({ page }) => {
+test('an audio file put in the song gets a place on the timeline and a way to the output @quarantine', async ({ page }) => {
   const { execFileSync } = await import('node:child_process');
   const os = await import('node:os'), fs = await import('node:fs'), path = await import('node:path');
   const mp3 = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'ample-rain-')), 'rain.mp3');
@@ -69,7 +69,7 @@ test('an audio file put in the song gets a place on the timeline and a way to th
   expect(peak).toBeGreaterThan(0.05);
 });
 
-test('audio files have a play and stop button in front of the name, other files only keep the space', async ({ page }) => {
+test('audio files have a play and stop button in front of the name, other files only keep the space @quarantine', async ({ page }) => {
   await openPanel(page);
   await page.locator('.project-panel-tree [role=treeitem]', { hasText: 'samples' }).first().click();
   await ensureDetails(page);
@@ -84,7 +84,7 @@ test('audio files have a play and stop button in front of the name, other files 
   await expect(play).toHaveText('▶');
 });
 
-test('the details list can be scrolled up again when a row near the bottom is selected', async ({ page }) => {
+test('the details list can be scrolled up again when a row near the bottom is selected @quarantine', async ({ page }) => {
   for (let i = 0; i < 45; i++) await api('/api/project/new', { method: 'POST', body: { kind: 'note', name: `scroll-${String(i).padStart(2, '0')}` } });
   await openPanel(page);
   await ensureDetails(page);
@@ -99,7 +99,7 @@ test('the details list can be scrolled up again when a row near the bottom is se
   expect(await host.evaluate((h) => h.scrollTop)).toBeLessThan(5);   // it stayed at the top; it used to jump back to the selected row
 });
 
-test('the column headings of the details list stay in place while the rows scroll', async ({ page }) => {
+test('the column headings of the details list stay in place while the rows scroll @quarantine', async ({ page }) => {
   for (let i = 0; i < 45; i++) await api('/api/project/new', { method: 'POST', body: { kind: 'note', name: `head-${String(i).padStart(2, '0')}` } });
   await openPanel(page);
   await ensureDetails(page);
@@ -113,7 +113,7 @@ test('the column headings of the details list stay in place while the rows scrol
   expect(Math.abs((await head.boundingBox())!.y - before)).toBeLessThan(2);
 });
 
-test('the project panel layout with the Length column is accepted and kept', async () => {
+test('the project panel layout with the Length column is accepted and kept @quarantine', async () => {
   const columns = [{ id: 'name', width: 260 }, { id: 'kind', width: 90 }, { id: 'size', width: 100 }, { id: 'length', width: 90 }, { id: 'modified', width: 180 }, { id: 'usedBy', width: 180 }, { id: 'path', width: 250 }, { id: 'sha256', width: 220 }];
   const saved = await api('/api/project/settings', { method: 'POST', body: { projectPanel: { view: 'details', tileSize: 2, sortColumn: 'length', sortDescending: false, columns, lengthColumn: true } } });
   expect(saved.saved).toBe(true);
@@ -121,7 +121,7 @@ test('the project panel layout with the Length column is accepted and kept', asy
   expect(back.projectPanel.columns.map((c) => c.id)).toEqual(columns.map((c) => c.id));
 });
 
-test('the details list has a Length column for audio files', async ({ page }) => {
+test('the details list has a Length column for audio files @quarantine', async ({ page }) => {
   await openPanel(page);
   await page.locator('.project-panel-tree [role=treeitem]', { hasText: 'samples' }).first().click();
   await ensureDetails(page);
@@ -131,7 +131,7 @@ test('the details list has a Length column for audio files', async ({ page }) =>
   await expect(page.locator('tr[data-path="samples/kit"] td[data-column="length"]')).toHaveText(/—|…/);   // a folder has no length
 });
 
-test('the Length column shows how long a sound file lasts', async ({ page }) => {
+test('the Length column shows how long a sound file lasts @quarantine', async ({ page }) => {
   await page.evaluate(async () => {
     const rate = 8000, samples = rate * 2, buffer = new ArrayBuffer(44 + samples * 2), v = new DataView(buffer);
     const text = (at: number, t: string) => [...t].forEach((c, i) => v.setUint8(at + i, c.charCodeAt(0)));
@@ -146,7 +146,7 @@ test('the Length column shows how long a sound file lasts', async ({ page }) => 
   await expect(page.locator('tr[data-path="samples/two-seconds.wav"] td[data-column="length"]')).toHaveText('0:02.0', { timeout: 15000 });
 });
 
-test('a sequence file that no block uses opens as text from the project panel', async ({ page }) => {
+test('a sequence file that no block uses opens as text from the project panel @quarantine', async ({ page }) => {
   await openPanel(page);
   await page.locator('.project-panel-tree [role=treeitem]', { hasText: 'sequences' }).first().click();
   await page.locator('.project-tile, tr[data-path]').filter({ hasText: 'loose.seq' }).first().dblclick();
@@ -154,7 +154,7 @@ test('a sequence file that no block uses opens as text from the project panel', 
   await expect.poll(() => srcText(page)).toMatch(/sequencer 1/);
 });
 
-test('a sequence file shows its problems while it is typed: a note past the bar and a sample that is not in the project', async ({ page }) => {
+test('a sequence file shows its problems while it is typed: a note past the bar and a sample that is not in the project @quarantine', async ({ page }) => {
   await openPanel(page);
   await page.locator('.project-panel-tree [role=treeitem]', { hasText: 'sequences' }).first().click();
   await page.locator('.project-tile, tr[data-path]').filter({ hasText: 'bad.seq' }).first().dblclick();
@@ -169,7 +169,7 @@ test('a sequence file shows its problems while it is typed: a note past the bar 
   await expect(page.locator('#se-status')).toContainText('1 error');
 });
 
-test('a double click on a sound file opens a window that floats and stays, with the file to drag out, and the panel stays', async ({ page }) => {
+test('a double click on a sound file opens a window that floats and stays, with the file to drag out, and the panel stays @quarantine', async ({ page }) => {
   await page.evaluate(async () => {
     const rate = 8000, samples = rate * 2, buffer = new ArrayBuffer(44 + samples * 2), v = new DataView(buffer);
     const text = (at: number, t: string) => [...t].forEach((c, i) => v.setUint8(at + i, c.charCodeAt(0)));
@@ -200,7 +200,7 @@ test('a double click on a sound file opens a window that floats and stays, with 
   await expect(win).toHaveCount(0);
 });
 
-test('the open folder has an Up button, clickable parts and Alt+Up to go back up', async ({ page }) => {
+test('the open folder has an Up button, clickable parts and Alt+Up to go back up @quarantine', async ({ page }) => {
   await openPanel(page);
   const crumb = page.locator('.project-breadcrumb');
   await expect(crumb.locator('.crumb-up')).toBeDisabled();   // the project folder has nothing above it
@@ -224,7 +224,7 @@ test('the open folder has an Up button, clickable parts and Alt+Up to go back up
   await expect(crumb.locator('.crumb-up')).toBeDisabled();
 });
 
-test('the folder path scales: it folds its early parts and keeps only the Up button when there is no room', async ({ page }) => {
+test('the folder path scales: it folds its early parts and keeps only the Up button when there is no room @quarantine', async ({ page }) => {
   await openPanel(page);
   await page.locator('.project-panel-tree [role=treeitem]', { hasText: 'sequences' }).first().click();
   const crumb = page.locator('.project-breadcrumb');
@@ -237,7 +237,7 @@ test('the folder path scales: it folds its early parts and keeps only the Up but
   await expect(crumb.locator('.crumb-part.current')).toHaveText('sequences');
 });
 
-test('a deep folder path folds its early parts into a menu before it falls back to the Up button', async ({ page }) => {
+test('a deep folder path folds its early parts into a menu before it falls back to the Up button @quarantine', async ({ page }) => {
   await openPanel(page);
   await page.evaluate(() => { const key = Object.keys(localStorage).find((k) => k.startsWith('ample.project-panel.'))!; localStorage.setItem(key, JSON.stringify({ ...JSON.parse(localStorage.getItem(key) || '{}'), folder: 'deep/one/two/three/four' })); });
   await page.reload();

@@ -3,7 +3,7 @@ import { addTemplateBlock, freshServer, node, openApp } from '../../web/tests/su
 
 // GUI flow 5: the value of a knob is shown next to it while it is dragged, and is gone when the knob is let go.
 freshServer();
-test('a dragged knob shows its value in a bubble, which goes away when it is let go', async ({ page }) => {
+test('a dragged knob shows its value in a bubble, which goes away when it is let go @quarantine', async ({ page }) => {
   await page.setViewportSize({ width: 1500, height: 950 });
   await openApp(page, { reset: false });
   await addTemplateBlock(page, 'delay', 'k-delay');

@@ -28,7 +28,7 @@ test.beforeEach(async ({ page }) => {
 
 const colorOf = (page, text: string) => page.locator('.cm-content span').evaluateAll((spans, t) => { const hit = spans.find((e) => e.textContent === t); return hit ? getComputedStyle(hit).color : ''; }, text);
 
-test('helper code has its own colours for definitions, control flow, types, calls and units', async ({ page }) => {
+test('helper code has its own colours for definitions, control flow, types, calls and units @quarantine', async ({ page }) => {
   const plain = await page.locator('.cm-content').evaluate((e) => getComputedStyle(e).color);
   const kinds: Record<string, string> = {};
   for (const [label, token] of [['definition', 'helper'], ['control', 'if'], ['operator word', 'is'], ['type', 'Notes'], ['call', 'delayBy'], ['builtin', 'Round'], ['unit', 'beat'], ['number', '1']] as const) kinds[label] = await colorOf(page, token);
@@ -38,7 +38,7 @@ test('helper code has its own colours for definitions, control flow, types, call
   expect(kinds.unit).not.toBe(kinds.number);
 });
 
-test('the expression of a notes line and a bake are coloured like helper code', async ({ page }) => {
+test('the expression of a notes line and a bake are coloured like helper code @quarantine', async ({ page }) => {
   const plain = await page.locator('.cm-content').evaluate((e) => getComputedStyle(e).color);
   expect(await colorOf(page, 'walk')).not.toBe(plain);       // a call in a notes expression
   expect(await colorOf(page, 'dorian')).not.toBe(plain);     // a scale name

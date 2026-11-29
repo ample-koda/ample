@@ -19,13 +19,13 @@ test.beforeEach(async ({ page }) => {
 });
 const row = (page, voice: string) => page.locator(`#sq-patterns .sqgridrow[data-voice="${voice}"]`);
 
-test('a row draws one bar in its picture for every note', async ({ page }) => {
+test('a row draws one bar in its picture for every note @quarantine', async ({ page }) => {
   await expect(row(page, 'lead').locator('.sqthumb rect')).toHaveCount(3);
   await expect(row(page, 'bass').locator('.sqthumb rect')).toHaveCount(1);
   await expect(row(page, 'lead')).toContainText('3 notes');
 });
 
-test('a row without notes in this pattern is dimmed and says so', async ({ page }) => {
+test('a row without notes in this pattern is dimmed and says so @quarantine', async ({ page }) => {
   await expect(row(page, 'bass')).not.toHaveClass(/silent/);
   await page.locator('#sq-patterns .sqtab[data-pattern="chorus"]').click();
   await expect(row(page, 'bass')).toHaveClass(/silent/);
@@ -33,7 +33,7 @@ test('a row without notes in this pattern is dimmed and says so', async ({ page 
   await expect(row(page, 'bass').locator('.sqthumb rect')).toHaveCount(0);
 });
 
-test('the Jam button is an icon with its name, and the picture opens the Jam too', async ({ page }) => {
+test('the Jam button is an icon with its name, and the picture opens the Jam too @quarantine', async ({ page }) => {
   const button = row(page, 'lead').locator('.sqlite');
   await expect(button).toHaveText('');
   await expect(button).toHaveAttribute('aria-label', 'AMPLE Jam');

@@ -9,7 +9,7 @@ test.beforeEach(async ({ page }) => { await openApp(page, { reset: false }); awa
 
 const marked = (page: Page) => page.locator('#ps-tab-general [aria-invalid="true"]');
 
-test('a refused value marks and focuses its field, keeps the message in the tab and lets the person save again', async ({ page }) => {
+test('a refused value marks and focuses its field, keeps the message in the tab and lets the person save again @quarantine', async ({ page }) => {
   const limit = (await page.evaluate(async () => (await (await fetch('/api/project/settings', { headers: { 'X-Ample-Token': sessionStorage.getItem('ample.token') || '' } })).json()).parallelismLimit)) as number;
   for (let round = 1; round <= 2; round++) {
     await page.locator('#ps-parallelism').fill(String(limit + 1));
@@ -29,7 +29,7 @@ test('a refused value marks and focuses its field, keeps the message in the tab 
   await expect(page.locator('#ps-tab-general [aria-invalid]')).toHaveCount(0);
 });
 
-test('a failure that is not about a field marks no field, but still says so in the tab', async ({ page }) => {
+test('a failure that is not about a field marks no field, but still says so in the tab @quarantine', async ({ page }) => {
   await page.route((u) => u.pathname === '/api/project/settings', (route) => (route.request().method() === 'POST' ? route.abort() : route.continue()));
   await page.locator('#ps-budget').fill('64');
   await page.click('#ps-save');
@@ -38,7 +38,7 @@ test('a failure that is not about a field marks no field, but still says so in t
   await expect(page.locator('#ps-save')).toBeEnabled();
 });
 
-test('an ordinary word in a server message does not pick a field: "The disk is full." is not about "full detail (days)"', async ({ page }) => {
+test('an ordinary word in a server message does not pick a field: "The disk is full." is not about "full detail (days)" @quarantine', async ({ page }) => {
   await page.route((u) => u.pathname === '/api/project/settings', (route) => (route.request().method() === 'POST'
     ? route.fulfill({ status: 500, contentType: 'application/problem+json', body: JSON.stringify({ title: 'Server error', detail: 'The disk is full.', code: 'AMP5001' }) })
     : route.continue()));

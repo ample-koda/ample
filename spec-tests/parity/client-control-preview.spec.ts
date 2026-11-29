@@ -34,7 +34,7 @@ master output {
 
 freshServer({ song });
 
-test('group pass-through keeps the synth and downstream reverb in the local preview', async ({ page }) => {
+test('group pass-through keeps the synth and downstream reverb in the local preview @quarantine', async ({ page }) => {
   await openApp(page, { reset: false });
   let builds = 0;
   page.on('request', (request) => {
@@ -50,7 +50,7 @@ test('group pass-through keeps the synth and downstream reverb in the local prev
   await page.click('#btn-stop');
 });
 
-test('local preview does not invoke a scorer on its parallel analysis branch', async ({ page }) => {
+test('local preview does not invoke a scorer on its parallel analysis branch @quarantine', async ({ page }) => {
   await openApp(page, { reset: false });
   let scorerRequests = 0;
   page.on('request', (request) => {

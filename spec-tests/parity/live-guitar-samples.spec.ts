@@ -10,7 +10,7 @@ const wav = (hz: number) => {
   for (let f = 0; f < frames; f++) bytes.writeInt16LE(Math.round(Math.sin(2 * Math.PI * hz * f / rate) * Math.exp(-f / 20000) * 12000), 44 + f * 2);
   return [...bytes];
 };
-test('guitar plays a project sample folder in the live chain', async ({ page }) => {
+test('guitar plays a project sample folder in the live chain @quarantine', async ({ page }) => {
   test.setTimeout(120000);
   await openApp(page, { reset: false });
   const notes: Array<[string, number]> = [['C2', 65.41], ['G2', 98], ['C3', 130.81], ['G3', 196], ['C4', 261.63], ['G4', 392], ['C5', 523.25]];

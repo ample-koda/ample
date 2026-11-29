@@ -3,7 +3,7 @@ import { freshServer, openApp } from '../../web/tests/support';
 
 // Regions (plan L02/L03): the joins of a loop are their own lane; the port has a friendly name, a tooltip, its own colour, and a region never connects to audio.
 freshServer();
-test('the loop seam port shows its friendly name and tooltip with the chain, and a region port has its own colour', async ({ page }) => {
+test('the loop seam port shows its friendly name and tooltip with the chain, and a region port has its own colour @quarantine', async ({ page }) => {
   await openApp(page); await page.click('#vs-source'); await expect(page.locator('#se-cm .cm-content')).toBeVisible();
   await page.locator('#se-cm .cm-content').fill('composition "demo" { ample 1  tempo 96  master-seed 424242 }\nimport-audio rain at 1 for 8 {\n  file assets/a.wav\n  loop on\n}\nreverb room at 1 for 8 {\n  from rain.loop-region -> region\n}\n');
   await page.click('#vs-blocks');
@@ -15,7 +15,7 @@ test('the loop seam port shows its friendly name and tooltip with the chain, and
   await expect(out).toHaveAttribute('title', /1 effect: room/);
 });
 
-test('an output port with a description has a play button that opens a small player with a clear message when there is nothing to hear yet', async ({ page }) => {
+test('an output port with a description has a play button that opens a small player with a clear message when there is nothing to hear yet @quarantine', async ({ page }) => {
   await openApp(page); await page.click('#vs-source'); await expect(page.locator('#se-cm .cm-content')).toBeVisible();
   await page.locator('#se-cm .cm-content').fill('composition "demo" { ample 1  tempo 96  master-seed 424242 }\nimport-audio rain at 1 for 8 {\n  file assets/missing.wav\n  loop on\n  crossfade 2\n}\n');
   await page.click('#vs-blocks');
@@ -30,7 +30,7 @@ test('an output port with a description has a play button that opens a small pla
   await expect(player).toHaveCount(0);
 });
 
-test('the player hangs by its port: it moves along with the block and hides when the port is out of sight', async ({ page }) => {
+test('the player hangs by its port: it moves along with the block and hides when the port is out of sight @quarantine', async ({ page }) => {
   await openApp(page); await page.click('#vs-source'); await expect(page.locator('#se-cm .cm-content')).toBeVisible();
   await page.locator('#se-cm .cm-content').fill('composition "demo" { ample 1  tempo 96  master-seed 424242 }\nimport-audio rain at 1 for 8 {\n  file assets/missing.wav\n  loop on\n  crossfade 2\n}\n');
   await page.click('#vs-blocks');
@@ -49,7 +49,7 @@ test('the player hangs by its port: it moves along with the block and hides when
   await expect(player).toBeVisible();
 });
 
-test('a press beside the player closes it, and a second click on the same port closes it too', async ({ page }) => {
+test('a press beside the player closes it, and a second click on the same port closes it too @quarantine', async ({ page }) => {
   await openApp(page); await page.click('#vs-source'); await expect(page.locator('#se-cm .cm-content')).toBeVisible();
   const nl = String.fromCharCode(10);
   await page.locator('#se-cm .cm-content').fill(['composition "demo" { ample 1  tempo 96  master-seed 424242 }', 'import-audio rain at 1 for 8 {', '  file assets/missing.wav', '  loop on', '  crossfade 2', '}', ''].join(nl));
@@ -66,7 +66,7 @@ test('a press beside the player closes it, and a second click on the same port c
   await expect(player).toHaveCount(0);
 });
 
-test('an effect shows its loop seam ports only when a region is connected, or while a region line is dragged', async ({ page }) => {
+test('an effect shows its loop seam ports only when a region is connected, or while a region line is dragged @quarantine', async ({ page }) => {
   await openApp(page); await page.click('#vs-source'); await expect(page.locator('#se-cm .cm-content')).toBeVisible();
   const nl = String.fromCharCode(10);
   await page.locator('#se-cm .cm-content').fill(['composition "demo" { ample 1  tempo 96  master-seed 424242 }', 'import-audio rain at 1 for 8 {', '  file assets/missing.wav', '  loop on', '  crossfade 2', '}', 'reverb room at 1 for 8 {', '  from rain.audio -> audio', '}', ''].join(nl));

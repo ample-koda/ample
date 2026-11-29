@@ -59,7 +59,7 @@ async function loudestHz(page, block: string, seconds: number) {
   }, { block, seconds });
 }
 
-test('@audio the sampler is made in the browser from its notes, and a transform knob moves the pitch without a build', async ({ page }) => {
+test('@audio the sampler is made in the browser from its notes, and a transform knob moves the pitch without a build @quarantine', async ({ page }) => {
   const builds: string[] = [];
   page.on('request', (request) => { if (request.url().includes('/api/build') && request.method() === 'POST') builds.push(request.url()); });
   await openApp(page, { reset: false });

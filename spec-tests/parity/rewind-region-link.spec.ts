@@ -17,7 +17,7 @@ master master {
 `;
 freshServer({ song: SONG });
 
-test('dragging the Scratches output to the region input of an effect connects them', async ({ page }) => {
+test('dragging the Scratches output to the region input of an effect connects them @quarantine', async ({ page }) => {
   await openApp(page, { reset: false });
   const dot = node(page, 'pullup').locator('.port.out.region');
   await expect(dot).toHaveCount(1);

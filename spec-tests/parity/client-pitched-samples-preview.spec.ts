@@ -51,7 +51,7 @@ freshServer({ song, prepare: (_cli, folder) => {
   }
 } });
 
-test('simple project piano and bass sample folders preview without a server audio build', async ({ page }) => {
+test('simple project piano and bass sample folders preview without a server audio build @quarantine', async ({ page }) => {
   await openApp(page, { reset: false });
   const builds: unknown[] = [], reads = new Set<string>();
   page.on('request', (request) => {

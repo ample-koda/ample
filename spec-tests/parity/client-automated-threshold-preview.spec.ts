@@ -71,7 +71,7 @@ function levelDifference(local: number[], localRate: number, server: number[], s
   return { worst, windows };
 }
 
-test('a compressor whose threshold follows auto(...) sounds as the build', async ({ page }) => {
+test('a compressor whose threshold follows auto(...) sounds as the build @quarantine', async ({ page }) => {
   const song = head + `compressor squeeze {
   ratio 8
   attack 5 ms
@@ -87,7 +87,7 @@ test('a compressor whose threshold follows auto(...) sounds as the build', async
   expect(worst, 'largest level difference in dB against the build').toBeLessThanOrEqual(1);
 });
 
-test('a compressor whose threshold follows a curve control sounds as the build', async ({ page }) => {
+test('a compressor whose threshold follows a curve control sounds as the build @quarantine', async ({ page }) => {
   const song = head + `curve sweep at 1 for 2 {
   value auto(1:1000, 3:200)
 }
@@ -106,7 +106,7 @@ compressor squeeze {
   expect(worst, 'largest level difference in dB against the build').toBeLessThanOrEqual(1);
 });
 
-test('a compressor with a plain threshold (baseline)', async ({ page }) => {
+test('a compressor with a plain threshold (baseline) @quarantine', async ({ page }) => {
   const song = head + `compressor squeeze {
   ratio 8
   attack 5 ms

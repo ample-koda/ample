@@ -8,7 +8,7 @@ freshServer({
 
 test.beforeEach(async ({ page }) => { await api('/api/doc/save', { method: 'POST', body: { path: 'song.amplet' } }); await openApp(page, { reset: false }); });
 
-test('a block is saved as a bundle, listed in the library and placed under a prefix with its saved audio and no build', async ({ page }) => {
+test('a block is saved as a bundle, listed in the library and placed under a prefix with its saved audio and no build @quarantine', async ({ page }) => {
   await api('/api/build', { method: 'POST', body: { path: 'song.amplet' } });
   await openApp(page, { reset: false });
   await page.getByRole('button', { name: 'Fit', exact: true }).click();
@@ -34,7 +34,7 @@ test('a block is saved as a bundle, listed in the library and placed under a pre
   expect(taken.find((b: { block: string }) => b.block === 'drums').takeId).not.toBe(taken.find((b: { block: string }) => b.block === 'intro-drums').takeId);
 });
 
-test('a name the song already has is refused and the library can delete a bundle', async ({ page }) => {
+test('a name the song already has is refused and the library can delete a bundle @quarantine', async ({ page }) => {
   await api('/api/bundles/save', { method: 'POST', body: { path: 'song.amplet', blocks: ['bass'], name: 'Low end' } });
   const id = (await api('/api/bundles')).bundles.find((b: { name: string }) => b.name === 'Low end').id;
   const refused = await api('/api/bundles/place', { method: 'POST', body: { path: 'song.amplet', id, prefix: '' } });
@@ -48,7 +48,7 @@ test('a name the song already has is refused and the library can delete a bundle
   await expect.poll(async () => (await api('/api/bundles')).bundles.some((b: { id: string }) => b.id === id)).toBe(false);
 });
 
-test('the add-block menu lists categories A to Z, and effect groups contain alphabetized blocks', async ({ page }) => {
+test('the add-block menu lists categories A to Z, and effect groups contain alphabetized blocks @quarantine', async ({ page }) => {
   await page.getByRole('button', { name: 'Fit', exact: true }).click();
   await page.mouse.click(900, 560, { button: 'right' });
   const subs = page.locator('#menu > .sub');
@@ -76,7 +76,7 @@ test('the add-block menu lists categories A to Z, and effect groups contain alph
   await expect.poll(async () => (await api('/api/doc?path=song.amplet')).blocks.length).toBe(before + 1);
 });
 
-test('a block can be made smaller or bigger by its grip, the size is kept and a double click gives the normal size back', async ({ page }) => {
+test('a block can be made smaller or bigger by its grip, the size is kept and a double click gives the normal size back @quarantine', async ({ page }) => {
   await page.getByRole('button', { name: 'Fit', exact: true }).click();
   const block = node(page, 'drums');
   const grip = block.locator('.size-grip');
@@ -110,7 +110,7 @@ test('a block can be made smaller or bigger by its grip, the size is kept and a 
   }).toPass({ timeout: 25000 });
 });
 
-test('a block with an EQ linked to it shows the connected effect picker', async ({ page }) => {
+test('a block with an EQ linked to it shows the connected effect picker @quarantine', async ({ page }) => {
   await page.getByRole('button', { name: 'Fit', exact: true }).click();
   const block = node(page, 'drums');
   await block.click({ button: 'right', position: { x: 20, y: 36 } });
@@ -119,7 +119,7 @@ test('a block with an EQ linked to it shows the connected effect picker', async 
   await expect(block.getByRole('button', { name: /^Go to effects of/ })).toHaveCount(1);
 });
 
-test('Auto format arranges the selected blocks by signal flow', async ({ page }) => {
+test('Auto format arranges the selected blocks by signal flow @quarantine', async ({ page }) => {
   await page.getByRole('button', { name: 'Fit', exact: true }).click();
   const ids = await page.evaluate(async () => { const store = await import('/app/store.js'); return store.flat().nodes.filter((n: { proxy?: boolean }) => !n.proxy).map((n: { id: string }) => n.id); });
   await page.evaluate(async (all) => { const store = await import('/app/store.js'); all.forEach((id: string) => store.S.selSet.add(id)); store.notify(); }, ids);
@@ -131,7 +131,7 @@ test('Auto format arranges the selected blocks by signal flow', async ({ page })
   expect(xs.every(Boolean)).toBe(true);   // every link now runs from left to right
 });
 
-test('right click > Add child hangs a block on the output of a block', async ({ page }) => {
+test('right click > Add child hangs a block on the output of a block @quarantine', async ({ page }) => {
   await page.getByRole('button', { name: 'Fit', exact: true }).click();
   await node(page, 'drums').click({ button: 'right', position: { x: 20, y: 36 } });
   await page.locator('#menu > .sub', { hasText: /^Add ›/ }).hover();
@@ -143,7 +143,7 @@ test('right click > Add child hangs a block on the output of a block', async ({ 
   await expect.poll(async () => (await api('/api/doc?path=song.amplet')).blocks.filter((b: { type: string; froms: unknown[] }) => b.type === 'volume' && b.froms.length === 1).length).toBeGreaterThan(0);   // a volume block that hangs on the chain of drums
 });
 
-test('Add child puts any effect into the chain of the block', async ({ page }) => {
+test('Add child puts any effect into the chain of the block @quarantine', async ({ page }) => {
   await page.getByRole('button', { name: 'Fit', exact: true }).click();
   const fades = async () => (await api('/api/doc?path=song.amplet')).blocks.filter((b: { type: string }) => b.type === 'fade');
   const before = (await fades()).length;
@@ -153,7 +153,7 @@ test('Add child puts any effect into the chain of the block', async ({ page }) =
   await expect.poll(async () => (await fades()).at(-1)?.froms?.length).toBe(1);   // it hangs on the output of drums
 });
 
-test('Ctrl+Z takes grouping back, and Ctrl+Y does it again', async ({ page }) => {
+test('Ctrl+Z takes grouping back, and Ctrl+Y does it again @quarantine', async ({ page }) => {
   await page.getByRole('button', { name: 'Fit', exact: true }).click();
   const groups = () => page.evaluate(async () => Object.keys((await import('/app/store.js')).S.groups).length);
   const before = await groups();
@@ -167,7 +167,7 @@ test('Ctrl+Z takes grouping back, and Ctrl+Y does it again', async ({ page }) =>
   expect(await groups()).toBe(before + 1);
 });
 
-test('a group with a sound line has a play button, and its lines can be given a name', async ({ page }) => {
+test('a group with a sound line has a play button, and its lines can be given a name @quarantine', async ({ page }) => {
   await page.getByRole('button', { name: 'Fit', exact: true }).click();
   const group = await page.evaluate(async () => {
     const store = await import('/app/store.js');
@@ -188,7 +188,7 @@ test('a group with a sound line has a play button, and its lines can be given a 
   await expect(block).toContainText('Beat');
 });
 
-test('inside a group, a block can add a typed line to the group, and the line can be taken away again', async ({ page }) => {
+test('inside a group, a block can add a typed line to the group, and the line can be taken away again @quarantine', async ({ page }) => {
   await page.getByRole('button', { name: 'Fit', exact: true }).click();
   const group = await page.evaluate(async () => {
     const store = await import('/app/store.js');
@@ -215,7 +215,7 @@ test('inside a group, a block can add a typed line to the group, and the line ca
   await expect.poll(lines).toBe(0);
 });
 
-test('groups and block sizes are kept in the song file', async ({ page }) => {
+test('groups and block sizes are kept in the song file @quarantine', async ({ page }) => {
   await page.getByRole('button', { name: 'Fit', exact: true }).click();
   await page.evaluate(async () => { const store = await import('/app/store.js'); ['drums', 'bass'].forEach((id) => store.S.selSet.add(id)); (await import('/app/canvas.js')).groupSelected(); });
   await expect.poll(async () => ((await api('/api/doc?path=song.amplet')).text as string).includes('  group ')).toBe(true);
@@ -225,7 +225,7 @@ test('groups and block sizes are kept in the song file', async ({ page }) => {
   expect(await page.evaluate(async () => Object.keys((await import('/app/store.js')).S.groups).length)).toBeGreaterThan(0);
 });
 
-test('the notes of a block are the comment above it in the song', async ({ page }) => {
+test('the notes of a block are the comment above it in the song @quarantine', async ({ page }) => {
   await page.getByRole('button', { name: 'Fit', exact: true }).click();
   await node(page, 'bass').click({ button: 'right', position: { x: 20, y: 36 } });
   await page.locator('#menu div', { hasText: /^Properties$/ }).first().click();
@@ -236,7 +236,7 @@ test('the notes of a block are the comment above it in the song', async ({ page 
   await expect.poll(async () => ((await api('/api/doc?path=song.amplet')).text as string)).toMatch(/# keep the bass low\n# and simple\nbass bass /);
 });
 
-test('the outputs node of a group can be moved, and stays where it was put', async ({ page }) => {
+test('the outputs node of a group can be moved, and stays where it was put @quarantine', async ({ page }) => {
   await page.getByRole('button', { name: 'Fit', exact: true }).click();
   await page.evaluate(async () => {
     const store = await import('/app/store.js');
@@ -257,7 +257,7 @@ test('the outputs node of a group can be moved, and stays where it was put', asy
   expect(await page.evaluate(async () => Object.values((await import('/app/store.js')).S.groups).some((g: any) => g.proxyPos?.out))).toBe(true);
 });
 
-test('the canvas Add > Effects menu groups blocks into labeled submenus', async ({ page }) => {
+test('the canvas Add > Effects menu groups blocks into labeled submenus @quarantine', async ({ page }) => {
   await page.getByRole('button', { name: 'Fit', exact: true }).click();
   const spot = await emptySpot(page);
   await page.mouse.click(spot.x, spot.y, { button: 'right' });

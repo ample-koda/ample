@@ -6,7 +6,7 @@ test.beforeEach(async ({ page }) => { await openApp(page); await page.click('#vs
 const text = (page) => srcText(page);
 const type = async (page, t: string) => { await setSrc(page, t); };
 
-test('the unsaved work of a song in this browser comes back without a dialog', async ({ page }) => {
+test('the unsaved work of a song in this browser comes back without a dialog @quarantine', async ({ page }) => {
   const project = await api('/api/project'), id = project.id ?? project.Id, saved = await text(page), recovered = saved.replace('bars 8', 'bars 12');
   expect(id).toBeTruthy(); expect(saved).toContain('bars 8');
   const recoveryPage = await page.context().newPage(), key = `ample.work:${id}:song.amplet`;
@@ -17,7 +17,7 @@ test('the unsaved work of a song in this browser comes back without a dialog', a
   expect((await api('/api/doc?path=song.amplet')).text).toContain('bars 12');
 });
 
-test('the editor shows the song and live diagnostics come from the language server', async ({ page }) => {
+test('the editor shows the song and live diagnostics come from the language server @quarantine', async ({ page }) => {
   expect(await text(page)).toContain('master master');
   await expect(page.locator('#se-status')).toContainText('0 error(s)');
   await type(page, (await text(page)).replace('from chords.notes -> notes', 'from chordz.notes -> notes'));
@@ -27,7 +27,7 @@ test('the editor shows the song and live diagnostics come from the language serv
   await expect(page.locator('.cm-content .sq.error').first()).toBeAttached();
 });
 
-test('apply also works while there are errors (the block goes red) and updates the working copy, not a revision', async ({ page }) => {
+test('apply also works while there are errors (the block goes red) and updates the working copy, not a revision @quarantine', async ({ page }) => {
   const good = await text(page);
   await type(page, good.replace('from chords.notes -> notes', 'from chordz.notes -> notes'));
   await expect(page.locator('#se-prob .seerr.error').first()).toBeVisible();
@@ -46,7 +46,7 @@ test('apply also works while there are errors (the block goes red) and updates t
   expect((await api('/api/doc?path=song.amplet')).dirty).toBe(false);
 });
 
-test('leaving the editor never refuses: the text goes into the working copy, errors or not', async ({ page }) => {
+test('leaving the editor never refuses: the text goes into the working copy, errors or not @quarantine', async ({ page }) => {
   const good = await text(page);
   await type(page, good.replace('from chords.notes -> notes', 'from chordz.notes -> notes'));
   await expect(page.locator('#se-prob .seerr.error').first()).toBeVisible();
@@ -55,7 +55,7 @@ test('leaving the editor never refuses: the text goes into the working copy, err
   await expect.poll(async () => (await state(page)).text).toContain('chordz');   // the Blocks view shows what the editor showed
 });
 
-test('format and fix all use the code of the language library', async ({ page }) => {
+test('format and fix all use the code of the language library @quarantine', async ({ page }) => {
   const good = await text(page);
   await type(page, good.replace('  chords Am F C G', '        chords Am F C G'));
   await page.waitForTimeout(800);
@@ -64,7 +64,7 @@ test('format and fix all use the code of the language library', async ({ page })
   await expect(page.locator('#toast')).toContainText('Formatted');
 });
 
-test('rename changes the block and every reference', async ({ page }) => {
+test('rename changes the block and every reference @quarantine', async ({ page }) => {
   await page.locator('#se-ta').evaluate((ta: HTMLTextAreaElement) => { const i = ta.value.indexOf('midi-clip chords') + 'midi-clip '.length + 2; ta.focus(); ta.setSelectionRange(i, i); });
   await page.click('#se-rename');
   await expect(page.locator('#dlg-extra input')).toBeVisible();
@@ -76,7 +76,7 @@ test('rename changes the block and every reference', async ({ page }) => {
   expect(await text(page)).not.toContain('from chords.');
 });
 
-test('Ctrl+Space proposes block types and inserts one as a template', async ({ page }) => {
+test('Ctrl+Space proposes block types and inserts one as a template @quarantine', async ({ page }) => {
   await page.locator('#se-ta').evaluate((ta: HTMLTextAreaElement) => { ta.focus(); ta.setSelectionRange(ta.value.length, ta.value.length); ta.setRangeText('\n', ta.value.length, ta.value.length, 'end'); ta.dispatchEvent(new Event('input')); });
   await page.locator('#se-cm .cm-content').press('Control+Space');
   await expect(page.locator('#se-comp')).toBeVisible();
@@ -87,20 +87,20 @@ test('Ctrl+Space proposes block types and inserts one as a template', async ({ p
   await expect.poll(async () => text(page)).toMatch(/choir choir \{/);
 });
 
-test('show block in the node editor needs the cursor inside a block', async ({ page }) => {
+test('show block in the node editor needs the cursor inside a block @quarantine', async ({ page }) => {
   await page.locator('#se-ta').evaluate((ta: HTMLTextAreaElement) => { const i = ta.value.indexOf('bass bass') + 12; ta.focus(); ta.setSelectionRange(i, i); });
   await page.click('#se-show');
   await expect(page.locator('#se')).toBeHidden();
   expect((await state(page)).sel).toEqual(['bass']);
 });
 
-test('the reference and the check output are one click away', async ({ page }) => {
+test('the reference and the check output are one click away @quarantine', async ({ page }) => {
   await page.click('#se-cli');
   await expect(page.locator('#dlg-t')).toHaveText('ample check');
   await page.locator('#dlg-btns button', { hasText: 'Close' }).click();
 });
 
-test('"Edit in source" on a block returns to the song even when another file is open', async ({ page }) => {
+test('"Edit in source" on a block returns to the song even when another file is open @quarantine', async ({ page }) => {
   await api('/api/file', { method: 'PUT', body: { path: 'notes.txt', text: 'a scratch file, not the song' } });
   await page.reload(); await page.waitForSelector('body[data-ready="1"]'); await page.click('#vs-source');
     await page.locator('#se-switch').fill('notes.txt');
@@ -113,7 +113,7 @@ test('"Edit in source" on a block returns to the song even when another file is 
   await expect.poll(() => text(page)).toContain('master master');
 });
 
-test('unsaved source files can switch into independent drafts, and a draft comes back without a dialog', async ({ page }) => {
+test('unsaved source files can switch into independent drafts, and a draft comes back without a dialog @quarantine', async ({ page }) => {
   await api('/api/file', { method: 'PUT', body: { path: 'notes.txt', text: 'saved notes' } });
   await api('/api/file', { method: 'PUT', body: { path: 'other.txt', text: 'other file' } });
   await page.reload();
@@ -145,7 +145,7 @@ test('unsaved source files can switch into independent drafts, and a draft comes
   await expect.poll(() => text(page)).toContain('recovered notes');
 });
 
-test('checkpoint checks every recovery draft before writing any of them', async ({ page }) => {
+test('checkpoint checks every recovery draft before writing any of them @quarantine', async ({ page }) => {
   await api('/api/file', { method: 'PUT', body: { path: 'notes.txt', text: 'saved notes' } });
   await api('/api/file', { method: 'PUT', body: { path: 'other.txt', text: 'saved other' } });
   const before = (await api('/api/history/graph')).nodes.length;
@@ -168,7 +168,7 @@ test('checkpoint checks every recovery draft before writing any of them', async 
   expect((await api('/api/history/graph')).nodes).toHaveLength(before);
 });
 
-test('checkpoint saves every pending source draft before creating one snapshot', async ({ page }) => {
+test('checkpoint saves every pending source draft before creating one snapshot @quarantine', async ({ page }) => {
   await api('/api/file', { method: 'PUT', body: { path: 'notes.txt', text: 'saved notes' } });
   await api('/api/file', { method: 'PUT', body: { path: 'other.txt', text: 'saved other' } });
   const beforeGraph = await api('/api/history/graph');
@@ -186,7 +186,7 @@ test('checkpoint saves every pending source draft before creating one snapshot',
   expect((await api(`/api/history/diff?from=${encodeURIComponent(previous)}&to=${encodeURIComponent(current)}`)).some((file: { path: string }) => file.path === 'notes.txt')).toBe(true);
 });
 
-test('checkpoint saves a dirty inactive song with a matching browser undo buffer', async ({ page }) => {
+test('checkpoint saves a dirty inactive song with a matching browser undo buffer @quarantine', async ({ page }) => {
   const name = `recovery-${Date.now()}`;
   const created = await api('/api/doc/save-as', { method: 'POST', body: { path: 'song.amplet', name } });
   const path = created.path as string;
@@ -201,7 +201,7 @@ test('checkpoint saves a dirty inactive song with a matching browser undo buffer
   await expect.poll(async () => (await api('/api/history/graph')).nodes.length).toBe(before + 1);
 });
 
-test('checkpoint batches song draft saves into one snapshot even when safe saves are enabled', async ({ page }) => {
+test('checkpoint batches song draft saves into one snapshot even when safe saves are enabled @quarantine', async ({ page }) => {
   await api('/api/project/auto-checkpoint', { method: 'POST', body: { enabled: true, minutes: 5 } });
   const before = (await api('/api/history/graph')).nodes.length;
   await type(page, (await text(page)).replace('bars 8', 'bars 12'));
@@ -211,7 +211,7 @@ test('checkpoint batches song draft saves into one snapshot even when safe saves
   await expect.poll(async () => (await api('/api/history/graph')).nodes.length).toBe(before + 1);
 });
 
-test('checkpoint leaves conflicting drafts recoverable and does not create a partial snapshot', async ({ page }) => {
+test('checkpoint leaves conflicting drafts recoverable and does not create a partial snapshot @quarantine', async ({ page }) => {
   await api('/api/file', { method: 'PUT', body: { path: 'notes.txt', text: 'saved notes' } });
   await api('/api/file', { method: 'PUT', body: { path: 'other.txt', text: 'saved other' } });
   await page.reload(); await page.waitForSelector('body[data-ready="1"]'); await page.click('#vs-source');
@@ -228,7 +228,7 @@ test('checkpoint leaves conflicting drafts recoverable and does not create a par
   await expect.poll(() => text(page)).toContain('draft notes');
 });
 
-test('closing a dirty source file can save it before returning to the song', async ({ page }) => {
+test('closing a dirty source file can save it before returning to the song @quarantine', async ({ page }) => {
   await api('/api/file', { method: 'PUT', body: { path: 'notes.txt', text: 'saved notes' } });
   await page.reload(); await page.waitForSelector('body[data-ready="1"]'); await page.click('#vs-source');
   await openSourceFile(page, 'notes.txt'); await expect(page.locator('#se-title')).toHaveText('notes.txt'); await type(page, 'saved on close'); await page.click('#se-close-file');

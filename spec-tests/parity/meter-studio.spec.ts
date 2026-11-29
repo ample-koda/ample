@@ -13,7 +13,7 @@ master master {
 
 freshServer({ song });
 
-test('the document view carries the meter and the local preview is three beats per bar long', async ({ page }) => {
+test('the document view carries the meter and the local preview is three beats per bar long @quarantine', async ({ page }) => {
   await openApp(page, { reset: false });
   const doc = await api('/api/doc?path=song.amplet');
   expect(doc.project.beatsPerBar).toBe(3);

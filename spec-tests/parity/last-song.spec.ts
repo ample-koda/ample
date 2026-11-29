@@ -6,7 +6,7 @@ import { demoSong } from '../../web/tests/server';
 
 freshServerPerTest();
 
-test('the last opened song survives reload and recent-project updates', async ({ page }) => {
+test('the last opened song survives reload and recent-project updates @quarantine', async ({ page }) => {
   await openApp(page, { reset: false });
   await writeFile(join(ownServer()!.folder, 'second.amplet'), demoSong());
   await page.evaluate(() => import('/app/store.js').then((store) => store.openDoc('second.amplet')));

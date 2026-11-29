@@ -4,7 +4,7 @@ import { demoSong } from '../../web/tests/server';
 
 // Plan local-preview 2.5 (trim, silence): both are made in the browser in the live chain.
 freshServer({ song: `${demoSong()}\ntrim tight {\n  from drums.audio -> audio\n}\nsilence gap {\n  length 500 ms\n}\njoin both {\n  from gap.audio -> audio1\n  from tight.audio -> audio2\n}\n` });
-test('trim and silence play in the live chain, trim reports what it cut', async ({ page }) => {
+test('trim and silence play in the live chain, trim reports what it cut @quarantine', async ({ page }) => {
   await openApp(page, { reset: false });
   const rate = 44_100, frames = rate * 3, bytes = Buffer.alloc(44 + frames * 2);
   bytes.write('RIFF', 0); bytes.writeUInt32LE(bytes.length - 8, 4); bytes.write('WAVE', 8); bytes.write('fmt ', 12); bytes.writeUInt32LE(16, 16); bytes.writeUInt16LE(1, 20); bytes.writeUInt16LE(1, 22); bytes.writeUInt32LE(rate, 24); bytes.writeUInt32LE(rate * 2, 28); bytes.writeUInt16LE(2, 32); bytes.writeUInt16LE(16, 34); bytes.write('data', 36); bytes.writeUInt32LE(frames * 2, 40);

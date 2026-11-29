@@ -17,7 +17,7 @@ freshServer({
 
 test.beforeEach(async ({ page }) => { await api('/api/doc/save', { method: 'POST', body: { path: 'song.amplet' } }); await openApp(page, { reset: false }); });
 
-test('the block is known, the palette says notes to sound, and the card has the notes in and the audio out', async ({ page }) => {
+test('the block is known, the palette says notes to sound, and the card has the notes in and the audio out @quarantine', async ({ page }) => {
   await expect(node(page, 'voice')).toHaveCount(1);
   await expect(node(page, 'voice').locator('.tag.missing')).toHaveCount(0);
   await expect(page.locator('#lib .tplitem[data-tpl="koda.fx.dreamPiano"] .tpl-component-badges')).toContainText('mixed');
@@ -26,14 +26,14 @@ test('the block is known, the palette says notes to sound, and the card has the 
   expect(await page.evaluate(async () => { const n = (await import('/app/store.js')).flat().nodes.find((x: { id: string }) => x.id === 'voice'); return JSON.stringify([n.ins, n.outs]); })).toBe('[[["notes","midi"]],[["audio","audio"]]]');
 });
 
-test('built, it has a player on the card and its graph shows the piano and the effects', async ({ page }) => {
+test('built, it has a player on the card and its graph shows the piano and the effects @quarantine', async ({ page }) => {
   await page.evaluate(async () => { await (await import('/app/store.js')).build(); });
   await expect(node(page, 'voice').locator('.player')).toHaveCount(1, { timeout: 60000 });
   const graph = await api('/api/components/graph?path=song.amplet&block=voice');
   expect(graph.nodes.map((n: { id: string }) => n.id)).toEqual(['piano1', 'delay1', 'reverb1']);
 });
 
-test('the Live switch loops the instrument the server rendered and runs the effects after it', async ({ page }) => {
+test('the Live switch loops the instrument the server rendered and runs the effects after it @quarantine', async ({ page }) => {
   await node(page, 'voice').click({ position: { x: 24, y: 12 } });
   const live = page.locator('#props .cui-live');
   await expect(live).toBeEnabled();

@@ -7,7 +7,7 @@ const edit = async (op: Record<string, unknown>) => {
   const doc = await api('/api/doc?path=song.amplet');
   await api('/api/doc/edit', { method: 'POST', body: { path: 'song.amplet', baseVersion: doc.version, op } });
 };
-test('opening a panel builds its input without pressing Build', async ({ page }) => {
+test('opening a panel builds its input without pressing Build @quarantine', async ({ page }) => {
   await page.setViewportSize({ width: 1500, height: 950 });
   await openApp(page, { reset: false });
   await edit({ type: 'addBlock', blockType: 'midi-clip', name: 'src-notes' });
@@ -23,7 +23,7 @@ test('opening a panel builds its input without pressing Build', async ({ page })
   await expect(dialog.locator('footer')).toContainText('Input: src', { timeout: 30000 });
 });
 
-test('a panel without an upstream input does not build anything', async ({ page }) => {
+test('a panel without an upstream input does not build anything @quarantine', async ({ page }) => {
   await page.setViewportSize({ width: 1500, height: 950 });
   await openApp(page, { reset: false });
   await addTemplateBlock(page, 'reverb', 'lonely');

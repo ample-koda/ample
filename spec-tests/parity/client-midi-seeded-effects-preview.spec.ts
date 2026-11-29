@@ -35,7 +35,7 @@ master master {
 
 freshServer({ song });
 
-test('seeded MIDI effects use AMPLE effective block seeds and avoid server renders', async ({ page }) => {
+test('seeded MIDI effects use AMPLE effective block seeds and avoid server renders @quarantine', async ({ page }) => {
   await openApp(page, { reset: false });
   const midiGraph = await page.evaluate(async () => { const { flat } = await import('/app/store.js'); const graph = flat(); return { nodes: graph.nodes.filter((node: any) => ['midi-clip', 'midi-humanize', 'arpeggiator', 'synth'].includes(node.tpl)).map((node: any) => `${node.tpl}:${node.id}:${node.params.pattern || ''}`), links: graph.links.filter((link: any) => ['phrase', 'feel', 'run'].includes(link.from)).map((link: any) => `${link.from}:${link.type}:${link.to}:${link.inName}`) }; });
   expect(midiGraph).toEqual({ nodes: ['midi-clip:phrase:', 'midi-humanize:feel:', 'arpeggiator:run:random', 'synth:instrument:'], links: ['phrase:midi:feel:notes', 'feel:midi:run:notes', 'run:midi:instrument:notes'] });

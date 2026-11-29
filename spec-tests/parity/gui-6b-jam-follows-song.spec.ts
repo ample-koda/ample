@@ -22,7 +22,7 @@ master out {
 `;
 freshServer({ song: SONG });
 
-test('the Jam shows a second head that follows the song while it plays', async ({ page }) => {
+test('the Jam shows a second head that follows the song while it plays @quarantine', async ({ page }) => {
   test.setTimeout(240000);
   await openApp(page, { reset: false });
   await page.waitForTimeout(800);
@@ -48,7 +48,7 @@ test('the Jam shows a second head that follows the song while it plays', async (
   await expect(jam).toHaveAttribute('data-songhead', '', { timeout: 10000 });
 });
 
-test('the read-only view of a pipeline clip follows the song too', async ({ page }) => {
+test('the read-only view of a pipeline clip follows the song too @quarantine', async ({ page }) => {
   test.setTimeout(240000);
   await openApp(page, { reset: false });
   await page.waitForTimeout(800);

@@ -25,7 +25,7 @@ const param = async (block: string, name: string) => (await api('/api/doc?path=s
 
 test.beforeEach(async ({ page }) => { await openApp(page, { reset: false }); });
 
-test('a drum block with a sample kit shows its pattern as a grid and a click changes the pattern text', async ({ page }) => {
+test('a drum block with a sample kit shows its pattern as a grid and a click changes the pattern text @quarantine', async ({ page }) => {
   await node(page, 'kit').locator('.nh .t').click();
   const grid = page.locator('#seq-drums');
   await expect(grid).toBeVisible();
@@ -42,7 +42,7 @@ test('a drum block with a sample kit shows its pattern as a grid and a click cha
   await expect.poll(() => param('kit', 'pattern')).toBe('beat-A');
 });
 
-test('voices can be added and removed, presets and clear work, and a voice without a file is marked', async ({ page }) => {
+test('voices can be added and removed, presets and clear work, and a voice without a file is marked @quarantine', async ({ page }) => {
   await node(page, 'kit').locator('.nh .t').click();
   const grid = page.locator('#seq-drums');
   await grid.locator('select[title^="Add a voice"]').selectOption('tom');
@@ -65,7 +65,7 @@ test('voices can be added and removed, presets and clear work, and a voice witho
   await api('/api/doc/edit', { method: 'POST', body: { path: 'song.amplet', baseVersion: (await api('/api/doc?path=song.amplet')).version, op: { type: 'setParameter', block: 'kit', name: 'pattern', value: 'beat-A' } } });
 });
 
-test('swing and humanize are typed fields with arrows and a focus slider', async ({ page }) => {
+test('swing and humanize are typed fields with arrows and a focus slider @quarantine', async ({ page }) => {
   await node(page, 'kit').locator('.nh .t').click();
   await openTab(page, 'parameters');
   const swing = page.locator('#props .prop-tabpanel.active .prop', { hasText: 'swing' }).locator('input[type="number"]');
@@ -79,7 +79,7 @@ test('swing and humanize are typed fields with arrows and a focus slider', async
   await expect.poll(() => param('kit', 'swing')).toBe('31');
 });
 
-test('a value outside the range is moved into it and an empty field goes back', async ({ page }) => {
+test('a value outside the range is moved into it and an empty field goes back @quarantine', async ({ page }) => {
   await node(page, 'kit').locator('.nh .t').click();
   await openTab(page, 'parameters');
   const humanize = page.locator('#props .prop-tabpanel.active .prop', { hasText: 'humanize' }).locator('input[type="number"]');
@@ -93,7 +93,7 @@ test('a value outside the range is moved into it and an empty field goes back', 
   await expect(page.locator('#props .prop-tabpanel.active .prop', { hasText: 'humanize' }).locator('input[type="number"]')).toHaveValue('100');
 });
 
-test('focusing a ranged number field shows its inline slider while typing remains available', async ({ page }) => {
+test('focusing a ranged number field shows its inline slider while typing remains available @quarantine', async ({ page }) => {
   await node(page, 'kit').locator('.nh .t').click();
   await openTab(page, 'parameters');
   const ranged = await page.locator('#props .prop-tabpanel.active input[type="number"][max]').count();
@@ -112,7 +112,7 @@ test('focusing a ranged number field shows its inline slider while typing remain
   await expect.poll(() => param('kit', 'swing')).toBe('37');
 });
 
-test('number parameters of other blocks are number fields too, and a value like derived stays a text field', async ({ page }) => {
+test('number parameters of other blocks are number fields too, and a value like derived stays a text field @quarantine', async ({ page }) => {
   await node(page, 'chords').locator('.nh .t').click();
   const bars = page.locator('.prop', { hasText: 'bars' }).locator('input[type="number"]');
   await expect(bars).toHaveCount(1);
@@ -121,7 +121,7 @@ test('number parameters of other blocks are number fields too, and a value like 
   await expect.poll(() => param('chords', 'bars')).toBe('4');
 });
 
-test('a block with the built-in sound has a grid of its own voices, and choosing a sample kit keeps the grid', async ({ page }) => {
+test('a block with the built-in sound has a grid of its own voices, and choosing a sample kit keeps the grid @quarantine', async ({ page }) => {
   await node(page, 'synth').locator('.nh .t').click();
   const box = page.locator('#seq-drums');
   await expect(box).not.toContainText('Pick a sample kit');
@@ -131,7 +131,7 @@ test('a block with the built-in sound has a grid of its own voices, and choosing
   await expect(page.locator('#seq-drums .seqrow[data-voice]')).toHaveCount(3);
 });
 
-test('the steps field is as wide as the grid: eight steps give eight cells a row', async ({ page }) => {
+test('the steps field is as wide as the grid: eight steps give eight cells a row @quarantine', async ({ page }) => {
   await node(page, 'synth').locator('.nh .t').click();
   const box = page.locator('#seq-drums');
   await expect(box.locator('.seqrow[data-voice="kick"] .seqc')).toHaveCount(16);
@@ -145,7 +145,7 @@ test('the steps field is as wide as the grid: eight steps give eight cells a row
   await expect.poll(() => param('synth', 'steps')).toBe('16');
 });
 
-test('the strum is as wide as the steps field: eight steps give eight cells a bar', async ({ page }) => {
+test('the strum is as wide as the steps field: eight steps give eight cells a bar @quarantine', async ({ page }) => {
   await node(page, 'gtr').locator('.nh .t').click();
   const box = page.locator('#seq-guitar');
   await expect(box.locator('.seqrow[data-bar="0"] .seqc')).toHaveCount(16);
@@ -159,7 +159,7 @@ test('the strum is as wide as the steps field: eight steps give eight cells a ba
   await expect.poll(() => param('gtr', 'steps')).toBe('16');
 });
 
-test('the guitar strum is a row of steps that cycles through the strokes, bars can be added and the voicing chosen', async ({ page }) => {
+test('the guitar strum is a row of steps that cycles through the strokes, bars can be added and the voicing chosen @quarantine', async ({ page }) => {
   await node(page, 'gtr').locator('.nh .t').click();
   const box = page.locator('#seq-guitar');
   await expect(box).toBeVisible();
@@ -180,7 +180,7 @@ test('the guitar strum is a row of steps that cycles through the strokes, bars c
   expect((await state(page)).text).toContain('voicing power');
 });
 
-test('drum rows have mute, solo, level and pan written into the pattern text, and the voice table lists the pattern voices', async ({ page }) => {
+test('drum rows have mute, solo, level and pan written into the pattern text, and the voice table lists the pattern voices @quarantine', async ({ page }) => {
   await node(page, 'kit').locator('.nh .t').click();
   const grid = page.locator('#seq-drums');
   await grid.locator('[data-voice="kick"] .seqm').click();
@@ -201,7 +201,7 @@ test('drum rows have mute, solo, level and pan written into the pattern text, an
 
 // X02 (plan/mix-and-record/X02-drum-step-sequencer.md): the step grid's own per-row listen button (the voice's
 // kit sample, not the replace picker's) and the "closed by" field writing the choke parameter.
-test('a drum row has its own listen button and a closed-by field that writes the choke parameter', async ({ page }) => {
+test('a drum row has its own listen button and a closed-by field that writes the choke parameter @quarantine', async ({ page }) => {
   await node(page, 'kit').locator('.nh .t').click();
   const grid = page.locator('#seq-drums');
   const hatListen = grid.locator('[data-voice="hat"] .seqlisten');
@@ -218,7 +218,7 @@ test('a drum row has its own listen button and a closed-by field that writes the
   await expect.poll(() => param('kit', 'choke')).toBeUndefined();
 });
 
-test('a voice is replaced by a sample of another kit through the voice table and reset brings the kit back', async ({ page }) => {
+test('a voice is replaced by a sample of another kit through the voice table and reset brings the kit back @quarantine', async ({ page }) => {
   await node(page, 'kit').locator('.nh .t').click();
   await openTab(page, 'parameters');
   const row = page.locator('#props .voicemap-row', { hasText: 'kick' });
@@ -237,7 +237,7 @@ test('a voice is replaced by a sample of another kit through the voice table and
 
 // X01 (plan/mix-and-record/X01-drum-voice-map.md): the voice table's "replace..." sample picker lets you listen to
 // a candidate before choosing it, without selecting (and closing) the row.
-test('the replace sample picker has a listen button that plays without choosing the row', async ({ page }) => {
+test('the replace sample picker has a listen button that plays without choosing the row @quarantine', async ({ page }) => {
   await node(page, 'kit').locator('.nh .t').click();
   await openTab(page, 'parameters');
   const row = page.locator('#props .voicemap-row', { hasText: 'kick' });

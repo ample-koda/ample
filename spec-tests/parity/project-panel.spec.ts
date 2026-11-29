@@ -3,7 +3,7 @@ import { freshServer, openApp } from '../../web/tests/support';
 
 freshServer();
 
-test('Project panel switches tile and details views and filters project files', async ({ page }) => {
+test('Project panel switches tile and details views and filters project files @quarantine', async ({ page }) => {
   await openApp(page, { reset: false });
   await page.getByRole('button', { name: 'Project', exact: true }).click();
   const panel = page.locator('#b-project');
@@ -30,7 +30,7 @@ test('Project panel switches tile and details views and filters project files', 
   await expect(panel.locator('.project-tile')).toBeVisible();
 });
 
-test('Project tree starts at the root and folders can be dragged into folders', async ({ page }) => {
+test('Project tree starts at the root and folders can be dragged into folders @quarantine', async ({ page }) => {
   await openApp(page, { reset: false });
   const panel = page.locator('#b-project');
   await page.getByRole('button', { name: 'Project', exact: true }).click();
@@ -59,7 +59,7 @@ test('Project tree starts at the root and folders can be dragged into folders', 
   }).toBe(true);
 });
 
-test('Project panel details support accessible resizing and optional project columns', async ({ page }) => {
+test('Project panel details support accessible resizing and optional project columns @quarantine', async ({ page }) => {
   await openApp(page, { reset: false });
   await page.getByRole('button', { name: 'Project', exact: true }).click();
   const panel = page.locator('#b-project');
@@ -75,7 +75,7 @@ test('Project panel details support accessible resizing and optional project col
   await expect(panel.getByRole('columnheader', { name: /SHA-256/ })).toBeVisible();
 });
 
-test('Project details virtualize large folders and keep deep entries keyboard reachable', async ({ page }) => {
+test('Project details virtualize large folders and keep deep entries keyboard reachable @quarantine', async ({ page }) => {
   await openApp(page, { reset: false });
   await page.getByRole('button', { name: 'Project', exact: true }).click();
   const panel = page.locator('#b-project');

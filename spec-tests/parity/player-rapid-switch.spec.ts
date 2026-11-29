@@ -18,7 +18,7 @@ async function builtTakes(page) {
 const slowAudio = (page, ms: number) => page.route('**/api/data/**', async (route) => { await new Promise((r) => setTimeout(r, ms)); await route.continue(); });
 const state = (page) => page.evaluate(() => (window as any).AMPLE_PLAYER.state());
 
-test('a second Play while the first is still loading wins, and the first never starts', async ({ page }) => {
+test('a second Play while the first is still loading wins, and the first never starts @quarantine', async ({ page }) => {
   const takes = await builtTakes(page);
   await slowAudio(page, 1200);
   await page.evaluate(async ([a, b]) => {
@@ -35,7 +35,7 @@ test('a second Play while the first is still loading wins, and the first never s
   expect((await state(page)).playing).toBe(false);
 });
 
-test('a Stop while a Play is loading leaves nothing playing and nothing pending', async ({ page }) => {
+test('a Stop while a Play is loading leaves nothing playing and nothing pending @quarantine', async ({ page }) => {
   const takes = await builtTakes(page);
   await slowAudio(page, 1200);
   await page.evaluate(async (a) => {

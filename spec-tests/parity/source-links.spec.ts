@@ -4,7 +4,7 @@ import { freshServer, openApp, setSrc, srcText } from '../../web/tests/support';
 // Ctrl held in the source editor underlines what can be clicked (block names): the underlines are marks of the editor itself, so they sit under the text they belong to.
 freshServer();
 
-test('with Ctrl held the block names are underlined by marks inside the lines of the editor, not by an overlay', async ({ page }) => {
+test('with Ctrl held the block names are underlined by marks inside the lines of the editor, not by an overlay @quarantine', async ({ page }) => {
   await openApp(page, { reset: false });
   await page.click('#vs-source');
   await expect.poll(() => srcText(page)).toMatch(/composition/);

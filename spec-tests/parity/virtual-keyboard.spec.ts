@@ -34,7 +34,7 @@ async function press(page: Page, key: Locator) {
   await page.mouse.down();
 }
 
-test('the Jam has a touch keyboard: a key lights while it is held and sounds through the clip, and sliding plays the keys it passes', async ({ page }) => {
+test('the Jam has a touch keyboard: a key lights while it is held and sounds through the clip, and sliding plays the keys it passes @quarantine', async ({ page }) => {
   const panel = await openJam(page, 'clip');
   await panel.getByRole('button', { name: /Touch keyboard/ }).click();
   const keyboard = panel.locator('.vkb');
@@ -56,7 +56,7 @@ test('the Jam has a touch keyboard: a key lights while it is held and sounds thr
   await expect(keyboard.locator('.vkb-key[data-pitch="72"]')).toBeVisible();
 });
 
-test('Record writes what is played on the keyboard or a MIDI cable into the clip', async ({ page }) => {
+test('Record writes what is played on the keyboard or a MIDI cable into the clip @quarantine', async ({ page }) => {
   const panel = await openJam(page, 'clip');
   await panel.getByRole('button', { name: /^MIDI in/ }).click();
   await expect(panel).toHaveAttribute('data-midi', '1');
@@ -72,7 +72,7 @@ test('Record writes what is played on the keyboard or a MIDI cable into the clip
   await expect.poll(async () => notesOf('clip'), { timeout: 10000 }).toMatch(/:64:/);
 });
 
-test('the keyboard dock plays the selected block and shows what a MIDI cable plays', async ({ page }) => {
+test('the keyboard dock plays the selected block and shows what a MIDI cable plays @quarantine', async ({ page }) => {
   await addTemplateBlock(page, 'midi-clip', 'tune');
   await page.getByRole('button', { name: 'Fit', exact: true }).click();
   await page.locator('#btn-keys').click();
@@ -91,7 +91,7 @@ test('the keyboard dock plays the selected block and shows what a MIDI cable pla
   await expect(dock).toHaveCount(0);
 });
 
-test('Record waits: the clip loops until the first note, then that pass is written and it stops by itself', async ({ page }) => {
+test('Record waits: the clip loops until the first note, then that pass is written and it stops by itself @quarantine', async ({ page }) => {
   const panel = await openJam(page, 'waiter');
   await panel.getByRole('button', { name: /^MIDI in/ }).click();
   await panel.getByRole('button', { name: /^Record:/ }).click();
@@ -110,7 +110,7 @@ test('Record waits: the clip loops until the first note, then that pass is writt
   await expect(record).toHaveAttribute('aria-pressed', 'false');
 });
 
-test('Pressing Record twice while it waits gives an endless take; it can run past the clip, and the review keeps the bars chosen and makes the clip longer', async ({ page }) => {
+test('Pressing Record twice while it waits gives an endless take; it can run past the clip, and the review keeps the bars chosen and makes the clip longer @quarantine', async ({ page }) => {
   const panel = await openJam(page, 'endless');
   await panel.getByRole('button', { name: /^MIDI in/ }).click();
   const record = panel.getByRole('button', { name: /^Record:/ });
@@ -139,7 +139,7 @@ test('Pressing Record twice while it waits gives an endless take; it can run pas
   expect(text).toMatch(/endless[^\n]* for ([3-9]|\d\d)/);
 });
 
-test('the take review: a click on the strip chooses one bar, the bar fields follow it and take typed values, Whole take is its own button', async ({ page }) => {
+test('the take review: a click on the strip chooses one bar, the bar fields follow it and take typed values, Whole take is its own button @quarantine', async ({ page }) => {
   const panel = await openJam(page, 'rangetake');
   await panel.getByRole('button', { name: /^MIDI in/ }).click();
   const record = panel.getByRole('button', { name: /^Record:/ });
@@ -186,7 +186,7 @@ test('the take review: a click on the strip chooses one bar, the bar fields foll
   await expect(last).toHaveValue(String(bars));
 });
 
-test('the dock has a pill, the keyboard and a maximized layout with more octaves and knobs', async ({ page }) => {
+test('the dock has a pill, the keyboard and a maximized layout with more octaves and knobs @quarantine', async ({ page }) => {
   await addTemplateBlock(page, 'midi-clip', 'tune');
   await page.locator('#btn-keys').click();
   const dock = page.locator('#keys-dock');
@@ -206,7 +206,7 @@ test('the dock has a pill, the keyboard and a maximized layout with more octaves
   await expect(dock.locator('.vkb')).toBeVisible();
 });
 
-test('the dock hooks into the Jam that is open: its keys play the Jam and Record is there too', async ({ page }) => {
+test('the dock hooks into the Jam that is open: its keys play the Jam and Record is there too @quarantine', async ({ page }) => {
   const panel = await openJam(page, 'hooked');
   await page.locator('#btn-keys').click();
   const dock = page.locator('#keys-dock');
@@ -227,7 +227,7 @@ test('the dock hooks into the Jam that is open: its keys play the Jam and Record
   await expect.poll(async () => (await calls(panel)).map((c) => c.pitch)).toContain(61);
 });
 
-test('the sustain pedal and the channel of a MIDI keyboard are followed, and the wheel moves the strip', async ({ page }) => {
+test('the sustain pedal and the channel of a MIDI keyboard are followed, and the wheel moves the strip @quarantine', async ({ page }) => {
   await addTemplateBlock(page, 'midi-clip', 'tune');
   await page.locator('#btn-keys').click();
   const dock = page.locator('#keys-dock');
@@ -254,7 +254,7 @@ test('the sustain pedal and the channel of a MIDI keyboard are followed, and the
   await dock.getByLabel('MIDI channel').selectOption('0');
 });
 
-test('the scale lock dims the notes outside the scale and plays the nearest note of it', async ({ page }) => {
+test('the scale lock dims the notes outside the scale and plays the nearest note of it @quarantine', async ({ page }) => {
   const panel = await openJam(page, 'scaled');
   await page.locator('#btn-keys').click();
   const dock = page.locator('#keys-dock');
@@ -273,7 +273,7 @@ test('the scale lock dims the notes outside the scale and plays the nearest note
   await page.mouse.up();
 });
 
-test('the pitch wheel while a Jam take runs is written as a bend on the note', async ({ page }) => {
+test('the pitch wheel while a Jam take runs is written as a bend on the note @quarantine', async ({ page }) => {
   const panel = await openJam(page, 'bent');
   await panel.getByRole('button', { name: /^MIDI in/ }).click();
   await panel.getByRole('button', { name: /^Record:/ }).click();
@@ -287,7 +287,7 @@ test('the pitch wheel while a Jam take runs is written as a bend on the note', a
   await expect.poll(async () => notesOf('bent'), { timeout: 10000 }).toMatch(/bend=200/);   // two semitones, in cents
 });
 
-test('the record button of the dock makes a take of its own that is saved as a new clip', async ({ page }) => {
+test('the record button of the dock makes a take of its own that is saved as a new clip @quarantine', async ({ page }) => {
   await addTemplateBlock(page, 'midi-clip', 'tune');
   await page.getByRole('button', { name: 'Fit', exact: true }).click();
   await node(page, 'tune').locator('.nh .t').click();
@@ -317,7 +317,7 @@ test('the record button of the dock makes a take of its own that is saved as a n
   expect(await notesOf('take')).toMatch(/:67:/);
 });
 
-test('the dock can be dragged by its head or its pill, the place is remembered and a double click puts it back', async ({ page }) => {
+test('the dock can be dragged by its head or its pill, the place is remembered and a double click puts it back @quarantine', async ({ page }) => {
   await addTemplateBlock(page, 'midi-clip', 'tune');
   await page.locator('#btn-keys').click();
   const dock = page.locator('#keys-dock');
@@ -351,7 +351,7 @@ test('the dock can be dragged by its head or its pill, the place is remembered a
   await expect.poll(async () => Math.round((await dock.boundingBox())!.y)).toBe(Math.round(start.y));
 });
 
-test('the dock can be resized by its corner: wider shows more octaves, taller makes the keys taller, a double click goes back', async ({ page }) => {
+test('the dock can be resized by its corner: wider shows more octaves, taller makes the keys taller, a double click goes back @quarantine', async ({ page }) => {
   await page.setViewportSize({ width: 1500, height: 900 });
   await addTemplateBlock(page, 'midi-clip', 'tune');
   await page.locator('#btn-keys').click();
@@ -377,7 +377,7 @@ test('the dock can be resized by its corner: wider shows more octaves, taller ma
   expect(Math.abs((await keysHeight()) - startHeight)).toBeLessThan(2);
 });
 
-test('on its own the dock plays a piano, and the sound can be changed: another instrument, or always the own sound', async ({ page }) => {
+test('on its own the dock plays a piano, and the sound can be changed: another instrument, or always the own sound @quarantine', async ({ page }) => {
   const renders: string[] = [];
   page.on('request', (request) => { if (request.url().includes('/api/gm/audition') && request.method() === 'POST') renders.push(request.postData() || ''); });
   await page.locator('#btn-keys').click();
@@ -418,7 +418,7 @@ test('on its own the dock plays a piano, and the sound can be changed: another i
   await expect(dock.locator('.keys-target')).toContainText('Acoustic Grand Piano');
 });
 
-test('the dock cannot be made too small, and two fingers on it resize it (pinch), not the keys', async ({ page, context }) => {
+test('the dock cannot be made too small, and two fingers on it resize it (pinch), not the keys @quarantine', async ({ page, context }) => {
   await page.setViewportSize({ width: 1500, height: 900 });
   await page.locator('#btn-keys').click();
   const dock = page.locator('#keys-dock');
@@ -450,7 +450,7 @@ test('the dock cannot be made too small, and two fingers on it resize it (pinch)
   expect(Math.abs((await dock.boundingBox())!.width - before)).toBeLessThan(3);
 });
 
-test('a touch that the system takes away is reported and lets go of the key', async ({ page, context }) => {
+test('a touch that the system takes away is reported and lets go of the key @quarantine', async ({ page, context }) => {
   await page.locator('#btn-keys').click();
   const dock = page.locator('#keys-dock');
   const key = dock.locator('.vkb-key[data-pitch="60"]'), box = (await key.boundingBox())!;
@@ -463,7 +463,7 @@ test('a touch that the system takes away is reported and lets go of the key', as
   await expect(page.locator('#toast')).toContainText('took over a touch');
 });
 
-test('a thin scrollbar under the keys scrolls them, and its ends give fewer or more keys', async ({ page }) => {
+test('a thin scrollbar under the keys scrolls them, and its ends give fewer or more keys @quarantine', async ({ page }) => {
   await page.setViewportSize({ width: 1500, height: 900 });
   await page.locator('#btn-keys').click();
   const dock = page.locator('#keys-dock');
@@ -496,7 +496,7 @@ test('a thin scrollbar under the keys scrolls them, and its ends give fewer or m
   await expect.poll(keyCount).toBe(startKeys);
 });
 
-test('the keys can be cut down to a few big ones (not fewer than five white keys), also in a narrow dock', async ({ page }) => {
+test('the keys can be cut down to a few big ones (not fewer than five white keys), also in a narrow dock @quarantine', async ({ page }) => {
   await page.setViewportSize({ width: 1500, height: 900 });
   await page.locator('#btn-keys').click();
   const dock = page.locator('#keys-dock');

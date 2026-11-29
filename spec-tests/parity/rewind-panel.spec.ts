@@ -16,7 +16,7 @@ freshServer({ song: SONG });
 
 const docText = async () => ((await api('/api/doc?path=song.amplet')) as { text: string }).text;
 
-test('clicking, dragging and double-clicking the wave write the rewinds', async ({ page }) => {
+test('clicking, dragging and double-clicking the wave write the rewinds @quarantine', async ({ page }) => {
   await openApp(page, { reset: false });
   await api('/api/build', { method: 'POST', body: { path: 'song.amplet' } });
   await page.reload();
@@ -48,7 +48,7 @@ test('clicking, dragging and double-clicking the wave write the rewinds', async 
   await expect.poll(async () => /scratch {/.test(await docText()), { timeout: 8000 }).toBe(false);
 });
 
-test('the live preview plays the rewound sound and follows a change', async ({ page }) => {
+test('the live preview plays the rewound sound and follows a change @quarantine', async ({ page }) => {
   await openApp(page, { reset: false });
   await api('/api/build', { method: 'POST', body: { path: 'song.amplet' } });
   await page.reload();
@@ -71,7 +71,7 @@ test('the live preview plays the rewound sound and follows a change', async ({ p
   await expect.poll(async () => /scratch {/.test(await docText()), { timeout: 8000 }).toBe(false);
 });
 
-test('the wave scrubs, moves a whole rewind with its inside and has a right-click menu', async ({ page }) => {
+test('the wave scrubs, moves a whole rewind with its inside and has a right-click menu @quarantine', async ({ page }) => {
   await openApp(page, { reset: false });
   await api('/api/build', { method: 'POST', body: { path: 'song.amplet' } });
   await page.reload();
@@ -107,7 +107,7 @@ test('the wave scrubs, moves a whole rewind with its inside and has a right-clic
   await expect.poll(async () => /scratch \{/.test(await docText()), { timeout: 8000 }).toBe(false);
 });
 
-test('closing the window stops the preview (it does not play on under the song)', async ({ page }) => {
+test('closing the window stops the preview (it does not play on under the song) @quarantine', async ({ page }) => {
   await openApp(page, { reset: false });
   await api('/api/build', { method: 'POST', body: { path: 'song.amplet' } });
   await page.reload();

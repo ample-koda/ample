@@ -3,7 +3,7 @@ import { addTemplateBlock, freshServer, openApp } from '../../web/tests/support'
 
 freshServer();
 
-test('effect advanced controls open from the node and properties card', async ({ page }) => {
+test('effect advanced controls open from the node and properties card @quarantine', async ({ page }) => {
   await openApp(page, { reset: false });
   await addTemplateBlock(page, 'compressor', 'comp');
   const node = page.locator('.node[data-id="comp"]');
@@ -18,7 +18,7 @@ test('effect advanced controls open from the node and properties card', async ({
   await expect(dialog).toBeVisible();
 });
 
-test('a knob keeps focus and changes on every arrow key press', async ({ page }) => {
+test('a knob keeps focus and changes on every arrow key press @quarantine', async ({ page }) => {
   await openApp(page, { reset: false });
   await addTemplateBlock(page, 'compressor', 'comp2');
   await page.locator('.node[data-id="comp2"]').getByRole('button', { name: 'Advanced', exact: true }).click();

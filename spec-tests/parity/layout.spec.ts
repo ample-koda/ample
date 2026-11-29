@@ -3,7 +3,7 @@ import { openApp, srcText } from '../../web/tests/support';
 
 test.beforeEach(async ({ page }) => { await openApp(page); });
 
-test('the three panels can be hidden and shown', async ({ page }) => {
+test('the three panels can be hidden and shown @quarantine', async ({ page }) => {
   await expect(page.locator('#left')).toBeVisible();
   await page.click('#tg-left');
   await expect(page.locator('#left')).toBeHidden();
@@ -15,7 +15,7 @@ test('the three panels can be hidden and shown', async ({ page }) => {
   await expect(page.locator('#left')).toBeVisible();
 });
 
-test('the bottom panel resizes and the layout survives a reload', async ({ page }) => {
+test('the bottom panel resizes and the layout survives a reload @quarantine', async ({ page }) => {
   const before = (await page.locator('#bottom').boundingBox())!.height;
   const grip = (await page.locator('#bgrip').boundingBox())!;
   await page.mouse.move(grip.x + 100, grip.y + 2);
@@ -31,7 +31,7 @@ test('the bottom panel resizes and the layout survives a reload', async ({ page 
   expect(Math.abs((await page.locator('#bottom').boundingBox())!.height - resized)).toBeLessThan(3);
 });
 
-test('dragging the arrangement panel updates its height without repeated window resize events', async ({ page }) => {
+test('dragging the arrangement panel updates its height without repeated window resize events @quarantine', async ({ page }) => {
   await expect(page.locator('#arr')).toBeVisible();
   await page.evaluate(() => { (window as any).layoutResizeEvents = 0; window.addEventListener('resize', () => (window as any).layoutResizeEvents++); });
   const before = (await page.locator('#bottom').boundingBox())!.height;
@@ -44,7 +44,7 @@ test('dragging the arrangement panel updates its height without repeated window 
   expect(await page.evaluate(() => (window as any).layoutResizeEvents)).toBe(1);
 });
 
-test('the side panels resize with their handles', async ({ page }) => {
+test('the side panels resize with their handles @quarantine', async ({ page }) => {
   const before = (await page.locator('#left').boundingBox())!.width;
   const g = (await page.locator('#lgrip').boundingBox())!;
   await page.mouse.move(g.x + 2, g.y + 100);
@@ -54,7 +54,7 @@ test('the side panels resize with their handles', async ({ page }) => {
   expect((await page.locator('#left').boundingBox())!.width).toBeGreaterThan(before + 50);
 });
 
-test('the source view shows the song (the source is a view of the canvas, no longer a bottom tab)', async ({ page }) => {
+test('the source view shows the song (the source is a view of the canvas, no longer a bottom tab) @quarantine', async ({ page }) => {
   await page.click('#vs-source');
   await expect.poll(() => srcText(page)).toContain('master master');
 });

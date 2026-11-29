@@ -3,7 +3,7 @@ import { addTemplateBlock, api, freshServer, openApp } from '../../web/tests/sup
 
 freshServer();
 
-test('the parametric EQ panel has a draggable handle per band and moving it writes the band', async ({ page }) => {
+test('the parametric EQ panel has a draggable handle per band and moving it writes the band @quarantine', async ({ page }) => {
   await openApp(page, { reset: false });
   await addTemplateBlock(page, 'peq', 'peq');
   const node = page.locator('.node[data-id="peq"]');

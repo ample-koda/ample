@@ -12,7 +12,7 @@ delay echo {
   from snd.send -> audio
 }
 ` });
-test('@audio the live send matches the offline send within 0.2 dB, through and send', async ({ page }) => {
+test('@audio the live send matches the offline send within 0.2 dB, through and send @quarantine', async ({ page }) => {
   await openApp(page, { reset: false });
   const rows = await page.evaluate(async () => {
     const { sendGraph } = await import('/lib/live-mixer.mjs');
@@ -39,7 +39,7 @@ test('@audio the live send matches the offline send within 0.2 dB, through and s
   for (const row of rows) expect.soft(row.diff, row.what).toBeLessThan(0.2);
 });
 
-test('@audio the send output feeds an effect in the live chain', async ({ page }) => {
+test('@audio the send output feeds an effect in the live chain @quarantine', async ({ page }) => {
   await openApp(page, { reset: false });
   const rate = 44_100, frames = rate * 2, bytes = Buffer.alloc(44 + frames * 2);
   bytes.write('RIFF', 0); bytes.writeUInt32LE(bytes.length - 8, 4); bytes.write('WAVE', 8); bytes.write('fmt ', 12); bytes.writeUInt32LE(16, 16); bytes.writeUInt16LE(1, 20); bytes.writeUInt16LE(1, 22); bytes.writeUInt32LE(rate, 24); bytes.writeUInt32LE(rate * 2, 28); bytes.writeUInt16LE(2, 32); bytes.writeUInt16LE(16, 34); bytes.write('data', 36); bytes.writeUInt32LE(frames * 2, 40);

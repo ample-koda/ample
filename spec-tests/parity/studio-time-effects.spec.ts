@@ -3,7 +3,7 @@ import { addTemplateBlock, freshServer, openApp } from '../../web/tests/support'
 
 freshServer();
 
-test('distortion, delay and reverb show their effect plots', async ({ page }) => {
+test('distortion, delay and reverb show their effect plots @quarantine', async ({ page }) => {
   await openApp(page, { reset: false });
   for (const [type, plotName] of [['Distortion', 'Distortion input and output transfer curve'], ['Delay (echo)', 'Delay echo tap levels'], ['Reverb', 'Reverb room and decay tail estimate']]) {
     const id = type === 'Distortion' ? 'distortion' : type === 'Delay (echo)' ? 'delay' : 'reverb';

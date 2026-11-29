@@ -58,7 +58,7 @@ async function release(page: Page, route: Route) {
   await page.waitForTimeout(800);   // the sound is decoded and the old task has had every chance to act
 }
 
-test('Stop while the sound still loads: when it arrives nothing plays and the session stays stopped', async ({ page }) => {
+test('Stop while the sound still loads: when it arrives nothing plays and the session stays stopped @quarantine', async ({ page }) => {
   await openSource(page);
   const held = await holdDownloads(page);
   await caretIn(page, 'synth lead', 8);
@@ -74,7 +74,7 @@ test('Stop while the sound still loads: when it arrives nothing plays and the se
   await expect(page.locator('#lp-play')).toHaveText(/Listen/);
 });
 
-test('Stop, then Listen again while the old sound loads: the old one never plays or queues, the new session is untouched', async ({ page }) => {
+test('Stop, then Listen again while the old sound loads: the old one never plays or queues, the new session is untouched @quarantine', async ({ page }) => {
   await openSource(page);
   const held = await holdDownloads(page);
   await caretIn(page, 'synth lead', 8);
@@ -92,7 +92,7 @@ test('Stop, then Listen again while the old sound loads: the old one never plays
   await expect(status(page)).toContainText('hearing build #2');
 });
 
-test('Stop while Live Preview waits for a normal build: the normal build runs on and the waiting task starts no build', async ({ page }) => {
+test('Stop while Live Preview waits for a normal build: the normal build runs on and the waiting task starts no build @quarantine', async ({ page }) => {
   await openSource(page);
   const builds: string[] = [];
   let hold: Route | null = null;

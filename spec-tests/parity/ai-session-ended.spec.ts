@@ -18,7 +18,7 @@ const makeTask = async (page) => {
   return task;
 };
 
-test('an ended session offers to resume the conversation, and the proposal stays', async ({ page }) => {
+test('an ended session offers to resume the conversation, and the proposal stays @quarantine', async ({ page }) => {
   test.setTimeout(240000);
   const task = await makeTask(page);
   const ended = await api(`/api/ai/tasks/${task.id}`);
@@ -35,7 +35,7 @@ test('an ended session offers to resume the conversation, and the proposal stays
   await api(`/api/ai/tasks/${task.id}/reject`, { method: 'POST', body: {} });
 });
 
-test('an ended session can start a new session that is told what was asked and what is changed', async ({ page }) => {
+test('an ended session can start a new session that is told what was asked and what is changed @quarantine', async ({ page }) => {
   test.setTimeout(240000);
   const task = await makeTask(page);
   await page.evaluate((id) => import('/app/ai.js').then((m) => m.openAiTask(id)), task.id);

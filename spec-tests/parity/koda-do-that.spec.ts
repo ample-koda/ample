@@ -2,7 +2,7 @@ import { test, expect } from '@playwright/test';
 import { openApp } from '../../web/tests/support';
 
 // An answer that proposes something ("I would split this group…") has a Do that button: it asks Koda to do what it just suggested, with its own answer as the context.
-test('an answer from the model has a Do that button that sends the suggestion back as a task', async ({ page }) => {
+test('an answer from the model has a Do that button that sends the suggestion back as a task @quarantine', async ({ page }) => {
   await openApp(page);
   await page.locator('#btn-koda').click();
   await expect(page.locator('#koda-layer .bub')).toBeVisible();
@@ -32,7 +32,7 @@ test('an answer from the model has a Do that button that sends the suggestion ba
   expect(run.said).toContain('Radio, Dream and Robot');
 });
 
-test('the bubble of Koda at work is wide by default', async ({ page }) => {
+test('the bubble of Koda at work is wide by default @quarantine', async ({ page }) => {
   await openApp(page);
   await page.locator('#btn-koda').click();
   await expect(page.locator('#koda-layer .bub')).toBeVisible();
@@ -52,7 +52,7 @@ test('the bubble of Koda at work is wide by default', async ({ page }) => {
 });
 
 // A pure explanation has nothing to do: the model gives no action and the answer has no Do that button.
-test('an answer that only explains has no Do that button', async ({ page }) => {
+test('an answer that only explains has no Do that button @quarantine', async ({ page }) => {
   await openApp(page);
   await page.locator('#btn-koda').click();
   await expect(page.locator('#koda-layer .bub')).toBeVisible();

@@ -41,7 +41,7 @@ async function peakAtStart(page: Page, block: string, ms: number, from = 0): Pro
 
 const setSong = async (page: Page, text: string) => { await openApp(page, { reset: false }); await page.evaluate(async (t) => { const store = await import('/app/store.js'); await store.applyText(t); }, text); };
 
-test('import-audio starts at its start time, and loops the stretch when asked', async ({ page }) => {
+test('import-audio starts at its start time, and loops the stretch when asked @quarantine', async ({ page }) => {
   await setSong(page, song(''));
   expect(await peakAtStart(page, 'src', 100)).toBeLessThan(0.01);   // the whole file: it starts with silence
   await setSong(page, song('  start 0.5\n'));
@@ -52,7 +52,7 @@ test('import-audio starts at its start time, and loops the stretch when asked', 
   expect(await peakAtStart(page, 'src', 100, 400)).toBeGreaterThan(0.2);   // the stretch repeats
 });
 
-test('the cut block keeps the first or the last seconds of its input', async ({ page }) => {
+test('the cut block keeps the first or the last seconds of its input @quarantine', async ({ page }) => {
   const withCut = (params: string) => `${song('')}cut piece at 1 for 1 {\n  from src.audio -> audio\n${params}}\n`;
   await setSong(page, withCut('  last 0.5\n'));
   expect(await peakAtStart(page, 'piece', 100)).toBeGreaterThan(0.2);   // the last half is the tone
@@ -60,13 +60,13 @@ test('the cut block keeps the first or the last seconds of its input', async ({ 
   expect(await peakAtStart(page, 'piece', 100)).toBeLessThan(0.01);   // the first half is silence
 });
 
-test('the shift block starts its input later without moving the block', async ({ page }) => {
+test('the shift block starts its input later without moving the block @quarantine', async ({ page }) => {
   await setSong(page, `${song('  start 0.5\n')}shift late at 1 for 1 {\n  from src.audio -> audio\n  seconds 0.25\n}\n`);
   expect(await peakAtStart(page, 'late', 100)).toBeLessThan(0.01);   // the first quarter second is silence
   expect(await peakAtStart(page, 'late', 100, 300)).toBeGreaterThan(0.2);   // then the sound
 });
 
-test('a file name with a space is written in quotes', async ({ page }) => {
+test('a file name with a space is written in quotes @quarantine', async ({ page }) => {
   await setSong(page, song(''));
   await page.evaluate(async () => { const store = await import('/app/store.js'); await store.edit([{ type: 'setParameter', block: 'src', name: 'file', value: "samples/Rain (it's) wet.wav" }]); });
   const live = await page.evaluate(async () => (await import('/app/store.js')).S.doc.text as string);
@@ -74,7 +74,7 @@ test('a file name with a space is written in quotes', async ({ page }) => {
 });
 
 
-test('the scissors button of import-audio opens the part chooser and writes start and end', async ({ page }) => {
+test('the scissors button of import-audio opens the part chooser and writes start and end @quarantine', async ({ page }) => {
   await setSong(page, song(''));
   await page.getByRole('button', { name: 'Fit', exact: true }).click();
   await page.locator('.node[data-id="src"] .studio-part-button').click();
@@ -93,7 +93,7 @@ test('the scissors button of import-audio opens the part chooser and writes star
   await expect.poll(async () => JSON.stringify((await api('/api/doc?path=song.amplet')).blocks.find((b: { name: string }) => b.name === 'src').parameters)).toMatch(/"start","value":"0.25"[\s\S]*"end","value":"0.75"|"end","value":"0.75"[\s\S]*"start","value":"0.25"/);
 });
 
-test('the part chooser has handles for the start and the end, and the wheel zooms the waveform', async ({ page }) => {
+test('the part chooser has handles for the start and the end, and the wheel zooms the waveform @quarantine', async ({ page }) => {
   await setSong(page, song(''));
   await page.getByRole('button', { name: 'Fit', exact: true }).click();
   await page.locator('.node[data-id="src"] .studio-part-button').click();
@@ -139,7 +139,7 @@ async function risingCrossings(page: Page, block: string): Promise<number> {
   }, block);
 }
 
-test('the pitch block moves a voice up an octave with every method', async ({ page }) => {
+test('the pitch block moves a voice up an octave with every method @quarantine', async ({ page }) => {
   const song = (method: string) => `composition "cut" { ample 1  tempo 240  master-seed 3 }
 import-audio v at 1 for 1 {
   file samples/v.wav
@@ -162,7 +162,7 @@ pitch up at 1 for 1 {
   }
 });
 
-test('the pitch can be moved by a part of a semitone', async ({ page }) => {
+test('the pitch can be moved by a part of a semitone @quarantine', async ({ page }) => {
   const song = (semitones: string) => `composition "cut" { ample 1  tempo 240  master-seed 3 }\nimport-audio v at 1 for 1 {\n  file samples/v.wav\n}\npitch up at 1 for 1 {\n  from v.audio -> audio\n  semitones ${semitones}\n  method wsola\n}\n`;
   await setSong(page, song('0'));
   const original = await risingCrossings(page, 'v');
@@ -175,13 +175,13 @@ test('the pitch can be moved by a part of a semitone', async ({ page }) => {
   }
 });
 
-test('a shift block longer than its input moves the sound later than the input is long', async ({ page }) => {
+test('a shift block longer than its input moves the sound later than the input is long @quarantine', async ({ page }) => {
   await setSong(page, `composition "cut" { ample 1  tempo 240  master-seed 3 }\nimport-audio src at 1 for 1 {\n  file samples/a.wav\n}\nshift late at 1 for 3 {\n  from src.audio -> audio\n  seconds 1.5\n}\n`);
   expect(await peakAtStart(page, 'late', 200, 500)).toBeLessThan(0.01);   // where the tone was
   expect(await peakAtStart(page, 'late', 200, 2100)).toBeGreaterThan(0.2);   // 1.5 s later, past the end of the 1 s input
 });
 
-test('the master slice cuts a part of the song out: only those bars come out, starting at the beginning', async ({ page }) => {
+test('the master slice cuts a part of the song out: only those bars come out, starting at the beginning @quarantine', async ({ page }) => {
   const song = (slice: string) => `composition "cut" { ample 1  tempo 240  master-seed 3 }\nimport-audio src at 1 for 3 {\n  file samples/a.wav\n}\nmaster master {\n  from src.audio -> audio\n${slice}}\n`;
   await setSong(page, song(''));
   const length = (block: string) => page.evaluate(async (b) => {

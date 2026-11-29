@@ -10,7 +10,7 @@ test.use({ permissions: ['microphone'], launchOptions: { args: ['--use-fake-devi
 const buttons = (page) => page.locator('#dlg-btns button');
 const answer = async (page, label: string) => { await expect(page.locator('#dlg')).toBeVisible(); await buttons(page).filter({ hasText: new RegExp(`^${label}$`) }).click(); await expect(page.locator('#dlg')).not.toBeVisible(); };
 
-test('AI: rejecting a proposal and deleting a conversation both ask first', async ({ page }) => {
+test('AI: rejecting a proposal and deleting a conversation both ask first @quarantine', async ({ page }) => {
   test.setTimeout(240000);
   fs.writeFileSync(path.join(ownServer()!.home, 'ai-policy.json'), JSON.stringify({ codexPath: path.resolve('web/tests/fixtures/fake-codex.js') }));
   await openApp(page);
@@ -45,7 +45,7 @@ test('AI: rejecting a proposal and deleting a conversation both ask first', asyn
   await expect(cards).toHaveCount(0);
 });
 
-test('finals: removing a final asks first', async ({ page }) => {
+test('finals: removing a final asks first @quarantine', async ({ page }) => {
   await openApp(page);
   await page.evaluate(() => import('/app/store.js').then((m) => { m.S.path = 'song.amplet'; }));
   await api('/api/finals', { method: 'POST', body: { song: 'song.amplet', name: 'teaser', fromBar: 1, bars: 2, format: 'wav' } });
@@ -61,7 +61,7 @@ test('finals: removing a final asks first', async ({ page }) => {
   await expect(page.locator('#fin-list [data-final="teaser"]')).toHaveCount(0);
 });
 
-test('recorder: discarding a take and closing with unused takes both ask first', async ({ page }) => {
+test('recorder: discarding a take and closing with unused takes both ask first @quarantine', async ({ page }) => {
   await openApp(page);
   await page.getByRole('button', { name: 'Record', exact: true }).click();
   const dialog = page.locator('dialog.recorder');

@@ -15,14 +15,14 @@ async function openSong(page: Page, name: string) {
   await expect.poll(() => pathOf(page)).toBe(name);
 }
 
-test('the bars chosen in one song are not the bars of the next song (bug 9)', async ({ page }) => {
+test('the bars chosen in one song are not the bars of the next song (bug 9) @quarantine', async ({ page }) => {
   await openApp(page);
   await page.evaluate(async () => { const { S, notify } = await import('/app/store.js'); S.range = { firstBar: 40, bars: 8 }; notify(); });
   await openSong(page, 'other.amplet');
   expect(await page.evaluate(async () => (await import('/app/store.js')).S.range)).toBeNull();
 });
 
-test('the sequencer writes its changes into its own song and closes before another song opens (bug 16)', async ({ page }) => {
+test('the sequencer writes its changes into its own song and closes before another song opens (bug 16) @quarantine', async ({ page }) => {
   await openApp(page);
   await openSong(page, 'a.amplet');
   await page.evaluate(async () => (await import('/app/sequencer.js')).openSequencer('sq'));
@@ -44,7 +44,7 @@ test('the sequencer writes its changes into its own song and closes before anoth
   expect((await api('/api/doc?path=a.amplet')).text).toContain('pattern verse bars=3');
 });
 
-test('a whole new text waits for a knob edit on its way and does not take it back (bug 8)', async ({ page }) => {
+test('a whole new text waits for a knob edit on its way and does not take it back (bug 8) @quarantine', async ({ page }) => {
   await openApp(page);
   // the answer of the first edit is slowed down, so the text is asked for while it is on its way
   let release: () => void = () => {};

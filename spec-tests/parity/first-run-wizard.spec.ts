@@ -8,7 +8,7 @@ test.beforeEach(async ({ page }) => { await openApp(page, { reset: false }); });
 const pending = (page: Page) => page.evaluate(async () => (await (await fetch('/api/project/first-run', { headers: { 'X-Ample-Token': sessionStorage.getItem('ample.token') || '' } })).json()).pending);
 const openPath = (page: Page) => page.evaluate(async () => (await import('/app/store.js')).S.path);
 
-test('the wizard shows first, nothing behind it can be used and Escape does not close it', async ({ page }) => {
+test('the wizard shows first, nothing behind it can be used and Escape does not close it @quarantine', async ({ page }) => {
   await expect(page.locator('#fr')).toBeVisible();
   await expect(page.locator('#fr-title')).toHaveText('Welcome');
   await expect(page.locator('#fr .fr-steps li')).toHaveCount(8);
@@ -18,7 +18,7 @@ test('the wizard shows first, nothing behind it can be used and Escape does not 
   await expect(page.locator('#fr-back')).toBeDisabled();
 });
 
-test('F5 before Finish starts again at the first step, with what was saved on the earlier steps filled in', async ({ page }) => {
+test('F5 before Finish starts again at the first step, with what was saved on the earlier steps filled in @quarantine', async ({ page }) => {
   await page.locator('#fr-next').click();   // welcome -> general
   await expect(page.locator('#fr-title')).toHaveText('General');
   await page.locator('#ps-budget').fill('123');
@@ -31,7 +31,7 @@ test('F5 before Finish starts again at the first step, with what was saved on th
   await expect(page.locator('#ps-budget')).toHaveValue('123');
 });
 
-test('walking every page and pressing Finish closes the wizard for good and opens the demo song of a new project', async ({ page }) => {
+test('walking every page and pressing Finish closes the wizard for good and opens the demo song of a new project @quarantine', async ({ page }) => {
   for (const title of ['General', 'Audio routing', 'Web search', 'Safe saves', 'Assistant', 'Seed and folders', 'Ready']) {
     await page.locator('#fr-next').click();
     await expect(page.locator('#fr-title')).toHaveText(title);

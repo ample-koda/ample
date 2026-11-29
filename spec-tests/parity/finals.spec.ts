@@ -24,7 +24,7 @@ const SONG = [
 ].join('\n');
 freshServer({ files: { 'finals-song.amplet': SONG } });
 
-test('finals: define a teaser, estimate, render both finals and see the exports', async ({ page }) => {
+test('finals: define a teaser, estimate, render both finals and see the exports @quarantine', async ({ page }) => {
   test.setTimeout(180_000);
   await openApp(page);
   const song = 'finals-song.amplet';

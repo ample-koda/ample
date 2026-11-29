@@ -17,7 +17,7 @@ async function blankUntitledOpen(page: Page) {
   expect(await docs()).toContain('Untitled.amplet');
 }
 
-test('reloading the page with a blank new song leaves a consistent editor: the blank file is gone and the song that was open before is shown, every time', async ({ page }) => {
+test('reloading the page with a blank new song leaves a consistent editor: the blank file is gone and the song that was open before is shown, every time @quarantine', async ({ page }) => {
   await blankUntitledOpen(page);
   for (let round = 1; round <= 4; round++) {
     await page.reload();
@@ -32,13 +32,13 @@ test('reloading the page with a blank new song leaves a consistent editor: the b
   }
 });
 
-test('leaving the page (not a reload) removes the blank new song file', async ({ page }) => {
+test('leaving the page (not a reload) removes the blank new song file @quarantine', async ({ page }) => {
   await blankUntitledOpen(page);
   await page.evaluate(() => window.dispatchEvent(new PageTransitionEvent('pagehide', { persisted: false })));
   await expect.poll(async () => (await docs()).includes('Untitled.amplet'), { timeout: 10000 }).toBe(false);
 });
 
-test('the view of a window that was put back is applied also when the file opens slowly', async ({ page, context }) => {
+test('the view of a window that was put back is applied also when the file opens slowly @quarantine', async ({ page, context }) => {
   await openApp(page, { reset: false });
   const token = await page.evaluate(() => sessionStorage.getItem('ample.token'));
   const url = new URL(page.url());

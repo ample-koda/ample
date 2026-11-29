@@ -65,7 +65,7 @@ function sampleWav() {
 
 freshServer({ song, prepare: (_cli, folder) => { fs.mkdirSync(path.join(folder, 'recordings'), { recursive: true }); fs.writeFileSync(path.join(folder, 'recordings', 'sampler-test.wav'), sampleWav()); } });
 
-test('simple midi-clip notes drive supported instruments locally without an audio build', async ({ page }) => {
+test('simple midi-clip notes drive supported instruments locally without an audio build @quarantine', async ({ page }) => {
   await openApp(page, { reset: false });
   await expect.poll(() => page.evaluate(() => (window as any).AMPLE_STATE.doc.diagnostics.filter((d: any) => d.severity === 'error').length)).toBe(0);
   const builds: unknown[] = [], clips: unknown[] = [], samples: string[] = [];

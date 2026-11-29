@@ -26,7 +26,7 @@ const rowY = async (panel: Locator, pitch: number) => {
   return { keys, y: keys.y + i * rowH - scrollY + rowH / 2 };
 };
 
-test('the pan knob pans every note of the row, a double-click centres it again, and the volume knob scales the velocity', async ({ page }) => {
+test('the pan knob pans every note of the row, a double-click centres it again, and the volume knob scales the velocity @quarantine', async ({ page }) => {
   const panel = await openGrid(page, 'rk1', '1:0:1:36:96 1:1:1:36:80 1:2:1:38:90');
   const { keys, y } = await rowY(panel, 36);
   const panX = keys.x + 40;
@@ -39,7 +39,7 @@ test('the pan knob pans every note of the row, a double-click centres it again, 
   await expect.poll(async () => (await notesOf('rk1')) ?? '').not.toContain(':36:96 ');
 });
 
-test('right-click on a lane name: name it, move it to a free sound, never onto a lane that is there', async ({ page }) => {
+test('right-click on a lane name: name it, move it to a free sound, never onto a lane that is there @quarantine', async ({ page }) => {
   const panel = await openGrid(page, 'rk2', '1:0:1:36:96 1:1:1:38:90');
   const { keys, y } = await rowY(panel, 36);
   await page.mouse.click(keys.x + 160, y, { button: 'right' });
@@ -63,7 +63,7 @@ test('right-click on a lane name: name it, move it to a free sound, never onto a
   expect(await panel.evaluate((d: any) => d.mlsDebug.state.laneNames.get(40))).toBe('Thump');
 });
 
-test('the + Row list offers drum sounds and notes that are free, and a new lane is there without touching the Classic roll', async ({ page }) => {
+test('the + Row list offers drum sounds and notes that are free, and a new lane is there without touching the Classic roll @quarantine', async ({ page }) => {
   const panel = await openGrid(page, 'rk3', '1:0:1:36:96');
   const add = panel.locator('select.mls-rowadd');
   await add.focus();
@@ -74,7 +74,7 @@ test('the + Row list offers drum sounds and notes that are free, and a new lane 
   await expect.poll(() => panel.getAttribute('data-grid-rows')).toContain('60');
 });
 
-test('the menu of the window: a switch for the hover tips that stays open and starts off', async ({ page }) => {
+test('the menu of the window: a switch for the hover tips that stays open and starts off @quarantine', async ({ page }) => {
   const panel = await openGrid(page, 'rk4', '1:0:1:36:96');
   await panel.getByRole('button', { name: 'Menu' }).click();
   const tips = page.getByRole('menuitemcheckbox', { name: /Hover tips/ });

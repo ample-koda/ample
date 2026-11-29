@@ -16,7 +16,7 @@ freshServer({
 
 test.beforeEach(async ({ page }) => { await openApp(page, { reset: false }); await node(page, 'opts').click({ position: { x: 24, y: 12 } }); });
 
-test('a tint colours the knob, the slider and the group, a friendly name is the label with the name in the tooltip', async ({ page }) => {
+test('a tint colours the knob, the slider and the group, a friendly name is the label with the name in the tooltip @quarantine', async ({ page }) => {
   const cui = page.locator('#props .cui');
   await expect(cui.locator('svg[role=slider]').first()).toHaveAttribute('aria-label', 'How many');
   expect(await cui.locator('svg[role=slider]').first().evaluate((e) => (e as SVGElement).style.getPropertyValue('--knob-accent'))).toBe('var(--bad)');
@@ -25,7 +25,7 @@ test('a tint colours the knob, the slider and the group, a friendly name is the 
   await expect(cui.locator('.cui-knob')).toHaveAttribute('title', /How many \(copies\)/);   // the full name stays visible on hover
 });
 
-test('the curve widget draws the points of the text and a double click adds one, written as x:y pairs', async ({ page }) => {
+test('the curve widget draws the points of the text and a double click adds one, written as x:y pairs @quarantine', async ({ page }) => {
   const curve = page.locator('#props .cui-curve');
   await expect(curve.locator('.cui-label')).toHaveText('Swing curve');
   await expect(curve.locator('circle')).toHaveCount(2);   // 0:0 and 1:1

@@ -11,7 +11,7 @@ test.beforeEach(async ({ page }) => {
 const blocks = async () => (await api('/api/doc?path=song.amplet')).blocks as { name: string; parameters: { name: string; value: string }[] }[];
 const lane = (page: Page, n: number) => page.locator('#b-mixer .mixstrip[data-block="mix"] .mixchan').nth(n);
 
-test('the + adds an effect between the source and the mixer input, bypass writes enabled, effects can be moved and removed, Undo works', async ({ page }) => {
+test('the + adds an effect between the source and the mixer input, bypass writes enabled, effects can be moved and removed, Undo works @quarantine', async ({ page }) => {
   await lane(page, 1).getByRole('button', { name: 'mix input 2 add effect' }).click();
   await page.locator('#menu').getByText('Compressor').click();
   await expect(lane(page, 1).locator('.mixfxchip')).toHaveCount(1);

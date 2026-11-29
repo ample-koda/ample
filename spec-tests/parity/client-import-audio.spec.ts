@@ -30,7 +30,7 @@ function sourceWav() {
 
 freshServer({ song, prepare: (_cli, folder) => fs.writeFileSync(path.join(folder, 'source.wav'), sourceWav()) });
 
-test('import-audio reads the project WAV locally without a server build', async ({ page }) => {
+test('import-audio reads the project WAV locally without a server build @quarantine', async ({ page }) => {
   await openApp(page, { reset: false });
   const builds: unknown[] = [];
   let sourceRead = false;

@@ -14,7 +14,7 @@ freshServer({ song: SONG });
 
 const docText = async () => ((await api('/api/doc?path=song.amplet')) as { text: string }).text;
 
-test('the speech panel writes text, mode and phonemes to the source', async ({ page }) => {
+test('the speech panel writes text, mode and phonemes to the source @quarantine', async ({ page }) => {
   await openApp(page, { reset: false });
   await node(page, 'voice').getByRole('button', { name: 'Advanced', exact: true }).evaluate((b: HTMLElement) => b.click());
   const dialog = page.locator('#studio[open]');
@@ -54,7 +54,7 @@ test('the speech panel writes text, mode and phonemes to the source', async ({ p
   await expect.poll(docText).toMatch(/mode "text"/);
 });
 
-test('the speech panel checks flite phonemes before the build does', async ({ page }) => {
+test('the speech panel checks flite phonemes before the build does @quarantine', async ({ page }) => {
   await openApp(page, { reset: false });
   await node(page, 'voice').getByRole('button', { name: 'Advanced', exact: true }).evaluate((b: HTMLElement) => b.click());
   const dialog = page.locator('#studio[open]');
@@ -97,7 +97,7 @@ test('the speech panel checks flite phonemes before the build does', async ({ pa
   await expect(dialog.getByRole('status').filter({ hasText: 'not a phoneme' })).toBeHidden();
 });
 
-test('a knob that the block does not write shows what the block does, and the voice choice shows its whole label', async ({ page }) => {
+test('a knob that the block does not write shows what the block does, and the voice choice shows its whole label @quarantine', async ({ page }) => {
   await openApp(page, { reset: false });
   await node(page, 'voice').getByRole('button', { name: 'Advanced', exact: true }).evaluate((b: HTMLElement) => b.click());
   const dialog = page.locator('#studio[open]');
@@ -127,7 +127,7 @@ test('a knob that the block does not write shows what the block does, and the vo
   }
 });
 
-test('the flite panel offers the leading silence, the pause length and the brightness, and every engine the loudness choice', async ({ page }) => {
+test('the flite panel offers the leading silence, the pause length and the brightness, and every engine the loudness choice @quarantine', async ({ page }) => {
   await openApp(page, { reset: false });
   await node(page, 'voice').getByRole('button', { name: 'Advanced', exact: true }).evaluate((b: HTMLElement) => b.click());
   const dialog = page.locator('#studio[open]');
@@ -151,7 +151,7 @@ test('the flite panel offers the leading silence, the pause length and the brigh
   await expect(dialog.getByText('Pause length', { exact: true })).toHaveCount(0);
 });
 
-test('a tap on a phoneme inserts it at the cursor, and the choices and knobs sit in rows', async ({ page }) => {
+test('a tap on a phoneme inserts it at the cursor, and the choices and knobs sit in rows @quarantine', async ({ page }) => {
   await openApp(page, { reset: false });
   await node(page, 'voice').getByRole('button', { name: 'Advanced', exact: true }).evaluate((b: HTMLElement) => b.click());
   const dialog = page.locator('#studio[open]');

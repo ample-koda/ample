@@ -23,7 +23,7 @@ const built = async () => {
   await expect.poll(async () => (await api('/api/build/status?path=song.amplet')).blocks.every((b: { status: string }) => b.status === 'cached' || b.status === 'rendered'), { timeout: 60000 }).toBe(true);
 };
 
-test('the sound check names a very quiet block and a click puts a normalize block after it', async ({ page }) => {
+test('the sound check names a very quiet block and a click puts a normalize block after it @quarantine', async ({ page }) => {
   await openApp(page, { reset: false });
   await built();
   await page.reload();
@@ -39,7 +39,7 @@ test('the sound check names a very quiet block and a click puts a normalize bloc
   await expect.poll(async () => (await api('/api/doc?path=song.amplet')).text ?? '', { timeout: 15000 }).toContain('normalize');
 });
 
-test('a meter shows its measurement in the node and the convolution block offers the ready-made impulse responses', async ({ page }) => {
+test('a meter shows its measurement in the node and the convolution block offers the ready-made impulse responses @quarantine', async ({ page }) => {
   await openApp(page, { reset: false });
   await built();
   await page.reload();

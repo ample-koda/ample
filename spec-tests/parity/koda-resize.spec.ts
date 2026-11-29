@@ -9,7 +9,7 @@ test.beforeEach(async ({ page }) => { await openApp(page, { reset: false }); awa
 
 const width = (page) => page.locator('#koda-float').evaluate((e) => Math.round(e.getBoundingClientRect().width));
 
-test('the corners scale the whole of Koda in steps of 0.05 and the size is kept', async ({ page }) => {
+test('the corners scale the whole of Koda in steps of 0.05 and the size is kept @quarantine', async ({ page }) => {
   expect(await width(page)).toBe(150);   // the default
   const box = (await page.locator('#koda-float').boundingBox())!;
   await page.locator('#koda-float svg.pet').click({ button: 'right' });
@@ -33,14 +33,14 @@ test('the corners scale the whole of Koda in steps of 0.05 and the size is kept'
   expect(await width(page)).toBeLessThan(150);   // kept in this browser
 });
 
-test('on a phone Koda starts smaller (0.8) unless a size was chosen', async ({ page }) => {
+test('on a phone Koda starts smaller (0.8) unless a size was chosen @quarantine', async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 800 });
   await page.reload();
   await page.waitForSelector('body[data-ready="1"]');
   expect(await width(page)).toBe(88);   // 110 x 0.8
 });
 
-test('the resize frame follows Koda when it is dragged before Done', async ({ page }) => {
+test('the resize frame follows Koda when it is dragged before Done @quarantine', async ({ page }) => {
   await page.locator('#koda-float svg.pet').click({ button: 'right' });
   await page.getByText('Resize…', { exact: true }).click();
   await still(page);

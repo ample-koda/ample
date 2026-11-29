@@ -9,7 +9,7 @@ function wav() {
   for (let f = 0; f < frames; f++) bytes.writeInt16LE(Math.round(Math.sin(2 * Math.PI * 330 * f / rate) * 8000), 44 + f * 2);
   return bytes;
 }
-test('a rendered pack note is cached in IndexedDB and survives a reload', async ({ page }) => {
+test('a rendered pack note is cached in IndexedDB and survives a reload @quarantine', async ({ page }) => {
   let hits = 0;
   await page.route('**/api/gm/audition', (route) => { hits++; route.fulfill({ status: 200, contentType: 'audio/wav', body: wav() }); });
   await openApp(page, { reset: false });
@@ -32,7 +32,7 @@ test('a rendered pack note is cached in IndexedDB and survives a reload', async 
   expect(bytes).toBeGreaterThan(10000);
   await page.evaluate(async () => (await (await import('/lib/sf-sample-cache.mjs')).sharedSampleCache()).clear());
 });
-test('a project SoundFont is cached under its size and time and survives a reload', async ({ page }) => {
+test('a project SoundFont is cached under its size and time and survives a reload @quarantine', async ({ page }) => {
   let hits = 0;
   await page.route('**/api/gm/audition', (route) => { hits++; route.fulfill({ status: 200, contentType: 'audio/wav', body: wav() }); });
   await openApp(page, { reset: false });

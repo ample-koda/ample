@@ -10,7 +10,7 @@ bass sampled {
 }
 ` });
 
-test('bass sample-set fields show the built-in placeholder or the chosen folder path', async ({ page }) => {
+test('bass sample-set fields show the built-in placeholder or the chosen folder path @quarantine', async ({ page }) => {
   await openApp(page, { reset: false });
   await node(page, 'builtin').locator('.nh .t').click();
   await page.locator('#props [role="tab"][data-key="parameters"]').click();

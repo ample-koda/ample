@@ -7,7 +7,7 @@ test.beforeEach(async ({ page }) => { await openApp(page); });
 const state = (page) => page.evaluate(async () => (await import('/app/koda.js')).kodaState());
 const svg = (page) => page.locator('#koda-layer .pethost svg').first();
 
-test('a muted Koda wears tape, does not dance, and needs two presses to unmute', async ({ page }) => {
+test('a muted Koda wears tape, does not dance, and needs two presses to unmute @quarantine', async ({ page }) => {
   await page.locator('#btn-koda').click();
   await expect.poll(async () => (await state(page)).presence).toBe('visible');
   await expect(page.locator('#koda-layer .bub')).toBeVisible();

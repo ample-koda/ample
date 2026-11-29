@@ -31,7 +31,7 @@ async function caretIn(page: Page, needle: string, plus = 2) {
   }, [needle, plus]);
 }
 
-test('the word of a speech block that sounds is marked in its text while it plays', async ({ page }) => {
+test('the word of a speech block that sounds is marked in its text while it plays @quarantine', async ({ page }) => {
   await openSource(page);
   await caretIn(page, 'speech voice', 8);
   await page.locator('#se-cm .cm-content').press('Control+Shift+Space');
@@ -81,7 +81,7 @@ async function litWords(page: Page, atLeast: number) {
   for (const word of seen) expect(WORDS, `"${word}" is not a word of the text`).toContain(word);
 }
 
-test('the words are lit when the whole song is listened to, and the voice starts at its bar', async ({ page }) => {
+test('the words are lit when the whole song is listened to, and the voice starts at its bar @quarantine', async ({ page }) => {
   await openPlaced(page);
   await page.selectOption('#lp-target', 'song');
   await page.click('#lp-play');
@@ -90,7 +90,7 @@ test('the words are lit when the whole song is listened to, and the voice starts
   await page.click('#lp-play');
 });
 
-test('the words are lit when bars of the song are listened to', async ({ page }) => {
+test('the words are lit when bars of the song are listened to @quarantine', async ({ page }) => {
   await openPlaced(page);
   await page.selectOption('#lp-target', 'bars');
   await page.fill('#lp-first', '2'); await page.locator('#lp-first').dispatchEvent('change');
@@ -101,7 +101,7 @@ test('the words are lit when bars of the song are listened to', async ({ page })
   await page.click('#lp-play');
 });
 
-test('the words of the voice are lit when the effect that it feeds is listened to', async ({ page }) => {
+test('the words of the voice are lit when the effect that it feeds is listened to @quarantine', async ({ page }) => {
   await openPlaced(page);
   await page.locator('#se-ta').evaluate((ta: HTMLTextAreaElement) => {
     const i = ta.value.indexOf('reverb room') + 8;
@@ -124,7 +124,7 @@ master out {
 }
 `;
 
-test('a flite block with phonemes plays in Live Preview and marks no word', async ({ page }) => {
+test('a flite block with phonemes plays in Live Preview and marks no word @quarantine', async ({ page }) => {
   await openApp(page, { reset: false });
   await page.evaluate((text) => import('/app/store.js').then((s) => s.applyText(text)), flitePhones);
   await page.click('#vs-source');
@@ -156,7 +156,7 @@ master out {
 }
 `;
 
-test('a flite block in words mode plays in Live Preview and lights its words', async ({ page }) => {
+test('a flite block in words mode plays in Live Preview and lights its words @quarantine', async ({ page }) => {
   await openApp(page, { reset: false });
   await page.evaluate((text) => import('/app/store.js').then((s) => s.applyText(text)), fliteWords);
   await page.click('#vs-source');

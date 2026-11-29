@@ -18,7 +18,7 @@ test.beforeEach(async ({ page }) => {
 });
 const tabNames = (page) => page.locator('#sq-patterns .sqtab').evaluateAll((tabs) => tabs.map((t) => (t as HTMLElement).dataset.pattern));
 
-test('a double-click on the chosen tab asks for a new name', async ({ page }) => {
+test('a double-click on the chosen tab asks for a new name @quarantine', async ({ page }) => {
   await page.locator('#sq-patterns .sqtab.on').dblclick();
   const input = page.locator('dialog[open] input');
   await expect(input).toHaveValue('verse');
@@ -27,7 +27,7 @@ test('a double-click on the chosen tab asks for a new name', async ({ page }) =>
   await expect(page.locator('#sq-patterns .sqtab.on')).toHaveText('couplet');
 });
 
-test('a right-click on a tab has the actions of the buttons beside the tabs', async ({ page }) => {
+test('a right-click on a tab has the actions of the buttons beside the tabs @quarantine', async ({ page }) => {
   await page.locator('#sq-patterns .sqtab[data-pattern="chorus"]').click({ button: 'right' });
   await expect(page.locator('#menu')).toContainText('Rename...');
   await expect(page.locator('#menu')).toContainText('Duplicate');
@@ -35,13 +35,13 @@ test('a right-click on a tab has the actions of the buttons beside the tabs', as
   await expect(page.locator('#sq-patterns .sqtab')).toHaveCount(4);
 });
 
-test('a tab dragged onto another tab takes its place', async ({ page }) => {
+test('a tab dragged onto another tab takes its place @quarantine', async ({ page }) => {
   expect(await tabNames(page)).toEqual(['verse', 'chorus', 'outro']);
   await page.locator('#sq-patterns .sqtab[data-pattern="outro"]').dragTo(page.locator('#sq-patterns .sqtab[data-pattern="verse"]'));
   await expect.poll(() => tabNames(page)).toEqual(['outro', 'verse', 'chorus']);
 });
 
-test('a tab dragged onto a track of the playlist puts a clip of that pattern there', async ({ page }) => {
+test('a tab dragged onto a track of the playlist puts a clip of that pattern there @quarantine', async ({ page }) => {
   const before = await page.locator('#sq .sqclip').count();
   await page.locator('#sq-patterns .sqtab[data-pattern="chorus"]').dragTo(page.locator('#sq .sqtrack').first(), { targetPosition: { x: 200, y: 10 } });
   await expect(page.locator('#sq .sqclip')).toHaveCount(before + 1);

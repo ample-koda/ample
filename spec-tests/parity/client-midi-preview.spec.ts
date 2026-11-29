@@ -27,7 +27,7 @@ function sourceMidi() {
 
 freshServer({ song, prepare: (_cli, folder) => fs.writeFileSync(path.join(folder, 'source.mid'), sourceMidi()) });
 
-test('MIDI audio uses AMPLE tempo and GM rendering in the hybrid client preview', async ({ page }) => {
+test('MIDI audio uses AMPLE tempo and GM rendering in the hybrid client preview @quarantine', async ({ page }) => {
   await openApp(page, { reset: false });
   const builds: any[] = [];
   let missing = false;

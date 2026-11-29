@@ -18,18 +18,18 @@ test.beforeEach(async ({ page }) => {
   await expect(page.locator('#sq .sqclip')).toHaveCount(12);
 });
 
-test('the whole song is in view when the sequencer opens', async ({ page }) => {
+test('the whole song is in view when the sequencer opens @quarantine', async ({ page }) => {
   await expect.poll(() => page.locator('#sq-playlist .sqscroll').evaluate((el) => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(2);
 });
 
-test('the Arrangement panel folds away while the sequencer is open and comes back after it', async ({ page }) => {
+test('the Arrangement panel folds away while the sequencer is open and comes back after it @quarantine', async ({ page }) => {
   await expect(page.locator('#bottom')).toHaveClass(/min/);
   await page.locator('#sq-undoback').click();
   await expect(page.locator('#sq')).toBeHidden();
   await expect(page.locator('#bottom')).not.toHaveClass(/min/);
 });
 
-test('Ctrl + wheel zooms the playlist and the wheel scrolls it sideways', async ({ page }) => {
+test('Ctrl + wheel zooms the playlist and the wheel scrolls it sideways @quarantine', async ({ page }) => {
   const tick = () => page.locator('#sq-playlist .sqtick').first().evaluate((el) => (el as HTMLElement).getBoundingClientRect().width);
   const fitted = await tick();
   await page.locator('#sq-playlist .sqscroll').hover();

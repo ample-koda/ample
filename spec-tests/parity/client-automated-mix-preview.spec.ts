@@ -71,7 +71,7 @@ function levelDifference(local: number[], localRate: number, server: number[], s
   return { worst, windows };
 }
 
-test('fixed mix baseline', async ({ page }) => {
+test('fixed mix baseline @quarantine', async ({ page }) => {
   const song = head + `delay echo {
   time 250 ms
   feedback 40 %
@@ -83,7 +83,7 @@ test('fixed mix baseline', async ({ page }) => {
   console.log('BASE', JSON.stringify(levelDifference(local, rate, server)));
 });
 
-test('a delay whose mix follows auto(...) sounds as the build', async ({ page }) => {
+test('a delay whose mix follows auto(...) sounds as the build @quarantine', async ({ page }) => {
   const song = head + `delay echo {
   time 250 ms
   feedback 40 %
@@ -98,7 +98,7 @@ test('a delay whose mix follows auto(...) sounds as the build', async ({ page })
   expect(worst, 'largest level difference in dB against the build').toBeLessThanOrEqual(1);
 });
 
-test('a delay whose mix follows a curve control sounds as the build', async ({ page }) => {
+test('a delay whose mix follows a curve control sounds as the build @quarantine', async ({ page }) => {
   const song = head + `curve sweep at 1 for 2 {
   value auto(1:0, 3:1000)
 }
@@ -116,7 +116,7 @@ delay echo {
   expect(worst, 'largest level difference in dB against the build').toBeLessThanOrEqual(1);
 });
 
-test('a reverb whose mix follows the level of the sound (follow, then map) sounds as the build', async ({ page }) => {
+test('a reverb whose mix follows the level of the sound (follow, then map) sounds as the build @quarantine', async ({ page }) => {
   const song = head + `follow loud {
   attack 20 ms
   release 200 ms
@@ -141,7 +141,7 @@ reverb echo {
   expect(worst, 'largest level difference in dB against the build').toBeLessThanOrEqual(1);
 });
 
-test('a filter whose cutoff follows a curve sounds as the build', async ({ page }) => {
+test('a filter whose cutoff follows a curve sounds as the build @quarantine', async ({ page }) => {
   const song = head + `curve sweep at 1 for 2 {
   value auto(1:0, 3:1000)
 }

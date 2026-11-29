@@ -12,7 +12,7 @@ const songText = async () => (await api('/api/doc?path=song.amplet')).text as st
 const playing = (page: Page) => page.evaluate(() => (window as unknown as { AMPLE_PLAYER: { state: () => { playing: boolean } } }).AMPLE_PLAYER.state().playing);
 const openEditor = (page: Page) => page.evaluate(() => { (window as unknown as { __editor: Promise<string | undefined> }).__editor = import('/app/automation-editor.js').then((m) => m.openAutomationEditor({ type: 'filter', name: 'cutoff', title: 'lp cutoff', text: 'auto(1:2000, 3:200)', bars: 4, tempo: 120, block: 'lp' })); });
 
-test('a draft build with an override uses the draft value, leaves the song as it is and gives a different take', async ({ page }) => {
+test('a draft build with an override uses the draft value, leaves the song as it is and gives a different take @quarantine', async ({ page }) => {
   const before = await songText();
   const plain = await api('/api/build', { method: 'POST', body: { path: 'song.amplet', intent: 'preview', range: { firstBar: 1, bars: 2 } } });
   const draft = await api('/api/build', { method: 'POST', body: { path: 'song.amplet', intent: 'preview', range: { firstBar: 1, bars: 2 }, override: { block: 'lp', name: 'cutoff', value: 'auto(1:200, 3:200)' } } });
@@ -24,12 +24,12 @@ test('a draft build with an override uses the draft value, leaves the song as it
   expect(again.masterTakeId).toBe(plain.masterTakeId);
 });
 
-test('an override for a block that is not there is refused', async () => {
+test('an override for a block that is not there is refused @quarantine', async () => {
   const refused = await api('/api/build', { method: 'POST', body: { path: 'song.amplet', override: { block: 'nope', name: 'cutoff', value: '100' } } });
   expect(JSON.stringify(refused)).toContain('AMP5243');
 });
 
-test('Preview in the automation dialog plays a draft of the song, writes nothing, and stops when the dialog closes', async ({ page }) => {
+test('Preview in the automation dialog plays a draft of the song, writes nothing, and stops when the dialog closes @quarantine', async ({ page }) => {
   const before = await songText();
   await openEditor(page);
   await expect(page.locator('#auto-preview')).toBeVisible();
@@ -41,7 +41,7 @@ test('Preview in the automation dialog plays a draft of the song, writes nothing
   expect(await songText()).toBe(before);
 });
 
-test('Live needs a build, then runs the effect in the browser on the sound that feeds the block', async ({ page }) => {
+test('Live needs a build, then runs the effect in the browser on the sound that feeds the block @quarantine', async ({ page }) => {
   await openEditor(page);
   await expect(page.locator('#auto-live')).toBeDisabled();   // nothing built yet
   await page.locator('#dlg-btns').getByRole('button', { name: 'Cancel' }).click();

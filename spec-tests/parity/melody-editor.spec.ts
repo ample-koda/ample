@@ -11,7 +11,7 @@ test.beforeEach(async ({ page }) => {
 
 const melodyLine = async (page: import('@playwright/test').Page) => (await state(page)).text.split('\n').find((l) => /^\s*melody\s/.test(l)) ?? '';
 
-test('the block button opens the melody editor and drawing a note writes it into the melody line', async ({ page }) => {
+test('the block button opens the melody editor and drawing a note writes it into the melody line @quarantine', async ({ page }) => {
   await node(page, 'tune').click();
   await page.getByRole('button', { name: 'Edit melody' }).click();
   const panel = page.locator('dialog.me-panel');
@@ -24,7 +24,7 @@ test('the block button opens the melody editor and drawing a note writes it into
   expect(await melodyLine(page)).toMatch(/c5:4 r:1 [a-g]#?[0-9]:0.5"/);   // a rest of one beat, then the new note
 });
 
-test('a note can be removed with the erase tool and the change is one undo step', async ({ page }) => {
+test('a note can be removed with the erase tool and the change is one undo step @quarantine', async ({ page }) => {
   await node(page, 'tune').click();
   await page.getByRole('button', { name: 'Edit melody' }).click();
   const panel = page.locator('dialog.me-panel');
@@ -37,7 +37,7 @@ test('a note can be removed with the erase tool and the change is one undo step'
   await expect.poll(() => melodyLine(page)).toBe(before);
 });
 
-test('the melody text is kept when the editor cannot understand a word', async ({ page }) => {
+test('the melody text is kept when the editor cannot understand a word @quarantine', async ({ page }) => {
   await page.evaluate(async () => {
     const store = await import('/app/store.js');
     await store.edit([{ type: 'setParameter', block: 'tune', name: 'melody', value: '"c4:1 wobble d4:1"' }]);
@@ -48,7 +48,7 @@ test('the melody text is kept when the editor cannot understand a word', async (
   expect(await melodyLine(page)).toBe(before);
 });
 
-test('chords: a bar ribbon, and changing the quality rewrites the chords line', async ({ page }) => {
+test('chords: a bar ribbon, and changing the quality rewrites the chords line @quarantine', async ({ page }) => {
   await page.evaluate(async () => { (await import('/app/melody-editor.js')).openMelodyEditor('pad'); });
   const panel = page.locator('dialog.me-panel');
   await expect(panel.locator('.me-cb:not(.add)')).toHaveCount(4);

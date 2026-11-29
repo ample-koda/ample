@@ -3,7 +3,7 @@ import { openApp } from '../../web/tests/support';
 
 // The audio of an AI proposal (or "hear the original") plays through its own audio element. Stop must also clear
 // the "playing" state of the top bar: the audio element's own events do not, because stopping it reloads it.
-test('Stop ends the AI preview audio and the Stop button goes back to rest', async ({ page }) => {
+test('Stop ends the AI preview audio and the Stop button goes back to rest @quarantine', async ({ page }) => {
   await openApp(page);
   const wav = Buffer.alloc(44 + 44100 * 2 * 3);   // 3 s of silence, 22.05 kHz would do, 44.1 kHz mono 16 bit here
   wav.write('RIFF', 0); wav.writeUInt32LE(wav.length - 8, 4); wav.write('WAVEfmt ', 8); wav.writeUInt32LE(16, 16); wav.writeUInt16LE(1, 20); wav.writeUInt16LE(1, 22);

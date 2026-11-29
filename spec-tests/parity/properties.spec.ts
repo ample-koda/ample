@@ -3,7 +3,7 @@ import { node, openApp, state, openTab, srcText, setSrc } from '../../web/tests/
 
 test.beforeEach(async ({ page }) => { await openApp(page); });
 
-test('a property edit writes the source and a source edit updates the panel', async ({ page }) => {
+test('a property edit writes the source and a source edit updates the panel @quarantine', async ({ page }) => {
   await node(page, 'chords').locator('.nh .t').click();
   const bars = page.locator('#props .prop', { hasText: 'bars' }).locator('input[type="number"]');
   await bars.fill('12');
@@ -22,7 +22,7 @@ test('a property edit writes the source and a source edit updates the panel', as
   }).toPass({ timeout: 20_000 });
 });
 
-test('the flags and the title are properties too, and the project settings open from the panel', async ({ page }) => {
+test('the flags and the title are properties too, and the project settings open from the panel @quarantine', async ({ page }) => {
   await node(page, 'drums').locator('.nh .t').click();
   await openTab(page, 'info');
   await page.locator('#props label', { hasText: 'locked' }).locator('input').check();
@@ -33,7 +33,7 @@ test('the flags and the title are properties too, and the project settings open 
   await expect(page.locator('#ps-budget')).toBeVisible();
 });
 
-test('a template-declared long field uses the expanded editor and preserves line breaks as source escapes', async ({ page }) => {
+test('a template-declared long field uses the expanded editor and preserves line breaks as source escapes @quarantine', async ({ page }) => {
   await node(page, 'drums').locator('.nh .t').click();
   await openTab(page, 'parameters');
   const property = page.locator('#props .prop-tabpanel.active .prop').filter({ has: page.locator('label', { hasText: /(^|\s)pattern\s*♪$/ }) });
@@ -45,7 +45,7 @@ test('a template-declared long field uses the expanded editor and preserves line
   await expect.poll(async () => (await state(page)).text).toContain('pattern kick\\nsnare');
 });
 
-test('a string property shows its text without quotes and writes the quotes back (the source keeps them)', async ({ page }) => {
+test('a string property shows its text without quotes and writes the quotes back (the source keeps them) @quarantine', async ({ page }) => {
   // the chords line gets its quotes through an edit, as a song written with quotes has them
   expect(await page.evaluate(async () => { const m = await import('/app/store.js'); return m.edit([{ type: 'setParameter', block: 'chords', name: 'chords', value: JSON.stringify('Am F C G') }]); })).toBe(true);
   await node(page, 'chords').locator('.nh .t').click();

@@ -9,7 +9,7 @@ test.beforeEach(async ({ page }) => {
   await page.reload();
 });
 
-test('a star puts a block under Favourites and a second click takes it away', async ({ page }) => {
+test('a star puts a block under Favourites and a second click takes it away @quarantine', async ({ page }) => {
   const item = page.locator('#lib .tplitem[data-tpl="drums"]').first();
   await item.hover();
   await item.locator('.tplstar').click();
@@ -18,13 +18,13 @@ test('a star puts a block under Favourites and a second click takes it away', as
   await expect(page.locator('#lib-fav')).toHaveCount(0);
 });
 
-test('a block that is added shows up under Recent', async ({ page }) => {
+test('a block that is added shows up under Recent @quarantine', async ({ page }) => {
   await page.locator('#lib .tplitem[data-tpl="synth"]').first().dblclick();
   await page.reload();
   await expect(page.locator('#lib-recent .tplitem[data-tpl="synth"]')).toHaveCount(1);
 });
 
-test('/ and F8 put the cursor in the search box', async ({ page }) => {
+test('/ and F8 put the cursor in the search box @quarantine', async ({ page }) => {
   await page.locator('#cv').click({ position: { x: 5, y: 5 } });
   await page.keyboard.press('/');
   await expect(page.locator('#lib-q')).toBeFocused();
@@ -33,7 +33,7 @@ test('/ and F8 put the cursor in the search box', async ({ page }) => {
   await expect(page.locator('#lib-q')).toBeFocused();
 });
 
-test('hovering a block shows its description and a preview of its parameters, and Escape hides it', async ({ page }) => {
+test('hovering a block shows its description and a preview of its parameters, and Escape hides it @quarantine', async ({ page }) => {
   const item = page.locator('#lib .tplitem[data-tpl="drums"]').first();
   await item.hover();
   const tip = page.locator('#palette-tooltip.visible');

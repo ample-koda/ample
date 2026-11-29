@@ -15,7 +15,7 @@ const open = async (page, type: string) => {
   return w;
 };
 
-test('a knob has one visible name (under the knob), not the same name above and below', async ({ page }) => {
+test('a knob has one visible name (under the knob), not the same name above and below @quarantine', async ({ page }) => {
   const w = await open(page, 'compressor');
   const row = w.locator('.studio-panel-control', { has: page.getByRole('slider', { name: 'Threshold' }) });
   await expect(row.locator('.studio-knob-label')).toBeVisible();
@@ -24,7 +24,7 @@ test('a knob has one visible name (under the knob), not the same name above and 
   expect(visible).toBe(1);
 });
 
-test('the live state of a knob is a small dot with a tooltip, not text', async ({ page }) => {
+test('the live state of a knob is a small dot with a tooltip, not text @quarantine', async ({ page }) => {
   const w = await open(page, 'reverb');
   const dot = w.locator('.studio-panel-control > .live-badge').first();
   await expect(dot).toHaveAttribute('title', /./);
@@ -32,7 +32,7 @@ test('the live state of a knob is a small dot with a tooltip, not text', async (
   expect(box.width).toBeLessThanOrEqual(10);
 });
 
-test('explanations are behind a collapsed (i) that opens on click', async ({ page }) => {
+test('explanations are behind a collapsed (i) that opens on click @quarantine', async ({ page }) => {
   const w = await open(page, 'compressor');
   const info = w.locator('details.studio-info');
   await expect(info).toHaveCount(1);

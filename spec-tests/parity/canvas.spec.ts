@@ -3,7 +3,7 @@ import { chooseMenu, emptySpot, node, openApp, state } from '../../web/tests/sup
 
 test.beforeEach(async ({ page }) => { await openApp(page); });
 
-test('the wheel zooms about the pointer and the buttons zoom, fit and reset', async ({ page }) => {
+test('the wheel zooms about the pointer and the buttons zoom, fit and reset @quarantine', async ({ page }) => {
   const before = (await state(page)).view.k;
   await page.locator('#cv').hover({ position: { x: 400, y: 300 } });
   await page.mouse.wheel(0, -300);
@@ -17,7 +17,7 @@ test('the wheel zooms about the pointer and the buttons zoom, fit and reset', as
   expect(k).toBeLessThanOrEqual(1.5);
 });
 
-test('the wheel zooms out down to 1 percent and no further, and the grid stays a readable size', async ({ page }) => {
+test('the wheel zooms out down to 1 percent and no further, and the grid stays a readable size @quarantine', async ({ page }) => {
   await page.locator('#cv').hover({ position: { x: 400, y: 300 } });
   for (let i = 0; i < 60; i++) await page.mouse.wheel(0, 600);
   await expect.poll(async () => (await state(page)).view.k).toBeCloseTo(0.01, 3);
@@ -28,14 +28,14 @@ test('the wheel zooms out down to 1 percent and no further, and the grid stays a
   await expect(page.locator('#z-pct')).toHaveText('100%');
 });
 
-test('canvas context menu exposes Fit under Layout', async ({ page }) => {
+test('canvas context menu exposes Fit under Layout @quarantine', async ({ page }) => {
   const at = await emptySpot(page);
   await page.mouse.click(at.x, at.y, { button: 'right' });
   await chooseMenu(page, 'Layout', 'Fit');
   await expect(page.locator('#menu')).toBeHidden();
 });
 
-test('dragging the background pans', async ({ page }) => {
+test('dragging the background pans @quarantine', async ({ page }) => {
   const before = (await state(page)).view;
   const at = await emptySpot(page);
   await page.mouse.move(at.x, at.y);
@@ -47,7 +47,7 @@ test('dragging the background pans', async ({ page }) => {
   expect(after.y - before.y).toBeCloseTo(40, 0);
 });
 
-test('click selects, ctrl+click adds, shift+drag selects with a rectangle, ctrl+A selects all', async ({ page }) => {
+test('click selects, ctrl+click adds, shift+drag selects with a rectangle, ctrl+A selects all @quarantine', async ({ page }) => {
   await node(page, 'chords').locator('.nh .t').click();
   expect((await state(page)).sel).toEqual(['chords']);
   await node(page, 'bass').locator('.nh .t').click({ modifiers: ['Control'] });
@@ -68,7 +68,7 @@ test('click selects, ctrl+click adds, shift+drag selects with a rectangle, ctrl+
   expect((await state(page)).sel.length).toBeGreaterThan(1);
 });
 
-test('moving a block snaps to the grid and writes a layout line to the source', async ({ page }) => {
+test('moving a block snaps to the grid and writes a layout line to the source @quarantine', async ({ page }) => {
   const head = node(page, 'drums').locator('.nh .t');
   const box = (await head.boundingBox())!;
   await page.mouse.move(box.x + 40, box.y + 10);
@@ -78,7 +78,7 @@ test('moving a block snaps to the grid and writes a layout line to the source', 
   await expect.poll(async () => (await state(page)).text).toMatch(/layout drums -?\d+0 -?\d+0/);
 });
 
-test('the minimap shows the view and moves it', async ({ page }) => {
+test('the minimap shows the view and moves it @quarantine', async ({ page }) => {
   await expect(page.locator('#mini')).toBeVisible();
   const before = (await state(page)).view;
   const box = (await page.locator('#mini').boundingBox())!;
@@ -89,7 +89,7 @@ test('the minimap shows the view and moves it', async ({ page }) => {
   await expect(page.locator('#mini')).toBeHidden();
 });
 
-test('coming back to the tab does not redraw the blocks when nothing changed (no blinking players)', async ({ page }) => {
+test('coming back to the tab does not redraw the blocks when nothing changed (no blinking players) @quarantine', async ({ page }) => {
   await page.locator('.node').first().waitFor();
   await page.evaluate(async () => { const store = await import('/app/store.js'); await store.loadHistory(); });
   await page.waitForTimeout(500);

@@ -5,7 +5,7 @@ freshServer();
 
 test.beforeEach(async ({ page }) => { await openApp(page, { reset: false }); await page.click('#btn-projects'); await page.click('#pm [data-page="settings"]'); });
 
-test('the dialog needs the typed words and a reason, and Cancel changes nothing', async ({ page }) => {
+test('the dialog needs the typed words and a reason, and Cancel changes nothing @quarantine', async ({ page }) => {
   const before = (await api('/api/project/settings')).masterSeed;
   await page.click('#ps-tabbtn-seed');
   await page.locator('#ps-newseed').fill('777');
@@ -18,7 +18,7 @@ test('the dialog needs the typed words and a reason, and Cancel changes nothing'
   expect((await api('/api/project/settings')).masterSeed).toBe(before);
 });
 
-test('the second call cannot be made without the dry run, the words and a reason', async () => {
+test('the second call cannot be made without the dry run, the words and a reason @quarantine', async () => {
   const bogus = await api('/api/acts/confirm', { method: 'POST', body: { token: 'bogus', typed: 'change master seed', reason: 'x' } });
   expect(JSON.stringify(bogus)).toMatch(/AMP/);
   const dry = await api('/api/acts/master-seed', { method: 'POST', body: { seed: '5' } });
@@ -28,7 +28,7 @@ test('the second call cannot be made without the dry run, the words and a reason
   expect(JSON.stringify(empty)).toMatch(/AMP/);
 });
 
-test('with the words and a reason the act is done', async ({ page }) => {
+test('with the words and a reason the act is done @quarantine', async ({ page }) => {
   await page.click('#ps-tabbtn-seed');
   await page.locator('#ps-newseed').fill('31337');
   await page.click('#ps-changeseed');

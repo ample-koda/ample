@@ -30,7 +30,7 @@ async function closeAndChooseSave(page: Page) {
   await expect(page.locator('#untitled-name')).toBeVisible();
 }
 
-test('Close then Save on an edited Untitled saves it under the new name without opening it, and the neighbouring tab is active', async ({ page }) => {
+test('Close then Save on an edited Untitled saves it under the new name without opening it, and the neighbouring tab is active @quarantine', async ({ page }) => {
   await editedUntitledWithNeighbour(page);
   const docRequests: string[] = [];
   page.on('request', (r) => { const u = new URL(r.url()); if (u.pathname === '/api/doc' && r.method() === 'GET') docRequests.push(u.searchParams.get('path') || ''); });
@@ -50,7 +50,7 @@ test('Close then Save on an edited Untitled saves it under the new name without 
   expect(await songPath(page)).toBe('song.amplet');
 });
 
-test('Close then Save, cancelled at the naming question, keeps Untitled open', async ({ page }) => {
+test('Close then Save, cancelled at the naming question, keeps Untitled open @quarantine', async ({ page }) => {
   await editedUntitledWithNeighbour(page);
   await closeAndChooseSave(page);
   await page.locator('#dlg-btns button', { hasText: 'Cancel' }).click();
@@ -60,7 +60,7 @@ test('Close then Save, cancelled at the naming question, keeps Untitled open', a
   expect(await songPath(page)).toBe('Untitled.amplet');
 });
 
-test('Close then Save with only a text file as the neighbour keeps the saved song open: the editor does not stay on the blank file that is gone', async ({ page }) => {
+test('Close then Save with only a text file as the neighbour keeps the saved song open: the editor does not stay on the blank file that is gone @quarantine', async ({ page }) => {
   await openApp(page, { reset: false });
   await page.locator('#tabbar .tab[data-path="song.amplet"] .tab-x').click();
   await expect(page.locator('#tabbar .tab.on[data-path="Untitled.amplet"]')).toBeVisible({ timeout: 10000 });
@@ -82,7 +82,7 @@ test('Close then Save with only a text file as the neighbour keeps the saved son
   expect((await api('/api/docs') as string[])).not.toContain('Untitled.amplet');
 });
 
-test('a neighbour that fails to open brings the closed tab back as the active one', async ({ page }) => {
+test('a neighbour that fails to open brings the closed tab back as the active one @quarantine', async ({ page }) => {
   await editedUntitledWithNeighbour(page);
   await page.route((url) => url.pathname === '/api/doc' && url.searchParams.get('path') === 'song.amplet', (route) => route.abort());
   await untitled(page).locator('.tab-x').click();

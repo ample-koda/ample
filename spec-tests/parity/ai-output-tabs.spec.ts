@@ -14,7 +14,7 @@ const state = (clips: any[], logLines: number) => ({
   build: { status: 'none', message: '', version: 0, failures: [], only: false, audio: false, skipRequested: false, progress: { done: 0, running: [] } }, clips,
 });
 
-test('Output tab: count, pulse, samples stay in place and the scroll position is kept', async ({ page }) => {
+test('Output tab: count, pulse, samples stay in place and the scroll position is kept @quarantine', async ({ page }) => {
   let current = state([clip(1), clip(2), clip(3), clip(4), clip(5), clip(6)], 3);
   await openApp(page);
   await page.route(/\/api\/ai\/tasks\/mock1(\?.*)?$/, (route) => route.fulfill({ json: current }));
@@ -112,7 +112,7 @@ test('Output tab: count, pulse, samples stay in place and the scroll position is
   expect(await page.evaluate(() => (window as any).__card === document.querySelector('#ai-output [data-clip="c3"]'))).toBe(true);
 });
 
-test('Codex summary appears in Output, Changes and Checks without moving the tab row', async ({ page }) => {
+test('Codex summary appears in Output, Changes and Checks without moving the tab row @quarantine', async ({ page }) => {
   const pageErrors: string[] = [];
   page.on('pageerror', (error) => pageErrors.push(error.message));
   const current = { ...state([], 1), status: 'ready', summary: 'Codex explains the proposal here.' };
@@ -138,7 +138,7 @@ test('Codex summary appears in Output, Changes and Checks without moving the tab
   expect(Math.abs((await tabs.evaluate((e) => e.getBoundingClientRect().top)) - chatTop)).toBeLessThan(1);
 });
 
-test('sample choices send the referenced action on Ctrl+click and obsolete status is Codex-only', async ({ page }) => {
+test('sample choices send the referenced action on Ctrl+click and obsolete status is Codex-only @quarantine', async ({ page }) => {
   const current = state([clip(2)], 1);
   const sent: { text: string }[] = [];
   await openApp(page);

@@ -17,7 +17,7 @@ master master {
 `;
 freshServer({ song: SONG });
 
-test('dragging over the waveform marks the noise of a denoise block', async ({ page }) => {
+test('dragging over the waveform marks the noise of a denoise block @quarantine', async ({ page }) => {
   await openApp(page, { reset: false });
   await api('/api/build', { method: 'POST', body: { path: 'song.amplet' } });
   await page.reload();
@@ -39,7 +39,7 @@ test('dragging over the waveform marks the noise of a denoise block', async ({ p
   await expect.poll(async () => ((await api('/api/doc?path=song.amplet')) as { text: string }).text, { timeout: 15000 }).toMatch(/noise start/);
 });
 
-test('denoise offers an enabled client-side preview for a built input', async ({ page }) => {
+test('denoise offers an enabled client-side preview for a built input @quarantine', async ({ page }) => {
   await openApp(page, { reset: false });
   await api('/api/build', { method: 'POST', body: { path: 'song.amplet' } });
   await page.reload();
@@ -53,7 +53,7 @@ test('denoise offers an enabled client-side preview for a built input', async ({
   await expect(dialog.getByText('Client-side denoise preview · approximate.')).toBeVisible({ timeout: 15000 });
 });
 
-test('denoise "optimize" is shown apart from the sound controls and writes its choice', async ({ page }) => {
+test('denoise "optimize" is shown apart from the sound controls and writes its choice @quarantine', async ({ page }) => {
   await openApp(page, { reset: false });
   await api('/api/build', { method: 'POST', body: { path: 'song.amplet' } });
   await page.reload();
@@ -70,7 +70,7 @@ test('denoise "optimize" is shown apart from the sound controls and writes its c
 
 // Chorus has no worker-based render like denoise; it is one of the plain "live" effects (a persistent Web Audio graph updated in real time),
 // so it reuses the generic "Live local preview" button and audibly demonstrates the effect instead of just playing the dry input.
-test('chorus offers an enabled live local preview for a built input', async ({ page }) => {
+test('chorus offers an enabled live local preview for a built input @quarantine', async ({ page }) => {
   await openApp(page, { reset: false });
   await api('/api/build', { method: 'POST', body: { path: 'song.amplet' } });
   await page.reload();

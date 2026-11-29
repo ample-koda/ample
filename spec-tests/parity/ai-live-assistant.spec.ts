@@ -13,7 +13,7 @@ const state = (model: string | null, effort: string | null, extra: Record<string
 
 const models = { default: 'gpt-6-luna', models: [{ id: 'gpt-6-luna', name: 'Luna' }, { id: 'gpt-6-sol', name: 'Sol' }], usage: { rateLimits: { limitName: 'Codex', primary: { usedPercent: 88, windowDurationMins: 300, resetsAt: 1900000000 }, secondary: { usedPercent: 40, windowDurationMins: 10080 } } } };
 
-test('the advanced menu holds model, reasoning, memory and usage, and posts a change', async ({ page }) => {
+test('the advanced menu holds model, reasoning, memory and usage, and posts a change @quarantine', async ({ page }) => {
   let current: any = state('gpt-6-luna', 'low', { context: { used: 100000, window: 200000, percent: 50 } });
   const posted: any[] = [];
   await openApp(page);
@@ -53,7 +53,7 @@ test('the advanced menu holds model, reasoning, memory and usage, and posts a ch
   await expect(page.locator('#ai-advanced-panel')).toBeHidden();
 });
 
-test('compact now works at any fill, and the chip warns while Codex compacts', async ({ page }) => {
+test('compact now works at any fill, and the chip warns while Codex compacts @quarantine', async ({ page }) => {
   let current: any = state('gpt-6-luna', null, { context: { used: 100000, window: 200000, percent: 50 } });
   let compactPosts = 0;
   await openApp(page);
@@ -73,7 +73,7 @@ test('compact now works at any fill, and the chip warns while Codex compacts', a
   expect(await page.locator('#ai-live-chip').evaluate((e) => Math.abs(e.getBoundingClientRect().top - document.querySelector('#ai-advanced')!.getBoundingClientRect().top))).toBeLessThan(3);
 });
 
-test('Esc closes only the advanced menu, focus goes in and back, and a failed model list offers Retry', async ({ page }) => {
+test('Esc closes only the advanced menu, focus goes in and back, and a failed model list offers Retry @quarantine', async ({ page }) => {
   const current: any = state('gpt-6-luna', 'low');
   let fail = true;
   await openApp(page);

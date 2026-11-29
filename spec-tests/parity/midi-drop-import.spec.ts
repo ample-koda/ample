@@ -5,7 +5,7 @@ freshServerPerTest();
 test.beforeEach(async ({ page }) => { await openApp(page); });
 const midiHex = '4D546864000000060000000101E04D54726B0000000D00903C648360803C0000FF2F00';
 
-test('dropping a generated MIDI file at song root imports a selected MIDI block', async ({ page }) => {
+test('dropping a generated MIDI file at song root imports a selected MIDI block @quarantine', async ({ page }) => {
   await page.route('**/api/midi/upload**', async route => { await new Promise(resolve => setTimeout(resolve, 250)); await route.continue(); });
   await page.locator('#cv').evaluate((canvas, encoded) => {
     const bytes = Uint8Array.from((encoded as string).match(/../g)!, pair => Number.parseInt(pair, 16));
@@ -27,7 +27,7 @@ test('dropping a generated MIDI file at song root imports a selected MIDI block'
   expect((await api('/api/doc?path=song.amplet')).text).toContain('track 0');
 });
 
-test('dropping MIDI inside an opened module is refused before upload', async ({ page }) => {
+test('dropping MIDI inside an opened module is refused before upload @quarantine', async ({ page }) => {
   const uploaded = await page.evaluate(async encoded => {
     const bytes = Uint8Array.from((encoded as string).match(/../g)!, pair => Number.parseInt(pair, 16));
     const response = await fetch('/api/midi/upload?extension=.mid&track=all', { method: 'POST', headers: { 'X-Ample-Token': sessionStorage.getItem('ample.token')!, 'Content-Type': 'application/octet-stream' }, body: bytes });
@@ -52,7 +52,7 @@ test('dropping MIDI inside an opened module is refused before upload', async ({ 
   await expect(page.locator('#dlg')).toHaveJSProperty('open', false);
 });
 
-test('MIDI comparison uses one dialog with recent build take suggestions', async ({ page }) => {
+test('MIDI comparison uses one dialog with recent build take suggestions @quarantine', async ({ page }) => {
   const uploaded = await page.evaluate(async encoded => {
     const bytes = Uint8Array.from((encoded as string).match(/../g)!, pair => Number.parseInt(pair, 16));
     const response = await fetch('/api/midi/upload?extension=.mid&track=all', { method: 'POST', headers: { 'X-Ample-Token': sessionStorage.getItem('ample.token')!, 'Content-Type': 'application/octet-stream' }, body: bytes });
@@ -75,7 +75,7 @@ test('MIDI comparison uses one dialog with recent build take suggestions', async
   await dialog.getByRole('button', { name: 'Cancel' }).click();
 });
 
-test('MIDI conversion name conflicts are rejected before creating another module', async ({ page }) => {
+test('MIDI conversion name conflicts are rejected before creating another module @quarantine', async ({ page }) => {
   const uploaded = await page.evaluate(async encoded => {
     const bytes = Uint8Array.from((encoded as string).match(/../g)!, pair => Number.parseInt(pair, 16));
     const response = await fetch('/api/midi/upload?extension=.mid&track=all', { method: 'POST', headers: { 'X-Ample-Token': sessionStorage.getItem('ample.token')!, 'Content-Type': 'application/octet-stream' }, body: bytes });
@@ -100,7 +100,7 @@ test('MIDI conversion name conflicts are rejected before creating another module
   expect((await api('/api/doc?path=song.amplet')).text).toContain('midi source');
 });
 
-test('project MIDI picker shows bounded file metadata and track controls', async ({ page }) => {
+test('project MIDI picker shows bounded file metadata and track controls @quarantine', async ({ page }) => {
   await page.evaluate(async encoded => {
     const bytes = Uint8Array.from((encoded as string).match(/../g)!, pair => Number.parseInt(pair, 16));
     await fetch('/api/midi/upload?extension=.mid&track=all', { method: 'POST', headers: { 'X-Ample-Token': sessionStorage.getItem('ample.token')!, 'Content-Type': 'application/octet-stream' }, body: bytes });

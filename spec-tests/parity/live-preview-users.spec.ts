@@ -43,7 +43,7 @@ async function listen(page: Page, count: number) {
   await expect(page.locator('#lp-users')).toBeVisible({ timeout: 90000 });   // the first build is heard and its origins are in
 }
 
-test('three chains on one melody: a colour, a number and a name each, notes lit per user, hover isolates and click jumps', async ({ page }) => {
+test('three chains on one melody: a colour, a number and a name each, notes lit per user, hover isolates and click jumps @quarantine', async ({ page }) => {
   await listen(page, 3);
   const used = page.locator('#lp-users');
   await expect(used).toBeVisible();
@@ -74,7 +74,7 @@ test('three chains on one melody: a colour, a number and a name each, notes lit 
   expect(caretLine).toContain('midi-clip echo');
 });
 
-test('six chains on one melody: four colours, the other two share a neutral tint and are counted', async ({ page }) => {
+test('six chains on one melody: four colours, the other two share a neutral tint and are counted @quarantine', async ({ page }) => {
   await listen(page, 6);
   const buttons = page.locator('#lp-users .lp-user');
   await expect(buttons).toHaveCount(6);

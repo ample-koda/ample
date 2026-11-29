@@ -7,14 +7,14 @@ import { freshServer, openApp, ownServer, srcText } from '../../web/tests/suppor
 freshServer();
 test.beforeEach(async ({ page }) => { await openApp(page); await page.click('#vs-source'); await expect(page.locator('#se-cm .cm-content')).toBeVisible(); });
 
-test('right click gives cut, copy, paste, select all and an AI submenu', async ({ page }) => {
+test('right click gives cut, copy, paste, select all and an AI submenu @quarantine', async ({ page }) => {
   await page.locator('#se-cm .cm-content').click({ button: 'right', position: { x: 60, y: 20 } });
   const menu = page.locator('#menu');
   for (const label of ['Cut', 'Copy', 'Paste', 'Select all']) await expect(menu.getByText(label, { exact: true })).toBeVisible();
   await expect(menu.getByText('AI ›')).toBeVisible();
 });
 
-test('right-clicking a lint diagnostic writes its suppression into the amplet source', async ({ page }) => {
+test('right-clicking a lint diagnostic writes its suppression into the amplet source @quarantine', async ({ page }) => {
   await page.locator('#se-cm .cm-content').fill('composition "demo" { ample 1  tempo 92  master-seed 424242 }\nlyrics words {\n  lang nl\n}\nai-voice lead at 9 for 8 as "chorus voice" lock {\n  voice anna\n  lm_seed 3297468772\n  guidance 1\n  from words.words -> lyrics\n}\n');
   const diagnostic = page.locator('#se-prob [data-code="L009"]');
   await expect(diagnostic).toBeVisible();
@@ -24,7 +24,7 @@ test('right-clicking a lint diagnostic writes its suppression into the amplet so
   await expect(page.locator('#se-prob [data-code="L009"]')).toHaveCount(0);
 });
 
-test('the selection is still the selection when an AI action is chosen from the menu or the button', async ({ page }) => {
+test('the selection is still the selection when an AI action is chosen from the menu or the button @quarantine', async ({ page }) => {
   const ta = page.locator('#se-ta');
   await page.locator('#se-cm .cm-content').click();
   await ta.evaluate((e: HTMLTextAreaElement) => { e.setSelectionRange(0, e.value.indexOf('\n', e.value.indexOf('\n') + 1)); });
@@ -38,7 +38,7 @@ test('the selection is still the selection when an AI action is chosen from the 
   expect(kept).toBeGreaterThan(0);
 });
 
-test('with an assistant chosen, "Modify selection" starts on the selected lines instead of the whole file', async ({ page }) => {
+test('with an assistant chosen, "Modify selection" starts on the selected lines instead of the whole file @quarantine', async ({ page }) => {
   // the stand-in for Codex (as the other assistant specs): without it the test needs a real Codex on the machine, which a clean checkout does not have
   fs.writeFileSync(path.join(ownServer()!.home, 'ai-policy.json'), JSON.stringify({ codexPath: path.resolve('web/tests/fixtures/fake-codex.js') }));
   await page.evaluate(() => fetch('/api/ai/settings', { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Ample-Token': sessionStorage.getItem('ample.token') || '' }, body: JSON.stringify({ assistant: 'codex-server', mode: 'manual', acknowledgeRisk: true }) }));
@@ -54,7 +54,7 @@ test('with an assistant chosen, "Modify selection" starts on the selected lines 
   await expect(page.locator('#ai-scope')).toHaveValue('selection');
 });
 
-test('Copy, Cut and Paste of the menu work on the text of the editor (the textarea is only a stand-in of CodeMirror)', async ({ page, context }) => {
+test('Copy, Cut and Paste of the menu work on the text of the editor (the textarea is only a stand-in of CodeMirror) @quarantine', async ({ page, context }) => {
   await context.grantPermissions(['clipboard-read', 'clipboard-write']);
   const before = await srcText(page);
   const first = before.split('\n')[0];

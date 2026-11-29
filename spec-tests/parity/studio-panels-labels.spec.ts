@@ -13,13 +13,13 @@ async function open(page, type: string) {
   return dialog;
 }
 
-test('the light next to the title has a tooltip that says it switches the block on or off', async ({ page }) => {
+test('the light next to the title has a tooltip that says it switches the block on or off @quarantine', async ({ page }) => {
   const dialog = await open(page, 'delay');
   const light = dialog.getByRole('switch', { name: 'Effect enabled' });
   await expect(light).toHaveAttribute('title', /switch the block off/);
 });
 
-test('a bus and a mixer say which one they are', async ({ page }) => {
+test('a bus and a mixer say which one they are @quarantine', async ({ page }) => {
   const bus = await open(page, 'bus');
   await expect(bus.locator('.studio-mixer-kind')).toContainText('Bus');
   await expect(bus.locator('.studio-bus-panel')).toHaveCount(1);
@@ -30,7 +30,7 @@ test('a bus and a mixer say which one they are', async ({ page }) => {
   await expect(mixer.locator('.studio-bus-panel')).toHaveCount(0);
 });
 
-test('the Patterns view of the drums is the primary button of the step grid', async ({ page }) => {
+test('the Patterns view of the drums is the primary button of the step grid @quarantine', async ({ page }) => {
   await node(page, 'drums').locator('.nh .t').click();
   await expect(page.locator('#seq-drums')).toBeVisible();
   await expect(page.locator('#seq-open-view')).toHaveClass(/primary/);

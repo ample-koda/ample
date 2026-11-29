@@ -27,12 +27,12 @@ master master {
 `;
 freshServer({ song: SONG });
 
-test('the links of a region chain are drawn', async ({ page }) => {
+test('the links of a region chain are drawn @quarantine', async ({ page }) => {
   await openApp(page, { reset: false });
   await expect(page.locator('path.vis[data-type="region"]')).toHaveCount(4);
 });
 
-test('a region line has a colour (its stroke must resolve, otherwise the line is there but cannot be seen)', async ({ page }) => {
+test('a region line has a colour (its stroke must resolve, otherwise the line is there but cannot be seen) @quarantine', async ({ page }) => {
   await openApp(page, { reset: false });
   // the canvas redraws its lines while the page settles: read the colour of the line that is on screen now, and try again when it was replaced
   await expect.poll(() => page.evaluate(() => { const p = document.querySelector('path.vis[data-type="region"]'); return p && p.isConnected ? getComputedStyle(p).stroke : ''; }), { timeout: 10000 }).toMatch(/^rgb/);

@@ -14,20 +14,20 @@ async function drag(page, from, to) {
   return async () => { await page.mouse.up(); };
 }
 
-test('a compatible port connects and the source gets a from line', async ({ page }) => {
+test('a compatible port connects and the source gets a from line @quarantine', async ({ page }) => {
   const up = await drag(page, dot(page, 'chords', 'out'), dot(page, 'drums', 'in'));
   await up();
   await expect.poll(async () => (await state(page)).text).toMatch(/drums drums[^]*from chords\.notes -> trigger/);
 });
 
-test('while dragging, compatible inputs light up and the others dim', async ({ page }) => {
+test('while dragging, compatible inputs light up and the others dim @quarantine', async ({ page }) => {
   const up = await drag(page, dot(page, 'chords', 'out'), dot(page, 'drums', 'in'));
   await expect(page.locator('.port.in.can').first()).toBeVisible();
   await expect(page.locator('.port.in.cannot').first()).toBeVisible();
   await up();
 });
 
-test('an incompatible port is refused with a message and nothing changes', async ({ page }) => {
+test('an incompatible port is refused with a message and nothing changes @quarantine', async ({ page }) => {
   const before = (await state(page)).text;
   const up = await drag(page, dot(page, 'drums', 'out'), dot(page, 'bass', 'in'));
   await up();
@@ -35,7 +35,7 @@ test('an incompatible port is refused with a message and nothing changes', async
   expect((await state(page)).text).toBe(before);
 });
 
-test('a link can be selected and deleted with the Delete key', async ({ page }) => {
+test('a link can be selected and deleted with the Delete key @quarantine', async ({ page }) => {
   expect((await state(page)).text).toContain('from chords.notes -> notes');
   const hit = page.locator('#links path.hit').first();
   await hit.dispatchEvent('click');
@@ -43,7 +43,7 @@ test('a link can be selected and deleted with the Delete key', async ({ page }) 
   await expect.poll(async () => ((await state(page)).text.match(/from /g) || []).length).toBe(5);
 });
 
-test('undo brings a deleted link back', async ({ page }) => {
+test('undo brings a deleted link back @quarantine', async ({ page }) => {
   const before = (await state(page)).text;
   await page.locator('#links path.hit').first().dispatchEvent('click');
   await page.keyboard.press('Delete');

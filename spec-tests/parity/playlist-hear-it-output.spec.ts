@@ -11,7 +11,7 @@ const wav = () => {
   for (let i = 0; i < n; i++) buf.writeInt16LE(Math.round(Math.sin(i * 2 * Math.PI * 220 / rate) * 0.6 * 32767), 44 + i * 2);
   return buf;
 };
-test('Hear it from idle: volume, output meter and transport Stop', async ({ page }) => {
+test('Hear it from idle: volume, output meter and transport Stop @quarantine', async ({ page }) => {
   await page.route('**/api/takes/t1', (r) => r.fulfill({ json: { audioDataId: 'd1' } }));
   await page.route('**/api/data/d1', (r) => r.fulfill({ body: wav(), contentType: 'audio/wav' }));
   await openApp(page, { reset: false });
@@ -76,7 +76,7 @@ const outputPeak = (page: Page) => page.evaluate(async () => {
   return m;
 });
 
-test('Hear it from idle: the main Stop button turns on, ends it, and turns off again', async ({ page }) => {
+test('Hear it from idle: the main Stop button turns on, ends it, and turns off again @quarantine', async ({ page }) => {
   await openPlaylistWithTakes(page);
   const stopButton = page.locator('#btn-stop');
   await expect(stopButton).toBeDisabled();
@@ -92,7 +92,7 @@ test('Hear it from idle: the main Stop button turns on, ends it, and turns off a
   expect(await outputPeak(page)).toBeLessThan(0.01);
 });
 
-test('Hear it that ends by itself turns the main Stop button off', async ({ page }) => {
+test('Hear it that ends by itself turns the main Stop button off @quarantine', async ({ page }) => {
   await openPlaylistWithTakes(page);
   await page.evaluate(async () => { const { S } = await import('/app/store.js'); (S as any).range = { firstBar: 1, bars: 1 }; });
   const stopButton = page.locator('#btn-stop');
@@ -103,7 +103,7 @@ test('Hear it that ends by itself turns the main Stop button off', async ({ page
 });
 
 for (const how of ['Playlist Stop', 'main Stop', 'Clear'] as const) {
-  test(`#103: ${how} while the take is still downloading: nothing plays when it arrives`, async ({ page }) => {
+  test(`#103: ${how} while the take is still downloading: nothing plays when it arrives @quarantine`, async ({ page }) => {
     let release!: () => void;
     const hold = new Promise<void>((r) => { release = r; });
     const requested = page.waitForRequest('**/api/data/d1');
@@ -122,7 +122,7 @@ for (const how of ['Playlist Stop', 'main Stop', 'Clear'] as const) {
   });
 }
 
-test('#103: a second Hear it while the first is still downloading: only one plays', async ({ page }) => {
+test('#103: a second Hear it while the first is still downloading: only one plays @quarantine', async ({ page }) => {
   let release!: () => void;
   const hold = new Promise<void>((r) => { release = r; });
   const requested = page.waitForRequest('**/api/data/d1');

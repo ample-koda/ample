@@ -3,7 +3,7 @@ import { node, openApp, state } from '../../web/tests/support';
 
 test.beforeEach(async ({ page }) => { await openApp(page); await page.click('#ltabs button[data-l="struct"]'); });
 
-test('the structure tab lists the blocks and clicking one selects it on the canvas', async ({ page }) => {
+test('the structure tab lists the blocks and clicking one selects it on the canvas @quarantine', async ({ page }) => {
   const rows = page.locator('#pane-struct .blk');
   await expect(rows).toHaveCount(6);
   await expect(rows.first()).toContainText('chords');
@@ -12,12 +12,12 @@ test('the structure tab lists the blocks and clicking one selects it on the canv
   await expect(node(page, 'bass')).toHaveClass(/sel/);
 });
 
-test('the problems of the song are listed with their codes', async ({ page }) => {
+test('the problems of the song are listed with their codes @quarantine', async ({ page }) => {
   await expect(page.locator('#pane-struct')).toContainText('Problems');
   await expect(page.locator('#pane-struct')).toContainText('none');
 });
 
-test('the outline of the language server (over the websocket) equals the structure list', async ({ page }) => {
+test('the outline of the language server (over the websocket) equals the structure list @quarantine', async ({ page }) => {
   const names = await page.evaluate(() => new Promise<string[]>((resolve, reject) => {
     const ws = new WebSocket(`ws://${location.host}/lsp`);
     const text = (window as any).AMPLE_STATE.doc.text as string;

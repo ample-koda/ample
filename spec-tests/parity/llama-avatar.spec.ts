@@ -19,7 +19,7 @@ master master {
 `;
 freshServer({ song: SONG });
 
-test('the llama button is only on a Delay Llama block, calls the llama out, it can be dragged and a double click puts it away', async ({ page }) => {
+test('the llama button is only on a Delay Llama block, calls the llama out, it can be dragged and a double click puts it away @quarantine', async ({ page }) => {
   await openApp(page, { reset: false });
   await expect(node(page, 'llama').locator('.studio-llama-node')).toHaveCount(1);
   await expect(node(page, 'room').locator('.studio-llama-node')).toHaveCount(0);

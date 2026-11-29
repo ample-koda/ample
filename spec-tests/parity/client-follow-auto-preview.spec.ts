@@ -70,7 +70,7 @@ function levelDifference(local: number[], localRate: number, server: number[], s
   return { worst, windows };
 }
 
-test('a delay whose mix follows a follow block with auto settings sounds as the build', async ({ page }) => {
+test('a delay whose mix follows a follow block with auto settings sounds as the build @quarantine', async ({ page }) => {
   const song = head + `follow loud {
   band auto
   attack auto

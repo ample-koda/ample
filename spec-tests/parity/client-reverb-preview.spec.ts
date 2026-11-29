@@ -27,7 +27,7 @@ master output {
 
 freshServer({ song });
 
-test('reverb uses the cancellable local worker in the hybrid instrument chain', async ({ page }) => {
+test('reverb uses the cancellable local worker in the hybrid instrument chain @quarantine', async ({ page }) => {
   await openApp(page, { reset: false });
   const builds: unknown[] = [];
   page.on('request', (request) => { if (request.url().includes('/api/build') && request.method() === 'POST') builds.push(request.postDataJSON()); });

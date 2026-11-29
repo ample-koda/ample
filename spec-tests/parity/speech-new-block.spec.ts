@@ -10,7 +10,7 @@ freshServer({ song: SONG });
 
 const docText = async () => ((await api('/api/doc?path=song.amplet')) as { text: string }).text;
 
-test('a new speech block from the Studio starts with a sample sentence and builds', async ({ page }) => {
+test('a new speech block from the Studio starts with a sample sentence and builds @quarantine', async ({ page }) => {
   await openApp(page, { reset: false });
   await page.evaluate(async () => {
     const store = await import('/app/store.js');

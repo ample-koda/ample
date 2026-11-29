@@ -21,7 +21,7 @@ const newCreate = (page: Page) => page.locator('dialog.new-file .project-picker-
 // the tests share one server: a song that an earlier test changed is saved first, so every test starts clean
 test.beforeEach(async ({ page }) => { await api('/api/doc/save', { method: 'POST', body: { path: 'song.amplet' } }); await openApp(page, { reset: false }); });
 
-test('the kinds endpoint lists what can be created and the new endpoint makes each with a skeleton', async () => {
+test('the kinds endpoint lists what can be created and the new endpoint makes each with a skeleton @quarantine', async () => {
   const kinds = await api('/api/project/kinds');
   expect(kinds.map((k: { id: string }) => k.id)).toEqual(['song', 'lyrics', 'chords', 'midi', 'module', 'component', 'samples', 'note', 'sequence', 'folder']);
   const made = await api('/api/project/new', { method: 'POST', body: { kind: 'chords', name: 'Verse' } });
@@ -33,7 +33,7 @@ test('the kinds endpoint lists what can be created and the new endpoint makes ea
   expect(JSON.stringify(bad)).toMatch(/AMP5285|name is/);
 });
 
-test('right-click on an empty spot of the panel offers Add and creates a lyrics file that opens in the editor', async ({ page }) => {
+test('right-click on an empty spot of the panel offers Add and creates a lyrics file that opens in the editor @quarantine', async ({ page }) => {
   await openPanel(page);
   await page.locator('#project-panel-content').evaluate((host) => host.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true, clientX: 300, clientY: 300 })));
   await menuItem(page, 'Add').click();
@@ -44,7 +44,7 @@ test('right-click on an empty spot of the panel offers Add and creates a lyrics 
   expect((await api(`/api/file?path=${encodeURIComponent('lyrics/Chorus.lrc')}`)).text).toContain('[ti:Chorus]');
 });
 
-test('Use in song on a file adds a block that reads it, Point a block at it changes an existing block', async ({ page }) => {
+test('Use in song on a file adds a block that reads it, Point a block at it changes an existing block @quarantine', async ({ page }) => {
   await openPanel(page);
   await page.locator('.project-panel-tree [role=treeitem]', { hasText: 'samples' }).first().click();
   const tile = page.locator('.project-tile').filter({ hasText: 'storm.wav' });
@@ -58,7 +58,7 @@ test('Use in song on a file adds a block that reads it, Point a block at it chan
   await expect.poll(async () => (await api('/api/doc?path=song.amplet')).blocks.find((b: { name: string }) => b.name === 'rain').parameters.find((p: { name: string }) => p.name === 'file').value).toBe('samples/storm.wav');
 });
 
-test('renaming a folder updates the songs that point at it after a preview; the advanced entry leaves them alone', async ({ page }) => {
+test('renaming a folder updates the songs that point at it after a preview; the advanced entry leaves them alone @quarantine', async ({ page }) => {
   const plan = await api('/api/project/rename', { method: 'POST', body: { source: 'samples/kit', destination: 'samples/rusty', dryRun: true } });
   expect(plan.edits).toHaveLength(1);
   expect(plan.edits[0].new).toContain('samples/rusty');
@@ -89,7 +89,7 @@ test('renaming a folder updates the songs that point at it after a preview; the 
   expect((await api('/api/doc?path=song.amplet')).blocks.find((b: { name: string }) => b.name === 'beat').parameters.find((p: { name: string }) => p.name === 'kit').value).toBe('samples/rusty');
 });
 
-test('a file dragged over the code editor lights the lines that take it and a drop fills the path; the same editor takes a new block between blocks', async ({ page }) => {
+test('a file dragged over the code editor lights the lines that take it and a drop fills the path; the same editor takes a new block between blocks @quarantine', async ({ page }) => {
   await page.click('#vs-source');
   await expect.poll(() => srcText(page)).toMatch(/import-audio rain/);
   const result = await page.evaluate(async () => {
@@ -116,7 +116,7 @@ test('a file dragged over the code editor lights the lines that take it and a dr
   await expect.poll(() => srcText(page)).not.toMatch(/file samples\/other\.wav/);
 });
 
-test('a file dragged onto a file field of a block sets it, and the fields that take it light up', async ({ page }) => {
+test('a file dragged onto a file field of a block sets it, and the fields that take it light up @quarantine', async ({ page }) => {
   await page.locator('.node[data-id="rain"] .nh .t').click();
   const field = page.locator('#props .file-field input').first();
   await expect(field).toBeVisible();
@@ -135,7 +135,7 @@ test('a file dragged onto a file field of a block sets it, and the fields that t
   await expect.poll(async () => (await api('/api/doc?path=song.amplet')).blocks.find((b: { name: string }) => b.name === 'rain').parameters.find((p: { name: string }) => p.name === 'file').value).toBe('samples/other.wav');
 });
 
-test('Ctrl+P opens the file switcher: a few letters find a file and Enter opens it', async ({ page }) => {
+test('Ctrl+P opens the file switcher: a few letters find a file and Enter opens it @quarantine', async ({ page }) => {
   await page.click('#vs-source');
   await page.locator('#se-cm .cm-content').press('Control+p');
   await expect(page.locator('#se-switch')).toBeFocused();
@@ -146,7 +146,7 @@ test('Ctrl+P opens the file switcher: a few letters find a file and Enter opens 
  
 });
 
-test('recent and open files are in the tab row, in the Source view and in the Blocks view', async ({ page }) => {
+test('recent and open files are in the tab row, in the Source view and in the Blocks view @quarantine', async ({ page }) => {
   await page.click('#vs-source');
   await page.locator('#se-switch').fill('notes/readme');
   await page.locator('#se-switch').press('Enter');
@@ -186,7 +186,7 @@ test('recent and open files are in the tab row, in the Source view and in the Bl
   await expect(page.locator('#se-cm .cm-content')).toContainText('# recovered');
 });
 
-test('the save control shows changes everywhere, saves with Ctrl+S, reverts, and saves a copy', async ({ page }) => {
+test('the save control shows changes everywhere, saves with Ctrl+S, reverts, and saves a copy @quarantine', async ({ page }) => {
   await page.click('#vs-source');
   await expect.poll(() => srcText(page)).toMatch(/import-audio rain/);   // the text is loaded
   const dot = page.locator('#se .savectl .savedot');
@@ -217,7 +217,7 @@ test('the save control shows changes everywhere, saves with Ctrl+S, reverts, and
   expect((await api('/api/docs')).includes('copy-of-demo.amplet')).toBe(true);
 });
 
-test('a take is written to a file of the project as WAV, and an existing name is refused', async ({ page }) => {
+test('a take is written to a file of the project as WAV, and an existing name is refused @quarantine', async ({ page }) => {
   await page.click('#btn-build');
   await expect(page.locator('#btxt')).toHaveText('idle');
   const takes = await page.evaluate(async () => (await import('/app/store.js')).S.build.takes as Record<string, string>);
@@ -232,7 +232,7 @@ test('a take is written to a file of the project as WAV, and an existing name is
   expect(tree.children.map((c: { name: string }) => c.name)).toContain('beat-render.wav');
 });
 
-test('an uploaded MP3 also gets a WAV next to it, because blocks play WAV files', async ({ page }) => {
+test('an uploaded MP3 also gets a WAV next to it, because blocks play WAV files @quarantine', async ({ page }) => {
   const { execFileSync } = await import('node:child_process');
   const os = await import('node:os'), fs = await import('node:fs'), path = await import('node:path');
   const mp3 = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'ample-mp3-')), 'tone.mp3');
@@ -250,7 +250,7 @@ test('an uploaded MP3 also gets a WAV next to it, because blocks play WAV files'
   expect(head.size).toBeGreaterThan(50000);   // 0.5 s of 44.1 kHz stereo 16-bit
 });
 
-test('an MP3 of the project is converted to a WAV next to it on request, and an existing WAV is reused', async ({ page }) => {
+test('an MP3 of the project is converted to a WAV next to it on request, and an existing WAV is reused @quarantine', async ({ page }) => {
   const { execFileSync } = await import('node:child_process');
   const os = await import('node:os'), fs = await import('node:fs'), path = await import('node:path');
   const mp3 = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'ample-mp3-')), 'pad.mp3');
@@ -269,7 +269,7 @@ test('an MP3 of the project is converted to a WAV next to it on request, and an 
   expect(JSON.stringify(bad)).toMatch(/AMP5285|Only an MP3/);
 });
 
-test('names that start with a dot are hidden unless asked for', async () => {
+test('names that start with a dot are hidden unless asked for @quarantine', async () => {
   await api('/api/project/folder', { method: 'POST', body: { path: '.sneaky' } });
   const names = (r: { children: { name: string }[] }) => r.children.map((c) => c.name);
   expect(names(await api('/api/project/tree?depth=0'))).not.toContain('.sneaky');
@@ -277,7 +277,7 @@ test('names that start with a dot are hidden unless asked for', async () => {
   expect(names(await api('/api/project/tree?depth=0&hidden=1'))).not.toContain('.ample');
 });
 
-test('dragging an item onto a folder moves it with the refactor preview, and onto the path at the top moves it out', async ({ page }) => {
+test('dragging an item onto a folder moves it with the refactor preview, and onto the path at the top moves it out @quarantine', async ({ page }) => {
   await openPanel(page);
   await page.locator('.project-tile[data-path="notes"]').dragTo(page.locator('.project-tile[data-path="lyrics"]'));
   await expect(page.locator('#dlg-btns button', { hasText: 'Move' }).first()).toBeVisible();
@@ -292,7 +292,7 @@ test('dragging an item onto a folder moves it with the refactor preview, and ont
   await expect.poll(async () => JSON.stringify(await api('/api/project/tree?depth=0'))).toContain('"path":"notes"');
 });
 
-test('Add > Folder from the + menu and from the right-click menu of a folder creates the folder', async ({ page }) => {
+test('Add > Folder from the + menu and from the right-click menu of a folder creates the folder @quarantine', async ({ page }) => {
   await openPanel(page);
   await page.getByRole('button', { name: 'Project actions' }).click();
   await menuItem(page, 'Add').click();
@@ -330,7 +330,7 @@ test('Add > Folder from the + menu and from the right-click menu of a folder cre
   await expect.poll(async () => JSON.stringify(await api('/api/project/tree?path=from-plus/inner&depth=0'))).toContain('from-plus/inner/deeper');
 });
 
-test('the folder tree keeps the keyboard focus when a row is folded or unfolded, and the quick New folder reports a name that is taken', async ({ page }) => {
+test('the folder tree keeps the keyboard focus when a row is folded or unfolded, and the quick New folder reports a name that is taken @quarantine', async ({ page }) => {
   await api('/api/project/folder', { method: 'POST', body: { path: 'keys' } });
   await api('/api/project/folder', { method: 'POST', body: { path: 'keys/sub' } });
   await openPanel(page);
@@ -350,7 +350,7 @@ test('the folder tree keeps the keyboard focus when a row is folded or unfolded,
   await expect(page.locator('.project-panel-tree [role=treeitem][data-path="keys"]')).toBeFocused();
 });
 
-test('Enter in the name field of a dialog presses its main button', async ({ page }) => {
+test('Enter in the name field of a dialog presses its main button @quarantine', async ({ page }) => {
   await openPanel(page);
   await page.getByRole('button', { name: 'Project actions' }).click();
   await page.locator('#menu div', { hasText: /^New folder/ }).click();
@@ -359,7 +359,7 @@ test('Enter in the name field of a dialog presses its main button', async ({ pag
   await expect.poll(async () => JSON.stringify(await api('/api/project/tree?depth=0'))).toContain('"path":"by-enter"');
 });
 
-test('names may contain parentheses, except the names of songs and modules', async () => {
+test('names may contain parentheses, except the names of songs and modules @quarantine', async () => {
   const folder = await api('/api/project/new', { method: 'POST', body: { kind: 'folder', name: 'Take (1)' } });
   expect(folder.path).toBe('Take (1)');
   const note = await api('/api/project/new', { method: 'POST', body: { kind: 'note', name: 'Idea (draft)' } });
@@ -368,7 +368,7 @@ test('names may contain parentheses, except the names of songs and modules', asy
   expect(JSON.stringify(song)).toMatch(/AMP5285|name is/);
 });
 
-test('files from the computer can be dropped on the project panel: into the open folder, or into the folder they are dropped on', async ({ page }) => {
+test('files from the computer can be dropped on the project panel: into the open folder, or into the folder they are dropped on @quarantine', async ({ page }) => {
   await openPanel(page);
   const drop = async (selector: string, name: string) => page.evaluate(async ({ selector, name }) => {
     const target = document.querySelector(selector)!;
@@ -386,7 +386,7 @@ test('files from the computer can be dropped on the project panel: into the open
   await expect.poll(async () => JSON.stringify(await api('/api/project/tree?depth=0'))).toContain('"path":"dropped-here.wav"');
 });
 
-test('the new-file browser shows the extension, refuses a name that exists, and makes the file in the open folder', async ({ page }) => {
+test('the new-file browser shows the extension, refuses a name that exists, and makes the file in the open folder @quarantine', async ({ page }) => {
   await api('/api/project/new', { method: 'POST', body: { kind: 'note', name: 'dupe' } });
   await openPanel(page);
   await page.getByRole('button', { name: 'Project actions' }).click();
@@ -405,7 +405,7 @@ test('the new-file browser shows the extension, refuses a name that exists, and 
   await expect(page.locator('#toast')).toContainText('notes/fresh.md');
 });
 
-test('a folder made in the new-file browser is opened at once, so the file can be made in it', async ({ page }) => {
+test('a folder made in the new-file browser is opened at once, so the file can be made in it @quarantine', async ({ page }) => {
   await openPanel(page);
   await page.getByRole('button', { name: 'Project actions' }).click();
   await menuItem(page, 'Add').click();

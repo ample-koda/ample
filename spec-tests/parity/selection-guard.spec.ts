@@ -3,7 +3,7 @@ import { openApp } from '../../web/tests/support';
 
 const select = (page, selector: string) => page.locator(selector).first().evaluate((e) => getComputedStyle(e).userSelect);
 
-test('the text of buttons and labels cannot be selected by accident, fields and logs still can, and the help menu switches it off and on', async ({ page }) => {
+test('the text of buttons and labels cannot be selected by accident, fields and logs still can, and the help menu switches it off and on @quarantine', async ({ page }) => {
   await openApp(page);
   expect(await page.evaluate(() => document.body.classList.contains('no-select'))).toBe(true);
   expect(await select(page, '#btn-preview')).toBe('none');

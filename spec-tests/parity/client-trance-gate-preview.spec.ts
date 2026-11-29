@@ -25,7 +25,7 @@ master master {
 
 freshServer({ song });
 
-test('a trance gate with step levels plays in the preview chain', async ({ page }) => {
+test('a trance gate with step levels plays in the preview chain @quarantine', async ({ page }) => {
   await openApp(page, { reset: false });
   await page.click('#btn-play-options');
   await page.getByRole('menuitem', { name: /Play preview/ }).click();

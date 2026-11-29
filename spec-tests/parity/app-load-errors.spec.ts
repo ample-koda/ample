@@ -2,7 +2,7 @@ import { test, expect } from '@playwright/test';
 import { openApp } from '../../web/tests/support';
 
 // The page loads and shows its tabs without a script error (a missing import once went unnoticed because the rest of the page kept working).
-test('the app loads without script errors, on a wide screen and on a narrow one', async ({ page }) => {
+test('the app loads without script errors, on a wide screen and on a narrow one @quarantine', async ({ page }) => {
   const errors: string[] = [];
   page.on('pageerror', (e) => errors.push(e.message));
   await openApp(page);

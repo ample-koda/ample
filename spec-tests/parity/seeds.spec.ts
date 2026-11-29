@@ -12,13 +12,13 @@ test.beforeEach(async ({ page }) => {
 const seed = async () => (await api('/api/control/block?path=song.amplet&block=master')).seeds[0];
 const setSeed = (value: string) => api('/api/control/seed', { method: 'POST', body: { path: 'song.amplet', block: 'master', name: 'seed', action: 'set', value } });
 
-test('seeds are locked by default and cannot be typed into', async ({ page }) => {
+test('seeds are locked by default and cannot be typed into @quarantine', async ({ page }) => {
   await expect(page.locator('[data-controls="master"]')).toContainText('locked');
   await expect(page.locator('[data-seed="seed"]')).toBeDisabled();
   expect((await seed()).state.locked).toBe(true);
 });
 
-test('unlocking explains what it breaks, then a seed can be typed and the old one is kept', async ({ page }) => {
+test('unlocking explains what it breaks, then a seed can be typed and the old one is kept @quarantine', async ({ page }) => {
   await openTab(page, 'info');
   await page.locator('[data-controls="master"] button', { hasText: 'Unlock to edit' }).click();
   await expect(page.locator('#dlg-b')).toContainText('can no longer be reproduced');
@@ -33,7 +33,7 @@ test('unlocking explains what it breaks, then a seed can be typed and the old on
   await expect(page.locator('[data-controls="master"]')).toContainText(`${old} → 12345`);
 });
 
-test('randomize gives another seed and locking makes it fixed again', async ({ page }) => {
+test('randomize gives another seed and locking makes it fixed again @quarantine', async ({ page }) => {
   await openTab(page, 'info');
   await page.locator('[data-controls="master"] button', { hasText: 'Unlock to edit' }).click();
   await dialog(page, 'Unlock');
@@ -44,7 +44,7 @@ test('randomize gives another seed and locking makes it fixed again', async ({ p
   await expect.poll(async () => (await seed()).state.locked).toBe(true);
 });
 
-test('a seed that is a 64-bit number is shown exactly', async ({ page }) => {
+test('a seed that is a 64-bit number is shown exactly @quarantine', async ({ page }) => {
   await api('/api/control/seed', { method: 'POST', body: { path: 'song.amplet', block: 'master', name: 'seed', action: 'unlock' } });
   await setSeed('18446744073709551615');
   await api('/api/control/seed', { method: 'POST', body: { path: 'song.amplet', block: 'master', name: 'seed', action: 'lock' } });

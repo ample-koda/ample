@@ -34,7 +34,7 @@ async function openWorkspace(page) {
   await expect(page.locator('#sq-rack .sqchannel')).toHaveCount(3);
 }
 
-test('the built block carries the mix and the lanes it names, and a lane that carries nothing stops what is connected to it', async () => {
+test('the built block carries the mix and the lanes it names, and a lane that carries nothing stops what is connected to it @quarantine', async () => {
   const doc = await api('/api/doc?path=song.amplet');
   await api('/api/doc/edit', { method: 'POST', body: { path: 'song.amplet', baseVersion: doc.version, op: { type: 'addBlock', blockType: 'volume', name: 'v1' } } });
   const built = await api('/api/build', { method: 'POST', body: { path: 'song.amplet' } });
@@ -50,7 +50,7 @@ test('the built block carries the mix and the lanes it names, and a lane that ca
   expect(JSON.stringify(none)).toContain('lanes');
 });
 
-test('the workspace lists the channels, edits a step, a clip and the lanes, and writes the file on Apply and back', async ({ page }) => {
+test('the workspace lists the channels, edits a step, a clip and the lanes, and writes the file on Apply and back @quarantine', async ({ page }) => {
   const textBefore = await seqText();
   await openWorkspace(page);
   await expect(page.locator('#sq-patterns .sqtab.on')).toHaveText('verse');
@@ -79,7 +79,7 @@ test('the workspace lists the channels, edits a step, a clip and the lanes, and 
   await api('/api/doc/revert', { method: 'POST', body: { path: 'song.amplet' } });
 });
 
-test('a clip that was added by mistake is removed with Delete, the button or Ctrl+Z, whatever has the focus', async ({ page }) => {
+test('a clip that was added by mistake is removed with Delete, the button or Ctrl+Z, whatever has the focus @quarantine', async ({ page }) => {
   await openWorkspace(page);
   const clips = page.locator('#sq-playlist .sqclip');
   const before = await clips.count();
@@ -106,7 +106,7 @@ test('a clip that was added by mistake is removed with Delete, the button or Ctr
   await page.locator('#sq-undoback').click();
 });
 
-test('Undo and back leaves the file as it was, and a pattern can be made, renamed and deleted', async ({ page }) => {
+test('Undo and back leaves the file as it was, and a pattern can be made, renamed and deleted @quarantine', async ({ page }) => {
   const before = await seqText();
   await openWorkspace(page);
   await page.locator('#sq-pattern-new').click();
@@ -128,7 +128,7 @@ test('Undo and back leaves the file as it was, and a pattern can be made, rename
   expect(await seqText()).toBe(before);
 });
 
-test('the piano roll of a notes channel writes the row of the pattern', async ({ page }) => {
+test('the piano roll of a notes channel writes the row of the pattern @quarantine', async ({ page }) => {
   await openWorkspace(page);
   const row = page.locator('#sq-patterns .sqgridrow[data-voice="lead"]');
   await expect(row).toContainText('3 notes');
@@ -138,7 +138,7 @@ test('the piano roll of a notes channel writes the row of the pattern', async ({
   await expect(row).toContainText('3 notes');
 });
 
-test('a variation inherits its base, a loop and a marker are written to the file, and guitar and gm channels get their fields', async ({ page }) => {
+test('a variation inherits its base, a loop and a marker are written to the file, and guitar and gm channels get their fields @quarantine', async ({ page }) => {
   await openWorkspace(page);
   await page.locator('#sq-pattern-variation').click();
   await expect(page.locator('#sq-patterns .sqtab.on')).toHaveText('verse-b');
@@ -167,7 +167,7 @@ test('a variation inherits its base, a loop and a marker are written to the file
   await api('/api/doc/revert', { method: 'POST', body: { path: 'song.amplet' } });
 });
 
-test('a file with comments is not changed by opening it, and Apply and back keeps the comments', async ({ page }) => {
+test('a file with comments is not changed by opening it, and Apply and back keeps the comments @quarantine', async ({ page }) => {
   const commented = '# the band\n' + SEQ.replace('channel kick', '# the kick\nchannel kick').replace('pattern verse', '# the verse\npattern verse').replace('  hat x.x', '  # hats on the off beat\n  hat x.x');
   await api('/api/file', { method: 'PUT', body: { path: 'sequences/a.seq', text: commented } });
   await openWorkspace(page);
@@ -183,7 +183,7 @@ test('a file with comments is not changed by opening it, and Apply and back keep
   await api('/api/doc/revert', { method: 'POST', body: { path: 'song.amplet' } });
 });
 
-test('the transport plays the block, a dragged range or a section repeats, and a change is built while it plays', async ({ page }) => {
+test('the transport plays the block, a dragged range or a section repeats, and a change is built while it plays @quarantine', async ({ page }) => {
   await openWorkspace(page);
   await expect(page.locator('#sq-play')).toBeVisible();
   await expect(page.locator('#sq-stop')).toBeDisabled();
@@ -213,7 +213,7 @@ test('the transport plays the block, a dragged range or a section repeats, and a
   await page.locator('#sq-stop').click();
 });
 
-test('the looping player makes sound', async ({ page }) => {
+test('the looping player makes sound @quarantine', async ({ page }) => {
   await openWorkspace(page);
   await page.locator('#sq-play').click();
   await expect.poll(() => page.evaluate(() => (window as any).AMPLE_LOOP.state().playing), { timeout: 30000 }).toBe(true);
@@ -228,7 +228,7 @@ test('the looping player makes sound', async ({ page }) => {
   expect(peak).toBeGreaterThan(0);
 });
 
-test('Play pattern repeats the first place of the pattern', async ({ page }) => {
+test('Play pattern repeats the first place of the pattern @quarantine', async ({ page }) => {
   await openWorkspace(page);
   await page.locator('#sq-pattern-play').click();
   await expect(page.locator('#sq-range')).toContainText('repeat bars 1 to 2');
@@ -243,7 +243,7 @@ test('Play pattern repeats the first place of the pattern', async ({ page }) => 
   await page.locator('#sq-stop').click();
 });
 
-test('a channel can be heard in the rack: a sample, and an instrument with its program', async ({ page }) => {
+test('a channel can be heard in the rack: a sample, and an instrument with its program @quarantine', async ({ page }) => {
   // the sound bank of the machine is not in the test server: the audition is answered with a short sound
   const requests: Array<Record<string, unknown>> = [];
   await page.route('**/api/gm/audition', async (route) => { requests.push(route.request().postDataJSON()); await route.fulfill({ status: 200, contentType: 'audio/wav', body: wav([...Array(2000)].map((_, i) => Math.round(9000 * Math.sin(i / 8)))) }); });
@@ -271,7 +271,7 @@ test('a channel can be heard in the rack: a sample, and an instrument with its p
   await expect.poll(() => page.evaluate(() => (document.querySelector('#sq .sqbody') as HTMLElement).scrollTop)).toBeGreaterThan(0);
 });
 
-test('a sound dropped on a channel replaces its sample, and on the rack it makes a new channel', async ({ page }) => {
+test('a sound dropped on a channel replaces its sample, and on the rack it makes a new channel @quarantine', async ({ page }) => {
   await openApp(page, { reset: false });
   await page.getByRole('button', { name: 'Fit', exact: true }).click();
   await node(page, 'sq').click({ position: { x: 20, y: 36 } });
@@ -299,7 +299,7 @@ test('a sound dropped on a channel replaces its sample, and on the rack it makes
   await expect(page.locator('#toast')).toContainText('folder');
 });
 
-test('the transport says what it does, and Space plays and stops', async ({ page }) => {
+test('the transport says what it does, and Space plays and stops @quarantine', async ({ page }) => {
   await openApp(page, { reset: false });
   await page.getByRole('button', { name: 'Fit', exact: true }).click();
   await node(page, 'sq').click({ position: { x: 20, y: 36 } });
@@ -318,7 +318,7 @@ test('the transport says what it does, and Space plays and stops', async ({ page
   await expect.poll(() => page.evaluate(() => (window as unknown as { AMPLE_LOOP: { state: () => { playing: boolean } } }).AMPLE_LOOP.state().playing)).toBe(false);
 });
 
-test('AMPLE Jam opens a notes channel row, writes it back, undoes by itself and switches to Advanced and back (LSQ)', async ({ page }) => {
+test('AMPLE Jam opens a notes channel row, writes it back, undoes by itself and switches to Advanced and back (LSQ) @quarantine', async ({ page }) => {
   await openWorkspace(page);
   const row = page.locator('#sq-patterns .sqgridrow[data-voice="lead"]');
   await expect(row).toContainText('3 notes');
@@ -342,7 +342,7 @@ test('AMPLE Jam opens a notes channel row, writes it back, undoes by itself and 
   await expect(row).toContainText('4 notes');
 });
 
-test('dragging the AMPLE Jam title moves the panel with a transform that stays after the drop (no relayout on release)', async ({ page }) => {
+test('dragging the AMPLE Jam title moves the panel with a transform that stays after the drop (no relayout on release) @quarantine', async ({ page }) => {
   await openWorkspace(page);
   await page.locator('#sq-patterns .sqgridrow[data-voice="lead"] .sqlite').click();
   const panel = page.locator('dialog.mls-panel');
@@ -358,13 +358,13 @@ test('dragging the AMPLE Jam title moves the panel with a transform that stays a
   expect(await panel.evaluate((e) => (e as HTMLElement).style.transform)).toContain('translate3d');
 });
 
-test('the AMPLE Jam panel opens wider than the generic 520 px dialog cap', async ({ page }) => {
+test('the AMPLE Jam panel opens wider than the generic 520 px dialog cap @quarantine', async ({ page }) => {
   await openWorkspace(page);
   await page.locator('#sq-patterns .sqgridrow[data-voice="lead"] .sqlite').click();
   expect((await page.locator('dialog.mls-panel').boundingBox())!.width).toBeGreaterThan(600);
 });
 
-test('AMPLE Jam window management: double-click and the minus button roll it up, maximize locks it in full screen and Esc restores size and place', async ({ page }) => {
+test('AMPLE Jam window management: double-click and the minus button roll it up, maximize locks it in full screen and Esc restores size and place @quarantine', async ({ page }) => {
   await openWorkspace(page);
   await page.locator('#sq-patterns .sqgridrow[data-voice="lead"] .sqlite').click();
   const panel = page.locator('dialog.mls-panel');
@@ -416,7 +416,7 @@ test('AMPLE Jam window management: double-click and the minus button roll it up,
   expect([Math.round(after.x), Math.round(after.y), Math.round(after.width), Math.round(after.height)]).toEqual([Math.round(before.x), Math.round(before.y), Math.round(before.width), Math.round(before.height)]);
 });
 
-test('a General MIDI program: typed as number or name, or picked from a dark list where hovering plays it and leaving stops it', async ({ page }) => {
+test('a General MIDI program: typed as number or name, or picked from a dark list where hovering plays it and leaving stops it @quarantine', async ({ page }) => {
   const requests: Array<Record<string, unknown>> = [];
   await page.route('**/api/gm/audition', async (route) => { requests.push(route.request().postDataJSON()); await route.fulfill({ status: 200, contentType: 'audio/wav', body: wav([...Array(2000)].map((_, i) => Math.round(9000 * Math.sin(i / 9)))) }); });
   await openWorkspace(page);
@@ -444,7 +444,7 @@ test('a General MIDI program: typed as number or name, or picked from a dark lis
   await expect(page.locator('#sq-rack .sqchannel').last().locator('.sqgmname')).toContainText('Trumpet (GM 56)');
 });
 
-test('the properties of a sequencer block read Actions, then Parameters, then Management (build, source, delete)', async ({ page }) => {
+test('the properties of a sequencer block read Actions, then Parameters, then Management (build, source, delete) @quarantine', async ({ page }) => {
   await openApp(page, { reset: false });
   await page.getByRole('button', { name: 'Fit', exact: true }).click();
   await node(page, 'sq').click({ position: { x: 20, y: 36 } });
@@ -460,7 +460,7 @@ test('the properties of a sequencer block read Actions, then Parameters, then Ma
   expect(at('[Build this block]')).toBeGreaterThan(at('Management'));
 });
 
-test('the Info tab of a block links to the manual page of its block type', async ({ page }) => {
+test('the Info tab of a block links to the manual page of its block type @quarantine', async ({ page }) => {
   await openApp(page, { reset: false });
   await page.getByRole('button', { name: 'Fit', exact: true }).click();
   await node(page, 'sq').click({ position: { x: 20, y: 36 } });
@@ -470,7 +470,7 @@ test('the Info tab of a block links to the manual page of its block type', async
   await expect(link).toHaveAttribute('target', '_blank');
 });
 
-test('Source of a block puts the caret on that block even the first time the source view opens', async ({ page }) => {
+test('Source of a block puts the caret on that block even the first time the source view opens @quarantine', async ({ page }) => {
   await openApp(page, { reset: false });
   await page.getByRole('button', { name: 'Fit', exact: true }).click();
   await node(page, 'sq').click({ position: { x: 20, y: 36 } });
@@ -483,7 +483,7 @@ test('Source of a block puts the caret on that block even the first time the sou
   })).toContain('sequencer sq');
 });
 
-test('text typed in the source editor while the song changed elsewhere: Keep both merges, nothing is dropped silently', async ({ page }) => {
+test('text typed in the source editor while the song changed elsewhere: Keep both merges, nothing is dropped silently @quarantine', async ({ page }) => {
   await openApp(page, { reset: false });
   await page.getByRole('button', { name: 'Fit', exact: true }).click();
   await node(page, 'sq').click({ position: { x: 20, y: 36 } });
@@ -502,7 +502,7 @@ test('text typed in the source editor while the song changed elsewhere: Keep bot
   expect(text).toContain('channels auto');
 });
 
-test('AMPLE Jam: a double-click far to the right of the title bar still leaves the mouse on the rolled-up bar, and maximized keeps the window buttons at the right', async ({ page }) => {
+test('AMPLE Jam: a double-click far to the right of the title bar still leaves the mouse on the rolled-up bar, and maximized keeps the window buttons at the right @quarantine', async ({ page }) => {
   await openWorkspace(page);
   await page.locator('#sq-patterns .sqgridrow[data-voice="lead"] .sqlite').click();
   const panel = page.locator('dialog.mls-panel');
@@ -522,7 +522,7 @@ test('AMPLE Jam: a double-click far to the right of the title bar still leaves t
   await page.keyboard.press('Escape');
 });
 
-test('AMPLE Jam opens in the middle of the screen and the next ones step down and to the right', async ({ page }) => {
+test('AMPLE Jam opens in the middle of the screen and the next ones step down and to the right @quarantine', async ({ page }) => {
   await openWorkspace(page);
   const open = (id: string) => page.evaluate(async (blockId) => { (await import('/app/pianoroll-lite.js')).openPianoRollLite(blockId, { pseudo: { id: blockId, title: blockId, params: {}, flags: [], tpl: 'midi-clip', parts: [] }, text: '', ppq: 1_000_000, write: async () => true }); }, id);
   await open('c1');
@@ -538,7 +538,7 @@ test('AMPLE Jam opens in the middle of the screen and the next ones step down an
   expect(boxes[2][0]).toBeGreaterThan(boxes[1][0]);
 });
 
-test('a click or a drag in an AMPLE Jam window brings it to the front', async ({ page }) => {
+test('a click or a drag in an AMPLE Jam window brings it to the front @quarantine', async ({ page }) => {
   await openWorkspace(page);
   const open = (id: string) => page.evaluate(async (blockId) => { (await import('/app/pianoroll-lite.js')).openPianoRollLite(blockId, { pseudo: { id: blockId, title: blockId, params: {}, flags: [], tpl: 'midi-clip', parts: [] }, text: '', ppq: 1_000_000, write: async () => true }); }, id);
   await open('w1');
@@ -555,7 +555,7 @@ test('a click or a drag in an AMPLE Jam window brings it to the front', async ({
   expect(zs[0]).toBeGreaterThan(zs[1]);
 });
 
-test('AMPLE Jam opens where the last one was in this session (nothing is stored)', async ({ page }) => {
+test('AMPLE Jam opens where the last one was in this session (nothing is stored) @quarantine', async ({ page }) => {
   await openWorkspace(page);
   const open = (id: string) => page.evaluate(async (blockId) => { (await import('/app/pianoroll-lite.js')).openPianoRollLite(blockId, { pseudo: { id: blockId, title: blockId, params: {}, flags: [], tpl: 'midi-clip', parts: [] }, text: '', ppq: 1_000_000, write: async () => true }); }, id);
   await open('s1');

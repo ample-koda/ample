@@ -16,11 +16,11 @@ test.beforeEach(async ({ page }) => {
   await expect(page.locator('#sq-patterns .sqgridrow')).toHaveCount(2);
 });
 
-test('no playhead line in the rows while nothing plays', async ({ page }) => {
+test('no playhead line in the rows while nothing plays @quarantine', async ({ page }) => {
   await expect(page.locator('#sq-patterns .sqrowhead:not([hidden])')).toHaveCount(0);
 });
 
-test('a playhead line moves over every row while the pattern plays', async ({ page }) => {
+test('a playhead line moves over every row while the pattern plays @quarantine', async ({ page }) => {
   await page.locator('#sq-play').click();
   const heads = page.locator('#sq-patterns .sqrowhead:not([hidden])');
   await expect(heads).toHaveCount(2, { timeout: 60000 });

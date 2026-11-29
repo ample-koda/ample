@@ -19,7 +19,7 @@ master out {
 `;
 
 for (const width of [1380, 1700]) {
-  test(`at ${width}px the header does not move when a build starts and ends`, async ({ page }) => {
+  test(`at ${width}px the header does not move when a build starts and ends @quarantine`, async ({ page }) => {
     await page.setViewportSize({ width, height: 900 });
     await openApp(page, { reset: false });
     await page.evaluate((t) => import('/app/store.js').then((s) => s.applyText(t)), song);

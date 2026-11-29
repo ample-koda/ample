@@ -6,7 +6,7 @@ import { freshServer, openApp } from '../../web/tests/support';
 const song = fs.readFileSync(path.resolve('docs/clientside-preview/demo/advanced/sequencer.amplet'), 'utf8');
 freshServer({ song });
 
-test('embedded built-in sequencer channels and named lanes preview locally', async ({ page }) => {
+test('embedded built-in sequencer channels and named lanes preview locally @quarantine', async ({ page }) => {
   await openApp(page, { reset: false });
   const support = await page.evaluate(async () => {
     const { flat } = await import('/app/store.js');

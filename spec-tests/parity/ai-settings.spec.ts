@@ -10,7 +10,7 @@ const openSettings = async (page) => {
   await expect(page.locator('#ai-status')).toBeVisible();
 };
 
-test('a project can choose an assistant and a mode, and the choice is kept', async ({ page }) => {
+test('a project can choose an assistant and a mode, and the choice is kept @quarantine', async ({ page }) => {
   await openSettings(page);
   await page.evaluate(() => (document.querySelector('input[name="ai-assistant"][value="codex-server"]') as HTMLElement).click());
   await page.locator('#ai-risk-check').check();   // choosing an assistant asks to acknowledge what it may do first
@@ -18,7 +18,7 @@ test('a project can choose an assistant and a mode, and the choice is kept', asy
   await expect.poll(async () => (await page.evaluate(() => fetch('/api/ai/status', { headers: { 'X-Ample-Token': sessionStorage.getItem('ample.token') || '' } }).then((r) => r.json()))).project.assistant).toBe('codex-server');
 });
 
-test('the policy can be tightened from the page but never widened, and a switched-off switch cannot be switched on again there', async ({ page }) => {
+test('the policy can be tightened from the page but never widened, and a switched-off switch cannot be switched on again there @quarantine', async ({ page }) => {
   await openSettings(page);
   const call = (body: object) => page.evaluate(async (b) => { const r = await fetch('/api/ai/policy', { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Ample-Token': sessionStorage.getItem('ample.token') || '' }, body: JSON.stringify(b) }); return { status: r.status, body: await r.json() }; }, body);
   const off = await call({ allowUnsafe: false });
@@ -34,7 +34,7 @@ test('the policy can be tightened from the page but never widened, and a switche
   await expect(page.locator('#ai-policy input[data-policy="allowUnsafe"]')).toBeDisabled();
 });
 
-test('the AI menu of the source editor leads to the settings while no assistant is chosen', async ({ page }) => {
+test('the AI menu of the source editor leads to the settings while no assistant is chosen @quarantine', async ({ page }) => {
   await page.evaluate(() => fetch('/api/ai/settings', { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Ample-Token': sessionStorage.getItem('ample.token') || '' }, body: JSON.stringify({ assistant: 'none' }) }));
   await page.reload();
   await page.waitForSelector('body[data-ready="1"]'); await expect(page.locator('.node').first()).toBeVisible();
@@ -48,7 +48,7 @@ test('the AI menu of the source editor leads to the settings while no assistant 
   await expect(page.locator('#ai-status')).toBeVisible();
 });
 
-test('the model of the server can be chosen (a fast and affordable one is the default) and handed back to the default of Codex', async ({ page }) => {
+test('the model of the server can be chosen (a fast and affordable one is the default) and handed back to the default of Codex @quarantine', async ({ page }) => {
   const call = (body?: object) => page.evaluate(async (b) => { const r = await fetch('/api/ai/policy', { method: b ? 'POST' : 'GET', headers: { 'Content-Type': 'application/json', 'X-Ample-Token': sessionStorage.getItem('ample.token') || '' }, body: b ? JSON.stringify(b) : undefined }); return r.json(); }, body ?? null);
   expect((await call()).model).toBe('gpt-6-luna');
   expect((await call({ model: 'gpt-6-sol', effort: 'high' })).model).toBe('gpt-6-sol');

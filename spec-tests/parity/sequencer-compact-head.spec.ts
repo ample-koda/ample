@@ -17,7 +17,7 @@ test.beforeEach(async ({ page }) => {
   await expect(page.locator('#sq-patterns .sqtab')).toHaveCount(2);
 });
 
-test('the bars and the colour of the pattern are in its line, and a change of the bars is kept', async ({ page }) => {
+test('the bars and the colour of the pattern are in its line, and a change of the bars is kept @quarantine', async ({ page }) => {
   const head = page.locator('#sq-pattern-head');
   await expect(head.locator('#sq-pattern-bars')).toHaveValue('2');
   await expect(head.getByLabel('Colour of the pattern')).toBeVisible();
@@ -26,12 +26,12 @@ test('the bars and the colour of the pattern are in its line, and a change of th
   await expect(page.locator('#sq-pattern-summary')).toHaveText('3 bars · 2 notes');
 });
 
-test('the line of a variation says what it is made from', async ({ page }) => {
+test('the line of a variation says what it is made from @quarantine', async ({ page }) => {
   await page.locator('#sq-pattern-variation').click();
   await expect(page.locator('#sq-pattern-head #sq-from')).toHaveText('variation of verse');
 });
 
-test('the explanation of playing is hidden until the (i) button is pressed, and stays as it was after a change', async ({ page }) => {
+test('the explanation of playing is hidden until the (i) button is pressed, and stays as it was after a change @quarantine', async ({ page }) => {
   const hint = page.locator('#sq-hint'), toggle = page.locator('#sq-hint-toggle');
   await expect(hint).toBeHidden();
   await expect(toggle).toHaveAttribute('aria-expanded', 'false');

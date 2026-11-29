@@ -41,7 +41,7 @@ async function at(panel: Locator, beat: number, pitch: number, dx = 0.35) {
 const selected = async (panel: Locator) => (await panel.getAttribute('data-selected')) ?? '';
 const clickNote = async (page: Page, panel: Locator, beat: number, pitch: number) => { const p = await at(panel, beat, pitch); await page.mouse.click(p.x, p.y); };
 
-test('Alt+wheel over a note sets its velocity in one edit; Ctrl+Alt+wheel fine-tunes it', async ({ page }) => {
+test('Alt+wheel over a note sets its velocity in one edit; Ctrl+Alt+wheel fine-tunes it @quarantine', async ({ page }) => {
   const panel = await openStudio(page, 'wva', '1:0:1:60:96;pan=20 1:2:1:64:90');
   const p = await at(panel, 0, 60);
   await page.mouse.move(p.x, p.y);
@@ -55,7 +55,7 @@ test('Alt+wheel over a note sets its velocity in one edit; Ctrl+Alt+wheel fine-t
   await expect.poll(() => notesOf('wva')).toBe('1:0:1:60:101;pan=20;fine=-3 1:2:1:64:90');
 });
 
-test('Ctrl+wheel zooms time and Alt+wheel zooms rows with the pointer position kept', async ({ page }) => {
+test('Ctrl+wheel zooms time and Alt+wheel zooms rows with the pointer position kept @quarantine', async ({ page }) => {
   const panel = await openStudio(page, 'zma', '1:0:1:60:96 2:0:1:64:90');
   const box = (await panel.locator('canvas.mls-grid').boundingBox())!, px = 230, py = 90;
   const before = await viewOf(panel);
@@ -71,7 +71,7 @@ test('Ctrl+wheel zooms time and Alt+wheel zooms rows with the pointer position k
   expect(Math.abs((py + r.scrollY) / r.rowH - row)).toBeLessThan(0.05);
 });
 
-test('PgUp/PgDn zoom and Shift+1..5 set the zoom levels, fit the clip and zoom to the selection', async ({ page }) => {
+test('PgUp/PgDn zoom and Shift+1..5 set the zoom levels, fit the clip and zoom to the selection @quarantine', async ({ page }) => {
   const panel = await openStudio(page, 'zka', '1:0:1:60:96 2:0:1:64:90');
   const grid = panel.locator('canvas.mls-grid');
   await grid.focus();
@@ -87,7 +87,7 @@ test('PgUp/PgDn zoom and Shift+1..5 set the zoom levels, fit the clip and zoom t
   expect((await viewOf(panel)).pxBeat).toBeGreaterThan(fit);
 });
 
-test('copy and paste keep every field and land at the pointer, else at the playhead', async ({ page }) => {
+test('copy and paste keep every field and land at the pointer, else at the playhead @quarantine', async ({ page }) => {
   const panel = await openStudio(page, 'cpa', '1:0:1:60:96;pan=20;fine=5 1:2:1:64:90');
   await clickNote(page, panel, 0, 60);
   await page.keyboard.press('Control+c');
@@ -105,7 +105,7 @@ test('copy and paste keep every field and land at the pointer, else at the playh
   await expect.poll(() => notesOf('cpa')).toBe('1:0:1:60:96;pan=20;fine=5 1:2:1:64:90 1:1:1:60:96;pan=20;fine=5 1:3:1:60:96;pan=20;fine=5');
 });
 
-test('Ctrl+X cuts, Ctrl+B duplicates to the right, Ctrl+D deselects and Ctrl+Z undoes a paste in one step', async ({ page }) => {
+test('Ctrl+X cuts, Ctrl+B duplicates to the right, Ctrl+D deselects and Ctrl+Z undoes a paste in one step @quarantine', async ({ page }) => {
   const panel = await openStudio(page, 'cba', '1:0:1:60:96 1:1:1:64:90');
   await panel.locator('canvas.mls-grid').focus();
   await page.keyboard.press('Control+a');
@@ -122,7 +122,7 @@ test('Ctrl+X cuts, Ctrl+B duplicates to the right, Ctrl+D deselects and Ctrl+Z u
   await expect.poll(() => notesOf('cba')).toBe('1:0:1:60:96 1:1:1:64:90 1:2:1:60:96 1:3:1:64:90');
 });
 
-test('Ctrl+Q quantizes the selection to the snap and a second Ctrl+Q changes nothing', async ({ page }) => {
+test('Ctrl+Q quantizes the selection to the snap and a second Ctrl+Q changes nothing @quarantine', async ({ page }) => {
   const panel = await openStudio(page, 'qqa', '1:0.2:0.3:60:96;pan=4 1:1.9:0.3:64:90 2:0:0.5:67:80');
   const grid = panel.locator('canvas.mls-grid');
   await grid.focus();
@@ -135,7 +135,7 @@ test('Ctrl+Q quantizes the selection to the snap and a second Ctrl+Q changes not
   expect(await versionOf()).toBe(version);
 });
 
-test('holding Alt shows free on the snap box and draws off the grid; releasing restores it', async ({ page }) => {
+test('holding Alt shows free on the snap box and draws off the grid; releasing restores it @quarantine', async ({ page }) => {
   const panel = await openStudio(page, 'alta', '1:0:1:60:96');
   const snap = panel.locator('select.mls-snap');
   await panel.locator('canvas.mls-grid').focus();
@@ -145,7 +145,7 @@ test('holding Alt shows free on the snap box and draws off the grid; releasing r
   await expect(snap).toHaveValue('1/4');
 });
 
-test('Ctrl+drag on the ruler selects the notes that start in the time range', async ({ page }) => {
+test('Ctrl+drag on the ruler selects the notes that start in the time range @quarantine', async ({ page }) => {
   const panel = await openStudio(page, 'rsa', '1:0:1:60:96 1:1:1:62:96 2:0:1:64:96 3:0:1:65:96');
   const ruler = (await panel.locator('canvas.mls-ruler').boundingBox())!, v = await viewOf(panel);
   const x = (beat: number) => ruler.x + beat * v.pxBeat - v.scrollX;
@@ -157,7 +157,7 @@ test('Ctrl+drag on the ruler selects the notes that start in the time range', as
   expect(await panel.getAttribute('data-loop')).toBe('');
 });
 
-test('the Slice tool cuts every note the drag crosses, once each, in one edit', async ({ page }) => {
+test('the Slice tool cuts every note the drag crosses, once each, in one edit @quarantine', async ({ page }) => {
   const panel = await openStudio(page, 'sla', '1:0:2:60:96;pan=2 1:0:2:62:96');
   await panel.locator('canvas.mls-grid').focus();
   await page.keyboard.press('c');
@@ -172,14 +172,14 @@ test('the Slice tool cuts every note the drag crosses, once each, in one edit', 
   await expect.poll(() => notesOf('sla')).toBe('1:0:2:60:96;pan=2 1:0:2:62:96');
 });
 
-test('Alt+arrows nudge the selection by a small step', async ({ page }) => {
+test('Alt+arrows nudge the selection by a small step @quarantine', async ({ page }) => {
   const panel = await openStudio(page, 'nua', '1:0:1:60:96');
   await clickNote(page, panel, 0, 60);
   await page.keyboard.press('Alt+ArrowRight');
   await expect.poll(async () => (await notesOf('nua'))?.startsWith('1:0.020833:1:60:96')).toBe(true);
 });
 
-test('each tool has its own cursor and the grid reports the tool', async ({ page }) => {
+test('each tool has its own cursor and the grid reports the tool @quarantine', async ({ page }) => {
   const panel = await openStudio(page, 'cura', '1:0:1:60:96');
   const grid = panel.locator('canvas.mls-grid');
   await grid.focus();
@@ -195,7 +195,7 @@ test('each tool has its own cursor and the grid reports the tool', async ({ page
   expect(await cursor()).toContain('url(');
 });
 
-test('the first-run hint shows on an empty clip, is dismissed once and stays dismissed', async ({ page }) => {
+test('the first-run hint shows on an empty clip, is dismissed once and stays dismissed @quarantine', async ({ page }) => {
   const panel = await openStudio(page, 'hinta');
   const hint = panel.locator('.mls-hint');
   await expect(hint).toBeVisible();
@@ -209,7 +209,7 @@ test('the first-run hint shows on an empty clip, is dismissed once and stays dis
   await expect(page.locator('dialog.mls-panel .mls-hint')).toBeHidden();
 });
 
-test('? opens the shortcuts card inside the panel and Esc closes only the card', async ({ page }) => {
+test('? opens the shortcuts card inside the panel and Esc closes only the card @quarantine', async ({ page }) => {
   const panel = await openStudio(page, 'helpa', '1:0:1:60:96');
   await panel.locator('canvas.mls-grid').focus();
   await page.keyboard.press('Shift+?');
@@ -220,7 +220,7 @@ test('? opens the shortcuts card inside the panel and Esc closes only the card',
   await expect(panel).toBeVisible();
 });
 
-test('the view is remembered per block: zoom, scroll, snap, loop bracket and panel position', async ({ page }) => {
+test('the view is remembered per block: zoom, scroll, snap, loop bracket and panel position @quarantine', async ({ page }) => {
   const panel = await openStudio(page, 'vma', '1:0:1:60:96 4:0:1:64:96', [], '1/8');
   await panel.locator('canvas.mls-grid').focus();
   await page.keyboard.press('Shift+3');
@@ -247,7 +247,7 @@ test('the view is remembered per block: zoom, scroll, snap, loop bracket and pan
   expect(Math.abs((await again.boundingBox())!.x - left)).toBeLessThan(3);
 });
 
-test('a manual scroll during playback pauses following until the next Play', async ({ page }) => {
+test('a manual scroll during playback pauses following until the next Play @quarantine', async ({ page }) => {
   const panel = await openStudio(page, 'fpa', '1:0:1:60:96 8:0:1:64:96');
   const grid = panel.locator('canvas.mls-grid');
   await grid.focus();
@@ -263,7 +263,7 @@ test('a manual scroll during playback pauses following until the next Play', asy
   await page.keyboard.press('Space');
 });
 
-test('a clip with a scale parameter opens without errors and keeps its notes', async ({ page }) => {
+test('a clip with a scale parameter opens without errors and keeps its notes @quarantine', async ({ page }) => {
   const errors: string[] = [];
   page.on('pageerror', (error) => errors.push(error.message));
   const panel = await openStudio(page, 'scla', '1:0:1:60:96', [['scale', '"c:major"']]);

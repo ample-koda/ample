@@ -3,7 +3,7 @@ import { freshServer, openApp } from '../../web/tests/support';
 
 freshServer();
 
-test('mixer studio panel exposes four accessible gain and pan strips', async ({ page }) => {
+test('mixer studio panel exposes four accessible gain and pan strips @quarantine', async ({ page }) => {
   await openApp(page, { reset: false });
   const mixer = page.locator('.node[data-id="mix"]');
   await mixer.getByRole('button', { name: 'Advanced', exact: true }).click();

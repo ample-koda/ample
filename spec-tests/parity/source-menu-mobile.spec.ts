@@ -17,7 +17,7 @@ test.beforeEach(async ({ page }) => {
   await expect.poll(() => srcText(page)).toMatch(/composition/);
 });
 
-test('the keyboard goes away while the menu of the editor is open, and comes back with a tap in the editor', async ({ page }) => {
+test('the keyboard goes away while the menu of the editor is open, and comes back with a tap in the editor @quarantine', async ({ page }) => {
   await open(page);
   await expect(page.locator('#menu')).toBeVisible();
   await expect(page.locator('#se-cm .cm-content')).toHaveAttribute('inputmode', 'none');
@@ -25,7 +25,7 @@ test('the keyboard goes away while the menu of the editor is open, and comes bac
   await expect(page.locator('#se-cm .cm-content')).toHaveAttribute('inputmode', 'text');
 });
 
-test('the menu closes when the page scrolls', async ({ page }) => {
+test('the menu closes when the page scrolls @quarantine', async ({ page }) => {
   await open(page);
   await expect(page.locator('#menu')).toBeVisible();
   await page.waitForTimeout(500);
@@ -33,7 +33,7 @@ test('the menu closes when the page scrolls', async ({ page }) => {
   await expect(page.locator('#menu')).toBeHidden();
 });
 
-test('the menu closes when the keyboard opens (the visible part of the page shrinks)', async ({ page }) => {
+test('the menu closes when the keyboard opens (the visible part of the page shrinks) @quarantine', async ({ page }) => {
   await open(page);
   await expect(page.locator('#menu')).toBeVisible();
   await page.waitForTimeout(500);

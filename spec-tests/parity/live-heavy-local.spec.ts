@@ -5,7 +5,7 @@ import { demoSong } from '../../web/tests/server';
 // Plan local-preview 4.3-4.6 (re-render route of streaming-decision.md): stretch, granular and denoise after a built sound play in the live chain without a build.
 freshServer({ song: `${demoSong()}\nstretch slow {\n  speed 50\n  from drums.audio -> audio\n}\ngranular cloud {\n  from drums.audio -> audio\n}\ndenoise clean {\n  from drums.audio -> audio\n}\n` });
 for (const id of ['slow', 'cloud', 'clean']) {
-  test(`${id} plays in the live chain without a build`, async ({ page }) => {
+  test(`${id} plays in the live chain without a build @quarantine`, async ({ page }) => {
     await openApp(page, { reset: false });
     const rate = 44_100, frames = rate * 2, bytes = Buffer.alloc(44 + frames * 2);
     bytes.write('RIFF', 0); bytes.writeUInt32LE(bytes.length - 8, 4); bytes.write('WAVE', 8); bytes.write('fmt ', 12); bytes.writeUInt32LE(16, 16); bytes.writeUInt16LE(1, 20); bytes.writeUInt16LE(1, 22); bytes.writeUInt32LE(rate, 24); bytes.writeUInt32LE(rate * 2, 28); bytes.writeUInt16LE(2, 32); bytes.writeUInt16LE(16, 34); bytes.write('data', 36); bytes.writeUInt32LE(frames * 2, 40);

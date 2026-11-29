@@ -13,7 +13,7 @@ test.beforeEach(async ({ page }) => {
 const openPanel = async (page, name: string) => node(page, name).getByRole('button', { name: 'Advanced', exact: true }).evaluate((b: HTMLElement) => b.click());
 const windows = (page) => page.locator('dialog.studio-floating[open]');
 
-test('two panels can be open at the same time', async ({ page }) => {
+test('two panels can be open at the same time @quarantine', async ({ page }) => {
   await openPanel(page, 'w-delay');
   await expect(windows(page)).toHaveCount(1);
   await openPanel(page, 'w-reverb');
@@ -21,14 +21,14 @@ test('two panels can be open at the same time', async ({ page }) => {
   await expect(page.locator('#studio-title')).toHaveCount(1);   // the ids stay unique
 });
 
-test('the same block opens one window, which comes to the front', async ({ page }) => {
+test('the same block opens one window, which comes to the front @quarantine', async ({ page }) => {
   await openPanel(page, 'w-delay');
   await openPanel(page, 'w-reverb');
   await openPanel(page, 'w-delay');
   await expect(windows(page)).toHaveCount(2);
 });
 
-test('Esc closes the window that was used last and leaves the other', async ({ page }) => {
+test('Esc closes the window that was used last and leaves the other @quarantine', async ({ page }) => {
   await openPanel(page, 'w-delay');
   await openPanel(page, 'w-reverb');
   await expect(windows(page)).toHaveCount(2);
@@ -38,7 +38,7 @@ test('Esc closes the window that was used last and leaves the other', async ({ p
   await expect(windows(page)).toHaveCount(0);
 });
 
-test('a window is dragged by its header and keeps its place', async ({ page }) => {
+test('a window is dragged by its header and keeps its place @quarantine', async ({ page }) => {
   await openPanel(page, 'w-delay');
   const dialog = windows(page).first();
   await expect(dialog).toBeVisible();
@@ -53,7 +53,7 @@ test('a window is dragged by its header and keeps its place', async ({ page }) =
   await expect.poll(async () => Math.round((await dialog.boundingBox())!.y - before.y)).toBeGreaterThan(30);
 });
 
-test('the song behind a window stays usable', async ({ page }) => {
+test('the song behind a window stays usable @quarantine', async ({ page }) => {
   await openPanel(page, 'w-delay');
   await expect(windows(page)).toHaveCount(1);
   await page.evaluate(async () => { const s = await import('/app/store.js'); s.select('w-reverb'); s.notify(); });

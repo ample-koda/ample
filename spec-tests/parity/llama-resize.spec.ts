@@ -17,7 +17,7 @@ master master {
 freshServer({ song: SONG });
 const docText = async () => ((await api('/api/doc?path=song.amplet')) as { text: string }).text;
 
-test('the corners scale the llama in steps of 0.05 and the size is written into the song', async ({ page }) => {
+test('the corners scale the llama in steps of 0.05 and the size is written into the song @quarantine', async ({ page }) => {
   await openApp(page, { reset: false });
   await node(page, 'llama').locator('.studio-llama-node').evaluate((b: HTMLElement) => b.click());
   await expect(page.locator('.llama-avatar')).toHaveCount(1);

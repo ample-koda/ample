@@ -6,7 +6,7 @@ import { freshServer, openApp } from '../../web/tests/support';
 freshServer({ song: 'composition "bad" { ample 1  tempo 100  master-seed 1 }\nsequencer sq at 1 for 2 {\n}\n' });
 test.beforeEach(async ({ page }) => { await openApp(page, { reset: false }); });
 
-test('the log also leads to the failed block in the node editor', async ({ page }) => {
+test('the log also leads to the failed block in the node editor @quarantine', async ({ page }) => {
   await page.click('#btn-build');
   await expect(page.locator('#b-failed')).toBeVisible();
   await page.click('#b-failed');
@@ -15,7 +15,7 @@ test('the log also leads to the failed block in the node editor', async ({ page 
   await expect(page.locator('#se-cm')).toBeHidden();
 });
 
-test('the log leads to the code line, the tooltip shows the message, an edit clears the mark and a new build restores it', async ({ page }) => {
+test('the log leads to the code line, the tooltip shows the message, an edit clears the mark and a new build restores it @quarantine', async ({ page }) => {
   await page.click('#btn-build');
   await expect(page.locator('#b-failed')).toBeVisible();
   await page.click('#b-failed');

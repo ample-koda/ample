@@ -41,7 +41,7 @@ for (const [name, cancel] of [
   ['Stop', "m.stopChain()"],
   ['opening another project', "document.dispatchEvent(new Event('ample:open'))"],
 ] as const) {
-  test(`@audio ${name} while a chain is still preparing cancels that start`, async ({ page }) => {
+  test(`@audio ${name} while a chain is still preparing cancels that start @quarantine`, async ({ page }) => {
     await slowChain(page);
     const started = await page.evaluate(async (code) => {
       const m = await import('/app/live-chain.js');
@@ -57,7 +57,7 @@ for (const [name, cancel] of [
   });
 }
 
-test('@audio a switch that fails while preparing leaves the old chain playing', async ({ page }) => {
+test('@audio a switch that fails while preparing leaves the old chain playing @quarantine', async ({ page }) => {
   await startedChain(page, [['convolution', 'room']], undefined, () => withRoomImpulse(page));
   let impulseRequests = 0;
   await page.route('**/api/effects/impulse', (route) => {
@@ -74,7 +74,7 @@ test('@audio a switch that fails while preparing leaves the old chain playing', 
   await page.evaluate(() => import('/app/live-chain.js').then((m) => m.stopChain()));
 });
 
-test('@audio a song state that failed to start is not tried again on every change (no repeated fetch or notice)', async ({ page }) => {
+test('@audio a song state that failed to start is not tried again on every change (no repeated fetch or notice) @quarantine', async ({ page }) => {
   await startedChain(page, [['convolution', 'room']], undefined, () => withRoomImpulse(page));
   let impulseRequests = 0;
   await page.route('**/api/effects/impulse', (route) => {

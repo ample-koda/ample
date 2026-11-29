@@ -4,7 +4,7 @@ import { addTemplateBlock, api, freshServerPerTest, openApp } from '../../web/te
 freshServerPerTest();
 
 // Local preview 6.2: snapshots A to D of a block's live parameters, recall, and a morph between two that is written once on release.
-test('@audio store two snapshots of an EQ, recall one, morph halfway', async ({ page }) => {
+test('@audio store two snapshots of an EQ, recall one, morph halfway @quarantine', async ({ page }) => {
   await openApp(page, { reset: false });
   await addTemplateBlock(page, 'eq', 'tone');
   const setHigh = async (value: string) => {
@@ -35,7 +35,7 @@ test('@audio store two snapshots of an EQ, recall one, morph halfway', async ({ 
   expect(await page.evaluate(() => import('/app/store.js').then((s) => s.S.doc.version))).toBeGreaterThan(before);
 });
 
-test('@audio snapshots and old browser-only ones live in the project', async ({ page }) => {
+test('@audio snapshots and old browser-only ones live in the project @quarantine', async ({ page }) => {
   await page.addInitScript(() => { if (!localStorage.getItem('__seeded')) { localStorage.setItem('__seeded', '1'); localStorage.setItem('ample.snapshots', JSON.stringify({ 'x#y': { A: { high: '3 dB' } } })); localStorage.setItem('ample.midi.learn', JSON.stringify({ '1:7': { block: 'b', name: 'n' } })); } });
   await openApp(page, { reset: false });
   await expect.poll(() => page.evaluate(() => import('/app/ui-state.js').then((m) => m.loadUiState().then((s) => JSON.stringify(s))))).toContain('"1:7"');

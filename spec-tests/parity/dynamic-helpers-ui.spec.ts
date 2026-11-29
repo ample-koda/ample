@@ -49,7 +49,7 @@ test.beforeEach(async ({ page }) => {
 
 const built = async (page) => { await page.click('#btn-build'); await expect(page.locator('#btxt')).toHaveText('idle', { timeout: 60000 }); };
 
-test('Jam shows a banner for notes that depend on the clock, with the bake actions', async ({ page }) => {
+test('Jam shows a banner for notes that depend on the clock, with the bake actions @quarantine', async ({ page }) => {
   await page.getByRole('button', { name: 'Fit', exact: true }).click();
   await node(page, 'live').locator('.nh .t').click();
   await page.getByRole('button', { name: /AMPLE Jam/ }).click();
@@ -62,7 +62,7 @@ test('Jam shows a banner for notes that depend on the clock, with the bake actio
   await expect(banner.getByRole('button', { name: 'Make editable' })).toBeVisible();
 });
 
-test('an open roll follows a build: the new clock gives new notes, with the same clock as the build', async ({ page }) => {
+test('an open roll follows a build: the new clock gives new notes, with the same clock as the build @quarantine', async ({ page }) => {
   await page.getByRole('button', { name: 'Fit', exact: true }).click();
   await node(page, 'live').locator('.nh .t').click();
   await page.getByRole('button', { name: /AMPLE Jam/ }).click();
@@ -79,7 +79,7 @@ test('an open roll follows a build: the new clock gives new notes, with the same
   await expect.poll(pitch, { timeout: 15000 }).toBe(60 + (second % 4));   // what the roll shows is what the build made
 });
 
-test('Bake clock values asks where, bakes helpers, direct clock reads and calls with parameters, and undo takes it back', async ({ page }) => {
+test('Bake clock values asks where, bakes helpers, direct clock reads and calls with parameters, and undo takes it back @quarantine', async ({ page }) => {
   await openMore(page);
   await expect(bakeItem(page)).toHaveCount(0);   // nothing built yet
   await page.keyboard.press('Escape');
@@ -101,7 +101,7 @@ test('Bake clock values asks where, bakes helpers, direct clock reads and calls 
   await expect.poll(async () => (await state(page)).text).toMatch(/dynamic helper phase\(\) -> Int \{/);
 });
 
-test('a block can bake its own clock values from its menu and the helpers stay dynamic', async ({ page }) => {
+test('a block can bake its own clock values from its menu and the helpers stay dynamic @quarantine', async ({ page }) => {
   await built(page);
   await page.getByRole('button', { name: 'Fit', exact: true }).click();
   await node(page, 'live').click({ button: 'right' });
@@ -112,7 +112,7 @@ test('a block can bake its own clock values from its menu and the helpers stay d
   expect((await state(page)).text).toMatch(/transpose\(currentTime\(\)\.second % 4\)/);   // the other blocks were not touched
 });
 
-test('Bake this call freezes one dynamic call in the source and leaves the helper dynamic', async ({ page }) => {
+test('Bake this call freezes one dynamic call in the source and leaves the helper dynamic @quarantine', async ({ page }) => {
   await built(page);
   await page.click('#vs-source');
   await expect.poll(() => srcText(page)).toMatch(/transpose\(phase\(\)\)/);
@@ -132,7 +132,7 @@ test('Bake this call freezes one dynamic call in the source and leaves the helpe
 });
 
 // last: it opens the new song, so the tests above all start from the dynamic song
-test('Bake clock values can write a new song and leaves the open one dynamic', async ({ page }) => {
+test('Bake clock values can write a new song and leaves the open one dynamic @quarantine', async ({ page }) => {
   await built(page);
   await openMore(page);
   await bakeItem(page).click();

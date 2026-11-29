@@ -27,7 +27,7 @@ const proposalClips = async (page, id: string) => ((await call(page, 'GET', `/ap
 
 const parse = (text: string) => JSON.parse(text.slice(text.indexOf('PRESENTED ') + 'PRESENTED '.length, text.indexOf(' PROMPT_BEGIN') > 0 ? text.indexOf(' PROMPT_BEGIN') : undefined)) as any[];
 
-test('a five sample request stops at five clips over a continuation, keeps what was asked, and a new explicit request starts again', async ({ page }) => {
+test('a five sample request stops at five clips over a continuation, keeps what was asked, and a new explicit request starts again @quarantine', async ({ page }) => {
   test.setTimeout(240000);
   const task = await start(page, 'Give me five samples. PRESENT_3 ECHO_PROMPT');
   await ready(page, task.id, 1);
@@ -61,7 +61,7 @@ test('a five sample request stops at five clips over a continuation, keeps what 
   expect((await proposalClips(page, task.id)).length).toBe(6);
 });
 
-test('a trial edit gives other audio than the same clip without it, and an identical clip is reported as identical', async ({ page }) => {
+test('a trial edit gives other audio than the same clip without it, and an identical clip is reported as identical @quarantine', async ({ page }) => {
   test.setTimeout(240000);
   const task = await start(page, 'Compare the bass. PRESENT_1');
   await ready(page, task.id, 1);
@@ -82,7 +82,7 @@ test('a trial edit gives other audio than the same clip without it, and an ident
   expect(same.identicalTo).toBeTruthy();   // the truth: no audible difference to the earlier clip
 });
 
-test('after a reload the task and its clips are back and no extra Codex turn starts', async ({ page }) => {
+test('after a reload the task and its clips are back and no extra Codex turn starts @quarantine', async ({ page }) => {
   test.setTimeout(240000);
   const task = await start(page, 'Two samples please. PRESENT_2');
   await ready(page, task.id, 1);

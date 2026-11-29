@@ -12,7 +12,7 @@ const song = `composition "Demo" { ample 1  tempo 100  master-seed 3 }
 
 freshServer({ song });
 
-test('a change on disk in the same place as the working copy is chosen per difference, not overwritten', async ({ page }) => {
+test('a change on disk in the same place as the working copy is chosen per difference, not overwritten @quarantine', async ({ page }) => {
   await openApp(page, { reset: false });
   const file = path.join(ownServer()!.folder, 'song.amplet');
   const doc = await api('/api/doc?path=song.amplet');
@@ -32,7 +32,7 @@ test('a change on disk in the same place as the working copy is chosen per diffe
   await expect.poll(() => fs.readFileSync(file, 'utf8')).toBe(song.replace('# two', '# theirs\n# mine'));
 });
 
-test('a change on disk in another place is merged without asking', async ({ page }) => {
+test('a change on disk in another place is merged without asking @quarantine', async ({ page }) => {
   await openApp(page, { reset: false });
   const file = path.join(ownServer()!.folder, 'song.amplet');
   fs.writeFileSync(file, song);

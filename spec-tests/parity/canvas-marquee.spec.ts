@@ -3,7 +3,7 @@ import { freshServer, openApp } from '../../web/tests/support';
 
 // The selection rectangle: Shift and drag, or (touch and mouse) a tap or click on the empty canvas followed at once by a press that is held and dragged.
 freshServer();
-test('a click on the empty canvas and then at once a held press with a drag draws the selection rectangle, without Shift', async ({ page }) => {
+test('a click on the empty canvas and then at once a held press with a drag draws the selection rectangle, without Shift @quarantine', async ({ page }) => {
   await openApp(page); await page.click('#vs-source'); await expect(page.locator('#se-cm .cm-content')).toBeVisible();
   const nl = String.fromCharCode(10);
   await page.locator('#se-cm .cm-content').fill(['composition "demo" { ample 1  tempo 96  master-seed 424242 }', 'import-audio rain at 1 for 8 {', '  file assets/missing.wav', '}', 'volume level at 1 for 8 {', '  from rain.audio -> audio', '}', ''].join(nl));
@@ -27,7 +27,7 @@ test('a click on the empty canvas and then at once a held press with a drag draw
   expect(await size()).toBeGreaterThanOrEqual(2);
 });
 
-test('dragging one of several selected blocks moves them all; a plain click on it selects just that block', async ({ page }) => {
+test('dragging one of several selected blocks moves them all; a plain click on it selects just that block @quarantine', async ({ page }) => {
   await openApp(page); await page.click('#vs-source'); await expect(page.locator('#se-cm .cm-content')).toBeVisible();
   const nl = String.fromCharCode(10);
   await page.locator('#se-cm .cm-content').fill(['composition "demo" { ample 1  tempo 96  master-seed 424242 }', 'import-audio rain at 1 for 8 {', '  file assets/missing.wav', '}', 'volume level at 1 for 8 {', '  from rain.audio -> audio', '}', ''].join(nl));

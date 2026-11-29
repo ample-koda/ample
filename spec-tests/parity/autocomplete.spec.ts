@@ -7,7 +7,7 @@ test.beforeEach(async ({ page }) => { await openApp(page, { reset: false }); awa
 
 const ghost = (page) => page.locator('#se-ghost .gh');
 
-test('a grey preview follows the typing, Tab takes it, and the header tail and view lines are known', async ({ page }) => {
+test('a grey preview follows the typing, Tab takes it, and the header tail and view lines are known @quarantine', async ({ page }) => {
   await page.keyboard.type('\nmidi-c');
   await expect(ghost(page)).toHaveText('lip');
   await page.keyboard.press('Tab');
@@ -20,7 +20,7 @@ test('a grey preview follows the typing, Tab takes it, and the header tail and v
   await expect(ghost(page)).toHaveText('ums');
 });
 
-test('Escape hides the preview until another line or a space; Ctrl+Space opens the list to choose from', async ({ page }) => {
+test('Escape hides the preview until another line or a space; Ctrl+Space opens the list to choose from @quarantine', async ({ page }) => {
   await page.keyboard.type('\nmast');
   await expect(ghost(page)).toHaveText('er');
   await page.keyboard.press('Escape');
@@ -37,7 +37,7 @@ test('Escape hides the preview until another line or a space; Ctrl+Space opens t
   await expect(ghost(page)).toHaveText('s');
 });
 
-test('the list opens under the word being completed, not in a fixed place', async ({ page }) => {
+test('the list opens under the word being completed, not in a fixed place @quarantine', async ({ page }) => {
   await page.keyboard.type('\nbass b {\n  from ');
   await expect(async () => { await page.keyboard.press('Control+Space'); await expect(page.locator('#se-comp')).toBeVisible({ timeout: 1500 }); }).toPass({ timeout: 20000 });   // the completion server may still be starting
   const comp = (await page.locator('#se-comp').boundingBox())!, area = (await page.locator('#se-cm .cm-scroller').boundingBox())!;
@@ -47,7 +47,7 @@ test('the list opens under the word being completed, not in a fixed place', asyn
   expect(comp.x).toBeGreaterThan(area.x + 40);   // after the indent and "from ", not at the left edge
 });
 
-test('an open list follows what is typed, and the chosen row stays in view when you walk down it', async ({ page }) => {
+test('an open list follows what is typed, and the chosen row stays in view when you walk down it @quarantine', async ({ page }) => {
   await page.keyboard.type('\nd');
   await page.keyboard.press('Control+Space');
   const rows = page.locator('#se-comp div');

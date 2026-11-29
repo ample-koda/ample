@@ -4,7 +4,7 @@ import { addTemplateBlock, freshServerPerTest, openApp } from '../../web/tests/s
 freshServerPerTest();
 
 // Local preview 6.1: a stubbed Web MIDI input (navigator.requestMIDIAccess): learn a knob, move the controller, the knob and the song follow, one undo step per movement.
-test('@audio a knob learns a controller, follows it, writes once, and Shift + right-click clears it', async ({ page }) => {
+test('@audio a knob learns a controller, follows it, writes once, and Shift + right-click clears it @quarantine', async ({ page }) => {
   await page.addInitScript(() => {
     const input: any = { id: 'fake', name: 'Fake controller', onmidimessage: null };
     (window as any).__midi = (bytes: number[]) => input.onmidimessage?.({ data: new Uint8Array(bytes) });

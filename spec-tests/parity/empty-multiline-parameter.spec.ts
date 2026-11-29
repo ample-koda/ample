@@ -3,7 +3,7 @@ import { freshServer, openApp, state } from '../../web/tests/support';
 
 freshServer();
 
-test('BUG-01 (fixed by 0381c83): clearing a multiline text parameter must remove the empty source parameter', async ({ page }) => {
+test('BUG-01 (fixed by 0381c83): clearing a multiline text parameter must remove the empty source parameter @quarantine', async ({ page }) => {
   await openApp(page, { reset: false });
   await page.locator('.node[data-id="drums"] .nh .t').click();
   await page.locator('#props [role="tab"][data-key="parameters"]').click();

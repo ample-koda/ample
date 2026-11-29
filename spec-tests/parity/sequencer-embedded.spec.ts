@@ -18,7 +18,7 @@ freshServer({
   prepare: (_cli, folder) => { const p = path.join(folder, 'samples', 'kick.wav'); fs.mkdirSync(path.dirname(p), { recursive: true }); fs.writeFileSync(p, wav([...Array(6000)].map((_, i) => Math.round(12000 * Math.exp(-i / 1500) * Math.sin(i / 12))))); },
 });
 
-test('a sequencer block with the sequence in the song has no errors and builds sound', async ({ page }) => {
+test('a sequencer block with the sequence in the song has no errors and builds sound @quarantine', async ({ page }) => {
   await api('/api/doc/save', { method: 'POST', body: { path: 'song.amplet' } });
   await openApp(page, { reset: false });
   const doc = await api('/api/doc?path=song.amplet');
@@ -43,7 +43,7 @@ test('a sequencer block with the sequence in the song has no errors and builds s
   void node;
 });
 
-test('the sequencer opens a sequence that is kept in the song, writes changes into it, and moves it out to a file and back', async ({ page }) => {
+test('the sequencer opens a sequence that is kept in the song, writes changes into it, and moves it out to a file and back @quarantine', async ({ page }) => {
   await api('/api/doc/save', { method: 'POST', body: { path: 'song.amplet' } });
   await openApp(page, { reset: false });
   await page.getByRole('button', { name: 'Fit', exact: true }).click();

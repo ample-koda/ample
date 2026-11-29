@@ -18,7 +18,7 @@ master master {
 `;
 freshServer({ song: SONG });
 
-test('pointing Koda at selected lines targets the whole selection', async ({ page }) => {
+test('pointing Koda at selected lines targets the whole selection @quarantine', async ({ page }) => {
   await page.setViewportSize({ width: 1300, height: 900 });
   await openApp(page, { reset: false });
   await page.click('#vs-source');

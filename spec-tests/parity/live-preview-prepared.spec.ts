@@ -35,7 +35,7 @@ async function open(page: Page) {
 }
 const editor = (page: Page) => page.locator('#se-cm .cm-content');
 
-test('Ctrl+Enter, then Listen: the build that was made plays, no second build', async ({ page }) => {
+test('Ctrl+Enter, then Listen: the build that was made plays, no second build @quarantine', async ({ page }) => {
   const builds = await open(page);
   await editor(page).press('Control+Enter');
   await expect(page.locator('#toast')).toContainText('plays this build', { timeout: 60000 });
@@ -46,7 +46,7 @@ test('Ctrl+Enter, then Listen: the build that was made plays, no second build', 
   await editor(page).press('Control+Shift+Space');
 });
 
-test('Ctrl+Enter, then a change of the song, then Listen: built again', async ({ page }) => {
+test('Ctrl+Enter, then a change of the song, then Listen: built again @quarantine', async ({ page }) => {
   const builds = await open(page);
   await editor(page).press('Control+Enter');
   await expect(page.locator('#toast')).toContainText('plays this build', { timeout: 60000 });

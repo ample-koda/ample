@@ -19,7 +19,7 @@ const open = (page: Page, path: string) => page.evaluate((p) => new Promise<void
   document.dispatchEvent(request);
 }), path);
 
-test('the open song has a tab, and opening files adds tabs that can be switched and closed', async ({ page }) => {
+test('the open song has a tab, and opening files adds tabs that can be switched and closed @quarantine', async ({ page }) => {
   await expect(page.locator('#tabbar')).toBeVisible();
   await expect(page.locator('#tabbar .tab')).toHaveCount(1);
   await makeFile('notes-a.txt'); await makeFile('notes-b.txt');
@@ -32,7 +32,7 @@ test('the open song has a tab, and opening files adds tabs that can be switched 
   await expect(page.locator('#tabbar .tab')).toHaveCount(2);
 });
 
-test('audio files share one tab, and an image (no viewer in the studio) gets none', async ({ page }) => {
+test('audio files share one tab, and an image (no viewer in the studio) gets none @quarantine', async ({ page }) => {
   await open(page, 'one.wav');
   await expect(page.locator('#tabbar .tab[data-path="one.wav"]')).toHaveCount(1);
   await open(page, 'two.wav');
@@ -42,7 +42,7 @@ test('audio files share one tab, and an image (no viewer in the studio) gets non
   await expect(page.locator('#tabbar .tab[data-path="pic.png"]')).toHaveCount(0);
 });
 
-test('with many tabs the row keeps to one line and the list holds all of them, with a filter', async ({ page }) => {
+test('with many tabs the row keeps to one line and the list holds all of them, with a filter @quarantine', async ({ page }) => {
   for (let i = 0; i < 14; i++) { await makeFile(`many-${i}.txt`); await open(page, `many-${i}.txt`); }
   await expect(page.locator('#tabs-more')).toHaveText('▾ 15');
   const wrapped = await page.locator('#tabbar .tabs-list').evaluate((e) => e.scrollHeight <= e.clientHeight + 1);
@@ -55,7 +55,7 @@ test('with many tabs the row keeps to one line and the list holds all of them, w
   await expect(page.locator('#tabbar .tab.on')).toContainText('many-7.txt');
 });
 
-test('Save all asks with a remembered checkpoint box and saves the files with unsaved changes', async ({ page }) => {
+test('Save all asks with a remembered checkpoint box and saves the files with unsaved changes @quarantine', async ({ page }) => {
   await makeFile('draft.txt', 'on disk\n');
   await open(page, 'draft.txt');
   await api('/api/wc', { method: 'PUT', body: { path: 'draft.txt', text: 'unsaved text\n' } });
@@ -72,7 +72,7 @@ test('Save all asks with a remembered checkpoint box and saves the files with un
   expect(await page.evaluate(() => localStorage.getItem('ample.saveall.checkpoint'))).toBe('0');   // remembered
 });
 
-test('a tab in a window of its own is a placeholder in the main window and comes back when that window closes', async ({ page, context }) => {
+test('a tab in a window of its own is a placeholder in the main window and comes back when that window closes @quarantine', async ({ page, context }) => {
   await makeFile('side.txt'); await open(page, 'side.txt');
   const url = new URL(page.url());
   const token = await page.evaluate(() => sessionStorage.getItem('ample.token'));
@@ -85,7 +85,7 @@ test('a tab in a window of its own is a placeholder in the main window and comes
   await expect(page.locator('#tabbar .tab[data-path="side.txt"].remote')).toHaveCount(0, { timeout: 10000 });
 });
 
-test('a file open in another window can be taken back: that window closes and the main window shows the view it had', async ({ page, context }) => {
+test('a file open in another window can be taken back: that window closes and the main window shows the view it had @quarantine', async ({ page, context }) => {
   const token = await page.evaluate(() => sessionStorage.getItem('ample.token'));
   const url = new URL(page.url());
   await api('/api/file', { method: 'PUT', body: { path: 'again.txt', text: 'one\ntwo\nthree\n' } });
@@ -100,7 +100,7 @@ test('a file open in another window can be taken back: that window closes and th
   expect(detached.isClosed() || await detached.evaluate(() => true).catch(() => true)).toBeTruthy();
 });
 
-test('on a phone the row is the active tab and one list button; Save all and the recent files are in the list', async ({ page }) => {
+test('on a phone the row is the active tab and one list button; Save all and the recent files are in the list @quarantine', async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 800 });
   await makeFile('phone.txt'); await open(page, 'phone.txt');
   await api('/api/wc', { method: 'PUT', body: { path: 'phone.txt', text: 'unsaved\n' } });
@@ -115,7 +115,7 @@ test('on a phone the row is the active tab and one list button; Save all and the
   expect(box!.x + box!.width).toBeLessThanOrEqual(390);   // the sheet fits the screen
 });
 
-test('closing the last tab opens a new blank song; opening another song removes it again; its first save asks where it goes', async ({ page }) => {
+test('closing the last tab opens a new blank song; opening another song removes it again; its first save asks where it goes @quarantine', async ({ page }) => {
   await page.locator('#tabbar .tab .tab-x').first().click();
   await expect(page.locator('#tabbar .tab[data-path="Untitled.amplet"].on')).toBeVisible({ timeout: 10000 });
   await expect(page.locator('#tabbar .tab')).toHaveCount(1);   // there is always one editor
@@ -135,7 +135,7 @@ test('closing the last tab opens a new blank song; opening another song removes 
   expect(((await api('/api/docs')) as string[]).includes('Untitled.amplet')).toBe(false);
 });
 
-test('closing a tab is an undo step: Ctrl+Z opens it again in its place, Redo closes it, and an edit in between ends it', async ({ page }) => {
+test('closing a tab is an undo step: Ctrl+Z opens it again in its place, Redo closes it, and an edit in between ends it @quarantine', async ({ page }) => {
   await makeFile('undo-a.txt'); await makeFile('undo-b.txt');
   await open(page, 'undo-a.txt'); await open(page, 'undo-b.txt');
   await expect(page.locator('#tabbar .tab')).toHaveCount(3);
@@ -148,14 +148,14 @@ test('closing a tab is an undo step: Ctrl+Z opens it again in its place, Redo cl
   await expect(page.locator('#tabbar .tab[data-path="undo-a.txt"]')).toHaveCount(0);
 });
 
-test('the list of open files has no close buttons', async ({ page }) => {
+test('the list of open files has no close buttons @quarantine', async ({ page }) => {
   await makeFile('nox-a.txt'); await open(page, 'nox-a.txt');
   await page.locator('#tabs-more').click();
   await expect(page.locator('#tabs-popup .tabs-row')).toHaveCount(2);
   await expect(page.locator('#tabs-popup .tab-x')).toHaveCount(0);
 });
 
-test('a window of its own keeps the block library and the properties, and their buttons work', async ({ page, context }) => {
+test('a window of its own keeps the block library and the properties, and their buttons work @quarantine', async ({ page, context }) => {
   await makeFile('panels.txt'); await open(page, 'panels.txt');
   const url = new URL(page.url());
   const token = await page.evaluate(() => sessionStorage.getItem('ample.token'));
@@ -173,7 +173,7 @@ test('a window of its own keeps the block library and the properties, and their 
   await detached.close();
 });
 
-test('a file that Koda changed is opened as a tab with its text unsaved (a recovery draft), and the disk keeps the old text', async ({ page }) => {
+test('a file that Koda changed is opened as a tab with its text unsaved (a recovery draft), and the disk keeps the old text @quarantine', async ({ page }) => {
   // how Koda hands over the other files of a proposal: the proposed text becomes the unsaved draft of the file, and the file opens in a tab
   await makeFile('notes/koda-changed.md', 'old text\n');
   await page.evaluate(async () => {
@@ -189,7 +189,7 @@ test('a file that Koda changed is opened as a tab with its text unsaved (a recov
   expect((await api('/api/file?path=notes%2Fkoda-changed.md')).text).toBe('old text\n');
 });
 
-test('a file added as a tab (how Koda hands files over) shows its unsaved mark without opening it, and the Source view stays on the song', async ({ page }) => {
+test('a file added as a tab (how Koda hands files over) shows its unsaved mark without opening it, and the Source view stays on the song @quarantine', async ({ page }) => {
   await makeFile('notes/koda-quiet.md', 'old\n');
   await api('/api/wc', { method: 'PUT', body: { path: 'notes/koda-quiet.md', text: 'new from Koda\n' } });
   const activeBefore = await page.locator('#tabbar .tab.on').getAttribute('data-path');

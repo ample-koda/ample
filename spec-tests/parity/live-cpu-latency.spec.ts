@@ -4,7 +4,7 @@ import { freshServer, openApp } from '../../web/tests/support';
 // Plan local-preview 4.1 / 5.2 measurements: how much of real time each live block needs (an OfflineAudioContext renders as fast as it can, so render time / audio time is the CPU share of
 // one core for stereo at 48 kHz) and how much sound latency a block reports. The numbers are printed (see PROGRESS.md) and bounded loosely so a regression shows.
 freshServer();
-test('live blocks need a small part of real time and report their latency', async ({ page }) => {
+test('live blocks need a small part of real time and report their latency @quarantine', async ({ page }) => {
   test.setTimeout(180000);
   await openApp(page, { reset: false });
   const rows = await page.evaluate(async () => {

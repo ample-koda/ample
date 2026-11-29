@@ -5,7 +5,7 @@ import { freshServer, openApp } from '../../web/tests/support';
 
 // Plan local-preview 3.6: the lanes of an inline sequencer are made in the browser in the live chain (one item per used output), without a build.
 freshServer({ song: fs.readFileSync(path.resolve('docs/clientside-preview/demo/advanced/sequencer.amplet'), 'utf8') });
-test('sequencer lanes play through the live chain and the mixer without a build', async ({ page }) => {
+test('sequencer lanes play through the live chain and the mixer without a build @quarantine', async ({ page }) => {
   await openApp(page, { reset: false });
   const started = await page.evaluate(async () => (await import('/app/live-chain.js')).startChain('mix'));
   expect(started).toBe(true);

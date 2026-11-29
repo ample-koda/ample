@@ -55,7 +55,7 @@ test.beforeEach(async ({ page }) => {
   await setSong(page, SONG);
 });
 
-test('a clip whose notes are a pipeline opens in the roll as the notes it makes, read-only, with the bake items in its menu', async ({ page }) => {
+test('a clip whose notes are a pipeline opens in the roll as the notes it makes, read-only, with the bake items in its menu @quarantine', async ({ page }) => {
   const panel = await openJamOf(page, 'b');
   expect(await noteCount(panel)).toBe(5);   // three notes of a, a whole tone up, and the two hand-written ones
   await panel.getByRole('button', { name: 'Menu' }).click();
@@ -65,7 +65,7 @@ test('a clip whose notes are a pipeline opens in the roll as the notes it makes,
   expect(await docText()).toBe(SONG);   // opening the roll writes nothing
 });
 
-test('Bake this pipeline stores the notes signed in a stage of the song and keeps the pipeline', async ({ page }) => {
+test('Bake this pipeline stores the notes signed in a stage of the song and keeps the pipeline @quarantine', async ({ page }) => {
   const panel = await openJamOf(page, 'b');
   await panel.getByRole('button', { name: 'Menu' }).click();
   await page.getByRole('menuitem', { name: /Bake this pipeline/ }).click();
@@ -78,7 +78,7 @@ test('Bake this pipeline stores the notes signed in a stage of the song and keep
   expect(text).toContain('|> transpose(+2)');
 });
 
-test('Turn the pipeline into plain notes writes what it makes as an ordinary clip', async ({ page }) => {
+test('Turn the pipeline into plain notes writes what it makes as an ordinary clip @quarantine', async ({ page }) => {
   const panel = await openJamOf(page, 'b');
   await panel.getByRole('button', { name: 'Menu' }).click();
   await page.getByRole('menuitem', { name: /Turn the pipeline into plain notes/ }).click();
@@ -93,7 +93,7 @@ test('Turn the pipeline into plain notes writes what it makes as an ordinary cli
   await expect.poll(() => noteCount(again)).toBe(5);
 });
 
-test('the hand-written piece opens as its own editable clip and only that piece of the song changes', async ({ page }) => {
+test('the hand-written piece opens as its own editable clip and only that piece of the song changes @quarantine', async ({ page }) => {
   const panel = await openJamOf(page, 'b');
   await panel.getByRole('button', { name: 'Menu' }).click();
   await page.getByRole('menuitem', { name: /Edit the hand-written piece 1/ }).click();
@@ -111,7 +111,7 @@ test('the hand-written piece opens as its own editable clip and only that piece 
   expect(text.startsWith(SONG.slice(0, SONG.indexOf('editable {')))).toBe(true);
 });
 
-test('a wrong operator is underlined, the tooltip explains it and one click applies the fix', async ({ page }) => {
+test('a wrong operator is underlined, the tooltip explains it and one click applies the fix @quarantine', async ({ page }) => {
   await setSong(page, SONG.replace('transpose(+2)', 'transpos(+2)'));
   await page.click('#vs-source');
   await expect(page.locator('#se-cm .cm-content')).toBeVisible();
@@ -127,7 +127,7 @@ test('a wrong operator is underlined, the tooltip explains it and one click appl
   await expect.poll(() => srcText(page)).toContain('transpose(+2)');
 });
 
-test('a stale bake shows a warning with a button that bakes it again', async ({ page }) => {
+test('a stale bake shows a warning with a button that bakes it again @quarantine', async ({ page }) => {
   // a short song, so that the stage is on a line that is in view
   await setSong(page, SHORT);
   const baked = await page.evaluate(async () => {

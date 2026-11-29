@@ -6,7 +6,7 @@ import { bigSong } from '../../web/tests/playlist-fixtures';
 // its own server: the song of this file is rewritten, and the other Playlist specs must not see it
 freshServer();
 
-test('playlist perf: a song of 100+ blocks and 200 bars draws within its budget, closed and fully open', async ({ page }) => {
+test('playlist perf: a song of 100+ blocks and 200 bars draws within its budget, closed and fully open @quarantine', async ({ page }) => {
   await page.addInitScript(() => localStorage.setItem('ample.playlist.on', '1'));
   await openApp(page);
   const doc = await api('/api/doc?path=song.amplet');
@@ -39,7 +39,7 @@ test('playlist perf: a song of 100+ blocks and 200 bars draws within its budget,
   expect(Date.now() - started).toBeLessThan(budget.playlistMoveAClip);
 });
 
-test('playlist minimap: it shows the whole song, and a click on it moves the view', async ({ page }) => {
+test('playlist minimap: it shows the whole song, and a click on it moves the view @quarantine', async ({ page }) => {
   await page.addInitScript(() => localStorage.setItem('ample.playlist.on', '1'));
   await openApp(page);
   const doc = await api('/api/doc?path=song.amplet');

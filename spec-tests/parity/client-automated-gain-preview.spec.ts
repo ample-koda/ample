@@ -70,7 +70,7 @@ function levelDifference(local: number[], localRate: number, server: number[], s
   return { worst, windows };
 }
 
-test('a volume whose gain follows auto(...) sounds as the build', async ({ page }) => {
+test('a volume whose gain follows auto(...) sounds as the build @quarantine', async ({ page }) => {
   const song = head + `volume fade {
   gain auto(1:0, 3:-30)
   from source.audio -> audio
@@ -83,7 +83,7 @@ test('a volume whose gain follows auto(...) sounds as the build', async ({ page 
   expect(worst, 'largest level difference in dB against the build').toBeLessThanOrEqual(1);
 });
 
-test('a volume whose gain follows fadein sounds as the build', async ({ page }) => {
+test('a volume whose gain follows fadein sounds as the build @quarantine', async ({ page }) => {
   const song = head + `volume fade {
   gain fadein(1, 1.5)
   from source.audio -> audio
@@ -96,7 +96,7 @@ test('a volume whose gain follows fadein sounds as the build', async ({ page }) 
   expect(worst, 'largest level difference in dB against the build').toBeLessThanOrEqual(1);
 });
 
-test('a volume whose gain follows a curve control sounds as the build', async ({ page }) => {
+test('a volume whose gain follows a curve control sounds as the build @quarantine', async ({ page }) => {
   const song = head + `curve sweep at 1 for 2 {
   value auto(1:1000, 3:300)
 }

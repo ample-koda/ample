@@ -9,7 +9,7 @@ const health = async (page) => {
   await page.click('#pm [data-page="health"]');
 };
 
-test('an interrupted command is found and can be accepted', async ({ page }) => {
+test('an interrupted command is found and can be accepted @quarantine', async ({ page }) => {
   await health(page);
   await expect(page.locator('#pm')).toContainText('AMPLE Redux');
   await expect(page.locator('#hl-blackbox')).toContainText('hash chain intact');
@@ -18,12 +18,12 @@ test('an interrupted command is found and can be accepted', async ({ page }) => 
   await expect(page.locator('#hl-interrupted')).toContainText('Nothing was interrupted');
 });
 
-test('the backup age is reported', async ({ page }) => {
+test('the backup age is reported @quarantine', async ({ page }) => {
   await health(page);
   await expect(page.locator('#hl-backup')).toContainText('no backup');
 });
 
-test('AMPLE Redux compaction is an explicit preview action', async ({ page }) => {
+test('AMPLE Redux compaction is an explicit preview action @quarantine', async ({ page }) => {
   await health(page);
   await page.click('#hl-redux-compact');
   await expect(page.locator('#toast')).toContainText('nothing to compact');

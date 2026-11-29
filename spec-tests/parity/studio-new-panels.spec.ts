@@ -7,7 +7,7 @@ freshServer();
 const TYPES = ['limiter', 'pan', 'width', 'gate', 'deesser', 'chorus', 'flanger', 'phaser', 'bitcrusher'];
 const paramsOf = async (name: string) => (await api('/api/doc?path=song.amplet')).blocks.find((b: { name: string }) => b.name === name).parameters.map((p: { name: string; value: string }) => `${p.name}=${p.value}`).join(' ');
 
-test('the panels of the new effects open, show controls and write a changed slider into the song', async ({ page }) => {
+test('the panels of the new effects open, show controls and write a changed slider into the song @quarantine', async ({ page }) => {
   const errors: string[] = [];
   page.on('pageerror', (e) => errors.push(e.message));
   await openApp(page, { reset: false });

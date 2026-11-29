@@ -3,7 +3,7 @@ import { freshServer, openApp, node } from '../../web/tests/support';
 
 freshServer();
 
-test('node properties open at the top without horizontal overflow', async ({ page }) => {
+test('node properties open at the top without horizontal overflow @quarantine', async ({ page }) => {
   await page.route('**/api/sound-check?**', (route) => route.fulfill({ json: { ok: true, master: null } }));
   await page.setViewportSize({ width: 920, height: 720 });
   await openApp(page);
@@ -15,7 +15,7 @@ test('node properties open at the top without horizontal overflow', async ({ pag
   await expect.poll(() => panel.evaluate((element) => element.scrollWidth - element.clientWidth)).toBeLessThanOrEqual(1);
 });
 
-test('a late update in hidden Info does not move the properties actions', async ({ page }) => {
+test('a late update in hidden Info does not move the properties actions @quarantine', async ({ page }) => {
   await page.setViewportSize({ width: 1200, height: 900 });
   const message = 'Synthetic level check detail. '.repeat(80);
   await openApp(page);

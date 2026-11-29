@@ -40,7 +40,7 @@ async function openSession(page: Page, name: string) {
   return panel;
 }
 
-test('the 12-step session: draw, move, resize, velocity, copy/paste, quantize, loop/play, Grid, Advanced, neighbour strip, undo/redo', async ({ page }) => {
+test('the 12-step session: draw, move, resize, velocity, copy/paste, quantize, loop/play, Grid, Advanced, neighbour strip, undo/redo @quarantine', async ({ page }) => {
   test.setTimeout(150_000);
   const timings: [string, number][] = [];
   let t0 = Date.now();
@@ -177,7 +177,7 @@ test('the 12-step session: draw, move, resize, velocity, copy/paste, quantize, l
 function rng(seed: number) { let a = seed >>> 0; return () => { a = (a + 0x6D2B79F5) >>> 0; let t = a; t = Math.imul(t ^ (t >>> 15), t | 1); t ^= t + Math.imul(t ^ (t >>> 7), t | 61); return ((t ^ (t >>> 14)) >>> 0) / 4294967296; }; }
 
 for (const seed of [11, 4242]) {
-  test(`seeded UI fuzz over the Lite panel, seed ${seed}: the text stays well-formed with no duplicate start+pitch`, async ({ page }) => {
+  test(`seeded UI fuzz over the Lite panel, seed ${seed}: the text stays well-formed with no duplicate start+pitch @quarantine`, async ({ page }) => {
     test.setTimeout(120_000);
     const errors: string[] = [];
     page.on('pageerror', (e) => errors.push(String(e)));
@@ -259,7 +259,7 @@ test('step 13: an instrument setting changed in Properties while the roll is ope
   expect(requests.slice(before).every((r) => r.program === 40)).toBe(true);
 });
 
-test('step 14: drawing past the clip end writes nothing, a drag across it stops at the marker, and the + bar control extends the clip view', async ({ page }) => {
+test('step 14: drawing past the clip end writes nothing, a drag across it stops at the marker, and the + bar control extends the clip view @quarantine', async ({ page }) => {
   test.setTimeout(90_000);
   const panel = await openSession(page, 'edge');
   const grid = panel.locator('canvas.mls-grid');

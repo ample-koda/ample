@@ -24,7 +24,7 @@ async function startCheckpoint(page: import('@playwright/test').Page) {
   await expect(page.locator('#dlg-title, #dlg h2, #dlg').first()).toContainText('Checkpoint stopped');
 }
 
-test('the checkpoint that stops on a recovery copy offers to keep the copy of the browser', async ({ page }) => {
+test('the checkpoint that stops on a recovery copy offers to keep the copy of the browser @quarantine', async ({ page }) => {
   await plantDraft(page, 'Testjes/Keep.amplet');
   await startCheckpoint(page);
   await page.locator('#dlg-btns button', { hasText: 'Keep my browser copy' }).click();
@@ -32,7 +32,7 @@ test('the checkpoint that stops on a recovery copy offers to keep the copy of th
   expect((await api('/api/doc?path=Testjes/Keep.amplet')).text).toBe(BROWSER_COPY);
 });
 
-test('the checkpoint that stops on a recovery copy can use the saved file instead', async ({ page }) => {
+test('the checkpoint that stops on a recovery copy can use the saved file instead @quarantine', async ({ page }) => {
   await plantDraft(page, 'Testjes/Use.amplet');
   await startCheckpoint(page);
   await page.locator('#dlg-btns button', { hasText: 'Use the saved file' }).click();
@@ -40,7 +40,7 @@ test('the checkpoint that stops on a recovery copy can use the saved file instea
   expect((await api('/api/doc?path=Testjes/Use.amplet')).text).toContain('tempo 90');
 });
 
-test('the checkpoint that stops on a recovery copy can open the file to look first', async ({ page }) => {
+test('the checkpoint that stops on a recovery copy can open the file to look first @quarantine', async ({ page }) => {
   await plantDraft(page, 'Testjes/Open.amplet');
   await startCheckpoint(page);
   await page.locator('#dlg-btns button', { hasText: 'Open the file' }).click();

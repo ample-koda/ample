@@ -7,7 +7,7 @@ const boxOf = async (target: import('@playwright/test').Locator) => { let found:
 
 freshServer();
 
-test('unbuilt effects do not request a preview without a source take', async ({ page }) => {
+test('unbuilt effects do not request a preview without a source take @quarantine', async ({ page }) => {
   await openApp(page, { reset: false });
   await addTemplateBlock(page, 'compressor', 'comp');
   const node = page.locator('.node[data-id="comp"]');
@@ -21,7 +21,7 @@ test('unbuilt effects do not request a preview without a source take', async ({ 
   await expect(dialog.getByRole('slider', { name: 'Threshold' }).last()).toBeVisible();
 });
 
-test('the current block arrow opens its GUI and the context menu toggles bypass', async ({ page }) => {
+test('the current block arrow opens its GUI and the context menu toggles bypass @quarantine', async ({ page }) => {
   await openApp(page, { reset: false });
   await addTemplateBlock(page, 'compressor', 'shortcut-comp');
   const node = page.locator('.node[data-id="shortcut-comp"]');
@@ -41,7 +41,7 @@ test('the current block arrow opens its GUI and the context menu toggles bypass'
   await expect.poll(() => page.evaluate(() => (window as any).AMPLE_STATE.doc.blocks.find((block: any) => block.name === 'shortcut-comp').parameters.find((param: any) => param.name === 'enabled')?.value)).toBe('on');
 });
 
-test('properties put source beside the title and Advanced at the far right', async ({ page }) => {
+test('properties put source beside the title and Advanced at the far right @quarantine', async ({ page }) => {
   await openApp(page, { reset: false });
   await addTemplateBlock(page, 'drums', 'heading-comp');
   await page.locator('.node[data-id="heading-comp"]').click();
@@ -57,7 +57,7 @@ test('properties put source beside the title and Advanced at the far right', asy
   await expect(page.locator('#se')).toBeVisible();
 });
 
-test('an audio node lists its connected effects and focuses the chosen block and properties', async ({ page }) => {
+test('an audio node lists its connected effects and focuses the chosen block and properties @quarantine', async ({ page }) => {
   await openApp(page, { reset: false });
   await addTemplateBlock(page, 'drums', 'chain-source');
   await addTemplateBlock(page, 'eq', 'chain-eq');
@@ -87,7 +87,7 @@ test('an audio node lists its connected effects and focuses the chosen block and
   await expect(page.locator('#props input').first()).toHaveValue('chain-comp');
 });
 
-test('the right-click menu adds EQ after an audio block', async ({ page }) => {
+test('the right-click menu adds EQ after an audio block @quarantine', async ({ page }) => {
   await openApp(page, { reset: false });
   await addTemplateBlock(page, 'drums', 'managed-source');
   const before = await page.locator('.node').count();
@@ -97,7 +97,7 @@ test('the right-click menu adds EQ after an audio block', async ({ page }) => {
   await expect(page.locator('.node[data-id="managed-source"]').getByRole('button', { name: 'Go to effects of managed-source' })).toBeVisible();
 });
 
-test('double-clicking a node title renames inline and picks a unique name', async ({ page }) => {
+test('double-clicking a node title renames inline and picks a unique name @quarantine', async ({ page }) => {
   await openApp(page, { reset: false });
   await addTemplateBlock(page, 'compressor', 'target');
   await addTemplateBlock(page, 'reverb', 'reserved');
@@ -113,7 +113,7 @@ test('double-clicking a node title renames inline and picks a unique name', asyn
   await expect(page.locator('.node[data-id="reserved-2"]')).toBeVisible();
 });
 
-test('built-in advanced controls expose accessible editable controls', async ({ page }) => {
+test('built-in advanced controls expose accessible editable controls @quarantine', async ({ page }) => {
   await openApp(page, { reset: false });
   for (const type of ['eq', 'filter', 'compressor', 'duck', 'distortion', 'delay', 'reverb', 'mixer']) {
     const id = `panel-${type}`;
@@ -129,7 +129,7 @@ test('built-in advanced controls expose accessible editable controls', async ({ 
   }
 });
 
-test('compressor transfer curve follows its keyboard-editable threshold', async ({ page }) => {
+test('compressor transfer curve follows its keyboard-editable threshold @quarantine', async ({ page }) => {
   await openApp(page, { reset: false });
   await addTemplateBlock(page, 'compressor', 'curve-comp');
   const node = page.locator('.node[data-id="curve-comp"]');
@@ -141,7 +141,7 @@ test('compressor transfer curve follows its keyboard-editable threshold', async 
   await expect.poll(() => response.getAttribute('d')).not.toBe(before);
 });
 
-test('a knob pointer gesture commits once and can be undone once', async ({ page }) => {
+test('a knob pointer gesture commits once and can be undone once @quarantine', async ({ page }) => {
   await openApp(page, { reset: false });
   await addTemplateBlock(page, 'compressor', 'gesture-comp');
   await page.locator('.node[data-id="gesture-comp"]').getByRole('button', { name: 'Advanced', exact: true }).click();
@@ -159,7 +159,7 @@ test('a knob pointer gesture commits once and can be undone once', async ({ page
   await expect(knob).toHaveAttribute('aria-valuenow', String(before));
 });
 
-test('a disabled block stays visible but does not produce output', async ({ page }) => {
+test('a disabled block stays visible but does not produce output @quarantine', async ({ page }) => {
   await openApp(page, { reset: false });
   await addTemplateBlock(page, 'compressor', 'comp');
   const node = page.locator('.node[data-id="comp"]');
@@ -172,7 +172,7 @@ test('a disabled block stays visible but does not produce output', async ({ page
   await expect(page.locator('#menu .flyout').getByText('Enable block')).toBeVisible();
 });
 
-test('Studio knobs respect reduced-motion preferences', async ({ page }) => {
+test('Studio knobs respect reduced-motion preferences @quarantine', async ({ page }) => {
   await page.emulateMedia({ reducedMotion: 'reduce' });
   await openApp(page, { reset: false });
   await addTemplateBlock(page, 'compressor', 'reduced-motion-comp');

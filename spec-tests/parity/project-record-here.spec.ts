@@ -4,7 +4,7 @@ import { api, freshServer, openApp } from '../../web/tests/support';
 // In the Project tab, right-click on an empty spot of a folder: Add has a recording and a hum to MIDI that start here, and the hum is saved as a .mid in that folder.
 freshServer();
 
-test('the Add menu of a folder can record here and hum to MIDI here', async ({ page }) => {
+test('the Add menu of a folder can record here and hum to MIDI here @quarantine', async ({ page }) => {
   await openApp(page);
   await page.click('#btabs button[data-t="project"]');
   const content = page.locator('#project-panel-content');

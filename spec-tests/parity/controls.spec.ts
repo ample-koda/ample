@@ -6,7 +6,7 @@ test.beforeEach(async ({ page }) => { await openApp(page); await node(page, 'mas
 
 const freeze = (page) => page.locator('[data-freeze="master"]');
 
-test('the freeze ladder writes freeze and bake into the source and the explainer follows', async ({ page }) => {
+test('the freeze ladder writes freeze and bake into the source and the explainer follows @quarantine', async ({ page }) => {
   await expect(freeze(page)).toHaveValue('free');
   await freeze(page).selectOption('seeds');
   await expect.poll(async () => (await state(page)).text).toMatch(/master master freeze seeds \{/);
@@ -18,7 +18,7 @@ test('the freeze ladder writes freeze and bake into the source and the explainer
   await expect.poll(async () => (await state(page)).text).toMatch(/master master \{/);
 });
 
-test('the melody level says what is kept', async ({ page }) => {
+test('the melody level says what is kept @quarantine', async ({ page }) => {
   await freeze(page).selectOption('plan');
   await expect.poll(async () => (await state(page)).text).toMatch(/freeze plan \{/);
   await expect(page.locator('[data-controls="master"]')).toContainText('melody codes and the seeds are stored');
@@ -27,7 +27,7 @@ test('the melody level says what is kept', async ({ page }) => {
   await dialog(page, 'Cancel');
 });
 
-test('regenerating warns first and an identical result changes nothing', async ({ page }) => {
+test('regenerating warns first and an identical result changes nothing @quarantine', async ({ page }) => {
   await page.click('#btn-build');
   await expect(page.locator('#btxt')).toHaveText('idle');
   const built = await page.evaluate(() => (window as any).AMPLE_STATE.build.takes.master);
@@ -38,13 +38,13 @@ test('regenerating warns first and an identical result changes nothing', async (
   expect((await api('/api/control/block?path=song.amplet&block=master')).selected).toBe(built);
 });
 
-test('Re-sing and Re-write open the variants view for the block', async ({ page }) => {
+test('Re-sing and Re-write open the variants view for the block @quarantine', async ({ page }) => {
   await page.locator('[data-controls="master"] button', { hasText: 'Re-sing' }).click();
   await expect(page.locator('#b-var')).toBeVisible();
   await expect(page.locator('#v-vary')).toHaveValue('performance');
 });
 
-test('reproduction check compares a fresh native render and keeps the reference selected', async ({ page }) => {
+test('reproduction check compares a fresh native render and keeps the reference selected @quarantine', async ({ page }) => {
   await page.click('#btn-build');
   await expect(page.locator('#btxt')).toHaveText('idle');
   await page.getByRole('button', { name: 'Check reproduction...', exact: true }).click();

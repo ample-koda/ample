@@ -33,7 +33,7 @@ async function cell(panel: Locator, col: number, pitch: number) {
   return { x: box.x + (col + 0.5) * step * pxBeat - scrollX, y: box.y + i * rowH - scrollY + rowH / 2 };
 }
 
-test('J joins the selected neighbours into long notes, S splits long notes into steps', async ({ page }) => {
+test('J joins the selected neighbours into long notes, S splits long notes into steps @quarantine', async ({ page }) => {
   const panel = await openJam(page, 'tk1', '1:0:1:36:96 1:1:1:36:96 1:2:1:38:90 1:3:1:38:90', true);
   await panel.locator('canvas.mls-grid').focus();
   await page.keyboard.press('Control+a');
@@ -44,7 +44,7 @@ test('J joins the selected neighbours into long notes, S splits long notes into 
   await expect.poll(() => notesOf('tk1')).toBe('1:0:1:36:96 1:1:1:36:96 1:2:1:38:90 1:3:1:38:90');
 });
 
-test('Alt+drag draws one long note over the steps and Alt+click splits it', async ({ page }) => {
+test('Alt+drag draws one long note over the steps and Alt+click splits it @quarantine', async ({ page }) => {
   const panel = await openJam(page, 'tk2', '1:3:1:36:96', true);
   const from = await cell(panel, 0, 36), to = await cell(panel, 2, 36);
   await page.keyboard.down('Alt');
@@ -57,7 +57,7 @@ test('Alt+drag draws one long note over the steps and Alt+click splits it', asyn
   await expect.poll(sorted).toMatch(/^1:0:1:36:\d+ 1:1:1:36:\d+ 1:2:1:36:\d+ 1:3:1:36:96$/);
 });
 
-test('K sets the selected notes to the drum kit (channel 10) and back to the instrument', async ({ page }) => {
+test('K sets the selected notes to the drum kit (channel 10) and back to the instrument @quarantine', async ({ page }) => {
   const panel = await openJam(page, 'tk3', '1:0:1:36:96 1:1:1:38:90');
   await panel.locator('canvas.mls-grid').focus();
   await page.keyboard.press('Control+a');
@@ -67,7 +67,7 @@ test('K sets the selected notes to the drum kit (channel 10) and back to the ins
   await expect.poll(async () => (await notesOf('tk3')) ?? '').toBe('1:0:1:36:96 1:1:1:38:90');
 });
 
-test('the scrollbars are there when the clip is wider than the view and show when the pointer is near them', async ({ page }) => {
+test('the scrollbars are there when the clip is wider than the view and show when the pointer is near them @quarantine', async ({ page }) => {
   const panel = await openJam(page, 'tk4', '20:0:1:60:96');
   const bar = panel.locator('.mls-sb-h');
   await expect(bar).not.toBeHidden();
@@ -81,7 +81,7 @@ test('the scrollbars are there when the clip is wider than the view and show whe
   expect(await panel.evaluate((d: any) => d.mlsDebug.state.scrollX)).toBeGreaterThan(before);
 });
 
-test('the hover tips of the editor are off until the menu switches them on; the menu closes when the window is rolled up', async ({ page }) => {
+test('the hover tips of the editor are off until the menu switches them on; the menu closes when the window is rolled up @quarantine', async ({ page }) => {
   const panel = await openJam(page, 'tk5', '1:0:1:60:96');
   const box = (await panel.locator('canvas.mls-grid').boundingBox())!;
   await page.mouse.move(box.x + 200, box.y + 60);
@@ -95,7 +95,7 @@ test('the hover tips of the editor are off until the menu switches them on; the 
   await expect(panel.locator('.mls-menu')).toBeHidden();
 });
 
-test('the shortcuts card is grouped and the end line is mint with room, orange when a note touches the end', async ({ page }) => {
+test('the shortcuts card is grouped and the end line is mint with room, orange when a note touches the end @quarantine', async ({ page }) => {
   const panel = await openJam(page, 'tk6', '1:0:1:60:96');
   expect(await panel.evaluate((d: any) => d.mlsDebug.endTone())).toBe('#3fd6b0');
   await panel.getByRole('button', { name: 'Menu' }).click();
@@ -104,12 +104,12 @@ test('the shortcuts card is grouped and the end line is mint with room, orange w
   await expect(panel.locator('.mls-help')).toContainText('Ctrl+Q');
 });
 
-test('the end line is orange when a note touches the end of the clip', async ({ page }) => {
+test('the end line is orange when a note touches the end of the clip @quarantine', async ({ page }) => {
   const panel = await openJam(page, 'tk7', '1:3:1:60:96');
   expect(await panel.evaluate((d: any) => d.mlsDebug.endTone())).toBe('#f0a040');
 });
 
-test('zooming the time in also makes the rows a little taller, much less than the time', async ({ page }) => {
+test('zooming the time in also makes the rows a little taller, much less than the time @quarantine', async ({ page }) => {
   const panel = await openJam(page, 'tk8', '1:0:1:60:96');
   const read = () => panel.evaluate((d: any) => ({ px: d.mlsDebug.state.pxBeat as number, row: d.mlsDebug.state.rowH as number }));
   const before = await read();

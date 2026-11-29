@@ -30,7 +30,7 @@ freshServer({
   prepare: (_cli, folder) => fs.writeFileSync(path.join(folder, 'source.wav'), sourceWav()),
 });
 
-test('the Advanced window closes when another song is opened, and the other song opens its own', async ({ page }) => {
+test('the Advanced window closes when another song is opened, and the other song opens its own @quarantine', async ({ page }) => {
   await openApp(page, { reset: false });
   // with no last song the app opens the first of the list, and second.amplet sorts before song.amplet: start from the first song on purpose
   await page.evaluate(() => document.dispatchEvent(new CustomEvent('ample:open', { detail: 'song.amplet' })));

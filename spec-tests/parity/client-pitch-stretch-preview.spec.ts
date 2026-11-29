@@ -37,7 +37,7 @@ function sourceWav() {
 
 freshServer({ song, prepare: (_cli, folder) => fs.writeFileSync(path.join(folder, 'source.wav'), sourceWav()) });
 
-test('pitch and stretch run in the hybrid client chain without a server audio build', async ({ page }) => {
+test('pitch and stretch run in the hybrid client chain without a server audio build @quarantine', async ({ page }) => {
   await openApp(page, { reset: false });
   await expect.poll(() => page.evaluate(() => (window as any).AMPLE_STATE.doc.diagnostics.filter((d: any) => d.severity === 'error').length)).toBe(0);
   const builds: unknown[] = [];

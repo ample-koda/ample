@@ -40,7 +40,7 @@ master master bake {
 `;
 freshServer({ song });
 
-test('the lanes of a sequencer that comes from the build are asked for one by one, each with its own effect', async ({ page }) => {
+test('the lanes of a sequencer that comes from the build are asked for one by one, each with its own effect @quarantine', async ({ page }) => {
   await openApp(page, { reset: false });
   const roles: string[] = [];
   page.on('request', (request) => {

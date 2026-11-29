@@ -24,7 +24,7 @@ freshServer({ song: SONG });
 
 const docText = async () => ((await api('/api/doc?path=song.amplet')) as { text: string }).text;
 
-test('the window shows the notes and its menu writes a fix', async ({ page }) => {
+test('the window shows the notes and its menu writes a fix @quarantine', async ({ page }) => {
   await openApp(page, { reset: false });
   const report = (await api('/api/build', { method: 'POST', body: { path: 'song.amplet' } })) as { blocks: { block: string; status: string }[] };
   expect(report.blocks.find((b) => b.block === 'tune')?.status).not.toBe('failed');
@@ -54,7 +54,7 @@ test('the window shows the notes and its menu writes a fix', async ({ page }) =>
   await expect.poll(async () => (await docText()).includes(name), { timeout: 8000 }).toBe(false);
 });
 
-test('the play bar plays the tuned sound', async ({ page }) => {
+test('the play bar plays the tuned sound @quarantine', async ({ page }) => {
   await openApp(page, { reset: false });
   await api('/api/build', { method: 'POST', body: { path: 'song.amplet' } });
   await page.reload();

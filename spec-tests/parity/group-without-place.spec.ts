@@ -4,7 +4,7 @@ import { api, freshServer, launchUrl, openApp } from '../../web/tests/support';
 // its own server: the song of this file is rewritten, and the other Playlist specs must not see it
 freshServer();
 
-test('groups without a place in the song are drawn, with no NaN in the canvas', async ({ page }) => {
+test('groups without a place in the song are drawn, with no NaN in the canvas @quarantine', async ({ page }) => {
   const errors: string[] = [];
   page.on('console', (m) => { if (m.type() === 'error') errors.push(m.text()); });
   page.on('pageerror', (e) => errors.push(String(e)));

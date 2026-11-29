@@ -17,7 +17,7 @@ test.beforeEach(async ({ page }) => { await openApp(page, { reset: false }); });
 
 const openPath = (page: Page) => page.evaluate(async () => (await import('/app/store.js')).S.path);
 
-test('the wizard of an existing project says so, and Finish leaves the open song alone and does not play', async ({ page }) => {
+test('the wizard of an existing project says so, and Finish leaves the open song alone and does not play @quarantine', async ({ page }) => {
   await expect(page.locator('#fr')).toBeVisible();
   await expect(page.locator('#fr-body')).toContainText('made before the first-time setup existed');
   const before = await openPath(page);

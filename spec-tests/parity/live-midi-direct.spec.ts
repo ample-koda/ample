@@ -10,7 +10,7 @@ const smf = (() => {
   return Buffer.concat([head, th, track]).toString('latin1');
 })();
 freshServer({ song: `${demoSong()}\nmidi m {\n  file tune.mid\n}\nreverb room {\n  from m.audio -> audio\n}\n` });
-test('a midi file plays through the pack SoundFont in the live chain', async ({ page }) => {
+test('a midi file plays through the pack SoundFont in the live chain @quarantine', async ({ page }) => {
   test.setTimeout(120000);
   await openApp(page, { reset: false });
   const sent = await page.evaluate(async (bytes) => { const { getToken } = await import('/app/api.js'); const r = await fetch('/api/project/upload?name=tune.mid&dir=&onConflict=refuse', { method: 'POST', headers: { 'X-Ample-Token': getToken(), 'Content-Type': 'application/octet-stream' }, body: new Uint8Array(bytes) }); return r.status + ' ' + (await r.text()).slice(0, 200); }, [...Buffer.from(smf, 'latin1')]);

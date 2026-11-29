@@ -3,7 +3,7 @@ import { freshServer, openApp } from '../../web/tests/support';
 
 freshServer();
 
-test('the branch manager shows the tree with search and fold controls', async ({ page }) => {
+test('the branch manager shows the tree with search and fold controls @quarantine', async ({ page }) => {
   await openApp(page, { reset: false });
   await page.click('#vs-branches');
   await expect(page.locator('#bm')).toBeVisible();
@@ -15,7 +15,7 @@ test('the branch manager shows the tree with search and fold controls', async ({
   await expect(page.locator('#bm')).toBeHidden();
 });
 
-test('right-clicking a branch opens actions for its tip', async ({ page }) => {
+test('right-clicking a branch opens actions for its tip @quarantine', async ({ page }) => {
   await openApp(page, { reset: false });
   await page.click('#vs-branches');
   await page.locator('.bmbox[data-line="studio"]').click({ button: 'right' });

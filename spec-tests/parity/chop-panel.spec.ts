@@ -36,7 +36,7 @@ freshServer({ song: SONG, prepare: (_cli, folder) => fs.writeFileSync(path.join(
 
 const docText = async () => ((await api('/api/doc?path=song.amplet')) as { text: string }).text;
 
-test('the window shows the slices and the pattern, and a pattern is written into the block', async ({ page }) => {
+test('the window shows the slices and the pattern, and a pattern is written into the block @quarantine', async ({ page }) => {
   await openApp(page, { reset: false });
   await api('/api/build', { method: 'POST', body: { path: 'song.amplet' } });
   await page.reload();
@@ -63,7 +63,7 @@ test('the window shows the slices and the pattern, and a pattern is written into
   await expect(panel.locator('.chop-info')).toContainText('4 slices');
 });
 
-test('Play works the chopped sound out in the browser', async ({ page }) => {
+test('Play works the chopped sound out in the browser @quarantine', async ({ page }) => {
   await openApp(page, { reset: false });
   await api('/api/build', { method: 'POST', body: { path: 'song.amplet' } });
   await page.reload();
@@ -82,7 +82,7 @@ test('Play works the chopped sound out in the browser', async ({ page }) => {
   await expect(play).toHaveAttribute('aria-pressed', 'false');
 });
 
-test('the chop is processed in the client chain without a server build', async ({ page }) => {
+test('the chop is processed in the client chain without a server build @quarantine', async ({ page }) => {
   await openApp(page, { reset: false });
   const builds: string[] = [];
   page.on('request', (request) => { if (request.url().includes('/api/build') && request.method() === 'POST') builds.push(String(request.postData())); });

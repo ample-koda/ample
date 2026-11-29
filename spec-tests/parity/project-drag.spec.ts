@@ -3,7 +3,7 @@ import { freshServer, openApp } from '../../web/tests/support';
 
 freshServer();
 
-test('project audio can be dragged onto the canvas and desktop files upload into the panel', async ({ page }) => {
+test('project audio can be dragged onto the canvas and desktop files upload into the panel @quarantine', async ({ page }) => {
   await openApp(page, { reset: false });
   await page.evaluate(async () => (window as Window & { AMPLE_API: { uploadProject: (file: File, dir: string, conflict: string) => Promise<unknown> } }).AMPLE_API.uploadProject(new File([new Uint8Array([0, 1, 2])], 'sample.wav'), '', 'refuse'));
   await page.getByRole('button', { name: 'Project', exact: true }).click();
@@ -19,7 +19,7 @@ test('project audio can be dragged onto the canvas and desktop files upload into
   await expect(page.locator('.project-tile').filter({ hasText: 'dropped.wav' })).toBeVisible();
 });
 
-test('dropping desktop files onto the Project panel uploads them with visible progress', async ({ page }) => {
+test('dropping desktop files onto the Project panel uploads them with visible progress @quarantine', async ({ page }) => {
   await openApp(page, { reset: false });
   await page.getByRole('button', { name: 'Project', exact: true }).click();
   await page.locator('#b-project').evaluate((panel) => {

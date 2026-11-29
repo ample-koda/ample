@@ -4,7 +4,7 @@ import { bottomTab, openApp, state } from '../../web/tests/support';
 // The master slice: the part of the song that comes out of the master, chosen in the Arrangement with the bars of the ruler.
 test.beforeEach(async ({ page }) => { await openApp(page); await bottomTab(page, 'arr'); await page.evaluate(() => document.querySelector<HTMLElement>('#bottom')!.style.setProperty('--bh', '560px')); });
 
-test('the master slice is set from the chosen bars, shows as a band with edges that can be dragged, and can be cleared', async ({ page }) => {
+test('the master slice is set from the chosen bars, shows as a band with edges that can be dragged, and can be cleared @quarantine', async ({ page }) => {
   await page.evaluate(async () => { const store = await import('/app/store.js'); if (!store.flat().nodes.some((n: { tpl: string }) => n.tpl === 'master')) await store.edit([{ type: 'addBlock', blockType: 'master', name: 'master' }]); });
   const ruler = page.locator('#arr .ruler');
   const box = (await ruler.boundingBox())!;

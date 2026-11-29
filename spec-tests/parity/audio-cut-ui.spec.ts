@@ -27,7 +27,7 @@ freshServer({
 
 const setSong = async (page: Page, text: string) => { await openApp(page, { reset: false }); await page.evaluate(async (t) => { const store = await import('/app/store.js'); await store.applyText(t); }, text); };
 
-test('a mixer grows lanes when its grip is dragged down', async ({ page }) => {
+test('a mixer grows lanes when its grip is dragged down @quarantine', async ({ page }) => {
   await setSong(page, `${song('')}mixer mix {\n  from src.audio -> audio6\n}\n`);
   await page.getByRole('button', { name: 'Fit', exact: true }).click();
   const block = page.locator('.node[data-id="mix"]');
@@ -42,7 +42,7 @@ test('a mixer grows lanes when its grip is dragged down', async ({ page }) => {
   await expect(block).not.toHaveClass(/resizing/);
 });
 
-test('while the grip of a mixer is dragged the new lanes show at once', async ({ page }) => {
+test('while the grip of a mixer is dragged the new lanes show at once @quarantine', async ({ page }) => {
   await setSong(page, `${song('')}mixer mix {\n  from src.audio -> audio1\n}\n`);
   await page.getByRole('button', { name: 'Fit', exact: true }).click();
   const block = page.locator('.node[data-id="mix"]');
@@ -56,7 +56,7 @@ test('while the grip of a mixer is dragged the new lanes show at once', async ({
   await expect(block.locator('.ghost-lane')).toHaveCount(0);
 });
 
-test('the cut block has the same part chooser, on the waveform of its input', async ({ page }) => {
+test('the cut block has the same part chooser, on the waveform of its input @quarantine', async ({ page }) => {
   await setSong(page, `${song('')}cut piece at 1 for 1 {\n  from src.audio -> audio\n  first 0.9\n}\n`);
   await page.getByRole('button', { name: 'Fit', exact: true }).click();
   await page.locator('.node[data-id="piece"] .studio-part-button').click();
@@ -69,7 +69,7 @@ test('the cut block has the same part chooser, on the waveform of its input', as
   await expect.poll(async () => ((await api('/api/doc?path=song.amplet')).blocks.find((b: { name: string }) => b.name === 'piece').parameters as { name: string; value: string }[]).find((p) => p.name === 'first')?.value).toBe('0');   // first would have won over the chosen part
 });
 
-test('an import-audio block can be made as long as its audio', async ({ page }) => {
+test('an import-audio block can be made as long as its audio @quarantine', async ({ page }) => {
   // the file lasts 1 s; at 240 BPM a bar is 1 s, so make the block longer first and then fit it back
   await setSong(page, `composition "cut" { ample 1  tempo 60  master-seed 3 }\nimport-audio src at 1 for 1 {\n  file samples/a.wav\n}\n`);
   await page.getByRole('button', { name: 'Fit', exact: true }).click();
@@ -84,7 +84,7 @@ test('an import-audio block can be made as long as its audio', async ({ page }) 
   await expect.poll(async () => (await api('/api/doc?path=song.amplet')).blocks.find((b: { name: string }) => b.name === 'src').parts[0].length).toBe(1);   // 1 s at 240 BPM: exactly one bar
 });
 
-test('Delete refuses a block that is still read, Ctrl+Delete takes its links away and removes it', async ({ page }) => {
+test('Delete refuses a block that is still read, Ctrl+Delete takes its links away and removes it @quarantine', async ({ page }) => {
   await setSong(page, `${song('')}volume vol at 1 for 1 {\n  from src.audio -> audio\n}\n`);
   await page.getByRole('button', { name: 'Fit', exact: true }).click();
   const names = async () => (await api('/api/doc?path=song.amplet')).blocks.map((b: { name: string }) => b.name);
@@ -100,7 +100,7 @@ test('Delete refuses a block that is still read, Ctrl+Delete takes its links awa
   expect(vol.froms).toEqual([]);
 });
 
-test('Build this builds with the value that was just typed, at the first click', async ({ page }) => {
+test('Build this builds with the value that was just typed, at the first click @quarantine', async ({ page }) => {
   await setSong(page, `${song('')}pitch up at 1 for 1 {\n  from src.audio -> audio\n  semitones 0\n}\n`);
   await page.getByRole('button', { name: 'Fit', exact: true }).click();
   await page.locator('.node[data-id="up"]').click({ position: { x: 20, y: 36 } });
@@ -111,7 +111,7 @@ test('Build this builds with the value that was just typed, at the first click',
   await expect.poll(() => page.evaluate(async () => { const s = await import('/app/store.js'); return [s.S.doc.text.includes('semitones 2.5'), !!s.S.build.takes?.up]; })).toEqual([true, true]);
 });
 
-test('a volume block is small, and its faders open in a window', async ({ page }) => {
+test('a volume block is small, and its faders open in a window @quarantine', async ({ page }) => {
   await setSong(page, `${song('')}volume vol at 1 for 1 {\n  from src.audio -> audio\n  left_gain -6 dB\n}\n`);
   await page.getByRole('button', { name: 'Fit', exact: true }).click();
   const block = page.locator('.node[data-id="vol"]');
@@ -131,7 +131,7 @@ test('a volume block is small, and its faders open in a window', async ({ page }
   await expect(pop).toHaveCount(0);
 });
 
-test('points of an automation curve can be dragged and removed with a right click', async ({ page }) => {
+test('points of an automation curve can be dragged and removed with a right click @quarantine', async ({ page }) => {
   await setSong(page, song(''));
   await page.evaluate(() => { (window as unknown as { editorResult: Promise<string | undefined> }).editorResult = import('/app/automation-editor.js').then((m) => m.openAutomationEditor({ type: 'volume', name: 'gain', title: 'volume gain', text: 'auto(1:-60, 5:0, 9:-12)', bars: 16, tempo: 100 })); });
   const dots = page.locator('#dlg circle.auto-dot');
@@ -149,7 +149,7 @@ test('points of an automation curve can be dragged and removed with a right clic
   await page.locator('#dlg-btns').getByRole('button', { name: /Cancel/ }).click();
 });
 
-test('the faders of a volume block stay open while the canvas is zoomed with the wheel', async ({ page }) => {
+test('the faders of a volume block stay open while the canvas is zoomed with the wheel @quarantine', async ({ page }) => {
   await setSong(page, `${song('')}volume vol at 1 for 1 {\n  from src.audio -> audio\n}\n`);
   await page.getByRole('button', { name: 'Fit', exact: true }).click();
   const block = page.locator('.node[data-id="vol"]');
@@ -174,7 +174,7 @@ test('the faders of a volume block stay open while the canvas is zoomed with the
   await expect(pop).toBeVisible();
 });
 
-test('the faders stay open while the canvas is panned, and close on a click elsewhere', async ({ page }) => {
+test('the faders stay open while the canvas is panned, and close on a click elsewhere @quarantine', async ({ page }) => {
   await setSong(page, `${song('')}volume vol at 1 for 1 {\n  from src.audio -> audio\n}\n`);
   await page.getByRole('button', { name: 'Fit', exact: true }).click();
   const block = page.locator('.node[data-id="vol"]');

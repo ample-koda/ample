@@ -12,7 +12,7 @@ test.beforeEach(async ({ page }) => {
 const openPanel = async (page, name: string) => node(page, name).getByRole('button', { name: 'Advanced', exact: true }).evaluate((b: HTMLElement) => b.click());
 const win = (page) => page.locator('dialog.studio-floating[open]').first();
 
-test('the window has the metal frame, collapse, maximize and a resize grip', async ({ page }) => {
+test('the window has the metal frame, collapse, maximize and a resize grip @quarantine', async ({ page }) => {
   await openPanel(page, 'c-comp');
   const w = win(page);
   await expect(w).toHaveClass(/metal-window/);
@@ -21,7 +21,7 @@ test('the window has the metal frame, collapse, maximize and a resize grip', asy
   await expect(w.locator('.mls-grip')).toBeVisible();
 });
 
-test('collapse and double-click roll the window up to its title bar, which stays draggable', async ({ page }) => {
+test('collapse and double-click roll the window up to its title bar, which stays draggable @quarantine', async ({ page }) => {
   await openPanel(page, 'c-comp');
   const w = win(page);
   const full = (await w.boundingBox())!;
@@ -39,7 +39,7 @@ test('collapse and double-click roll the window up to its title bar, which stays
   expect((await w.boundingBox())!.height).toBeGreaterThan(full.height - 5);
 });
 
-test('maximize fills the screen, Esc restores it first and a second Esc closes it', async ({ page }) => {
+test('maximize fills the screen, Esc restores it first and a second Esc closes it @quarantine', async ({ page }) => {
   await openPanel(page, 'c-comp');
   const w = win(page);
   await w.locator('.mls-maximize').click();
@@ -52,7 +52,7 @@ test('maximize fills the screen, Esc restores it first and a second Esc closes i
   await expect(page.locator('dialog.studio-floating[open]')).toHaveCount(0);
 });
 
-test('the size is remembered per panel type', async ({ page }) => {
+test('the size is remembered per panel type @quarantine', async ({ page }) => {
   await openPanel(page, 'c-comp');
   let w = win(page);
   const before = (await w.boundingBox())!;

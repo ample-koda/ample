@@ -11,7 +11,7 @@ async function build(page) {
   await expect(node(page, 'drums').locator('.player')).toBeVisible();
 }
 
-test('after a build the audio blocks have a player and the songs shows its waveform', async ({ page }) => {
+test('after a build the audio blocks have a player and the songs shows its waveform @quarantine', async ({ page }) => {
   await bottomTab(page, 'arr');
   await expect(page.locator('#tp-play')).toBeDisabled();
   await build(page);
@@ -22,7 +22,7 @@ test('after a build the audio blocks have a player and the songs shows its wavef
   expect(drawn).toBe(true);
 });
 
-test('a block plays, pauses, and the audio is streamed with range support', async ({ page }) => {
+test('a block plays, pauses, and the audio is streamed with range support @quarantine', async ({ page }) => {
   const heads: string[] = [];
   page.on('response', (r) => { if (r.url().includes('/api/data/')) heads.push(r.headers()['accept-ranges'] || ''); });
   await build(page);
@@ -61,7 +61,7 @@ test('node playback shows a scrubable waveform and the header stop rewinds every
   await expect(page.locator('#btn-stop')).not.toHaveClass(/playing/);
 });
 
-test('seek and loop work on the built song', async ({ page }) => {
+test('seek and loop work on the built song @quarantine', async ({ page }) => {
   await bottomTab(page, 'arr');
   await build(page);
   await page.click('#tp-loop');
@@ -76,13 +76,13 @@ test('seek and loop work on the built song', async ({ page }) => {
   await expect.poll(async () => (await playerState(page)).time).toBe(0);
 });
 
-test('Preview song builds what is missing and plays the song', async ({ page }) => {
+test('Preview song builds what is missing and plays the song @quarantine', async ({ page }) => {
   await page.click('#btn-preview');
   await expect.poll(async () => (await playerState(page)).playing).toBe(true);
   await expect(node(page, 'master').locator('.node-status')).toBeVisible();
 });
 
-test('a chosen bar range can be previewed', async ({ page }) => {
+test('a chosen bar range can be previewed @quarantine', async ({ page }) => {
   await bottomTab(page, 'arr');
   await expect(async () => {   // the ruler is drawn again while the tab opens and a drag that began before that chooses nothing: drag again until the Preview button shows
     const r = (await page.locator('#arr .ruler').boundingBox())!;

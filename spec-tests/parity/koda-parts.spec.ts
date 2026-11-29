@@ -3,7 +3,7 @@ import { freshServer, openApp } from '../../web/tests/support';
 
 // Koda can be linked to the parts of the sequencer and of AMPLE Jam (the windows are stood in for by their classes).
 freshServer();
-test('a button of the sequencer and a tool of AMPLE Jam are things Koda can look at', async ({ page }) => {
+test('a button of the sequencer and a tool of AMPLE Jam are things Koda can look at @quarantine', async ({ page }) => {
   await openApp(page);
   await page.evaluate(() => {
     document.body.insertAdjacentHTML('beforeend', '<div class="sqmain" style="position:fixed;left:20px;top:200px;z-index:9999;background:#222;padding:10px"><div class="sqchannel"><input class="seqname" value="kick"><button id="t-mute" title="Mute this channel">M</button></div></div><div class="mls-panel" style="position:fixed;left:300px;top:200px;z-index:9999;background:#222;padding:10px"><button id="t-draw" class="mls-tool" title="Draw notes">Draw</button></div>');

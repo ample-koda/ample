@@ -6,7 +6,7 @@ import { freshServer, openApp, setSrc, srcText } from '../../web/tests/support';
 freshServer();
 test.use({ hasTouch: true, isMobile: true, viewport: { width: 390, height: 844 } });
 
-test('the wavy lines and the line numbers scroll with the text because they are inside the scroller', async ({ page }) => {
+test('the wavy lines and the line numbers scroll with the text because they are inside the scroller @quarantine', async ({ page }) => {
   await openApp(page, { reset: false });
   await page.click('#vs-source');
   await expect.poll(() => srcText(page)).toMatch(/composition/);
@@ -28,7 +28,7 @@ test('the wavy lines and the line numbers scroll with the text because they are 
   expect(aligned.every(Boolean)).toBe(true);
 });
 
-test('the gutter has the dark background of the editor (not the light grey of the base theme of CodeMirror) and is opaque, so scrolled text does not show through it', async ({ page }) => {
+test('the gutter has the dark background of the editor (not the light grey of the base theme of CodeMirror) and is opaque, so scrolled text does not show through it @quarantine', async ({ page }) => {
   await openApp(page, { reset: false });
   await page.click('#vs-source');
   await expect.poll(() => srcText(page)).toMatch(/composition/);

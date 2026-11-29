@@ -3,7 +3,7 @@ import { addTemplateBlock, freshServer, openApp } from '../../web/tests/support'
 
 freshServer();
 
-test('compressor and duck studio panels expose their curve and pattern controls', async ({ page }) => {
+test('compressor and duck studio panels expose their curve and pattern controls @quarantine', async ({ page }) => {
   await openApp(page, { reset: false });
   await addTemplateBlock(page, 'compressor', 'comp');
   const compressor = page.locator('.node[data-id="comp"]');

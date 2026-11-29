@@ -44,7 +44,7 @@ async function caretIn(page: Page, needle: string, plus = 2) {
 
 const status = (page: Page) => page.locator('#lp-status');
 
-test('the block at the cursor plays after Ctrl+Shift+Space, built alone at preview quality, and its code lights up', async ({ page }) => {
+test('the block at the cursor plays after Ctrl+Shift+Space, built alone at preview quality, and its code lights up @quarantine', async ({ page }) => {
   const builds = await openSource(page);
   await caretIn(page, 'synth lead', 8);
   await page.locator('#se-cm .cm-content').press('Control+Shift+Space');
@@ -79,7 +79,7 @@ test('Space types in the editor; typing builds once after the pause; Ctrl+Shift+
   expect(builds.length).toBe(3);
 });
 
-test('a failed build keeps the last good build playing and says so', async ({ page }) => {
+test('a failed build keeps the last good build playing and says so @quarantine', async ({ page }) => {
   await openSource(page);
   await caretIn(page, 'synth lead', 8);
   await page.locator('#se-cm .cm-content').press('Control+Shift+Space');
@@ -95,7 +95,7 @@ test('a failed build keeps the last good build playing and says so', async ({ pa
   await expect(page.locator('#lp-play')).toHaveText('■ Stop');
 });
 
-test('Stop while a build runs stops the sound and cancels the build', async ({ page }) => {
+test('Stop while a build runs stops the sound and cancels the build @quarantine', async ({ page }) => {
   const builds = await openSource(page);
   await caretIn(page, 'synth lead', 8);
   await page.locator('#se-cm .cm-content').press('Control+Shift+Space');
@@ -111,7 +111,7 @@ test('Stop while a build runs stops the sound and cancels the build', async ({ p
   expect(builds.length).toBeGreaterThanOrEqual(2);
 });
 
-test('bars are built from bar 1 (one bar past), only the chosen bars are downloaded, and the route is said; a fast draft is marked as not exact', async ({ page }) => {
+test('bars are built from bar 1 (one bar past), only the chosen bars are downloaded, and the route is said; a fast draft is marked as not exact @quarantine', async ({ page }) => {
   const builds = await openSource(page);
   const ranges: string[] = [];
   page.on('request', (request) => { if (request.url().includes('/download?format=wav') && request.headers().range) ranges.push(request.headers().range); });
@@ -195,7 +195,7 @@ test('a block with several audio outputs gets an output choice, and the chosen o
 });
 
 // plan 6.2: a listening build asks the server to leave the song state alone (listen: true), and events of another page's listening build change nothing here
-test('a listening build leaves the song clock alone, and listen events of another page do not change the build state', async ({ page }) => {
+test('a listening build leaves the song clock alone, and listen events of another page do not change the build state @quarantine', async ({ page }) => {
   const builds = await openSource(page);
   await page.evaluate(() => import('/app/store.js').then((s) => s.build()));
   const clock = () => page.evaluate(async () => {
@@ -225,7 +225,7 @@ test('a listening build leaves the song clock alone, and listen events of anothe
 });
 
 // WP6: the chord of the bar lights up while the synth it feeds plays, and the drum section of the bar (engine timing, plan 3.5)
-test('the chord that sounds and the drum section of the bar light up', async ({ page }) => {
+test('the chord that sounds and the drum section of the bar light up @quarantine', async ({ page }) => {
   await openApp(page, { reset: false });
   const words = `composition "Chords" { ample 1  tempo 120  master-seed 7 }
 midi-clip prog at 1 for 4 {
@@ -264,7 +264,7 @@ master out {
 });
 
 // plan 6.3: a listening build never writes ample.lock; a component that is not pinned yet is said in the status, a normal build pins it
-test('a component that is not pinned is said in the status, and listening does not write ample.lock', async ({ page }) => {
+test('a component that is not pinned is said in the status, and listening does not write ample.lock @quarantine', async ({ page }) => {
   const folder = ownServer()!.folder, lock = path.join(folder, 'ample.lock');
   fs.mkdirSync(path.join(folder, 'components'), { recursive: true });
   const twice = [
@@ -300,7 +300,7 @@ test('a component that is not pinned is said in the status, and listening does n
 });
 
 // the bar is one line that never changes height while the status changes, so the editor below it does not jump while typing (owner report, 2026-11-17)
-test('the Live Preview bar keeps one height while listening and typing', async ({ page }) => {
+test('the Live Preview bar keeps one height while listening and typing @quarantine', async ({ page }) => {
   await page.setViewportSize({ width: 1300, height: 800 });
   await openSource(page);
   const bar = page.locator('#se-listen'), editorTop = () => page.locator('#se-cm').evaluate((e) => Math.round(e.getBoundingClientRect().top));

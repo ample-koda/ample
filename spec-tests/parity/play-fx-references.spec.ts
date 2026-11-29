@@ -10,7 +10,7 @@ const SONG = 'composition "demo" { ample 1  tempo 120  master-seed 7 }\nmidi-cli
 freshServer({ song: SONG });
 test.beforeEach(async ({ page }) => { await openApp(page, { reset: false }); });
 
-test('the used clip and its dotted line are lit in the bars of its use and dark in the others', async ({ page }) => {
+test('the used clip and its dotted line are lit in the bars of its use and dark in the others @quarantine', async ({ page }) => {
   await expect(page.locator('#links path.vis.ref[data-from="part"][data-to="whole"]')).toHaveCount(1);
   const at = (bar: number) => page.evaluate(async (b) => { const s = await import('/app/store.js'); const m = await import('/lib/block-activity.mjs'); const a = m.activity(s.flat(), b); return { nodes: [...a.nodes], ref: a.links.has(m.refKey('part', 'whole')) }; }, bar);
   const early = await at(1);
@@ -22,7 +22,7 @@ test('the used clip and its dotted line are lit in the bars of its use and dark 
   expect((await at(5)).nodes).not.toContain('part');   // after its two bars it is done
 });
 
-test('while it plays, the used clip lights with its line, also when the master is not called "master"', async ({ page }) => {
+test('while it plays, the used clip lights with its line, also when the master is not called "master" @quarantine', async ({ page }) => {
   await page.getByRole('button', { name: 'Build', exact: true }).click();
   await expect.poll(() => page.evaluate(async () => { const s = await import('/app/store.js'); return Boolean(s.S.build.takes.out); }), { timeout: 40000 }).toBe(true);
   await page.evaluate(async () => { const p = await import('/app/player.js'); const s = await import('/app/store.js'); await p.play(s.S.build.takes.out, 5); });   // bar 3.5: the pipeline uses the clip

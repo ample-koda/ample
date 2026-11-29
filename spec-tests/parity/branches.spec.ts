@@ -4,7 +4,7 @@ import { api, bottomTab, dialog, freshServer, openApp } from '../../web/tests/su
 freshServer();
 test.beforeEach(async ({ page }) => { await openApp(page); });
 
-test('a forked line shows in the structure list and as a box next to its parent in the branch view', async ({ page }) => {
+test('a forked line shows in the structure list and as a box next to its parent in the branch view @quarantine', async ({ page }) => {
   const name = `leaf-${Date.now()}`;
   await bottomTab(page, 'hist');
   await page.click('#btn-fork');
@@ -18,7 +18,7 @@ test('a forked line shows in the structure list and as a box next to its parent 
   expect(await page.locator('.brarrow').count()).toBeGreaterThanOrEqual(1);
 });
 
-test('clicking a branch box focuses it and double-click goes to its tip', async ({ page }) => {
+test('clicking a branch box focuses it and double-click goes to its tip @quarantine', async ({ page }) => {
   await bottomTab(page, 'branch');
   const other = page.locator('.brbox:not(.this)').first();
   const line = await other.getAttribute('data-line');

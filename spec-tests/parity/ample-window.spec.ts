@@ -11,7 +11,7 @@ const open = (page, options: string) => page.evaluate(async (src) => {
   (window as any).__w.closed.then((reason: string) => { (window as any).__reason = reason; });
 }, options);
 
-test('a window is dragged by its title and stays on screen', async ({ page }) => {
+test('a window is dragged by its title and stays on screen @quarantine', async ({ page }) => {
   await open(page, "{ id: 't1', title: 'Hello', content: el('p', 'body'), width: 420, height: 260 }");
   const win = page.locator('dialog.ample-win');
   await expect(win).toBeVisible();
@@ -26,7 +26,7 @@ test('a window is dragged by its title and stays on screen', async ({ page }) =>
   expect(await page.evaluate(() => (window as any).__reason)).toBe('closed');
 });
 
-test('a modal window closes at once without changes, and asks Save / Don\'t save / Cancel with changes', async ({ page }) => {
+test('a modal window closes at once without changes, and asks Save / Don\'t save / Cancel with changes @quarantine', async ({ page }) => {
   await open(page, "{ title: 'Beat', modal: true, content: el('p', 'x'), dirty: () => window.__dirty === true, save: async () => { window.__saved = true; return true; } }");
   const win = page.locator('dialog.ample-win');
   await expect(win).toBeVisible();

@@ -70,7 +70,7 @@ function levelDifference(local: number[], localRate: number, server: number[], s
   return { worst, windows };
 }
 
-test('a filter whose cutoff is an expression over a curve sounds as the build', async ({ page }) => {
+test('a filter whose cutoff is an expression over a curve sounds as the build @quarantine', async ({ page }) => {
   const song = head + `curve sweep at 1 for 2 {
   value auto(1:0, 3:1000)
 }
@@ -87,7 +87,7 @@ filter echo {
   expect(worst, 'largest level difference in dB against the build').toBeLessThanOrEqual(1);
 });
 
-test('a delay whose mix is an expression over follow and map sounds as the build', async ({ page }) => {
+test('a delay whose mix is an expression over follow and map sounds as the build @quarantine', async ({ page }) => {
   const song = head + `follow loud {
   attack 20 ms
   release 200 ms

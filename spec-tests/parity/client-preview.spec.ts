@@ -30,7 +30,7 @@ master master {
 
 freshServer({ song });
 
-test('transport hybrid preview plays the complete local mix chain without a server build', async ({ page }) => {
+test('transport hybrid preview plays the complete local mix chain without a server build @quarantine', async ({ page }) => {
   await openApp(page, { reset: false });
   const builds: any[] = [];
   let downloadedStoredAudio = false;

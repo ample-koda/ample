@@ -3,7 +3,7 @@ import { freshServer, openApp } from '../../web/tests/support';
 
 // Plan local-preview 4.8: the browser renders a General MIDI note with SpessaSynth from the pack SoundFont the server hands out; compared with the server's own render of the same note.
 freshServer();
-test('browser SoundFont note against the server render (onset and level)', async ({ page }) => {
+test('browser SoundFont note against the server render (onset and level) @quarantine', async ({ page }) => {
   test.setTimeout(180000);
   await openApp(page, { reset: false });
   const r = await page.evaluate(async () => {

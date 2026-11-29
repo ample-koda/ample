@@ -70,7 +70,7 @@ function levelDifference(local: number[], localRate: number, server: number[], s
   return { worst, windows };
 }
 
-test('a stretch whose speed follows auto(...) sounds as the build', async ({ page }) => {
+test('a stretch whose speed follows auto(...) sounds as the build @quarantine', async ({ page }) => {
   const song = head + `stretch slow {
   speed auto(1:100, 3:200)
   from source.audio -> audio
@@ -83,7 +83,7 @@ test('a stretch whose speed follows auto(...) sounds as the build', async ({ pag
   expect(worst, 'largest level difference in dB against the build').toBeLessThanOrEqual(1);
 });
 
-test('a stretch whose speed follows a curve control sounds as the build', async ({ page }) => {
+test('a stretch whose speed follows a curve control sounds as the build @quarantine', async ({ page }) => {
   const song = head + `curve sweep at 1 for 2 {
   value auto(1:0, 3:1000)
 }

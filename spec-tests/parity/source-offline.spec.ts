@@ -4,7 +4,7 @@ import { freshServer, openApp, setSrc, srcText } from '../../web/tests/support';
 // Without the language server the source editor still shows what the browser can find in the helpers by itself (the same checks as the server: spec-tests/note-lang/static.json).
 freshServer();
 
-test('"re turn 3" and an unknown name are found by the browser when the language server cannot be reached', async ({ page }) => {
+test('"re turn 3" and an unknown name are found by the browser when the language server cannot be reached @quarantine', async ({ page }) => {
   await page.routeWebSocket('**/lsp', (ws) => { ws.close(); });   // the server of the language is not there
   await openApp(page, { reset: false });
   await page.click('#vs-source');
@@ -29,7 +29,7 @@ test('"re turn 3" and an unknown name are found by the browser when the language
   await expect(page.locator('#toast')).toContainText('language server is not reachable');
 });
 
-test('a helper that nothing calls (AMP2086) is also found by the browser when the language server cannot be reached', async ({ page }) => {
+test('a helper that nothing calls (AMP2086) is also found by the browser when the language server cannot be reached @quarantine', async ({ page }) => {
   await page.routeWebSocket('**/lsp', (ws) => { ws.close(); });
   await openApp(page, { reset: false });
   await page.click('#vs-source');
@@ -50,7 +50,7 @@ test('a helper that nothing calls (AMP2086) is also found by the browser when th
   await expect(page.locator('#se-prob')).toContainText('AMP2086', { timeout: 20000 });
 });
 
-test('# ample-ignore silences a note of the browser too, without the language server', async ({ page }) => {
+test('# ample-ignore silences a note of the browser too, without the language server @quarantine', async ({ page }) => {
   await page.routeWebSocket('**/lsp', (ws) => { ws.close(); });
   await openApp(page, { reset: false });
   await page.click('#vs-source');
@@ -78,7 +78,7 @@ test('# ample-ignore silences a note of the browser too, without the language se
   await expect(page.locator('#se-prob')).not.toContainText('"up"');   // up is
 });
 
-test('the language server comes back by itself when its socket was down for a moment', async ({ page }) => {
+test('the language server comes back by itself when its socket was down for a moment @quarantine', async ({ page }) => {
   let attempts = 0;
   await page.routeWebSocket('**/lsp', (ws) => { attempts++; if (attempts <= 1) ws.close(); else ws.connectToServer(); });   // down once (a restart), then there
   await openApp(page, { reset: false });

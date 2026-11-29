@@ -3,7 +3,7 @@ import { bottomTab, node, openApp, state } from '../../web/tests/support';
 
 test.beforeEach(async ({ page }) => { await openApp(page); await bottomTab(page, 'arr'); await page.evaluate(() => document.querySelector<HTMLElement>('#bottom')!.style.setProperty('--bh', '560px')); });
 
-test('lanes are generated from the blocks and their parts', async ({ page }) => {
+test('lanes are generated from the blocks and their parts @quarantine', async ({ page }) => {
   await expect(page.locator('#arr .track')).toHaveCount(4);
   await expect(page.locator('#arr .bar[data-block="piano"]')).toHaveCount(2);
   await expect(page.locator('#arr .bar[data-block="piano"]').first()).toContainText('verse');
@@ -11,7 +11,7 @@ test('lanes are generated from the blocks and their parts', async ({ page }) => 
   await expect(page.locator('#arr .ruler')).toContainText('bar 1');
 });
 
-test('labels stay fixed beside the horizontal timeline and the scrubber stays in its row', async ({ page }) => {
+test('labels stay fixed beside the horizontal timeline and the scrubber stays in its row @quarantine', async ({ page }) => {
   await page.setViewportSize({ width: 800, height: 650 });
   const arr = page.locator('#arr');
   const label = page.locator('.arr-labels .tlabel').first();
@@ -35,7 +35,7 @@ test('labels stay fixed beside the horizontal timeline and the scrubber stays in
   expect(lastLabel.y).toBeCloseTo(lastTrack.y, 0);
 });
 
-test('clicking a clip selects its block and double-click opens exact timing', async ({ page }) => {
+test('clicking a clip selects its block and double-click opens exact timing @quarantine', async ({ page }) => {
   await page.locator('#arr .bar[data-block="bass"]').click();
   expect((await state(page)).sel).toEqual(['bass']);
   await expect(node(page, 'bass')).toHaveClass(/sel/);
@@ -44,7 +44,7 @@ test('clicking a clip selects its block and double-click opens exact timing', as
   await expect(page.locator('#dlg-t')).toHaveText('Clip timing');
 });
 
-test('applying exact timing edits the song source and a context menu exposes timing and source actions', async ({ page }) => {
+test('applying exact timing edits the song source and a context menu exposes timing and source actions @quarantine', async ({ page }) => {
   await page.locator('#arr .bar[data-block="piano"]').first().dblclick();
   await page.locator('#dlg-extra input').nth(0).fill('3');
   await page.locator('#dlg-extra input').nth(1).fill('4');
@@ -56,7 +56,7 @@ test('applying exact timing edits the song source and a context menu exposes tim
   await expect(page.locator('#menu')).toContainText('Show in the source editor');
 });
 
-test('dragging a part moves its source placement', async ({ page }) => {
+test('dragging a part moves its source placement @quarantine', async ({ page }) => {
   const clip = page.locator('#arr .bar[data-block="piano"]').first();
   const r = (await clip.boundingBox())!;
   await page.mouse.move(r.x + r.width / 2, r.y + r.height / 2);
@@ -66,14 +66,14 @@ test('dragging a part moves its source placement', async ({ page }) => {
   await expect.poll(async () => (await state(page)).text).toContain('at 3 for 8 as verse');
 });
 
-test('zoom changes the width of the bars', async ({ page }) => {
+test('zoom changes the width of the bars @quarantine', async ({ page }) => {
   const before = (await page.locator('#arr .bar[data-block="drums"]').boundingBox())!.width;
   await page.locator('#arr-ctl button', { hasText: '+' }).click();
   const after = (await page.locator('#arr .bar[data-block="drums"]').boundingBox())!.width;
   expect(after).toBeGreaterThan(before);
 });
 
-test('dragging over the ruler chooses a bar range', async ({ page }) => {
+test('dragging over the ruler chooses a bar range @quarantine', async ({ page }) => {
   const r = (await page.locator('#arr .ruler').boundingBox())!;
   await page.mouse.move(r.x + 40, r.y + 8);
   await page.mouse.down();

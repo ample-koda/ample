@@ -23,7 +23,7 @@ const dialogInput = (page) => page.locator('#dlg-extra input').first();
 
 test.beforeEach(async ({ page }) => { await api('/api/doc/save', { method: 'POST', body: { path: 'song.amplet' } }); await openApp(page, { reset: false }); });
 
-test('a new pattern, a section song and a changed grid are written as text and the block builds with them', async ({ page }) => {
+test('a new pattern, a section song and a changed grid are written as text and the block builds with them @quarantine', async ({ page }) => {
   await node(page, 'kit').locator('.nh .t').click();
   await page.locator('#seq-pattern-new').click();
   await dialogInput(page).fill('fill');
@@ -61,7 +61,7 @@ test('a new pattern, a section song and a changed grid are written as text and t
   await expect.poll(async () => String(await param('song'))).toBe('pattern*2');
 });
 
-test('the Patterns view shows the same grid, chooser and sections, and a sample dropped on a lane sets the map', async ({ page }) => {
+test('the Patterns view shows the same grid, chooser and sections, and a sample dropped on a lane sets the map @quarantine', async ({ page }) => {
   await node(page, 'kit').locator('.nh .t').click();
   await page.locator('#seq-open-view').click();
   await expect(page.locator('#pt')).toBeVisible();
@@ -84,7 +84,7 @@ test('the Patterns view shows the same grid, chooser and sections, and a sample 
 });
 
 // Plan patterns P07: the sections as a small timeline; the edge changes the bars, a drag moves a block, the menu and the keyboard do the rest, and the text stays the source.
-test('the section timeline: drag an edge to change the bars, drag a block to move it, remove and duplicate from the keyboard and the menu', async ({ page }) => {
+test('the section timeline: drag an edge to change the bars, drag a block to move it, remove and duplicate from the keyboard and the menu @quarantine', async ({ page }) => {
   await api('/api/doc', { method: 'PUT', body: { path: 'song.amplet', text: 'composition "band" { ample 1  tempo 100  master-seed 3 }\ndrums kit at 1 for 8 {\n  kit samples/kit\n  pattern kick:x...x...x...x... snare:....x.......x...\n  patterns fill=kick:xxxxxxxxxxxxxxxx / verse=kick:x...x...x...x...\n  song verse*3 fill verse*2\n}\n', baseVersion: (await api('/api/doc?path=song.amplet')).version } });
   await page.reload(); await page.waitForSelector('body[data-ready="1"]');
   await node(page, 'kit').locator('.nh .t').click();

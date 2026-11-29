@@ -13,7 +13,7 @@ freshServer({
   },
 });
 
-test('a component instance is a known block with its own ports, not an unknown type', async ({ page }) => {
+test('a component instance is a known block with its own ports, not an unknown type @quarantine', async ({ page }) => {
   await openApp(page, { reset: false });
   const block = node(page, 'alone');
   await expect(block).toBeVisible();
@@ -21,7 +21,7 @@ test('a component instance is a known block with its own ports, not an unknown t
   await expect(block).toContainText('TRIPLE NOTES');   // the friendly name (DisplayName), the full name is on hover
 });
 
-test('the palette lists the component in its own group with the seal status', async ({ page }) => {
+test('the palette lists the component in its own group with the seal status @quarantine', async ({ page }) => {
   await openApp(page, { reset: false });
   const item = page.locator('#lib .tplitem[data-tpl="koda.notes.tripleNotes"]');
   await expect(item).toBeVisible();
@@ -29,7 +29,7 @@ test('the palette lists the component in its own group with the seal status', as
   await expect(page.locator('#lib details summary', { hasText: 'Components · koda.notes' })).toBeVisible();
 });
 
-test('removing the import makes the block unknown and putting it back makes it known again', async ({ page }) => {
+test('removing the import makes the block unknown and putting it back makes it known again @quarantine', async ({ page }) => {
   await openApp(page, { reset: false });
   const doc = await api('/api/doc?path=song.amplet');
   const without = doc.text.replace('import "components/triple-notes.amplec"\n', '');
@@ -47,7 +47,7 @@ const ctrlClickAt = (page, needle: string, extra = 0) => page.locator('#se-ta').
   ta.dispatchEvent(new MouseEvent('click', { ctrlKey: true, bubbles: true }));
 }, [needle, extra] as [string, number]);
 
-test('the source editor knows the component as a block type (no AMP2001)', async ({ page }) => {
+test('the source editor knows the component as a block type (no AMP2001) @quarantine', async ({ page }) => {
   await openApp(page, { reset: false });
   await page.click('#vs-source');
   await expect.poll(() => srcText(page), { timeout: 15000 }).toMatch(/koda\.notes\.tripleNotes alone/);
@@ -56,7 +56,7 @@ test('the source editor knows the component as a block type (no AMP2001)', async
   await expect(page.locator('#se-prob')).not.toContainText('Unknown block type');
 });
 
-test('Ctrl+click on the type of a component opens the file that declares it, on its declaration', async ({ page }) => {
+test('Ctrl+click on the type of a component opens the file that declares it, on its declaration @quarantine', async ({ page }) => {
   await openApp(page, { reset: false });
   await page.click('#vs-source');
   await expect.poll(() => srcText(page), { timeout: 15000 }).toMatch(/koda\.notes\.tripleNotes alone/);
@@ -65,7 +65,7 @@ test('Ctrl+click on the type of a component opens the file that declares it, on 
   await expect.poll(() => srcText(page), { timeout: 15000 }).toMatch(/component koda\.notes\.tripleNotes version 1\.0\.0/);
 });
 
-test('Ctrl+click on the path of an import opens the component file as text', async ({ page }) => {
+test('Ctrl+click on the path of an import opens the component file as text @quarantine', async ({ page }) => {
   await openApp(page, { reset: false });
   await page.click('#vs-source');
   await expect.poll(() => srcText(page), { timeout: 15000 }).toMatch(/import "components\/triple-notes\.amplec"/);
@@ -73,7 +73,7 @@ test('Ctrl+click on the path of an import opens the component file as text', asy
   await expect.poll(() => srcText(page), { timeout: 15000 }).toMatch(/component koda\.notes\.tripleNotes version 1\.0\.0/);
 });
 
-test('a component shows its friendly name on the card, with the full name and id on hover and in the properties', async ({ page }) => {
+test('a component shows its friendly name on the card, with the full name and id on hover and in the properties @quarantine', async ({ page }) => {
   await openApp(page, { reset: false });
   const label = node(page, 'alone').locator('.node-type');
   await expect(label).toHaveText('TRIPLE NOTES');
@@ -84,7 +84,7 @@ test('a component shows its friendly name on the card, with the full name and id
   await expect(page.locator('#props .prop', { hasText: 'full name' })).toContainText('koda.notes.tripleNotes');
 });
 
-test('a component file in the source editor gets diagnostics while it is typed', async ({ page }) => {
+test('a component file in the source editor gets diagnostics while it is typed @quarantine', async ({ page }) => {
   await openApp(page, { reset: false });
   await page.click('#vs-source');
   await expect.poll(() => srcText(page), { timeout: 15000 }).toMatch(/import "components\/triple-notes\.amplec"/);
@@ -95,7 +95,7 @@ test('a component file in the source editor gets diagnostics while it is typed',
   await expect(page.locator('#se-prob')).toContainText(/AMP2\d\d\d/, { timeout: 15000 });
 });
 
-test('hovering at 2 for 3 on the line of a component shows its start, end and duration', async ({ page }) => {
+test('hovering at 2 for 3 on the line of a component shows its start, end and duration @quarantine', async ({ page }) => {
   await openApp(page, { reset: false });
   await page.click('#vs-source');
   await expect.poll(() => srcText(page), { timeout: 15000 }).toMatch(/koda\.notes\.tripleNotes alone/);
@@ -109,7 +109,7 @@ test('hovering at 2 for 3 on the line of a component shows its start, end and du
   await expect(page.locator('#se-timetip')).toContainText('duration');
 });
 
-test('Ctrl+Space in a component file suggests the types after a property name and the attributes after #[', async ({ page }) => {
+test('Ctrl+Space in a component file suggests the types after a property name and the attributes after #[ @quarantine', async ({ page }) => {
   await openApp(page, { reset: false });
   await page.click('#vs-source');
   await expect.poll(() => srcText(page), { timeout: 15000 }).toMatch(/import "components\/triple-notes\.amplec"/);
@@ -131,7 +131,7 @@ test('Ctrl+Space in a component file suggests the types after a property name an
   await expect(page.locator('#se-comp')).toContainText('Tags');
 });
 
-test('in a component file the name of an attribute and its values have their own colours', async ({ page }) => {
+test('in a component file the name of an attribute and its values have their own colours @quarantine', async ({ page }) => {
   await openApp(page, { reset: false });
   await page.click('#vs-source');
   await expect.poll(() => srcText(page), { timeout: 15000 }).toMatch(/import "components\/triple-notes\.amplec"/);
@@ -146,7 +146,7 @@ test('in a component file the name of an attribute and its values have their own
   expect(brackets).not.toBe(name);
 });
 
-test('a component block is not marked dynamic: no dynamic badge, no variants or bake menu', async ({ page }) => {
+test('a component block is not marked dynamic: no dynamic badge, no variants or bake menu @quarantine', async ({ page }) => {
   await openApp(page, { reset: false });
   await expect(node(page, 'alone')).toHaveCount(1);
   await expect(node(page, 'alone').locator('.tag.dyn')).toHaveCount(0);

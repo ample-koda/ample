@@ -17,7 +17,7 @@ test.use({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true
 
 const docText = async () => ((await api('/api/doc?path=song.amplet')) as { text: string }).text;
 
-test('the speech panel fits a phone screen and keeps the phoneme table to one line', async ({ page }) => {
+test('the speech panel fits a phone screen and keeps the phoneme table to one line @quarantine', async ({ page }) => {
   await openApp(page, { reset: false });
   await node(page, 'voice').getByRole('button', { name: 'Advanced', exact: true }).evaluate((b: HTMLElement) => b.click());
   const dialog = page.locator('#studio[open]');

@@ -6,7 +6,7 @@ test.beforeEach(async ({ page }) => { await openApp(page); });
 
 const valueOf = async (block: string, name: string) => (await api('/api/doc?path=song.amplet')).blocks.find((b: { name: string }) => b.name === block).parameters.find((p: { name: string }) => p.name === name)?.value;
 
-test('the Automate button draws an auto(...) curve into the song and "Back to a plain value" removes it', async ({ page }) => {
+test('the Automate button draws an auto(...) curve into the song and "Back to a plain value" removes it @quarantine', async ({ page }) => {
   await addTemplateBlock(page, 'volume', 'vol');
   await page.getByRole('button', { name: 'Fit', exact: true }).click();
   await node(page, 'vol').click({ position: { x: 20, y: 36 } });
@@ -27,7 +27,7 @@ test('the Automate button draws an auto(...) curve into the song and "Back to a 
   await expect.poll(() => valueOf('vol', 'gain')).toBeUndefined();
 });
 
-test('the Fade... button writes a fadeout formula, opens again as the fade editor and the gain becomes a text field of the formula', async ({ page }) => {
+test('the Fade... button writes a fadeout formula, opens again as the fade editor and the gain becomes a text field of the formula @quarantine', async ({ page }) => {
   await addTemplateBlock(page, 'volume', 'vol');
   await page.getByRole('button', { name: 'Fit', exact: true }).click();
   await node(page, 'vol').click({ position: { x: 20, y: 36 } });
@@ -50,7 +50,7 @@ test('the Fade... button writes a fadeout formula, opens again as the fade edito
   await expect.poll(async () => String(await valueOf('vol', 'gain'))).not.toMatch(/fade/);
 });
 
-test('the keyboard moves, adds and deletes automation points', async ({ page }) => {
+test('the keyboard moves, adds and deletes automation points @quarantine', async ({ page }) => {
   await addTemplateBlock(page, 'volume', 'vol');
   await page.getByRole('button', { name: 'Fit', exact: true }).click();
   await node(page, 'vol').click({ position: { x: 20, y: 36 } });

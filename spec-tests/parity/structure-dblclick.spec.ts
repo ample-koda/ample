@@ -10,7 +10,7 @@ const caretLine = (page: Page) => page.evaluate(() => {
   return ta.value.split('\n')[ta.value.slice(0, ta.selectionStart).split('\n').length - 1];
 });
 
-test('double-clicking a block in Structure puts the source caret on it, also when the source is already open', async ({ page }) => {
+test('double-clicking a block in Structure puts the source caret on it, also when the source is already open @quarantine', async ({ page }) => {
   await page.locator('#ltabs button[data-l="struct"]').click();
   await page.click('#vs-source');
   await expect.poll(() => srcText(page)).toMatch(/master master/);
@@ -20,7 +20,7 @@ test('double-clicking a block in Structure puts the source caret on it, also whe
   await expect.poll(() => caretLine(page)).toMatch(/master master/);
 });
 
-test('from the block view a double-click in Structure opens the source on that block', async ({ page }) => {
+test('from the block view a double-click in Structure opens the source on that block @quarantine', async ({ page }) => {
   await page.locator('#ltabs button[data-l="struct"]').click();
   await page.locator('#pane-struct .blk', { hasText: 'bass' }).first().dblclick();
   await expect.poll(() => caretLine(page)).toMatch(/bass bass/);

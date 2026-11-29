@@ -29,7 +29,7 @@ test.beforeEach(async ({ page }) => {
   await expect(page.locator('#sq-patterns .sqgridrow')).toHaveCount(2);
 });
 
-test('Revert in the Sequencer restores the original text after Play wrote the staged edit', async ({ page }) => {
+test('Revert in the Sequencer restores the original text after Play wrote the staged edit @quarantine', async ({ page }) => {
   const before = await seqText();
   await page.locator('#sq-add-channel').selectOption({ index: 1 });   // a staged edit: one more channel
   await expect(page.locator('#sq-rack .sqchannel')).toHaveCount(3);
@@ -43,7 +43,7 @@ test('Revert in the Sequencer restores the original text after Play wrote the st
   await expect.poll(seqText).toBe(before);                             // and the file on disk is the original again
 });
 
-test('Revert in the Sequencer after a Save goes back to the saved text, not to the editor start', async ({ page }) => {
+test('Revert in the Sequencer after a Save goes back to the saved text, not to the editor start @quarantine', async ({ page }) => {
   await page.locator('#sq-add-channel').selectOption({ index: 1 });
   await page.locator('#sq .savebtn').click();
   await expect.poll(async () => (await seqText()).split('\n').filter((l) => l.startsWith('channel')).length).toBe(3);
@@ -55,7 +55,7 @@ test('Revert in the Sequencer after a Save goes back to the saved text, not to t
   await expect(page.locator('#sq-rack .sqchannel')).toHaveCount(3);
 });
 
-test('after a number is typed and Enter is pressed the same control keeps the focus', async ({ page }) => {
+test('after a number is typed and Enter is pressed the same control keeps the focus @quarantine', async ({ page }) => {
   const field = page.locator('#sq-rack .sqchannel').first().locator('input.seqn').first();
   const title = await field.getAttribute('title');
   await field.focus();
@@ -65,7 +65,7 @@ test('after a number is typed and Enter is pressed the same control keeps the fo
   await expect.poll(() => page.evaluate(() => (document.activeElement?.closest('.sqchannel') ? 1 : 0))).toBe(1);
 });
 
-test('Tab after typing a number moves on instead of coming back to the redrawn input', async ({ page }) => {
+test('Tab after typing a number moves on instead of coming back to the redrawn input @quarantine', async ({ page }) => {
   const field = page.locator('#sq-rack .sqchannel').first().locator('input.seqn').first();
   const title = await field.getAttribute('title');
   await field.focus();

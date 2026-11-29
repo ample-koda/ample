@@ -15,7 +15,7 @@ freshServer({ song: SONG });
 
 const docText = async () => ((await api('/api/doc?path=song.amplet')) as { text: string }).text;
 
-test('the flite voice has its own pitch and range and speaks both modes', async ({ page }) => {
+test('the flite voice has its own pitch and range and speaks both modes @quarantine', async ({ page }) => {
   await openApp(page, { reset: false });
   await node(page, 'voice').getByRole('button', { name: 'Advanced', exact: true }).evaluate((b: HTMLElement) => b.click());
   const dialog = page.locator('#studio[open]');

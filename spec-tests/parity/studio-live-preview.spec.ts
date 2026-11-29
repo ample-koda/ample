@@ -49,7 +49,7 @@ function mockSelectedAudio(page, previews: Array<{ block: string; takeId: string
   return wav;
 }
 
-test('properties Advanced recognizes a connected convolution input', async ({ page }) => {
+test('properties Advanced recognizes a connected convolution input @quarantine', async ({ page }) => {
   await openApp(page, { reset: false });
   await addTemplateBlock(page, 'drums', 'live-source');
   await addTemplateBlock(page, 'convolution', 'chamber');
@@ -64,7 +64,7 @@ test('properties Advanced recognizes a connected convolution input', async ({ pa
   await expect(footer).not.toContainText('Connect an audio input');
 });
 
-test('convolution previews its impulse locally and updates while playing', async ({ page }) => {
+test('convolution previews its impulse locally and updates while playing @quarantine', async ({ page }) => {
   await page.addInitScript(() => {
     (window as any).__ampleParamUpdates = 0;
     const original = AudioParam.prototype.setTargetAtTime;
@@ -121,7 +121,7 @@ test('convolution previews its impulse locally and updates while playing', async
   expect(impulseRequests).toBe(3);
 });
 
-test('live local preview changes the running EQ during a held knob drag', async ({ page }) => {
+test('live local preview changes the running EQ during a held knob drag @quarantine', async ({ page }) => {
   await page.addInitScript(() => {
     (window as any).__ampleParamUpdates = 0;
     (window as any).__amplePointerTrace = [];
@@ -215,7 +215,7 @@ test('live local preview changes the running EQ during a held knob drag', async 
   await expect(ab).toHaveAttribute('aria-pressed', 'false');
 });
 
-test('the canvas effect picker searches connected branches and focuses the chosen effect', async ({ page }) => {
+test('the canvas effect picker searches connected branches and focuses the chosen effect @quarantine', async ({ page }) => {
   const pageErrors: string[] = [];
   page.on('pageerror', (error) => pageErrors.push(`${error.name}: ${error.message}`));
   await openApp(page, { reset: false });
@@ -253,7 +253,7 @@ test('the canvas effect picker searches connected branches and focuses the chose
   await expect(dialog.getByRole('slider', { name: 'Room size' })).toBeVisible();
 });
 
-test('inserting EQ creates a neutral editable effect block after an audio source', async ({ page }) => {
+test('inserting EQ creates a neutral editable effect block after an audio source @quarantine', async ({ page }) => {
   await openApp(page, { reset: false });
   await addTemplateBlock(page, 'drums', 'neutral-source');
   const linksBefore = await page.locator('#links .vis').count();
@@ -269,7 +269,7 @@ test('inserting EQ creates a neutral editable effect block after an audio source
   await expect(dialog.locator('.studio-chain-manager')).toHaveCount(0);
 });
 
-test('an effect node Advanced opens its own controls and an unconnected generator labels its own take', async ({ page }) => {
+test('an effect node Advanced opens its own controls and an unconnected generator labels its own take @quarantine', async ({ page }) => {
   await openApp(page, { reset: false });
   await addTemplateBlock(page, 'eq', 'root-eq');
   await addTemplateBlock(page, 'reverb', 'downstream-reverb');

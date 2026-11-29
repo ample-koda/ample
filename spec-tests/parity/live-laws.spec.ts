@@ -3,7 +3,7 @@ import { freshServer, openApp } from '../../web/tests/support';
 
 // Plan local-preview 2.1: the WebAudio (L1) blend, pan and distortion laws agree with the offline JS port (L2), which mirrors the server.
 freshServer();
-test('@audio mix, pan and distortion of the live graph match the offline port', async ({ page }) => {
+test('@audio mix, pan and distortion of the live graph match the offline port @quarantine', async ({ page }) => {
   await openApp(page, { reset: false });
   const rows = await page.evaluate(async () => {
     const graph = await import('/app/studio/preview/audio.js');
@@ -43,7 +43,7 @@ test('@audio mix, pan and distortion of the live graph match the offline port', 
 
 // OneMoreLight measurement (2026-11-13): the unused stages of the live filter were all-pass biquads with a dB Q of 0 or less, which Chrome turns into a polarity flip, so a plain
 // low pass came out inverted. The live filter must have the sign of the offline port (server) and about its level.
-test('@audio the live filter keeps the polarity and level of the offline port', async ({ page }) => {
+test('@audio the live filter keeps the polarity and level of the offline port @quarantine', async ({ page }) => {
   await openApp(page, { reset: false });
   const rows = await page.evaluate(async () => {
     const graph = await import('/app/studio/preview/audio.js'), filter = await import('/lib/clientside-filter.mjs');

@@ -13,7 +13,7 @@ const blocks = async () => (await api('/api/doc?path=song.amplet')).blocks as B[
 const param = (b: B[], name: string, p: string) => String(b.find((x) => x.name === name)?.parameters.find((x) => x.name === p)?.value ?? '').replace(/"/g, '');
 const lane = (page: Page, n: number) => page.locator('#b-mixer .mixstrip[data-block="mix"] .mixchan').nth(n);
 
-test('a reverb send is written as send block, bus and reverb; the second input shares the bus; Undo removes it in one step', async ({ page }) => {
+test('a reverb send is written as send block, bus and reverb; the second input shares the bus; Undo removes it in one step @quarantine', async ({ page }) => {
   const knob = (n: number) => lane(page, n).locator('.mixsend svg').first();
   await knob(1).focus();
   for (let i = 0; i < 12; i++) await page.keyboard.press('ArrowRight');

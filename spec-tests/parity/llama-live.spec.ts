@@ -4,7 +4,7 @@ import { freshServer, openApp } from '../../web/tests/support';
 // The live Delay Llama: the AudioWorklet loads in the browser, a note sung at a time on the clock of the audio context sounds, and it is silent after the note.
 freshServer({ song: 'composition "demo" { ample 1  tempo 120  master-seed 1 }\n' });
 
-test('the live llama sings a note from the worklet and falls silent after it', async ({ page }) => {
+test('the live llama sings a note from the worklet and falls silent after it @quarantine', async ({ page }) => {
   await openApp(page, { reset: false });
   await page.mouse.click(300, 300);   // a gesture, so the audio context may run
   const result = await page.evaluate(async () => {

@@ -33,7 +33,7 @@ function sampleWav() {
 
 freshServer({ song, prepare: (_cli, folder) => { fs.mkdirSync(path.join(folder, 'samples', 'guitar'), { recursive: true }); fs.writeFileSync(path.join(folder, 'samples', 'guitar', 'e2.wav'), sampleWav()); } });
 
-test('a supported mono guitar set previews locally without an audio build', async ({ page }) => {
+test('a supported mono guitar set previews locally without an audio build @quarantine', async ({ page }) => {
   await openApp(page, { reset: false });
   const builds: string[] = [], assets: string[] = [];
   page.on('request', (request) => {

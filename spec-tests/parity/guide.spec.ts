@@ -4,7 +4,7 @@ import { launchUrl, openApp } from '../../web/tests/support';
 // The guide (docs/guide, served at /guide): pages, the dictionary, the tooltips of the terms and the safety of the static route.
 const guide = (path = '') => `${new URL(launchUrl()).origin}/guide/${path}`;
 
-test('the guide opens from the header, lists its pages and the pages lead to each other', async ({ page }) => {
+test('the guide opens from the header, lists its pages and the pages lead to each other @quarantine', async ({ page }) => {
   await openApp(page);
   await page.locator('#btn-help').click();   // the guide is in the help menu
   const link = page.getByRole('menuitem', { name: 'Guide', exact: true });

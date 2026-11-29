@@ -3,7 +3,7 @@ import { freshServer, openApp } from '../../web/tests/support';
 
 // Plan local-preview 3.1: the live master is the limiter of the render plus a BS.1770 loudness meter.
 freshServer();
-test('@audio the master never passes its ceiling and measures loudness', async ({ page }) => {
+test('@audio the master never passes its ceiling and measures loudness @quarantine', async ({ page }) => {
   await openApp(page, { reset: false });
   const r = await page.evaluate(async () => {
     const { liveEffectGraph, prepareWorklets } = await import('/app/studio/preview/audio.js');

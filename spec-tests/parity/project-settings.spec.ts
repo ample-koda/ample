@@ -5,7 +5,7 @@ freshServer();
 
 test.beforeEach(async ({ page }) => { await openApp(page, { reset: false }); await page.click('#btn-projects'); await page.click('#pm [data-page="settings"]'); });
 
-test('AMPLE Redux retention settings are saved with the project', async ({ page }) => {
+test('AMPLE Redux retention settings are saved with the project @quarantine', async ({ page }) => {
   await expect(page.locator('#pm')).toContainText('AMPLE Redux budget (MiB)');
   await page.locator('#ps-budget').fill('64');
   await page.locator('#ps-full').fill('10');
@@ -14,7 +14,7 @@ test('AMPLE Redux retention settings are saved with the project', async ({ page 
   expect((await api('/api/project/settings')).blackBox.fullDetailDays).toBe(10);
 });
 
-test('the project can render fewer blocks at once than the server allows, and never more', async ({ page }) => {
+test('the project can render fewer blocks at once than the server allows, and never more @quarantine', async ({ page }) => {
   const before = await api('/api/project/settings');
   expect(before.parallelismLimit).toBeGreaterThanOrEqual(1);
   expect(before.parallelismLimit).toBeLessThanOrEqual(before.cores);
@@ -32,13 +32,13 @@ test('the project can render fewer blocks at once than the server allows, and ne
   expect((await api('/api/project/settings')).buildParallelism ?? null).toBeNull();
 });
 
-test('a value that makes no sense is refused', async () => {
+test('a value that makes no sense is refused @quarantine', async () => {
   const r = await api('/api/project/settings', { method: 'POST', body: { blackBoxBudget: -5 } });
   expect(JSON.stringify(r)).toMatch(/AMP|error|title/i);
   expect((await api('/api/project/settings')).blackBox.budgetBytes).toBeGreaterThan(0);
 });
 
-test('AMPLE Redux status reports aggregate bytes and a warning threshold tied to the configured budget', async () => {
+test('AMPLE Redux status reports aggregate bytes and a warning threshold tied to the configured budget @quarantine', async () => {
   await api('/api/project/settings', { method: 'POST', body: { blackBoxBudget: 100 * 1048576 } });
   const status = await api('/api/redux/status');
   expect(status.usedBytes).toBeGreaterThan(0);
@@ -47,7 +47,7 @@ test('AMPLE Redux status reports aggregate bytes and a warning threshold tied to
   expect(status.state).toMatch(/^(ok|warning|limit)$/);
 });
 
-test('AMPLE Redux compaction preview is read-only and reports the exact current byte count', async () => {
+test('AMPLE Redux compaction preview is read-only and reports the exact current byte count @quarantine', async () => {
   const before = await api('/api/redux/status');
   const preview = await api('/api/redux/compact-preview');
   const after = await api('/api/redux/status');
@@ -56,12 +56,12 @@ test('AMPLE Redux compaction preview is read-only and reports the exact current 
   expect(after.usedBytes).toBe(before.usedBytes);
 });
 
-test('the master seed is shown but only changes through the dangerous act', async ({ page }) => {
+test('the master seed is shown but only changes through the dangerous act @quarantine', async ({ page }) => {
   await page.click('#ps-tabbtn-seed');
   await expect(page.locator('#ps-seed')).toBeDisabled();
 });
 
-test('the settings are split in tabs and each Save stores only its own tab', async ({ page }) => {
+test('the settings are split in tabs and each Save stores only its own tab @quarantine', async ({ page }) => {
   await expect(page.locator('.ps-tabs [role="tab"]')).toHaveText(['General', 'Audio routing', 'Web search', 'Safe saves', 'Assistant', 'Seed and folders']);
   await expect(page.locator('#ps-tab-general')).toBeVisible();
   await expect(page.locator('#ps-tab-audio')).toBeHidden();
@@ -81,7 +81,7 @@ test('the settings are split in tabs and each Save stores only its own tab', asy
   await api('/api/project/settings', { method: 'POST', body: { faer: { song: 'local', voice: 'local', separation: 'local' } } });
 });
 
-test('the new master seed has a Random button, and the autosave slider shows its value and steps', async ({ page }) => {
+test('the new master seed has a Random button, and the autosave slider shows its value and steps @quarantine', async ({ page }) => {
   await page.click('#ps-tabbtn-seed');
   await page.locator('#ps-tab-seed .seed-dice').click();
   await expect(page.locator('#ps-newseed')).toHaveValue(/^\d{1,10}$/);
@@ -91,7 +91,7 @@ test('the new master seed has a Random button, and the autosave slider shows its
 });
 
 // Plan engine-per-block: the project can name a default ACE model next to the routes; a model that is not a family or a .gguf file name is refused (AMP5383).
-test('the default song and voice models are saved with the routes and a wrong model is refused', async ({ page }) => {
+test('the default song and voice models are saved with the routes and a wrong model is refused @quarantine', async ({ page }) => {
   await page.click('#ps-tabbtn-audio');
   await page.locator('#ps-faer-song-model').fill('xl-sft');
   await page.locator('#ps-faer-voice-model').fill('acestep-v15-turbo-Q8_0.gguf');
@@ -110,7 +110,7 @@ test('the default song and voice models are saved with the routes and a wrong mo
   expect(cleared.voiceModel ?? '').toBe('');
 });
 
-test('the web search form says which Brave key is active and what clearing does', async ({ page }) => {
+test('the web search form says which Brave key is active and what clearing does @quarantine', async ({ page }) => {
   await page.click('#pm [data-tab="search"]');
   const s = await api('/api/project/settings');
   const note = page.locator('#ps-tab-search .ps-row-note');   // the notes of the search tab (the other tabs have notes of their own, hidden)

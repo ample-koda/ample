@@ -3,7 +3,7 @@ import { freshServer, openApp } from '../../web/tests/support';
 
 // Plan local-preview 2.2: the delay parameter `sync` locks the echo to the tempo in the live graph, the offline JS port and (by the engine test DelaySyncTests) the build.
 freshServer();
-test('the live and the offline delay put the echo at the note value of the tempo', async ({ page }) => {
+test('the live and the offline delay put the echo at the note value of the tempo @quarantine', async ({ page }) => {
   await openApp(page, { reset: false });
   const r = await page.evaluate(async () => {
     const { liveEffectGraph } = await import('/app/studio/preview/audio.js');

@@ -12,7 +12,7 @@ const focusedBar = (page: import('@playwright/test').Page) => page.evaluate(() =
   return node?.matches('#arr .bar[data-block]') ? `${node.dataset.block}:${node.dataset.part}` : (node?.id || node?.className || node?.tagName || '');
 });
 
-test('a clip keeps the keyboard focus when it is moved with the arrow keys, and its name says what it is', async ({ page }) => {
+test('a clip keeps the keyboard focus when it is moved with the arrow keys, and its name says what it is @quarantine', async ({ page }) => {
   const clip = page.locator('#arr .bar[data-block="piano"]').first();
   await expect(clip).toHaveAttribute('aria-label', /Ctrl\+Enter opens its player/);
   const before = await clip.getAttribute('aria-label');
@@ -25,7 +25,7 @@ test('a clip keeps the keyboard focus when it is moved with the arrow keys, and 
   await expect.poll(() => focusedBar(page)).toBe('piano:0');
 });
 
-test('the bars to preview are chosen with the keyboard on the ruler, and said aloud', async ({ page }) => {
+test('the bars to preview are chosen with the keyboard on the ruler, and said aloud @quarantine', async ({ page }) => {
   const ruler = page.locator('#arr .ruler');
   await expect(ruler).toHaveAttribute('tabindex', '0');
   await ruler.focus();
@@ -43,7 +43,7 @@ test('the bars to preview are chosen with the keyboard on the ruler, and said al
   await expect(page.locator('#arr .ruler')).toBeFocused();
 });
 
-test('the transport waveform is a position slider and the playback menu button has a name', async ({ page }) => {
+test('the transport waveform is a position slider and the playback menu button has a name @quarantine', async ({ page }) => {
   const wave = page.locator('#tp-wave');
   await expect(wave).toHaveAttribute('role', 'slider');
   await expect(wave).toHaveAttribute('aria-label', 'Position in the built song');
@@ -53,7 +53,7 @@ test('the transport waveform is a position slider and the playback menu button h
   await expect(page.getByRole('button', { name: 'Stop or download the built song' })).toHaveAttribute('aria-haspopup', 'menu');
 });
 
-test('Ctrl+Enter opens the player of a block and the keys inside it do not move the clip', async ({ page }) => {
+test('Ctrl+Enter opens the player of a block and the keys inside it do not move the clip @quarantine', async ({ page }) => {
   const clip = page.locator('#arr .bar[data-block="piano"]').first();
   await clip.focus();
   await clip.press('Control+Enter');

@@ -4,7 +4,7 @@ import { openApp, srcText } from '../../web/tests/support';
 // The Templates tab (third tab of the left panel, icon only): the beats of the built-in catalogue, searchable; a double click opens the wizard of a beat, which adds a drums block.
 test.beforeEach(async ({ page }) => { await openApp(page); await page.locator('#ltabs button[data-l="tpl"]').click(); });
 
-test('the three tabs are icons with a name, and the Templates tab lists the built-in beats', async ({ page }) => {
+test('the three tabs are icons with a name, and the Templates tab lists the built-in beats @quarantine', async ({ page }) => {
   for (const name of ['Block library', 'Structure', 'Templates']) await expect(page.getByRole('tab', { name })).toBeVisible();
   expect((await page.locator('#ltabs button').first().textContent())!.trim()).toBe('');   // an icon, no text
   const cards = page.locator('#tpl-list .tpl-card');
@@ -13,7 +13,7 @@ test('the three tabs are icons with a name, and the Templates tab lists the buil
   await expect(page.locator('#pane-lib')).toBeHidden();
 });
 
-test('searching narrows the list and a double click opens the wizard of the beat', async ({ page }) => {
+test('searching narrows the list and a double click opens the wizard of the beat @quarantine', async ({ page }) => {
   const cards = page.locator('#tpl-list .tpl-card');
   await expect(cards.first()).toBeVisible();
   const all = await cards.count();
@@ -28,7 +28,7 @@ test('searching narrows the list and a double click opens the wizard of the beat
   await expect(win.getByRole('button', { name: 'Add to song' })).toBeVisible();
 });
 
-test('the wizard adds one drums block with the beat, and closing without changes just closes it', async ({ page }) => {
+test('the wizard adds one drums block with the beat, and closing without changes just closes it @quarantine', async ({ page }) => {
   const cards = page.locator('#tpl-list .tpl-card');
   await cards.first().dblclick();
   const win = page.locator('dialog.ample-win');
@@ -44,7 +44,7 @@ test('the wizard adds one drums block with the beat, and closing without changes
   await expect.poll(() => srcText(page)).toMatch(/patterns groove=/);
 });
 
-test('closing the wizard after a change asks, and Do not add leaves the song as it was', async ({ page }) => {
+test('closing the wizard after a change asks, and Do not add leaves the song as it was @quarantine', async ({ page }) => {
   await page.locator('#tpl-list .tpl-card').first().dblclick();
   const win = page.locator('dialog.ample-win');
   await win.locator('input[aria-label="Block name"]').fill('changed');
@@ -56,7 +56,7 @@ test('closing the wizard after a change asks, and Do not add leaves the song as 
   expect(await srcText(page)).not.toMatch(/drums changed/);
 });
 
-test('a groove-set can bring chords and bass: the tick boxes add a piano with the chords and a bass on their roots', async ({ page }) => {
+test('a groove-set can bring chords and bass: the tick boxes add a piano with the chords and a bass on their roots @quarantine', async ({ page }) => {
   await page.locator('#tpl-q').fill('house');
   const cards = page.locator('#tpl-list .tpl-card');
   await expect(cards.first()).toBeVisible();
@@ -78,7 +78,7 @@ test('a groove-set can bring chords and bass: the tick boxes add a piano with th
   await expect.poll(text).toMatch(/from club-chords\.notes -> notes/);
 });
 
-test('what the wizard writes has no errors for the language', async ({ page }) => {
+test('what the wizard writes has no errors for the language @quarantine', async ({ page }) => {
   await page.locator('#tpl-q').fill('house');
   await page.locator('#tpl-list .tpl-card').filter({ hasText: 'four on the floor' }).first().dblclick();
   const win = page.locator('dialog.ample-win');

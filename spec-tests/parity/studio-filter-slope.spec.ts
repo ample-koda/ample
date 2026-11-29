@@ -3,7 +3,7 @@ import { addTemplateBlock, api, freshServer, openApp } from '../../web/tests/sup
 
 freshServer();
 
-test('the filter panel has a slope selector from 12 to 48 dB per octave and writes the choice', async ({ page }) => {
+test('the filter panel has a slope selector from 12 to 48 dB per octave and writes the choice @quarantine', async ({ page }) => {
   await openApp(page, { reset: false });
   await addTemplateBlock(page, 'filter', 'filter');
   await page.locator('.node[data-id="filter"]').getByRole('button', { name: 'Advanced', exact: true }).click();

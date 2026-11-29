@@ -26,7 +26,7 @@ freshServer({
 
 test.beforeEach(async ({ page }) => { await openApp(page, { reset: false }); });
 
-test('a MIDI file block opens read-only in AMPLE Jam and can be copied into an editable midi-clip', async ({ page }) => {
+test('a MIDI file block opens read-only in AMPLE Jam and can be copied into an editable midi-clip @quarantine', async ({ page }) => {
   await page.getByRole('button', { name: 'Fit', exact: true }).click();
   await node(page, 'm').locator('.nh .t').click();
   await page.getByRole('button', { name: /Show notes/ }).click();

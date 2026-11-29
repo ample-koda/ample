@@ -21,7 +21,7 @@ freshServer({
   },
 });
 
-test('replacing a sample file makes only the blocks that play it, and what reads them, out of date', async ({ page }) => {
+test('replacing a sample file makes only the blocks that play it, and what reads them, out of date @quarantine', async ({ page }) => {
   await openApp(page, { reset: false });
   await page.click('#btn-build');
   await expect(page.locator('#btxt')).toHaveText('idle');

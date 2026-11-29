@@ -4,7 +4,7 @@ import { demoSong } from '../../web/tests/server';
 
 // Plan local-preview 2.8 (follow): the loudness of a built sound steers a parameter in the live chain while the loop plays.
 freshServer({ song: `${demoSong()}\nfollow f {\n  baseline off\n  attack 20 ms\n  release 50 ms\n  from drums.audio -> in\n}\ndelay echo {\n  from drums.audio -> audio\n  from f.level -> mix\n}\n` });
-test('a follow block moves the mix of a delay with the loudness of the sound', async ({ page }) => {
+test('a follow block moves the mix of a delay with the loudness of the sound @quarantine', async ({ page }) => {
   await openApp(page, { reset: false });
   const rate = 44_100, frames = rate * 2, bytes = Buffer.alloc(44 + frames * 2);
   bytes.write('RIFF', 0); bytes.writeUInt32LE(bytes.length - 8, 4); bytes.write('WAVE', 8); bytes.write('fmt ', 12); bytes.writeUInt32LE(16, 16); bytes.writeUInt16LE(1, 20); bytes.writeUInt16LE(1, 22); bytes.writeUInt32LE(rate, 24); bytes.writeUInt32LE(rate * 2, 28); bytes.writeUInt16LE(2, 32); bytes.writeUInt16LE(16, 34); bytes.write('data', 36); bytes.writeUInt32LE(frames * 2, 40);

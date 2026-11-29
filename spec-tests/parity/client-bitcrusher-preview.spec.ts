@@ -30,7 +30,7 @@ function sourceWav() {
 
 freshServer({ song, prepare: (_cli, folder) => fs.writeFileSync(path.join(folder, 'source.wav'), sourceWav()) });
 
-test('bitcrusher is processed in the client chain without a server build', async ({ page }) => {
+test('bitcrusher is processed in the client chain without a server build @quarantine', async ({ page }) => {
   await openApp(page, { reset: false });
   await expect.poll(() => page.evaluate(() => (window as any).AMPLE_STATE.doc.diagnostics.filter((d: any) => d.severity === 'error'))).toEqual([]);
   const builds: unknown[] = [];

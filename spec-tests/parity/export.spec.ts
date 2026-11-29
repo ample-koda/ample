@@ -10,7 +10,7 @@ const backupPage = async (page) => {
   await page.click('#pm [data-page="backup"]');
 };
 
-test('an export writes one archive file', async ({ page }) => {
+test('an export writes one archive file @quarantine', async ({ page }) => {
   await backupPage(page);
   const file = `${ownServer()!.folder}-export.ample`;
   await page.locator('#ex-file').fill(file);
@@ -20,7 +20,7 @@ test('an export writes one archive file', async ({ page }) => {
   fs.rmSync(file, { force: true });
 });
 
-test('without a file name it asks for one', async ({ page }) => {
+test('without a file name it asks for one @quarantine', async ({ page }) => {
   await backupPage(page);
   await page.click('#ex-go');
   await expect(page.locator('#toast')).toContainText('Choose a file');

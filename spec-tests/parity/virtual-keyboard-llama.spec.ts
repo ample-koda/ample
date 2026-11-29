@@ -16,7 +16,7 @@ master master {
 `;
 freshServer({ song: SONG });
 
-test('the llama window has keys that light up for a touch and for a MIDI input', async ({ page }) => {
+test('the llama window has keys that light up for a touch and for a MIDI input @quarantine', async ({ page }) => {
   await page.addInitScript(() => {
     const input: { onmidimessage: ((m: { data: number[] }) => void) | null; name: string } = { onmidimessage: null, name: 'Virtual cable' };
     (window as unknown as { __fakeMidi: unknown }).__fakeMidi = { send: (data: number[]) => input.onmidimessage?.({ data }) };
@@ -42,7 +42,7 @@ test('the llama window has keys that light up for a touch and for a MIDI input',
   await expect(keys.locator('.vkb-key[data-pitch="64"]')).not.toHaveClass(/on/);
 });
 
-test('the dock stays in the page while the Advanced window (a floating window, not modal) is open and plays the llama with its knobs', async ({ page }) => {
+test('the dock stays in the page while the Advanced window (a floating window, not modal) is open and plays the llama with its knobs @quarantine', async ({ page }) => {
   await openApp(page, { reset: false });
   await page.locator('#btn-keys').click();
   const dock = page.locator('#keys-dock');

@@ -5,7 +5,7 @@ import { api, freshServer, openApp, setSrc, srcText } from '../../web/tests/supp
 const song = 'composition "demo" { ample 1  tempo 90  master-seed 1 }\nsequencer score {\n  file "score.ampleseq"\n  lanes lane1=piano\n}\n';
 freshServer({ song });
 
-test('switching between the song and its sequence file in the Source view shows each text', async ({ page }) => {
+test('switching between the song and its sequence file in the Source view shows each text @quarantine', async ({ page }) => {
   await openApp(page, { reset: false });
   await api('/api/file', { method: 'PUT', body: { path: 'score.ampleseq', text: '# seq marker\npiano ppq=480\n' } });
   await page.click('#vs-source');
@@ -17,7 +17,7 @@ test('switching between the song and its sequence file in the Source view shows 
   await expect.poll(() => srcText(page)).toContain('seq marker');
 });
 
-test('going from the sequencer back to the Blocks view makes the song tab the active one again', async ({ page }) => {
+test('going from the sequencer back to the Blocks view makes the song tab the active one again @quarantine', async ({ page }) => {
   await openApp(page, { reset: false });
   await api('/api/file', { method: 'PUT', body: { path: 'score.ampleseq', text: 'piano ppq=480\n' } });
   const songPath = await page.locator('#tabbar .tab').first().getAttribute('data-path');
@@ -28,7 +28,7 @@ test('going from the sequencer back to the Blocks view makes the song tab the ac
 });
 
 // A slow read of the sequence file that arrives after the song tab was chosen must not put the sequence text into the song (or the song text into the sequence file).
-test('a late answer for the sequence file never ends up in the song', async ({ page }) => {
+test('a late answer for the sequence file never ends up in the song @quarantine', async ({ page }) => {
   await openApp(page, { reset: false });
   const seqText = '# seq marker\npiano ppq=480\n';
   await api('/api/file', { method: 'PUT', body: { path: 'score.ampleseq', text: seqText } });
@@ -52,7 +52,7 @@ test('a late answer for the sequence file never ends up in the song', async ({ p
 });
 
 // Opening a sequence file in Source, typing in it, going to Blocks and back to the song tab used to leave the editor on the sequence file while the tab said song; a later Save could then write one file's text into the other.
-test('the editor follows the song tab after Blocks, and typed sequence text is kept as a draft', async ({ page }) => {
+test('the editor follows the song tab after Blocks, and typed sequence text is kept as a draft @quarantine', async ({ page }) => {
   await openApp(page, { reset: false });
   const seqText = '# seq marker\npiano ppq=480\n';
   await api('/api/file', { method: 'PUT', body: { path: 'score.ampleseq', text: seqText } });

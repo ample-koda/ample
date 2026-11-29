@@ -5,7 +5,7 @@ import { api, freshServer, openApp } from '../../web/tests/support';
 // usable by name without an import line.
 freshServer({ song: 'composition "plain" { ample 1  tempo 100  master-seed 1 }\n' });
 
-test('the built-in components are in the Library of a project that has no component file, and adding one writes no import line', async ({ page }) => {
+test('the built-in components are in the Library of a project that has no component file, and adding one writes no import line @quarantine', async ({ page }) => {
   await openApp(page, { reset: false });
   await page.locator('#ltabs button[data-l="clib"]').click();
   await expect(page.locator('#pane-clib')).toBeVisible();

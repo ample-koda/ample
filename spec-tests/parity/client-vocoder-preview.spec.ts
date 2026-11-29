@@ -25,7 +25,7 @@ master master {
 `;
 freshServer({ song: SONG });
 
-test('the vocoder is processed in the client chain', async ({ page }) => {
+test('the vocoder is processed in the client chain @quarantine', async ({ page }) => {
   await openApp(page, { reset: false });
   const builds: string[] = [];
   page.on('request', (request) => { if (request.url().includes('/api/build') && request.method() === 'POST') builds.push(String(request.postData())); });

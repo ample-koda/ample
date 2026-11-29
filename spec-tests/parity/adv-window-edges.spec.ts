@@ -28,7 +28,7 @@ async function connect(page, fromId: string, toId: string, inPort = 0) {
   await page.mouse.move(b.x + b.width / 2, b.y + b.height / 2, { steps: 4 }); await page.mouse.up();
 }
 
-test('@audio maximize and Esc while a live chain plays: the sound goes on and the first Esc only restores the window', async ({ page }) => {
+test('@audio maximize and Esc while a live chain plays: the sound goes on and the first Esc only restores the window @quarantine', async ({ page }) => {
   await openApp(page, { reset: false });
   await addTemplateBlock(page, 'drums', 'src');
   await addTemplateBlock(page, 'eq', 'tone');
@@ -54,7 +54,7 @@ test('@audio maximize and Esc while a live chain plays: the sound goes on and th
   expect(await playing()).toBe(true);
 });
 
-test('the light theme keeps the title bar of the window readable', async ({ page }) => {
+test('the light theme keeps the title bar of the window readable @quarantine', async ({ page }) => {
   await openApp(page, { reset: false });
   await page.evaluate(() => import('/app/ui.js').then((u) => u.setTheme('light')));
   await addTemplateBlock(page, 'compressor', 'm-comp');

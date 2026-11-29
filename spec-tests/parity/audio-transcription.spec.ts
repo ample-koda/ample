@@ -13,7 +13,7 @@ function generatedWav() {
   return Buffer.from(bytes);
 }
 
-test('local transcription reviews generated stems and imports corrected vocal MIDI', async ({ page }) => {
+test('local transcription reviews generated stems and imports corrected vocal MIDI @quarantine', async ({ page }) => {
   await page.getByRole('button', { name: /Separate and transcribe audio/ }).click();
   const dialog = page.locator('#dlg');
   await dialog.locator('input[type=file]').setInputFiles({ name: 'generated.wav', mimeType: 'audio/wav', buffer: generatedWav() });

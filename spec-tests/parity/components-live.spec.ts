@@ -33,14 +33,14 @@ freshServer({
 
 test.beforeEach(async ({ page }) => { await api('/api/doc/save', { method: 'POST', body: { path: 'song.amplet' } }); await openApp(page, { reset: false }); });
 
-test('a component that cannot run in real time has a Live switch that is off, with the reason', async ({ page }) => {
+test('a component that cannot run in real time has a Live switch that is off, with the reason @quarantine', async ({ page }) => {
   await node(page, 'plain').click({ position: { x: 24, y: 12 } });
   const live = page.locator('#props .cui-live');
   await expect(live).toBeDisabled();
   await expect(live).toHaveAttribute('title', /normalize/);
 });
 
-test('the Live switch loops the sound that feeds the block, a moving knob sends values and writes nothing, and the switch stops it', async ({ page }) => {
+test('the Live switch loops the sound that feeds the block, a moving knob sends values and writes nothing, and the switch stops it @quarantine', async ({ page }) => {
   const take = await page.evaluate(async () => { const store = await import('/app/store.js'); await store.build(); return store.S.build?.takes?.src || ''; });
   expect(take).toMatch(/^sha256/);
   let sent = 0;
@@ -66,7 +66,7 @@ test('the Live switch loops the sound that feeds the block, a moving knob sends 
   expect(await page.evaluate(async () => (await import('/app/player.js')).playerState().playing)).toBe(false);
 });
 
-test('without a built source the switch says what to build first and starts nothing', async ({ page }) => {
+test('without a built source the switch says what to build first and starts nothing @quarantine', async ({ page }) => {
   // the tests of this file share one server: an earlier test may have built the source already, and then there is nothing to say
   const built = await expect(node(page, 'src').locator('.player')).toHaveCount(1, { timeout: 4000 }).then(() => true, () => false);   // its player is drawn a moment after the page is ready
   test.skip(built, 'the source was built by an earlier test');

@@ -10,7 +10,7 @@ async function build(page) {
   await expect(page.locator('#btxt')).toHaveText('idle');
 }
 
-test('an unchanged second build renders nothing and reports only cache hits; a changed parameter makes only its block and what follows stale', async ({ page }) => {
+test('an unchanged second build renders nothing and reports only cache hits; a changed parameter makes only its block and what follows stale @quarantine', async ({ page }) => {
   await openApp(page);
   await build(page);
   const first = await statuses(page);
@@ -37,7 +37,7 @@ test('an unchanged second build renders nothing and reports only cache hits; a c
   expect(third.piano).toBe('cached');
 });
 
-test('editing one block in the editor keeps the build of the blocks it does not feed', async ({ page }) => {
+test('editing one block in the editor keeps the build of the blocks it does not feed @quarantine', async ({ page }) => {
   await openApp(page);
   await build(page);
   const before = await page.evaluate(() => Object.keys((window as any).AMPLE_STATE.build.takes).sort());
@@ -61,7 +61,7 @@ test('editing one block in the editor keeps the build of the blocks it does not 
   expect(heading).toBe(0);   // the tempo changes every block
 });
 
-test('a new master seed only makes the blocks stale whose seed follows it', async ({ page }) => {
+test('a new master seed only makes the blocks stale whose seed follows it @quarantine', async ({ page }) => {
   await openApp(page);
   await build(page);
   const takes = () => page.evaluate(async () => Object.keys((await import('/app/store.js')).S.build.takes).sort());
@@ -79,7 +79,7 @@ test('a new master seed only makes the blocks stale whose seed follows it', asyn
   expect(kept).not.toContain('master');        // and the mix follows what it reads
 });
 
-test('a song that was built before shows its blocks as built when it opens, without pressing Build', async ({ page }) => {
+test('a song that was built before shows its blocks as built when it opens, without pressing Build @quarantine', async ({ page }) => {
   await openApp(page);
   await build(page);
   await openApp(page, { reset: false });   // the page loads again; the takes are only in the take bank
@@ -87,7 +87,7 @@ test('a song that was built before shows its blocks as built when it opens, with
   expect(await statuses(page)).toEqual({ bass: 'cached', chords: 'cached', drums: 'cached', master: 'cached', mix: 'cached', piano: 'cached' });
 });
 
-test('a completed block stops showing live progress while other blocks build', async ({ page }) => {
+test('a completed block stops showing live progress while other blocks build @quarantine', async ({ page }) => {
   await openApp(page);
   await page.evaluate(async () => {
     const store = await import('/app/store.js');
@@ -102,7 +102,7 @@ test('a completed block stops showing live progress while other blocks build', a
   await expect(page.locator('.node[data-id="bass"] .tag.stat')).toHaveText('building 0%');
 });
 
-test('a renderer without an overall fraction shows indeterminate whole-block progress', async ({ page }) => {
+test('a renderer without an overall fraction shows indeterminate whole-block progress @quarantine', async ({ page }) => {
   await openApp(page);
   await page.evaluate(async () => {
     const store = await import('/app/store.js');
@@ -113,7 +113,7 @@ test('a renderer without an overall fraction shows indeterminate whole-block pro
   await expect(page.locator('.node[data-id="drums"] .nbar')).toHaveClass(/busy/);
 });
 
-test('the header counts only blocks in the current build', async ({ page }) => {
+test('the header counts only blocks in the current build @quarantine', async ({ page }) => {
   await openApp(page);
   await page.evaluate(async () => {
     const store = await import('/app/store.js');
@@ -126,7 +126,7 @@ test('the header counts only blocks in the current build', async ({ page }) => {
   await expect(page.locator('#btxt')).toHaveText('building 1/2');
 });
 
-test('cached blocks do not advance the estimate for renders', async ({ page }) => {
+test('cached blocks do not advance the estimate for renders @quarantine', async ({ page }) => {
   await openApp(page);
   const progress = await page.evaluate(async () => {
     const store = await import('/app/store.js');

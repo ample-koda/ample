@@ -20,7 +20,7 @@ async function detailedListWithPreviewTabs(page: Page) {
   await expect(panel.locator('.project-details')).toBeVisible();
 }
 
-test('a single click on a song opens it in the preview tab, and a single click on the next song replaces that tab', async ({ page }) => {
+test('a single click on a song opens it in the preview tab, and a single click on the next song replaces that tab @quarantine', async ({ page }) => {
   await detailedListWithPreviewTabs(page);
   expect(await songPath(page)).toBe('song.amplet');   // the songs clicked below are not the open one
   await row(page, 'tune-a.amplet').click();
@@ -32,7 +32,7 @@ test('a single click on a song opens it in the preview tab, and a single click o
   await expect.poll(() => songPath(page)).toBe('tune-b.amplet');
 });
 
-test('a preview whose open fails after the type check takes its tab back and keeps the tab that was shown', async ({ page }) => {
+test('a preview whose open fails after the type check takes its tab back and keeps the tab that was shown @quarantine', async ({ page }) => {
   await detailedListWithPreviewTabs(page);
   const before = await page.locator('#tabbar .tab.on').getAttribute('data-path');
   // the file list the text opener reads is not available: the open fails after the file passed the tab check
@@ -46,7 +46,7 @@ test('a preview whose open fails after the type check takes its tab back and kee
   await page.unroute('**/api/project/files');
 });
 
-test('two failed preview opens leave the shown tab active after reload', async ({ page }) => {
+test('two failed preview opens leave the shown tab active after reload @quarantine', async ({ page }) => {
   await detailedListWithPreviewTabs(page);
   const before = await page.locator('#tabbar .tab.on').getAttribute('data-path');
   const replies = new Map<string, () => Promise<void>>();

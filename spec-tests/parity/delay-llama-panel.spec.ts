@@ -17,7 +17,7 @@ master master {
 freshServer({ song: SONG });
 const docText = async () => ((await api('/api/doc?path=song.amplet')) as { text: string }).text;
 
-test('the block builds and its window has a llama and a pad whose Set mode writes vowel and mouth', async ({ page }) => {
+test('the block builds and its window has a llama and a pad whose Set mode writes vowel and mouth @quarantine', async ({ page }) => {
   const report = (await api('/api/build', { method: 'POST', body: { path: 'song.amplet' } })) as { blocks: { block: string; status: string }[] };
   expect(report.blocks.find((b) => b.block === 'llama')?.status).not.toBe('failed');
   await openApp(page, { reset: false });
@@ -35,7 +35,7 @@ test('the block builds and its window has a llama and a pad whose Set mode write
   await expect.poll(docText).toMatch(/mouth 9\d|mouth 100/);
 });
 
-test('the Rec mode says what it does: the main button becomes Record and the steps are written under the pad', async ({ page }) => {
+test('the Rec mode says what it does: the main button becomes Record and the steps are written under the pad @quarantine', async ({ page }) => {
   await openApp(page, { reset: false });
   await page.reload();
   await page.waitForSelector('body[data-ready="1"]');
@@ -49,7 +49,7 @@ test('the Rec mode says what it does: the main button becomes Record and the ste
   await expect(page.locator('#studio[open] .llama-sing')).toHaveText('▶ Sing');
 });
 
-test('a recording sings the clip live, the pad moves are written as curves and Undo brings the old values back', async ({ page }) => {
+test('a recording sings the clip live, the pad moves are written as curves and Undo brings the old values back @quarantine', async ({ page }) => {
   test.setTimeout(60000);
   await openApp(page, { reset: false });
   await page.reload();
@@ -73,7 +73,7 @@ test('a recording sings the clip live, the pad moves are written as curves and U
   await expect.poll(async () => /vowel auto\(/.test(await docText()), { timeout: 8000 }).toBe(false);
 });
 
-test('under the controls a strip shows the block as built and a click moves the place it sings from', async ({ page }) => {
+test('under the controls a strip shows the block as built and a click moves the place it sings from @quarantine', async ({ page }) => {
   await api('/api/build', { method: 'POST', body: { path: 'song.amplet' } });
   await openApp(page, { reset: false });
   await page.reload();

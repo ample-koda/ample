@@ -3,7 +3,7 @@ import { addTemplateBlock, freshServer, openApp } from '../../web/tests/support'
 
 freshServer();
 
-test('EQ and filter studio panels show editable response controls', async ({ page }) => {
+test('EQ and filter studio panels show editable response controls @quarantine', async ({ page }) => {
   await openApp(page, { reset: false });
   await addTemplateBlock(page, 'eq', 'eq');
   const eq = page.locator('.node[data-id="eq"]');

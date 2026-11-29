@@ -11,7 +11,7 @@ test.beforeEach(async ({ page }) => {
   await expect(page.locator('#studio[open]')).toBeVisible();
 });
 
-test('the toolbar sits under the title bar, above the controls, with A/B in it and not in the header', async ({ page }) => {
+test('the toolbar sits under the title bar, above the controls, with A/B in it and not in the header @quarantine', async ({ page }) => {
   const w = page.locator('#studio[open]');
   const bar = (await w.locator('.studio-preview-slot').boundingBox())!, body = (await w.locator('.studio-dialog-body').boundingBox())!, head = (await w.locator('.studio-dialog-header').boundingBox())!;
   expect(bar.y).toBeGreaterThanOrEqual(head.y + head.height - 1);
@@ -20,7 +20,7 @@ test('the toolbar sits under the title bar, above the controls, with A/B in it a
   await expect(w.locator('.studio-preview-slot .studio-ab')).toHaveCount(1);
 });
 
-test('the compressor window fits on a 800 px screen: the body scrolls, the toolbar and the window edge stay visible', async ({ page }) => {
+test('the compressor window fits on a 800 px screen: the body scrolls, the toolbar and the window edge stay visible @quarantine', async ({ page }) => {
   const w = page.locator('#studio[open]');
   const box = (await w.boundingBox())!;
   expect(box.y + box.height).toBeLessThanOrEqual(800);

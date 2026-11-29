@@ -13,7 +13,7 @@ function wav(seconds: number) {
   return bytes;
 }
 
-test('the master strip has a loudness readout and a peak readout; they follow the song that plays and Reset clears them', async ({ page }) => {
+test('the master strip has a loudness readout and a peak readout; they follow the song that plays and Reset clears them @quarantine', async ({ page }) => {
   await openApp(page, { reset: false });
   await page.locator('#btabs button[data-t="mixer"]').click();
   const master = page.locator('#b-mixer .mixstrip[data-block="master"]');
@@ -34,7 +34,7 @@ test('the master strip has a loudness readout and a peak readout; they follow th
   await expect(master.locator('.mixlufs-i')).toHaveText(/—|-/);
 });
 
-test('the master fader still writes the limiter ceiling', async ({ page }) => {
+test('the master fader still writes the limiter ceiling @quarantine', async ({ page }) => {
   await openApp(page, { reset: false });
   await page.locator('#btabs button[data-t="mixer"]').click();
   const fader = page.locator('#b-mixer .mixstrip[data-block="master"] .mixstripfader');

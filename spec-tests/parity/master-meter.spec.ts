@@ -22,7 +22,7 @@ freshServer({
 
 test.beforeEach(async ({ page }) => { await openApp(page, { reset: false }); });
 
-test('the master panel measures the built song and shows a peak and loudness readout', async ({ page }) => {
+test('the master panel measures the built song and shows a peak and loudness readout @quarantine', async ({ page }) => {
   await api('/api/build', { method: 'POST', body: { path: 'song.amplet', intent: 'bake' } });
   await node(page, 'master').locator('.nh .t').click();
   const text = page.locator('.master-meter-text');

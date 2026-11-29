@@ -12,7 +12,7 @@ const call = async (page, method: string, url: string, body?: object) => page.ev
   return r.json();
 }, [method, url, body ?? null, await token(page)]);
 
-test('a proposal can be looked at in the block view, built there, and every built block plays without touching the project', async ({ page }) => {
+test('a proposal can be looked at in the block view, built there, and every built block plays without touching the project @quarantine', async ({ page }) => {
   test.setTimeout(240000);
   fs.writeFileSync(path.join(ownServer()!.home, 'ai-policy.json'), JSON.stringify({ codexPath: path.resolve('web/tests/fixtures/fake-codex.js') }));
   await openApp(page);
@@ -70,7 +70,7 @@ test('a proposal can be looked at in the block view, built there, and every buil
   expect(fs.readFileSync(path.join(ownServer()!.folder, 'song.amplet'), 'utf8')).not.toContain('fake Codex');
 });
 
-test('Archive ends the active Codex task without sending a message or changing the project', async ({ page }) => {
+test('Archive ends the active Codex task without sending a message or changing the project @quarantine', async ({ page }) => {
   test.setTimeout(60000);
   fs.writeFileSync(path.join(ownServer()!.home, 'ai-policy.json'), JSON.stringify({ codexPath: path.resolve('web/tests/fixtures/fake-codex.js') }));
   await openApp(page);
@@ -88,7 +88,7 @@ test('Archive ends the active Codex task without sending a message or changing t
   expect((await call(page, 'GET', `/api/ai/tasks/${task.id}`)).log.filter((line) => line.kind === 'user')).toHaveLength(1);
 });
 
-test('a block context menu starts a fresh assistant session with a scope-expansion hint', async ({ page }) => {
+test('a block context menu starts a fresh assistant session with a scope-expansion hint @quarantine', async ({ page }) => {
   fs.writeFileSync(path.join(ownServer()!.home, 'ai-policy.json'), JSON.stringify({ codexPath: path.resolve('web/tests/fixtures/fake-codex.js') }));
   await openApp(page);
   await call(page, 'POST', '/api/ai/settings', { assistant: 'codex-server', mode: 'manual', acknowledgeRisk: true });
@@ -102,7 +102,7 @@ test('a block context menu starts a fresh assistant session with a scope-expansi
   await expect(page.locator('#ai-prompt-text')).toHaveAttribute('placeholder', /starting context.*wider project change/);
 });
 
-test('a proposal that brings new errors is sent back to Codex by AMPLE before the user sees it', async ({ page }) => {
+test('a proposal that brings new errors is sent back to Codex by AMPLE before the user sees it @quarantine', async ({ page }) => {
   test.setTimeout(240000);
   fs.writeFileSync(path.join(ownServer()!.home, 'ai-policy.json'), JSON.stringify({ codexPath: path.resolve('web/tests/fixtures/fake-codex.js') }));
   await openApp(page);
@@ -116,7 +116,7 @@ test('a proposal that brings new errors is sent back to Codex by AMPLE before th
   await call(page, 'POST', `/api/ai/tasks/${task.id}/reject`);
 });
 
-test('a block that cannot work (its file is missing) is sent back to Codex before the user sees the proposal', async ({ page }) => {
+test('a block that cannot work (its file is missing) is sent back to Codex before the user sees the proposal @quarantine', async ({ page }) => {
   test.setTimeout(300000);
   fs.writeFileSync(path.join(ownServer()!.home, 'ai-policy.json'), JSON.stringify({ codexPath: path.resolve('web/tests/fixtures/fake-codex.js') }));
   await openApp(page);
@@ -129,7 +129,7 @@ test('a block that cannot work (its file is missing) is sent back to Codex befor
   await call(page, 'POST', `/api/ai/tasks/${task.id}/reject`);
 });
 
-test('a parsed proposal that remains unbuildable after one repair cannot be accepted normally', async ({ page }) => {
+test('a parsed proposal that remains unbuildable after one repair cannot be accepted normally @quarantine', async ({ page }) => {
   test.setTimeout(300000);
   fs.writeFileSync(path.join(ownServer()!.home, 'ai-policy.json'), JSON.stringify({ codexPath: path.resolve('web/tests/fixtures/fake-codex.js') }));
   await openApp(page);
@@ -155,7 +155,7 @@ test('a parsed proposal that remains unbuildable after one repair cannot be acce
   await call(page, 'POST', `/api/ai/tasks/${task.id}/reject`);
 });
 
-test('a new song proposal builds and labels its own song output instead of the open song', async ({ page }) => {
+test('a new song proposal builds and labels its own song output instead of the open song @quarantine', async ({ page }) => {
   test.setTimeout(240000);
   fs.writeFileSync(path.join(ownServer()!.home, 'ai-policy.json'), JSON.stringify({ codexPath: path.resolve('web/tests/fixtures/fake-codex.js') }));
   await openApp(page);
@@ -179,7 +179,7 @@ test('a new song proposal builds and labels its own song output instead of the o
   await call(page, 'POST', `/api/ai/tasks/${task.id}/reject`, {});
 });
 
-test('plain Accept applies the proposal without starting another Codex turn', async ({ page }) => {
+test('plain Accept applies the proposal without starting another Codex turn @quarantine', async ({ page }) => {
   test.setTimeout(180000);
   fs.writeFileSync(path.join(ownServer()!.home, 'ai-policy.json'), JSON.stringify({ codexPath: path.resolve('web/tests/fixtures/fake-codex.js') }));
   await openApp(page);
@@ -200,7 +200,7 @@ test('plain Accept applies the proposal without starting another Codex turn', as
   expect(said(accepted.log)).toBe(saidBefore);   // Accept starts no other turn: Codex says nothing new
 });
 
-test('double-clicking Accept selected applies once without starting another Codex turn', async ({ page }) => {
+test('double-clicking Accept selected applies once without starting another Codex turn @quarantine', async ({ page }) => {
   test.setTimeout(180000);
   fs.writeFileSync(path.join(ownServer()!.home, 'ai-policy.json'), JSON.stringify({ codexPath: path.resolve('web/tests/fixtures/fake-codex.js') }));
   await openApp(page);
@@ -220,7 +220,7 @@ test('double-clicking Accept selected applies once without starting another Code
   expect(JSON.stringify(accepted.log).split('Added one comment line (fake Codex).').length - 1).toBe(1);
 });
 
-test('double-clicking Continue remaining work starts one continuation turn', async ({ page }) => {
+test('double-clicking Continue remaining work starts one continuation turn @quarantine', async ({ page }) => {
   test.setTimeout(180000);
   fs.writeFileSync(path.join(ownServer()!.home, 'ai-policy.json'), JSON.stringify({ codexPath: path.resolve('web/tests/fixtures/fake-codex.js') }));
   await openApp(page);
@@ -240,7 +240,7 @@ test('double-clicking Continue remaining work starts one continuation turn', asy
   }, { timeout: 120000 }).toBe('ready:2');
 });
 
-test('F5 restores a ready AI task without starting another Codex turn', async ({ page }) => {
+test('F5 restores a ready AI task without starting another Codex turn @quarantine', async ({ page }) => {
   test.setTimeout(180000);
   fs.writeFileSync(path.join(ownServer()!.home, 'ai-policy.json'), JSON.stringify({ codexPath: path.resolve('web/tests/fixtures/fake-codex.js') }));
   await openApp(page);

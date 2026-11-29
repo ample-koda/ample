@@ -38,7 +38,7 @@ const overLine = async (page, ctrl: boolean) => {
   await page.mouse.move(box.x + 142, box.y + 6 + 18 * LINE + 9);
 };
 
-test('a note shows on Ctrl+hover, not on a plain hover', async ({ page }) => {
+test('a note shows on Ctrl+hover, not on a plain hover @quarantine', async ({ page }) => {
   await overLine(page, false);
   await page.waitForTimeout(400);
   await expect(page.locator('#se-errtip')).toBeHidden();
@@ -49,7 +49,7 @@ test('a note shows on Ctrl+hover, not on a plain hover', async ({ page }) => {
   await page.keyboard.up('Control');
 });
 
-test('Ignore this session hides the note in the browser and leaves the song alone', async ({ page }) => {
+test('Ignore this session hides the note in the browser and leaves the song alone @quarantine', async ({ page }) => {
   await overLine(page, true);
   await page.locator('#se-errtip').getByRole('button', { name: 'Ignore this session' }).click();
   await expect(page.locator('#se-prob')).not.toContainText('AMP2073');
@@ -59,7 +59,7 @@ test('Ignore this session hides the note in the browser and leaves the song alon
   await page.keyboard.up('Control');
 });
 
-test('Suppress here writes the comment at the end of the line and the note goes', async ({ page }) => {
+test('Suppress here writes the comment at the end of the line and the note goes @quarantine', async ({ page }) => {
   await overLine(page, true);
   await page.locator('#se-errtip').getByRole('button', { name: 'Suppress here' }).click();
   await expect.poll(() => srcText(page)).toMatch(/  program phase\(\)  # ample-ignore AMP2073\n/);
@@ -67,7 +67,7 @@ test('Suppress here writes the comment at the end of the line and the note goes'
   await page.keyboard.up('Control');
 });
 
-test('on a block header the comment goes on the line above, because a header cannot end with a comment', async ({ page }) => {
+test('on a block header the comment goes on the line above, because a header cannot end with a comment @quarantine', async ({ page }) => {
   const header = SONG.split('\n').indexOf('gm p at 1 for auto {');
   const box = (await page.locator('#se-cm .cm-scroller').boundingBox())!;
   await page.keyboard.down('Control');

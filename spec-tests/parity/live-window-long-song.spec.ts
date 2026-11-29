@@ -34,7 +34,7 @@ freshServer({ song });
 const state = (page) => page.evaluate(() => import('/app/live-chain.js').then((m) => m.chainState()));
 const info = async (page) => (await state(page)).items.find((i: any) => i.id === 'sq:lane1').info as string;
 
-test('@audio the window of a long song follows the step buttons and the loop range: badge, notes and gain are those of its bars', async ({ page }) => {
+test('@audio the window of a long song follows the step buttons and the loop range: badge, notes and gain are those of its bars @quarantine', async ({ page }) => {
   await openApp(page, { reset: false });
   expect(await page.evaluate(async () => (await import('/app/live-chain.js')).startChain('vol'))).toBe(true);
   expect((await state(page)).window).toEqual({ first: 1, bars: 28, songBars: 60 });

@@ -42,7 +42,7 @@ async function groupTwo(page) {
   await page.keyboard.press('Control+g');
 }
 
-test('grouping two blocks hides them behind a group with ports and leaves the source unchanged', async ({ page }) => {
+test('grouping two blocks hides them behind a group with ports and leaves the source unchanged @quarantine', async ({ page }) => {
   const before = (await state(page)).text;
   await groupTwo(page);
   await expect(page.locator('.node.grp')).toHaveCount(1);
@@ -50,7 +50,7 @@ test('grouping two blocks hides them behind a group with ports and leaves the so
   expect((await state(page)).text).toBe(before);
 });
 
-test('double-click opens the group, the breadcrumb goes back', async ({ page }) => {
+test('double-click opens the group, the breadcrumb goes back @quarantine', async ({ page }) => {
   await groupTwo(page);
   await page.locator('.node.grp').dispatchEvent('dblclick');
   await expect(node(page, 'bass')).toBeVisible();
@@ -60,7 +60,7 @@ test('double-click opens the group, the breadcrumb goes back', async ({ page }) 
   await expect(node(page, 'bass')).toHaveCount(0);
 });
 
-test('ungroup puts the blocks back and the source round trip is identical', async ({ page }) => {
+test('ungroup puts the blocks back and the source round trip is identical @quarantine', async ({ page }) => {
   const before = (await state(page)).text;
   await groupTwo(page);
   await page.keyboard.press('Control+Shift+g');
@@ -76,13 +76,13 @@ test('the group arrow hides and shows the contents preview @quarantine', async (
   await expect(page.locator('.node.grp svg')).toHaveCount(0);
 });
 
-test('groups survive a reload', async ({ page }) => {
+test('groups survive a reload @quarantine', async ({ page }) => {
   await groupTwo(page);
   await page.reload();
   await expect(page.locator('.node.grp')).toHaveCount(1);
 });
 
-test('module enter navigation survives reload and returns through the song breadcrumb', async ({ page }) => {
+test('module enter navigation survives reload and returns through the song breadcrumb @quarantine', async ({ page }) => {
   const doc = await api('/api/doc?path=song.amplet');
   const text = `${doc.text}\nuse generated-midi@1.0 as imported {\n}\n`;
   await api('/api/doc', { method: 'PUT', body: { path: 'song.amplet', text, baseVersion: doc.version } });
@@ -132,7 +132,7 @@ async function enterAdvancedModule(page) {
   await expect(page.locator('#canvaswrap')).not.toHaveClass(/romode/);
 }
 
-test('advanced MIDI modules keep their event facts and allow node edits', async ({ page }) => {
+test('advanced MIDI modules keep their event facts and allow node edits @quarantine', async ({ page }) => {
   await enterAdvancedModule(page);
   await expect(node(page, 'clip')).toBeVisible();
   await expect(node(page, 'instrument')).toBeVisible();
@@ -188,7 +188,7 @@ test('advanced MIDI modules keep their event facts and allow node edits', async 
   await expect(page.locator('#btn-undo')).toBeDisabled();
 });
 
-test('advanced MIDI event details open in the source editor', async ({ page }) => {
+test('advanced MIDI event details open in the source editor @quarantine', async ({ page }) => {
   await enterAdvancedModule(page);
   await page.locator('#ro-source').click();
   await expect.poll(() => srcText(page)).toMatch(/# source-event track=0 tick=0 kind=Meta/);

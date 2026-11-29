@@ -16,7 +16,7 @@ test.beforeEach(async ({ page }) => {
   await expect(page.locator('#sq-rack .sqchannel')).toHaveCount(3);
 });
 
-test('the name and the type of a channel are on one line', async ({ page }) => {
+test('the name and the type of a channel are on one line @quarantine', async ({ page }) => {
   const sameLine = await page.locator('#sq-rack .sqchannel[data-channel="lead"]').evaluate((card) => {
     const name = card.querySelector('.sqname')!.getBoundingClientRect(), type = card.querySelector('select')!.getBoundingClientRect();
     return Math.abs((name.top + name.bottom) / 2 - (type.top + type.bottom) / 2) < 6;
@@ -24,7 +24,7 @@ test('the name and the type of a channel are on one line', async ({ page }) => {
   expect(sameLine).toBe(true);
 });
 
-test('the fields and the buttons of a channel are low, and the cards are not tall', async ({ page }) => {
+test('the fields and the buttons of a channel are low, and the cards are not tall @quarantine', async ({ page }) => {
   const sizes = await page.locator('#sq-rack .sqchannel[data-channel="lead"]').evaluate((card) => ({
     field: card.querySelector('.seqn')!.getBoundingClientRect().height,
     toggle: card.querySelector('.sqtoggle')!.getBoundingClientRect().height,

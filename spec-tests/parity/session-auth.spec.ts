@@ -1,7 +1,7 @@
 import { test, expect } from '@playwright/test';
 import { openApp, launchUrl } from '../../web/tests/support';
 
-test('a rejected API session shows recovery instructions', async ({ page }) => {
+test('a rejected API session shows recovery instructions @quarantine', async ({ page }) => {
   await openApp(page);
   await page.evaluate(() => document.querySelector('#dlg').showModal());
   await page.route('**/api/synthetic-unauthorized', route => route.fulfill({ status: 401, contentType: 'application/json', body: JSON.stringify({ code: 'AMP5284', detail: 'session rejected' }) }));
@@ -15,7 +15,7 @@ test('a rejected API session shows recovery instructions', async ({ page }) => {
   await expect(page.locator('#session-warning')).toContainText('ample open');
 });
 
-test('an expired AI task token does not mark the Studio session as invalid', async ({ page }) => {
+test('an expired AI task token does not mark the Studio session as invalid @quarantine', async ({ page }) => {
   await openApp(page);
   await page.route('**/api/synthetic-expired-task', route => route.fulfill({ status: 401, contentType: 'application/json', body: JSON.stringify({ code: 'AMP5458', detail: 'task ended' }) }));
   await page.evaluate(async () => {

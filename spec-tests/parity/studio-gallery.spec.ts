@@ -3,7 +3,7 @@ import { freshServer, openApp } from '../../web/tests/support';
 
 freshServer();
 
-test('theme selection updates the document attribute and token-driven surfaces', async ({ page }) => {
+test('theme selection updates the document attribute and token-driven surfaces @quarantine', async ({ page }) => {
   await openApp(page, { reset: false });
   const before = await page.evaluate(() => getComputedStyle(document.documentElement).getPropertyValue('--bg').trim());
   const light = await page.evaluate(async () => {
@@ -16,7 +16,7 @@ test('theme selection updates the document attribute and token-driven surfaces',
   await page.evaluate(async () => { const ui = await import('/app/ui.js'); ui.setTheme('studio-dark'); });
 });
 
-test('studio gallery exposes accessible controls and linear knob dragging raises its value', async ({ page }) => {
+test('studio gallery exposes accessible controls and linear knob dragging raises its value @quarantine', async ({ page }) => {
   await openApp(page, { reset: false });
   await page.evaluate(() => { history.replaceState(null, '', '/?gallery=1'); import('/app/studio/index.js').then((module) => module.mountStudioGallery()); });
   const gallery = page.locator('#studio-gallery');

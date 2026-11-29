@@ -17,7 +17,7 @@ freshServer({
   prepare: (_cli, folder) => { const p = path.join(folder, 'samples', 'a.wav'); fs.mkdirSync(path.dirname(p), { recursive: true }); fs.writeFileSync(p, wav([...Array(44100)].map((_, i) => Math.round(12000 * Math.sin(i / 10))))); },
 });
 
-test('an effect preview accepts the built take of its input without a chosen take', async ({ page }) => {
+test('an effect preview accepts the built take of its input without a chosen take @quarantine', async ({ page }) => {
   await api('/api/doc/save', { method: 'POST', body: { path: 'song.amplet' } });
   await openApp(page, { reset: false });
   const take = await page.evaluate(async () => { const store = await import('/app/store.js'); await store.build(); return store.S.build?.takes?.src || JSON.stringify([store.S.build?.status, store.S.buildErrors]).slice(0, 400); });

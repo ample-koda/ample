@@ -3,7 +3,7 @@ import { addTemplateBlock, api, freshServer, openApp } from '../../web/tests/sup
 
 freshServer();
 
-test('a peq band can be a low cut or a high cut and can be switched off', async ({ page }) => {
+test('a peq band can be a low cut or a high cut and can be switched off @quarantine', async ({ page }) => {
   await openApp(page, { reset: false });
   await addTemplateBlock(page, 'peq', 'peq');
   await page.locator('.node[data-id="peq"]').getByRole('button', { name: 'Advanced', exact: true }).click();

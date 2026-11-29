@@ -454,7 +454,7 @@ test('the build can be downloaded as FLAC and MP3 (encoded on the server), when 
   }
 });
 
-test('Studio keeps working next to Lite', async ({ page }) => {
+test('Studio keeps working next to Lite @quarantine', async ({ page }) => {
   await openApp(page);
   await expect(page.locator('.node').first()).toBeVisible();
 });

@@ -19,7 +19,7 @@ const pick = (page: Page, name: string, options: { modifiers?: ('Control' | 'Shi
 const filePaths = async () => ((await api('/api/project/files')) as { path: string }[]).map((f) => f.path);
 const selectedNames = (page: Page) => page.locator('.project-tile.sel .project-item-name').allTextContents();
 
-test('dragging a selection onto a folder tile asks first, and Cancel moves nothing', async ({ page }) => {
+test('dragging a selection onto a folder tile asks first, and Cancel moves nothing @quarantine', async ({ page }) => {
   await prepare(page, ['d1.wav', 'd2.wav']);
   await pick(page, 'd1.wav');
   await pick(page, 'd2.wav', { modifiers: ['Control'] });

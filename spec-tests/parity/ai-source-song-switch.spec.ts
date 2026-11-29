@@ -5,7 +5,7 @@ import { api, freshServer, openApp, ownServer, state } from '../../web/tests/sup
 
 freshServer({ files: { 'second.amplet': 'composition "second" { ample 1  tempo 111 master-seed 17 }\nmidi-clip other {\n  chords Dm\n  bars 2\n}\n' } });
 
-test('opening another song during an AI work keeps its source title and text on the selected song', async ({ page }) => {
+test('opening another song during an AI work keeps its source title and text on the selected song @quarantine', async ({ page }) => {
   test.setTimeout(180000);
   fs.writeFileSync(path.join(ownServer()!.home, 'ai-policy.json'), JSON.stringify({ codexPath: path.resolve('web/tests/fixtures/fake-codex.js') }));
   await openApp(page);

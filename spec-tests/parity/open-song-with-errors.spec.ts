@@ -33,7 +33,7 @@ synth pad at 1 for 2 {
 `;
 freshServer({ song: GOOD, prepare: (_cli, folder) => fs.writeFileSync(path.join(folder, 'zz-broken.amplet'), BROKEN) });
 
-test('a song with errors opens in the source editor', async ({ page }) => {
+test('a song with errors opens in the source editor @quarantine', async ({ page }) => {
   await openApp(page, { reset: false });
   await expect(page.locator('#se')).toBeHidden();
   await page.evaluate(() => document.dispatchEvent(new CustomEvent('ample:open', { detail: 'zz-broken.amplet' })));

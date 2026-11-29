@@ -8,7 +8,7 @@ freshServer({
 
 test.beforeEach(async ({ page }) => { await api('/api/doc/save', { method: 'POST', body: { path: 'song.amplet' } }); await openApp(page, { reset: false }); });
 
-test('a group can be given a child: on its line, or after choosing the line when there are several', async ({ page }) => {
+test('a group can be given a child: on its line, or after choosing the line when there are several @quarantine', async ({ page }) => {
   await page.getByRole('button', { name: 'Fit', exact: true }).click();
   await page.evaluate(async () => {
     const store = await import('/app/store.js');

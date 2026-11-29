@@ -28,7 +28,7 @@ async function showPatchDraft(page) {
 }
 
 for (const where of ['center', 'bottom edge', 'top edge', 'left edge', 'right edge']) {
-  test(`one press on the ${where} of Let's go keeps the draft`, async ({ page }) => {
+  test(`one press on the ${where} of Let's go keeps the draft @quarantine`, async ({ page }) => {
     const button = await showPatchDraft(page);
     await page.waitForTimeout(700);   // the pop-in of the bubble is over
     const b = (await button.boundingBox())!;

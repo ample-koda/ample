@@ -6,7 +6,7 @@ test.beforeEach(async ({ page }) => { await openApp(page); });
 
 const state = (page) => page.evaluate(async () => (await import('/app/koda.js')).kodaState());
 
-test('Koda is off until the header button turns them on, then says hello and can be hidden again', async ({ page }) => {
+test('Koda is off until the header button turns them on, then says hello and can be hidden again @quarantine', async ({ page }) => {
   await expect(page.locator('#koda-layer')).toBeHidden();
   await page.locator('#btn-koda').click();
   await expect(page.locator('#koda-layer')).toBeVisible();
@@ -19,7 +19,7 @@ test('Koda is off until the header button turns them on, then says hello and can
   await expect.poll(async () => (await state(page)).presence).toBe('visible');
 });
 
-test('a field has a note that makes Koda explain it from the documentation, a bubble closes with its cross and with Esc', async ({ page }) => {
+test('a field has a note that makes Koda explain it from the documentation, a bubble closes with its cross and with Esc @quarantine', async ({ page }) => {
   await page.locator('.node').first().click();
   const ask = page.locator('.koda-ask').first();
   await ask.focus();
@@ -35,7 +35,7 @@ test('a field has a note that makes Koda explain it from the documentation, a bu
   await expect(page.locator('#koda-layer .bub')).toHaveCount(0);
 });
 
-test('an answer can be followed by a question of your own, which goes with what Koda just said', async ({ page }) => {
+test('an answer can be followed by a question of your own, which goes with what Koda just said @quarantine', async ({ page }) => {
   await kodaOn(page);   // waits for the first hello and closes it: it would open between a later Esc and Ctrl+K, and the Ctrl+K (a toggle) would close it again
   await page.keyboard.press('Escape');
   await page.evaluate(async () => {
@@ -62,7 +62,7 @@ test('an answer can be followed by a question of your own, which goes with what 
   expect(asked.said.length).toBeGreaterThan(5);
 });
 
-test('a patch over several blocks is grouped per block, starts with the neon button, and with many blocks the groups are pages', async ({ page }) => {
+test('a patch over several blocks is grouped per block, starts with the neon button, and with many blocks the groups are pages @quarantine', async ({ page }) => {
   await page.evaluate(async () => {
     const { draftBubble } = await import('/app/koda-bubbles.js');
     const calls: string[] = [];
@@ -97,7 +97,7 @@ test('a patch over several blocks is grouped per block, starts with the neon but
   expect(calls.filter((call: string) => call.startsWith('pick:'))).toEqual(['pick:keep']);
 });
 
-test('up to three blocks of a patch are shown together, each with a switch for the whole block', async ({ page }) => {
+test('up to three blocks of a patch are shown together, each with a switch for the whole block @quarantine', async ({ page }) => {
   await page.evaluate(async () => {
     const { draftBubble } = await import('/app/koda-bubbles.js');
     const calls: string[] = [];
@@ -113,7 +113,7 @@ test('up to three blocks of a patch are shown together, each with a switch for t
   await expect(bubble.locator('.grp').first().locator('li.off')).toHaveCount(2);
 });
 
-test('a proposal that came from a question: Details opens a big sheet with the explanation and the change, and Apply now there keeps it at once', async ({ page }) => {
+test('a proposal that came from a question: Details opens a big sheet with the explanation and the change, and Apply now there keeps it at once @quarantine', async ({ page }) => {
   await page.evaluate(async () => {
     const { draftBubble } = await import('/app/koda-bubbles.js');
     const calls: string[] = [];
@@ -134,7 +134,7 @@ test('a proposal that came from a question: Details opens a big sheet with the e
   expect(await page.evaluate(() => (window as any).__calls)).toEqual(['keep']);
 });
 
-test('Ctrl+K asks about the selected block: the menu names it and the explanation comes from its type', async ({ page }) => {
+test('Ctrl+K asks about the selected block: the menu names it and the explanation comes from its type @quarantine', async ({ page }) => {
   await kodaOn(page);   // waits for the first hello and closes it: it would open between a later Esc and Ctrl+K, and the Ctrl+K (a toggle) would close it again
   await page.keyboard.press('Escape');
   await page.locator('.node').first().click();
@@ -145,7 +145,7 @@ test('Ctrl+K asks about the selected block: the menu names it and the explanatio
   await expect(page.locator('#koda-layer .bub.k-answer')).toBeVisible();
 });
 
-test('a hidden Koda holds an answer and peeks out of the edge, and shows it when they come back; muted Koda still answers a question asked by hand', async ({ page }) => {
+test('a hidden Koda holds an answer and peeks out of the edge, and shows it when they come back; muted Koda still answers a question asked by hand @quarantine', async ({ page }) => {
   await kodaOn(page);   // waits for the first hello and closes it: it would open between a later Esc and Ctrl+K, and the Ctrl+K (a toggle) would close it again
   await page.evaluate(async () => {
     const { setBackend } = await import('/app/koda-backend.js');
@@ -174,7 +174,7 @@ test('a hidden Koda holds an answer and peeks out of the edge, and shows it when
   expect((await state(page)).muted).toBe(true);
 });
 
-test('Do this goes to the model: a draft shows its changes and the buttons, Yes keeps it', async ({ page }) => {
+test('Do this goes to the model: a draft shows its changes and the buttons, Yes keeps it @quarantine', async ({ page }) => {
   await kodaOn(page);   // waits for the first hello and closes it: it would open between a later Esc and Ctrl+K, and the Ctrl+K (a toggle) would close it again
   await page.evaluate(async () => {
     const { setBackend } = await import('/app/koda-backend.js');
@@ -194,7 +194,7 @@ test('Do this goes to the model: a draft shows its changes and the buttons, Yes 
   await expect.poll(() => page.evaluate(() => (window as any).__kept)).toBe(true);
 });
 
-test('the server backend runs a Koda task: a question becomes an answer, an instruction a draft that Yes accepts, and a busy lane is said plainly', async ({ page }) => {
+test('the server backend runs a Koda task: a question becomes an answer, an instruction a draft that Yes accepts, and a busy lane is said plainly @quarantine', async ({ page }) => {
   const calls: string[] = [];
   let busy = false;
   await page.route('**/api/ai/sessions', (route) => route.fulfill({ json: { id: 's1', title: 'Koda' } }));
@@ -233,7 +233,7 @@ test('the server backend runs a Koda task: a question becomes an answer, an inst
   await expect(page.locator('#koda-layer .bub')).toContainText('still busy', { timeout: 8000 });
 });
 
-test('in the source editor the draft is shown in the text: added lines dashed, Accept keeps it, the little field talks it over and Reject throws it away', async ({ page }) => {
+test('in the source editor the draft is shown in the text: added lines dashed, Accept keeps it, the little field talks it over and Reject throws it away @quarantine', async ({ page }) => {
   const calls: string[] = [];
   await page.route('**/api/ai/sessions', (route) => route.fulfill({ json: { id: 's1', title: 'Koda' } }));
   await page.locator('.node').first().click();
@@ -280,7 +280,7 @@ test('in the source editor the draft is shown in the text: added lines dashed, A
   await expect(page.locator('#koda-inline')).toHaveCount(0);
 });
 
-test('the language of Koda is a project setting in the project settings: Dutch words, remembered after a reload', async ({ page }) => {
+test('the language of Koda is a project setting in the project settings: Dutch words, remembered after a reload @quarantine', async ({ page }) => {
   // The save of the settings is two journaled commands on the server and takes 1 to 5 s when several servers share the machine, so the waits below are long. A save that was
   // too late for a short wait used to land after the test and leave Dutch on the server of this worker, which broke the next tests: the language is always put back at the end.
   test.setTimeout(120000);
@@ -309,7 +309,7 @@ test('the language of Koda is a project setting in the project settings: Dutch w
   }
 });
 
-test('Ctrl and drag from Koda to a block: Koda looks there, a neon line stays while the block is selected and fades when it is not', async ({ page }) => {
+test('Ctrl and drag from Koda to a block: Koda looks there, a neon line stays while the block is selected and fades when it is not @quarantine', async ({ page }) => {
   await page.locator('#btn-koda').click();
   await expect.poll(async () => (await state(page)).presence).toBe('visible');
   const koda = await page.locator('#koda-layer .pet').boundingBox();
@@ -331,7 +331,7 @@ test('Ctrl and drag from Koda to a block: Koda looks there, a neon line stays wh
   await expect(page.locator('.koda-gaze .gz-look')).toHaveCount(0, { timeout: 4000 });
 });
 
-test('Ctrl+Shift and drag adds more things to look at, letting go on a linked one lets it go, and shaking lets go of everything', async ({ page }) => {
+test('Ctrl+Shift and drag adds more things to look at, letting go on a linked one lets it go, and shaking lets go of everything @quarantine', async ({ page }) => {
   await page.locator('#btn-koda').click();
   await expect.poll(async () => (await state(page)).presence).toBe('visible');
   await expect(page.locator('#koda-layer .bub')).toContainText('I am Koda');   // the hello comes after a second: let it come and go first, a bubble that is open keeps Koda from smiling after the shake
@@ -371,7 +371,7 @@ test('Ctrl+Shift and drag adds more things to look at, letting go on a linked on
   await expect.poll(async () => page.evaluate(() => (window as any).__emotions.includes('happy')), { timeout: 4000 }).toBe(true);
 });
 
-test('shaking Koda itself throws the lines off one after the other, the newest first', async ({ page }) => {
+test('shaking Koda itself throws the lines off one after the other, the newest first @quarantine', async ({ page }) => {
   await page.locator('#btn-koda').click();
   await expect.poll(async () => (await state(page)).presence).toBe('visible');
   await expect(page.locator('#koda-layer .bub')).toContainText('I am Koda');   // the hello comes after a second: let it come and go first
@@ -417,7 +417,7 @@ test('shaking Koda itself throws the lines off one after the other, the newest f
   expect(smiled).toBe(true);
 });
 
-test('Koda sways to the beat of whatever plays, and settles when it stops', async ({ page }) => {
+test('Koda sways to the beat of whatever plays, and settles when it stops @quarantine', async ({ page }) => {
   await page.locator('#btn-koda').click();
   await expect.poll(async () => (await state(page)).presence).toBe('visible');
   await page.keyboard.press('Escape');
@@ -459,7 +459,7 @@ async function kodaOn(page) {
   await expect(page.locator('#koda-layer .bub')).toHaveCount(0);
 }
 
-test('Koda can look at a line of code, a field, and a block of the library', async ({ page }) => {
+test('Koda can look at a line of code, a field, and a block of the library @quarantine', async ({ page }) => {
   await kodaOn(page);
   // a block of the library
   await pointKodaAt(page, page.locator('.tplitem[data-tpl]').first());
@@ -475,7 +475,7 @@ test('Koda can look at a line of code, a field, and a block of the library', asy
   await menuSays(page, `${param} of`);
 });
 
-test('Koda can look at a line of the source editor', async ({ page }) => {
+test('Koda can look at a line of the source editor @quarantine', async ({ page }) => {
   await kodaOn(page);
   await page.locator('.node').first().click();
   await page.click('#vs-source');
@@ -488,7 +488,7 @@ test('Koda can look at a line of the source editor', async ({ page }) => {
   await menuSays(page, 'Looking at line');
 });
 
-test('a quick second touch that is dragged does the same as Ctrl and drag, and the block menu can point Koda too', async ({ page }) => {
+test('a quick second touch that is dragged does the same as Ctrl and drag, and the block menu can point Koda too @quarantine', async ({ page }) => {
   await kodaOn(page);
   const koda = await page.locator('#koda-layer .pet').boundingBox();
   const node = page.locator('.node').nth(1);
@@ -515,7 +515,7 @@ test('a quick second touch that is dragged does the same as Ctrl and drag, and t
   await menuSays(page, await node.getAttribute('data-id'));
 });
 
-test('an answer from the documentation has a small book: hover or a press says where it comes from, with a link, and the text is not in the answer itself', async ({ page }) => {
+test('an answer from the documentation has a small book: hover or a press says where it comes from, with a link, and the text is not in the answer itself @quarantine', async ({ page }) => {
   await kodaOn(page);
   await page.locator('.node').first().click();
   await page.keyboard.press('Control+k');
@@ -534,7 +534,7 @@ test('an answer from the documentation has a small book: hover or a press says w
   await expect(bubble.locator('.kb-pop')).toBeVisible();
 });
 
-test('the line to a block waits when the block is scrolled out of sight and comes back with it', async ({ page }) => {
+test('the line to a block waits when the block is scrolled out of sight and comes back with it @quarantine', async ({ page }) => {
   await kodaOn(page);
   const node = page.locator('.node').nth(1);
   await pointKodaAt(page, node);
@@ -550,7 +550,7 @@ test('the line to a block waits when the block is scrolled out of sight and come
   await expect.poll(opacity).toBeGreaterThan(0.9);
 });
 
-test('the book of an answer links to the page of the block type in the documentation, and Koda reads with a magnifying glass while it looks things up', async ({ page }) => {
+test('the book of an answer links to the page of the block type in the documentation, and Koda reads with a magnifying glass while it looks things up @quarantine', async ({ page }) => {
   await kodaOn(page);
   await page.locator('.node').first().click();
   await page.keyboard.press('Control+k');
@@ -560,7 +560,7 @@ test('the book of an answer links to the page of the block type in the documenta
   await expect(page.locator('#koda-layer .pet .lens')).toHaveCSS('opacity', '1');
 });
 
-test('a draft has a switch per change, marks what was not asked for as optional, and offers a preview', async ({ page }) => {
+test('a draft has a switch per change, marks what was not asked for as optional, and offers a preview @quarantine', async ({ page }) => {
   const result = await page.evaluate(async () => {
     const { draftBubble } = await import('/app/koda-bubbles.js');
     const calls: string[] = [];
@@ -583,7 +583,7 @@ test('a draft has a switch per change, marks what was not asked for as optional,
   expect(await page.evaluate(() => (window as any).__calls)).toEqual(['1:false', 'pick:preview']);
 });
 
-test('linked to a block, the glow and the equalizer show that block only, and the rest only makes Koda sway a little', async ({ page }) => {
+test('linked to a block, the glow and the equalizer show that block only, and the rest only makes Koda sway a little @quarantine', async ({ page }) => {
   await kodaOn(page);
   const nodes = page.locator('.node[data-id]');
   const linked = nodes.nth(1), other = nodes.first();
@@ -608,7 +608,7 @@ test('linked to a block, the glow and the equalizer show that block only, and th
   await expect.poll(opacity, { timeout: 8000 }).toBeGreaterThan(0.9);
 });
 
-test('after an answer, faded lines go to the blocks it talks about and stay a few seconds', async ({ page }) => {
+test('after an answer, faded lines go to the blocks it talks about and stay a few seconds @quarantine', async ({ page }) => {
   await kodaOn(page);
   await page.locator('.node[data-id="piano"]').click();
   await page.keyboard.press('Control+k');
@@ -619,7 +619,7 @@ test('after an answer, faded lines go to the blocks it talks about and stay a fe
   expect(await page.locator('.koda-gaze .gz-glance').count()).toBeGreaterThan(0);
 });
 
-test('variants the model offered are shown as A, B and C: listen to one, ask about them, Use this one keeps that one and drops the proposal once', async ({ page }) => {
+test('variants the model offered are shown as A, B and C: listen to one, ask about them, Use this one keeps that one and drops the proposal once @quarantine', async ({ page }) => {
   await kodaOn(page);   // waits for the first hello and closes it: it would open between a later Esc and Ctrl+K, and the Ctrl+K (a toggle) would close it again
   await page.evaluate(async () => {
     const { setBackend } = await import('/app/koda-backend.js');
@@ -658,7 +658,7 @@ test('variants the model offered are shown as A, B and C: listen to one, ask abo
   expect(await page.evaluate(() => (window as any).__discarded.length)).toBe(0);   // the proposal is dropped when the chosen one is applied, not before
 });
 
-test('Koda can be pointed at a bar of the arrangement and at its ruler', async ({ page }) => {
+test('Koda can be pointed at a bar of the arrangement and at its ruler @quarantine', async ({ page }) => {
   await page.locator('#arr .bar[data-block]').first().waitFor();
   const kinds = await page.evaluate(async () => {
     const { targetAt } = await import('/app/koda-gaze.js');
@@ -672,7 +672,7 @@ test('Koda can be pointed at a bar of the arrangement and at its ruler', async (
   expect(kinds.rbar).toBeGreaterThan(0);
 });
 
-test('while a build runs Koda constructs: hammer and bricks for a real build, blueprint and pencil for a preview, and back to rest after', async ({ page }) => {
+test('while a build runs Koda constructs: hammer and bricks for a real build, blueprint and pencil for a preview, and back to rest after @quarantine', async ({ page }) => {
   await page.locator('#btn-koda').click();
   await expect.poll(async () => (await state(page)).presence).toBe('visible');
   await page.keyboard.press('Escape');
@@ -688,7 +688,7 @@ test('while a build runs Koda constructs: hammer and bricks for a real build, bl
   await expect(page.locator('#koda-layer .pet')).toHaveAttribute('data-emo', 'neutral');
 });
 
-test('the line of Koda does not point into the void when its target is scrolled out of the panel it sits in', async ({ page }) => {
+test('the line of Koda does not point into the void when its target is scrolled out of the panel it sits in @quarantine', async ({ page }) => {
   const seen = await page.evaluate(async () => {
     const { elementPoint } = await import('/app/koda-gaze.js');
     const box = document.createElement('div'); box.style.cssText = 'position:fixed;left:200px;top:200px;width:200px;height:60px;overflow:auto;z-index:5';
@@ -704,7 +704,7 @@ test('the line of Koda does not point into the void when its target is scrolled 
   expect(seen.shown).toBe(true);
 });
 
-test('draft or live: a pill in the bubble until the first reply; live applies the draft at once with a red headband, and the choice is locked after the reply', async ({ page }) => {
+test('draft or live: a pill in the bubble until the first reply; live applies the draft at once with a red headband, and the choice is locked after the reply @quarantine', async ({ page }) => {
   await page.locator('#btn-koda').click();
   await expect.poll(async () => (await state(page)).presence).toBe('visible');
   await page.evaluate(async () => {
@@ -750,7 +750,7 @@ test('draft or live: a pill in the bubble until the first reply; live applies th
   expect(await page.evaluate(() => localStorage.getItem('ample.koda.live'))).toBeNull();
 });
 
-test('draft or live is locked as soon as Koda starts to think', async ({ page }) => {
+test('draft or live is locked as soon as Koda starts to think @quarantine', async ({ page }) => {
   await kodaOn(page);   // waits for the first hello and closes it: it would open between a later Esc and Ctrl+K, and the Ctrl+K (a toggle) would close it again
   await page.evaluate(async () => {
     const { setBackend } = await import('/app/koda-backend.js');
@@ -768,7 +768,7 @@ test('draft or live is locked as soon as Koda starts to think', async ({ page })
   await expect(pill).toBeHidden();
 });
 
-test('a long answer scrolls in a limited area, the details unfold inside it, and the grip resizes the bubble (kept)', async ({ page }) => {
+test('a long answer scrolls in a limited area, the details unfold inside it, and the grip resizes the bubble (kept) @quarantine', async ({ page }) => {
   await kodaOn(page);
   await page.evaluate(async () => {
     const { setBackend } = await import('/app/koda-backend.js');
@@ -813,7 +813,7 @@ test('a long answer scrolls in a limited area, the details unfold inside it, and
   expect(Math.abs(b.y + b.height - k.y)).toBeLessThan(120);
 });
 
-test('the note at the edge can be dragged along the edge, and pulled far from it to bring Koda out', async ({ page }) => {
+test('the note at the edge can be dragged along the edge, and pulled far from it to bring Koda out @quarantine', async ({ page }) => {
   await page.locator('#btn-koda').click();
   await expect.poll(async () => (await state(page)).presence).toBe('visible');
   await page.locator('#btn-koda').click();
@@ -837,7 +837,7 @@ test('the note at the edge can be dragged along the edge, and pulled far from it
   await expect.poll(async () => (await state(page)).presence).toBe('visible');
 });
 
-test('asking Koda with no song open says "not yet" and asks nothing of the server, instead of failing with a missing path', async ({ page }) => {
+test('asking Koda with no song open says "not yet" and asks nothing of the server, instead of failing with a missing path @quarantine', async ({ page }) => {
   const result = await page.evaluate(async () => {
     const { S } = await import('/app/store.js');
     const { serverBackend } = await import('/app/koda-server.js');

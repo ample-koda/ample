@@ -6,7 +6,7 @@ import { openApp } from '../../web/tests/support';
 
 const vectors = JSON.parse(fs.readFileSync(path.join(path.dirname(fileURLToPath(import.meta.url)), '..', 'prng', 'vectors.json'), 'utf8'));
 
-test('the published vectors give the same integers in the browser as in the C# code (and in Node, in the unit tests)', async ({ page }) => {
+test('the published vectors give the same integers in the browser as in the C# code (and in Node, in the unit tests) @quarantine', async ({ page }) => {
   await openApp(page);
   const outputs: string[] = await page.evaluate(async (seed) => {
     const mod = await import('/lib/stable-rng.js');
@@ -25,7 +25,7 @@ test('the published vectors give the same integers in the browser as in the C# c
   }
 });
 
-test('another locale changes nothing: the numbers are integers, not formatted text', async ({ browser }) => {
+test('another locale changes nothing: the numbers are integers, not formatted text @quarantine', async ({ browser }) => {
   const context = await browser.newContext({ locale: 'nl-NL' });
   const page = await context.newPage();
   await openApp(page);

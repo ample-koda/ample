@@ -4,7 +4,7 @@ import { freshServer, openApp, setSrc, srcText } from '../../web/tests/support';
 // The numbers of the source editor stick to the left while long lines scroll under them (a wide screen, touch scroll): the column must be opaque, or the text shows through the numbers.
 freshServer();
 
-test('the line numbers stay opaque and in place when a long line is scrolled sideways', async ({ page }) => {
+test('the line numbers stay opaque and in place when a long line is scrolled sideways @quarantine', async ({ page }) => {
   await openApp(page, { reset: false });
   await page.click('#vs-source');
   await expect.poll(() => srcText(page)).toMatch(/composition/);

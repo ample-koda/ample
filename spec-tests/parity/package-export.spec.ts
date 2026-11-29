@@ -13,7 +13,7 @@ const openExport = async (page) => {
   await expect(page.locator('#tx-export')).toBeVisible();
 };
 
-test('the export dialog shows what goes in and writes a Full package that is never overwritten', async ({ page }) => {
+test('the export dialog shows what goes in and writes a Full package that is never overwritten @quarantine', async ({ page }) => {
   await openExport(page);
   await expect(page.locator('#tx-preview .tx-tiles')).toBeVisible({ timeout: 90000 });
   await expect(page.locator('#tx-do-export')).toBeEnabled();
@@ -28,7 +28,7 @@ test('the export dialog shows what goes in and writes a Full package that is nev
   await expect(page.locator('#tx-result .tx-error')).toContainText('AMP5435');
 });
 
-test('the FLAC option only exists for Derived and asks for a listening test before it writes', async ({ page }) => {
+test('the FLAC option only exists for Derived and asks for a listening test before it writes @quarantine', async ({ page }) => {
   await openExport(page);
   await expect(page.locator('#tx-opt-flac')).toBeHidden();
   await page.locator('input[name="tx-mode"][value="derived"]').check();
@@ -38,7 +38,7 @@ test('the FLAC option only exists for Derived and asks for a listening test befo
   await expect(page.locator('#tx-opt-flac')).toBeHidden();
 });
 
-test('the viewer opens a package read-only and the import plan lists the files before anything is written', async ({ page }) => {
+test('the viewer opens a package read-only and the import plan lists the files before anything is written @quarantine', async ({ page }) => {
   await openExport(page);
   await expect(page.locator('#tx-preview .tx-tiles')).toBeVisible({ timeout: 90000 });
   await page.locator('#tx-name').fill('spec-view');

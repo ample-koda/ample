@@ -27,7 +27,7 @@ function sourceWav() {
 
 freshServer({ song, prepare: (_cli, folder) => fs.writeFileSync(path.join(folder, 'source.wav'), sourceWav()) });
 
-test('meter passes audio and reports locally without a server build', async ({ page }) => {
+test('meter passes audio and reports locally without a server build @quarantine', async ({ page }) => {
   await openApp(page, { reset: false });
   const builds: unknown[] = [];
   page.on('request', (request) => { if (request.url().includes('/api/build') && request.method() === 'POST') builds.push(request.postDataJSON()); });

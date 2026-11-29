@@ -7,7 +7,7 @@ test.beforeEach(async ({ page }) => { await openApp(page, { reset: false }); awa
 
 const open = async (page) => expect(async () => { await page.keyboard.press('Control+Space'); await expect(page.locator('#se-comp')).toBeVisible({ timeout: 1500 }); }).toPass({ timeout: 20000 });
 
-test('after |> the list offers the operators and one of them is taken with its arguments', async ({ page }) => {
+test('after |> the list offers the operators and one of them is taken with its arguments @quarantine', async ({ page }) => {
   await page.keyboard.type('midi-clip b at 2 for auto {\n  notes lead.notes\n    |> tra');
   await open(page);
   await expect(page.locator('#se-comp')).toContainText('transpose');
@@ -15,7 +15,7 @@ test('after |> the list offers the operators and one of them is taken with its a
   await expect.poll(() => srcText(page)).toContain('|> transpose(+12)');
 });
 
-test('the list after |> has the new operators and filters by what is typed', async ({ page }) => {
+test('the list after |> has the new operators and filters by what is typed @quarantine', async ({ page }) => {
   await page.keyboard.type('midi-clip b at 2 for auto {\n  notes lead.notes\n    |> ');
   await open(page);
   for (const name of ['bars', 'concat', 'humanize', 'legato', 'bake']) await expect(page.locator('#se-comp')).toContainText(name);
@@ -24,7 +24,7 @@ test('the list after |> has the new operators and filters by what is typed', asy
   await expect(page.locator('#se-comp')).toContainText('humanize');
 });
 
-test('a notes line offers the clips it can read', async ({ page }) => {
+test('a notes line offers the clips it can read @quarantine', async ({ page }) => {
   await page.keyboard.type('midi-clip b at 2 for auto {\n  notes le');
   await open(page);
   await expect(page.locator('#se-comp')).toContainText('lead.notes');

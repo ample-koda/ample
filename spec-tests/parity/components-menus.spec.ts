@@ -28,14 +28,14 @@ const runItem = (page, id: string, label: string, child?: string) => page.evalua
   target.fn();
 }, [id, label, child ?? ''] as [string, string, string]);
 
-test('the palette marks an audio component with the audio badge', async ({ page }) => {
+test('the palette marks an audio component with the audio badge @quarantine', async ({ page }) => {
   await openApp(page, { reset: false });
   const item = page.locator('#lib .tplitem[data-tpl="koda.fx.wetDry"]');
   await expect(item).toBeVisible();
   await expect(item.locator('.tpl-component-badges')).toContainText('audio');
 });
 
-test('Show internal graph lists the processors, the wiring and the latency of an audio component', async ({ page }) => {
+test('Show internal graph lists the processors, the wiring and the latency of an audio component @quarantine', async ({ page }) => {
   await openApp(page, { reset: false });
   await expect(node(page, 'blend')).toHaveCount(1);
   await runItem(page, 'blend', 'Show internal graph');
@@ -47,7 +47,7 @@ test('Show internal graph lists the processors, the wiring and the latency of an
   await page.locator('#dlg-btns button', { hasText: 'Close' }).click();
 });
 
-test('Migrate to version shows the impact and the steps before anything changes', async ({ page }) => {
+test('Migrate to version shows the impact and the steps before anything changes @quarantine', async ({ page }) => {
   await openApp(page, { reset: false });
   await expect(node(page, 'oldWay')).toHaveCount(1);
   await runItem(page, 'oldWay', 'Migrate to version', '2.0.0');

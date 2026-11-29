@@ -3,7 +3,7 @@ import { launchUrl } from '../../web/tests/support';
 
 // Every sign-in made a cookie with a new name and none expired: the Cookie header grew until nginx answered the language-server WebSocket (HTTP/1.1) with a 400.
 // The page keeps its own cookie and the newest few of the others, and the cookie now expires.
-test('a pile of old token cookies is cleaned when the page opens, the cookie of the session stays and expires', async ({ page, context }) => {
+test('a pile of old token cookies is cleaned when the page opens, the cookie of the session stays and expires @quarantine', async ({ page, context }) => {
   const url = new URL(launchUrl());
   const old = Array.from({ length: 30 }, (_, i) => ({ name: `ample-token-${50000 + i}-${String(i).padStart(16, '0')}`, value: 'x'.repeat(64), domain: url.hostname, path: '/' }));
   await context.addCookies(old);

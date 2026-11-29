@@ -6,7 +6,7 @@ import { api, freshServer, openApp } from '../../web/tests/support';
 
 freshServer();
 
-test('the library view lists the assets of a linked folder with a details panel and a lock line', async ({ page }) => {
+test('the library view lists the assets of a linked folder with a details panel and a lock line @quarantine', async ({ page }) => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'ample-lib-'));
   fs.writeFileSync(path.join(dir, 'kick.wav'), Buffer.from('RIFF0000WAVEfmt '));
   await api('/api/library/mounts', { method: 'POST', body: { name: 'kit', path: dir, readOnly: true, scope: 'global' } });

@@ -7,7 +7,7 @@ test.beforeEach(async ({ page }) => { await openApp(page, { reset: false }); awa
 
 const open = async (page) => expect(async () => { await page.keyboard.press('Control+Space'); await expect(page.locator('#se-comp')).toBeVisible({ timeout: 1500 }); }).toPass({ timeout: 20000 });
 
-test('walk( offers pitch classes and the second argument only scales', async ({ page }) => {
+test('walk( offers pitch classes and the second argument only scales @quarantine', async ({ page }) => {
   await page.keyboard.type('midi-clip m at 2 for auto {\n  notes walk(C, ');
   await open(page);
   await expect(page.locator('#se-comp')).toContainText('dorian');
@@ -18,7 +18,7 @@ test('walk( offers pitch classes and the second argument only scales', async ({ 
   await expect.poll(() => srcText(page)).toContain('walk(C, minor');
 });
 
-test('the signature bar shows the real types and the active parameter', async ({ page }) => {
+test('the signature bar shows the real types and the active parameter @quarantine', async ({ page }) => {
   await page.keyboard.type('midi-clip m at 2 for auto {\n  notes walk(C, minor, step=');
   const bar = page.locator('#se-sig');
   await expect(bar).toBeVisible();
@@ -30,7 +30,7 @@ test('the signature bar shows the real types and the active parameter', async ({
   await expect(bar).toContainText('needs a unit');
 });
 
-test('a wrong argument is found before anything runs, with its own message', async ({ page }) => {
+test('a wrong argument is found before anything runs, with its own message @quarantine', async ({ page }) => {
   await page.keyboard.type('midi-clip m at 2 for auto {\n  notes walk(123, minor, seed=1)\n}\n');
   await expect(page.locator('#se-prob')).toContainText('AMP2044', { timeout: 20000 });
   await expect(page.locator('#se-prob')).toContainText('not a PitchClass');

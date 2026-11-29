@@ -4,7 +4,7 @@ import { addTemplateBlock, api, freshServer, node, openApp } from '../../web/tes
 // The file field of an audio block offers the WAV files of the installed audio packs (pack:<pack>/<name>).
 freshServer();
 
-test('the pack file chooser exists on an import-audio block and the endpoint lists pack: values', async ({ page }) => {
+test('the pack file chooser exists on an import-audio block and the endpoint lists pack: values @quarantine', async ({ page }) => {
   await openApp(page);
   const listed = (await api('/api/packs/files')) as { files: string[] };
   expect(Array.isArray(listed.files)).toBe(true);

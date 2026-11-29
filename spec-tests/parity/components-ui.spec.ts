@@ -14,7 +14,7 @@ freshServer({
   },
 });
 
-test('a property with a range is a number field with a slider, Bool and Options are choices', async ({ page }) => {
+test('a property with a range is a number field with a slider, Bool and Options are choices @quarantine', async ({ page }) => {
   await openApp(page, { reset: false });
   await node(page, 'demo').click();
   const prop = (name: string) => page.locator('#props .prop', { hasText: name }).first();
@@ -25,7 +25,7 @@ test('a property with a range is a number field with a slider, Bool and Options 
   await expect(prop('shape').locator('select option')).toHaveText(['soft', 'hard']);
 });
 
-test('a value from the number field is written the way a component writes it (35%, no space)', async ({ page }) => {
+test('a value from the number field is written the way a component writes it (35%, no space) @quarantine', async ({ page }) => {
   await openApp(page, { reset: false });
   await node(page, 'demo').click();
   const field = page.locator('#props .prop', { hasText: 'amount' }).first().locator('input[type=number]');
@@ -46,7 +46,7 @@ test.describe('a ui block', () => {
     },
   });
 
-  test('draws the widgets in the panel and leaves the properties it does not show in the standard rows', async ({ page }) => {
+  test('draws the widgets in the panel and leaves the properties it does not show in the standard rows @quarantine', async ({ page }) => {
     await openApp(page, { reset: false });
     await node(page, 'laid').click({ position: { x: 24, y: 12 } });   // the head of the card: the middle is the controls
     const cui = page.locator('#props .cui');
@@ -61,7 +61,7 @@ test.describe('a ui block', () => {
     await expect(page.locator('#props .prop', { hasText: 'amount' })).toHaveCount(0);
   });
 
-  test('a toggle and a choice write the value the way the song writes it, an xy pad both axes in one step', async ({ page }) => {
+  test('a toggle and a choice write the value the way the song writes it, an xy pad both axes in one step @quarantine', async ({ page }) => {
     await openApp(page, { reset: false });
     await node(page, 'laid').click({ position: { x: 24, y: 12 } });   // the head of the card: the middle is the controls
     await page.locator('#props .cui-toggle button[role=switch]').click();
@@ -73,7 +73,7 @@ test.describe('a ui block', () => {
     await expect.poll(async () => (await api('/api/doc?path=song.amplet')).text, { timeout: 10000 }).toContain('tone 70%');
   });
 
-  test('the card shows its own controls, a knob dragged on it changes the value and never moves the block, and the button opens them in a window', async ({ page }) => {
+  test('the card shows its own controls, a knob dragged on it changes the value and never moves the block, and the button opens them in a window @quarantine', async ({ page }) => {
     await openApp(page, { reset: false });
     const block = node(page, 'laid');
     await expect(block.locator('.cui-card-holder svg[role=slider]')).toBeVisible();

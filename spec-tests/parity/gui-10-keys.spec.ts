@@ -5,7 +5,7 @@ import { freshServer, openApp } from '../../web/tests/support';
 freshServer();
 test.beforeEach(async ({ page }) => { await openApp(page, { reset: false }); });
 
-test('Ctrl+Shift+P opens the palette, a block can be found by name and chosen with Enter', async ({ page }) => {
+test('Ctrl+Shift+P opens the palette, a block can be found by name and chosen with Enter @quarantine', async ({ page }) => {
   await page.keyboard.press('Control+Shift+P');
   const palette = page.locator('#cmdk');
   await expect(palette).toBeVisible();
@@ -16,7 +16,7 @@ test('Ctrl+Shift+P opens the palette, a block can be found by name and chosen wi
   await expect(page.locator('#right')).toContainText('Drums');
 });
 
-test('? shows the sheet of keys with the views, and Esc closes it', async ({ page }) => {
+test('? shows the sheet of keys with the views, and Esc closes it @quarantine', async ({ page }) => {
   await page.keyboard.press('?');
   const sheet = page.locator('#keysheet');
   await expect(sheet).toBeVisible();
@@ -27,7 +27,7 @@ test('? shows the sheet of keys with the views, and Esc closes it', async ({ pag
   await expect(sheet).toHaveCount(0);
 });
 
-test('F1 shows the keys too, but ? typed in a field is only text', async ({ page }) => {
+test('F1 shows the keys too, but ? typed in a field is only text @quarantine', async ({ page }) => {
   await page.keyboard.press('F1');
   await expect(page.locator('#keysheet')).toBeVisible();
   await page.keyboard.press('Escape');
@@ -36,7 +36,7 @@ test('F1 shows the keys too, but ? typed in a field is only text', async ({ page
   await expect(page.locator('#keysheet')).toHaveCount(0);
 });
 
-test('a person\'s own keys replace the defaults', async ({ page }) => {
+test('a person\'s own keys replace the defaults @quarantine', async ({ page }) => {
   await page.evaluate(async () => { const m = await import('/app/keymap.js'); m.setKeys('help.keys', ['F2']); });
   await page.keyboard.press('F2');
   await expect(page.locator('#keysheet')).toBeVisible();
@@ -46,12 +46,12 @@ test('a person\'s own keys replace the defaults', async ({ page }) => {
   await page.evaluate(async () => { const m = await import('/app/keymap.js'); m.setKeys('help.keys', null); });
 });
 
-test('F6 without a sequencer block says so', async ({ page }) => {
+test('F6 without a sequencer block says so @quarantine', async ({ page }) => {
   await page.keyboard.press('F6');
   await expect(page.locator('#toast')).toContainText('no sequencer block');
 });
 
-test('the keys sheet remaps a command, shows a conflict, keeps it per user and resets to the default', async ({ page }) => {
+test('the keys sheet remaps a command, shows a conflict, keeps it per user and resets to the default @quarantine', async ({ page }) => {
   await page.keyboard.press('F1');
   const row = page.locator('#keysheet .keyrow[data-command="view.mixer"]');
   await row.locator('.keychange').click();

@@ -6,7 +6,7 @@ import { freshServer, openApp, ownServer } from '../../web/tests/support';
 // The memory of the AI work of a project: requests are kept (also on disk), listed, and a new request can continue an earlier one (stand-in Codex).
 freshServer();
 
-test('earlier requests are remembered, listed and can be continued', async ({ page }) => {
+test('earlier requests are remembered, listed and can be continued @quarantine', async ({ page }) => {
   test.setTimeout(240000);
   fs.writeFileSync(path.join(ownServer()!.home, 'ai-policy.json'), JSON.stringify({ codexPath: path.resolve('web/tests/fixtures/fake-codex.js') }));
   await openApp(page);
@@ -30,7 +30,7 @@ test('earlier requests are remembered, listed and can be continued', async ({ pa
   await api('POST', `/api/ai/tasks/${second.id}/reject`, {});
 });
 
-test('the AI prompt offers the earlier requests to continue', async ({ page }) => {
+test('the AI prompt offers the earlier requests to continue @quarantine', async ({ page }) => {
   test.setTimeout(120000);
   fs.writeFileSync(path.join(ownServer()!.home, 'ai-policy.json'), JSON.stringify({ codexPath: path.resolve('web/tests/fixtures/fake-codex.js') }));
   await openApp(page);

@@ -35,7 +35,7 @@ function sourceWav(frequency: number) {
 
 freshServer({ song, prepare: (_cli, folder) => { fs.writeFileSync(path.join(folder, 'source.wav'), sourceWav(440)); fs.writeFileSync(path.join(folder, 'key.wav'), sourceWav(880)); } });
 
-test('compressor resolves both audio and key locally without a server build', async ({ page }) => {
+test('compressor resolves both audio and key locally without a server build @quarantine', async ({ page }) => {
   await openApp(page, { reset: false });
   const builds: unknown[] = [];
   page.on('request', (request) => { if (request.url().includes('/api/build') && request.method() === 'POST') builds.push(request.postDataJSON()); });

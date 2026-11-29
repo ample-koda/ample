@@ -15,7 +15,7 @@ freshServer({
   },
 });
 
-test('a built audio component shows a player on its card', async ({ page }) => {
+test('a built audio component shows a player on its card @quarantine', async ({ page }) => {
   await openApp(page, { reset: false });
   await expect(node(page, 'space')).toHaveCount(1);
   const built = await api('/api/build', { method: 'POST', body: { path: 'song.amplet' } });

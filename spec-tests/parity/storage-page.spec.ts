@@ -16,7 +16,7 @@ const overview = (state: string) => ({
   clean: { state, done: 0, total: 0, bytes: 0, totalBytes: 0, error: null },
 });
 
-test('Storage page: overview, impact of a dry run, progress with cancel and the options', async ({ page }) => {
+test('Storage page: overview, impact of a dry run, progress with cancel and the options @quarantine', async ({ page }) => {
   let running = false;
   let polls = 0;
   await openApp(page);

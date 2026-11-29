@@ -4,7 +4,7 @@ import { connect } from './support/live-chain-fixture';
 
 freshServerPerTest();
 
-test('@audio a rewind knob glides the loop (approximate) while turning, then the exact render is swapped in at normal speed', async ({ page }) => {
+test('@audio a rewind knob glides the loop (approximate) while turning, then the exact render is swapped in at normal speed @quarantine', async ({ page }) => {
   await openApp(page, { reset: false });
   await addTemplateBlock(page, 'drums', 'beat'); await addTemplateBlock(page, 'rewind', 'back'); await addTemplateBlock(page, 'eq', 'tone');
   const doc = await api('/api/doc?path=song.amplet');

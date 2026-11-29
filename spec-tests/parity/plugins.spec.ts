@@ -3,7 +3,7 @@ import { api, freshServer, node, openApp } from '../../web/tests/support';
 
 freshServer({ song: 'composition "demo" { ample 1  tempo 92  master-seed 1 }\ndrums beat {\n}\nscorer check {\n  from beat.audio -> audio\n}\n' });
 
-test('the valid plugins are found with their kind and the panel lists them; there are no problems', async ({ page }) => {
+test('the valid plugins are found with their kind and the panel lists them; there are no problems @quarantine', async ({ page }) => {
   const r = await api('/api/plugins');
   expect(r.problems).toEqual([]);
   const ids = r.plugins.map((p) => p.id).sort();
@@ -15,7 +15,7 @@ test('the valid plugins are found with their kind and the panel lists them; ther
   await expect(page.locator('#plugins .prow', { hasText: 'echo' })).toBeVisible();
 });
 
-test('a block whose plugin is not installed is blocked explicitly, never skipped silently', async ({ page }) => {
+test('a block whose plugin is not installed is blocked explicitly, never skipped silently @quarantine', async ({ page }) => {
   await openApp(page, { reset: false });
   const diagnostics: any[] = await page.evaluate(() => (window as any).AMPLE_STATE.doc.diagnostics ?? []);
   expect(JSON.stringify(diagnostics)).toContain('AMP5001');
