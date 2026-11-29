@@ -223,14 +223,15 @@
     "description": "Evens out loud and soft parts. Connect a sound to key to make it a sidechain compressor (the key drives the reduction).",
     "body": [
       "compressor ${1:compressor} {",
-      "  enabled ${2:on}",
-      "  threshold ${3:-18 dB}",
-      "  ratio ${4:4}",
-      "  attack ${5:10 ms}",
-      "  release ${6:120 ms}",
-      "  makeup ${7:0 dB}",
-      "  keyFilter ${8:0 Hz}",
-      "  channels ${9:auto}",
+      "  envelope ${2:precise}",
+      "  enabled ${3:on}",
+      "  threshold ${4:-18 dB}",
+      "  ratio ${5:4}",
+      "  attack ${6:10 ms}",
+      "  release ${7:120 ms}",
+      "  makeup ${8:0 dB}",
+      "  keyFilter ${9:0 Hz}",
+      "  channels ${10:auto}",
       "}",
       "$0"
     ]
@@ -303,11 +304,12 @@
     "description": "Tames harsh s and t sounds in a voice by turning down the loud high frequencies around the chosen frequency. Takes audio and gives audio.",
     "body": [
       "deesser ${1:deesser} {",
-      "  enabled ${2:on}",
-      "  frequency ${3:6000 Hz}",
-      "  threshold ${4:-30 dB}",
-      "  ratio ${5:4}",
-      "  channels ${6:auto}",
+      "  envelope ${2:precise}",
+      "  enabled ${3:on}",
+      "  frequency ${4:6000 Hz}",
+      "  threshold ${5:-30 dB}",
+      "  ratio ${6:4}",
+      "  channels ${7:auto}",
       "}",
       "$0"
     ]
@@ -437,13 +439,14 @@
     "description": "Boosts or cuts the low, middle and high parts of a sound, with the two crossover frequencies you choose. Takes audio and gives audio.",
     "body": [
       "eq ${1:eq} {",
-      "  enabled ${2:on}",
-      "  low ${3:0 dB}",
-      "  mid ${4:0 dB}",
-      "  high ${5:0 dB}",
-      "  low_hz ${6:250 Hz}",
-      "  high_hz ${7:3000 Hz}",
-      "  channels ${8:auto}",
+      "  rounding ${2:precise}",
+      "  enabled ${3:on}",
+      "  low ${4:0 dB}",
+      "  mid ${5:0 dB}",
+      "  high ${6:0 dB}",
+      "  low_hz ${7:250 Hz}",
+      "  high_hz ${8:3000 Hz}",
+      "  channels ${9:auto}",
       "}",
       "$0"
     ]
@@ -472,15 +475,16 @@
     "description": "Removes the highs (lowpass), the lows (highpass), everything but a band (bandpass) or a narrow band (notch) of a sound around a cutoff frequency, with a gentle or steep slope, with optional resonance, and can move the cutoff with an LFO (free or tempo-synced) for a wobble. Takes audio and gives audio.",
     "body": [
       "filter ${1:filter} {",
-      "  enabled ${2:on}",
-      "  type ${3:lowpass}",
-      "  slope ${4:12}",
-      "  cutoff ${5:1000 Hz}",
-      "  resonance ${6:0 %}",
-      "  lfo_rate ${7:off}",
-      "  lfo_depth ${8:0 oct}",
-      "  lfo_shape ${9:sine}",
-      "  channels ${10:auto}",
+      "  rounding ${2:precise}",
+      "  enabled ${3:on}",
+      "  type ${4:lowpass}",
+      "  slope ${5:12}",
+      "  cutoff ${6:1000 Hz}",
+      "  resonance ${7:0 %}",
+      "  lfo_rate ${8:off}",
+      "  lfo_depth ${9:0 oct}",
+      "  lfo_shape ${10:sine}",
+      "  channels ${11:auto}",
       "}",
       "$0"
     ]
@@ -550,12 +554,13 @@
     "description": "Silences the sound whenever it falls below a threshold, for example the noise between phrases. Takes audio and gives audio.",
     "body": [
       "gate ${1:gate} {",
-      "  enabled ${2:on}",
-      "  threshold ${3:-50 dB}",
-      "  attack ${4:5 ms}",
-      "  hold ${5:80 ms}",
-      "  release ${6:150 ms}",
-      "  channels ${7:auto}",
+      "  envelope ${2:precise}",
+      "  enabled ${3:on}",
+      "  threshold ${4:-50 dB}",
+      "  attack ${5:5 ms}",
+      "  hold ${6:80 ms}",
+      "  release ${7:150 ms}",
+      "  channels ${8:auto}",
       "}",
       "$0"
     ]
@@ -729,6 +734,33 @@
       "meter ${1:meter} {",
       "  enabled ${2:on}",
       "  channels ${3:auto}",
+      "}",
+      "$0"
+    ]
+  },
+  "Miauw": {
+    "prefix": [
+      "miauw"
+    ],
+    "description": "A synthesizer that meows (also written meow): notes in, a cat out. Four cats (Molly, Milo, Luna, Bruno), each with its own head and mouth; meow and resonance shape the m-i-a-ou of the mouth, bend the scoop of a cat's pitch, vibrato comes in slowly in step with the tempo, chorus widens it. With say the cat says a name instead of meowing. Polyphonic, or one voice that glides. A character instrument: use it where a cat is meant, not as a general lead.",
+    "body": [
+      "miauw ${1:miauw} {",
+      "  enabled ${2:on}",
+      "  voice ${3:Molly}",
+      "  say ${4:nothing}",
+      "  attack ${5:0.06}",
+      "  decay ${6:0.9}",
+      "  meow ${7:0.7}",
+      "  resonance ${8:0.65}",
+      "  bend ${9:0.4}",
+      "  vibrato ${10:0.3}",
+      "  vibratoDelay ${11:0.35}",
+      "  speed ${12:2}",
+      "  chorus ${13:0.35}",
+      "  noise ${14:0.04}",
+      "  poly ${15:on}",
+      "  glide ${16:0.08}",
+      "  gain ${17:0.7}",
       "}",
       "$0"
     ]
@@ -977,11 +1009,12 @@
     "description": "Puts the sound in a room: size and decay set the space, mix sets how much of the room you hear. Takes audio and gives audio.",
     "body": [
       "reverb ${1:reverb} {",
-      "  enabled ${2:on}",
-      "  size ${3:50%}",
-      "  decay ${4:60%}",
-      "  mix ${5:25%}",
-      "  channels ${6:auto}",
+      "  rounding ${2:precise}",
+      "  enabled ${3:on}",
+      "  size ${4:50%}",
+      "  decay ${5:60%}",
+      "  mix ${6:25%}",
+      "  channels ${7:auto}",
       "}",
       "$0"
     ]

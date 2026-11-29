@@ -423,9 +423,14 @@ public static class AssistantReference
             return $"a number{(string.IsNullOrEmpty(p.Unit) ? string.Empty : " in " + p.Unit)}, written like {p.Default}{range}";
         }
 
-        return p.Kind switch { "file" => "a project path of a file", "sampleset" => "a folder of samples",
-            "seed" => "a whole number (or leave it: it is derived)", "pattern" => "a pattern text",
-            _ => $"text, default {p.Default}" } + unit;
+        return p.Kind switch
+        {
+            "file" => "a project path of a file",
+            "sampleset" => "a folder of samples",
+            "seed" => "a whole number (or leave it: it is derived)",
+            "pattern" => "a pattern text",
+            _ => $"text, default {p.Default}"
+        } + unit;
     }
 
     /// <summary>Shared by the web's and the Studio's assistant.</summary>
@@ -451,32 +456,35 @@ public static class AssistantReference
     /// <summary>The full description of a parameter (type.parameter or just its name): unit, range, default, how to write it and what a change reaches.</summary>
     public static JsonObject Parameter(SpecData spec, string name)
     {
-            string[] parts = (name ?? string.Empty).Split('.', 2);
-            IEnumerable<(TemplateSpec T,
-                TemplateParameterSpec P)> hits = spec.Templates.Values.SelectMany(t => t.ParameterSpecs.Values.Select(p => (T: t,
-                P: p))).Where(x => parts.Length == 2 ? x.T.Id == parts[0] && x.P.Name == parts[1] : x.P.Name == parts[0]);
-            JsonArray found = [];
-            foreach ((TemplateSpec t, TemplateParameterSpec p) in hits.Take(12))
+        string[] parts = (name ?? string.Empty).Split('.', 2);
+        IEnumerable<(TemplateSpec T,
+            TemplateParameterSpec P)> hits = spec.Templates.Values.SelectMany(t => t.ParameterSpecs.Values.Select(p => (T: t,
+            P: p))).Where(x => parts.Length == 2 ? x.T.Id == parts[0] && x.P.Name == parts[1] : x.P.Name == parts[0]);
+        JsonArray found = [];
+        foreach ((TemplateSpec t, TemplateParameterSpec p) in hits.Take(12))
+        {
+            found.Add(new JsonObject
             {
-                found.Add(new JsonObject
-                {
-                    ["type"] = t.Id,
-                    ["parameter"] = p.Name,
-                    ["label"] = p.Label,
-                    ["doc"] = p.Documentation,
-                    ["unit"] = p.Unit,
-                    ["min"] = p.Min,
-                    ["max"] = p.Max,
-                    ["default"] = p.Default,
-                    ["write"] = WriteForm(p),
-                    ["reaches"] = $"A change re-renders every block of type {t.Id} that has it, and everything downstream of those blocks (the blocks fed by their outputs, up to the master).",
-                    ["unitMeaning"] = UnitMeanings.FirstOrDefault(u => u.Unit == p.Unit).Meaning,
-                });
-            }
+                ["type"] = t.Id,
+                ["parameter"] = p.Name,
+                ["label"] = p.Label,
+                ["doc"] = p.Documentation,
+                ["unit"] = p.Unit,
+                ["min"] = p.Min,
+                ["max"] = p.Max,
+                ["default"] = p.Default,
+                ["write"] = WriteForm(p),
+                ["reaches"] = $"A change re-renders every block of type {t.Id} that has it, and everything downstream of those blocks (the blocks fed by their outputs, up to the master).",
+                ["unitMeaning"] = UnitMeanings.FirstOrDefault(u => u.Unit == p.Unit).Meaning,
+            });
+        }
 
-            return found.Count == 0 ? new JsonObject { ["found"] = false,
-                ["note"] = $"No parameter '{name}'. Use type.parameter (for example reverb.mix) or ample_lookup topic=search "
-                + $"query=<word>." } : new JsonObject { ["found"] = true, ["parameters"] = found };
+        return found.Count == 0 ? new JsonObject
+        {
+            ["found"] = false,
+            ["note"] = $"No parameter '{name}'. Use type.parameter (for example reverb.mix) or ample_lookup topic=search "
+            + $"query=<word>."
+        } : new JsonObject { ["found"] = true, ["parameters"] = found };
     }
 
     /// <summary>Shared by the web's and the Studio's assistant.</summary>
@@ -535,14 +543,24 @@ public static class AssistantReference
             string? line = File.ReadLines(f).FirstOrDefault(l => l.Contains(q, StringComparison.OrdinalIgnoreCase));
             if (line is not null)
             {
-                hits.Add(new JsonObject { ["kind"] = "document", ["id"] = Path.GetRelativePath(docs, f).Replace('\\', '/')[..^3],
-                    ["what"] = line.Trim().Length > 200 ? line.Trim()[..200] + "…" : line.Trim() });
+                hits.Add(new JsonObject
+                {
+                    ["kind"] = "document",
+                    ["id"] = Path.GetRelativePath(docs, f).Replace('\\', '/')[..^3],
+                    ["what"] = line.Trim().Length > 200 ? line.Trim()[..200] + "…" : line.Trim()
+                });
             }
         }
 
-        return new JsonObject { ["query"] = q, ["found"] = hits.Count > 0, ["total"] = hits.Count,
-            ["hits"] = new JsonArray([.. hits.Take(20).Select(h => h!.DeepClone())]), ["note"] = hits.Count > 20
+        return new JsonObject
+        {
+            ["query"] = q,
+            ["found"] = hits.Count > 0,
+            ["total"] = hits.Count,
+            ["hits"] = new JsonArray([.. hits.Take(20).Select(h => h!.DeepClone())]),
+            ["note"] = hits.Count > 20
             ? "Only the first 20 are shown: use a more specific word." : "Read a document with ample_docs name=<id>, a block type with "
-            + "ample_block_types type=<id>." };
+            + "ample_block_types type=<id>."
+        };
     }
 }

@@ -66,9 +66,13 @@ public sealed class PluginRenderer : IBlockRenderer, IConfigurableRenderer
             foreach (string block in p.Manifest.Blocks)
             {
                 string own = settingsFor?.Invoke(p.Manifest.Id) ?? settingsJson;
-                list.Add(new PluginRenderer(host, p, block, JsonSerializer.Serialize(new {
-                    plugin = p.Manifest.Id, version = p.Manifest.Version, reported = toolprint,
-                    settingsSchema = JsonSerializer.Deserialize<JsonElement>(p.Manifest.SettingsSchemaJson) }), jobsFolder, own, timeout)
+                list.Add(new PluginRenderer(host, p, block, JsonSerializer.Serialize(new
+                {
+                    plugin = p.Manifest.Id,
+                    version = p.Manifest.Version,
+                    reported = toolprint,
+                    settingsSchema = JsonSerializer.Deserialize<JsonElement>(p.Manifest.SettingsSchemaJson)
+                }), jobsFolder, own, timeout)
                 {
                     projectRoot = projectRoot,
                     approvalStore = approvalStore,
