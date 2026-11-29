@@ -6279,7 +6279,7 @@ Answer in English, whatever language the question is in, unless the user asks fo
         long total = 0;
         try
         {
-            foreach (string f in Directory.EnumerateFiles(folder, "*", SearchOption.AllDirectories))
+            foreach (string f in Ample.Audio.IO.LinkWalk.Files(folder))   // a link out of the working copy is not counted (and cannot loop)
             {
                 total += new FileInfo(f).Length;
                 if (total > KeepLimit) return false;
