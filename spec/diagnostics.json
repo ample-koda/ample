@@ -740,14 +740,16 @@
     {
       "code": "AMP2098",
       "severity": "warning",
-      "title": "Level is in whole decibels",
-      "explanation": "The levels of a mixer or a bus (gains) are in whole decibels, and so are the eq bands, the threshold and makeup of a compressor, the ceiling of a limiter, the threshold of a gate and a de-esser, the depth of a duck and the limiter of the master. A value with a decimal part is rounded to the nearest whole decibel (halves away from zero), and a gains entry that is not a number counts as 0 dB. Before 0.1.27 a gains entry with a decimal part was read as 0 dB without a word; before 0.1.31 the decimal part of the effect levels was cut off (-2.8 dB played as -2).",
-      "wrongExample": "gains 0 -4.5",
-      "rightExample": "gains 0 -5",
+      "title": "A level that is not a number",
+      "explanation": "An entry in the levels of a mixer or a bus (gains) is not a number of decibels, so it counts as 0 dB. Levels may have decimals (-4.5) and the unit dB may be left out.",
+      "wrongExample": "gains 0 loud",
+      "rightExample": "gains 0 -4.5",
       "since": "1.0",
       "retired": false,
       "stage": "static"
     },
+    {"code":"AMP2099","severity":"warning","title":"Another unit than the parameter takes","explanation":"A parameter with a unit accepts its number alone or with that unit (-3 and -3 dB are the same). Another unit is not converted: most blocks read the number and drop the unit, so the sound may not be what the line says. The speech block refuses it.","wrongExample":"threshold -20 Hz","rightExample":"threshold -20 dB","since":"1.0","retired":false,"stage":"static"},
+    {"code":"AMP2100","severity":"warning","title":"This parameter takes a whole number","explanation":"The parameter counts something or moves in fixed steps (octaves, bits, semitones of a transpose, a pan position, a cutoff in whole hertz), so a decimal part is not used.","wrongExample":"octaves 1.5","rightExample":"octaves 2","since":"1.0","retired":false,"stage":"static"},
     {
       "code": "AMP5001",
       "severity": "warning",
@@ -3321,7 +3323,7 @@
       "wrongExample": "midi-render gm {\n  from song.sequence -> sequence\n}",
       "rightExample": "midi-render gm at 1 for auto {\n  from song.sequence -> sequence\n}",
       "since": "1.0",
-      "retired": false,
+      "retired": true,
       "stage": "static"
     },
     {

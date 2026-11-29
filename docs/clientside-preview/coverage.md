@@ -21,12 +21,12 @@ Columns: Live / re-renders / needs build counts the parameters by how they move 
 | chord | MIDI effects | midi | data | 3 | 0 / 3 / 0 | - | - | no | no | Changes notes; you hear it through the instrument after it. |
 | chorus | Effects | live | audio effect | 5 | 4 / 0 / 1 | none | approximate | yes | yes |  |
 | click | Sources | source | audio source | 2 | 0 / 2 / 0 | - | - | no | yes | A source: it plays the take it makes, there is nothing to move live. |
-| compressor | Effects | live | audio effect | 8 | 7 / 0 / 1 | none | exact | yes | yes |  |
+| compressor | Effects | live | audio effect | 9 | 7 / 0 / 2 | none | exact | yes | yes |  |
 | convolution | Effects | live | audio effect | 9 | 4 / 4 / 1 | none | not measured | yes | yes |  |
 | crossfade | Effects | buffer | audio effect | 4 | 0 / 4 / 0 | - | - | no | yes | An edit of the decoded take; heard after a short re-render, live moves are planned. |
 | curve | Control | data | data | 2 | 0 / 0 / 2 | - | - | no | yes | Shapes other values over time; it carries no audio. |
 | cut | Effects | buffer | audio effect | 7 | 0 / 7 / 0 | - | - | no | yes | An edit of the decoded take; heard after a short re-render, live moves are planned. |
-| deesser | Effects | live | audio effect | 5 | 4 / 0 / 1 | none | exact | yes | yes |  |
+| deesser | Effects | live | audio effect | 6 | 4 / 0 / 2 | none | exact | yes | yes |  |
 | delay-llama | Instruments | live | audio source | 19 | 0 / 0 / 19 | none | not measured | no | yes |  |
 | delay | Effects | live | audio effect | 6 | 5 / 0 / 1 | none | exact | yes | yes |  |
 | denoise | Effects | offline | audio effect | 8 | 0 / 8 / 0 | - | - | no | yes | Previews from a browser render when you stop moving; a live version is planned. |
@@ -39,7 +39,7 @@ Columns: Live / re-renders / needs build counts the parameters by how they move 
 | fire | Control | data | data | 7 | 0 / 0 / 7 | - | - | no | no | Shapes other values over time; it carries no audio. |
 | flanger | Effects | live | audio effect | 6 | 5 / 0 / 1 | none | differs | yes | yes |  |
 | follow | Control | data | audio sink | 12 | 0 / 0 / 12 | - | - | no | yes | Shapes other values over time; it carries no audio. |
-| gate | Effects | live | audio effect | 6 | 5 / 0 / 1 | none | exact | yes | yes |  |
+| gate | Effects | live | audio effect | 7 | 5 / 0 / 2 | none | exact | yes | yes |  |
 | gm | Instruments | sampled | audio source | 9 | 0 / 0 / 9 | - | - | no | no | Needs the SoundFont render of the server; the browser plays the built take. |
 | granular | Effects | offline | audio effect | 6 | 0 / 6 / 0 | - | - | no | yes | Previews from a browser render when you stop moving; a live version is planned. |
 | group | Control | offline | data | 0 | 0 / 0 / 0 | - | - | no | no | Mix and routing: plays through the built mix; the live mixer moves levels and pans. |
