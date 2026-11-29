@@ -428,4 +428,15 @@ body:has(dialog.mls-panel[data-window="max"]) .koda-gaze{z-index:1099}
 .koda .bub button.riskpill[data-mode=bare]:not(.x){color:#ff7ad9}
 .koda .bub button.riskpill[data-mode=bare]:not(.x) i{box-shadow:0 0 5px #c43cff}
 .koda .riskdot.bare{background:linear-gradient(135deg,#ff2d6f,#b13cff);box-shadow:0 0 6px #ff2d6f}
-.koda .pet[data-mode=bare]{filter:drop-shadow(0 0 5px #ff2d6faa) hue-rotate(-18deg) saturate(1.25)}
+/* Bare metal: no tint for the picture itself; the body takes the fire gradient, a sweatband shows, the glow warms towards orange (#ff9a3d, 70 % mix) */
+.koda .pet .teal{fill:var(--k-fire,var(--k-teal))}
+.koda .pet .tealline{stroke:var(--k-fire,var(--k-teal))}
+/* The ribbon tail burns too */
+.koda .pet .tail{fill:var(--k-fire,var(--k-teal));stroke:var(--k-fire,var(--k-teal))}
+.koda .pet .fs{stop-color:var(--k-teal,#19e3c8);transition:stop-color .6s}
+.koda .pet[data-mode=bare] .fs-yellow,.koda .pet[data-mode=bare] .fs-orange,.koda .pet[data-mode=bare] .fs-red{stop-color:var(--fc)}
+.koda .pet .sweat{opacity:0;transition:opacity .6s;pointer-events:none}
+.koda .pet[data-mode=bare] .sweat{opacity:1}
+.koda .pet[data-mode=bare] .glow{filter:drop-shadow(0 0 calc(2px + var(--pw)*8px) rgba(186,176,103,calc(.35 + var(--pw)*.45)))
+  drop-shadow(0 0 calc(var(--pw)*22px) rgba(186,176,103,calc(var(--pw)*.42)))}
+@media (prefers-reduced-motion:reduce){.koda .pet .fs,.koda .pet .sweat{transition:none}}
