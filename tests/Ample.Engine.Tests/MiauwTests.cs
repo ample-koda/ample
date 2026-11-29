@@ -3,7 +3,7 @@ using Ample.Language;
 
 namespace Ample.Core.Tests;
 
-/// <summary>The built-in cat (miauw): it meows the notes, gives the same bytes again, and reads the names of the plugin it came from.</summary>
+/// <summary>The built-in cat (miauw): it meows the notes, gives the same bytes again, and reads a name or a number for the same value.</summary>
 public sealed class MiauwTests : IDisposable
 {
     private const int Rate = 22050;
@@ -43,7 +43,7 @@ public sealed class MiauwTests : IDisposable
     }
 
     [Fact]
-    public async Task Names_are_the_numbers_of_the_plugin_and_off_is_silence()
+    public async Task A_name_is_the_same_as_its_number_and_off_is_silence()
     {
         Assert.Equal(await RenderAsync(new() { ["voice"] = "1" }), await RenderAsync(new() { ["voice"] = "Milo" }));
         Assert.Equal(await RenderAsync(new() { ["say"] = "4" }), await RenderAsync(new() { ["say"] = "bruno" }));

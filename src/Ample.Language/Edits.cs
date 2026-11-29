@@ -594,8 +594,7 @@ public static class Edits
         }
 
         string header = doc.Lines[b.Line];
-        int typeEnd = header.IndexOf(b.Type, StringComparison.Ordinal) + b.Type.Length;
-        int at = header.IndexOf(b.RawName, typeEnd, StringComparison.Ordinal);
+        int at = b.NameColumn(header);
         List<string> lines = [header[..at] + Quote(newName) + header[(at + b.RawName.Length)..]];
         for (int i = b.Line + 1; i <= b.CloseLine; i++)
         {
@@ -795,8 +794,7 @@ public static class Edits
 
         List<TextEdit> edits = [];
         string header = doc.Lines[b.Line];
-        int typeEnd = header.IndexOf(b.Type, StringComparison.Ordinal) + b.Type.Length;
-        int at = header.IndexOf(b.RawName, typeEnd, StringComparison.Ordinal);
+        int at = b.NameColumn(header);
         edits.Add(new TextEdit(b.Line + 1, at + 1, b.Line + 1, at + 1 + b.RawName.Length, Quote(newName)));
         foreach (BlockNode other in doc.Blocks)
         {

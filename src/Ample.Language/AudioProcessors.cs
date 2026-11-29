@@ -40,7 +40,11 @@ public sealed record AudioProcessor(string Name, string Template, string Class, 
 /// <summary>The shared catalog of audio processors, derived from the block templates (one definition, two surfaces: a block and a call in a pipeline).</summary>
 public static class AudioProcessors
 {
-    private static readonly HashSet<string> NotProcessors = new(StringComparer.Ordinal) { "group", "bus", "mixer", "join", "master", "send", "splitter", "crossfade", "variants", "import-audio", "ambience", "ace-music", "ai-voice", "voice-clone", "vocoder", "convolution", "delay-llama", "miauw" };
+    private static readonly HashSet<string> NotProcessors = new(StringComparer.Ordinal)
+    {
+        "group", "bus", "mixer", "join", "master", "send", "splitter", "crossfade", "variants", "import-audio",
+        "ambience", "ace-music", "ai-voice", "voice-clone", "vocoder", "convolution", "delay-llama", "miauw",
+    };
 
     private static readonly Dictionary<string, string> Aliases = new(StringComparer.Ordinal) { ["gain"] = "volume" };
 

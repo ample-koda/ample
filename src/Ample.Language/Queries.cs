@@ -895,8 +895,7 @@ public static class Queries
     private static Location NameLocation(AmpleDocument doc, BlockNode b)
     {
         string raw = doc.Lines[b.Line];
-        int typeEnd = raw.IndexOf(b.Type, StringComparison.Ordinal) + b.Type.Length;
-        int at = raw.IndexOf(b.RawName, Math.Max(typeEnd, 0), StringComparison.Ordinal);
+        int at = b.NameColumn(raw);
         return new Location(b.Line + 1, at + 1, at + 1 + b.RawName.Length);
     }
 

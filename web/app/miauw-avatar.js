@@ -150,11 +150,17 @@ export function hideCatAvatar(block, keepRemembered = false) {
 
 export const catAvatarOpen = (block) => open.has(block);
 
+// one listener for every cat button: the buttons of the block are looked up on the page, so a board that is drawn again leaves nothing behind
+document.addEventListener('ample:cat-avatar', (event) => {
+  for (const button of document.querySelectorAll('[data-cat-block]')) if (button.dataset.catBlock === event.detail.block) button.ampleRepaint?.();
+});
+
 /** The small cat button of a Miauw block (a toggle). */
 export function catAvatarButton(block) {
   const button = document.createElement('button');
   button.type = 'button';
   button.className = 'studio-llama-node studio-cat-node';
+  button.dataset.catBlock = block;
   button.textContent = '🐱';
   button.setAttribute('aria-label', 'Linked cat');
   const paint = () => {
@@ -165,7 +171,7 @@ export function catAvatarButton(block) {
   paint();
   button.onpointerdown = (event) => event.stopPropagation();
   button.onclick = (event) => { event.stopPropagation(); if (open.has(block)) hideCatAvatar(block); else showCatAvatar(block); paint(); };
-  document.addEventListener('ample:cat-avatar', (event) => { if (event.detail.block === block && button.isConnected) paint(); });
+  button.ampleRepaint = paint;
   if (!open.has(block) && read(block).open) setTimeout(() => { if (!open.has(block)) { showCatAvatar(block); paint(); } }, 0);
   return button;
 }

@@ -105,6 +105,12 @@ public sealed class BlockNode
     /// <summary>Gets or sets the block type (first header word).</summary>
     public string Type { get; set; } = string.Empty;
 
+    /// <summary>
+    /// Gets or sets the block type as written in the header: <see cref="Type"/>, or another name of it (<c>meow</c> for <c>miauw</c>);
+    /// empty for a block that was not read from text.
+    /// </summary>
+    public string RawType { get; set; } = string.Empty;
+
     /// <summary>Gets or sets the unquoted block name.</summary>
     public string Name { get; set; } = string.Empty;
 
@@ -157,8 +163,22 @@ public sealed class BlockNode
     /// <returns>The copy, with empty lists.</returns>
     public BlockNode CopyHeader() => new()
     {
-        AutoBars = AutoBars, Type = Type, Name = Name, RawName = RawName, Class = Class, Version = Version, Freeze = Freeze, Line = Line, CloseLine = CloseLine, Skipped = Skipped,
+        AutoBars = AutoBars, Type = Type, RawType = RawType, Name = Name, RawName = RawName, Class = Class, Version = Version, Freeze = Freeze, Line = Line, CloseLine = CloseLine, Skipped = Skipped,
     };
+
+    /// <summary>
+    /// Where the name starts in the header line of this block: after the type as it is written (another name of a type is not the type, so the text of
+    /// <see cref="Type"/> may not be in the line). One rule for every edit and query that finds the name in the header.
+    /// </summary>
+    /// <param name="header">The header line.</param>
+    /// <returns>The index of <see cref="RawName"/> in the line, or -1.</returns>
+    public int NameColumn(string header)
+    {
+        ArgumentNullException.ThrowIfNull(header);
+        string written = RawType.Length > 0 ? RawType : Type;
+        int type = header.IndexOf(written, StringComparison.Ordinal);
+        return header.IndexOf(RawName, type < 0 ? 0 : type + written.Length, StringComparison.Ordinal);
+    }
 }
 
 /// <summary>A <c>use &lt;module&gt;[@version] as &lt;name&gt; { ... }</c> statement: an instance of a reusable module. Its body gives the module's parameters (<c>name value</c>) and binds its inputs (<c>from block.output -&gt; input</c>).</summary>

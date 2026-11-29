@@ -5,7 +5,7 @@ namespace Ample.Audio.Engine;
 /// <summary>
 /// The notes of a block's midi input as note on and note off events in frames of the block, the way an instrument that is played note by note hears them:
 /// only notes in the active bars of the block, the piece of a tied note after a bar line continues it, and at the same frame a note off comes before a note on.
-/// One rule for every instrument that is played note by note.
+/// Used by <c>miauw</c>; an instrument that is played note by note can use it too, so the rule stays in one place.
 /// </summary>
 public static class NoteEvents
 {
