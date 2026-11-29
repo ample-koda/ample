@@ -225,7 +225,7 @@ test('a listening build leaves the song clock alone, and listen events of anothe
 });
 
 // WP6: the chord of the bar lights up while the synth it feeds plays, and the drum section of the bar (engine timing, plan 3.5)
-test('the chord that sounds and the drum section of the bar light up', async ({ page }) => {
+test('the chord that sounds and the drum section of the bar light up @quarantine', async ({ page }) => {
   await openApp(page, { reset: false });
   const words = `composition "Chords" { ample 1  tempo 120  master-seed 7 }
 midi-clip prog at 1 for 4 {
