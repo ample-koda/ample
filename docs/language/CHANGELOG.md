@@ -1,5 +1,8 @@
 # Language changelog
 
+## New block type `miauw` (2026-11-28)
+- `miauw`: notes in, a meowing cat out. Parameters `voice` (Molly, Milo, Luna, Bruno), `say` (nothing or one of the names), `attack` and `decay` (seconds), `meow`, `resonance`, `bend`, `vibrato`, `vibratoDelay`, `speed`, `chorus`, `noise`, `poly` (on/off), `glide` and `gain` (a level from 0 to 1, not dB). Migration: none.
+
 ## `private property` in audio components, and `dynamic property` (2026-11-19)
 - A `private property` works in an audio component too (AMP2263 is retired): it is worked out when the instance is built, in the order written, and an instance cannot set it.
 - `dynamic property name: Type = value` (also `private dynamic property`) marks a property whose value may differ between builds. A Notes component whose process reads one is a dynamic helper; the mark is in the semantic hash of a component that has it, and a component without it keeps its hash.

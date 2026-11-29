@@ -1,0 +1,192 @@
+{
+  "id": "miauw",
+  "title": "Miauw",
+  "category": "Instruments",
+  "class": "stable",
+  "version": "1.0",
+  "dynamic": false,
+  "clientPreview": false,
+  "plugin": null,
+  "description": "A synthesizer that meows: notes in, a cat out. Four cats (Molly, Milo, Luna, Bruno), each with its own head and mouth; meow and resonance shape the m-i-a-ou of the mouth, bend the scoop of a cat's pitch, vibrato comes in slowly in step with the tempo, chorus widens it. With say the cat says a name instead of meowing. Polyphonic, or one voice that glides. A character instrument: use it where a cat is meant, not as a general lead.",
+  "inputs": [
+    {
+      "name": "notes",
+      "type": "midi",
+      "required": true
+    }
+  ],
+  "outputs": [
+    {
+      "name": "audio",
+      "type": "audio"
+    }
+  ],
+  "parameters": [
+    {
+      "name": "enabled",
+      "type": "text",
+      "default": "on",
+      "kind": "choice",
+      "options": [
+        "on",
+        "off"
+      ],
+      "doc": "Off makes silence."
+    },
+    {
+      "name": "voice",
+      "type": "text",
+      "default": "Molly",
+      "kind": "choice",
+      "options": [
+        "Molly",
+        "Milo",
+        "Luna",
+        "Bruno"
+      ],
+      "doc": "Which cat sings. A name, or its number from 0."
+    },
+    {
+      "name": "say",
+      "type": "text",
+      "default": "nothing",
+      "kind": "choice",
+      "options": [
+        "nothing",
+        "Molly",
+        "Milo",
+        "Luna",
+        "Bruno"
+      ],
+      "doc": "A name the cat says instead of meowing. A name, or its number from 0."
+    },
+    {
+      "name": "attack",
+      "type": "text",
+      "default": "0.06",
+      "kind": "number",
+      "min": 0.001,
+      "max": 1,
+      "doc": "How fast the sound comes up. In seconds, 0.001 to 1."
+    },
+    {
+      "name": "decay",
+      "type": "text",
+      "default": "0.9",
+      "kind": "number",
+      "min": 0.05,
+      "max": 5,
+      "doc": "How long one meow lasts. In seconds, 0.05 to 5."
+    },
+    {
+      "name": "meow",
+      "type": "text",
+      "default": "0.7",
+      "kind": "number",
+      "min": 0,
+      "max": 1,
+      "doc": "How strongly the mouth moves. 0 to 1."
+    },
+    {
+      "name": "resonance",
+      "type": "text",
+      "default": "0.65",
+      "kind": "number",
+      "min": 0,
+      "max": 1,
+      "doc": "How sharp the vowels are. 0 to 1."
+    },
+    {
+      "name": "bend",
+      "type": "text",
+      "default": "0.4",
+      "kind": "number",
+      "min": 0,
+      "max": 1,
+      "doc": "How much the pitch bends. 0 to 1."
+    },
+    {
+      "name": "vibrato",
+      "type": "text",
+      "default": "0.3",
+      "kind": "number",
+      "min": 0,
+      "max": 1,
+      "doc": "Depth of the vibrato. 0 to 1."
+    },
+    {
+      "name": "vibratoDelay",
+      "type": "text",
+      "default": "0.35",
+      "kind": "number",
+      "min": 0,
+      "max": 2,
+      "doc": "When the vibrato starts. In seconds, 0 to 2.",
+      "advanced": true
+    },
+    {
+      "name": "speed",
+      "type": "text",
+      "default": "2",
+      "kind": "number",
+      "min": 0,
+      "max": 4,
+      "doc": "0 fast to 4 slow. 0 to 4.",
+      "step": 1,
+      "advanced": true
+    },
+    {
+      "name": "chorus",
+      "type": "text",
+      "default": "0.35",
+      "kind": "number",
+      "min": 0,
+      "max": 1,
+      "doc": "Chorus. 0 to 1."
+    },
+    {
+      "name": "noise",
+      "type": "text",
+      "default": "0.04",
+      "kind": "number",
+      "min": 0,
+      "max": 1,
+      "doc": "A hoarse voice. 0 to 1."
+    },
+    {
+      "name": "poly",
+      "type": "text",
+      "default": "on",
+      "kind": "choice",
+      "options": [
+        "on",
+        "off"
+      ],
+      "doc": "On: several notes at once. Off: one voice that glides."
+    },
+    {
+      "name": "glide",
+      "type": "text",
+      "default": "0.08",
+      "kind": "number",
+      "min": 0,
+      "max": 1,
+      "doc": "Glide between notes (not polyphonic). 0 to 1.",
+      "advanced": true
+    },
+    {
+      "name": "gain",
+      "type": "text",
+      "default": "0.7",
+      "kind": "number",
+      "min": 0,
+      "max": 1,
+      "doc": "The level of the cat, 0 to 1 (not in dB)."
+    }
+  ],
+  "innerGraph": null,
+  "status": "provisional",
+  "since": "1.0",
+  "example": "composition \"Miauw\" { ample 1  tempo 104  master-seed 1 }\n\nmidi-clip melody at 1 for 1 {\n  notes 1:0:1:72:100 1:1:1:69:100 1:2:2:72:100\n}\n\nmiauw cat {\n  voice Milo\n  decay 0.3\n  meow 0.8\n  from melody.notes -> notes\n}\n\nmaster output {\n  from cat.audio -> audio\n}\n",
+  "soundSource": true
+}

@@ -22,6 +22,7 @@ import './panels/vocoder.js';
 import './panels/speech.js';
 import './panels/chop.js';
 import './panels/delay-llama.js';
+import './panels/miauw.js';
 import './panels/limiter-pan-width.js';
 import './panels/voice-effects.js';
 import './panels/master.js';
