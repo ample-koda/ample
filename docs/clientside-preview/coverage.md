@@ -33,9 +33,9 @@ Columns: Live / re-renders / needs build counts the parameters by how they move 
 | distortion | Effects | live | audio effect | 7 | 6 / 0 / 1 | none | exact | yes | yes |  |
 | drums | Instruments | offline | audio source | 12 | 0 / 12 / 0 | - | - | no | no | A voice that plays from a browser render; live notes are planned. |
 | duck | Effects | live | audio effect | 5 | 4 / 0 / 1 | none | not measured | yes | yes |  |
-| eq | Effects | live | audio effect | 7 | 6 / 0 / 1 | none | approximate | yes | yes |  |
+| eq | Effects | live | audio effect | 8 | 6 / 0 / 2 | none | approximate | yes | yes |  |
 | fade | Effects | buffer | audio effect | 6 | 0 / 6 / 0 | - | - | no | yes | An edit of the decoded take; heard after a short re-render, live moves are planned. |
-| filter | Effects | live | audio effect | 9 | 8 / 0 / 1 | none | differs | yes | yes |  |
+| filter | Effects | live | audio effect | 10 | 8 / 0 / 2 | none | differs | yes | yes |  |
 | fire | Control | data | data | 7 | 0 / 0 / 7 | - | - | no | no | Shapes other values over time; it carries no audio. |
 | flanger | Effects | live | audio effect | 6 | 5 / 0 / 1 | none | differs | yes | yes |  |
 | follow | Control | data | audio sink | 12 | 0 / 0 / 12 | - | - | no | yes | Shapes other values over time; it carries no audio. |
@@ -65,7 +65,7 @@ Columns: Live / re-renders / needs build counts the parameters by how they move 
 | pitch | Effects | offline | audio effect | 5 | 0 / 5 / 0 | - | - | no | yes | Previews from a browser render when you stop moving; a live version is planned. |
 | quantize | MIDI effects | midi | data | 4 | 0 / 4 / 0 | - | - | no | no | Changes notes; you hear it through the instrument after it. |
 | region-merge | Effects | buffer | audio effect | 0 | 0 / 0 / 0 | - | - | no | yes | Adds the body of a loop and its processed seam; it plays in the live chain as a sum that saturates at full scale. |
-| reverb | Effects | live | audio effect | 5 | 4 / 0 / 1 | none | exact | yes | yes |  |
+| reverb | Effects | live | audio effect | 6 | 4 / 0 / 2 | none | exact | yes | yes |  |
 | reverse | Effects | buffer | audio effect | 2 | 0 / 2 / 0 | - | - | no | yes | An edit of the decoded take; heard after a short re-render, live moves are planned. |
 | rewind | Effects | buffer | audio effect | 11 | 0 / 11 / 0 | - | - | no | yes | An edit of the decoded take; heard after a short re-render, live moves are planned. |
 | sampler | Instruments | offline | audio source | 7 | 0 / 7 / 0 | - | - | no | yes | A voice that plays from a browser render; live notes are planned. |

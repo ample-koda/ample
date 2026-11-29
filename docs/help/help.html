@@ -4202,7 +4202,7 @@ settings <span class="tk-p">{</span> acestep.backend server <span class="tk-p">}
 </article>
 <article class="card" id="template-eq"><h2>Equalizer <code>eq</code></h2>
 <p>Boosts or cuts the low, middle and high parts of a sound, with the two crossover frequencies you choose. Takes audio and gives audio.</p>
-<p><span class="badge">version 1.0</span> <span class="badge">Effects</span> <span class="badge">provisional since 1.0</span></p>
+<p><span class="badge">version 1.1</span> <span class="badge">Effects</span> <span class="badge">provisional since 1.0</span></p>
 <h3>Inputs</h3>
 <table><thead><tr><th>Name</th><th>Type</th><th>Required</th></tr></thead><tbody>
 <tr><td><code>audio</code></td><td>audio</td><td>no</td></tr>
@@ -4217,6 +4217,7 @@ settings <span class="tk-p">{</span> acestep.backend server <span class="tk-p">}
 </tbody></table>
 <h3>Parameters</h3>
 <table><thead><tr><th>Name</th><th>Type</th><th>Default</th></tr></thead><tbody>
+<tr><td><code>rounding</code></td><td>text</td><td><code>precise</code></td></tr>
 <tr><td><code>enabled</code></td><td>text</td><td><code>on</code></td></tr>
 <tr><td><code>low</code></td><td>text</td><td><code>0 dB</code></td></tr>
 <tr><td><code>mid</code></td><td>text</td><td><code>0 dB</code></td></tr>
@@ -4300,7 +4301,7 @@ settings <span class="tk-p">{</span> acestep.backend server <span class="tk-p">}
 </article>
 <article class="card" id="template-filter"><h2>Filter <code>filter</code></h2>
 <p>Removes the highs (lowpass), the lows (highpass), everything but a band (bandpass) or a narrow band (notch) of a sound around a cutoff frequency, with a gentle or steep slope, with optional resonance, and can move the cutoff with an LFO (free or tempo-synced) for a wobble. Takes audio and gives audio.</p>
-<p><span class="badge">version 1.0</span> <span class="badge">Effects</span> <span class="badge">provisional since 1.0</span></p>
+<p><span class="badge">version 1.1</span> <span class="badge">Effects</span> <span class="badge">provisional since 1.0</span></p>
 <h3>Inputs</h3>
 <table><thead><tr><th>Name</th><th>Type</th><th>Required</th></tr></thead><tbody>
 <tr><td><code>audio</code></td><td>audio</td><td>no</td></tr>
@@ -4315,6 +4316,7 @@ settings <span class="tk-p">{</span> acestep.backend server <span class="tk-p">}
 </tbody></table>
 <h3>Parameters</h3>
 <table><thead><tr><th>Name</th><th>Type</th><th>Default</th></tr></thead><tbody>
+<tr><td><code>rounding</code></td><td>text</td><td><code>precise</code></td></tr>
 <tr><td><code>enabled</code></td><td>text</td><td><code>on</code></td></tr>
 <tr><td><code>type</code></td><td>text</td><td><code>lowpass</code></td></tr>
 <tr><td><code>slope</code></td><td>text</td><td><code>12</code></td></tr>
@@ -5726,7 +5728,7 @@ settings <span class="tk-p">{</span> acestep.backend server <span class="tk-p">}
 </article>
 <article class="card" id="template-reverb"><h2>Reverb <code>reverb</code></h2>
 <p>Puts the sound in a room: size and decay set the space, mix sets how much of the room you hear. Takes audio and gives audio.</p>
-<p><span class="badge">version 1.0</span> <span class="badge">Effects</span> <span class="badge">provisional since 1.0</span></p>
+<p><span class="badge">version 1.1</span> <span class="badge">Effects</span> <span class="badge">provisional since 1.0</span></p>
 <h3>Inputs</h3>
 <table><thead><tr><th>Name</th><th>Type</th><th>Required</th></tr></thead><tbody>
 <tr><td><code>audio</code></td><td>audio</td><td>no</td></tr>
@@ -5741,6 +5743,7 @@ settings <span class="tk-p">{</span> acestep.backend server <span class="tk-p">}
 </tbody></table>
 <h3>Parameters</h3>
 <table><thead><tr><th>Name</th><th>Type</th><th>Default</th></tr></thead><tbody>
+<tr><td><code>rounding</code></td><td>text</td><td><code>precise</code></td></tr>
 <tr><td><code>enabled</code></td><td>text</td><td><code>on</code></td></tr>
 <tr><td><code>size</code></td><td>text</td><td><code>50%</code></td></tr>
 <tr><td><code>decay</code></td><td>text</td><td><code>60%</code></td></tr>

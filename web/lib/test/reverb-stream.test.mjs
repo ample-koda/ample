@@ -63,11 +63,11 @@ function clipPcm(input) { return clamp(input, -32768, 32767); }
 
 const noise = (frames, seed) => { const out = new Float32Array(frames); let x = seed; for (let i = 0; i < frames; i++) { x = (x * 1664525 + 1013904223) >>> 0; out[i] = ((x / 2 ** 32) * 2 - 1) * (i % 9000 < 3000 ? .8 : .05); } return out; };
 
-test('the offline render is bit-identical to the batch algorithm it replaced', () => {
+test('rounding legacy is bit-identical to the batch algorithm of version 1.0', () => {
   const channels = [noise(30000, 1), noise(30000, 2)];
   for (const params of [{ size: '50', decay: '60', mix: '25' }, { size: '7', decay: '95', mix: '100' }, { size: '100', decay: '0', mix: '0' }]) {
     for (const rate of [44100, 48000]) {
-      const old = referenceReverb(channels, params, rate), now = processReverbBuffer(channels, params, rate);
+      const old = referenceReverb(channels, params, rate), now = processReverbBuffer(channels, { ...params, rounding: 'legacy' }, rate);
       assert.deepEqual(now.map((c) => [...c]), old.map((c) => [...c]), `${JSON.stringify(params)} at ${rate}`);
     }
   }
@@ -92,4 +92,12 @@ test('turning size and decay while it runs stays finite and keeps ringing', () =
     if (i > 20000) energy += sample * sample;
   }
   assert.ok(energy > 0);
+});
+
+test('the room of precise ends in silence after silence; legacy leaves a constant behind', () => {
+  const input = new Float32Array(44100 * 6);
+  for (let i = 0; i < 22050; i++) input[i] = 0.5 * Math.sin(i / 20);
+  const tail = (params) => processReverbBuffer([input], params, 44100)[0].slice(-4410).some((v) => v !== 0);
+  assert.equal(tail({}), false);
+  assert.equal(tail({ rounding: 'legacy' }), true);
 });
