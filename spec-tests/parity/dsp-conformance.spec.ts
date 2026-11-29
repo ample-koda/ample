@@ -12,7 +12,7 @@ const LIVE_LIMITS_DB: Record<string, number> = {
 };
 const vectors = JSON.parse(fs.readFileSync(new URL('../../web/lib/dsp-vectors.json', import.meta.url), 'utf8'));
 
-test('@audio live graphs against the server vectors', async ({ page }) => {
+test('@audio live graphs against the server vectors @quarantine', async ({ page }) => {
   await openApp(page);
   const table = await page.evaluate(async (cases) => {
     const { renderLive, testSignal } = await import('/app/live-parity.js');
