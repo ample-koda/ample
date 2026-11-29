@@ -1,13 +1,16 @@
 {
   "id": "miauw",
   "title": "Miauw",
+  "aliases": [
+    "meow"
+  ],
   "category": "Instruments",
   "class": "stable",
   "version": "1.0",
   "dynamic": false,
   "clientPreview": false,
   "plugin": null,
-  "description": "A synthesizer that meows: notes in, a cat out. Four cats (Molly, Milo, Luna, Bruno), each with its own head and mouth; meow and resonance shape the m-i-a-ou of the mouth, bend the scoop of a cat's pitch, vibrato comes in slowly in step with the tempo, chorus widens it. With say the cat says a name instead of meowing. Polyphonic, or one voice that glides. A character instrument: use it where a cat is meant, not as a general lead.",
+  "description": "A synthesizer that meows (also written meow): notes in, a cat out. Four cats (Molly, Milo, Luna, Bruno), each with its own head and mouth; meow and resonance shape the m-i-a-ou of the mouth, bend the scoop of a cat's pitch, vibrato comes in slowly in step with the tempo, chorus widens it. With say the cat says a name instead of meowing. Polyphonic, or one voice that glides. A character instrument: use it where a cat is meant, not as a general lead.",
   "inputs": [
     {
       "name": "notes",

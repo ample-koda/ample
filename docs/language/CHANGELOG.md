@@ -1,5 +1,8 @@
 # Language changelog
 
+## Other names for a block type: `meow` is `miauw` (2026-11-29)
+- A template may list other names a song can write for its type (`"aliases"`); the parser reads them as the type, so everything after it (the build, the takes, the editors) sees one type. `meow cat { ... }` is the same block as `miauw cat { ... }` and gives the same take. The help card says "Also written as", and the editor completes both. Migration: none.
+
 ## New block type `miauw` (2026-11-28)
 - `miauw`: notes in, a meowing cat out. Parameters `voice` (Molly, Milo, Luna, Bruno), `say` (nothing or one of the names), `attack` and `decay` (seconds), `meow`, `resonance`, `bend`, `vibrato`, `vibratoDelay`, `speed`, `chorus`, `noise`, `poly` (on/off), `glide` and `gain` (a level from 0 to 1, not dB). Migration: none.
 

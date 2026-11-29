@@ -55,6 +55,12 @@ public sealed class TemplatesSource : IDocSource
             string id = t.GetProperty("id").GetString()!;
             string title = t.GetProperty("title").GetString()!;
             html.Append(CultureFormat($"<article class=\"card\" id=\"template-{id}\"><h2>{E(title)} <code>{E(id)}</code></h2>\n"));
+            if (t.TryGetProperty("aliases", out JsonElement aliases) && aliases.ValueKind == JsonValueKind.Array && aliases.GetArrayLength() > 0)
+            {
+                // another name a song may write for this type
+                html.Append("<p>Also written as ").Append(string.Join(", ", aliases.EnumerateArray().Select(x => "<code>" + E(x.GetString() ?? string.Empty) + "</code>"))).Append(".</p>\n");
+            }
+
             html.Append("<p>").Append(E(t.GetProperty("description").GetString()!)).Append("</p>\n<p>");
             html.Append("<span class=\"badge\">version ").Append(E(t.GetProperty("version").GetString()!)).Append("</span> ");
             html.Append("<span class=\"badge\">").Append(E(t.GetProperty("category").GetString()!)).Append("</span> ");
