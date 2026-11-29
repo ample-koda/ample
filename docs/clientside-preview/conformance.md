@@ -18,14 +18,14 @@ Distance in dB below the server render (more negative is closer; at or below -60
 | delay~odd | -83.0 dB (exact) | -58.2 dB (close) |
 | distortion | -77.4 dB (exact) | -77.4 dB (exact) |
 | distortion~decimals | -74.8 dB (exact) | - |
-| eq | -61.1 dB (exact) | -61.1 dB (exact) |
-| eq~decimals | -59.1 dB (close) | - |
-| filter | -61.5 dB (exact) | -61.5 dB (exact) |
-| filter~decimals | -60.6 dB (exact) | - |
-| filter~highpass | -57.3 dB (close) | -57.3 dB (close) |
+| eq | -80.6 dB (exact) | -61.1 dB (exact) |
+| eq~decimals | -82.6 dB (exact) | - |
+| filter | -82.9 dB (exact) | -61.5 dB (exact) |
+| filter~decimals | -68.0 dB (exact) | - |
+| filter~highpass | -75.5 dB (exact) | -57.3 dB (close) |
 | filter~resonant | -89.4 dB (exact) | -89.4 dB (exact) |
 | filter~slope24 | -89.1 dB (exact) | -89.1 dB (exact) |
-| filter~sweep | -69.9 dB (exact) | -69.9 dB (exact) |
+| filter~sweep | -82.7 dB (exact) | -69.9 dB (exact) |
 | flanger | -73.2 dB (exact) | -55.2 dB (close) |
 | flanger~decimals | -74.5 dB (exact) | - |
 | gate | -91.0 dB (exact) | -232.9 dB (exact) |
@@ -40,8 +40,8 @@ Distance in dB below the server render (more negative is closer; at or below -60
 | peq | -92.7 dB (exact) | -92.7 dB (exact) |
 | phaser | -69.0 dB (exact) | -65.9 dB (exact) |
 | phaser~decimals | -70.2 dB (exact) | - |
-| reverb | -81.1 dB (exact) | -81.1 dB (exact) |
-| reverb~decimals | -81.2 dB (exact) | - |
+| reverb | -89.9 dB (exact) | -81.1 dB (exact) |
+| reverb~decimals | -89.9 dB (exact) | - |
 | tremolo | -87.3 dB (exact) | -87.3 dB (exact) |
 | volume | -77.1 dB (exact) | -77.1 dB (exact) |
 | volume~auto | -78.3 dB (exact) | -78.3 dB (exact) |

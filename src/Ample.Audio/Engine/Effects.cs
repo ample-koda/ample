@@ -13,17 +13,17 @@ public static class AudioEffects
         new CutRenderer(),
         new ShiftRenderer(),
         new JoinRenderer(),
-        new Effect("eq", Eq, null, "3"),
+        new Effect("eq", Eq, null, "4"),
         new Effect("distortion", Distortion, null, "2"),
         new Effect("delay", Delay, null, "2"),
-        new Effect("reverb", (p, x, rate) => Reverb(p, x, rate, false), (p, rate, l, rt) => (Reverb(p, l, rate, false), Reverb(p, rt, rate, true)), "6"),
+        new Effect("reverb", (p, x, rate) => Reverb(p, x, rate, false), (p, rate, l, rt) => (Reverb(p, l, rate, false), Reverb(p, rt, rate, true)), "7"),
         new Effect(
             "compressor",
             (p, x, rate) => Compress(p, rate, null, null, x)[0],
             (p, rate, l, rt) => { int[][] both = Compress(p, rate, null, null, l, rt); return (both[0], both[1]); },
             "8",
             (p, rate, key, thresholds, channels) => Compress(p, rate, key, thresholds, channels)),
-        new Effect("filter", Filter, null, "5"),
+        new Effect("filter", Filter, null, "6"),
         new Effect("limiter", (p, x, rate) => Limit(p, rate, x)[0], (p, rate, l, rt) => { int[][] both = Limit(p, rate, l, rt); return (both[0], both[1]); }, "2"),
         new Effect("gate", (p, x, rate) => Gate(p, rate, x)[0], (p, rate, l, rt) => { int[][] both = Gate(p, rate, l, rt); return (both[0], both[1]); }, "3"),
         new Effect("deesser", (p, x, rate) => DeEss(p, rate, x)[0], (p, rate, l, rt) => { int[][] both = DeEss(p, rate, l, rt); return (both[0], both[1]); }, "4"),
@@ -125,6 +125,7 @@ public static class AudioEffects
                 : 0;
             int Method() => Text("method") switch { "granular" => TimeStretch.MethodGranular, "voice" => TimeStretch.MethodVoice, _ => TimeStretch.MethodWsola };
             int Number(string name, int fallback) => name == "legacy" ? (Envelopes.Of(r.Block) == "legacy" ? 1 : 0)
+                : name == "fine" ? Rounding.Bits(r.Block)
                 : name == "time_samples" && blockType == "delay" ? SyncSamples()
                 : name == "semitones" && blockType == "pitch" ? Semitones()
                 : name == "method" && blockType == "pitch" ? Method()
@@ -175,7 +176,7 @@ public static class AudioEffects
                 bool twoPole = resonance > 0 || resonanceAutomated || filterShape >= ResonantFilter.BandPass || passes > 1;
                 int[] Sweep(int[] channel) => twoPole
                     ? ResonantFilter.Process(channel, cutoffs, filterRate, filterShape, resonance, resonances, passes, 100)
-                    : FilterSweep(channel, cutoffs, filterRate, high);
+                    : FilterSweep(channel, cutoffs, filterRate, high, Rounding.Bits(r.Block));
                 short[] sweptLeft = [.. Sweep([.. both.Left.Select(v => (int)v)]).Select(v => FixedAudio.Clip(v))];
                 if (!stereo)
                 {
@@ -536,33 +537,37 @@ public static class AudioEffects
     private static int[] LowPassAtCenti(int[] x, int centiHz, int sampleRate) => OnePole(x, CutoffCoefficientCenti(centiHz, sampleRate));
 
     /// <summary>Two one-pole low passes in a row with the -3 dB point of the pair at <paramref name="hz"/> (each stage sits higher, at 1.554 times: one stage is -1.5 dB there).</summary>
-    private static int[] LowPass2At(int[] x, int hz, int sampleRate)
+    private static int[] LowPass2At(int[] x, int hz, int sampleRate, int fine = 0)
     {
         long a = CutoffCoefficientCenti(PairCenti(hz, sampleRate), sampleRate);   // hz in hundredths
-        return OnePole(OnePole(x, a), a);
+        return OnePole(OnePole(x, a, fine), a, fine);
     }
+
+    /// <summary>A filter state that carries <paramref name="fine"/> extra bits, as a sample: rounded to the nearest (0 bits: as it is, version 1.0).</summary>
+    private static long Rounded(long state, int fine) => fine == 0 ? state : (state + (1L << (fine - 1))) >> fine;
 
     internal static int PairCutoff(int hz, int sampleRate) => (int)Math.Min(sampleRate / 2 - 1, (long)hz * 1554 / 1000);
 
     // the same low pass as OnePole, into an array the caller gives (a rented scratch array: it may be longer than x, only x.Length values are written)
-    private static void OnePoleInto(int[] x, int count, long a, int[] y)
+    // fine: extra bits in the state. With 0 (version 1.0) the step rounds down, so the output stops short of the input and silence leaves a constant behind.
+    private static void OnePoleInto(int[] x, int count, long a, int[] y, int fine = 0)
     {
         long state = 0;
         for (int i = 0; i < count; i++)
         {
-            state += a * (x[i] - state) >> 15;
-            y[i] = (int)state;
+            state += a * (((long)x[i] << fine) - state) >> 15;
+            y[i] = (int)Rounded(state, fine);
         }
     }
 
-    private static int[] OnePole(int[] x, long a)
+    private static int[] OnePole(int[] x, long a, int fine = 0)
     {
         int[] y = new int[x.Length];
         long state = 0;
         for (int i = 0; i < x.Length; i++)
         {
-            state += a * (x[i] - state) >> 15;
-            y[i] = (int)state;
+            state += a * (((long)x[i] << fine) - state) >> 15;
+            y[i] = (int)Rounded(state, fine);
         }
 
         return y;
@@ -614,12 +619,13 @@ public static class AudioEffects
         int highHz = Math.Clamp(p("high_hz", 300000), 100000, 1200000);
         // the two corners may be written the wrong way round (their ranges overlap): the lower one is the low corner, else the mid band is negative and a boost cuts (eq 3)
         if (lowHz > highHz) (lowHz, highHz) = (highHz, lowHz);
+        int fine = p("fine", Rounding.Precise);
         int[] a = ScratchPool.Rent<int>(x.Length);   // scratch: both low passes are gone when the band split is done
         int[] b = ScratchPool.Rent<int>(x.Length);
         try
         {
-            OnePoleInto(x, x.Length, CutoffCoefficientCenti(lowHz, rate), a);
-            OnePoleInto(x, x.Length, CutoffCoefficientCenti(highHz, rate), b);
+            OnePoleInto(x, x.Length, CutoffCoefficientCenti(lowHz, rate), a, fine);
+            OnePoleInto(x, x.Length, CutoffCoefficientCenti(highHz, rate), b, fine);
             int[] y = new int[x.Length];
             for (int i = 0; i < x.Length; i++)
             {
@@ -725,15 +731,18 @@ public static class AudioEffects
         const long damping = 9830;                       // Q15 0.30: how much of its last value the filter in each comb keeps
         double g = feedback / 32768.0;
         long gain = (long)Math.Round(32768 * Math.Sqrt(0.5 * (1 - (g * g)) / CombLengths.Length));   // the input of each comb (Q15); Math.Sqrt is exact in IEEE, so this is the same everywhere
-        int[] low = ScratchPool.Rent<int>(x.Length);          // scratch: the lows are taken out of the input, then gone
+        int fine = p("fine", Rounding.Precise);
         long[] feed = ScratchPool.Rent<long>(x.Length);       // scratch: every value is written before it is read
         long[] wet = ScratchPool.Rent<long>(x.Length, clear: true);   // scratch: the combs add to it, so it starts at zero
         try
         {
-            OnePoleInto(x, x.Length, CutoffCoefficient(160, rate), low);
+            // the lows are taken out of the input (a one-pole low pass at 160 Hz), in the extra bits of the state
+            long lowCoefficient = CutoffCoefficient(160, rate), low = 0;
             for (int i = 0; i < x.Length; i++)
             {
-                feed[i] = (x[i] - low[i]) * gain >> 15;
+                long raised = (long)x[i] << fine;
+                low += lowCoefficient * (raised - low) >> 15;
+                feed[i] = (raised - low) * gain >> 15;
             }
 
             int spread = right ? StereoSpread : 0;
@@ -767,14 +776,13 @@ public static class AudioEffects
             int[] y = new int[x.Length];
             for (int i = 0; i < x.Length; i++)
             {
-                y[i] = (int)Math.Clamp(x[i] + (wet[i] * mix / 10000), int.MinValue, int.MaxValue);
+                y[i] = (int)Math.Clamp(x[i] + (Rounded(wet[i], fine) * mix / 10000), int.MinValue, int.MaxValue);
             }
 
             return y;
         }
         finally
         {
-            ScratchPool.Return(low);
             ScratchPool.Return(feed);
             ScratchPool.Return(wet);
         }
@@ -1204,7 +1212,7 @@ public static class AudioEffects
         _ => 0,
     };
 
-    private static int[] FilterSweep(int[] x, int[] cutoffs, int rate, bool highpass)
+    private static int[] FilterSweep(int[] x, int[] cutoffs, int rate, bool highpass, int fine)
     {
         int[] y = new int[x.Length];
         long first = 0, second = 0, inFirst = 0, inSecond = 0, a = 0;
@@ -1219,14 +1227,14 @@ public static class AudioEffects
 
             if (highpass)
             {
-                long stage = HighPassStep(x[i], a, ref inFirst, ref first);
-                y[i] = (int)HighPassStep(stage, a, ref inSecond, ref second);
+                long stage = HighPassStep(x[i], a, ref inFirst, ref first, fine);
+                y[i] = (int)HighPassStep(stage, a, ref inSecond, ref second, fine);
             }
             else
             {
-                first += a * (x[i] - first) >> 15;
-                second += a * (first - second) >> 15;
-                y[i] = (int)second;
+                first += a * (((long)x[i] << fine) - first) >> 15;
+                second += a * ((Rounded(first, fine) << fine) - second) >> 15;
+                y[i] = (int)Rounded(second, fine);
             }
         }
 
@@ -1236,9 +1244,10 @@ public static class AudioEffects
     private static int[] Filter(Func<string, int, int> p, int[] x, int rate)
     {
         int hz = Math.Clamp(p("cutoff", 100000), 2000, 2000000);   // hundredths of a hertz
+        int fine = p("fine", Rounding.Precise);
         if (p("type", 0) != 1)
         {
-            return LowPass2At(x, hz, rate);
+            return LowPass2At(x, hz, rate, fine);
         }
 
         long a = CutoffCoefficientCenti(HighPairCenti(hz), rate);
@@ -1246,8 +1255,8 @@ public static class AudioEffects
         long inFirst = 0, first = 0, inSecond = 0, second = 0;
         for (int i = 0; i < x.Length; i++)
         {
-            long stage = HighPassStep(x[i], a, ref inFirst, ref first);
-            y[i] = (int)HighPassStep(stage, a, ref inSecond, ref second);
+            long stage = HighPassStep(x[i], a, ref inFirst, ref first, fine);
+            y[i] = (int)HighPassStep(stage, a, ref inSecond, ref second, fine);
         }
 
         return y;
@@ -1257,13 +1266,13 @@ public static class AudioEffects
     /// One step of a one-pole high pass, y = (1 + b) / 2 * (x - x1) + b * y1 with b = 1 - a (Q15): exactly 1 at the Nyquist, so the highs are not dulled
     /// (the input minus a low pass lost 1.5 dB near the top), and -3 dB at the frequency of <paramref name="a"/>.
     /// </summary>
-    private static long HighPassStep(long x, long a, ref long previousIn, ref long previousOut)
+    private static long HighPassStep(long x, long a, ref long previousIn, ref long previousOut, int fine)
     {
         long b = 32768 - a, g = (32768 + b) >> 1;
-        long y = ((g * (x - previousIn)) + (b * previousOut)) >> 15;
+        long y = ((g * ((x - previousIn) << fine)) + (b * previousOut)) >> 15;
         previousIn = x;
-        previousOut = y;
-        return y;
+        previousOut = y;   // keeps the extra bits
+        return Rounded(y, fine);
     }
 
     /// <summary>The cutoff of each of two one-pole high passes in a row, so the pair is about -3 dB at <paramref name="hz"/> (each stage sits lower, at 0.644 times).</summary>

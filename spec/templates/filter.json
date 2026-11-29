@@ -3,7 +3,7 @@
   "title": "Filter",
   "category": "Effects",
   "class": "stable",
-  "version": "1.0",
+  "version": "1.1",
   "dynamic": false,
   "livePreview": true,
   "clientPreview": true,
@@ -49,6 +49,17 @@
     }
   ],
   "parameters": [
+    {
+      "name": "rounding",
+      "type": "text",
+      "default": "precise",
+      "kind": "choice",
+      "options": [
+        "precise",
+        "legacy"
+      ],
+      "doc": "How the filter counts. precise ends in silence after silence. legacy is version 1.0: it rounds down and leaves a small constant offset behind. A block pinned at 1.0 is legacy unless it says otherwise."
+    },
     {
       "name": "enabled",
       "type": "text",

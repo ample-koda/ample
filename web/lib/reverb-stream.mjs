@@ -1,4 +1,5 @@
 // The room of the server, one sample at a time: the core that both the offline render (clientside-reverb.mjs) and the live AudioWorklet (reverb-worklet.mjs) run, so the preview
+// precise (the default) carries 16 extra bits as the server does; rounding legacy is version 1.0, in whole 16-bit steps (every value stays below 2^53, so it is exact).
 // you hear while a knob moves is the same sound as the render, sample for sample (the pattern of the Delay Llama). The input loses its lows (160 Hz), eight damped combs ring in
 // parallel and four all-passes smooth the tail; the dry sound stays and mix sets the level of the room. Integer arithmetic like the server (Effects.cs Reverb).
 import { cutoffCoefficient } from './one-pole.mjs';
@@ -17,7 +18,7 @@ const inputPcm = (input) => Math.round(clamp(input * (input < 0 ? 32768 : 32767)
 export class ReverbStream {
   constructor(sampleRate, channel = 0) {
     this.rate = sampleRate; this.spread = channel === 1 ? SPREAD : 0;
-    this.low = cutoffCoefficient(160, sampleRate); this.state = 0;
+    this.low = cutoffCoefficient(160, sampleRate); this.state = 0; this.unit = 65536;
     // the rings are allocated for the largest room, so size can change while it runs (the line is just read shorter or longer)
     this.combs = COMBS.map(() => ({ ring: null, length: 1, at: 0, store: 0 }));
     COMBS.forEach((base, k) => { this.combs[k].ring = new Float64Array(Math.ceil((base + this.spread) * sampleRate * MAX_SIZE_FACTOR / 44100) + 2); });
@@ -27,6 +28,8 @@ export class ReverbStream {
 
   /** Takes size (1..100), decay (0..95) and mix (0..100) from the block's parameters (text or numbers). */
   configure(params) {
+    const unit = String(params.rounding ?? '').replace(/"/g, '') === 'legacy' ? 1 : 65536;
+    if (unit !== this.unit) { this.unit = unit; this.reset(); }
     const size = hundredths(clamp(value(params.size, 50), 1, 100)), decay = hundredths(clamp(value(params.decay, 60), 0, 95));
     this.mix = hundredths(clamp(value(params.mix, 25), 0, 100));
     this.feedback = 22938 + Math.trunc(9175 * decay / 95);
@@ -51,8 +54,9 @@ export class ReverbStream {
   /** One sample in (-1..1), one sample out. */
   process(input) {
     const pcm = inputPcm(input);
-    this.state += Math.floor(this.low * (pcm - this.state) / 32768);
-    const feed = Math.floor((pcm - this.state) * this.gain / 32768);
+    const raised = pcm * this.unit;
+    this.state += Math.floor(this.low * (raised - this.state) / 32768);
+    const feed = Math.floor((raised - this.state) * this.gain / 32768);
     let wet = 0;
     for (const comb of this.combs) {
       const delayed = comb.ring[comb.at];
@@ -67,6 +71,7 @@ export class ReverbStream {
       allpass.ring[allpass.at] = current + Math.floor(delayed / 2);
       allpass.at = allpass.at + 1 === allpass.length ? 0 : allpass.at + 1;
     }
+    if (this.unit > 1) wet = Math.floor((wet + this.unit / 2) / this.unit);
     const sample = clamp(pcm + Math.trunc(wet * this.mix / 100), -32768, 32767);
     return sample < 0 ? sample / 32768 : sample / 32767;
   }
