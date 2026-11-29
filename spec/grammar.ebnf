@@ -8,7 +8,8 @@ blank       = eol ;
 comment     = "#" , { any-char } , eol ;
 ignore      = "#" , "ample-ignore" , rule-code , { [ "," ] , rule-code } , eol ;
 
-composition = ( "composition" | "project" ) , string , "{" , [ "ample" , integer ] , "tempo" , number , [ "meter" , integer , "/" , integer ] , "master-seed" , integer , "}" , eol ;   (* "project" is the old word: still read, with AMP1117 *)
+composition = ( "composition" | "project" ) , string , "{" , { setting } , "}" , eol ;   (* "project" is the old word: still read, with AMP1117 *)
+setting     = "ample" , integer | "tempo" , number | "meter" , integer , "/" , integer | "master-seed" , integer ;   (* any order; tempo and master-seed once each, ample and meter at most once *)
 features    = "features" , "{" , { feature-pair } , "}" , eol ;
 feature-pair = module , ( "on" | "off" ) | "assist" , assist-level ;
 module      = "quality" | "credits" | "signing" | "secrets" | "lyrics" | "git-mirror" ;
