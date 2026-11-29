@@ -75,12 +75,17 @@ public sealed class ControlService : IBuildControl
     private readonly string dbPath;
     private readonly Takebank bank;
     private readonly BuildEngine engine;
-    private readonly CommandBus bus;
+    private readonly CommandBus? bus;
     private readonly ulong masterSeed;
     private readonly IReadOnlyList<IBlockRenderer> extraRenderers;
 
     /// <summary>Initializes a new instance of the <see cref="ControlService"/> class.</summary>
     public ControlService(IClock clock, string projectRoot, Takebank bank, BuildEngine engine, CommandBus bus, ulong masterSeed, IReadOnlyList<IBlockRenderer>? extraRenderers = null)
+        : this(clock, projectRoot, bank, engine, masterSeed, bus ?? throw new ArgumentNullException(nameof(bus)), extraRenderers)
+    {
+    }
+
+    private ControlService(IClock clock, string projectRoot, Takebank bank, BuildEngine engine, ulong masterSeed, CommandBus? bus, IReadOnlyList<IBlockRenderer>? extraRenderers)
     {
         this.clock = clock;
         dbPath = Path.Combine(projectRoot, ".ample", "history.db");
@@ -97,6 +102,21 @@ public sealed class ControlService : IBuildControl
             "CREATE TABLE IF NOT EXISTS c_reproduction (id INTEGER PRIMARY KEY AUTOINCREMENT, take_id TEXT NOT NULL, result TEXT NOT NULL, toolprint TEXT NOT NULL, at TEXT NOT NULL);" +
             "INSERT OR IGNORE INTO schema_parts (part, version) VALUES ('control', 1);"));
     }
+
+    /// <summary>
+    /// The control store as a build reads it (the seeds, the selected takes and the pinned melodies, the same reads as the full store): without a journal, so
+    /// it needs no open writer of the project and can run beside one. Its commands (set a seed, select a take, ...) throw.
+    /// </summary>
+    /// <param name="clock">The clock.</param>
+    /// <param name="projectRoot">The project folder.</param>
+    /// <param name="bank">The takebank.</param>
+    /// <param name="engine">The engine of the build.</param>
+    /// <param name="masterSeed">The song's master seed.</param>
+    /// <returns>The store.</returns>
+    public static ControlService ForBuild(IClock clock, string projectRoot, Takebank bank, BuildEngine engine, ulong masterSeed) =>
+        new(clock, projectRoot, bank, engine, masterSeed, null, null);
+
+    private CommandBus Bus => bus ?? throw new InvalidOperationException("This control store only reads (a build); its commands need the project's journal.");
 
     /// <inheritdoc />
     public ulong? SeedFor(string block) => Run(c => Scalar(c, "SELECT value FROM c_seeds WHERE block = $b AND name = 'seed'", ("$b", block)) is string v ? ulong.Parse(v, CultureInfo.InvariantCulture) : (ulong?)null);
@@ -119,10 +139,10 @@ public sealed class ControlService : IBuildControl
     });
 
     /// <summary>Unlocks a seed (the warning is shown by the caller; changing it probably makes reproduction of earlier takes impossible).</summary>
-    public ValueTask UnlockSeedAsync(string block, string name) => bus.RunAsync("seed.unlock", Json(new { block, name }), () => Set(block, name, locked: false));
+    public ValueTask UnlockSeedAsync(string block, string name) => Bus.RunAsync("seed.unlock", Json(new { block, name }), () => Set(block, name, locked: false));
 
     /// <summary>Locks a seed.</summary>
-    public ValueTask LockSeedAsync(string block, string name) => bus.RunAsync("seed.lock", Json(new { block, name }), () => Set(block, name, locked: true));
+    public ValueTask LockSeedAsync(string block, string name) => Bus.RunAsync("seed.lock", Json(new { block, name }), () => Set(block, name, locked: true));
 
     /// <summary>Changes a seed. Refused while it is locked (AMP5260); the change is kept in the seed history.</summary>
     public ValueTask SetSeedAsync(string block, string name, ulong value, string reason, SeedOrigin origin = SeedOrigin.UserSet)
@@ -133,7 +153,7 @@ public sealed class ControlService : IBuildControl
             throw new AmpleException("AMP5260", $"The seed '{name}' of '{block}' is locked. Changing it probably makes reproduction of earlier takes impossible; unlock it first.");
         }
 
-        return bus.RunAsync("seed.set", Json(new { block, name, old = current.Value, value, reason }), () =>
+        return Bus.RunAsync("seed.set", Json(new { block, name, old = current.Value, value, reason }), () =>
         {
             Run(c =>
             {
@@ -155,7 +175,7 @@ public sealed class ControlService : IBuildControl
     public static FreezeLevel LevelOf(BlockNode block) => block.Flags.Contains("bake") ? FreezeLevel.Take : block.Freeze == "plan" ? FreezeLevel.Plan : block.Freeze == "seeds" ? FreezeLevel.Seeds : FreezeLevel.Free;
 
     /// <summary>Selects a take for a block (the take used when the block is baked).</summary>
-    public ValueTask SelectTakeAsync(string block, string takeId) => bus.RunAsync("take.select", Json(new { block, takeId }), () =>
+    public ValueTask SelectTakeAsync(string block, string takeId) => Bus.RunAsync("take.select", Json(new { block, takeId }), () =>
     {
         bank.GetTake(takeId);
         Run(c =>
@@ -171,7 +191,7 @@ public sealed class ControlService : IBuildControl
     public async ValueTask<IReadOnlyList<TakeRecord>> RequestVariantsAsync(AmpleDocument doc, string block, int count, string kind = "variant", CancellationToken cancellationToken = default)
     {
         List<TakeRecord> made = [];
-        await bus.RunAsync("variants.request", Json(new { block, count, kind }), async () =>
+        await Bus.RunAsync("variants.request", Json(new { block, count, kind }), async () =>
         {
             for (int i = 0; i < count; i++)
             {
@@ -203,7 +223,7 @@ public sealed class ControlService : IBuildControl
         BlockNode node = doc.Blocks.FirstOrDefault(candidate => candidate.Name == block) ?? throw new AmpleException("AMP5261", $"There is no block named '{block}'.");
         IReadOnlyList<IReadOnlyList<VariantFieldChange>> changes = VariantFieldPlanner.Propose(masterSeed, node, template, count, startIndex, kind, fields);
         List<TakeRecord> made = [];
-        await bus.RunAsync("variants.request", Json(new { block, count, startIndex, kind, fields }), async () =>
+        await Bus.RunAsync("variants.request", Json(new { block, count, startIndex, kind, fields }), async () =>
         {
             for (int offset = 0; offset < changes.Count; offset++)
             {
@@ -237,14 +257,14 @@ public sealed class ControlService : IBuildControl
     }, ("$b", block)));
 
     /// <summary>Keeps a variant (it stays selectable).</summary>
-    public ValueTask KeepAsync(string block, string takeId) => bus.RunAsync("variants.keep", Json(new { block, takeId }), () =>
+    public ValueTask KeepAsync(string block, string takeId) => Bus.RunAsync("variants.keep", Json(new { block, takeId }), () =>
     {
         Run(c => Exec(c, "UPDATE c_variants SET state = 'kept' WHERE block = $b AND take_id = $t AND state = 'candidate'", ("$b", block), ("$t", takeId)));
         return ValueTask.CompletedTask;
     });
 
     /// <summary>Discards a variant: its take gets a tombstone (the record and the plan stay).</summary>
-    public ValueTask DiscardAsync(string block, string takeId, string reason) => bus.RunAsync("variants.discard", Json(new { block, takeId, reason }), () =>
+    public ValueTask DiscardAsync(string block, string takeId, string reason) => Bus.RunAsync("variants.discard", Json(new { block, takeId, reason }), () =>
     {
         if (SelectedTake(block) == takeId)
         {
@@ -261,7 +281,7 @@ public sealed class ControlService : IBuildControl
     {
         string old = SelectedTake(block) ?? throw new AmpleException("AMP5261", $"'{block}' has no selected take to regenerate from. Build and select one first.");
         RegenResult? result = null;
-        await bus.RunAsync("regen.started", Json(new { block, old }), async () =>
+        await Bus.RunAsync("regen.started", Json(new { block, old }), async () =>
         {
             string oldPlan = bank.GetTake(old).PlanId;
             int attempt = Run(c => Query(c, "SELECT id FROM c_regen WHERE block = $b", r => r.GetString(0), ("$b", block)).Count) + 1;
@@ -291,7 +311,7 @@ public sealed class ControlService : IBuildControl
     public IReadOnlyList<(string Id, string Block, string OldTake, string NewTake, IReadOnlyList<string> Differences)> PendingRegens() => Run(c => Query(c, "SELECT id, block, old_take, new_take, diff FROM c_regen WHERE status = 'pending' ORDER BY created_at, id", r => (r.GetString(0), r.GetString(1), r.GetString(2), r.GetString(3), (IReadOnlyList<string>)JsonSerializer.Deserialize<List<string>>(r.GetString(4))!)));
 
     /// <summary>Answers a pending decision: <c>restore</c> (the default; the previous take stays selected), <c>keep-variant</c> (the new take is kept as a variant) or, through <see cref="ReplaceTakeAct"/>, replace.</summary>
-    public ValueTask DecideAsync(string id, string decision = "restore") => bus.RunAsync("regen.decided", Json(new { id, decision }), () =>
+    public ValueTask DecideAsync(string id, string decision = "restore") => Bus.RunAsync("regen.decided", Json(new { id, decision }), () =>
     {
         if (decision is not ("restore" or "keep-variant"))
         {
@@ -330,7 +350,7 @@ public sealed class ControlService : IBuildControl
         StoredPlan plan = bank.GetPlan(bank.GetTake(old).PlanId);
         ulong seed = plan.Plan.Seeds.First(s => s.Name == "seed").Value;
         RegenResult? result = null;
-        await bus.RunAsync("reproduction.verify", Json(new { block, old }), async () =>
+        await Bus.RunAsync("reproduction.verify", Json(new { block, old }), async () =>
         {
             BuildReport report = await engine.BuildAsync(doc, new BuildOptions(plan.Plan.Intent == "preview" ? "preview" : "bake", Only: block, ExtraRenderers: Extras, Control: this, Override: new BlockOverride(block, seed, plan.Plan.Intent, true, plan.Plan.ParentPlanId)), cancellationToken).ConfigureAwait(false);
             string created = report.Blocks.Single(b => b.Block == block).TakeId ?? throw new AmpleException("AMP5261", "The reproduction check did not produce a take.");

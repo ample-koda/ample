@@ -56,6 +56,12 @@ public sealed record BuildOptions(string Intent = "bake", BarRange? Range = null
 
     /// <summary>Gets a recorder of the sample files and SoundFont presets the blocks use. With it the build renders every block again (no take is reused), so the record is complete.</summary>
     public UsageTrace? Trace { get; init; }
+
+    /// <summary>
+    /// Gets the claims shared by the builds that may run side by side on one project (one render per plan at a time, the second finds the take); null when
+    /// this build runs alone. It changes no plan and no take: only who renders first.
+    /// </summary>
+    public PlanClaims? Claims { get; init; }
 }
 
 /// <summary>One sub-step of a block and how far it is (null: busy, end unknown).</summary>
@@ -825,6 +831,8 @@ public sealed class BuildEngine(Takebank bank, SpecData spec, Guid projectId, st
             ov?.Intent ?? intent,
             ov?.ParentPlanId);
         string planId = PlanCanonical.PlanId(plan);
+        // another build of this project that renders the same plan goes first; this one then finds its take (a dry run only looks)
+        using IDisposable? claim = options.PlanOnly || options.Claims is null ? null : await options.Claims.ClaimAsync(planId, cancellationToken).ConfigureAwait(false);
         TakeRecord? cached = ov?.Force == true || options.Trace is not null ? null : bank.FindTakeForPlan(planId);
         if (cached is null && ov?.Force != true && options.Trace is null && readOnlyCache?.FindTakeForPlan(planId) is { } external && external.Data.All(d => readOnlyCache.DataExists(d.DataId)))
         {
