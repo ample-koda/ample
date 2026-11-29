@@ -100,6 +100,7 @@ Besides ports and parameters, a template file in `spec/templates/` carries three
 - `example` (required): the text of a small `.amplet` song in v1 form that uses a block of this type. A test parses every example with the spec and requires no errors and a block of the template's type. The docs show it on the card of the block, and demos and mp3 renders can be made from it.
 - `needs` (optional list of sentences): what the block needs besides its input, for example a drum kit folder (a `sampleset` parameter), a SoundFont or recording (a `file` parameter) or a plugin. It is derived from the parameters of kind `sampleset`, `file` and `engine` and from the plugin.
 - `soundSource` (optional, `true`): the block makes a sound by itself from notes, files or settings, so its example can be rendered to hear it. Effects are not sound sources: they need a source in front of them.
+- `aliases` (optional list of names): other names a song may write for this block type; the parser reads them as the type, so the build, the takes and the editors see one type (`meow` is `miauw`). An alias is never the id of another template.
 
 Adding a template means adding its `example`; the `description` should say in one or two sentences what the block does, what it needs and what it gives.
 

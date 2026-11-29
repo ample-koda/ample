@@ -1141,7 +1141,7 @@ public static partial class Parser
                 return new BlockNode { Name = "?", RawName = "?", Line = i, Skipped = true };
             }
 
-            BlockNode b = new() { Type = tk[0], Name = Unquote(tk[1]), RawName = tk[1], Line = i };
+            BlockNode b = new() { Type = spec.TypeOf(tk[0]), RawType = tk[0], Name = Unquote(tk[1]), RawName = tk[1], Line = i };   // another name of a type is read as the type
             if (!spec.Templates.ContainsKey(b.Type))
             {
                 string? near = Nearest(b.Type, spec.Templates.Keys);

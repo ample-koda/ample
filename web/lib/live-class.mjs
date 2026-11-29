@@ -11,6 +11,7 @@ const add = (cls, reason, ids) => { for (const id of ids.split(' ')) T[id] = [cl
 
 add('offline', 'Previews from a browser render when you stop moving; a live version is planned.', 'pitch stretch granular denoise autotune chop vocoder');
 T['delay-llama'] = ['live', ''];
+add('server', 'The cat is made on the server; the browser plays the built take.', 'miauw');
 add('offline', 'Plays from a render of the built sources; live moves are planned.', 'meter normalize');
 add('buffer', 'An edit of the decoded take; heard after a short re-render, live moves are planned.', 'cut fade shift join crossfade reverse splitter trim silence rewind scratch');
 add('source', 'A source: it plays the take it makes, there is nothing to move live.', 'import-audio ambience click');

@@ -415,6 +415,7 @@ public static class Queries
             return
             [
                 .. spec.Templates.Values.Select(t => new CompletionItem(t.Id, "block-type", t.Title)),
+                .. spec.Templates.Values.SelectMany(t => t.Aliases.Select(a => new CompletionItem(a, "block-type", t.Title + " (another name of " + t.Id + ")"))),
                 new("# view", "keyword", "Layout lines kept in the song: groups, sizes and pins."),
                 new("composition", "keyword", "The song line: composition \"name\" { tempo N  master-seed N }"),
                 new("settings", "keyword", "Settings of a plugin for this song: settings { plugin.name value }"),
@@ -894,8 +895,7 @@ public static class Queries
     private static Location NameLocation(AmpleDocument doc, BlockNode b)
     {
         string raw = doc.Lines[b.Line];
-        int typeEnd = raw.IndexOf(b.Type, StringComparison.Ordinal) + b.Type.Length;
-        int at = raw.IndexOf(b.RawName, Math.Max(typeEnd, 0), StringComparison.Ordinal);
+        int at = b.NameColumn(raw);
         return new Location(b.Line + 1, at + 1, at + 1 + b.RawName.Length);
     }
 

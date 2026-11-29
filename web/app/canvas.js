@@ -3,6 +3,7 @@
 // @ample:canvas @ample:ports-links @ample:groups
 
 import { llamaAvatarButton } from './llama-avatar.js';
+import { catAvatarButton } from './miauw-avatar.js';
 import { derivedChips, derivedMenuItems } from './package.js';
 import { aiItems } from './ai.js';
 import { $, el, showMenu, toast, ask } from './ui.js';
@@ -603,6 +604,7 @@ function nodeEl(n) {
     advanced.onclick = hasGui ? openAdvanced : (event) => { event.stopPropagation(); select(n.id); notifySelection(); notify(); const panel = $('#right'); panel.scrollTop = 0; panel.scrollLeft = 0; };
     head.append(advanced, sourceButton);
     if (n.tpl === 'delay-llama') head.append(llamaAvatarButton(n.id));   // only the Delay Llama blocks: the linked llama avatar
+    if (n.tpl === 'miauw') head.append(catAvatarButton(n.id));   // only the Miauw blocks: the linked cat avatar
   }
   const toolbar = el('div', { className: 'node-toolbar' });
   // a component shows its friendly name (#[DisplayName]); the full name, the version and the id are on hover

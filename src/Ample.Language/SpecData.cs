@@ -57,6 +57,9 @@ public sealed record TemplateSpec(string Id, string Title, string Class, string 
     /// <summary>Gets whether the template comes from a component (a reusable typed block of Notes code) and not from the catalogue of the spec.</summary>
     public bool Component { get; init; }
 
+    /// <summary>Gets the other names a song may write for this block type (<c>"aliases"</c> in the template); the parser reads them as this type.</summary>
+    public IReadOnlyList<string> Aliases { get; init; } = [];
+
     /// <summary>
     /// Gets the AMPLE version since which this definition reads the same (<c>"stableSince"</c> in the template, 1 when it says nothing). It is the definition that says it, never a song: a song written for an older version than this has to be migrated before the block can be edited, because the block was changed after it.
     /// </summary>
@@ -105,6 +108,15 @@ public sealed class SpecData
 
     /// <summary>Gets the templates by block type id, in catalogue order.</summary>
     public IReadOnlyDictionary<string, TemplateSpec> Templates { get; private set; } = new Dictionary<string, TemplateSpec>();
+
+    /// <summary>The block type a song means: the type itself, or the type that has it as another name (<see cref="TemplateSpec.Aliases"/>).</summary>
+    /// <param name="written">The type as written.</param>
+    /// <returns>The type.</returns>
+    public string TypeOf(string written)
+    {
+        if (written is null || Templates.ContainsKey(written)) return written ?? string.Empty;
+        return Templates.Values.FirstOrDefault(t => t.Aliases.Contains(written, StringComparer.Ordinal))?.Id ?? written;
+    }
 
     /// <summary>Gets a copy in which a template declares a delay (for a host that adds a processor with a real delay, and for tests of the delay compensation).</summary>
     /// <param name="template">The block type.</param>
@@ -213,6 +225,9 @@ public sealed class SpecData
             {
                 ControlInputs = [.. parameterSpecs.Values.Where(x => x.Automatable).Select(x => new PortSpec(x.Name, ControlTypes.Typed(x.Unit), false, x.Label, "A control that steers " + x.Label + "."))],
                 StableSince = t.TryGetProperty("stableSince", out JsonElement stableSince) && stableSince.ValueKind == JsonValueKind.Number ? stableSince.GetInt32() : 1,
+                Aliases = t.TryGetProperty("aliases", out JsonElement aliases) && aliases.ValueKind == JsonValueKind.Array
+                    ? [.. aliases.EnumerateArray().Select(a => a.GetString() ?? string.Empty).Where(a => a.Length > 0)]
+                    : [],
                 ClientPreview = t.TryGetProperty("clientPreview", out JsonElement clientPreview) && clientPreview.GetBoolean(),
                 LivePreview = t.TryGetProperty("livePreview", out JsonElement livePreview) && livePreview.GetBoolean(),
                 LatencyMs = t.TryGetProperty("latencyMs", out JsonElement latency) && latency.ValueKind == JsonValueKind.Number ? latency.GetDouble() : 0,
