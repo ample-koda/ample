@@ -35,6 +35,20 @@ AMPLE is MIT licensed. It uses the following third-party software and sound sets
 | vscode-languageclient | ^9.0.1 (VS Code extension) | Microsoft Corporation | [MIT](LICENSES/vscode-languageclient.txt) |
 | WixToolset.Dtf.CustomAction | 6.0.2 (Windows installer) | .NET Foundation and contributors | [WiX Open Source Maintenance Fee EULA](LICENSES/wix-osmfeula.txt) |
 
+## Shipped with Stairway (the native Windows Studio, alpha)
+
+These are used by `src/Ample.Stairway`. The Microsoft Public License (Ms-PL) packages are used unmodified, as package references: their files stay under the Ms-PL
+and are kept apart from AMPLE's own MIT code. The Studio package ships this file and `LICENSES/`.
+
+| Dependency | Version | Copyright | Licence |
+| --- | --- | --- | --- |
+| NAudio | 2.2.1 | Mark Heath and contributors | [MIT](LICENSES/naudio.txt) |
+| NAudio.Lame | 2.1.0 | 2013-2019 Corey Murtagh | [MIT](LICENSES/naudio-lame.txt) |
+| LAME (libmp3lame.32.dll, libmp3lame.64.dll, shipped with NAudio.Lame) | as in the dll of NAudio.Lame 2.1.0 | The LAME project | [LGPL-2.1](LICENSES/lgpl-2.1.txt); the MP3 export links it dynamically; the dll sits next to the Studio program and can be replaced by another build of the same library (the Studio loads it only from there, never from a project folder) |
+| AvalonEdit | 6.3.0.90 | 2000-2023 AlphaSierraPapa for the SharpDevelop Team (AvalonEdit Contributors) | MIT (package licence expression) |
+| Dirkster.AvalonDock | 5.0.2 | AvalonDock contributors (package copyright 2017-2026) | [Ms-PL](LICENSES/avalondock-ms-pl.txt) |
+| Dirkster.AvalonDock.Themes.VS2013 | 5.0.2 | AvalonDock contributors | [Ms-PL](LICENSES/avalondock-ms-pl.txt) |
+
 ## Sounds, models and programs
 
 | Dependency | Copyright | Licence |
@@ -61,6 +75,7 @@ The optional models and programs are not part of an AMPLE release: you install t
 | xunit, xunit.runner.visualstudio | 2.9.3, 3.1.5 | .NET Foundation | [Apache-2.0](LICENSES/Apache-2.0.txt) |
 | Microsoft.NET.Test.Sdk | 17.14.1 | Microsoft Corporation | [MIT](LICENSES/dotnet-runtime.txt) |
 | Verify.Xunit | 31.12.5 | .NET Foundation and Contributors | [MIT](LICENSES/verify.txt) |
+| FlaUI.Core, FlaUI.UIA3 (native Studio UI tests) | 5.0.0 | 2016-2024 FlaUI contributors | [MIT](LICENSES/flaui.txt) |
 | NetArchTest.Rules | 1.3.2 | 2018 Ben Morris | [MIT](LICENSES/netarchtest.txt) |
 | @playwright/test | 1.63.0 | Microsoft Corporation | [Apache-2.0](LICENSES/Apache-2.0.txt) |
 | esbuild | 0.28.2 | 2020 Evan Wallace | [MIT](LICENSES/esbuild.txt) |
