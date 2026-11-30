@@ -13,6 +13,17 @@ public sealed class PlayModeTransitionTests
         Assert.Equal([PlayMode.Build, PlayMode.Fuse], PlayModes.Available);
     }
 
+    [Fact]
+    public void No_setting_of_an_unfinished_feature_is_listed_and_no_play_mode_is_kept_in_the_settings()
+    {
+        Assert.DoesNotContain(SettingsCatalog.Items, i => Experimental.SettingTitles.Contains(i.Title));   // the settings that belong to Pulse and Perform are not offered
+        Assert.DoesNotContain(SettingsCatalog.Items, i => i.Title.Contains("Pulse", StringComparison.OrdinalIgnoreCase) || i.Title.Contains("Perform", StringComparison.OrdinalIgnoreCase));
+        // the play mode is chosen at run time only: a settings file cannot name Pulse, whatever it holds
+        Assert.DoesNotContain(
+            typeof(StudioSettings).GetProperties(),
+            p => p.Name.Contains("PlayMode", StringComparison.OrdinalIgnoreCase) || p.Name.Contains("Pulse", StringComparison.OrdinalIgnoreCase));
+    }
+
     // (mode now, toggle pressed, mode after)
     public static TheoryData<PlayMode, PlayMode, PlayMode> Toggles => new()
     {
