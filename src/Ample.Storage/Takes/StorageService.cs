@@ -645,7 +645,7 @@ public sealed partial class StorageService(Takebank bank, string projectRoot, st
 
     private static bool Overlaps(string a, string b) => Inside(a, b) || Inside(b, a);
 
-    private static readonly Regex DataFileName = new("^[0-9a-f]{64}$", RegexOptions.None, TimeSpan.FromSeconds(2));
+    private static readonly Regex DataFileName = new(@"^[0-9a-f]{64}\z", RegexOptions.None, TimeSpan.FromSeconds(2));
 
     /// <summary>
     /// Moves the take data to another folder (another drive), or back to <c>.ample/data</c> when <paramref name="target"/> is empty. The option is saved first, so
