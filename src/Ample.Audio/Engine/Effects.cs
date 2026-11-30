@@ -544,7 +544,7 @@ public static class AudioEffects
     }
 
     /// <summary>A filter state that carries <paramref name="fine"/> extra bits, as a sample: rounded to the nearest (0 bits: as it is, version 1.0).</summary>
-    private static long Rounded(long state, int fine) => fine == 0 ? state : (state + (1L << (fine - 1))) >> fine;
+    internal static long Rounded(long state, int fine) => fine == 0 ? state : (state + (1L << (fine - 1))) >> fine;
 
     internal static int PairCutoff(int hz, int sampleRate) => (int)Math.Min(sampleRate / 2 - 1, (long)hz * 1554 / 1000);
 
@@ -1266,7 +1266,7 @@ public static class AudioEffects
     /// One step of a one-pole high pass, y = (1 + b) / 2 * (x - x1) + b * y1 with b = 1 - a (Q15): exactly 1 at the Nyquist, so the highs are not dulled
     /// (the input minus a low pass lost 1.5 dB near the top), and -3 dB at the frequency of <paramref name="a"/>.
     /// </summary>
-    private static long HighPassStep(long x, long a, ref long previousIn, ref long previousOut, int fine)
+    internal static long HighPassStep(long x, long a, ref long previousIn, ref long previousOut, int fine)
     {
         long b = 32768 - a, g = (32768 + b) >> 1;
         long y = ((g * ((x - previousIn) << fine)) + (b * previousOut)) >> 15;
