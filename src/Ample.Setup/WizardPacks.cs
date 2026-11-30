@@ -96,11 +96,11 @@ namespace Ample.Setup
         // --shot: waits until the page has what it shows, draws the window into a PNG and closes
         internal async void CaptureAndClose(string file, string pageName, int scroll)
         {
-            Control wanted = pageName == "health" ? healthPage : pageName == "actions" ? actionsPage : pageName == "signin" ? signInPage : packsPage;
+            Control wanted = pageName == "health" ? healthPage : pageName == "extras" ? extrasPage : pageName == "actions" ? actionsPage : pageName == "signin" ? signInPage : packsPage;
             int index = pages.IndexOf(wanted);
             if (index < 0) { Close(); return; }   // a page that this installation does not show (the sign-in without the web studio): no picture
             Show(index);
-            for (int i = 0; i < 400 && ((wanted == packsPage && !packsGate.Loaded) || (wanted == healthPage && healthBusy)); i++)
+            for (int i = 0; i < 400 && ((wanted == packsPage && !packsGate.Loaded) || ((wanted == healthPage || wanted == extrasPage) && healthBusy)); i++)
             {
                 await Task.Delay(100);
             }

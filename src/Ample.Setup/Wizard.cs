@@ -56,6 +56,8 @@ namespace Ample.Setup
         private readonly Label healthStatus = new Label();
         private readonly ProgressBar healthBar = new ProgressBar();
         private readonly FlowLayoutPanel healthRows = new FlowLayoutPanel();
+        private readonly FlowLayoutPanel extraRows = new FlowLayoutPanel();
+        private Control extrasPage;
         private readonly List<CheckBox> fixBoxes = new List<CheckBox>();
         private readonly CheckBox startAmple = new CheckBox();
         private readonly CheckBox startHub = new CheckBox();
@@ -118,6 +120,7 @@ namespace Ample.Setup
             // the sign-in is the one of the web studio's server: without the web studio the page is not shown (it is still made, so that its controls hold the current setting and nothing changes)
             signInPage = SignInPage(); if (webPresent) pages.Add(signInPage);
             healthPage = HealthPage(); pages.Add(healthPage);
+            extrasPage = ExtrasPage(); pages.Add(extrasPage);
             packsPage = PacksPage(); pages.Add(packsPage);
             actionsPage = ActionsPage(); pages.Add(actionsPage);
             resultPage = ResultPage(); pages.Add(resultPage);
@@ -219,6 +222,27 @@ namespace Ample.Setup
             return p;
         }
 
+        // The optional extras (Audiveris, the General MIDI sound font, the assistant's browser) have their own page: they are not things that are wrong, and each shows its version
+        private Control ExtrasPage()
+        {
+            Panel p = new Panel();
+            p.Controls.Add(new Label { Text = "Extras", Font = new Font("Segoe UI Semibold", 11f), AutoSize = true, ForeColor = Ink, Location = new Point(0, 0) });
+            p.Controls.Add(new Label
+            {
+                Text = "Optional: tick what AMPLE may download or update for you.", AutoSize = false,
+                Size = new Size(528, 24), Location = new Point(0, 28), ForeColor = Ink,
+            });
+            extraRows.Location = new Point(0, 56); extraRows.Size = new Size(528, 202); extraRows.AutoScroll = true; extraRows.FlowDirection = FlowDirection.TopDown; extraRows.WrapContents = false;
+            p.Controls.Add(extraRows);
+            return p;
+        }
+
+        private static bool IsExtra(Finding f)
+        {
+            return f.Name.StartsWith("Audiveris", StringComparison.Ordinal) || f.Name.StartsWith("General MIDI sound font", StringComparison.Ordinal)
+                || f.Name.StartsWith("assistant browser", StringComparison.Ordinal);
+        }
+
         private Control ActionsPage()
         {
             Panel p = new Panel();
@@ -293,11 +317,11 @@ namespace Ample.Setup
                 restartRecommendation = recommended;
             }
 
-            if (current == healthPage && !healthStarted) { healthStarted = true; _ = RunDoctorAsync(); }
+            if ((current == healthPage || current == extrasPage) && !healthStarted) { healthStarted = true; _ = RunDoctorAsync(); }
             if (packsGate.ShouldStart(current == packsPage)) { _ = LoadPacksAsync(); }
             back.Visible = index > 0 && !finished && current != resultPage;
             next.Text = finished ? "Close" : current == actionsPage ? "Finish" : "Next";
-            next.Enabled = (current != resultPage || finished) && !(current == healthPage && healthBusy)
+            next.Enabled = (current != resultPage || finished) && !((current == healthPage || current == extrasPage) && healthBusy)
                 && !(current == packsPage && packsGate.Loading);
             cancel.Visible = !finished;
             UpdateShield();
@@ -368,11 +392,14 @@ namespace Ample.Setup
             List<Finding> findings = await Task.Run(() => ReadFindings());
             healthRows.SuspendLayout();
             healthRows.Controls.Clear();
+            extraRows.SuspendLayout();
+            extraRows.Controls.Clear();
             fixBoxes.Clear();
             healthReport.Clear();
             foreach (Finding f in findings) AddRow(f);
             foreach (CheckBox b in fixBoxes) { bool was; if (before.TryGetValue(((Fix)b.Tag).Key, out was)) b.Checked = was; }
             healthRows.ResumeLayout();
+            extraRows.ResumeLayout();
             healthBar.Visible = false;
             recheck.Enabled = true;
             HashSet<string> nowOpen = new HashSet<string>(findings.Where(f => f.Level != "ok").Select(f => f.Name), StringComparer.Ordinal);
@@ -385,10 +412,10 @@ namespace Ample.Setup
 
             lastOpen = nowOpen;
             // the sound packs are optional downloads (and removals): they are not "things to look at"
-            Func<Finding, bool> isPack = x => x.Name.StartsWith("sound pack:", StringComparison.Ordinal);
+            Func<Finding, bool> isPack = x => x.Name.StartsWith("sound pack:", StringComparison.Ordinal) || IsExtra(x);   // the extras have their own page
             int open = findings.Count(f => f.Level != "ok" && !isPack(f)), fixable = findings.Count(f => f.Level != "ok" && f.Fix != null && !isPack(f));
             int packs = findings.Count(isPack);
-            string packNote = packs > 0 ? " Sound packs: optional, below." : "";
+            string packNote = packs > 0 ? " Extras: optional, on the next page." : "";
             healthStatus.Text = (open == 0 ? "Everything AMPLE needs is in place." : open + " thing(s) to look at" + (fixable > 0 ? "; tick what AMPLE may fix for you." : ".")) + packNote;
             healthBusy = false;
             Show(page);
@@ -522,8 +549,7 @@ namespace Ample.Setup
             string detail = f.Detail;
             bool choice = f.Fix != null && (f.Level != "ok" || f.Fix.Kind == "pack-remove");   // a sound pack that is installed offers its removal (unticked)
             // an extra that is installed says which version it is (the detail of the three is the version, or a short line with it); the other fine rows stay short
-            bool extra = f.Name.StartsWith("Audiveris", StringComparison.Ordinal) || f.Name.StartsWith("General MIDI sound font", StringComparison.Ordinal)
-                || f.Name.StartsWith("assistant browser", StringComparison.Ordinal);
+            bool extra = IsExtra(f);
             string text = f.Name + (detail.Length > 0 && (f.Level != "ok" || extra) ? ": " + detail : "")
                 + (f.Hint.Length > 0 && f.Level != "ok" ? "\r\nHint: " + f.Hint : "");
             healthReport.AppendLine("[" + f.Level + "] " + text.Replace("\r\n", " | "));
@@ -552,7 +578,7 @@ namespace Ample.Setup
                 row.Controls.Add(box);
             }
 
-            healthRows.Controls.Add(row);
+            (IsExtra(f) ? extraRows : healthRows).Controls.Add(row);
         }
 
         // ---- the steps, with live progress ----

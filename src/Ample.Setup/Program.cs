@@ -22,7 +22,7 @@ namespace Ample.Setup
             if (mode != "update" && mode != "reconfigure") mode = "fresh";
             string runtime = ValueOf(args, "--runtime");
             Wizard wizard = new Wizard(mode, runtime != "missing" && (runtime != null || RuntimeLooksInstalled()));
-            // --shot <png> [--page health|packs|actions|signin]: draws one page of the wizard into a picture and ends
+            // --shot <png> [--page health|extras|packs|actions|signin]: draws one page of the wizard into a picture and ends
             // (for the documentation and for looking at a change without a person clicking through)
             string shot = ValueOf(args, "--shot");
             if (shot != null) wizard.Shown += (s, e) => wizard.CaptureAndClose(shot, ValueOf(args, "--page") ?? "packs", int.Parse(ValueOf(args, "--scroll") ?? "0"));
