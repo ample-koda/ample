@@ -3331,8 +3331,8 @@ public static class Routes
             });
         });
         const string BuildTextAbout = "Builds song text that is not a file of the project (the source of a template, to listen to it) as a draft: "
-            + "nothing is changed or announced. only builds up to one block and gives its take; intent bake builds at the full rate "
-            + "(the takes a remote Studio plays), anything else is a preview.";
+            + "nothing in the project is changed or announced. only builds up to one block and gives its take; intent bake builds at the full rate "
+            + "(the takes a remote Studio plays) and stores its takes in the takebank, anything else is a preview.";
         add("POST", "/api/build/text", "build", BuildTextAbout, true, s is null ? null : async (HttpContext c) =>
         {
             JsonElement b = await Body(c);
