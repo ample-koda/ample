@@ -1,0 +1,116 @@
+namespace Ample.Stairway.Playback;
+
+/// <summary>
+/// Pulse, a branch that comes in on its own (owner decision 2026-11-26): the bottom of a voice that plays one branch (a whole <see cref="FuseChainVoice"/>,
+/// its effects included) and changes to another one at a song frame, on the audio thread, without the tree being made again. A branch whose notes or take
+/// are not there yet plays its silent stand-in; when they are, the real branch is made off the audio thread, moved to the frame of the next bar line, and
+/// heard from that very frame on (<see cref="ComeIn"/>). The other branches of the tree are not touched. Its frames are song frames.
+/// </summary>
+/// <param name="first">The branch that plays first.</param>
+public sealed class SwapInput(FuseChainVoice first) : IFuseInput
+{
+    private FuseChainVoice current = first;
+    private Next? next;
+    private long frame;
+
+    /// <summary>Gets the song frame of the next pull.</summary>
+    public long Frame => Interlocked.Read(ref frame);
+
+    /// <summary>Gets the branch that plays now.</summary>
+    public FuseChainVoice Current => Volatile.Read(ref current);
+
+    /// <summary>Gets whether a branch waits to come in.</summary>
+    public bool Waiting => Volatile.Read(ref next) is not null;
+
+    /// <summary>
+    /// Gets or sets the line a branch that is ready comes in at, from the frame this input plays now (H1, for a branch on a clock of its own: a clip of a
+    /// Performance set comes in on the set's next bar); null for the song's line (<see cref="PulseProject.NextLine"/>).
+    /// </summary>
+    public Func<long, long>? LineAfter { get; set; }
+
+    /// <summary>
+    /// Takes back the branch that waits to come in, if it has not come in yet (H7: a start that was taken back); the caller retires it. Any thread but the
+    /// audio thread; the audio thread takes the branch in or this takes it back, never both.
+    /// </summary>
+    /// <returns>The branch taken back, or null when none waited (or it came in already).</returns>
+    public FuseChainVoice? TakeBack() => Interlocked.Exchange(ref next, null)?.Branch;
+
+    /// <inheritdoc/>
+    public int Channels => first.Channels;
+
+    /// <inheritdoc/>
+    public TakeStream? FirstTake => Current.Source;
+
+    /// <inheritdoc/>
+    public int SampleRate => first.Input.SampleRate;
+
+    /// <summary>
+    /// Lets a branch come in at a song frame (any thread but the audio thread): it is moved there first, and heard from that frame on. False when the
+    /// frame has already been pulled (ask again with a later bar line).
+    /// </summary>
+    /// <param name="branch">The branch.</param>
+    /// <param name="at">The song frame.</param>
+    /// <returns>Whether it will come in there.</returns>
+    public bool ComeIn(FuseChainVoice branch, long at)
+    {
+        ArgumentNullException.ThrowIfNull(branch);
+        if (at <= Frame) return false;
+        branch.SeekTo(at);
+        Next set = new(branch, at);
+        Volatile.Write(ref next, set);
+        if (at > Frame) return true;
+        Interlocked.CompareExchange(ref next, null, set);   // the frame went by while it was set
+        return false;
+    }
+
+    /// <inheritdoc/>
+    public int Contiguous()
+    {
+        int ready = Current.Ready() ? 4096 : 0;
+        return Volatile.Read(ref next) is { } n && n.At > Frame ? (int)Math.Min(ready, n.At - Frame) : ready;
+    }
+
+    /// <inheritdoc/>
+    public long NextFrame() => Current.Ready() ? Frame : -1;
+
+    /// <inheritdoc/>
+    public int Pull(Span<int> into, int frames)
+    {
+        long at = Frame;
+        if (Volatile.Read(ref next) is { } n && at >= n.At && ReferenceEquals(Interlocked.CompareExchange(ref next, null, n), n))
+        {
+            Volatile.Write(ref current, n.Branch);   // from this very frame on (the old one is retired by whoever set it); not when taken back (H7)
+        }
+
+        int want = Volatile.Read(ref next) is { } waiting ? (int)Math.Min(frames, waiting.At - at) : frames;
+        int got = Current.Pull(into, Math.Max(1, want));
+        if (got > 0) Interlocked.Add(ref frame, got);
+        return got;
+    }
+
+    /// <inheritdoc/>
+    public void ReadyNow()
+    {
+    }
+
+    /// <inheritdoc/>
+    public void RetireAll()
+    {
+        Current.RetireAll();
+        Volatile.Read(ref next)?.Branch.RetireAll();
+    }
+
+    /// <inheritdoc/>
+    public void SeekTo(long songFrame)
+    {
+        if (Volatile.Read(ref next) is { } n && songFrame >= n.At && ReferenceEquals(Interlocked.CompareExchange(ref next, null, n), n))
+        {
+            Volatile.Write(ref current, n.Branch);
+        }
+
+        Interlocked.Exchange(ref frame, Math.Max(0, songFrame));
+        Current.SeekTo(Frame);
+    }
+
+    private sealed record Next(FuseChainVoice Branch, long At);
+}

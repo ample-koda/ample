@@ -1,0 +1,187 @@
+using System.Globalization;
+using System.Windows;
+using System.Windows.Automation;
+using System.Windows.Controls;
+using System.Windows.Media;
+using System.Windows.Threading;
+using Ample.Stairway.Playback;
+
+namespace Ample.Stairway;
+
+/// <summary>The numbers of a live meter (F4, F5): a peak in decibels and the reduction between what goes in and what comes out.</summary>
+public static class LiveLevels
+{
+    /// <summary>The floor of the meters, in dB.</summary>
+    public const double Floor = -60;
+
+    /// <summary>A peak (0..1, may be over 1) in decibels, never under the floor.</summary>
+    /// <param name="peak">The peak.</param>
+    public static double Db(float peak) => peak <= 0 || !float.IsFinite(peak) ? Floor : Math.Max(Floor, 20 * Math.Log10(peak));
+
+    /// <summary>The part of the bar a level fills (0 at the floor, 1 at 0 dB and over).</summary>
+    /// <param name="db">The level.</param>
+    public static double Fill(double db) => Math.Clamp((db - Floor) / -Floor, 0, 1);
+
+    /// <summary>How much quieter the output is than the input, in dB (0 when it is as loud or louder, or when nothing goes in): the reduction a compressor or a duck shows.</summary>
+    /// <param name="peakIn">The peak going in.</param>
+    /// <param name="peakOut">The peak coming out.</param>
+    public static double Reduction(float peakIn, float peakOut)
+    {
+        double i = Db(peakIn), o = Db(peakOut);
+        return i <= Floor ? 0 : Math.Max(0, i - o);
+    }
+
+    /// <summary>The text of a level, "-12.3 dB", or "-inf" at the floor.</summary>
+    /// <param name="db">The level.</param>
+    public static string Text(double db) => db <= Floor ? "-inf" : db.ToString("0.0", CultureInfo.InvariantCulture) + " dB";
+}
+
+/// <summary>
+/// The live row of an effect panel or a component's controls (plan/native-studio-gaps.md F4 and F5): while the block runs live in the chain that plays (Fuse or Pulse), the
+/// peaks going in and coming out (and, for a compressor or a duck, the reduction between them), read from the chain's <see cref="BlockMeter"/> twenty times a second; while it
+/// does not, a note and a Live button that starts its chain. The values are also the item status for UI Automation.
+/// </summary>
+public sealed class LiveMeterStrip : Border
+{
+    private static readonly Brush Muted = EffectPlot.Paint(0x9D, 0x9D, 0x9D);
+    private static readonly Brush Level = EffectPlot.Paint(0x4E, 0xC9, 0xB0);
+    private static readonly Brush Hot = EffectPlot.Paint(0xF4, 0x87, 0x71);
+    private static readonly Brush Track = EffectPlot.Paint(0x2D, 0x2D, 0x30);
+    private readonly Func<BlockMeter?> meter;
+    private readonly bool reduction;
+    private readonly DispatcherTimer timer = new() { Interval = TimeSpan.FromMilliseconds(50) };
+    private readonly TextBlock state = new() { Foreground = Muted, FontSize = 11, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 6, 0) };
+    private readonly Bar inBar = new("in");
+    private readonly Bar outBar = new("out");
+    private readonly Bar reductionBar = new("reduction");
+    private readonly Button? live;
+    private readonly SpectrumBars spectrum = new();
+
+    /// <summary>Initializes a new instance of the <see cref="LiveMeterStrip"/> class.</summary>
+    /// <param name="meter">Gives the meter of the block while it runs live, else null.</param>
+    /// <param name="goLive">Starts the live chain of the block, or null for no Live button.</param>
+    /// <param name="reduction">Shows the reduction (a compressor, a duck).</param>
+    public LiveMeterStrip(Func<BlockMeter?> meter, Action? goLive, bool reduction)
+    {
+        this.meter = meter ?? throw new ArgumentNullException(nameof(meter));
+        this.reduction = reduction;
+        Margin = new Thickness(6, 4, 6, 0);
+        AutomationProperties.SetName(this, "Live meter");
+        StackPanel row = new() { Orientation = Orientation.Horizontal };
+        row.Children.Add(state);
+        row.Children.Add(inBar);
+        row.Children.Add(outBar);
+        if (reduction) row.Children.Add(reductionBar);
+        row.Children.Add(spectrum);
+        if (goLive is not null)
+        {
+            live = new Button { Content = "Live", Padding = new Thickness(6, 0, 6, 0), Margin = new Thickness(6, 0, 0, 0), ToolTip = "Play this block live: its knobs are heard while they turn" };
+            AutomationProperties.SetName(live, "Live");
+            live.Click += (_, _) => goLive();
+            row.Children.Add(live);
+        }
+
+        Child = row;
+        timer.Tick += (_, _) => Update();
+        Loaded += (_, _) =>
+        {
+            Update();
+            timer.Start();
+        };
+        Unloaded += (_, _) => timer.Stop();
+        Update();
+    }
+
+    /// <summary>Gets a value indicating whether the block ran live at the last reading.</summary>
+    public bool IsLive { get; private set; }
+
+    /// <summary>Gets or sets the hook for the true gain reduction in dB (null: in minus out).</summary>
+    public Func<double?>? Reduction { get; set; }
+
+    /// <summary>Gets or sets the hook for the live spectrum (bands in dB from 20 Hz to 20 kHz), or null for none.</summary>
+    public Func<IReadOnlyList<double>?>? Spectrum { get; set; }
+
+    /// <summary>Reads the meter once and draws it (also what the timer does).</summary>
+    public void Update()
+    {
+        BlockMeter? now = meter();
+        IsLive = now is not null;
+        inBar.Visibility = outBar.Visibility = IsLive ? Visibility.Visible : Visibility.Collapsed;
+        reductionBar.Visibility = IsLive && reduction ? Visibility.Visible : Visibility.Collapsed;
+        if (live is not null) live.Visibility = IsLive ? Visibility.Collapsed : Visibility.Visible;
+        if (now is null)
+        {
+            state.Text = "Not live: the panel shows the built sound; Live plays it in the chain.";
+            AutomationProperties.SetItemStatus(this, "not live");
+            return;
+        }
+
+        state.Text = "Live";
+        double i = LiveLevels.Db(now.PeakIn), o = LiveLevels.Db(now.PeakOut);
+        inBar.Show(i, LiveLevels.Text(i));
+        outBar.Show(o, LiveLevels.Text(o));
+        double gr = Reduction?.Invoke() is double measured ? Math.Max(0, measured) : LiveLevels.Reduction(now.PeakIn, now.PeakOut);   // the true reduction when the chain gives it
+        spectrum.Show(Spectrum?.Invoke());
+        if (reduction) reductionBar.Show(LiveLevels.Floor + gr, "-" + gr.ToString("0.0", CultureInfo.InvariantCulture) + " dB");
+        string cut = reduction ? $"; reduction {gr.ToString("0.0", CultureInfo.InvariantCulture)} dB" : string.Empty;
+        AutomationProperties.SetItemStatus(this, $"live; in {LiveLevels.Text(i)}; out {LiveLevels.Text(o)}" + cut);
+    }
+
+    // the live spectrum: a bar per band, -60 to 0 dB; hidden while there is none (Fuse and Pulse give no spectrum yet)
+    private sealed class SpectrumBars : FrameworkElement
+    {
+        private IReadOnlyList<double>? bands;
+
+        public SpectrumBars()
+        {
+            Width = 120;
+            Height = 18;
+            Margin = new Thickness(6, 0, 0, 0);
+            Visibility = Visibility.Collapsed;
+            AutomationProperties.SetName(this, "Live spectrum");
+        }
+
+        public void Show(IReadOnlyList<double>? next)
+        {
+            bands = next;
+            Visibility = next is { Count: > 0 } ? Visibility.Visible : Visibility.Collapsed;
+            InvalidateVisual();
+        }
+
+        protected override void OnRender(DrawingContext drawingContext)
+        {
+            if (bands is not { Count: > 0 } b) return;
+            double w = Width / b.Count;
+            drawingContext.DrawRectangle(Track, null, new Rect(0, 0, Width, Height));
+            for (int i = 0; i < b.Count; i++)
+            {
+                double h = Height * LiveLevels.Fill(b[i]);
+                if (h > 0) drawingContext.DrawRectangle(Level, null, new Rect(i * w, Height - h, Math.Max(1, w - 1), h));
+            }
+        }
+    }
+
+    // one bar with its name and its number
+    private sealed class Bar : StackPanel
+    {
+        private readonly Border fill = new() { Background = Level, Width = 0, HorizontalAlignment = HorizontalAlignment.Left };
+        private readonly TextBlock number = new() { Foreground = Muted, FontSize = 10, MinWidth = 52, Margin = new Thickness(3, 0, 0, 0), VerticalAlignment = VerticalAlignment.Center };
+        private const double Width0 = 70;
+
+        public Bar(string name)
+        {
+            Orientation = Orientation.Horizontal;
+            Margin = new Thickness(4, 0, 4, 0);
+            Children.Add(new TextBlock { Text = name, Foreground = Muted, FontSize = 10, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 3, 0) });
+            Children.Add(new Border { Background = Track, Width = Width0, Height = 8, VerticalAlignment = VerticalAlignment.Center, Child = fill });
+            Children.Add(number);
+        }
+
+        public void Show(double db, string text)
+        {
+            fill.Width = Width0 * LiveLevels.Fill(db);
+            fill.Background = db > -1 ? Hot : Level;
+            number.Text = text;
+        }
+    }
+}
