@@ -3330,7 +3330,10 @@ public static class Routes
                 clockAt = parsed.ParsedAt.ToString("yyyy-MM-ddTHH:mm:ss", System.Globalization.CultureInfo.InvariantCulture),
             });
         });
-        add("POST", "/api/build/text", "build", "Builds song text that is not a file of the project (the source of a template, to listen to it) as a draft: nothing is changed or announced. only builds up to one block and gives its take.", true, s is null ? null : async (HttpContext c) =>
+        const string BuildTextAbout = "Builds song text that is not a file of the project (the source of a template, to listen to it) as a draft: "
+            + "nothing is changed or announced. only builds up to one block and gives its take; intent bake builds at the full rate "
+            + "(the takes a remote Studio plays), anything else is a preview.";
+        add("POST", "/api/build/text", "build", BuildTextAbout, true, s is null ? null : async (HttpContext c) =>
         {
             JsonElement b = await Body(c);
             AmpleDocument parsed = s.Modules().ParseExpanded(Str(b, "text"), s.Spec);
@@ -3342,8 +3345,13 @@ public static class Routes
             string? only = Opt(b, "only");
             IReadOnlyList<IBlockRenderer> renderers = await s.RenderersAsync(c.RequestAborted);
             ControlService control = s.NewControl(parsed, renderers);
-            BuildReport report = await s.Engine.BuildAsync(parsed, new BuildOptions("preview", null, string.IsNullOrWhiteSpace(only) ? null : only, 0, renderers, (block, status) => { }, control, null, detail => { }) { ModuleSources = s.ModuleSources() }, c.RequestAborted);
-            return Ok(new { report.MasterTakeId, blocks = report.Blocks });
+            string intent = Opt(b, "intent") == "bake" ? "bake" : "preview";
+            BuildOptions options = new(intent, null, string.IsNullOrWhiteSpace(only) ? null : only, 0, renderers, (block, status) => { }, control, null, detail => { })
+            {
+                ModuleSources = s.ModuleSources(),
+            };
+            BuildReport report = await s.Engine.BuildAsync(parsed, options, c.RequestAborted);
+            return Ok(new { report.MasterTakeId, blocks = report.Blocks, songBars = s.Engine.SongBars(parsed) });
         });
         // --- storage: overview, clean-up with dry run and progress, soft limit and options ---
         add("GET", "/api/storage", "storage", "What the takebank and the working folders use, what is protected and what could be given back, the options and the state of a clean-up.", false, s is null ? null : () => Ok(StorageApi.Overview(s)));
