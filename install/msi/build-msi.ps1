@@ -2,11 +2,13 @@
 #
 #   pwsh install/msi/build-msi.ps1 -Zip dist/ample-0.1.0-win-x64.zip -Out dist/ample-0.1.0-win-x64.msi
 #
-# Needs the WiX 4.0.6 command line tool (MS-RL, no maintenance-fee terms) and its UI and Util extensions:
-#   dotnet tool install wix --version 4.0.6 --tool-path <folder>
-#   <folder>\wix.exe extension add -g WixToolset.UI.wixext/4.0.6
-#   <folder>\wix.exe extension add -g WixToolset.Util.wixext/4.0.6
-# The path of wix.exe comes from -Wix or the environment variable AMPLE_WIX.
+# Needs the WiX 6.0.2 command line tool (the version the release workflow pins; Package.wxs uses the Files element, which WiX 4 does not know) and its UI and Util
+# extensions. WiX 6 comes under the OSMF EULA (a maintenance fee is asked only above US$10,000 annual revenue from its use): read it before you use it.
+#   dotnet tool install wix --version 6.0.2 --tool-path <folder>
+#   <folder>\wix.exe extension add -g WixToolset.UI.wixext/6.0.2
+#   <folder>\wix.exe extension add -g WixToolset.Util.wixext/6.0.2
+# The extensions are asked for by name and version below: a name without a version takes the newest one in the cache of the user, which can be another major version or
+# damaged. The path of wix.exe comes from -Wix or the environment variable AMPLE_WIX.
 param(
   [Parameter(Mandatory)][string]$Zip,
   [Parameter(Mandatory)][string]$Out,
@@ -15,6 +17,7 @@ param(
   [string]$HubDir = ''     # the folder with Ample.Hub.exe (the tray hub) and Ample.Setup.exe (the mini wizard); without it the MSI has no hub
 )
 $ErrorActionPreference = 'Stop'
+$wixVersion = '6.0.2'   # the same as the release workflow installs
 if (-not $Wix) { $Wix = (Get-Command wix -ErrorAction SilentlyContinue).Source }
 if (-not $Wix -or -not (Test-Path -LiteralPath $Wix)) { throw 'wix.exe was not found: pass -Wix or set AMPLE_WIX.' }
 $here = Split-Path -Parent $MyInvocation.MyCommand.Path
@@ -52,7 +55,7 @@ try {
     $hasHub = 1
   }
   $outFull = [IO.Path]::GetFullPath($Out)
-  & $Wix build (Join-Path $here 'Package.wxs') -arch x64 -ext WixToolset.UI.wixext -ext WixToolset.Util.wixext `
+  & $Wix build (Join-Path $here 'Package.wxs') -arch x64 -ext "WixToolset.UI.wixext/$wixVersion" -ext "WixToolset.Util.wixext/$wixVersion" `
     -d "Version=$version" -d "HasHub=$hasHub" -d "SourceDir=$source" -d "CaDll=$(Join-Path $caOut 'AmpleCa.CA.dll')" -loc (Join-Path $here 'en-us.wxl') -bindpath $here -bindpath $stage -o $outFull   # (ICE validation is a separate step: wix msi validate)
   if ($LASTEXITCODE -ne 0) { throw "wix build failed ($LASTEXITCODE)" }
   $item = Get-Item -LiteralPath $outFull
