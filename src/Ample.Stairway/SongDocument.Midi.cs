@@ -44,8 +44,9 @@ public sealed partial class SongDocument
         string modulesFolder = System.IO.Path.Combine(ProjectRoot, "modules");
         if (module.Length > 0)
         {
-            string existing = System.IO.Path.Combine(modulesFolder, module + ".module");
-            if (!File.Exists(existing)) { Say("The MIDI variant module is missing; the original file is still active."); return; }
+            // the name is text of the song (it can come from a project that was shared): it is a project path first, so ".." or a drive cannot lead out of the project
+            string? existing = ProjectFileAccess.Resolve(ProjectRoot, "modules/" + module + ".module");
+            if (existing is null || !File.Exists(existing)) { Say("The MIDI variant module is missing; the original file is still active."); return; }
             OpenRequested?.Invoke(existing);
             return;
         }
