@@ -97,7 +97,7 @@ public sealed class TailedInputTests
         Assert.Same(plain, FuseChainHost.Tailed(plain, Length - 10));
     }
 
-    [Fact(Skip = "fails most runs in the tree this one was made from as well; not understood yet")]
+    [Fact]
     public void A_seek_into_the_tail_gives_silence_there_and_laps_after()
     {
         using TakeStream take = Take();
@@ -108,10 +108,10 @@ public sealed class TailedInputTests
         int got = input.Pull(buffer, 2000);
         Assert.Equal(1000, got);   // up to the end of the tail
         Assert.All(buffer.AsSpan(0, got * 2).ToArray(), v => Assert.Equal(0, v));
-        while (take.Pump())
-        {
-        }
 
+        // the take waits at its start for the next lap; its first chunk is read by the stream's feeder thread (or by this Pump), so the frame is known a moment later, not at once:
+        // NextFrame is -1 while nothing is buffered (the voice is silent for that moment), and that is not a failure
+        Assert.True(SpinWait.SpinUntil(() => { take.Pump(); return input.NextFrame() >= 0; }, TimeSpan.FromSeconds(5)), "the take did not become ready for its next lap");
         Assert.Equal(0, input.NextFrame());
     }
 }

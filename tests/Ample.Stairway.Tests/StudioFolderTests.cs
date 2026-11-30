@@ -238,6 +238,60 @@ public sealed class StudioFolderTests : IDisposable
     }
 
     [Fact]
+    public void A_start_that_cannot_make_a_lease_file_is_still_marked_and_no_later_start_moves_the_folder_under_it()
+    {
+        Fill(Earlier);
+        File.WriteAllText(FolderLease.FolderOf(local), "a file where the lease folder should be");   // no lease file can be made
+        MigrationReport a = StudioFolder.Migrate(local, new StudioFolder.Hooks(() => true, Directory.Move, null));   // an earlier Studio runs: A stays in the earlier folder
+        Assert.Equal((FolderMigration.Failed, Earlier), (a.Result, a.Folder));
+        Assert.NotNull(a.Lease);   // the marker stands in for the file
+        Assert.DoesNotContain("could not mark", a.Notice, StringComparison.Ordinal);
+        Assert.True(FolderLease.InUse(local));
+
+        MigrationReport b = StudioFolder.Migrate(local, Calm);   // B finds no other program by name (a renamed program), the folder is free of locks, but A uses it
+        Assert.Equal((FolderMigration.Failed, Earlier), (b.Result, b.Folder));
+        Assert.Contains("still using", b.Notice, StringComparison.Ordinal);
+        Assert.True(Directory.Exists(Earlier));
+        Assert.False(Directory.Exists(Current));
+
+        a.Lease!.Dispose();
+        b.Lease!.Dispose();
+        Assert.False(FolderLease.InUse(local));   // the marker is gone with its holders
+        File.Delete(FolderLease.FolderOf(local));
+        Assert.Equal(FolderMigration.Moved, StudioFolder.Migrate(local, Calm).Result);
+        Assert.Equal("{\"a\":1}", File.ReadAllText(Path.Combine(Current, "settings.json")));
+    }
+
+    [Fact]
+    public void A_marker_held_by_another_process_keeps_the_folder_and_ends_with_that_process()
+    {
+        Fill(Earlier);
+        File.WriteAllText(FolderLease.FolderOf(local), "a file where the lease folder should be");
+        using (System.Diagnostics.Process? child = HoldInAnotherProcess(
+            "param($name)", "$e = [Threading.EventWaitHandle]::new($false, 'ManualReset', $name)", "'held'", FolderLease.MarkerNames(local)[0]))
+        {
+            if (child is null) return;   // no PowerShell 7 here
+            try
+            {
+                Assert.Equal("held", child.StandardOutput.ReadLine());
+                MigrationReport other = StudioFolder.Migrate(local, Calm);
+                Assert.Equal((FolderMigration.Failed, Earlier), (other.Result, other.Folder));
+                Assert.Contains("still using", other.Notice, StringComparison.Ordinal);
+                other.Lease?.Dispose();
+                Assert.True(Directory.Exists(Earlier));
+            }
+            finally
+            {
+                child.Kill(entireProcessTree: true);
+                child.WaitForExit();
+            }
+        }
+
+        File.Delete(FolderLease.FolderOf(local));
+        Assert.Equal(FolderMigration.Moved, StudioFolder.Migrate(local, Calm).Result);   // the system closed its marker
+    }
+
+    [Fact]
     public void There_is_no_limit_to_the_instances_that_work_in_the_earlier_folder_and_the_last_one_still_counts()
     {
         Fill(Earlier);

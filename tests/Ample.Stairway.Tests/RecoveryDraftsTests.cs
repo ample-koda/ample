@@ -65,6 +65,19 @@ public sealed class RecoveryDraftsTests : IDisposable
     }
 
     [Fact]
+    public void A_write_that_was_cut_short_leaves_the_last_whole_draft_in_place_and_the_next_save_goes_on()
+    {
+        RecoveryDrafts drafts = Drafts();
+        drafts.Save("song.amplet", "s", "first text", DateTimeOffset.UtcNow);
+        string file = Directory.GetFiles(drafts.Folder).Single();
+        File.WriteAllText(file + ".tmp", "{ \"relativePath\": \"song.amplet\", \"te");   // what a crash in the middle of the next write leaves: a cut file next to the draft, never the draft itself
+        Assert.Equal("first text", drafts.Load("song.amplet")!.Text);   // after the restart the last whole draft is the one that is offered
+        drafts.Save("song.amplet", "s", "second text", DateTimeOffset.UtcNow);   // and the next save is not troubled by what was left
+        Assert.Equal("second text", drafts.Load("song.amplet")!.Text);
+        Assert.False(File.Exists(file + ".tmp"));
+    }
+
+    [Fact]
     public void A_damaged_draft_is_kept_aside_and_not_offered()
     {
         RecoveryDrafts drafts = Drafts();
