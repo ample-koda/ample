@@ -1,6 +1,8 @@
 using System.Collections.Concurrent;
 using System.Diagnostics;
 using System.IO;
+using System.Net;
+using System.Net.Sockets;
 using System.Text;
 using System.Text.Json;
 using System.Text.Json.Nodes;
@@ -162,11 +164,35 @@ public sealed partial class ClaudeAssistantBackend : IAssistantBackend, IAssista
         }
     }
 
-    // a page on the internet, not on this machine or the home network
+    /// <summary>Gets or sets how a host name is looked up (a test replaces it, so no test needs the network).</summary>
+    internal static Func<string, IPAddress[]> Resolve { get; set; } = LookUp;
+
+    // a page on the internet, not on this machine or the home network: the name must look public AND every address it leads to must be a public one (a name such as 127.0.0.1.nip.io
+    // is a plain name that leads to this machine). Claude Code looks the name up again when it fetches, so this is a check of what the Studio can see, not a proof against a name that changes.
     private static bool IsPublicPage(string? url) =>
         AssistantTools.WebAddress(url) is { } address && address.HostNameType == UriHostNameType.Dns && address.Host.Contains('.', StringComparison.Ordinal)
         && !address.Host.EndsWith(".local", StringComparison.OrdinalIgnoreCase) && !address.Host.EndsWith(".localhost", StringComparison.OrdinalIgnoreCase)
-        && !address.Host.EndsWith(".internal", StringComparison.OrdinalIgnoreCase) && !address.Host.EndsWith(".lan", StringComparison.OrdinalIgnoreCase);
+        && !address.Host.EndsWith(".internal", StringComparison.OrdinalIgnoreCase) && !address.Host.EndsWith(".lan", StringComparison.OrdinalIgnoreCase)
+        && LeadsOnlyToPublicAddresses(address.Host);
+
+    private static bool LeadsOnlyToPublicAddresses(string host)
+    {
+        try
+        {
+            IPAddress[] found = Resolve(host);
+            return found.Length > 0 && found.All(Ample.Audio.IO.PublicWeb.IsPublicAddress);
+        }
+        catch (Exception exception) when (exception is SocketException or TimeoutException or AggregateException or ArgumentException)
+        {
+            return false;   // a name that cannot be looked up is not fetched
+        }
+    }
+
+    private static IPAddress[] LookUp(string host)
+    {
+        Task<IPAddress[]> lookup = Task.Run(() => Dns.GetHostAddresses(host));
+        return lookup.Wait(TimeSpan.FromSeconds(5)) ? lookup.Result : throw new TimeoutException("The name could not be looked up in time.");
+    }
 
     /// <inheritdoc/>
     public async Task<AssistantStatus> StatusAsync(CancellationToken cancellationToken)

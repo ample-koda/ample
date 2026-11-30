@@ -17,26 +17,42 @@ internal static class CodexLocator
                 return known;
             }
 
-            (string File, string[] Prefix)? found = Search(configured ?? Environment.GetEnvironmentVariable("AMPLE_CODEX"));
+            (string File, string[] Prefix)? found = Search(configured ?? Environment.GetEnvironmentVariable("AMPLE_CODEX"), Environment.GetEnvironmentVariable("PATH"));
             Cache[key] = found;
             return found;
         }
     }
 
-    private static (string File, string[] Prefix)? Search(string? configured)
+    /// <summary>Finds Codex from a configured file or from a search path. Only full paths count: a relative entry would be read against the folder the Studio was started from.</summary>
+    /// <param name="configured">The file the person named (a full path to an exe or a js file), or null.</param>
+    /// <param name="searchPath">The text of the PATH variable.</param>
+    /// <returns>The file to start and the arguments before the ones of Codex, or null.</returns>
+    internal static (string File, string[] Prefix)? Search(string? configured, string? searchPath)
     {
         if (!string.IsNullOrWhiteSpace(configured))
         {
-            if (!File.Exists(configured))
+            // a named program is a full path to a program (not a script that a shell would run, and not a name that is searched for)
+            bool exe = configured.EndsWith(".exe", StringComparison.OrdinalIgnoreCase), js = configured.EndsWith(".js", StringComparison.OrdinalIgnoreCase);
+            if (!Path.IsPathFullyQualified(configured) || !(exe || js) || !File.Exists(configured))
             {
                 return null;
             }
 
-            return configured.EndsWith(".js", StringComparison.OrdinalIgnoreCase) ? (Node(Path.GetDirectoryName(configured)), [configured]) : (configured, []);
+            if (!js)
+            {
+                return (configured, []);
+            }
+
+            return Node(Path.GetDirectoryName(configured), searchPath) is { } runner ? (runner, [configured]) : null;
         }
 
-        foreach (string dir in (Environment.GetEnvironmentVariable("PATH") ?? string.Empty).Split(Path.PathSeparator, StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
+        foreach (string dir in (searchPath ?? string.Empty).Split(Path.PathSeparator, StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
         {
+            if (!Path.IsPathFullyQualified(dir))
+            {
+                continue;   // "." or "bin" would be the folder the Studio was started from, which can be a project's folder
+            }
+
             try
             {
                 if (OperatingSystem.IsWindows())
@@ -49,7 +65,7 @@ internal static class CodexLocator
 
                     if (File.Exists(Path.Combine(dir, "codex.cmd")) && PackageScript(dir) is { } script)
                     {
-                        return (Node(dir), [script]);
+                        return Node(dir, searchPath) is { } runner ? (runner, [script]) : null;
                     }
                 }
                 else
@@ -57,7 +73,12 @@ internal static class CodexLocator
                     string exe = Path.Combine(dir, "codex");
                     if (File.Exists(exe))
                     {
-                        return PackageScript(Path.GetDirectoryName(exe)!) is { } script && exe.Contains("node", StringComparison.OrdinalIgnoreCase) ? (Node(dir), [script]) : (exe, []);
+                        if (PackageScript(Path.GetDirectoryName(exe)!) is { } script && exe.Contains("node", StringComparison.OrdinalIgnoreCase))
+                        {
+                            return Node(dir, searchPath) is { } runner ? (runner, [script]) : null;
+                        }
+
+                        return (exe, []);
                     }
                 }
             }
@@ -88,10 +109,26 @@ internal static class CodexLocator
         return null;
     }
 
-    /// <summary>The node that goes with an npm install: the one next to the shim when there is one, else the one on the path.</summary>
-    private static string Node(string? dir)
+    /// <summary>
+    /// The node that goes with an npm install: the one next to the shim when there is one, else the first one on the search path that has a full path. Null when there is none: a bare
+    /// name would be searched for by the system, also in the current folder.
+    /// </summary>
+    private static string? Node(string? dir, string? searchPath)
     {
         string name = OperatingSystem.IsWindows() ? "node.exe" : "node";
-        return dir is not null && File.Exists(Path.Combine(dir, name)) ? Path.Combine(dir, name) : name;
+        if (dir is not null && Path.IsPathFullyQualified(dir) && File.Exists(Path.Combine(dir, name)))
+        {
+            return Path.Combine(dir, name);
+        }
+
+        foreach (string entry in (searchPath ?? string.Empty).Split(Path.PathSeparator, StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
+        {
+            if (Path.IsPathFullyQualified(entry) && File.Exists(Path.Combine(entry, name)))
+            {
+                return Path.Combine(entry, name);
+            }
+        }
+
+        return null;
     }
 }

@@ -26,7 +26,7 @@ public static partial class CodexGuard
             ?? (Environment.GetEnvironmentVariable("CODEX_HOME") is { Length: > 0 } set
                 ? set
                 : Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), ".codex"));
-        return [.. Off.Concat(Servers(Path.Combine(home, "config.toml")).Where(n => n != "ample").Select(n => $"mcp_servers.{n}.enabled=false"))
+        return [.. Off.Concat(Servers(Path.Combine(home, "config.toml")).Where(n => n != "ample").Select(n => $"mcp_servers.{Key(n)}.enabled=false"))
             .SelectMany(value => new[] { "-c", value })];
     }
 
@@ -36,7 +36,22 @@ public static partial class CodexGuard
         try
         {
             if (!File.Exists(config)) return [];
-            return [.. File.ReadLines(config).Select(line => Header().Match(line)).Where(m => m.Success).Select(m => m.Groups[1].Value).Distinct(StringComparer.Ordinal)];
+            List<string> names = [];
+            foreach (string line in File.ReadLines(config))
+            {
+                string text = line.TrimStart();
+                if (text.StartsWith('#') || !text.Contains("mcp_servers", StringComparison.Ordinal)) continue;
+                Match header = Header().Match(text);
+                if (header.Success) names.Add(header.Groups[1].Success ? header.Groups[1].Value : header.Groups[2].Success ? header.Groups[2].Value : header.Groups[3].Value);
+                else
+                {
+                    throw new AssistantException(
+                        "Codex's configuration names tool servers in a form the Studio does not read (" + text.Split('=')[0].Trim()
+                        + "), so they cannot all be switched off: the task is not started.");
+                }
+            }
+
+            return [.. names.Distinct(StringComparer.Ordinal)];
         }
         catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
         {
@@ -44,6 +59,12 @@ public static partial class CodexGuard
         }
     }
 
-    [GeneratedRegex(@"^\s*\[mcp_servers\.([A-Za-z0-9_-]+)[\].]", RegexOptions.CultureInvariant)]
+    // the name of a server is a bare key, or a key in double quotes
+    private static string Key(string name) => Bare().IsMatch(name) ? name : "\"" + name.Replace("\\", "\\\\", StringComparison.Ordinal).Replace("\"", "\\\"", StringComparison.Ordinal) + "\"";
+
+    [GeneratedRegex(@"^[A-Za-z0-9_-]+\z", RegexOptions.CultureInvariant)]
+    private static partial Regex Bare();
+
+    [GeneratedRegex(@"^\[mcp_servers\.(?:""([^""\r\n]+)""|'([^'\r\n]+)'|([A-Za-z0-9_-]+))(?:\]|\.)", RegexOptions.CultureInvariant)]
     private static partial Regex Header();
 }
