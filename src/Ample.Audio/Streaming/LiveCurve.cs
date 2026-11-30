@@ -1,0 +1,160 @@
+using Ample.Audio.Engine;
+
+namespace Ample.Audio.Streaming;
+
+/// <summary>Where a take sits in the song, for a twin of an automated value (W59).</summary>
+/// <param name="FirstBar">The first bar of the take (1-based), as the build gave it to the block.</param>
+/// <param name="SamplesPerBar">The samples of one bar at the song's rate.</param>
+/// <param name="SongRate">The rate the build renders at.</param>
+/// <param name="DeviceRate">The rate the take is played at (frames handed to the twin count at this rate).</param>
+/// <param name="BeatsPerBar">The beats of a bar (a note value of a synced delay is a part of a whole note of four beats).</param>
+public sealed record StreamTiming(int FirstBar, int SamplesPerBar, int SongRate, int DeviceRate, double BeatsPerBar = 4)
+{
+    /// <summary>The song sample of a frame of the take.</summary>
+    /// <param name="takeFrame">The frame of the take at the device rate.</param>
+    /// <returns>The sample from the start of the song, at the song's rate.</returns>
+    public long SongSample(long takeFrame) =>
+        ((long)(FirstBar - 1) * SamplesPerBar) + (DeviceRate == SongRate ? takeFrame : takeFrame * SongRate / Math.Max(1, DeviceRate));
+}
+
+/// <summary>
+/// One value per song sample of an automated parameter, as the engine computes it: the points of <c>auto(...)</c> (or a control) joined by straight lines
+/// (<see cref="Automation.CurveAt"/>), or a fade (<see cref="Fades.Amount"/>). Asked one sample at a time on the audio thread, without allocating; the segment
+/// it was last in is kept, so playing on costs a compare per sample and a seek back starts the search again.
+/// </summary>
+internal sealed class LiveCurve
+{
+    private const int FadeOne = 32768;
+    private readonly long[] samples = [];
+    private readonly int[] gains = [];
+    private readonly FadeSpec? fade;
+    private readonly long fadeStart;
+    private readonly long fadeSpan;
+    private int segment;
+
+    private int factor = 1;
+
+    /// <summary>The curve of <see cref="Automation.CurveCenti"/>: values in hundredths, whole points joined in whole numbers.</summary>
+    public static LiveCurve? OfCenti(string text, StreamTiming? timing, int min, int max)
+    {
+        if (timing is null) return null;
+        try
+        {
+            if (Automation.ParseSamples(text, timing.SamplesPerBar, timing.SongRate, 100).Any(p => p.Value % 100 != 0))
+            {
+                return Of(text, timing, v => Math.Clamp(v, min * 100, max * 100), fades: false, scale: 100);
+            }
+        }
+        catch (Ample.Core.Abstractions.AmpleException)
+        {
+            return null;
+        }
+
+        LiveCurve? whole = Of(text, timing, v => Math.Clamp(v / 100, min, max), fades: false, scale: 100);
+        if (whole is not null) whole.factor = 100;
+        return whole;
+    }
+
+    private LiveCurve(long[] samples, int[] gains)
+    {
+        this.samples = samples;
+        this.gains = gains;
+    }
+
+    private LiveCurve(FadeSpec fade, StreamTiming timing)
+    {
+        this.fade = fade;
+        fadeStart = fade.Start.Seconds ? fade.Start.Micro * timing.SongRate / 1_000_000 : (fade.Start.Micro - 1_000_000) * timing.SamplesPerBar / 1_000_000;
+        fadeSpan = Math.Max(1, fade.Length.Seconds ? fade.Length.Micro * timing.SongRate / 1_000_000 : fade.Length.Micro * timing.SamplesPerBar / 1_000_000);
+    }
+
+    /// <summary>The curve of an automated text, or null when it cannot be followed live (no timing, a malformed text, a fade where the block takes none).</summary>
+    /// <param name="text">The parameter's text.</param>
+    /// <param name="timing">Where the take sits.</param>
+    /// <param name="gainOf">The engine's mapping of a point's value (clamp, dB to gain).</param>
+    /// <param name="fades">Whether the block reads a fade (fadein/fadeout) in this parameter.</param>
+    /// <param name="scale">100 reads the points as decibels in hundredths.</param>
+    /// <param name="fadeScale">The factor of the fade amount (Q15) to the value (32768 for a gain).</param>
+    /// <returns>The curve, or null.</returns>
+    public static LiveCurve? Of(string text, StreamTiming? timing, Func<int, int> gainOf, bool fades, int fadeScale = 32768, int scale = 1)
+    {
+        if (timing is null) return null;
+        try
+        {
+            if (Fades.Is(text))
+            {
+                return fades ? new LiveCurve(Fades.Parse(text), timing) { FadeScale = fadeScale } : null;
+            }
+
+            IReadOnlyList<(long Sample, int Value)> points = Automation.ParseSamples(text, timing.SamplesPerBar, timing.SongRate, scale);
+            if (points.Count == 0) return null;
+            return new LiveCurve([.. points.Select(p => p.Sample)], [.. points.Select(p => gainOf(p.Value))]);
+        }
+        catch (Ample.Core.Abstractions.AmpleException)
+        {
+            return null;   // the build reports the malformed text; the block plays from its take
+        }
+    }
+
+    private int FadeScale { get; init; } = 32768;
+
+    /// <summary>
+    /// The curve of an automated mix as the engine's effects read it (percent 0 to 100): a fade gives its amount in percent, a control its points, and
+    /// auto(bar:percent, ...) whole bars (<see cref="Automation.Parse"/>, as <c>Automation.Curve</c>). Null when it cannot be followed live.
+    /// </summary>
+    /// <param name="text">The mix text.</param>
+    /// <param name="timing">Where the take sits.</param>
+    /// <returns>The curve, or null.</returns>
+    public static LiveCurve? OfMix(string text, StreamTiming? timing)
+    {
+        if (timing is null) return null;
+        if (Fades.Is(text) || ControlBinding.Is(text.Trim())) return Of(text, timing, v => Math.Clamp(v, 0, 10000), fades: true, fadeScale: 10000, scale: 100);   // hundredths of a percent
+        try
+        {
+            IReadOnlyList<(int Bar, int Value)> points = Automation.Parse(text, 100);
+            if (points.Count == 0) return null;
+            return new LiveCurve([.. points.Select(p => (long)(p.Bar - 1) * timing.SamplesPerBar)], [.. points.Select(p => Math.Clamp(p.Value, 0, 10000))]);
+        }
+        catch (Ample.Core.Abstractions.AmpleException)
+        {
+            return null;
+        }
+    }
+
+    /// <summary>The value at a song sample.</summary>
+    /// <param name="absolute">The sample from the start of the song.</param>
+    /// <returns>The value.</returns>
+    public int At(long absolute) => Raw(absolute) * factor;
+
+    private int Raw(long absolute)
+    {
+        if (fade is not null)
+        {
+            long end = fadeStart + fadeSpan;
+            int p = absolute <= fadeStart ? 0 : absolute >= end ? FadeOne : (int)((absolute - fadeStart) * FadeOne / fadeSpan);
+            int amount = fade.In ? Fades.ShapeOf(fade.Shape, p) : Fades.ShapeOf(fade.Shape, FadeOne - p);
+            return FadeScale == 32768 ? amount : (int)((long)amount * FadeScale / 32768);
+        }
+
+        if (segment > 0 && absolute < samples[segment]) segment = 0;   // a seek back
+        while (segment + 1 < samples.Length && absolute >= samples[segment + 1]) segment++;
+        if (absolute < samples[0] || segment + 1 >= samples.Length) return absolute < samples[0] ? gains[0] : gains[^1];
+        long from = samples[segment], to = samples[segment + 1];
+        return (int)(gains[segment] + ((gains[segment + 1] - (long)gains[segment]) * (absolute - from) / Math.Max(1, to - from)));
+    }
+}
+
+/// <summary>What a normalize (W30) or a denoise (Z63) needs from its whole input, measured once on the input's take.</summary>
+/// <param name="Peak">The largest absolute sample.</param>
+/// <param name="Lufs">The integrated loudness, or null for silence.</param>
+public sealed record NormalizeAnalysis(double Peak, double? Lufs)
+{
+    /// <summary>Gets the input take of a denoise with its noise floor learnt (Z63), or null for a normalize.</summary>
+    public DenoiseInput? Denoise { get; init; }
+
+    /// <summary>Gets the scales of a vocoder measured on its inputs' takes (W29), or null.</summary>
+    public VocoderInput? Vocoder { get; init; }
+
+    /// <summary>Gets the impulse response of a convolution (W28), or null.</summary>
+    public Engine.ConvolutionImpulse? Impulse { get; init; }
+}

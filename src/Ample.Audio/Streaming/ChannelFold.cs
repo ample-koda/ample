@@ -1,0 +1,108 @@
+namespace Ample.Audio.Streaming;
+
+/// <summary>
+/// The channel mode of a block (A01) for a live chain (Z94): <c>mono</c> sums the stereo output of the block to mono, as Build does at the end of the block
+/// (<c>(left + right) / 2</c>, whole numbers, then both channels carry the sum). <c>stereo</c> and <c>auto</c> change nothing here: a live chain always has two
+/// channels, so a mono sound already sounds on both.
+/// </summary>
+public static class ChannelFold
+{
+    /// <summary>Folds one stereo frame run to mono in place, with the arithmetic of the build.</summary>
+    /// <param name="interleaved">The samples (left, right, left, right ...).</param>
+    /// <param name="frames">How many frames.</param>
+    public static void Fold(Span<int> interleaved, int frames)
+    {
+        for (int i = 0; i < frames; i++)
+        {
+            int mid = (interleaved[i * 2] + interleaved[(i * 2) + 1]) / 2;
+            interleaved[i * 2] = mid;
+            interleaved[(i * 2) + 1] = mid;
+        }
+    }
+
+    /// <summary>Wraps a twin so that its output is folded to mono when the mode says so.</summary>
+    /// <param name="effect">The twin.</param>
+    /// <param name="mode">The effective channel mode of its block (auto, mono or stereo).</param>
+    /// <param name="channels">The channels of the chain (2 for a live chain; with 1 nothing is folded).</param>
+    /// <returns>The twin itself, or a wrapper that folds.</returns>
+    public static IStreamingEffect Wrap(IStreamingEffect effect, string mode, int channels)
+    {
+        ArgumentNullException.ThrowIfNull(effect);
+        if (mode != "mono" || channels != 2) return effect;
+        return effect is IGainReductionMeter ? new MonoFoldMetered(effect) : new MonoFold(effect);   // only a twin that has a meter shows one
+    }
+
+    /// <summary>Wraps an instrument twin so that a stereo take is folded to mono when the mode says so (Z83), as Build does at the end of the block.</summary>
+    /// <param name="instrument">The twin.</param>
+    /// <param name="mode">The effective channel mode of its block.</param>
+    /// <returns>The twin itself, or a wrapper that folds and reports one channel.</returns>
+    public static IStreamingInstrument Wrap(IStreamingInstrument instrument, string mode)
+    {
+        ArgumentNullException.ThrowIfNull(instrument);
+        return mode == "mono" && instrument.Channels == 2 ? new MonoInstrument(instrument) : instrument;
+    }
+
+    private sealed class MonoInstrument(IStreamingInstrument inner) : IStreamingInstrument
+    {
+        public string BlockType => inner.BlockType;
+
+        public int Channels => 1;
+
+        public long LengthFrames => inner.LengthFrames;
+
+        public long Position => inner.Position;
+
+        public void Render(Span<int> interleaved, int frames, int channels)
+        {
+            inner.Render(interleaved, frames, channels);
+            if (channels == 2) Fold(interleaved, frames);
+        }
+
+        public void Restart() => inner.Restart();
+
+        public bool NoteOn(int pitch, int velocity) => inner.NoteOn(pitch, velocity);
+
+        public void NoteOff(int pitch) => inner.NoteOff(pitch);
+
+        public void Bend(double semitones) => inner.Bend(semitones);
+    }
+
+    private class MonoFold : IKeyedStreamingEffect
+    {
+        private protected readonly IStreamingEffect inner;
+
+        public MonoFold(IStreamingEffect inner) => this.inner = inner;
+
+        public string BlockType => inner.BlockType;
+
+        public bool Exact => inner.Exact;
+
+        public int LatencyFrames => inner.LatencyFrames;
+
+        public void Process(Span<int> interleaved, int frames)
+        {
+            inner.Process(interleaved, frames);
+            Fold(interleaved, frames);
+        }
+
+        public void Process(Span<int> interleaved, int frames, long takeFrame)
+        {
+            inner.Process(interleaved, frames, takeFrame);
+            Fold(interleaved, frames);
+        }
+
+        public void Process(Span<int> interleaved, ReadOnlySpan<int> key, int frames, long takeFrame)
+        {
+            if (inner is IKeyedStreamingEffect keyed) keyed.Process(interleaved, key, frames, takeFrame);
+            else inner.Process(interleaved, frames, takeFrame);
+            Fold(interleaved, frames);
+        }
+
+        public void Reset() => inner.Reset();
+    }
+
+    private sealed class MonoFoldMetered(IStreamingEffect effect) : MonoFold(effect), IGainReductionMeter
+    {
+        public int LastGainQ15 => ((IGainReductionMeter)inner).LastGainQ15;
+    }
+}

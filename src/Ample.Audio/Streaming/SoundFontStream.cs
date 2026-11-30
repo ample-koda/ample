@@ -1,0 +1,330 @@
+using Ample.Audio.Engine;
+using static Ample.Audio.Engine.SampledInstruments;
+
+namespace Ample.Audio.Streaming;
+
+/// <summary>
+/// The streaming twin of a SoundFont player (gm, midi, midi-render; W19): the very voices Build adds into its take (<see cref="Sf2Voice"/>), summed at every
+/// frame, then finished as Build finishes the take: the level of <c>level auto</c>, the fade at the end of the take, the limiter, and for a MIDI player the
+/// sum of its parts and the limiter of the sum. The level is a property of the whole take (its loudest reference sample goes to -6 dBFS), so the twin learns it
+/// once, when it is made, by running its own voices through the take (a dry pass, a frame at a time, no take buffer), and plays from frame 0 with it. Exact
+/// against Build at the song's rate; an SF3 font (engine float) is machine-exact like its Build.
+/// </summary>
+internal sealed class SoundFontStream : IStreamingInstrument
+{
+    // a let-go live note fades out over this many frames (no click)
+    private const int Fade = 480;
+
+    // the most live notes at once; one more takes the place of the oldest (voice stealing, W16)
+    private const int MaxLive = 32;
+
+    private readonly Part[] parts;
+    private readonly bool summed;
+    private readonly bool stereo;
+    private readonly bool softLimit;
+    private readonly Sf2Plan? livePlan;
+    private readonly Sf2Voice[]?[] played = new Sf2Voice[]?[MaxLive];
+    private readonly int[] fading = new int[MaxLive];
+    private readonly System.Collections.Concurrent.ConcurrentQueue<Sf2Voice[]> ons = new();
+    private readonly System.Collections.Concurrent.ConcurrentQueue<int> offs = new();
+    private readonly LiveBend bend = new();
+    private readonly BentStereo[] bentLive = new BentStereo[MaxLive];
+    private ulong liveCount;
+
+    // one frame of a live note (all its voices), for the bend (made once: no allocation on the audio thread)
+    private static readonly Func<Sf2Voice[], (long Left, long Right)> StepNote = note =>
+    {
+        Sf2Frame f = default;
+        long l = 0, r = 0;
+        foreach (Sf2Voice voice in note)
+        {
+            if (!voice.Next(ref f) || !f.Heard) continue;
+            l += f.Left;
+            r += f.Right;
+        }
+
+        return (l, r);
+    };
+
+    /// <summary>Makes the twin of a take and learns its level (a dry pass of the take's voices; call it off the audio thread).</summary>
+    /// <param name="blockType">The block type.</param>
+    /// <param name="plans">The plans of the take (one, or one per part of a MIDI player).</param>
+    /// <param name="summed">True for a MIDI player: the parts are summed and limited again.</param>
+    /// <param name="stereo">Whether a summed player keeps two channels; when not, a stereo part counts as its mono mix.</param>
+    /// <param name="softLimit">The limiter of the sum.</param>
+    /// <param name="length">The frames of the take.</param>
+    /// <param name="live">True when live notes may be played (the plan of a gm player).</param>
+    /// <param name="measured">What the dry pass of the same take learned before (<see cref="TwinMeasures"/>), one per plan, or null to learn it now.</param>
+    public SoundFontStream(
+        string blockType, IReadOnlyList<Sf2Plan> plans, bool summed, bool softLimit, bool stereo, long length, bool live, IReadOnlyList<TwinMeasure>? measured = null)
+    {
+        BlockType = blockType;
+        this.summed = summed;
+        this.stereo = stereo;
+        this.softLimit = softLimit;
+        LengthFrames = length;
+        parts = [.. plans.Select((p, i) => new Part(p, measured is { } known && known.Count == plans.Count ? known[i] : null))];
+        livePlan = live && plans.Count == 1 ? plans[0] : null;
+    }
+
+    /// <summary>Gets what the dry pass of each part learned (to keep for the next twin of the same take).</summary>
+    public IReadOnlyList<TwinMeasure> Measured => [.. parts.Select(p => p.Measured)];
+
+    public string BlockType { get; }
+
+    public int Channels => (summed ? stereo : parts.Length == 1 && parts[0].Stereo) ? 2 : 1;
+
+    public long LengthFrames { get; }
+
+    public long Position { get; private set; }
+
+    public bool NoteOn(int pitch, int velocity)
+    {
+        if (livePlan is not { } plan) return false;
+        int p = Math.Clamp(pitch, 0, 127), v = Math.Clamp(velocity, 1, 127);
+        Sf2Voice[] voices;
+        lock (plan)
+        {
+            // made here, not on the audio thread: a note held until it is let go, at the zones the key and velocity reach, centred, no controllers
+            voices = [.. plan.Regions.Where(z => p >= z.KeyLo && p <= z.KeyHi && v >= z.VelocityLo && v <= z.VelocityHi)
+                .Select(z => new Sf2Voice(plan, new Sf2Note(z, p, v, 0, int.MaxValue / 4, null, 0, 100, 0, -1, null), int.MaxValue))];
+        }
+
+        if (voices.Length == 0) return false;
+        ons.Enqueue(voices);
+        return true;
+    }
+
+    public void NoteOff(int pitch) => offs.Enqueue(pitch);
+
+    public void Bend(double semitones) => bend.Set(semitones);
+
+    public void Render(Span<int> interleaved, int frames, int channels)
+    {
+        TakeLive();
+        bend.Begin(frames, 48000);   // the smoothing only needs the rate roughly
+        Sf2Frame f = default;
+        for (int i = 0; i < frames; i++, Position++)
+        {
+            int at = (int)Position;
+            int left, right;
+            if (summed)
+            {
+                long mixed = 0, mixedRight = 0;
+                foreach (Part part in parts)
+                {
+                    (short l, short r) = part.Frame(at, 0, 0);
+                    if (stereo)
+                    {
+                        mixed += l;
+                        mixedRight += part.Stereo ? r : l;
+                    }
+                    else
+                    {
+                        mixed += part.Stereo ? (short)((l + r) >> 1) : l;   // a stereo part as its mono mix (StereoBuffer.ToMono)
+                    }
+                }
+
+                left = FixedAudio.Limit(mixed, softLimit);
+                right = stereo ? FixedAudio.Limit(mixedRight, softLimit) : left;
+            }
+            else
+            {
+                long liveLeft = 0, liveRight = 0;
+                for (int k = 0; k < MaxLive; k++)
+                {
+                    if (played[k] is not { } note) continue;
+                    if (bend.Active)
+                    {
+                        (long bl, long br) = bentLive[k].Next(bend.Ratio(i), StepNote, note);   // the wheel: the live note steps faster or slower
+                        liveLeft += fading[k] > 0 ? bl * fading[k] / Fade : bl;
+                        liveRight += fading[k] > 0 ? br * fading[k] / Fade : br;
+                        continue;
+                    }
+
+                    long nl = 0, nr = 0;
+                    foreach (Sf2Voice voice in note)
+                    {
+                        if (!voice.Next(ref f) || !f.Heard) continue;
+                        nl += f.Left;
+                        nr += f.Right;
+                        liveLeft += fading[k] > 0 ? f.Left * fading[k] / Fade : f.Left;
+                        liveRight += fading[k] > 0 ? f.Right * fading[k] / Fade : f.Right;
+                    }
+
+                    bentLive[k].Plain(nl, nr);
+                }
+
+                (short l, short r) = parts.Length == 0 ? ((short)0, (short)0) : parts[0].Frame(at, liveLeft, liveRight);
+                left = l;
+                right = r;
+            }
+
+            int o = i * channels;
+            interleaved[o] = left;
+            for (int ch = 1; ch < channels; ch++) interleaved[o + ch] = right;
+            EndLive();
+        }
+    }
+
+    public void Restart()
+    {
+        Position = 0;
+        foreach (Part part in parts) part.Restart();
+    }
+
+    // after a frame: a let-go note fades, a note that is done leaves its place
+    private void EndLive()
+    {
+        for (int k = 0; k < MaxLive; k++)
+        {
+            if (played[k] is not { } note) continue;
+            bool done = true;
+            foreach (Sf2Voice v in note) done &= v.Done;
+            if (fading[k] > 0 && --fading[k] == 0) done = true;
+            if (done) played[k] = null;
+        }
+    }
+
+    // the live notes asked for since the last buffer: new ones take a free place or the oldest one's, a let-go note starts to fade
+    private void TakeLive()
+    {
+        while (ons.TryDequeue(out Sf2Voice[]? on))
+        {
+            int slot = Array.FindIndex(played, v => v is null);
+            if (slot < 0) slot = (int)(liveCount % MaxLive);   // the oldest place goes
+            played[slot] = on;
+            bentLive[slot].Reset();
+            fading[slot] = 0;
+            liveCount++;
+        }
+
+        while (offs.TryDequeue(out int pitch))
+        {
+            for (int k = 0; k < MaxLive; k++)
+            {
+                if (played[k] is { Length: > 0 } note && note[0].Pitch == pitch && fading[k] == 0) fading[k] = Fade;
+            }
+        }
+    }
+
+    /// <summary>One GM take: its voices by start, the level and the end fade it learned in its dry pass, its limiter.</summary>
+    private sealed class Part
+    {
+        private readonly Sf2Voice[] voices;
+        private readonly int[] active;
+        private readonly int length;
+        private readonly int fade;
+        private readonly bool soft;
+        private readonly long unity;
+        private readonly bool fadeLeft;
+        private readonly bool fadeRight;
+        private int activeCount;
+        private int next;
+
+        public Part(Sf2Plan plan, TwinMeasure? known)
+        {
+            length = plan.Length;
+            soft = plan.SoftLimit;
+            Stereo = plan.Stereo;
+            voices = [.. plan.Notes.Select(n => new Sf2Voice(plan, n, plan.Length)).OrderBy(v => v.Start)];
+            active = new int[Math.Max(1, voices.Length)];
+            fade = length < 2 ? 0 : EndDeclick.FadeOf(length, plan.Rate);
+            if (known is { } kept)
+            {
+                (unity, fadeLeft, fadeRight) = (kept.Unity, kept.FadeLeft, kept.FadeRight);   // the same take was measured before: no dry pass
+                Measured = kept;
+                return;
+            }
+
+            // the dry pass: the loudest reference sample (level auto) and the last samples (the end fade applies only when one of them is not 0)
+            long peak = 0;
+            int watched = Math.Min(length, EndDeclick.Watched);
+            long[] lastLeft = new long[watched], lastRight = new long[watched];
+            for (int at = 0; at < length; at++)
+            {
+                if (activeCount == 0)
+                {
+                    // no voice sounds: every frame up to the next voice is 0 (nothing to measure, the tail keeps its zeros), so the pass goes there at once
+                    if (next >= voices.Length) break;
+                    if (voices[next].Start > at)
+                    {
+                        at = Math.Min(length, voices[next].Start) - 1;
+                        continue;
+                    }
+                }
+
+                (long l, long r, long refLeft, long refRight) = Sum(at);
+                peak = Math.Max(peak, Math.Max(Math.Abs(refLeft), Stereo ? Math.Abs(refRight) : 0));
+                int tail = at - (length - watched);
+                if (tail >= 0)
+                {
+                    lastLeft[tail] = l;
+                    lastRight[tail] = r;
+                }
+            }
+
+            unity = plan.LevelAuto && plan.GainQ15 > 0 ? peak * 32768 / plan.GainQ15 : 0;
+            fadeLeft = lastLeft.Any(v => Level(v) != 0);
+            fadeRight = Stereo && lastRight.Any(v => Level(v) != 0);
+            Measured = new TwinMeasure(unity, fadeLeft, fadeRight);
+
+            Restart();
+        }
+
+        public bool Stereo { get; }
+
+        public TwinMeasure Measured { get; }
+
+        public void Restart()
+        {
+            next = 0;
+            activeCount = 0;
+            foreach (Sf2Voice v in voices) v.Reset();
+        }
+
+        /// <summary>The take's samples at a frame, with the live notes added before the level (they sound at the take's level).</summary>
+        public (short Left, short Right) Frame(int at, long liveLeft, long liveRight)
+        {
+            (long l, long r, _, _) = Sum(at);
+            l = Level(l + liveLeft);
+            r = Level(r + liveRight);
+            int k = at - (length - fade);
+            if (fade >= 2 && k >= 0)
+            {
+                if (fadeLeft) l = EndDeclick.Faded(l, k, fade);
+                if (fadeRight) r = EndDeclick.Faded(r, k, fade);
+            }
+
+            short left = FixedAudio.Limit(l, soft);
+            return (left, Stereo ? FixedAudio.Limit(r, soft) : left);
+        }
+
+        private long Level(long v) => unity > 0 ? v * 16423 / unity : v;
+
+        // the voices that sound at a frame, summed (sound and reference); a voice joins at its start and leaves when it ends
+        private (long Left, long Right, long ReferenceLeft, long ReferenceRight) Sum(int at)
+        {
+            while (next < voices.Length && voices[next].Start <= at) active[activeCount++] = next++;
+            long l = 0, r = 0, refLeft = 0, refRight = 0;
+            Sf2Frame f = default;
+            for (int i = 0; i < activeCount; i++)
+            {
+                Sf2Voice v = voices[active[i]];
+                if (v.Next(ref f))
+                {
+                    if (!f.Heard) continue;
+                    l += f.Left;
+                    r += f.Right;
+                    refLeft += f.ReferenceLeft;
+                    refRight += f.ReferenceRight;
+                    continue;
+                }
+
+                active[i--] = active[--activeCount];   // done: the last one takes its place (a sum of longs does not care about order)
+            }
+
+            return (l, r, refLeft, refRight);
+        }
+    }
+}

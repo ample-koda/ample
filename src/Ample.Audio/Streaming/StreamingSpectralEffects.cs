@@ -1,0 +1,335 @@
+using Ample.Audio.Engine;
+
+namespace Ample.Audio.Streaming;
+
+/// <summary>
+/// The voice and the carrier of a live vocoder, measured once off the audio thread (W29): Build scales the vocoded sound of every carrier channel by the
+/// energy of the carrier against that of the result over the whole length, so the twin runs the same bank over both inputs' takes first (a dry pass)
+/// and keeps the scales; the settings and the seed they were measured with go with them.
+/// </summary>
+public sealed class VocoderInput
+{
+    private VocoderInput(Vocoder.Settings settings, ulong seed, double[] scales, int rate)
+    {
+        Settings = settings;
+        Seed = seed;
+        Scales = scales;
+        Rate = rate;
+    }
+
+    /// <summary>Gets the settings the scales were measured with.</summary>
+    public Vocoder.Settings Settings { get; }
+
+    /// <summary>Gets the block's seed (the noise of the consonants).</summary>
+    public ulong Seed { get; }
+
+    /// <summary>Gets the scale of each carrier channel.</summary>
+    public IReadOnlyList<double> Scales { get; }
+
+    /// <summary>Gets the rate of the takes.</summary>
+    public int Rate { get; }
+
+    /// <summary>Measures the scales on the takes of both inputs (a pass of the whole bank: call it off the UI thread).</summary>
+    /// <param name="voice">The channels of the modulator's take (one for a mono take).</param>
+    /// <param name="carrier">The channels of the carrier's take.</param>
+    /// <param name="rate">The rate of the takes.</param>
+    /// <param name="text">The block's parameters.</param>
+    /// <param name="seed">The block's seed.</param>
+    /// <returns>The measured input.</returns>
+    public static VocoderInput Measure(short[][] voice, short[][] carrier, int rate, Func<string, string> text, ulong seed)
+    {
+        ArgumentNullException.ThrowIfNull(voice);
+        ArgumentNullException.ThrowIfNull(carrier);
+        Vocoder.Settings settings = Vocoder.Settings.Of(text);
+        bool stereo = voice.Length > 1;
+        double[] mono = new double[voice[0].Length];
+        for (int i = 0; i < mono.Length; i++) mono[i] = VocoderRenderer.VoiceOf(voice[0][i], voice[^1][i], stereo);
+        double[][] channels = [.. carrier.Select(c => c.Select(v => (double)v).ToArray())];
+        return new VocoderInput(settings, seed, Vocoder.Scales(mono, channels, rate, settings, seed), rate);
+    }
+}
+
+/// <summary>The twins of the blocks with a second sound input (W5, W24, W29) and of the convolution (W28).</summary>
+public static partial class StreamingEffects
+{
+    /// <summary>The longest block of a live convolution, in frames: the engine's block is the look-ahead, and twice it is what a seek must warm up.</summary>
+    public const int MaxConvolutionBlock = 32768;
+
+    /// <summary>
+    /// The second sound input of a block type that has one (W5): it runs beside the chain at the same take frames as a key does (the compressor's key, the
+    /// vocoder's voice, the crossfade's b); the other sound input is the chain. Null for every other type.
+    /// </summary>
+    /// <param name="blockType">The block type.</param>
+    /// <returns>The engine's name of the second input, or null.</returns>
+    public static string? SecondInput(string blockType) => blockType switch
+    {
+        "compressor" => "key",
+        "vocoder" => "modulator",
+        "crossfade" => "b",
+        _ => null,
+    };
+
+    /// <summary>
+    /// Whether a block type is made live from something the host reads or measures first (a normalize's gain, a denoise's noise floor, a vocoder's scales
+    /// from its inputs' takes, a convolution's impulse response from its file): the plan checks it with <see cref="MeasuredReason"/>.
+    /// </summary>
+    /// <param name="blockType">The block type.</param>
+    /// <returns>True when the host makes its twin from what it measured.</returns>
+    public static bool Measured(string blockType) => blockType is "normalize" or "denoise" or "vocoder" or "convolution";
+
+    /// <summary>Why a block that the host makes from what it measures cannot run live with these values, or null when it can (the plan's check).</summary>
+    /// <param name="blockType">The block type.</param>
+    /// <param name="text">The block's parameters.</param>
+    /// <param name="keyed">Whether its second sound input is connected.</param>
+    /// <param name="songRate">The song's rate.</param>
+    /// <returns>The reason (after the block name), or null.</returns>
+    public static string? MeasuredReason(string blockType, Func<string, string> text, bool keyed, int songRate)
+    {
+        ArgumentNullException.ThrowIfNull(text);
+        string T(string name) => (text(name) ?? string.Empty).Trim().Trim('"');
+        if (T("enabled") == "off") return null;
+        if (blockType == "vocoder" && !keyed) return "has no voice on its modulator: it plays from its take.";
+        if (blockType == "convolution" && ConvolutionBlockBound(text, songRate) > MaxConvolutionBlock)
+        {
+            double most = (double)MaxConvolutionBlock / songRate;
+            return string.Create(
+                System.Globalization.CultureInfo.InvariantCulture,
+                $"convolves in blocks as long as its impulse response, which may be longer than {most:0.00} s (set length to at most that for a live twin): it plays from its take.");
+        }
+
+        return null;
+    }
+
+    /// <summary>The longest look-ahead a block that the host makes from what it measures can have, in frames, before it is made (the budget, W6).</summary>
+    /// <param name="blockType">The block type.</param>
+    /// <param name="text">The block's parameters.</param>
+    /// <param name="songRate">The song's rate.</param>
+    /// <returns>The frames.</returns>
+    public static int MeasuredLatency(string blockType, Func<string, string> text, int songRate)
+    {
+        ArgumentNullException.ThrowIfNull(text);
+        if ((text("enabled") ?? string.Empty).Trim().Trim('"') == "off") return 0;
+        return blockType switch
+        {
+            "denoise" => DenoiseRenderer.N - 1,
+            "convolution" => 2 * ConvolutionBlockBound(text, songRate),   // Z98: convolved on a worker, its frames go out two blocks later
+            _ => 0,
+        };
+    }
+
+    /// <summary>The engine's block for the longest impulse response the length allows (the real one is this or shorter, for a shorter file).</summary>
+    /// <param name="text">The block's parameters.</param>
+    /// <param name="songRate">The rate the response is read at.</param>
+    /// <returns>The frames.</returns>
+    public static int ConvolutionBlockBound(Func<string, string> text, int songRate)
+    {
+        ArgumentNullException.ThrowIfNull(text);
+        int maxLength = (int)(Math.Clamp(ExtraEffect.NumberOf((text("length") ?? string.Empty).Trim().Trim('"'), 3), 0.05, 20) * songRate);
+        return Dsp.NextPow2(Math.Max(maxLength, 4096));
+    }
+
+    /// <summary>
+    /// The convolution as a live twin (W28): the engine's blocks of the take, each convolved with the same spectrum when its last frame has come in
+    /// (<see cref="ConvolutionImpulse"/>), overlap-added and blended per sample as Build does, on a worker; the look-ahead is two blocks (Z98). When the
+    /// budget set <see cref="ConvolutionPartition"/> (the exact look-ahead does not fit the limit), the partitioned approximation with a look-ahead of one
+    /// partition instead.
+    /// </summary>
+    /// <param name="text">The block's parameters.</param>
+    /// <param name="impulse">The impulse response, read by the host.</param>
+    /// <param name="channels">The channels.</param>
+    /// <param name="timing">Where the take sits (for the rate rule of W62), or null.</param>
+    /// <param name="worker">False: every block is convolved on the audio thread when it is needed (the late path, for a test).</param>
+    /// <returns>The effect, or null when its block is longer than <see cref="MaxConvolutionBlock"/>.</returns>
+    public static IStreamingEffect? Convolution(
+        Func<string, string> text, ConvolutionImpulse impulse, int channels, StreamTiming? timing = null, bool worker = true)
+    {
+        ArgumentNullException.ThrowIfNull(text);
+        ArgumentNullException.ThrowIfNull(impulse);
+        if ((text("enabled") ?? string.Empty).Trim().Trim('"') == "off" || impulse.Passes) return new PassStream("convolution");
+        int partition = (int)Math.Clamp(ExtraEffect.NumberOf((text(ConvolutionPartition) ?? string.Empty).Trim(), 0), 0, MaxConvolutionBlock);
+        IStreamingEffect made;
+        if (partition > 0) made = new PartitionedConvolutionStream(impulse, Math.Clamp(channels, 1, 2), partition);
+        else if (impulse.Block > MaxConvolutionBlock) return null;
+        else made = new ConvolutionStream(impulse, Math.Clamp(channels, 1, 2), worker);
+        return timing is not null && timing.DeviceRate != timing.SongRate ? new OffRateStream(made) : made;
+    }
+
+    /// <summary>
+    /// The vocoder as a live twin (W29): the carrier is the chain, the voice comes as the second input at the same take frames, the engine's bank runs a
+    /// frame at a time (<see cref="Vocoder.Bank"/>) and the measured scales give the level. Null when the scales were measured with other settings.
+    /// </summary>
+    /// <param name="text">The block's parameters.</param>
+    /// <param name="input">The measured inputs.</param>
+    /// <param name="channels">The channels.</param>
+    /// <param name="timing">Where the take sits (for the rate rule of W62), or null.</param>
+    /// <returns>The effect, or null.</returns>
+    public static IStreamingEffect? Vocoder(Func<string, string> text, VocoderInput input, int channels, StreamTiming? timing = null)
+    {
+        ArgumentNullException.ThrowIfNull(text);
+        ArgumentNullException.ThrowIfNull(input);
+        if ((text("enabled") ?? string.Empty).Trim().Trim('"') == "off") return new PassStream("vocoder");
+        if (Engine.Vocoder.Settings.Of(text) != input.Settings) return null;   // the scales belong to other settings: measure again
+        IStreamingEffect made = new VocoderStream(input, Math.Clamp(channels, 1, 2));
+        return timing is not null && timing.DeviceRate != timing.SongRate ? new OffRateStream(made) : made;
+    }
+
+    // the crossfade: a faded out and b (the second input) faded in by the fade engine's amounts per song sample; null without the song's clock
+    private static CrossfadeStream? Crossfade(Func<string, string> T, int c, StreamTiming? timing)
+    {
+        string start = T("start"), span = T("length"), shape = T("shape");
+        LiveCurve? outCurve = LiveCurve.Of(Fades.Expression(false, start, span, shape), timing, v => v, fades: true);
+        LiveCurve? inCurve = LiveCurve.Of(Fades.Expression(true, start, span, shape), timing, v => v, fades: true);
+        return outCurve is null || inCurve is null ? null : new CrossfadeStream(outCurve, inCurve, timing!, c);
+    }
+
+    // the cut without a loop: the stretch from its start plays from frame 0, so the twin reads its input that far ahead (a look-ahead of the start); a loop,
+    // or the last seconds (which need the input's length), play from the take
+    private static CutStream? Cut(Func<string, string> T, int sampleRate, int c)
+    {
+        if (T("loop") == "on" || AudioCut.Seconds(T("last")) is > 0) return null;
+        (int from, int to) = AudioCut.Range(int.MaxValue, sampleRate, T("start"), T("end"), T("first"), T("last"));
+        return new CutStream(from, to, c);
+    }
+
+    // the pitch curve as the delay-line approximation of a constant shift (W34) whose speed follows the curve; null past two octaves either way
+    private static PitchApproxStream? PitchCurve(Func<string, string> T, int sampleRate, int c, StreamTiming? timing)
+    {
+        if (timing is null) return null;
+        int range = Math.Clamp(Ample.Language.Decibels.Hundredths(T("range"), 0), 0, 4800);
+        int CentsOf(int value) => range > 0 ? (int)((long)Math.Clamp(value, -10000, 10000) * range / 10000) : Math.Clamp(value, -4800, 4800);   // value in hundredths
+        try
+        {
+            IReadOnlyList<(long Sample, int Value)> points = Automation.ParseSamples(T("semitones"), timing.SamplesPerBar, timing.SongRate, 100);
+            if (points.Count == 0 || points.Any(p => Math.Abs(CentsOf(p.Value)) > 2400)) return null;
+        }
+        catch (Ample.Core.Abstractions.AmpleException)
+        {
+            return null;
+        }
+
+        return LiveCurve.Of(T("semitones"), timing, CentsOf, fades: false, scale: 100) is { } curve ? new PitchApproxStream(0, sampleRate, c) { Curve = curve, Timing = timing } : null;
+    }
+
+    /// <summary>The crossfade (W24): two inputs at the same take frames, each times its amount, summed and clipped as Build does.</summary>
+    private sealed class CrossfadeStream(LiveCurve outCurve, LiveCurve inCurve, StreamTiming timing, int channels) : IKeyedStreamingEffect
+    {
+        private long take;
+
+        public string BlockType => "crossfade";
+
+        public bool Exact => true;
+
+        public int LatencyFrames => 0;
+
+        public void Process(Span<int> interleaved, int frames) => Process(interleaved, [], frames, take);
+
+        public void Process(Span<int> interleaved, int frames, long takeFrame) => Process(interleaved, [], frames, takeFrame);
+
+        public void Process(Span<int> interleaved, ReadOnlySpan<int> key, int frames, long takeFrame)
+        {
+            take = takeFrame + frames;
+            for (int f = 0; f < frames; f++)
+            {
+                long song = timing.SongSample(takeFrame + f);
+                int fadeOut = outCurve.At(song), fadeIn = inCurve.At(song);
+                for (int ch = 0; ch < channels; ch++)
+                {
+                    int i = (f * channels) + ch;
+                    interleaved[i] = CrossfadeRenderer.Mix(interleaved[i], fadeOut, key.Length > i ? key[i] : 0, fadeIn);
+                }
+            }
+        }
+
+        public void Reset() => take = 0;
+    }
+
+    /// <summary>The cut without a loop (W24): output frame o is input frame o + start while that lies in the stretch, else silence; no state, so a seek is exact.</summary>
+    private sealed class CutStream(int from, int to, int channels) : IStreamingEffect
+    {
+        private long take;
+
+        public string BlockType => "cut";
+
+        public bool Exact => true;
+
+        public int LatencyFrames => from;
+
+        public void Process(Span<int> interleaved, int frames) => Process(interleaved, frames, take);
+
+        // the frames come in at the input's take frames, the look-ahead (the start) ahead of the frame that goes out, so the input frame is the one to keep
+        public void Process(Span<int> interleaved, int frames, long takeFrame)
+        {
+            take = takeFrame + frames;
+            for (int f = 0; f < frames; f++)
+            {
+                long at = takeFrame + f;
+                if (at >= from && at < to) continue;
+                for (int ch = 0; ch < channels; ch++) interleaved[(f * channels) + ch] = 0;
+            }
+        }
+
+        public void Reset() => take = 0;
+    }
+
+    /// <summary>
+    /// The vocoder (W29): the carrier in the chain and the voice beside it, the engine's bank a frame at a time, the measured scale and the mix, rounded as
+    /// Build rounds. The noise of the consonants is at the take frame (two draws per frame from the seed), so a seek finds the same noise.
+    /// </summary>
+    private sealed class VocoderStream : IKeyedStreamingEffect
+    {
+        private readonly VocoderInput input;
+        private readonly double[] scales;
+        private readonly int channels;
+        private readonly Vocoder.Bank bank;
+        private readonly double[] x = new double[2];
+        private readonly double[] y = new double[2];
+        private long expected = -1;
+
+        public VocoderStream(VocoderInput input, int channels)
+        {
+            this.input = input;
+            scales = [.. input.Scales];
+            this.channels = channels;
+            bank = new Vocoder.Bank(input.Rate, input.Settings, input.Seed, channels);
+        }
+
+        public string BlockType => "vocoder";
+
+        public bool Exact => true;
+
+        public int LatencyFrames => 0;
+
+        public void Process(Span<int> interleaved, int frames) => Process(interleaved, [], frames, expected < 0 ? 0 : expected);
+
+        public void Process(Span<int> interleaved, int frames, long takeFrame) => Process(interleaved, [], frames, takeFrame);
+
+        public void Process(Span<int> interleaved, ReadOnlySpan<int> key, int frames, long takeFrame)
+        {
+            if (takeFrame != expected)
+            {
+                bank.Reset();
+                bank.SkipNoise(takeFrame);
+            }
+
+            expected = takeFrame + frames;
+            for (int f = 0; f < frames; f++)
+            {
+                int at = f * channels;
+                int left = key.Length > at ? key[at] : 0, right = key.Length > at + channels - 1 ? key[at + channels - 1] : left;
+                for (int ch = 0; ch < channels; ch++) x[ch] = interleaved[at + ch];
+                bank.Step(VocoderRenderer.VoiceOf(left, right, true), x.AsSpan(0, channels), y.AsSpan(0, channels));
+                for (int ch = 0; ch < channels; ch++)
+                {
+                    double scale = scales[Math.Min(ch, scales.Length - 1)];
+                    interleaved[at + ch] = Engine.Vocoder.Round(Engine.Vocoder.Final(x[ch], y[ch], scale, input.Settings));
+                }
+            }
+        }
+
+        public void Reset()
+        {
+            expected = -1;
+            bank.Reset();
+        }
+    }
+}

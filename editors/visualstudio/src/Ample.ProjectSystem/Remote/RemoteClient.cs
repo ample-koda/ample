@@ -34,6 +34,12 @@ public sealed class RemoteOptions
     /// <summary>Gets or sets where the password comes from (the credential store, or a prompt).</summary>
     public System.Func<string?> PasswordProvider { get; set; } = () => null;
 
+    /// <summary>
+    /// Gets or sets where a ready session token comes from (the person's own credential store), instead of a sign-in with a password; null to sign in.
+    /// The server refusing it ends the request (no second try with the same token).
+    /// </summary>
+    public System.Func<string?>? TokenProvider { get; set; }
+
     /// <summary>Gets or sets the waits between attempts after a lost connection (the last one repeats).</summary>
     public System.TimeSpan[] Backoff { get; set; } = [System.TimeSpan.FromSeconds(1), System.TimeSpan.FromSeconds(2), System.TimeSpan.FromSeconds(4), System.TimeSpan.FromSeconds(8)];
 
@@ -71,7 +77,12 @@ public sealed class RemoteClient : System.IDisposable
     public string? BaseUrl => baseUrl;
 
     /// <summary>Sends a request (made by <paramref name="create"/>, called again for a retry) with the session token.</summary>
-    public async System.Threading.Tasks.Task<HttpResponseMessage> SendAsync(System.Func<string, HttpRequestMessage> create, System.Threading.CancellationToken cancellationToken = default)
+    public System.Threading.Tasks.Task<HttpResponseMessage> SendAsync(System.Func<string, HttpRequestMessage> create, System.Threading.CancellationToken cancellationToken = default) =>
+        SendAsync(create, HttpCompletionOption.ResponseContentRead, cancellationToken);
+
+    /// <summary>Sends a request with the session token; with <see cref="HttpCompletionOption.ResponseHeadersRead"/> the body is read as a stream (a big file).</summary>
+    public async System.Threading.Tasks.Task<HttpResponseMessage> SendAsync(
+        System.Func<string, HttpRequestMessage> create, HttpCompletionOption completion, System.Threading.CancellationToken cancellationToken = default)
     {
         System.Exception? last = null;
         for (int attempt = 0; attempt < options.Attempts; attempt++)
@@ -81,10 +92,16 @@ public sealed class RemoteClient : System.IDisposable
                 await EnsureConnectedAsync(cancellationToken).ConfigureAwait(false);
                 HttpRequestMessage request = create(baseUrl!);
                 request.Headers.Add("X-Ample-Token", token);
-                HttpResponseMessage response = await http.SendAsync(request, cancellationToken).ConfigureAwait(false);
+                HttpResponseMessage response = await http.SendAsync(request, completion, cancellationToken).ConfigureAwait(false);
                 if (response.StatusCode == HttpStatusCode.Unauthorized)
                 {
                     response.Dispose();
+                    if (options.TokenProvider is not null)
+                    {
+                        token = null;   // the next request asks the provider again (a new token may have been set); this one is not tried a second time
+                        throw new RemoteAuthException("The server refused the session token; set a new one.");
+                    }
+
                     token = null;   // expired: log in again once, with the same attempt count
                     Report("The session ended; signing in again.");
                     continue;
@@ -191,6 +208,11 @@ public sealed class RemoteClient : System.IDisposable
                 {
                     baseUrl = DirectAddress(options.Url);
                 }
+            }
+
+            if (token is null && options.TokenProvider is { } given)
+            {
+                token = given() ?? throw new RemoteAuthException("There is no session token for this server; fill it in first.");
             }
 
             if (token is null)

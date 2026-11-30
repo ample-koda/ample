@@ -9,6 +9,7 @@ using Ample.Audio.Engine;
 using Ample.Audio.Instruments;
 using Ample.Audio.Midi;
 using Ample.Audio.Random;
+using Ample.Audio.Streaming;
 using Ample.Core.Abstractions;
 using Ample.Language;
 using Ample.Storage.Takes;
@@ -389,7 +390,7 @@ public sealed class BuildEngine(Takebank bank, SpecData spec, Guid projectId, st
         int rate = preview ? PreviewRate : FullRate;
         double tempo = doc.Project?.Tempo ?? 92;
         long tempoMilli = (long)(tempo * 1000 + 0.5);
-        Dictionary<string, ModuleMidiSource> midiModules = ReadMidiModules(doc, tempoMilli, options.ModuleSources);
+        Dictionary<string, ModuleMidiSource> midiModules = ReadMidiModules(projectRoot, doc, tempoMilli, options.ModuleSources);
         Dictionary<string, IBlockRenderer> renderers = [];
         foreach (IBlockRenderer r in BuiltInRenderers.All.Concat(options.ExtraRenderers ?? []))
         {
@@ -948,7 +949,7 @@ public sealed class BuildEngine(Takebank bank, SpecData spec, Guid projectId, st
         return copy;
     }
 
-    private Dictionary<string, ModuleMidiSource> ReadMidiModules(AmpleDocument doc, long tempoMilli, IReadOnlyDictionary<string, string>? sourceOverrides)
+    private static Dictionary<string, ModuleMidiSource> ReadMidiModules(string projectRoot, AmpleDocument doc, long tempoMilli, IReadOnlyDictionary<string, string>? sourceOverrides)
     {
         Dictionary<string, ModuleMidiSource> modules = new(StringComparer.Ordinal);
         foreach (string line in doc.Text.Replace("\r\n", "\n", StringComparison.Ordinal).Split('\n'))
@@ -993,6 +994,29 @@ public sealed class BuildEngine(Takebank bank, SpecData spec, Guid projectId, st
             modules[instance] = new ModuleMidiSource(name, instance, relative, hash, ppq, events, [.. tempos.Select(entry => new SmfTempo(entry.Key, entry.Value))]);
         }
         return modules;
+    }
+
+    /// <summary>The module MIDI a SoundFont block of a module plays, as the build gives it to the renderer; null for any other block (Z83: the live twin reads the same).</summary>
+    /// <param name="projectRoot">The project.</param>
+    /// <param name="doc">The parsed song.</param>
+    /// <param name="block">The block.</param>
+    /// <param name="moduleSources">Unsaved module sources, or null.</param>
+    /// <param name="timing">Where the take sits in the song (its rate and bar length are the twin's).</param>
+    /// <param name="barCount">The bars of the take.</param>
+    /// <returns>The data, or null.</returns>
+    public static ModuleMidiTwin? ModuleMidiFor(string projectRoot, AmpleDocument doc, BlockNode block, IReadOnlyDictionary<string, string>? moduleSources, StreamTiming timing, int barCount)
+    {
+        ArgumentNullException.ThrowIfNull(doc);
+        ArgumentNullException.ThrowIfNull(block);
+        ArgumentNullException.ThrowIfNull(timing);
+        if (block.Type != "gm") return null;
+        long tempoMilli = (long)((doc.Project?.Tempo ?? 92) * 1000 + 0.5);
+        Dictionary<string, ModuleMidiSource> modules = ReadMidiModules(projectRoot, doc, tempoMilli, moduleSources);
+        if (FindMidiModule(block, modules) is not { } module) return null;
+        int samplesPerBar = timing.DeviceRate == timing.SongRate ? timing.SamplesPerBar : (int)((long)timing.SamplesPerBar * timing.DeviceRate / timing.SongRate);
+        int firstBar = timing.FirstBar + BlockTiming.Origin(block, doc, []) - 1;
+        IReadOnlyList<MidiPerformanceEvent> events = PerformanceEvents(block, module, timing.DeviceRate, samplesPerBar, firstBar, Math.Max(1, barCount));
+        return new ModuleMidiTwin(module.Ppq, module.Tempos, events);
     }
 
     private static ModuleMidiSource? FindMidiModule(BlockNode block, IReadOnlyDictionary<string, ModuleMidiSource> modules)
