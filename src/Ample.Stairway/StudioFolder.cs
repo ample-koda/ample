@@ -217,10 +217,14 @@ public static class StudioFolder
     }
 
     // the earlier folder is the folder of this run, so this instance holds a lease on it: another Stairway that starts meanwhile does not move it away
-    private static MigrationReport Failed(string localAppData, string earlier, string why) =>
-        new(FolderMigration.Failed, earlier,
-            $"Stairway could not take over your earlier settings folder ({why}). It uses {earlier} for now and tries again the next time it starts; nothing was changed there.",
-            FolderLease.Acquire(localAppData));
+    private static MigrationReport Failed(string localAppData, string earlier, string why)
+    {
+        FolderLease? held = FolderLease.Acquire(localAppData);
+        string unprotected = held is null ? " It could not mark that folder as in use, so close every other Stairway window before you start one again." : string.Empty;
+        return new(FolderMigration.Failed, earlier,
+            $"Stairway could not take over your earlier settings folder ({why}). It uses {earlier} for now and tries again the next time it starts; nothing was changed there.{unprotected}",
+            held);
+    }
 
     /// <summary>The name of the mutex that makes starts take turns (a test holds it from another process).</summary>
     /// <param name="localAppData">The local application data folder.</param>

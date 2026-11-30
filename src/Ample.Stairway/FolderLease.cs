@@ -10,16 +10,34 @@ namespace Ample.Stairway;
 /// </summary>
 public sealed class FolderLease : IDisposable
 {
-    private readonly FileStream stream;
+    private readonly FileStream? stream;
+    private readonly EventWaitHandle? marker;
 
     private FolderLease(FileStream stream) => this.stream = stream;
+
+    private FolderLease(EventWaitHandle marker) => this.marker = marker;
 
     /// <summary>The folder of the lease files.</summary>
     /// <param name="localAppData">The local application data folder.</param>
     /// <returns>The folder (not made).</returns>
     internal static string FolderOf(string localAppData) => Path.Combine(localAppData, "ample", "stairway-leases");
 
-    /// <summary>Makes a lease; null when the file cannot be made (the instance then works in the folder without protection and the notice says so).</summary>
+    /// <summary>
+    /// The names of the marker that stands in for a lease file when no file can be made (a folder that cannot be written): a named object that exists as long as one instance holds it, so
+    /// it also ends with a crash. The first name is for all Windows sessions of the person, the second for this session only (a restricted account may not make the first).
+    /// </summary>
+    /// <param name="localAppData">The local application data folder.</param>
+    /// <returns>The names, in the order they are tried.</returns>
+    internal static string[] MarkerNames(string localAppData)
+    {
+        string key = StudioFolder.KeyOf(localAppData);
+        return ["Global\\ample-stairway-lease-" + key, "Local\\ample-stairway-lease-" + key];
+    }
+
+    /// <summary>
+    /// Makes a lease: a file of its own, or, when no file can be made, a named marker that other starts look for. Null only when neither can be made; the instance then works in the folder
+    /// without protection (the notice says so).
+    /// </summary>
     /// <param name="localAppData">The local application data folder.</param>
     /// <returns>The lease.</returns>
     internal static FolderLease? Acquire(string localAppData)
@@ -33,8 +51,25 @@ public sealed class FolderLease : IDisposable
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
-            return null;
+            return AcquireMarker(localAppData);
         }
+    }
+
+    private static FolderLease? AcquireMarker(string localAppData)
+    {
+        foreach (string name in MarkerNames(localAppData))
+        {
+            try
+            {
+                return new FolderLease(new EventWaitHandle(false, EventResetMode.ManualReset, name));
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or WaitHandleCannotBeOpenedException or ArgumentException)
+            {
+                // this name cannot be made (no rights, or another kind of object has it): the next one
+            }
+        }
+
+        return null;
     }
 
     /// <summary>
@@ -45,9 +80,9 @@ public sealed class FolderLease : IDisposable
     /// <returns>True when another instance uses the earlier folder.</returns>
     internal static bool InUse(string localAppData)
     {
+        bool held = MarkerHeld(localAppData);
         string folder = FolderOf(localAppData);
-        if (!Directory.Exists(folder)) return false;
-        bool held = false;
+        if (!Directory.Exists(folder)) return held;
         foreach (string path in Directory.EnumerateFiles(folder, "*.lease"))
         {
             try
@@ -70,6 +105,36 @@ public sealed class FolderLease : IDisposable
         return held;
     }
 
+    // a marker that exists is held by a live instance (the system removes it when the last holder ends); one that cannot be looked at for lack of rights counts as held
+    private static bool MarkerHeld(string localAppData)
+    {
+        foreach (string name in MarkerNames(localAppData))
+        {
+            try
+            {
+                if (EventWaitHandle.TryOpenExisting(name, out EventWaitHandle? probe))
+                {
+                    probe.Dispose();
+                    return true;
+                }
+            }
+            catch (UnauthorizedAccessException)
+            {
+                return true;
+            }
+            catch (Exception ex) when (ex is IOException or WaitHandleCannotBeOpenedException or ArgumentException)
+            {
+                // not a marker of ours that can be looked at: not held through this name
+            }
+        }
+
+        return false;
+    }
+
     /// <summary>Lets go of the earlier folder: another Stairway may take it over now.</summary>
-    public void Dispose() => stream.Dispose();
+    public void Dispose()
+    {
+        stream?.Dispose();
+        marker?.Dispose();
+    }
 }

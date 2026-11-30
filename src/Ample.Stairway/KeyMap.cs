@@ -46,7 +46,7 @@ public static class KeyMap
         new("export-audio", "Export the song audio (WAV, FLAC or MP3)", "Ctrl+R", InText: true),
         new("build-alt", "Build (second keys)", "Ctrl+Shift+B", InText: true),
         new("play-live", "Play in the chosen mode (without the debugger)", "Ctrl+F5", InText: true),
-        new("play-mode", "Switch the play mode (Build, Fuse, Pulse)", "L", InText: false, InEditor: false),
+        new("play-mode", Experimental.Enabled ? "Switch the play mode (Build, Fuse, Pulse)" : "Switch the play mode (Build, Fuse)", "L", InText: false, InEditor: false),
         new("view-properties", "Show or hide Properties", "F4", InText: true),
         new("view-explorer", "Show Solution Explorer", "Ctrl+Alt+L", InText: true),
         new("view-toolbox", "Show the Toolbox", "Ctrl+Alt+X", InText: true),
