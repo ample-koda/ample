@@ -129,7 +129,8 @@ public sealed class FusePlaybackTests
         for (int i = 1; i < got.Length; i++) Assert.True(Math.Abs(got[i] - got[i - 1]) < 0.01f, $"a step of {got[i] - got[i - 1]} at {i}");
     }
 
-    [Fact(Skip = "fails in the tree this one was made from as well; not understood yet")]
+    [Fact(Skip = "flaky: about 1 run in 10 fails when other test classes run at the same time (0 of 40 alone), also in the tree this was made from; "
+        + "a wider time window does not help, so it is not the 150 ms retry; a race between a seek and the feeder thread of TakeStream is suspected, not proven (follow-up issue)")]
     public void A_swap_whose_boundary_passed_moves_on_instead_of_jumping()
     {
         using TakeStream first = new(Ramp(96_000), Rate, 1);

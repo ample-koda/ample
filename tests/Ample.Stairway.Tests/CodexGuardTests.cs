@@ -30,4 +30,46 @@ public sealed class CodexGuardTests
             Directory.Delete(home, recursive: true);
         }
     }
+
+    [Fact]
+    public void A_server_with_a_quoted_name_is_switched_off_with_a_quoted_key()
+    {
+        string home = Home("[mcp_servers.\"my server\"]\ncommand = \"x\"\n[mcp_servers.'other one'.env]\n# [mcp_servers.commented]\n");
+        try
+        {
+            string[] arguments = CodexGuard.Arguments(home);
+            Assert.Contains("mcp_servers.\"my server\".enabled=false", arguments);
+            Assert.Contains("mcp_servers.\"other one\".enabled=false", arguments);
+            Assert.DoesNotContain(arguments, a => a.Contains("commented", StringComparison.Ordinal));
+        }
+        finally
+        {
+            Directory.Delete(home, recursive: true);
+        }
+    }
+
+    [Theory]
+    [InlineData("mcp_servers.sneaky.command = \"x\"\n")]   // a dotted key instead of a section
+    [InlineData("[mcp_servers]\nsneaky = { command = \"x\" }\n")]   // a table of inline tables
+    [InlineData("mcp_servers = { sneaky = { command = \"x\" } }\n")]   // an inline table
+    public void A_form_of_the_configuration_that_is_not_read_stops_the_task_and_never_leaves_a_server_on(string config)
+    {
+        string home = Home(config);
+        try
+        {
+            Assert.Throws<AssistantException>(() => CodexGuard.Arguments(home));
+        }
+        finally
+        {
+            Directory.Delete(home, recursive: true);
+        }
+    }
+
+    private static string Home(string config)
+    {
+        string home = Path.Combine(Path.GetTempPath(), "ample-codexguard-" + Guid.NewGuid().ToString("N")[..8]);
+        Directory.CreateDirectory(home);
+        File.WriteAllText(Path.Combine(home, "config.toml"), config);
+        return home;
+    }
 }

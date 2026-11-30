@@ -6,6 +6,21 @@ namespace Ample.Stairway.Tests;
 /// <summary>Web search and the person's browser (finding 73). Nothing here opens a page or reaches the network.</summary>
 public sealed class AssistantWebTests
 {
+    // the names are looked up in this table, so no test reaches the network
+    private static readonly Dictionary<string, string[]> Names = new(StringComparer.OrdinalIgnoreCase)
+    {
+        ["example.com"] = ["93.184.216.34"],
+        ["localtest.me"] = ["127.0.0.1"],
+        ["127.0.0.1.nip.io"] = ["127.0.0.1"],
+        ["169.254.169.254.sslip.io"] = ["169.254.169.254"],
+        ["mixed.example.net"] = ["93.184.216.34", "10.0.0.5"],
+        ["rebinding.example.net"] = ["::1"],
+        ["empty.example.net"] = [],
+    };
+
+    static AssistantWebTests() => ClaudeAssistantBackend.Resolve = host =>
+        Names.TryGetValue(host, out string[]? found) ? [.. found.Select(System.Net.IPAddress.Parse)] : throw new System.Net.Sockets.SocketException(11001);
+
     private static string Arg(IReadOnlyList<string> args, string name) => args[args.ToList().IndexOf(name) + 1];
 
     [Fact]
@@ -30,6 +45,13 @@ public sealed class AssistantWebTests
     [InlineData("http://[::1]/", false)]
     [InlineData("http://printer/", false)]
     [InlineData("file:///C:/x", false)]
+    [InlineData("http://localtest.me:8080/", false)]   // a plain name that leads to this machine
+    [InlineData("http://127.0.0.1.nip.io/", false)]
+    [InlineData("https://169.254.169.254.sslip.io/latest/meta-data", false)]
+    [InlineData("https://mixed.example.net/", false)]   // one private address among the public ones is enough to refuse
+    [InlineData("https://rebinding.example.net/", false)]
+    [InlineData("https://empty.example.net/", false)]
+    [InlineData("https://does-not-exist.example.net/", false)]   // a name that cannot be looked up
     public void In_manual_mode_only_a_public_page_is_fetched(string url, bool allowed) =>
         Assert.Equal(allowed, ClaudeAssistantBackend.MayUse(Path.GetTempPath(), "do", "WebFetch", new JsonObject { ["url"] = url }));
 
