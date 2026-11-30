@@ -14,6 +14,12 @@ namespace Ample.Storage.Takes;
 public sealed partial class Takebank
 {
     private static readonly Regex IdPattern = HexId();
+
+    /// <summary>Gets whether a text is the shape of a data or take id (<c>sha256:</c> and 64 lower-case hex digits), the one check before an id is a file name.</summary>
+    /// <param name="id">The text, for example from a server.</param>
+    /// <returns>True for a well-formed id.</returns>
+    public static bool IsId(string? id) => id is not null && IdPattern.IsMatch(id);
+
     private readonly IFileSystem fs;
     private readonly IClock clock;
     private readonly string root;
@@ -887,7 +893,8 @@ public sealed partial class Takebank
         return cmd.ExecuteNonQuery();
     }
 
-    [GeneratedRegex("^sha256:[0-9a-f]{64}$", RegexOptions.None, matchTimeoutMilliseconds: 2000)]
+    // \z, not $: $ also matches before a last line break, so a text of "sha256:", 64 hex digits and a line break passed as an id
+    [GeneratedRegex(@"^sha256:[0-9a-f]{64}\z", RegexOptions.None, matchTimeoutMilliseconds: 2000)]
     private static partial Regex HexId();
 }
 

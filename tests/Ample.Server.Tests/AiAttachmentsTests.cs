@@ -39,6 +39,19 @@ public sealed class AiAttachmentsTests : IDisposable
         Assert.Null(store.Find(null));
     }
 
+    [Theory]
+    [InlineData("0123456789abcdef0123456789abcdef", true)]
+    [InlineData("0123456789abcdef0123456789abcdef\n", false)]
+    [InlineData("0123456789abcdef0123456789abcdef\r\n", false)]
+    [InlineData("0123456789abcdef0123456789abcdef ", false)]
+    [InlineData("0123456789ABCDEF0123456789ABCDEF", false)]
+    [InlineData("0123456789abcdef", false)]
+    [InlineData("", false)]
+    public void An_id_is_32_lower_case_hex_digits_and_nothing_after_them(string id, bool expected)
+    {
+        Assert.Equal(expected, AiAttachments.IsId(id));
+    }
+
     [Fact]
     public void Empty_big_and_program_files_are_refused()
     {

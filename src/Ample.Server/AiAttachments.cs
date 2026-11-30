@@ -1,3 +1,4 @@
+using System.Diagnostics.CodeAnalysis;
 using System.Text.RegularExpressions;
 using Ample.Core.Abstractions;
 
@@ -26,8 +27,11 @@ internal sealed partial class AiAttachments(string folder)
     private static readonly HashSet<string> Pictures = new(StringComparer.OrdinalIgnoreCase) { ".png", ".jpg", ".jpeg", ".gif", ".webp" };
     private static readonly HashSet<string> Refused = new(StringComparer.OrdinalIgnoreCase) { ".exe", ".dll", ".bat", ".cmd", ".ps1", ".sh", ".msi", ".com", ".scr", ".vbs", ".js", ".jar", ".lnk", ".app" };
 
-    [GeneratedRegex("^[0-9a-f]{32}$", RegexOptions.None, matchTimeoutMilliseconds: 1000)]
+    [GeneratedRegex(@"^[0-9a-f]{32}\z", RegexOptions.None, matchTimeoutMilliseconds: 1000)]
     private static partial Regex IdPattern();
+
+    /// <summary>Whether this text is an attachment id: 32 lower-case hex digits and nothing after them (a closing <c>$</c> would let one trailing line break through).</summary>
+    internal static bool IsId([NotNullWhen(true)] string? id) => id is not null && IdPattern().IsMatch(id);
 
     /// <summary>A file name that is safe to keep: no folders, no odd characters, at most 80 characters, and a name when there was none.</summary>
     public static string CleanName(string? name)
@@ -127,7 +131,7 @@ internal sealed partial class AiAttachments(string folder)
     /// <summary>The attachment with this id, or null (an unknown or damaged id is never an error: the message just goes without it).</summary>
     public AiAttachment? Find(string? id)
     {
-        if (id is null || !IdPattern().IsMatch(id)) return null;
+        if (!IsId(id)) return null;
         string dir = System.IO.Path.Combine(folder, id);
         if (!Directory.Exists(dir)) return null;
         string? file = Directory.EnumerateFiles(dir).FirstOrDefault();
@@ -145,7 +149,7 @@ internal sealed partial class AiAttachments(string folder)
         {
             try
             {
-                if (IdPattern().IsMatch(System.IO.Path.GetFileName(dir)) && Directory.GetCreationTimeUtc(dir) < limit) Directory.Delete(dir, true);
+                if (IsId(System.IO.Path.GetFileName(dir)) && Directory.GetCreationTimeUtc(dir) < limit) Directory.Delete(dir, true);
             }
             catch (IOException)
             {
