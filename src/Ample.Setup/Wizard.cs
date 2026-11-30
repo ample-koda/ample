@@ -420,7 +420,14 @@ namespace Ample.Setup
                     var d = (Dictionary<string, object>)o;
                     Finding f = new Finding { Level = Field(d, "level"), Name = Field(d, "name"), Detail = Field(d, "detail"), Hint = Field(d, "hint") };
                     if (d.ContainsKey("fix") && d["fix"] is Dictionary<string, object> fx)
-                        f.Fix = new Fix { Kind = Field(fx, "kind"), Id = Field(fx, "id"), Title = Field(fx, "title"), Scope = Field(fx, "scope").Length > 0 ? Field(fx, "scope") : null, SizeMb = fx.ContainsKey("sizeMb") ? Convert.ToInt32(fx["sizeMb"]) : 0, Admin = fx.ContainsKey("admin") && Convert.ToBoolean(fx["admin"]) };
+                        f.Fix = new Fix
+                        {
+                            Kind = Field(fx, "kind"), Id = Field(fx, "id"), Title = Field(fx, "title"),
+                            Scope = Field(fx, "scope").Length > 0 ? Field(fx, "scope") : null,
+                            SizeMb = fx.ContainsKey("sizeMb") ? Convert.ToInt32(fx["sizeMb"]) : 0,
+                            Admin = fx.ContainsKey("admin") && Convert.ToBoolean(fx["admin"]),
+                            Preselect = fx.ContainsKey("preselect") && Convert.ToBoolean(fx["preselect"]),
+                        };
                     // ffmpeg is how the web studio exports mp3; the Windows studio has its own encoder (LAME, next to it): without the web studio it is not a thing to fix
                     if (!webPresent && f.Name.StartsWith("ffmpeg", StringComparison.Ordinal)) continue;
                     list.Add(f);
@@ -534,7 +541,7 @@ namespace Ample.Setup
                     Tag = f.Fix, AutoSize = false, Size = new Size(476, 40), Location = new Point(22, textHeight + 2),
                     CheckAlign = ContentAlignment.TopLeft, TextAlign = ContentAlignment.TopLeft,
                     ForeColor = f.Fix.Admin ? Warn : Ink,
-                    Checked = f.Fix.Kind == "pack" && f.Fix.Id == "soundfont",
+                    Checked = (f.Fix.Kind == "pack" && f.Fix.Id == "soundfont") || f.Fix.Preselect,
                 };
                 box.CheckedChanged += (s, e) => UpdateShield();
                 if (IsRuntimeFix(f.Fix)) box.CheckedChanged += (s, e) => KeepOneRuntimeChoice(box);

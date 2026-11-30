@@ -17,6 +17,7 @@ namespace Ample.Setup
         internal string Scope;     // winget: "user" or "machine"
         internal int SizeMb;
         internal bool Admin;       // needs administrator permission (a UAC prompt)
+        internal bool Preselect;   // the check ticks it for the person (an update of koda-browser that AMPLE itself made out of date); never set for an optional first download
 
         /// <summary>The form that is passed to the elevated copy of the wizard.</summary>
         internal string Key { get { return Kind + "|" + Id + "|" + (Scope ?? ""); } }

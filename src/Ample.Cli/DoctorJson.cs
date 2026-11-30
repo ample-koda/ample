@@ -18,7 +18,24 @@ internal static class DoctorJson
     internal sealed record Item(string Level, string Name, string Detail, string Hint, Fix? Fix);
 
     /// <summary>A fix the setup wizard can run.</summary>
-    internal sealed record Fix(string Kind, string Id, string Title, int SizeMb, bool Admin, string? Scope = null);
+    internal sealed record Fix(string Kind, string Id, string Title, int SizeMb, bool Admin, string? Scope = null, bool? Preselect = null);
+
+    /// <summary>The version of this AMPLE (without the build metadata), as the packs are named after it.</summary>
+    internal static string ProgramVersion() =>
+        (typeof(DoctorJson).Assembly.GetCustomAttributes(typeof(System.Reflection.AssemblyInformationalVersionAttribute), false)
+            .OfType<System.Reflection.AssemblyInformationalVersionAttribute>().FirstOrDefault()?.InformationalVersion ?? "0").Split('+')[0];
+
+    /// <summary>
+    /// The finding for koda-browser: missing (download), installed by an older AMPLE (update, ticked for the person: <c>Preselect</c>) or current (nothing to do). The optional
+    /// Audiveris is never ticked for the person.
+    /// </summary>
+    internal static Item BrowserItem(string home, string current)
+    {
+        (string level, string text, string hint, bool update) = AssistantCheck.BrowserStatus(home, current);
+        if (level == "ok") return new Item(Level(level), "assistant browser (koda-browser)", text, hint, null);
+        string title = update ? "Update koda-browser (the browser driver and Chromium, a few hundred MB)" : "Download koda-browser (the browser driver and Chromium, a few hundred MB)";
+        return new Item(Level(level), "assistant browser (koda-browser)", text, hint, new Fix("pack", "koda-browser", title, 400, false, null, update ? true : null));
+    }
 
     /// <summary>Builds the findings as JSON.</summary>
     internal static string Build(string project, bool environment, bool assistant, bool packs = false)
@@ -28,8 +45,7 @@ internal static class DoctorJson
         {
             (string level, string text, string fix) = AssistantCheck.Run();
             items.Add(new Item(Level(level), "assistant (Codex)", text, fix, null));
-            (string browserLevel, string browserText, string browserFix) = AssistantCheck.Browser(AmpleHome.DefaultPath());
-            items.Add(new Item(Level(browserLevel), "assistant browser (koda-browser)", browserText, browserFix, browserLevel == "ok" ? null : new Fix("pack", "koda-browser", "Download koda-browser (the browser driver and Chromium, a few hundred MB)", 400, false)));
+            items.Add(BrowserItem(AmpleHome.DefaultPath(), ProgramVersion()));
         }
 
         if (environment)
