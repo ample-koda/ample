@@ -221,6 +221,8 @@ namespace Ample.Setup
                 : mode == "update" ? "Apply the update to the running AMPLE and open the studio"
                 : "Restart AMPLE so the changes apply, and open the studio";
             startAmple.Checked = true; startAmple.AutoSize = true; startAmple.ForeColor = Ink; startAmple.Location = new Point(0, 8);
+            // the Windows studio cannot start without the runtime it needs: the option is shown but not offered, as the tray hub's is (the note below says what to do)
+            if (!webPresent && nativePresent && !runtimeOk) { startAmple.Checked = false; startAmple.AutoCheck = false; }
             startHub.Text = "Start the AMPLE tray hub (a tray icon to start, stop and restart AMPLE)";
             startHub.Checked = runtimeOk && hubPresent; startHub.AutoCheck = runtimeOk && hubPresent; startHub.AutoSize = true; startHub.ForeColor = Ink; startHub.Location = new Point(0, 44);
             restartNote.AutoSize = false; restartNote.Size = new Size(520, 36); restartNote.Location = new Point(0, 28);
