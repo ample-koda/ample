@@ -521,7 +521,10 @@ namespace Ample.Setup
             string glyph = f.Level == "ok" ? "✓" : f.Level == "note" ? "i" : "✕";
             string detail = f.Detail;
             bool choice = f.Fix != null && (f.Level != "ok" || f.Fix.Kind == "pack-remove");   // a sound pack that is installed offers its removal (unticked)
-            string text = f.Name + (detail.Length > 0 && f.Level != "ok" ? ": " + detail : "")
+            // an extra that is installed says which version it is (the detail of the three is the version, or a short line with it); the other fine rows stay short
+            bool extra = f.Name.StartsWith("Audiveris", StringComparison.Ordinal) || f.Name.StartsWith("General MIDI sound font", StringComparison.Ordinal)
+                || f.Name.StartsWith("assistant browser", StringComparison.Ordinal);
+            string text = f.Name + (detail.Length > 0 && (f.Level != "ok" || extra) ? ": " + detail : "")
                 + (f.Hint.Length > 0 && f.Level != "ok" ? "\r\nHint: " + f.Hint : "");
             healthReport.AppendLine("[" + f.Level + "] " + text.Replace("\r\n", " | "));
             int textHeight = Math.Max(22, TextRenderer.MeasureText(text, Font, new Size(478, 0), TextFormatFlags.WordBreak).Height + 4);

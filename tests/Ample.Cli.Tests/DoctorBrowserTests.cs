@@ -91,6 +91,7 @@ public sealed class DoctorBrowserTests
             Assert.Contains("0.1.30", text, StringComparison.Ordinal);
             Assert.False(AssistantCheck.BrowserStatus(same, "0.1.31").Update);
             Assert.Equal("ok", AssistantCheck.BrowserStatus(same, "0.1.31").Level);
+            Assert.StartsWith("version 0.1.31:", AssistantCheck.BrowserStatus(same, "0.1.31").Text, StringComparison.Ordinal);
             Assert.True(AssistantCheck.BrowserStatus(none, "0.1.31").Update);   // an install from before the stamp: cannot be shown to be current
             Assert.False(AssistantCheck.BrowserStatus(old, null).Update);       // nothing to compare with: as before
         }

@@ -52,6 +52,11 @@ internal static class AssistantCheck
         }
 
         (string level, string text, string fix) = BrowserOld(home);
+        if (level == "ok" && current is not null && ReadStamp(folder) is { Length: > 0 } version)
+        {
+            text = $"version {version}: koda-browser is installed, Koda can use a web browser when a task needs one.";
+        }
+
         return (level, text, fix, false);
     }
 
