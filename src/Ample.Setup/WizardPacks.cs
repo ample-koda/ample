@@ -100,7 +100,7 @@ namespace Ample.Setup
             int index = pages.IndexOf(wanted);
             if (index < 0) { Close(); return; }   // a page that this installation does not show (the sign-in without the web studio): no picture
             Show(index);
-            for (int i = 0; i < 400 && ((wanted == packsPage && !packsGate.Loaded) || ((wanted == healthPage || wanted == extrasPage) && healthBusy)); i++)
+            for (int i = 0; i < 1200 && ((wanted == packsPage && !packsGate.Loaded) || ((wanted == healthPage || wanted == extrasPage) && healthBusy)); i++)
             {
                 await Task.Delay(100);
             }
