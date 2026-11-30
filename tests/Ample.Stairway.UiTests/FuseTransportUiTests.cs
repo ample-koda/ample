@@ -31,8 +31,9 @@ public sealed class FuseTransportUiTests
         Assert.Equal(ToggleState.On, fuse.Patterns.Toggle.Pattern.ToggleState.Value);
         studio.Menu("Build", "Build and play");
         // with Fuse on, Build and play goes through the master's live chain: its run is in the Build log, or the status says why it built instead
+        // (the header line of the run reads "<kind>: <title>, <time>", so "Fuse: Fuse play: song.amplet, ...")
         bool shown = Retry.WhileFalse(
-            () => studio.Main.FindAllDescendants().Any(e => e.Properties.Name.ValueOrDefault?.StartsWith("Fuse: Fuse play: song.amplet", StringComparison.Ordinal) == true)   // the header line of the run: "<kind>: <title>, <time>"
+            () => studio.Main.FindAllDescendants().Any(e => e.Properties.Name.ValueOrDefault?.StartsWith("Fuse: Fuse play: song.amplet", StringComparison.Ordinal) == true)
                 || studio.StatusText().StartsWith("Fuse play needs a master block", StringComparison.Ordinal),
             TimeSpan.FromSeconds(60),
             TimeSpan.FromMilliseconds(250)).Result;
