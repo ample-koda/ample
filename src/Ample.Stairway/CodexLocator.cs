@@ -63,9 +63,9 @@ internal static class CodexLocator
                         return (exe, []);
                     }
 
-                    if (File.Exists(Path.Combine(dir, "codex.cmd")) && PackageScript(dir) is { } script)
+                    if (File.Exists(Path.Combine(dir, "codex.cmd")) && PackageScript(dir) is { } script && Node(dir, searchPath) is { } runner)
                     {
-                        return Node(dir, searchPath) is { } runner ? (runner, [script]) : null;
+                        return (runner, [script]);   // no node with a full path: this entry is no use, the next one may be
                     }
                 }
                 else
@@ -75,7 +75,8 @@ internal static class CodexLocator
                     {
                         if (PackageScript(Path.GetDirectoryName(exe)!) is { } script && exe.Contains("node", StringComparison.OrdinalIgnoreCase))
                         {
-                            return Node(dir, searchPath) is { } runner ? (runner, [script]) : null;
+                            if (Node(dir, searchPath) is { } runner) return (runner, [script]);
+                            continue;
                         }
 
                         return (exe, []);

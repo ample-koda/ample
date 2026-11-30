@@ -40,7 +40,7 @@ public static partial class CodexGuard
             foreach (string line in File.ReadLines(config))
             {
                 string text = line.TrimStart();
-                if (text.StartsWith('#') || !text.Contains("mcp_servers", StringComparison.Ordinal)) continue;
+                if (!NamesServers().IsMatch(text)) continue;   // only a line that begins with the key (or the table) of the servers; a comment or a word inside a value is not one
                 Match header = Header().Match(text);
                 if (header.Success) names.Add(header.Groups[1].Success ? header.Groups[1].Value : header.Groups[2].Success ? header.Groups[2].Value : header.Groups[3].Value);
                 else
@@ -64,6 +64,10 @@ public static partial class CodexGuard
 
     [GeneratedRegex(@"^[A-Za-z0-9_-]+\z", RegexOptions.CultureInvariant)]
     private static partial Regex Bare();
+
+    // a table header or a key at the start of a line: [mcp_servers..., [[mcp_servers..., [ "mcp_servers"..., mcp_servers = ..., mcp_servers.x = ...
+    [GeneratedRegex(@"^\[*\s*[""']?mcp_servers", RegexOptions.CultureInvariant)]
+    private static partial Regex NamesServers();
 
     [GeneratedRegex(@"^\[mcp_servers\.(?:""([^""\r\n]+)""|'([^'\r\n]+)'|([A-Za-z0-9_-]+))(?:\]|\.)", RegexOptions.CultureInvariant)]
     private static partial Regex Header();
