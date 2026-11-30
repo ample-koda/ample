@@ -1,0 +1,1006 @@
+using System.Globalization;
+using System.Windows;
+using System.Windows.Input;
+using System.Windows.Media;
+using Ample.Language;
+
+namespace Ample.Stairway;
+
+/// <summary>
+/// The mixer of a song: one strip per input lane of every mixer and bus block (named after the block that feeds the lane), one strip for the bus itself
+/// (its own gain, mute and solo) and a master meter at the end. A strip has a fader (-60 to +12 dB, in tenths), a pan control (-32 to 32), M and S and a
+/// level meter. Drawn with the drawing context like the piano roll. The text stays the truth: a finished change raises <see cref="ParameterChanged"/> with
+/// the block, the parameter and its whole new value (a list parameter such as <c>gains</c> is written complete, <c>0 -6 0</c>), and the host writes it.
+/// Only the master meter moves: the input lanes have an empty meter box for now (per-lane levels are not measured).
+/// </summary>
+public sealed class MixerView : FrameworkElement
+{
+    private static readonly Brush Back = Frozen(new SolidColorBrush(StudioTheme.Rgb(0x1E, 0x1E, 0x1E)));
+    private static readonly Brush StripBack = Frozen(new SolidColorBrush(StudioTheme.Rgb(0x25, 0x25, 0x26)));
+    private static readonly Brush ControlBack = Frozen(new SolidColorBrush(StudioTheme.Rgb(0x1B, 0x1B, 0x1C)));
+    private static readonly Brush TextBrush = Frozen(new SolidColorBrush(StudioTheme.Rgb(0xF1, 0xF1, 0xF1)));
+    private static readonly Brush DimBrush = Frozen(new SolidColorBrush(StudioTheme.Rgb(0x9D, 0x9D, 0x9D)));
+    private static readonly Brush AccentBrush = Frozen(new SolidColorBrush(StudioTheme.Rgb(0x00, 0x7A, 0xCC)));
+    private static readonly Brush MuteOn = Frozen(new SolidColorBrush(StudioTheme.Rgb(0xC5, 0x4B, 0x3C)));
+    private static readonly Brush SoloOn = Frozen(new SolidColorBrush(StudioTheme.Rgb(0xD7, 0xBA, 0x3D)));
+    private static readonly Brush HotBrush = Frozen(new SolidColorBrush(StudioTheme.Rgb(0xE5, 0x51, 0x40)));
+    private static readonly Brush CapBrush = Frozen(new SolidColorBrush(StudioTheme.Rgb(0xC8, 0xC8, 0xC8)));
+    private static readonly Brush DarkText = Frozen(new SolidColorBrush(StudioTheme.Rgb(0x1E, 0x1E, 0x1E)));
+    private static readonly Pen ChosenPen = Frozen(new Pen(new SolidColorBrush(StudioTheme.Rgb(0x00, 0x7A, 0xCC)), 2));
+    private static readonly Pen LinePen = Frozen(new Pen(new SolidColorBrush(StudioTheme.Rgb(0x3F, 0x3F, 0x46)), 1));
+    private static readonly Pen ZeroPen = Frozen(new Pen(new SolidColorBrush(StudioTheme.Rgb(0x6E, 0x6E, 0x74)), 1));
+    private static readonly Typeface Face = new(new FontFamily("Segoe UI"), FontStyles.Normal, FontWeights.Normal, FontStretches.Normal);
+    private static readonly Typeface BoldFace = new(new FontFamily("Segoe UI"), FontStyles.Normal, FontWeights.SemiBold, FontStretches.Normal);
+
+    private const double StripWidth = 80;
+    private const double Gap = 4;
+    private const double GroupGap = 12;
+    private const double NameHeight = 36;
+    private const double PanTop = 40;
+    private const double PanHeight = 28;   // the pan knob is a circle of this diameter
+    private const double ButtonTop = 72;
+    private const double ButtonHeight = 18;
+    private const double FaderTop = 104;
+    private const double FooterHeight = 24;
+    private const int MinDb = -60;
+    private const int MaxDb = 12;
+
+    /// <summary>The lowest level of a fader, in dB.</summary>
+    public const int MinGain = MinDb;
+
+    /// <summary>The highest level of a fader, in dB.</summary>
+    public const int MaxGain = MaxDb;
+
+    private readonly List<Strip> strips = [];
+
+    // the values of the mix parameters as the song has them (from the last Show, then each change made here), so a change writes the whole list
+    private readonly Dictionary<(string Block, string Name), string> lists = [];
+    private double scrollX;
+    private float masterPeak;      // what the master meter shows (falls back slowly)
+    private AmpleDocument? pending;   // a song that came while a control was dragged: shown when the drag ends
+
+    private Drag drag = Drag.None;
+    private Strip? dragged;
+    private Point downAt;
+    private Point lastAt;      // the pointer while dragging (the value label follows it)
+    private double dragFrom;
+
+    private enum Drag { None, Fader, Pan }
+
+    private enum StripKind { Lane, Bus, Master }
+
+    /// <summary>Raised with block, parameter and the full new value after a control was changed (at the end of a drag, or at once for M and S).</summary>
+    public event Action<string, string, string>? ParameterChanged;
+
+    /// <inheritdoc/>
+    protected override System.Windows.Automation.Peers.AutomationPeer OnCreateAutomationPeer() => new DrawnViewPeer(this, "MixerView");
+
+    private int chosen = -1;      // the strip chosen with the keyboard (or the last one clicked), -1 for none
+    private bool keyboardUsed;    // the focus ring shows after a key, not after a click
+
+    /// <summary>Gets the title of the chosen strip, or null.</summary>
+    public string? ChosenStrip => chosen >= 0 && chosen < strips.Count ? strips[chosen].Title : null;
+
+    /// <summary>Creates the view.</summary>
+    public MixerView()
+    {
+        Focusable = true;
+        FocusVisualStyle = null;
+        ClipToBounds = true;
+    }
+
+    /// <summary>Shows the mixer and bus blocks of a song (or none when <paramref name="doc"/> is null).</summary>
+    public void Show(AmpleDocument? doc)
+    {
+        if (drag != Drag.None)
+        {
+            pending = doc;
+            return;
+        }
+
+        pending = null;
+        strips.Clear();
+        lists.Clear();
+        tints.Clear();
+        if (doc is not null)
+        {
+            foreach (BlockNode source in doc.Blocks)
+            {
+                if (BlockTints.ColourOf(Value(source, "tint")) is { } colour) tints[source.Name] = colour;   // the colour of a block shows on its strip
+            }
+
+            foreach (BlockNode block in doc.Blocks.Where(b => b.Type is "mixer" or "bus"))
+            {
+                AddStrips(block, doc);
+            }
+        }
+
+        strips.Add(new Strip { Kind = StripKind.Master, Block = string.Empty, Title = "Master", Sub = "output", FirstOfGroup = true });
+        stripsStamp++;
+        ClampScroll();
+        InvalidateVisual();
+        StripsChanged?.Invoke();
+    }
+
+    /// <summary>Raised when the place of the lane strips changed (scroll, size, other strips): the effect chips under them follow (E3).</summary>
+    public event Action? ColumnsChanged;
+
+    /// <summary>Gets the lane strips with where they are now (left edge in the view, width): the effect chips are put under them.</summary>
+    public IReadOnlyList<MixerLaneColumn> LaneColumns =>
+        [.. strips.Select((s, i) => (s, i)).Where(t => t.s.Kind == StripKind.Lane && t.s.Index >= 0).Select(t => new MixerLaneColumn(t.s.Block, t.s.Index, StripLeft(t.i), StripWidth))];
+
+    /// <summary>Gets or sets the spec the lanes are read with when the song carries none (the session's).</summary>
+    public SpecData? Spec { get; set; }
+
+    private string columnsKey = string.Empty;
+    private int stripsStamp;
+
+    /// <summary>Raised when the strips or their values changed (a new song, a finished change), for the accessible copy of the mixer.</summary>
+    public event Action? StripsChanged;
+
+    private List<Strip> Controllable() => [.. strips.Where(s => s.Kind != StripKind.Master && !(s.Kind == StripKind.Lane && s.Index < 0))];
+
+    /// <summary>Gets what every strip that has controls holds (not the master), in the order of the strips.</summary>
+    public IReadOnlyList<MixerStripState> StripStates =>
+        [.. Controllable().Select(s => new MixerStripState((s.Title + " " + s.Sub).Trim(), s.Gain, s.Pan, s.Mute, s.Solo, s.Kind == StripKind.Lane))];
+
+    /// <summary>Changes a value of a strip that has controls, as a change made with the mouse or the keyboard would: it is written back to the song.</summary>
+    /// <param name="stripIndex">The index in <see cref="StripStates"/>.</param>
+    /// <param name="what">"gain", "pan", "mute" or "solo".</param>
+    /// <param name="value">The value: dB, pan, or 1 and 0 for on and off.</param>
+    public void SetStripValue(int stripIndex, string what, int value)
+    {
+        List<Strip> list = Controllable();
+        if (stripIndex < 0 || stripIndex >= list.Count) return;
+        Strip s = list[stripIndex];
+        switch (what)
+        {
+            case "gain":
+                double gain = Math.Clamp(value, MinDb, MaxDb);
+                if (s.Gain == gain) return;
+                s.Gain = gain;
+                break;
+            case "pan" when s.Kind == StripKind.Lane:
+                int pan = Math.Clamp(value, -32, 32);
+                if (s.SnapPan) pan = pan <= -16 ? -32 : pan >= 16 ? 32 : 0;
+                if (s.Pan == pan) return;
+                s.Pan = pan;
+                break;
+            case "mute":
+                if (s.Mute == (value != 0)) return;
+                s.Mute = value != 0;
+                break;
+            case "solo":
+                if (s.Solo == (value != 0)) return;
+                s.Solo = value != 0;
+                break;
+            default:
+                return;
+        }
+
+        InvalidateVisual();
+        Commit(s, what);
+    }
+
+    private Dictionary<(string Mixer, int Index), float[]> laneEnvelopes = [];
+    private readonly Dictionary<(string Mixer, int Index), float> laneLevels = [];
+
+    /// <summary>Gives the mixer the level envelopes of the lanes of the song that plays (they come after the build; the meters stay empty until then).</summary>
+    public void SetLaneEnvelopes(Dictionary<(string Mixer, int Index), float[]> envelopes)
+    {
+        laneEnvelopes = envelopes;
+        laneLevels.Clear();
+        InvalidateVisual();
+    }
+
+    /// <summary>Moves the lane meters to a playback position: each shows its lane's peak there after the fader (a muted lane shows nothing) and falls back slowly.</summary>
+    public void SetLanePosition(TimeSpan at)
+    {
+        bool changed = false;
+        foreach (Strip s in strips.Where(s => s.Kind == StripKind.Lane && s.Index >= 0))
+        {
+            (string, int) key = (s.Block, s.Index);
+            float peak = laneEnvelopes.TryGetValue(key, out float[]? envelope) && !s.Mute ? LaneLevels.PeakAt(envelope, at) * (float)Math.Pow(10, s.Gain / 20.0) : 0f;
+            laneLevels.TryGetValue(key, out float old);
+            float next = Math.Max(Math.Clamp(peak, 0f, 1f), old * 0.82f);
+            if (next < 0.0005f) next = 0;
+            if (next == old) continue;
+            laneLevels[key] = next;
+            changed = true;
+        }
+
+        if (changed) InvalidateVisual();
+    }
+
+    /// <summary>Clears the lane meters (nothing plays).</summary>
+    public void ClearLaneLevels()
+    {
+        if (laneLevels.Count == 0) return;
+        laneLevels.Clear();
+        InvalidateVisual();
+    }
+
+    private readonly Dictionary<string, Color> tints = new(StringComparer.Ordinal);
+    private MasterMeasure? masterMeasure;
+    private float masterHold;   // the highest level since the hold was cleared (a click on the master strip clears it)
+
+    /// <summary>Gives the master strip the measurement of the last build (loudness and highest sample); a new build starts the hold again.</summary>
+    public void SetMasterMeasure(MasterMeasure? measure)
+    {
+        masterMeasure = measure;
+        masterHold = 0;
+        InvalidateVisual();
+    }
+
+    /// <summary>Picture mode: a master measurement of a 4 s sine, and the first lane's knob turned to L12 with its value label shown as in a drag.</summary>
+    public void ShowForPicture()
+    {
+        short[] sine = [.. Enumerable.Range(0, 44100 * 4).Select(i => (short)Math.Round(0.7 * 32767 * Math.Sin(2 * Math.PI * 440 * i / 44100)))];
+        SetMasterMeasure(MasterMeasure.Measure(Ample.Audio.Engine.Wav.Encode(sine, 44100)));
+        SetMasterLevel(0.6f);
+        if (strips.FirstOrDefault(s => s.Kind == StripKind.Lane && s.Index >= 0) is { } first)
+        {
+            first.Pan = -12;
+            dragged = first;
+            drag = Drag.Pan;
+            lastAt = new Point(StripLeft(0) + 50, PanTop + 40);
+            InvalidateVisual();
+        }
+    }
+
+    /// <summary>Gets the text of the hold readout of the master ("-1.2 dB"), for a test.</summary>
+    public string MasterHoldText => MasterMeasure.DbText(masterHold);
+
+    /// <summary>Sets the level of what plays now (0..1, the peak of the last buffer; 0 when nothing plays). The meter falls back slowly.</summary>
+    public void SetMasterLevel(float peak)
+    {
+        masterHold = Math.Max(masterHold, Math.Clamp(peak, 0f, 1f));
+        float next = Math.Max(Math.Clamp(peak, 0f, 1f), masterPeak * 0.82f);
+        if (next < 0.0005f) next = 0;
+        if (next == masterPeak) return;
+        masterPeak = next;
+        InvalidateVisual();
+    }
+
+    private void AddStrips(BlockNode block, AmpleDocument doc)
+    {
+        bool bus = block.Type == "bus";
+        foreach (string name in new[] { "gains", "pan", "mutes", "solos", "gain" })
+        {
+            if (Value(block, name) is { } raw) lists[(block.Name, name)] = raw;
+        }
+
+        string? gains = Value(block, "gains"), pans = Value(block, "pan"), mutes = Value(block, "mutes"), solos = Value(block, "solos");
+        List<(int Index, string Source)> lanes = [];
+        foreach (FromLine link in block.Froms.Where(f => !f.Disabled))
+        {
+            // the song writes audio1, the parser keeps the template's internal name in1: both are lane 1
+            int lane = LaneLevels.LaneOf(link.Input);
+            if (lane >= 0) lanes.Add((lane, link.Block));
+        }
+
+        bool first = true;
+        foreach ((int index, string source) in lanes.OrderBy(l => l.Index))
+        {
+            strips.Add(new Strip
+            {
+                Kind = StripKind.Lane,
+                Block = block.Name,
+                Index = index,
+                Title = (doc.Spec ?? Spec) is { } spec ? EffectChain.LaneOf(doc, spec, block.Name, index)?.Source ?? source : source,   // the instrument, not an effect in front (E3)
+                Sub = block.Name + " · " + (index + 1).ToString(CultureInfo.InvariantCulture),
+                Gain = ReadDb(Item(GainItems(gains), index)),
+                Pan = ReadPan(Item(Items(pans), index)),
+                Mute = Item(Items(mutes), index) == "on",
+                Solo = Item(Items(solos), index) == "on",
+                SnapPan = bus,   // a bus places its inputs only left, centre or right
+                FirstOfGroup = first,
+            });
+            first = false;
+        }
+
+        if (bus)
+        {
+            strips.Add(new Strip
+            {
+                Kind = StripKind.Bus,
+                Block = block.Name,
+                Title = block.Name,
+                Sub = "bus",
+                Gain = ReadDb(Value(block, "gain")),
+                Mute = Value(block, "mute")?.Trim() == "on",
+                Solo = Value(block, "solo")?.Trim() == "on",
+                FirstOfGroup = first,
+            });
+        }
+        else if (lanes.Count == 0)
+        {
+            strips.Add(new Strip { Kind = StripKind.Lane, Block = block.Name, Index = -1, Title = block.Name, Sub = "no inputs", FirstOfGroup = true });
+        }
+    }
+
+    // ---------- reading and writing the values ----------
+
+    private static string? Value(BlockNode block, string name) => block.Parameters.LastOrDefault(p => p.Name == name)?.Value;
+
+    private static string Unquote(string text)
+    {
+        string t = text.Trim();
+        return t.Length >= 2 && t[0] == '"' && t[^1] == '"' ? t[1..^1] : t;
+    }
+
+    private static List<string> Items(string? list) =>
+        [.. Unquote(list ?? string.Empty).Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries)];
+
+    /// <summary>The items of a gains list; a separate "dB" word is not an item.</summary>
+    private static List<string> GainItems(string? list) =>
+        [.. Items(list).Where(i => !string.Equals(i, "dB", StringComparison.OrdinalIgnoreCase))];
+
+    private static string? Item(List<string> items, int index) => index >= 0 && index < items.Count ? items[index] : null;
+
+    /// <summary>A level in dB from "-6", "-6dB" or "-6 dB"; a missing or unreadable value is 0 dB.</summary>
+    private static double ReadDb(string? text)
+    {
+        if (text is null) return 0;
+        string t = text.Trim();
+        if (t.EndsWith("dB", StringComparison.OrdinalIgnoreCase)) t = t[..^2].Trim();
+        return double.TryParse(t, NumberStyles.AllowLeadingSign | NumberStyles.AllowDecimalPoint, CultureInfo.InvariantCulture, out double db) && double.IsFinite(db)
+            ? Math.Clamp(Math.Round(db, 1, MidpointRounding.AwayFromZero), MinDb, MaxDb)
+            : 0;
+    }
+
+    private static int ReadPan(string? text) => text?.Trim() switch
+    {
+        null or "c" => 0,
+        "l" => -32,
+        "r" => 32,
+        string t when int.TryParse(t, NumberStyles.AllowLeadingSign, CultureInfo.InvariantCulture, out int p) => Math.Clamp(p, -32, 32),
+        _ => 0,
+    };
+
+    private static string PanText(int pan) => pan switch
+    {
+        <= -32 => "l",
+        0 => "c",
+        >= 32 => "r",
+        _ => pan.ToString(CultureInfo.InvariantCulture),
+    };
+
+    /// <summary>The list with one item replaced (shorter lists are filled with the default first); quotes around the list stay.</summary>
+    private static string WithItem(string? list, bool gainList, int index, string value, string fallback)
+    {
+        List<string> items = gainList ? GainItems(list) : Items(list);
+        while (items.Count <= index) items.Add(fallback);
+        items[index] = value;
+        string joined = string.Join(" ", items);
+        return list is not null && list.Trim().StartsWith('"') ? "\"" + joined + "\"" : joined;
+    }
+
+    private string? CurrentList(string block, string name) => lists.TryGetValue((block, name), out string? v) ? v : null;
+
+    private void Commit(Strip strip, string what)
+    {
+        if (strip.Kind == StripKind.Master || strip.Block.Length == 0) return;
+        if (strip.Kind == StripKind.Bus)
+        {
+            switch (what)
+            {
+                case "gain":
+                    string? old = CurrentList(strip.Block, "gain");
+                    bool plain = old is not null && !old.Contains("dB", StringComparison.OrdinalIgnoreCase);
+                    Raise(strip.Block, "gain", strip.Gain.ToString(CultureInfo.InvariantCulture) + (plain ? string.Empty : " dB"));
+                    break;
+                case "mute":
+                    Raise(strip.Block, "mute", strip.Mute ? "on" : "off");
+                    break;
+                case "solo":
+                    Raise(strip.Block, "solo", strip.Solo ? "on" : "off");
+                    break;
+            }
+
+            return;
+        }
+
+        if (strip.Index < 0) return;
+        (string name, string value, string fallback, bool gainList) = what switch
+        {
+            "gain" => ("gains", strip.Gain.ToString(CultureInfo.InvariantCulture), "0", true),
+            "pan" => ("pan", PanText(strip.Pan), "c", false),
+            "mute" => ("mutes", strip.Mute ? "on" : "off", "off", false),
+            _ => ("solos", strip.Solo ? "on" : "off", "off", false),
+        };
+        Raise(strip.Block, name, WithItem(CurrentList(strip.Block, name), gainList, strip.Index, value, fallback));
+    }
+
+    private void Raise(string block, string name, string value)
+    {
+        StripsChanged?.Invoke();
+        lists[(block, name)] = value;   // a second change before the song is checked again builds on this one
+        ParameterChanged?.Invoke(block, name, value);
+    }
+
+    // ---------- geometry ----------
+
+    private double StripLeft(int i)
+    {
+        double x = Gap;
+        for (int k = 0; k < i; k++) x += StripWidth + Gap + (strips[k + 1].FirstOfGroup ? GroupGap : 0);
+        return x - scrollX;
+    }
+
+    private double ContentWidth => strips.Count == 0 ? 0 : StripLeft(strips.Count - 1) + scrollX + StripWidth + Gap;
+
+    private double FaderBottom => Math.Max(FaderTop + 20, ActualHeight - FooterHeight - 4);
+
+    private double YOfDb(double db) => FaderBottom - ((db - MinDb) / (MaxDb - MinDb) * (FaderBottom - FaderTop));
+
+    private static Rect PanRect(double left) => new(left + 8, PanTop, PanHeight, PanHeight);
+
+    private static Rect MuteRect(double left) => new(left + 8, ButtonTop, (StripWidth - 20) / 2, ButtonHeight);
+
+    private static Rect SoloRect(double left) => new(left + 12 + ((StripWidth - 20) / 2), ButtonTop, (StripWidth - 20) / 2, ButtonHeight);
+
+    private Rect FaderRect(double left) => new(left + 8, FaderTop - 6, 36, FaderBottom - FaderTop + 12);
+
+    private static Rect ClearSoloRect(double left, double bottom) => new(left + 8, bottom - 20, StripWidth - 16, 18);
+
+    private Rect MeterRect(double left, bool wide) =>
+        wide ? new Rect(left + 24, FaderTop, StripWidth - 48, FaderBottom - FaderTop - 24) : new Rect(left + StripWidth - 24, FaderTop, 12, FaderBottom - FaderTop);
+
+    private void ClampScroll() => scrollX = Math.Clamp(scrollX, 0, Math.Max(0, ContentWidth - ActualWidth));
+
+    /// <inheritdoc/>
+    protected override void OnRenderSizeChanged(SizeChangedInfo sizeInfo)
+    {
+        base.OnRenderSizeChanged(sizeInfo);
+        ClampScroll();
+        InvalidateVisual();
+    }
+
+    // ---------- drawing ----------
+
+    /// <inheritdoc/>
+    protected override void OnRender(DrawingContext dc)
+    {
+        // the effect chips under the strips (E3) follow the strips: told only when the scroll, the size or the strips changed, never per frame
+        string columns = string.Create(CultureInfo.InvariantCulture, $"{scrollX:0.#}|{ActualWidth:0}|{strips.Count}|{stripsStamp}");
+        if (columns != columnsKey)
+        {
+            columnsKey = columns;
+            Dispatcher.BeginInvoke(new Action(() => ColumnsChanged?.Invoke()));
+        }
+
+        double w = ActualWidth, h = ActualHeight;
+        dc.DrawRectangle(Back, null, new Rect(0, 0, w, h));
+        if (w <= 0 || h <= 0) return;
+        double dpi = VisualTreeHelper.GetDpi(this).PixelsPerDip;
+        if (strips.Count <= 1)
+        {
+            FormattedText hint = Text("This song has no mixer or bus block yet: add one from the Toolbox and connect tracks to it.", 12, DimBrush, dpi, BoldFace);
+            dc.DrawText(hint, new Point(StripWidth + (Gap * 3) + GroupGap, 12));
+        }
+
+        for (int i = 0; i < strips.Count; i++)
+        {
+            double left = StripLeft(i);
+            if (left > w || left + StripWidth < 0) continue;
+            DrawStrip(dc, strips[i], left, h, dpi);
+            if (i == chosen) dc.DrawRectangle(null, ChosenPen, new Rect(left + 1, 1, StripWidth - 2, h - 2));
+        }
+
+        // E6: the value label of a dragged knob or fader sits right of the pointer, so it reaches into the next strip: drawn after every strip, on top
+        if (drag != Drag.None && dragged is not null) DrawDragValue(dc, dpi);
+
+        if (IsKeyboardFocused && keyboardUsed && chosen < 0) dc.DrawRectangle(null, ChosenPen, new Rect(1, 1, Math.Max(0, w - 2), Math.Max(0, h - 2)));
+    }
+
+    // keyboard: Tab, Shift+Tab, Left and Right choose a strip (Tab past the last one leaves the mixer); Up and Down move the fader of the chosen strip by 1 dB
+    // (with Shift 6 dB), M and S switch mute and solo; every change is written at once, as one edit
+    private bool KeyboardControl(Key key, ModifierKeys mods)
+    {
+        if (strips.Count == 0) return false;
+        bool shift = (mods & ModifierKeys.Shift) != 0;
+        if (key == Key.Tab && (mods & (ModifierKeys.Control | ModifierKeys.Alt)) == 0)
+        {
+            List<int?> order = [.. Enumerable.Range(0, strips.Count).Select(i => (int?)i)];
+            int? next = KeyboardNav.Step(order, chosen >= 0 ? chosen : null, shift);
+            Choose(next ?? -1);
+            return next is not null;
+        }
+
+        if (key is Key.Left or Key.Right && mods == ModifierKeys.None)
+        {
+            Choose(chosen < 0 ? 0 : Math.Clamp(chosen + (key == Key.Right ? 1 : -1), 0, strips.Count - 1));
+            return true;
+        }
+
+        if (chosen < 0 || chosen >= strips.Count) return false;
+        Strip s = strips[chosen];
+        bool editable = s.Kind != StripKind.Master && !(s.Kind == StripKind.Lane && s.Index < 0);
+        if (key is Key.Up or Key.Down && (mods & ~ModifierKeys.Shift) == 0)
+        {
+            if (!editable) return true;
+            double next = Math.Clamp(Math.Round(s.Gain + ((key == Key.Up ? 1 : -1) * (shift ? 6 : 1)), 1), MinDb, MaxDb);
+            if (next != s.Gain)
+            {
+                s.Gain = next;
+                Commit(s, "gain");
+            }
+
+            return true;
+        }
+
+        if (key is Key.M or Key.S && mods == ModifierKeys.None)
+        {
+            if (!editable) return true;
+            if (key == Key.M) s.Mute = !s.Mute;
+            else s.Solo = !s.Solo;
+            Commit(s, key == Key.M ? "mute" : "solo");
+            return true;
+        }
+
+        return false;
+    }
+
+    private void Choose(int index)
+    {
+        chosen = index;
+        System.Windows.Automation.AutomationProperties.SetItemStatus(this, ChosenStrip is { } title ? $"strip {title} {strips[chosen].Sub}" : string.Empty);
+        if (chosen >= 0)
+        {
+            double left = StripLeft(chosen);   // scroll the strip into view
+            if (left < 0) scrollX += left - Gap;
+            else if (left + StripWidth > ActualWidth) scrollX += left + StripWidth + Gap - ActualWidth;
+            ClampScroll();
+        }
+
+        InvalidateVisual();
+    }
+
+    /// <inheritdoc/>
+    protected override void OnGotKeyboardFocus(KeyboardFocusChangedEventArgs e)
+    {
+        base.OnGotKeyboardFocus(e);
+        keyboardUsed = InputManager.Current.MostRecentInputDevice is KeyboardDevice;
+        InvalidateVisual();
+    }
+
+    /// <inheritdoc/>
+    protected override void OnLostKeyboardFocus(KeyboardFocusChangedEventArgs e)
+    {
+        base.OnLostKeyboardFocus(e);
+        InvalidateVisual();
+    }
+
+    private void DrawStrip(DrawingContext dc, Strip s, double left, double h, double dpi)
+    {
+        dc.DrawRectangle(StripBack, LinePen, new Rect(left + 0.5, 0.5, StripWidth - 1, h - 1));
+        if (s.Kind == StripKind.Lane && tints.TryGetValue(s.Title, out Color tint))
+        {
+            dc.DrawRectangle(new SolidColorBrush(tint), null, new Rect(left + 1, 1, StripWidth - 2, 3));   // the colour of the block that feeds the lane
+        }
+
+        FormattedText title = Text(s.Title, 11, TextBrush, dpi, BoldFace, StripWidth - 10);
+        dc.DrawText(title, new Point(left + 5, 4));
+        FormattedText sub = Text(s.Sub, 9, DimBrush, dpi, Face, StripWidth - 10);
+        dc.DrawText(sub, new Point(left + 5, 20));
+
+        if (s.Kind == StripKind.Master)
+        {
+            DrawMeter(dc, MeterRect(left, wide: true), masterPeak);
+            double db = masterPeak > 0 ? 20 * Math.Log10(masterPeak) : double.NegativeInfinity;
+            string level = double.IsFinite(db) && db > -60 ? db.ToString("0.0", CultureInfo.InvariantCulture) + " dB" : "-inf";
+            FormattedText value = Text(level, 10, DimBrush, dpi, Face);
+            dc.DrawText(value, new Point(left + ((StripWidth - value.Width) / 2), h - FooterHeight + 2));
+            // the readouts: the loudness of the built master, its highest sample, and the hold of what played (a click clears it)
+            string peakText = masterMeasure is { } m ? MasterMeasure.DbText(Math.Pow(10, m.PeakDb / 20)) : "-";
+            string[] readouts = [masterMeasure?.LufsText ?? "- LUFS", masterMeasure?.ShortTermText ?? "ST -", "peak " + peakText, masterMeasure?.TruePeakText ?? "TP -",
+                "hold " + MasterMeasure.DbText(masterHold)];
+            for (int i = 0; i < readouts.Length; i++)
+            {
+                FormattedText readout = Text(readouts[i], 9, i == 0 ? TextBrush : DimBrush, dpi, i == 0 ? BoldFace : Face, StripWidth - 8);
+                dc.DrawText(readout, new Point(left + ((StripWidth - readout.Width) / 2), 38 + (i * 13)));
+            }
+
+            if (strips.Any(x => x.Solo))
+            {
+                DrawButton(dc, ClearSoloRect(left, FaderBottom), "Clear solo", false, SoloOn, dpi);   // takes every solo away in one go
+            }
+
+            if (masterHold > 0)
+            {
+                Rect meter = MeterRect(left, wide: true);
+                double holdAt = meter.Bottom - 1 - ((meter.Height - 2) * Math.Clamp((20 * Math.Log10(masterHold) + 60) / 60, 0, 1));
+                dc.DrawLine(new Pen(masterHold > 0.89f ? HotBrush : CapBrush, 1.5), new Point(meter.Left + 1, holdAt), new Point(meter.Right - 1, holdAt));
+            }
+
+            return;
+        }
+
+        if (s.Kind == StripKind.Lane && s.Index < 0) return;   // a mixer without inputs: only its name
+
+        if (s.Kind == StripKind.Lane)
+        {
+            Rect pan = PanRect(left);
+            DrawKnob(dc, pan, s.Pan, drag == Drag.Pan && ReferenceEquals(dragged, s));
+            FormattedText panText = Text(PanLabel(s.Pan), 10, DimBrush, dpi, Face);
+            dc.DrawText(panText, new Point(pan.Right + 6, pan.Top + ((pan.Height - panText.Height) / 2)));
+        }
+
+        DrawButton(dc, MuteRect(left), "M", s.Mute, MuteOn, dpi);
+        DrawButton(dc, SoloRect(left), "S", s.Solo, SoloOn, dpi);
+
+        // the fader: a track with marks every 12 dB and a cap at the level
+        Rect fader = FaderRect(left);
+        double cx = fader.Left + 14;
+        dc.DrawRectangle(ControlBack, LinePen, new Rect(cx - 2, FaderTop, 4, FaderBottom - FaderTop));
+        for (int mark = MinDb; mark <= MaxDb; mark += 12)
+        {
+            double y = Math.Round(YOfDb(mark)) + 0.5;
+            dc.DrawLine(mark == 0 ? ZeroPen : LinePen, new Point(cx + 6, y), new Point(cx + 12, y));
+            FormattedText markText = Text(mark.ToString(CultureInfo.InvariantCulture), 7, DimBrush, dpi, Face);
+            dc.DrawText(markText, new Point(cx + 13, y - (markText.Height / 2)));
+        }
+
+        double capY = YOfDb(s.Gain);
+        dc.DrawRectangle(drag == Drag.Fader && ReferenceEquals(dragged, s) ? AccentBrush : CapBrush, LinePen, new Rect(cx - 10, capY - 5, 20, 10));
+        dc.DrawLine(new Pen(DarkText, 1), new Point(cx - 8, capY), new Point(cx + 8, capY));
+
+        DrawMeter(dc, MeterRect(left, wide: false), s.Kind == StripKind.Lane && laneLevels.TryGetValue((s.Block, s.Index), out float laneLevel) ? laneLevel : null);
+
+        string gain = (s.Gain > 0 ? "+" : string.Empty) + s.Gain.ToString(CultureInfo.InvariantCulture) + " dB";
+        FormattedText gainText = Text(gain, 10, TextBrush, dpi, Face);
+        dc.DrawText(gainText, new Point(left + ((StripWidth - gainText.Width) / 2), h - FooterHeight + 2));
+    }
+
+    /// <summary>
+    /// Gets the pan after one notch of the wheel over a knob: up turns right, by 2 (with Shift by 1); a lane of a bus, which only knows left, centre and right,
+    /// moves one whole place (32), so the wheel also comes back to the centre (a step of 16 snapped back to the side it came from).
+    /// </summary>
+    /// <param name="pan">The pan now, -32 to 32.</param>
+    /// <param name="delta">The wheel's delta (positive is up).</param>
+    /// <param name="snap">Whether the lane snaps to left, centre and right (a bus).</param>
+    /// <param name="fine">Whether Shift is held.</param>
+    public static int WheelPan(int pan, int delta, bool snap, bool fine)
+    {
+        int step = delta > 0 ? 1 : delta < 0 ? -1 : 0;
+        int next = Math.Clamp(pan + (step * (snap ? 32 : fine ? 1 : 2)), -32, 32);
+        return snap ? (next <= -16 ? -32 : next >= 16 ? 32 : 0) : next;
+    }
+
+    /// <summary>Gets the angle in degrees of a knob at a pan value: -135 (full left) through 0 (up, centre) to +135 (full right).</summary>
+    /// <param name="pan">The pan, -32 to 32.</param>
+    public static double KnobAngle(int pan) => Math.Clamp(pan, -32, 32) / 32.0 * 135;
+
+    private static readonly Pen KnobRing = Frozen(new Pen(new SolidColorBrush(StudioTheme.Rgb(0x3F, 0x3F, 0x46)), 2));
+    private static readonly Pen KnobPointer = Frozen(new Pen(new SolidColorBrush(StudioTheme.Rgb(0xF1, 0xF1, 0xF1)), 2) { StartLineCap = PenLineCap.Round, EndLineCap = PenLineCap.Round });
+    private static readonly Pen KnobArc = Frozen(new Pen(new SolidColorBrush(StudioTheme.Rgb(0x00, 0x7A, 0xCC)), 2.5));
+    private static readonly Pen KnobActive = Frozen(new Pen(new SolidColorBrush(StudioTheme.Rgb(0x00, 0x7A, 0xCC)), 2));
+
+    /// <summary>A round knob drawn with a few primitives: a disc, the accent arc from the centre to the value, and a pointer.</summary>
+    private static void DrawKnob(DrawingContext dc, Rect r, int pan, bool active)
+    {
+        Point c = new(r.Left + (r.Width / 2), r.Top + (r.Height / 2));
+        double rad = (r.Width / 2) - 1;
+        dc.DrawEllipse(ControlBack, KnobRing, c, rad, rad);
+        double a = KnobAngle(pan) * Math.PI / 180;
+        if (pan != 0)
+        {
+            Point from = new(c.X, c.Y - rad);
+            Point to = new(c.X + (rad * Math.Sin(a)), c.Y - (rad * Math.Cos(a)));
+            StreamGeometry g = new();
+            using (StreamGeometryContext ctx = g.Open())
+            {
+                ctx.BeginFigure(from, false, false);
+                ctx.ArcTo(to, new Size(rad, rad), 0, false, a > 0 ? SweepDirection.Clockwise : SweepDirection.Counterclockwise, true, false);
+            }
+
+            g.Freeze();
+            dc.DrawGeometry(null, KnobArc, g);
+        }
+
+        dc.DrawLine(active ? KnobActive : KnobPointer, new Point(c.X + (Math.Sin(a) * 2), c.Y - (Math.Cos(a) * 2)),
+            new Point(c.X + (Math.Sin(a) * (rad - 3)), c.Y - (Math.Cos(a) * (rad - 3))));
+    }
+
+    /// <summary>The text a dragged control shows (E6): its value in the units of the control.</summary>
+    /// <param name="fader">True for a fader (dB), false for a pan knob.</param>
+    /// <param name="value">The value.</param>
+    public static string DragText(bool fader, double value) =>
+        fader ? (value > 0 ? "+" : string.Empty) + value.ToString("0.#", CultureInfo.InvariantCulture) + " dB" : PanLabel((int)value);
+
+    /// <summary>Gets the text of the value label shown while a knob or fader is dragged, or null when nothing is dragged.</summary>
+    public string? DragValueText => drag == Drag.None || dragged is null ? null : DragText(drag == Drag.Fader, drag == Drag.Fader ? dragged.Gain : dragged.Pan);
+
+    private void DrawDragValue(DrawingContext dc, double dpi)
+    {
+        FormattedText t = Text(DragValueText ?? string.Empty, 11, DarkText, dpi, BoldFace);
+        double x = Math.Clamp(lastAt.X + 14, 2, Math.Max(2, ActualWidth - t.Width - 10));
+        double y = Math.Clamp(lastAt.Y - 26, 2, Math.Max(2, ActualHeight - t.Height - 8));
+        dc.DrawRoundedRectangle(CapBrush, LinePen, new Rect(x - 4, y - 2, t.Width + 8, t.Height + 4), 3, 3);
+        dc.DrawText(t, new Point(x, y));
+    }
+
+    private static string PanLabel(int pan) => pan switch
+    {
+        0 => "C",
+        < 0 => "L" + (-pan).ToString(CultureInfo.InvariantCulture),
+        _ => "R" + pan.ToString(CultureInfo.InvariantCulture),
+    };
+
+    private static void DrawButton(DrawingContext dc, Rect r, string label, bool on, Brush onBrush, double dpi)
+    {
+        dc.DrawRectangle(on ? onBrush : ControlBack, LinePen, r);
+        FormattedText t = Text(label, 10, on ? DarkText : DimBrush, dpi, BoldFace);
+        dc.DrawText(t, new Point(r.Left + ((r.Width - t.Width) / 2), r.Top + ((r.Height - t.Height) / 2)));
+    }
+
+    /// <summary>A meter box; with a level (0..1 amplitude) it is filled on a scale of -60 to 0 dB, red over -1 dB.</summary>
+    private static void DrawMeter(DrawingContext dc, Rect r, float? peak)
+    {
+        dc.DrawRectangle(ControlBack, LinePen, r);
+        if (peak is not { } p || p <= 0) return;
+        double db = 20 * Math.Log10(p);
+        double fraction = Math.Clamp((db + 60) / 60, 0, 1);
+        double height = (r.Height - 2) * fraction;
+        dc.DrawRectangle(db > -1 ? HotBrush : AccentBrush, null, new Rect(r.Left + 1, r.Bottom - 1 - height, r.Width - 2, height));
+    }
+
+    // ---------- mouse ----------
+
+    /// <inheritdoc/>
+    protected override void OnMouseWheel(MouseWheelEventArgs e)
+    {
+        Point over = e.GetPosition(this);
+        if (drag == Drag.None && StripAt(over) is { } hit && hit.Strip.Kind == StripKind.Lane && hit.Strip.Index >= 0 && PanRect(hit.Left).Contains(over))
+        {
+            // the wheel over a knob turns it (a bus snaps to left, centre, right)
+            SetStripValue(Controllable().IndexOf(hit.Strip), "pan", WheelPan(hit.Strip.Pan, e.Delta, hit.Strip.SnapPan, Keyboard.Modifiers.HasFlag(ModifierKeys.Shift)));
+            e.Handled = true;
+            return;
+        }
+
+        scrollX -= e.Delta / 120.0 * 60;
+        ClampScroll();
+        InvalidateVisual();
+        e.Handled = true;
+    }
+
+    /// <inheritdoc/>
+    protected override void OnMouseDown(MouseButtonEventArgs e)
+    {
+        Focus();
+        keyboardUsed = false;
+        if (e.ChangedButton != MouseButton.Left || drag != Drag.None) return;
+        Point at = e.GetPosition(this);
+        if (StripAt(at) is not { } hit) return;
+        chosen = strips.IndexOf(hit.Strip);   // a click chooses the strip for the keyboard too
+        (Strip s, double left) = hit;
+        if (s.Kind == StripKind.Master)
+        {
+            if (strips.Any(x => x.Solo) && ClearSoloRect(left, FaderBottom).Contains(at))
+            {
+                ClearSolo();
+            }
+            else
+            {
+                masterHold = 0;   // a click on the master strip clears the hold
+                InvalidateVisual();
+            }
+
+            e.Handled = true;
+            return;
+        }
+
+        if (s.Kind == StripKind.Lane && s.Index < 0) return;
+        e.Handled = true;
+        if (MuteRect(left).Contains(at))
+        {
+            s.Mute = !s.Mute;
+            InvalidateVisual();
+            Commit(s, "mute");
+            return;
+        }
+
+        if (SoloRect(left).Contains(at))
+        {
+            s.Solo = !s.Solo;
+            InvalidateVisual();
+            Commit(s, "solo");
+            return;
+        }
+
+        if (s.Kind == StripKind.Lane && PanRect(left).Contains(at))
+        {
+            if (e.ClickCount == 2)
+            {
+                if (s.Pan != 0) { s.Pan = 0; InvalidateVisual(); Commit(s, "pan"); }
+                return;
+            }
+
+            Begin(Drag.Pan, s, at, s.Pan);
+            return;
+        }
+
+        if (FaderRect(left).Contains(at))
+        {
+            if (e.ClickCount == 2)
+            {
+                if (s.Gain != 0) { s.Gain = 0; InvalidateVisual(); Commit(s, "gain"); }
+                return;
+            }
+
+            // a press on the cap grabs it; a press elsewhere on the track jumps there first
+            if (Math.Abs(at.Y - YOfDb(s.Gain)) > 6) s.Gain = DbAt(at.Y);
+            Begin(Drag.Fader, s, at, s.Gain);
+        }
+    }
+
+    /// <summary>Takes the solo away from every strip (one edit per mixer or bus that had one).</summary>
+    public void ClearSolo()
+    {
+        foreach (Strip soloed in strips.Where(x => x.Solo).ToList())
+        {
+            soloed.Solo = false;
+            Commit(soloed, "solo");
+        }
+
+        InvalidateVisual();
+    }
+
+    private void Begin(Drag kind, Strip s, Point at, double from)
+    {
+        drag = kind;
+        dragged = s;
+        downAt = at;
+        lastAt = at;
+        dragFrom = from;
+        s.Before = kind == Drag.Fader ? s.Gain : s.Pan;
+        CaptureMouse();
+        InvalidateVisual();
+    }
+
+    /// <inheritdoc/>
+    protected override void OnMouseMove(MouseEventArgs e)
+    {
+        if (drag == Drag.None || dragged is null) return;
+        Point at = e.GetPosition(this);
+        lastAt = at;
+        bool fine = (Keyboard.Modifiers & ModifierKeys.Shift) != 0;
+        if (drag == Drag.Fader)
+        {
+            double perDb = (FaderBottom - FaderTop) / (MaxDb - MinDb);
+            double moved = (downAt.Y - at.Y) / perDb / (fine ? 4 : 1);
+            dragged.Gain = Math.Clamp(Math.Round(dragFrom + moved, 1), MinDb, MaxDb);
+        }
+        else
+        {
+            double moved = (downAt.Y - at.Y) * (64.0 / 100) / (fine ? 4 : 1);   // up turns right; 100 px for the whole range
+            int next = (int)Math.Clamp(Math.Round(dragFrom + moved), -32, 32);
+            dragged.Pan = dragged.SnapPan ? (next <= -16 ? -32 : next >= 16 ? 32 : 0) : next;
+        }
+
+        InvalidateVisual();
+    }
+
+    /// <inheritdoc/>
+    protected override void OnMouseUp(MouseButtonEventArgs e)
+    {
+        if (e.ChangedButton != MouseButton.Left || drag == Drag.None) return;
+        EndDrag();
+        e.Handled = true;
+    }
+
+    /// <inheritdoc/>
+    protected override void OnLostMouseCapture(MouseEventArgs e)
+    {
+        base.OnLostMouseCapture(e);
+        if (drag != Drag.None) EndDrag();   // capture taken away: keep the value reached so far
+    }
+
+    private void EndDrag()
+    {
+        Drag ended = drag;
+        Strip? s = dragged;
+        drag = Drag.None;   // first, so the capture release below does not end twice
+        dragged = null;
+        if (IsMouseCaptured) ReleaseMouseCapture();
+        if (s is not null)
+        {
+            if (ended == Drag.Fader && s.Gain != s.Before) Commit(s, "gain");
+            else if (ended == Drag.Pan && s.Pan != s.Before) Commit(s, "pan");
+        }
+
+        if (pending is { } doc) Show(doc);
+        InvalidateVisual();
+    }
+
+    /// <inheritdoc/>
+    protected override void OnKeyDown(KeyEventArgs e)
+    {
+        if (e.Key == Key.Escape && drag != Drag.None && dragged is { } s)
+        {
+            if (drag == Drag.Fader) s.Gain = s.Before;
+            else s.Pan = (int)s.Before;
+            EndDrag();
+            e.Handled = true;
+        }
+        else if (drag == Drag.None && KeyboardControl(e.Key, Keyboard.Modifiers))
+        {
+            keyboardUsed = true;
+            e.Handled = true;
+        }
+    }
+
+    private double DbAt(double y) =>
+        Math.Clamp(Math.Round(MinDb + ((FaderBottom - y) / (FaderBottom - FaderTop) * (MaxDb - MinDb)), 1), MinDb, MaxDb);
+
+    private (Strip Strip, double Left)? StripAt(Point at)
+    {
+        for (int i = 0; i < strips.Count; i++)
+        {
+            double left = StripLeft(i);
+            if (at.X >= left && at.X < left + StripWidth) return (strips[i], left);
+        }
+
+        return null;
+    }
+
+    // ---------- helpers ----------
+
+    private static FormattedText Text(string text, double size, Brush brush, double dpi, Typeface face, double maxWidth = 0)
+    {
+        FormattedText t = new(text, CultureInfo.InvariantCulture, FlowDirection.LeftToRight, face, size, brush, dpi);
+        if (maxWidth > 0)
+        {
+            t.MaxTextWidth = maxWidth;
+            t.MaxLineCount = 1;
+            t.Trimming = TextTrimming.CharacterEllipsis;
+        }
+
+        return t;
+    }
+
+    private static T Frozen<T>(T freezable)
+        where T : Freezable
+    {
+        freezable.Freeze();
+        return freezable;
+    }
+
+    /// <summary>One strip: an input lane of a mixer or bus (<see cref="Index"/> 0-based), the bus itself, or the master meter.</summary>
+    private sealed class Strip
+    {
+        public StripKind Kind { get; init; }
+
+        public string Block { get; init; } = string.Empty;
+
+        public int Index { get; init; }
+
+        public string Title { get; init; } = string.Empty;
+
+        public string Sub { get; init; } = string.Empty;
+
+        public bool SnapPan { get; init; }
+
+        public bool FirstOfGroup { get; init; }
+
+        public double Gain { get; set; }
+
+        public int Pan { get; set; }
+
+        public bool Mute { get; set; }
+
+        public bool Solo { get; set; }
+
+        /// <summary>The value when the drag began (to tell whether it changed, and for Escape).</summary>
+        public double Before { get; set; }
+    }
+}
+
+/// <summary>A lane strip of the mixer and where it is drawn now.</summary>
+/// <param name="Mixer">The mixer or bus block.</param>
+/// <param name="Index">The lane (0 for audio1).</param>
+/// <param name="Left">The left edge in the view.</param>
+/// <param name="Width">The width of the strip.</param>
+public sealed record MixerLaneColumn(string Mixer, int Index, double Left, double Width);
