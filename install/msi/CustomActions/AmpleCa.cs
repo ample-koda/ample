@@ -102,6 +102,42 @@ namespace Ample.Msi
         }
 
         /// <summary>
+        /// Deferred custom action at an uninstall (not at an update): runs "ample.exe packs remove dotnet-runtime", which deletes the runtime bundle (the folder runtime
+        /// next to ample.exe; the Tune-up put it there, so the package does not own it). ample removes only a folder with that name that holds a bundle.json, never a link.
+        /// CustomActionData: the path of ample.exe, which is made by the package itself. A failure never fails the uninstall (Return="ignore").
+        /// </summary>
+        [CustomAction]
+        public static ActionResult RemoveRuntimeBundle(Session session)
+        {
+            string exe = session.CustomActionData.ToString().Trim();
+            try
+            {
+                if (exe.Length == 0 || !string.Equals(Path.GetFileName(exe), "ample.exe", StringComparison.OrdinalIgnoreCase) || !File.Exists(exe)) return ActionResult.Success;
+                ProcessStartInfo start = new ProcessStartInfo(exe, "packs remove dotnet-runtime")
+                {
+                    UseShellExecute = false,
+                    CreateNoWindow = true,
+                    RedirectStandardOutput = true,
+                    RedirectStandardError = true,
+                    StandardOutputEncoding = Encoding.UTF8,
+                };
+                using (Process process = Process.Start(start))
+                {
+                    string text = process.StandardOutput.ReadToEnd();
+                    string error = process.StandardError.ReadToEnd();
+                    if (!process.WaitForExit(60000)) { try { process.Kill(); } catch (InvalidOperationException) { } }
+                    session.Log("AmpleCa: packs remove dotnet-runtime: " + (text + " " + error).Trim());
+                }
+            }
+            catch (Exception ex)
+            {
+                session.Log("AmpleCa: the runtime bundle could not be removed: " + ex.Message);   // never fail an uninstall for a leftover folder
+            }
+
+            return ActionResult.Success;
+        }
+
+        /// <summary>
         /// Keeps the result of an optional extra for the person who installs (installed, failed or skipped) in Ample\install-extras.txt of the local application data,
         /// one line per extra, so the Tune-up can say what is missing and offer to try again. A silent install writes it too; the log has the same words.
         /// </summary>

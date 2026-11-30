@@ -239,7 +239,7 @@ internal static class KodaBrowserInstall
         }
     }
 
-    private static async Task<bool> TryFetchAsync(TextWriter output, string url, string destination, long maxBytes, CancellationToken token)
+    internal static async Task<bool> TryFetchAsync(TextWriter output, string url, string destination, long maxBytes, CancellationToken token)
     {
         try
         {
@@ -303,7 +303,7 @@ internal static class KodaBrowserInstall
         }
     }
 
-    private static async Task<byte[]> HashAsync(string path, CancellationToken token)
+    internal static async Task<byte[]> HashAsync(string path, CancellationToken token)
     {
         await using FileStream stream = File.OpenRead(path);
         return await SHA256.HashDataAsync(stream, token);

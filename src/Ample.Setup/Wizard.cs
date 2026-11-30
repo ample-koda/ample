@@ -27,7 +27,9 @@ namespace Ample.Setup
         private static readonly Color Bad = Color.FromArgb(255, 107, 129);
 
         private readonly string mode;
-        private readonly bool runtimeOk;
+        private readonly bool runtimeOk;           // a .NET 9 Desktop Runtime the programs can use now: the installed one, or the runtime bundle next to them
+        private readonly bool globalRuntimeOk;     // the .NET 9 Desktop Runtime that is installed on the computer
+        private readonly bool bundlePresent;       // the runtime bundle (the folder runtime) is installed next to the programs
         private readonly string installFolder;
         private readonly string ample;
         private readonly string hubPath;
@@ -78,8 +80,11 @@ namespace Ample.Setup
         internal Wizard(string mode, bool runtimeOk)
         {
             this.mode = mode;
-            this.runtimeOk = runtimeOk;
             installFolder = Path.GetFullPath(AppDomain.CurrentDomain.BaseDirectory).TrimEnd(Path.DirectorySeparatorChar);   // Ample.Setup.exe sits next to ample.exe
+            // the runtime bundle (the folder runtime next to the programs, made by "ample packs install dotnet-runtime") is searched by Stairway and the hub before the installed .NET
+            bundlePresent = File.Exists(Path.Combine(installFolder, "runtime", "bundle.json"));
+            globalRuntimeOk = runtimeOk;
+            this.runtimeOk = runtimeOk || bundlePresent;
             ample = Path.Combine(installFolder, "ample.exe");
             hubPath = Path.Combine(installFolder, "hub", "Ample.Hub.exe");
             hubPresent = File.Exists(hubPath);
@@ -234,13 +239,20 @@ namespace Ample.Setup
                   Text = "The tray hub is not part of this installation (Ample.Hub.exe was not found next to this setup), so it cannot be started from here."
                   });
             else if (hubPresent && !runtimeOk)
-                p.Controls.Add(new Label { AutoSize = false, Size = new Size(520, 60), Location = new Point(0, 76), ForeColor = Warn, Text = "The tray hub needs the .NET 9 Desktop Runtime, which is not installed. The check on the previous page can install it for all users (that asks for administrator permission); then start the hub from the Start menu." });
+                p.Controls.Add(new Label
+                {
+                    AutoSize = false, Size = new Size(520, 60), Location = new Point(0, 76), ForeColor = Warn,
+                    Text = "The tray hub needs the .NET 9 Desktop Runtime, which is not installed. The check on the previous page can install it "
+                        + "for all users (that asks for administrator permission) or download the runtime bundle (no administrator permission); "
+                        + "then start the hub from the Start menu.",
+                });
             if (nativePresent && !runtimeOk && !hubPresent)
                 p.Controls.Add(new Label
                 {
                     AutoSize = false, Size = new Size(520, 60), Location = new Point(0, webPresent ? 120 : 76), ForeColor = Warn,
                     Text = "The Windows studio (Stairway) needs the .NET 9 Desktop Runtime, which is not installed. The check on the previous page can install it "
-                        + "for all users (that asks for administrator permission); then start Stairway from the Start menu.",
+                        + "for all users (that asks for administrator permission) or download the runtime bundle (no administrator permission); "
+                        + "then start Stairway from the Start menu.",
                 });
             return p;
         }
@@ -309,7 +321,8 @@ namespace Ample.Setup
             if (pages[page] == signInPage && !ValidSignIn()) return;
             if (pages[page] == packsPage && !ConfirmPackRemoval()) return;
             if (pages[page] != actionsPage) { Go(page + 1); return; }
-            // the actions page: run the steps
+            // the actions page: run the steps (after a last word about a missing runtime)
+            if (!ConfirmNoRuntime()) { Go(Math.Max(0, pages.IndexOf(healthPage))); return; }
             Go(pages.Count - 1);
             next.Enabled = false; back.Visible = false;
             cancel.Text = "Stop"; running = true; stopRequested = false; runCancel = new System.Threading.CancellationTokenSource();
@@ -421,18 +434,77 @@ namespace Ample.Setup
                 });
             }
 
-            if ((hubPresent || nativePresent) && !runtimeOk)
-                list.Add(new Finding
-                {
-                    Level = "missing", Name = ".NET 9 Desktop Runtime",
-                    Detail = (hubPresent && nativePresent ? "the tray hub and the Windows studio (Stairway) need it"
-                        : nativePresent ? "the Windows studio (Stairway) needs it" : "the tray hub needs it") + " and it is not installed",
-                    Hint = "",
-                    Fix = new Fix { Kind = "winget", Id = "Microsoft.DotNet.DesktopRuntime.9", Scope = "machine", Admin = true, SizeMb = 60, Title = "Install the .NET 9 Desktop Runtime for all users with winget" },
-                });
+            if (hubPresent || nativePresent) list.AddRange(RuntimeFindings());
             return list;
         }
 
+        // The runtime the tray hub and Stairway need. Missing: two ways to get it, pick one (the installed runtime needs administrator permission; the bundle does not and
+        // lives in a folder next to the programs). Installed and a bundle too: the bundle is used first, so offer to update it or to remove it.
+        private List<Finding> RuntimeFindings()
+        {
+            List<Finding> rows = new List<Finding>();
+            string who = hubPresent && nativePresent ? "the tray hub and the Windows studio (Stairway)" : nativePresent ? "the Windows studio (Stairway)" : "the tray hub";
+            if (!globalRuntimeOk && !bundlePresent)
+            {
+                rows.Add(new Finding
+                {
+                    Level = "missing", Name = ".NET 9 Desktop Runtime",
+                    Detail = who + " need" + (hubPresent && nativePresent ? "" : "s") + " it and it is not installed. Choose one of the two ways below.",
+                    Hint = "",
+                    Fix = new Fix { Kind = "winget", Id = "Microsoft.DotNet.DesktopRuntime.9", Scope = "machine", Admin = true, SizeMb = 60, Title = "Install the .NET 9 Desktop Runtime for all users with winget" },
+                });
+                rows.Add(new Finding
+                {
+                    Level = "note", Name = "or without administrator permission", Detail = "a runtime bundle is kept in the AMPLE folder and used by AMPLE only", Hint = "",
+                    Fix = new Fix { Kind = "pack", Id = "dotnet-runtime", SizeMb = 72, Title = "Download the .NET runtime bundle into the AMPLE folder" },
+                });
+            }
+            else if (bundlePresent && !globalRuntimeOk)
+            {
+                rows.Add(new Finding { Level = "ok", Name = ".NET runtime bundle", Detail = "installed in the AMPLE folder: " + who + " use it", Hint = "" });
+            }
+            else if (bundlePresent)
+            {
+                rows.Add(new Finding
+                {
+                    Level = "note", Name = ".NET runtime bundle and .NET 9 Desktop Runtime",
+                    Detail = "both are installed. " + who + " use the bundle in the AMPLE folder first. You can keep it, update it, or remove it and use the installed runtime.",
+                    Hint = "",
+                    Fix = new Fix { Kind = "pack", Id = "dotnet-runtime", SizeMb = 72, Title = "Update the .NET runtime bundle and keep using it" },
+                });
+                rows.Add(new Finding
+                {
+                    Level = "ok", Name = "remove the bundle", Detail = "frees about 170 MB", Hint = "",
+                    Fix = new Fix { Kind = "pack-remove", Id = "dotnet-runtime", Title = "Remove the .NET runtime bundle (the installed runtime is used)" },
+                });
+            }
+
+            return rows;
+        }
+
+        private static bool IsRuntimeFix(Fix fix)
+        {
+            return fix != null && (fix.Id == "dotnet-runtime" || fix.Id == "Microsoft.DotNet.DesktopRuntime.9");
+        }
+
+        // a runtime choice is one choice: ticking one of its boxes unticks the others
+        private void KeepOneRuntimeChoice(CheckBox ticked)
+        {
+            if (!ticked.Checked) return;
+            foreach (CheckBox other in fixBoxes)
+                if (other != ticked && IsRuntimeFix((Fix)other.Tag)) other.Checked = false;
+        }
+
+        // Finish: no runtime and none chosen means Stairway and the hub will not start; the person may still go on, or go back
+        private bool ConfirmNoRuntime()
+        {
+            if ((!hubPresent && !nativePresent) || runtimeOk || SelectedFixes.Any(IsRuntimeFix)) return true;
+            string who = hubPresent && nativePresent ? "The tray hub and the Windows studio (Stairway) cannot" : nativePresent ? "The Windows studio (Stairway) cannot" : "The tray hub cannot";
+            return MessageBox.Show(this,
+                who + " start without the .NET 9 Desktop Runtime, and none is installed or chosen.\r\n\r\n"
+                + "Go back to choose how to get it (install it, or download the runtime bundle), or finish without it.\r\n\r\nFinish without a runtime?",
+                "AMPLE setup", MessageBoxButtons.YesNo, MessageBoxIcon.Warning, MessageBoxDefaultButton.Button2) == DialogResult.Yes;
+        }
         private static string Field(Dictionary<string, object> d, string key) { return d.ContainsKey(key) && d[key] != null ? Convert.ToString(d[key]) : string.Empty; }
 
         private void AddRow(Finding f)
@@ -464,6 +536,7 @@ namespace Ample.Setup
                     Checked = f.Fix.Kind == "pack" && f.Fix.Id == "soundfont",
                 };
                 box.CheckedChanged += (s, e) => UpdateShield();
+                if (IsRuntimeFix(f.Fix)) box.CheckedChanged += (s, e) => KeepOneRuntimeChoice(box);
                 fixBoxes.Add(box);
                 row.Controls.Add(box);
             }

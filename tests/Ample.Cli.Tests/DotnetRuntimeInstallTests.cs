@@ -1,0 +1,259 @@
+using System.IO.Compression;
+using System.Security.Cryptography;
+using Ample.Core.Abstractions;
+
+namespace Ample.Cli.Tests;
+
+/// <summary>
+/// The .NET runtime bundle (ample packs install dotnet-runtime): a signed manifest, the SHA-256, a zip of the expected shape only,
+/// and a folder that is replaced whole or not at all.
+/// </summary>
+public sealed class DotnetRuntimeInstallTests : IDisposable
+{
+    private readonly string folder = Directory.CreateTempSubdirectory("ample-cli-dotnetruntime-").FullName;
+
+    public void Dispose()
+    {
+        try
+        {
+            Directory.Delete(folder, recursive: true);
+        }
+        catch (IOException)
+        {
+            // A locked file on Windows must not fail the run.
+        }
+    }
+
+    private static bool CanRun => DotnetRuntimeInstall.Supported() && !Environment.IsPrivilegedProcess;
+
+    private static string Sha(string path) => Convert.ToHexStringLower(SHA256.HashData(File.ReadAllBytes(path)));
+
+    private static IEnumerable<string> GoodEntries() =>
+    [
+        "bundle.json",
+        "LICENSE.txt",
+        "ThirdPartyNotices.txt",
+        "host/fxr/9.0.19/hostfxr.dll",
+        "shared/Microsoft.NETCore.App/9.0.19/hostpolicy.dll",
+        "shared/Microsoft.NETCore.App/9.0.19/System.Private.CoreLib.dll",
+        "shared/Microsoft.WindowsDesktop.App/9.0.19/PresentationFramework.dll",
+    ];
+
+    /// <summary>Makes a release folder with a bundle zip (the given entries) and a manifest that lists it.</summary>
+    private string Release(IEnumerable<string> entries, string? shaOverride = null, bool list = true)
+    {
+        string release = Path.Combine(folder, "release");
+        Directory.CreateDirectory(release);
+        string zip = Path.Combine(release, DotnetRuntimeInstall.AssetName);
+        using (FileStream fs = File.Create(zip))
+        using (ZipArchive archive = new(fs, ZipArchiveMode.Create))
+        {
+            foreach (string name in entries)
+            {
+                ZipArchiveEntry entry = archive.CreateEntry(name);
+                using StreamWriter w = new(entry.Open());
+                w.Write("x");
+            }
+        }
+
+        string artefacts = list ? $"{{ \"sha256\": \"{shaOverride ?? Sha(zip)}\", \"name\": \"{DotnetRuntimeInstall.AssetName}\", \"size\": {new FileInfo(zip).Length} }}" : string.Empty;
+        File.WriteAllText(Path.Combine(release, "ample-9.9.9.manifest.json"), $"{{ \"schema\": 1, \"version\": \"9.9.9\", \"artefacts\": [ {artefacts} ] }}");
+        File.WriteAllText(Path.Combine(release, "ample-9.9.9.manifest.json.sig"), "{}");
+        return release;
+    }
+
+    private string Programs => Path.Combine(folder, "programs");
+
+    private string Into => Path.Combine(Programs, DotnetRuntimeInstall.FolderName);
+
+    private async Task<(int Code, string Text)> Run(string release, Func<string, string>? verify = null, string? into = null)
+    {
+        Directory.CreateDirectory(Programs);
+        using StringWriter output = new();
+        int code = await DotnetRuntimeInstall.RunAsync(output, into ?? Into, "9.9.9", new Uri(release + Path.DirectorySeparatorChar).AbsoluteUri, verify ?? (_ => "test-key"), CancellationToken.None);
+        return (code, output.ToString());
+    }
+
+    /// <summary>Staging or moved-aside folders next to the bundle (the bundle itself is named exactly runtime).</summary>
+    private string[] Leftovers() => [.. Directory.GetDirectories(Programs).Where(d => Path.GetFileName(d).StartsWith("runtime.", StringComparison.Ordinal))];
+
+    [Fact]
+    public async Task A_good_bundle_listed_in_a_verified_manifest_is_installed_and_leaves_no_staging_folder()
+    {
+        if (!CanRun) return;
+        (int code, string text) = await Run(Release(GoodEntries()));
+        Assert.Equal(0, code);
+        Assert.Contains("Installed the runtime bundle", text, StringComparison.Ordinal);
+        Assert.True(File.Exists(Path.Combine(Into, "host", "fxr", "9.0.19", "hostfxr.dll")));
+        Assert.True(File.Exists(Path.Combine(Into, "bundle.json")));
+        Assert.Empty(Leftovers());
+    }
+
+    [Fact]
+    public async Task A_zip_that_also_holds_the_folders_above_the_files_as_a_zip_tool_writes_them_is_accepted()
+    {
+        if (!CanRun) return;
+        string[] folders = ["host/", "host/fxr/", "host/fxr/9.0.19/", "shared/", "shared/Microsoft.NETCore.App/", "shared/Microsoft.NETCore.App/9.0.19/", "shared/Microsoft.WindowsDesktop.App/"];
+        (int code, _) = await Run(Release([.. folders, .. GoodEntries()]));
+        Assert.Equal(0, code);
+        Assert.True(File.Exists(Path.Combine(Into, "bundle.json")));
+    }
+
+    [Theory]
+    [InlineData("host/evil.dll")]
+    [InlineData("shared/evil.dll")]
+    [InlineData("shared/Microsoft.NETCore.App/evil.dll")]
+    [InlineData("host/fxr/evil.dll")]
+    public async Task A_file_right_in_a_folder_above_the_version_folders_is_refused(string bad)
+    {
+        if (!CanRun) return;
+        (int code, string text) = await Run(Release([.. GoodEntries(), bad]));
+        Assert.Equal(1, code);
+        Assert.Contains("not part of the bundle", text, StringComparison.Ordinal);
+        Assert.False(Directory.Exists(Into));
+    }
+
+    [Fact]
+    public async Task A_manifest_that_is_not_signed_by_a_release_key_installs_nothing()
+    {
+        if (!CanRun) return;
+        (int code, string text) = await Run(Release(GoodEntries()), verify: _ => throw new AmpleException("AMP5601", "no valid signature"));
+        Assert.Equal(1, code);
+        Assert.Contains("not signed by an AMPLE release key", text, StringComparison.Ordinal);
+        Assert.False(Directory.Exists(Into));
+    }
+
+    [Fact]
+    public async Task A_zip_that_does_not_match_the_sha_256_of_the_manifest_installs_nothing()
+    {
+        if (!CanRun) return;
+        (int code, string text) = await Run(Release(GoodEntries(), shaOverride: new string('0', 64)));
+        Assert.Equal(1, code);
+        Assert.Contains("does not match the manifest", text, StringComparison.Ordinal);
+        Assert.False(Directory.Exists(Into));
+        Assert.Empty(Leftovers());
+    }
+
+    [Fact]
+    public async Task A_bundle_that_the_manifest_does_not_list_installs_nothing()
+    {
+        if (!CanRun) return;
+        (int code, string text) = await Run(Release(GoodEntries(), list: false));
+        Assert.Equal(1, code);
+        Assert.Contains("is not listed in the release manifest", text, StringComparison.Ordinal);
+        Assert.False(Directory.Exists(Into));
+    }
+
+    [Theory]
+    [InlineData("../evil.dll")]
+    [InlineData("shared/../../evil.dll")]
+    [InlineData("/etc/evil.dll")]
+    [InlineData("C:/evil.dll")]
+    [InlineData("host\\fxr\\9.0.19\\hostfxr.dll")]
+    [InlineData("tools/extra.exe")]
+    [InlineData("shared/Microsoft.AspNetCore.App/9.0.19/x.dll")]
+    [InlineData("host/fxr/8.0.1/hostfxr.dll")]
+    public async Task A_zip_with_a_path_outside_the_bundle_is_refused_whole_and_leaves_nothing(string bad)
+    {
+        if (!CanRun) return;
+        (int code, string text) = await Run(Release([.. GoodEntries(), bad]));
+        Assert.Equal(1, code);
+        Assert.Contains("Nothing was installed", text, StringComparison.Ordinal);
+        Assert.False(Directory.Exists(Into));
+        Assert.Empty(Leftovers());
+        Assert.False(File.Exists(Path.Combine(folder, "evil.dll")));
+    }
+
+    [Theory]
+    [InlineData("host/fxr/9.0.19/hostfxr.dll")]
+    [InlineData("shared/Microsoft.NETCore.App/9.0.19/hostpolicy.dll")]
+    [InlineData("shared/Microsoft.WindowsDesktop.App/9.0.19/PresentationFramework.dll")]
+    [InlineData("bundle.json")]
+    public async Task A_zip_without_a_file_the_host_needs_is_refused(string missing)
+    {
+        if (!CanRun) return;
+        (int code, string text) = await Run(Release(GoodEntries().Where(e => e != missing)));
+        Assert.Equal(1, code);
+        Assert.Contains("does not hold the expected bundle", text, StringComparison.Ordinal);
+        Assert.False(Directory.Exists(Into));
+    }
+
+    [Theory]
+    [InlineData("runtime-x")]
+    [InlineData("other")]
+    public async Task The_bundle_goes_only_into_a_folder_named_runtime(string leaf)
+    {
+        if (!CanRun) return;
+        (int code, string text) = await Run(Release(GoodEntries()), into: Path.Combine(Programs, leaf));
+        Assert.Equal(2, code);
+        Assert.Contains("named 'runtime'", text, StringComparison.Ordinal);
+        Assert.False(Directory.Exists(Path.Combine(Programs, leaf)));
+    }
+
+    [Fact]
+    public async Task Remove_deletes_a_bundle_and_nothing_else()
+    {
+        if (!CanRun) return;
+        (int code, _) = await Run(Release(GoodEntries()));
+        Assert.Equal(0, code);
+        File.WriteAllText(Path.Combine(Programs, "keep.txt"), "keep");
+        using StringWriter output = new();
+        Assert.Equal(0, DotnetRuntimeInstall.Remove(output, Into));
+        Assert.False(Directory.Exists(Into));
+        Assert.Empty(Leftovers());
+        Assert.True(File.Exists(Path.Combine(Programs, "keep.txt")));
+        Assert.Equal(0, DotnetRuntimeInstall.Remove(output, Into));   // nothing there: not an error
+    }
+
+    [Fact]
+    public void Remove_refuses_a_folder_that_is_not_a_bundle_or_not_called_runtime()
+    {
+        Directory.CreateDirectory(Into);
+        File.WriteAllText(Path.Combine(Into, "mine.txt"), "mine");
+        using StringWriter output = new();
+        Assert.Equal(2, DotnetRuntimeInstall.Remove(output, Into));   // no bundle.json: not made by AMPLE
+        Assert.True(File.Exists(Path.Combine(Into, "mine.txt")));
+        Directory.CreateDirectory(Path.Combine(Programs, "other"));
+        File.WriteAllText(Path.Combine(Programs, "other", "bundle.json"), "{}");
+        Assert.Equal(2, DotnetRuntimeInstall.Remove(output, Path.Combine(Programs, "other")));
+        Assert.True(Directory.Exists(Path.Combine(Programs, "other")));
+    }
+
+    [Fact]
+    public async Task Remove_of_a_bundle_in_use_changes_nothing()
+    {
+        if (!CanRun) return;
+        (int code, _) = await Run(Release(GoodEntries()));
+        Assert.Equal(0, code);
+        string held = Path.Combine(Into, "host", "fxr", "9.0.19", "hostfxr.dll");
+        using FileStream hold = new(held, FileMode.Open, FileAccess.Read, FileShare.Read);
+        using StringWriter output = new();
+        Assert.Equal(1, DotnetRuntimeInstall.Remove(output, Into));
+        Assert.Contains("in use", output.ToString(), StringComparison.Ordinal);
+        Assert.True(File.Exists(held));
+        Assert.Empty(Leftovers());
+    }
+
+    [Fact]
+    public async Task An_older_bundle_is_replaced_whole_and_a_bundle_in_use_stops_the_replace_and_stays_as_it_was()
+    {
+        if (!CanRun) return;
+        string release = Release(GoodEntries());
+        Directory.CreateDirectory(Path.Combine(Into, "host", "fxr", "9.0.1"));
+        File.WriteAllText(Path.Combine(Into, "host", "fxr", "9.0.1", "hostfxr.dll"), "old");
+        (int code, _) = await Run(release);
+        Assert.Equal(0, code);
+        Assert.False(File.Exists(Path.Combine(Into, "host", "fxr", "9.0.1", "hostfxr.dll")), "the old bundle is gone, not mixed with the new one");
+        Assert.True(File.Exists(Path.Combine(Into, "host", "fxr", "9.0.19", "hostfxr.dll")));
+        Assert.Empty(Leftovers());
+
+        // a program that runs from the folder holds a file open: the move fails, and nothing was changed
+        string held = Path.Combine(Into, "host", "fxr", "9.0.19", "hostfxr.dll");
+        using FileStream hold = new(held, FileMode.Open, FileAccess.Read, FileShare.Read);
+        (int again, string text) = await Run(release);
+        Assert.Equal(1, again);
+        Assert.Contains("in use", text, StringComparison.Ordinal);
+        Assert.True(File.Exists(held));
+        Assert.Empty(Leftovers());
+    }
+}
