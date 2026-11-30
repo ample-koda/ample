@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  The one rule of the feature check (decision Z130): an install must keep at least one studio, Web or Native.
+  A feature counts when it is being installed (&F=3), or when it is installed already and is not being removed (!F=3 AND NOT &F=2).
+  Package.wxs (the refusal of a silent install after costing) and AmpleUI.wxs (the Next button of the feature page) both include this file,
+  so the two can never disagree. The value is raw condition text: the preprocessor puts it into the attribute after the XML is read.
+-->
+<Include xmlns="http://wixtoolset.org/schemas/v4/wxs">
+<?if $(HasNative) = 1?>
+  <?define StudioChosen = "&Web=3 OR &Native=3 OR (!Web=3 AND NOT &Web=2) OR (!Native=3 AND NOT &Native=2)" ?>
+<?else?>
+  <?define StudioChosen = "&Web=3 OR (!Web=3 AND NOT &Web=2)" ?>
+<?endif?>
+</Include>

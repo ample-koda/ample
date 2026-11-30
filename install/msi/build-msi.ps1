@@ -1,6 +1,7 @@
 # Builds the per-user Windows installer (MSI) of AMPLE from the win-x64 release zip.
 #
 #   pwsh install/msi/build-msi.ps1 -Zip dist/ample-0.1.0-win-x64.zip -Out dist/ample-0.1.0-win-x64.msi
+#   (add -HubDir dist/hub for the tray hub and -StudioDir dist/studio for the native Studio: build-hub.ps1, build-studio.ps1)
 #
 # Needs the WiX 6.0.2 command line tool (the version the release workflow pins; Package.wxs uses the Files element, which WiX 4 does not know) and its UI and Util
 # extensions. WiX 6 comes under the OSMF EULA (a maintenance fee is asked only above US$10,000 annual revenue from its use): read it before you use it.
@@ -14,7 +15,8 @@ param(
   [Parameter(Mandatory)][string]$Out,
   [string]$Wix = $env:AMPLE_WIX,
   [string]$License = '',   # the licence text (the LICENSE file of the repository); the wizard shows it
-  [string]$HubDir = ''     # the folder with Ample.Hub.exe (the tray hub) and Ample.Setup.exe (the mini wizard); without it the MSI has no hub
+  [string]$HubDir = '',    # the folder with Ample.Hub.exe (the tray hub) and Ample.Setup.exe (the mini wizard); without it the MSI has no hub
+  [string]$StudioDir = ''  # the folder of the native Studio (install/msi/build-studio.ps1); without it the MSI has no Native feature
 )
 $ErrorActionPreference = 'Stop'
 $wixVersion = '6.0.2'   # the same as the release workflow installs
@@ -40,6 +42,7 @@ try {
   $licenseText = (Get-Content -LiteralPath $License -Raw -Encoding utf8).TrimEnd()
   $rtf = '{\rtf1\ansi\deff0{\fonttbl{\f0\fswiss Segoe UI;}}\f0\fs18' + "`n" + (ConvertTo-Rtf $licenseText) + '\par\par' + "`n" +
     '{\b The General MIDI SoundFont} that this installer can fetch (MuseScore General) has its own licence (MIT) and is downloaded from its own source, checked against a fixed SHA-256.\par\par' + "`n" +
+    $(if ($StudioDir) { '{\b The native Studio} comes with libmp3lame.64.dll (LAME, LGPL-2.1) for the MP3 export: a separate file next to Ample.Stairway.exe that you may replace with another build of the same library. Its licence text is LICENSES/lgpl-2.1.txt in the install folder.\par\par' + "`n" } else { '' }) +
     '{\b AMPLE is beta:} it works, and anything may still change, including the file formats, the sign-in and the server set-up.\par' + "`n}"
   [IO.File]::WriteAllText((Join-Path $stage 'license.rtf'), $rtf, (New-Object Text.ASCIIEncoding))
   $caOut = Join-Path $stage 'ca'
@@ -54,9 +57,34 @@ try {
     Get-ChildItem -LiteralPath $HubDir -File | Where-Object { $_.Name -notlike 'Ample.Setup.exe*' -and $_.Extension -notin '.pdb', '.xml' } | Copy-Item -Destination $hubTarget
     $hasHub = 1
   }
+  # the native Studio goes into the same install folder as the ample command (it reads spec/ and docs/ there, Z130): its files are staged apart,
+  # so they belong to the Native feature only. A file that the program has too must be the same file (Core installs it); a different file with
+  # the same name would be overwritten by whichever feature comes last, so it is refused.
+  $hasNative = 0
+  $studioSource = Join-Path $stage 'studio'
+  if ($StudioDir) {
+    foreach ($need in 'Ample.Stairway.exe', 'libmp3lame.64.dll', 'NAudio.Lame.dll') {
+      if (-not (Test-Path -LiteralPath (Join-Path $StudioDir $need))) { throw "$need was not found in '$StudioDir' (build it with install/msi/build-studio.ps1)." }
+    }
+    $studioRoot = (Resolve-Path -LiteralPath $StudioDir).Path.TrimEnd('\', '/')
+    New-Item -ItemType Directory -Path $studioSource | Out-Null
+    foreach ($file in Get-ChildItem -LiteralPath $studioRoot -File -Recurse -Force) {
+      if (($file.Attributes -band [IO.FileAttributes]::ReparsePoint) -ne 0) { throw "Refusing a link in the Studio folder: $($file.FullName)" }
+      $relative = $file.FullName.Substring($studioRoot.Length + 1)
+      $inCore = Join-Path $source $relative
+      if (Test-Path -LiteralPath $inCore) {
+        if ((Get-FileHash -LiteralPath $inCore).Hash -eq (Get-FileHash -LiteralPath $file.FullName).Hash) { continue }
+        throw "The Studio has a file '$relative' that the program has too, with other content: one of the two would overwrite the other."
+      }
+      $to = Join-Path $studioSource $relative
+      New-Item -ItemType Directory -Path (Split-Path -Parent $to) -Force | Out-Null
+      Copy-Item -LiteralPath $file.FullName -Destination $to
+    }
+    $hasNative = 1
+  }
   $outFull = [IO.Path]::GetFullPath($Out)
-  & $Wix build (Join-Path $here 'Package.wxs') -arch x64 -ext "WixToolset.UI.wixext/$wixVersion" -ext "WixToolset.Util.wixext/$wixVersion" `
-    -d "Version=$version" -d "HasHub=$hasHub" -d "SourceDir=$source" -d "CaDll=$(Join-Path $caOut 'AmpleCa.CA.dll')" -loc (Join-Path $here 'en-us.wxl') -bindpath $here -bindpath $stage -o $outFull   # (ICE validation is a separate step: wix msi validate)
+  & $Wix build (Join-Path $here 'Package.wxs') (Join-Path $here 'AmpleUI.wxs') -arch x64 -ext "WixToolset.UI.wixext/$wixVersion" -ext "WixToolset.Util.wixext/$wixVersion" `
+    -d "Version=$version" -d "HasHub=$hasHub" -d "HasNative=$hasNative" -d "StudioDir=$studioSource" -d "SourceDir=$source" -d "CaDll=$(Join-Path $caOut 'AmpleCa.CA.dll')" -loc (Join-Path $here 'en-us.wxl') -bindpath $here -bindpath $stage -o $outFull   # (ICE validation is a separate step: wix msi validate)
   if ($LASTEXITCODE -ne 0) { throw "wix build failed ($LASTEXITCODE)" }
   $item = Get-Item -LiteralPath $outFull
   "built $($item.FullName) ($([math]::Round($item.Length / 1MB, 1)) MB, version $version)"
