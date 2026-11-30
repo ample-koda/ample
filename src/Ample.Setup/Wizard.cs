@@ -32,6 +32,8 @@ namespace Ample.Setup
         private readonly string ample;
         private readonly string hubPath;
         private readonly bool hubPresent;
+        private readonly bool webPresent;      // the web studio (the web folder next to this setup): without it there is nothing to sign in to and nothing for AMPLE to serve
+        private readonly bool nativePresent;    // the Windows studio (Stairway, Ample.Stairway.exe next to this setup)
         private readonly string home;
         private readonly bool hasCredentials;
         private readonly bool loginOn;
@@ -81,7 +83,9 @@ namespace Ample.Setup
             ample = Path.Combine(installFolder, "ample.exe");
             hubPath = Path.Combine(installFolder, "hub", "Ample.Hub.exe");
             hubPresent = File.Exists(hubPath);
-            home = Environment.GetEnvironmentVariable("AMPLE_HOME");
+            nativePresent = File.Exists(Path.Combine(installFolder, "Ample.Stairway.exe"));
+            webPresent = Directory.Exists(Path.Combine(installFolder, "web")) || !nativePresent;   // no Windows studio: it is the web side as it always was (also a folder without a web folder)
+            home =Environment.GetEnvironmentVariable("AMPLE_HOME");
             if (string.IsNullOrEmpty(home)) home = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "ample");
             hasCredentials = File.Exists(Path.Combine(home, "auth.json"));
             loginOn = hasCredentials && ReadLogin();
@@ -106,7 +110,8 @@ namespace Ample.Setup
             Controls.Add(banner);
 
             if (mode != "reconfigure") pages.Add(WelcomePage());
-            signInPage = SignInPage(); pages.Add(signInPage);
+            // the sign-in is the one of the web studio's server: without the web studio the page is not shown (it is still made, so that its controls hold the current setting and nothing changes)
+            signInPage = SignInPage(); if (webPresent) pages.Add(signInPage);
             healthPage = HealthPage(); pages.Add(healthPage);
             packsPage = PacksPage(); pages.Add(packsPage);
             actionsPage = ActionsPage(); pages.Add(actionsPage);
@@ -211,19 +216,30 @@ namespace Ample.Setup
         private Control ActionsPage()
         {
             Panel p = new Panel();
-            startAmple.Text = mode == "fresh" ? "Start AMPLE and open the studio" : mode == "update" ? "Apply the update to the running AMPLE and open the studio" : "Restart AMPLE so the changes apply, and open the studio";
+            startAmple.Text = !webPresent && nativePresent ? "Open the Windows studio (Stairway)"
+                : mode == "fresh" ? "Start AMPLE and open the studio"
+                : mode == "update" ? "Apply the update to the running AMPLE and open the studio"
+                : "Restart AMPLE so the changes apply, and open the studio";
             startAmple.Checked = true; startAmple.AutoSize = true; startAmple.ForeColor = Ink; startAmple.Location = new Point(0, 8);
             startHub.Text = "Start the AMPLE tray hub (a tray icon to start, stop and restart AMPLE)";
             startHub.Checked = runtimeOk && hubPresent; startHub.AutoCheck = runtimeOk && hubPresent; startHub.AutoSize = true; startHub.ForeColor = Ink; startHub.Location = new Point(0, 44);
             restartNote.AutoSize = false; restartNote.Size = new Size(520, 36); restartNote.Location = new Point(0, 28);
             restartNote.ForeColor = Warn;
-            p.Controls.Add(startAmple); p.Controls.Add(startHub); p.Controls.Add(restartNote);
-            if (!hubPresent)
+            p.Controls.Add(startAmple); p.Controls.Add(restartNote);
+            if (webPresent) p.Controls.Add(startHub);   // the tray hub belongs to the web studio: with only the Windows studio there is no hub to offer
+            if (webPresent && !hubPresent)
                 p.Controls.Add(new Label { AutoSize = false, Size = new Size(520, 40), Location = new Point(0, 76), ForeColor = Warn,
                   Text = "The tray hub is not part of this installation (Ample.Hub.exe was not found next to this setup), so it cannot be started from here."
                   });
-            else if (!runtimeOk)
+            else if (hubPresent && !runtimeOk)
                 p.Controls.Add(new Label { AutoSize = false, Size = new Size(520, 60), Location = new Point(0, 76), ForeColor = Warn, Text = "The tray hub needs the .NET 9 Desktop Runtime, which is not installed. The check on the previous page can install it for all users (that asks for administrator permission); then start the hub from the Start menu." });
+            if (nativePresent && !runtimeOk && !hubPresent)
+                p.Controls.Add(new Label
+                {
+                    AutoSize = false, Size = new Size(520, 60), Location = new Point(0, webPresent ? 120 : 76), ForeColor = Warn,
+                    Text = "The Windows studio (Stairway) needs the .NET 9 Desktop Runtime, which is not installed. The check on the previous page can install it "
+                        + "for all users (that asks for administrator permission); then start Stairway from the Start menu.",
+                });
             return p;
         }
 
@@ -389,6 +405,8 @@ namespace Ample.Setup
                     Finding f = new Finding { Level = Field(d, "level"), Name = Field(d, "name"), Detail = Field(d, "detail"), Hint = Field(d, "hint") };
                     if (d.ContainsKey("fix") && d["fix"] is Dictionary<string, object> fx)
                         f.Fix = new Fix { Kind = Field(fx, "kind"), Id = Field(fx, "id"), Title = Field(fx, "title"), Scope = Field(fx, "scope").Length > 0 ? Field(fx, "scope") : null, SizeMb = fx.ContainsKey("sizeMb") ? Convert.ToInt32(fx["sizeMb"]) : 0, Admin = fx.ContainsKey("admin") && Convert.ToBoolean(fx["admin"]) };
+                    // ffmpeg is how the web studio exports mp3; the Windows studio has its own encoder (LAME, next to it): without the web studio it is not a thing to fix
+                    if (!webPresent && f.Name.StartsWith("ffmpeg", StringComparison.Ordinal)) continue;
                     list.Add(f);
                 }
             }
@@ -401,10 +419,13 @@ namespace Ample.Setup
                 });
             }
 
-            if (hubPresent && !runtimeOk)
+            if ((hubPresent || nativePresent) && !runtimeOk)
                 list.Add(new Finding
                 {
-                    Level = "missing", Name = ".NET 9 Desktop Runtime", Detail = "the tray hub needs it and it is not installed", Hint = "",
+                    Level = "missing", Name = ".NET 9 Desktop Runtime",
+                    Detail = (hubPresent && nativePresent ? "the tray hub and the Windows studio (Stairway) need it"
+                        : nativePresent ? "the Windows studio (Stairway) needs it" : "the tray hub needs it") + " and it is not installed",
+                    Hint = "",
                     Fix = new Fix { Kind = "winget", Id = "Microsoft.DotNet.DesktopRuntime.9", Scope = "machine", Admin = true, SizeMb = 60, Title = "Install the .NET 9 Desktop Runtime for all users with winget" },
                 });
             return list;
@@ -505,6 +526,25 @@ namespace Ample.Setup
                 Log("SKIPPED  " + (doAmple ? "Starting AMPLE" : "Starting the tray hub") + " (stopped by you).");
                 doHub = doAmple = false;
             }
+            if (doAmple && !webPresent && nativePresent)
+            {
+                // without the web studio there is nothing for AMPLE to serve: "open the studio" opens the Windows studio
+                Say(counter() + "starting the Windows studio (Stairway)"); Progress(-1);
+                if (!runtimeOk) Log("SKIPPED  Starting the Windows studio (Stairway): it needs the .NET 9 Desktop Runtime, which is not installed.");
+                else
+                {
+                    try
+                    {
+                        Process.Start(new ProcessStartInfo(Path.Combine(installFolder, "Ample.Stairway.exe")) { UseShellExecute = false, WorkingDirectory = installFolder });
+                        Log("OK  The Windows studio (Stairway) is starting.");
+                    }
+                    catch (Exception ex) { Log("FAILED  The Windows studio (Stairway) did not start: " + ex.Message); }
+                }
+
+                doAmple = false;
+                done++;
+            }
+
             if (doHub || doAmple)
             {
                 Say(counter() + (doAmple ? (mode == "fresh" ? "starting AMPLE" : "restarting AMPLE") : "starting the tray hub")); Progress(-1);
