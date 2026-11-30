@@ -66,6 +66,17 @@ public sealed class CodexLocatorTests : IDisposable
     }
 
     [Fact]
+    public void An_entry_that_cannot_run_for_lack_of_node_does_not_end_the_search()
+    {
+        if (!OperatingSystem.IsWindows()) return;
+        Make("npm-without-node", "codex.cmd");
+        Make("npm-without-node/node_modules/@openai/codex/bin", "codex.js");
+        string exe = Make("later", "codex.exe");
+        string path = Path.Combine(root, "npm-without-node") + Path.PathSeparator + Path.GetDirectoryName(exe);
+        Assert.Equal(exe, CodexLocator.Search(null, path)!.Value.File);   // the first entry has no node with a full path; the second has a program
+    }
+
+    [Fact]
     public void A_script_runs_with_a_node_that_has_a_full_path_and_never_with_the_bare_name()
     {
         if (!OperatingSystem.IsWindows()) return;
