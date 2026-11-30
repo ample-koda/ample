@@ -317,10 +317,10 @@ public static partial class MelodyText
     [GeneratedRegex(@"^([a-gA-G])([#b]?)(-?\d+)$")]
     private static partial Regex NoteName();
 
-    [GeneratedRegex(@"^([a-gA-G])([#b]?)(-?\d+)(?::(\d*\.?\d+))?(?::(\d+))?$")]
+    [GeneratedRegex(@"^([a-gA-G])([#b]?)(-?\d+)(?::(\d+(?:\.\d+)?|\.\d+))?(?::(\d+))?$")]
     private static partial Regex NoteWord();
 
-    [GeneratedRegex(@"^[rR](?::(\d*\.?\d+))?$")]
+    [GeneratedRegex(@"^[rR](?::(\d+(?:\.\d+)?|\.\d+))?$")]
     private static partial Regex RestWord();
 
     [GeneratedRegex("^(pp|p|mp|mf|f|ff|<|>)$", RegexOptions.IgnoreCase)]
