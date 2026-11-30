@@ -1,0 +1,177 @@
+using Ample.Audio.Engine;
+using Ample.Language;
+
+namespace Ample.Stairway;
+
+/// <summary>What a detail row of an open chain shows.</summary>
+public enum PlaylistDetailKind
+{
+    /// <summary>The curve of a parameter that carries auto(…).</summary>
+    Curve,
+
+    /// <summary>The sections of a drums block's song.</summary>
+    Drums,
+
+    /// <summary>One channel of a sequencer's file.</summary>
+    Channel,
+}
+
+/// <summary>A stretch of a detail row: a drum section or a sequencer clip, in song bars.</summary>
+/// <param name="Index">The section it comes from (-1 for a sequencer clip).</param>
+/// <param name="Name">The pattern.</param>
+/// <param name="At">First bar (1-based).</param>
+/// <param name="Bars">Length.</param>
+public sealed record PlaylistPiece(int Index, string Name, int At, int Bars);
+
+/// <summary>A detail row (L1.2, L1.3): a curve edited in place, a drum song edited in place, or a channel of a sequencer.</summary>
+/// <param name="Kind">What it shows.</param>
+/// <param name="Block">The block.</param>
+/// <param name="Label">The text of the header.</param>
+public sealed record PlaylistDetail(PlaylistDetailKind Kind, string Block, string Label)
+{
+    /// <summary>Gets the parameter that is written ("song" for drums, the automated one for a curve).</summary>
+    public string Parameter { get; init; } = string.Empty;
+
+    /// <summary>Gets the points of a curve.</summary>
+    public IReadOnlyList<AutoPoint> Points { get; init; } = [];
+
+    /// <summary>Gets the range of a curve.</summary>
+    public AutoRange? Range { get; init; }
+
+    /// <summary>Gets the sections of a drum song.</summary>
+    public IReadOnlyList<PatternSection> Sections { get; init; } = [];
+
+    /// <summary>Gets the patterns a section can play.</summary>
+    public IReadOnlyList<string> Patterns { get; init; } = [];
+
+    /// <summary>Gets the bar of the song the block starts at.</summary>
+    public int Start { get; init; } = 1;
+
+    /// <summary>Gets the clips of a channel.</summary>
+    public IReadOnlyList<PlaylistPiece> Clips { get; init; } = [];
+}
+
+/// <summary>The detail rows of a block and the pieces they draw (no window).</summary>
+public static class PlaylistDetailRows
+{
+    private const int MostBars = 4096;
+    private const int MostChannels = 64;
+
+    /// <summary>Gives the detail rows of a block.</summary>
+    /// <param name="doc">The song.</param>
+    /// <param name="block">The block.</param>
+    /// <param name="sequenceText">Reads the file a sequencer names (resolved inside the project by the caller), or null.</param>
+    /// <returns>The rows.</returns>
+    public static IReadOnlyList<PlaylistDetail> For(AmpleDocument doc, string block, Func<string, string?>? sequenceText)
+    {
+        ArgumentNullException.ThrowIfNull(doc);
+        if (doc.Blocks.FirstOrDefault(b => b.Name == block) is not { } node) return [];
+        Dictionary<string, string> values = node.Parameters.GroupBy(p => p.Name).ToDictionary(g => g.Key, g => g.Last().Value, StringComparer.Ordinal);
+        int start = node.Parts.Count > 0 ? Math.Max(1, node.Parts.Min(p => p.At)) : 1;
+        List<PlaylistDetail> rows = [];
+        if (node.Type == "drums" && values.TryGetValue("song", out string? song))
+        {
+            (IReadOnlyList<PatternSection> sections, IReadOnlyList<string> problems) = DrumPatternSet.ParseSong(song);
+            (IReadOnlyList<NamedPattern> patterns, _) = DrumPatternSet.ParsePatterns(values.GetValueOrDefault("patterns"));
+            if (sections.Count > 0 && problems.Count == 0)
+            {
+                // a song the editor cannot read is never rewritten from here
+                rows.Add(new(PlaylistDetailKind.Drums, block, block + " patterns")
+                {
+                    Parameter = "song", Sections = sections, Patterns = DrumPatternSet.SectionNames(patterns), Start = start,
+                });
+            }
+        }
+
+        foreach ((string name, string value) in values)
+        {
+            if (!AutomationModel.IsAutomation(value) || AutomationModel.Parse(value) is not { } points) continue;
+            if (AutomationModel.RangeOf(node.Type, name, values) is not { } range) continue;
+            rows.Add(new(PlaylistDetailKind.Curve, block, block + " " + name) { Parameter = name, Points = points, Range = range });
+        }
+
+        if (node.Type == "sequencer")
+        {
+            // a sequence kept in the song is used before a file, as the build does
+            string? text = values.GetValueOrDefault("sequence") is { } kept && !string.IsNullOrWhiteSpace(kept) ? kept
+                : PlaylistEditors.FileOf(node) is { Length: > 0 } file ? sequenceText?.Invoke(file) : null;
+            if (text is not null) rows.AddRange(Channels(block, text, start));
+        }
+
+        return rows;
+    }
+
+    /// <summary>Gives one row per channel of a sequence file, with the clips of the patterns that play it.</summary>
+    /// <param name="block">The block.</param>
+    /// <param name="text">The file.</param>
+    /// <param name="start">The bar the block starts at.</param>
+    /// <returns>The rows (none when the file cannot be read).</returns>
+    public static IReadOnlyList<PlaylistDetail> Channels(string block, string text, int start)
+    {
+        SequenceFile seq;
+        try
+        {
+            seq = SequenceFile.Parse(text);
+        }
+        catch (Exception ex) when (ex is FormatException or InvalidOperationException or ArgumentException or Ample.Core.Abstractions.AmpleException)
+        {
+            return [];
+        }
+
+        var patterns = seq.Patterns.GroupBy(p => p.Name, StringComparer.Ordinal).ToDictionary(g => g.Key, g => seq.RowsOf(g.First()), StringComparer.Ordinal);
+        return
+        [
+            .. seq.Channels.Take(MostChannels).Select(channel => new PlaylistDetail(PlaylistDetailKind.Channel, block, block + " · " + channel.Name)
+            {
+                Start = start,
+                Clips =
+                [
+                    .. seq.Clips.Where(c => patterns.TryGetValue(c.Pattern, out var played) && played.ContainsKey(channel.Name))
+                        .Select(c => new PlaylistPiece(-1, c.Pattern, start + c.At - 1, c.Bars)),
+                ],
+            }),
+        ];
+    }
+
+    /// <summary>Gives the sections of a drum song as they repeat from the block's start up to a bar.</summary>
+    /// <param name="sections">The sections of one round.</param>
+    /// <param name="start">The bar the block starts at.</param>
+    /// <param name="end">The last bar that is shown.</param>
+    /// <returns>The pieces.</returns>
+    public static IReadOnlyList<PlaylistPiece> Pieces(IReadOnlyList<PatternSection> sections, int start, int end)
+    {
+        ArgumentNullException.ThrowIfNull(sections);
+        List<PlaylistPiece> pieces = [];
+        if (sections.Sum(s => (long)s.Bars) <= 0) return pieces;
+        int last = Math.Min(end, MostBars);
+        for (int at = start; at <= last;)
+        {
+            for (int i = 0; i < sections.Count && at <= last; i++)
+            {
+                pieces.Add(new(i, sections[i].Name, at, sections[i].Bars));
+                at += Math.Max(1, sections[i].Bars);
+            }
+        }
+
+        return pieces;
+    }
+
+    /// <summary>Gives the place a dragged section lands on: before the first section whose middle lies right of the pointer.</summary>
+    /// <param name="sections">The sections.</param>
+    /// <param name="from">The dragged one.</param>
+    /// <param name="bars">The pointer, in bars from the start of its round.</param>
+    /// <returns>The new place.</returns>
+    public static int DropIndex(IReadOnlyList<PatternSection> sections, int from, double bars)
+    {
+        ArgumentNullException.ThrowIfNull(sections);
+        double at = 0;
+        int place = 0;
+        for (int i = 0; i < sections.Count; i++)
+        {
+            if (i != from && bars > at + (sections[i].Bars / 2.0)) place++;
+            at += sections[i].Bars;
+        }
+
+        return place;
+    }
+}
