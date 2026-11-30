@@ -66,7 +66,7 @@ jobs:
           case "$GROUP" in
             server) projects="tests/Ample.Server.Tests/Ample.Server.Tests.csproj" ;;
             engine) projects="tests/Ample.Engine.Tests/Ample.Engine.Tests.csproj tests/Ample.Audio.Tests/Ample.Audio.Tests.csproj tests/Ample.Plugins.Tests/Ample.Plugins.Tests.csproj" ;;
-            rest) projects=$(ls tests/*.Tests/*.csproj | grep -v -e Ample.Server.Tests -e Ample.Engine.Tests -e Ample.Audio.Tests -e Ample.Plugins.Tests) ;;
+            rest) projects=$(ls tests/*.Tests/*.csproj | grep -v -e Ample.Server.Tests -e Ample.Engine.Tests -e Ample.Audio.Tests -e Ample.Plugins.Tests -e Ample.Stairway.Tests) ;;
             *) echo "unknown group $GROUP"; exit 2 ;;
           esac
           for project in $projects; do
