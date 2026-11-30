@@ -174,6 +174,38 @@ public sealed class StorageServiceTests
     }
 
     [Fact]
+    public async Task A_move_takes_only_files_named_like_data_and_leaves_malformed_names_where_they_are()
+    {
+        (string root, Takebank bank) = await TakeFixtures.NewBankAsync();
+        string other = Path.Combine(Directory.CreateTempSubdirectory("ample-other-").FullName, "takes");
+        try
+        {
+            string a = await MakeAsync(bank, "block:melody", "{\"v\":1}", new string((char)97, 5000));
+            string hex = bank.GetTake(a).Data[0].DataId["sha256:".Length..];
+            string folder = Path.Combine(root, ".ample", "data", hex[..2]);
+            List<string> stay = [Path.Combine(folder, hex[..63]), Path.Combine(folder, hex + ".bak"), Path.Combine(root, ".ample", "data", "zz", hex)];
+            if (!OperatingSystem.IsWindows()) stay.Add(Path.Combine(folder, hex + "\n"));   // a name with a line break needs a file system that allows one: the end anchor must not let it through
+            foreach (string path in stay)
+            {
+                Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+                try { File.WriteAllText(path, "not data"); }
+                catch (IOException) { /* a name this file system cannot hold cannot be taken either */ }
+            }
+
+            StorageProgress moved = await Service(root, bank).MoveAsync(other, null, CancellationToken.None);
+            Assert.Equal(1, moved.Done);   // the one well-formed file
+            string[] taken = [.. Directory.GetFiles(other, "*", SearchOption.AllDirectories).Select(Path.GetFileName).Select(n => n!)];
+            Assert.Equal([hex], taken);
+            foreach (string path in stay.Where(File.Exists)) Assert.Equal("not data", File.ReadAllText(path));   // untouched and not copied
+        }
+        finally
+        {
+            Directory.Delete(Path.GetDirectoryName(other)!, true);
+            TakeFixtures.Cleanup(root);
+        }
+    }
+
+    [Fact]
     public async Task The_takebank_can_move_to_another_folder_and_back_and_data_is_found_while_it_moves()
     {
         (string root, Takebank bank) = await TakeFixtures.NewBankAsync();
