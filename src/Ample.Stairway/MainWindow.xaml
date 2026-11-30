@@ -1,0 +1,397 @@
+<Window x:Class="Ample.Stairway.MainWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:local="clr-namespace:Ample.Stairway"
+        xmlns:avalon="https://github.com/Dirkster99/AvalonDock"
+        Width="1280" Height="820"
+        FontFamily="Segoe UI" FontSize="12"
+        Background="{StaticResource Chrome}" Foreground="{StaticResource Text}"
+        StateChanged="WindowStateChanged">
+  <!-- no Windows title bar: the menu row is the title bar, as in Visual Studio (MainWindow.TitleBar.cs) -->
+  <WindowChrome.WindowChrome>
+    <WindowChrome CaptionHeight="34" ResizeBorderThickness="6" GlassFrameThickness="0" CornerRadius="0" UseAeroCaptionButtons="False" />
+  </WindowChrome.WindowChrome>
+  <!-- the keys are not bound here: KeyMap holds them (the person can change them in Settings > Shortcuts) and GlobalKeys runs them -->
+  <Window.CommandBindings>
+    <CommandBinding Command="{x:Static ApplicationCommands.Properties}" Executed="BuildAndPlay" />
+    <CommandBinding Command="{x:Static ApplicationCommands.Stop}" Executed="StopPlaying" />
+    <CommandBinding Command="{x:Static ApplicationCommands.Save}" Executed="SaveActive" />
+    <CommandBinding Command="{x:Static local:MainWindow.SaveAllCommand}" Executed="SaveAll" />
+    <CommandBinding Command="{x:Static local:MainWindow.ReduxCommand}" Executed="ShowReduxCommand" />
+    <CommandBinding Command="{x:Static ApplicationCommands.Close}" Executed="CloseActive" />
+  </Window.CommandBindings>
+  <Border x:Name="WindowFrame" BorderBrush="{StaticResource Line}" BorderThickness="1">
+  <DockPanel>
+    <!-- the title bar: the logo, the menu, the project, the window buttons (the empty parts drag the window; a double click maximizes) -->
+    <DockPanel DockPanel.Dock="Top" Background="{DynamicResource TitleBack}" Height="34">
+      <Image DockPanel.Dock="Left" Source="pack://application:,,,/ample.ico" Width="18" Height="18" Margin="10,0,6,0" VerticalAlignment="Center"
+             RenderOptions.BitmapScalingMode="HighQuality" ToolTip="AMPLE Stairway" />
+      <StackPanel x:Name="CaptionButtons" DockPanel.Dock="Right" Orientation="Horizontal" WindowChrome.IsHitTestVisibleInChrome="True">
+        <Button x:Name="MinimizeButton" Style="{StaticResource CaptionButton}" Click="MinimizeClick" AutomationProperties.Name="Minimize" ToolTip="Minimize">
+          <TextBlock Style="{StaticResource ToolIcon}" Text="&#xE921;" FontSize="10" />
+        </Button>
+        <Button x:Name="MaximizeButton" Style="{StaticResource CaptionButton}" Click="MaximizeClick" AutomationProperties.Name="Maximize" ToolTip="Maximize">
+          <TextBlock x:Name="MaximizeGlyph" Style="{StaticResource ToolIcon}" Text="&#xE922;" FontSize="10" />
+        </Button>
+        <Button x:Name="CloseButton" Style="{StaticResource CaptionCloseButton}" Click="CloseWindowClick" AutomationProperties.Name="Close" ToolTip="Close">
+          <TextBlock Style="{StaticResource ToolIcon}" Text="&#xE8BB;" FontSize="10" />
+        </Button>
+      </StackPanel>
+      <Menu x:Name="MainMenu" DockPanel.Dock="Left" VerticalAlignment="Center" Padding="0,2" WindowChrome.IsHitTestVisibleInChrome="True">
+        <MenuItem Header="_File">
+          <MenuItem Header="_New song…" Click="NewSongClick" Tag="keys:new-song" />
+          <MenuItem Header="_New project…" Click="NewProjectClick" />
+          <MenuItem Header="_Open project…" Click="OpenProjectClick" Tag="keys:open-project" />
+          <MenuItem Header="_Go to file…" Click="GoToFileClick" Tag="keys:file-switcher" />
+          <MenuItem Header="Open _files…" Click="OpenFilesClick" Tag="keys:open-files" />
+          <MenuItem Header="Reopen c_losed tab" Click="ReopenClosedClick" Tag="keys:reopen-closed" />
+          <MenuItem Header="Connect to an AMPLE _server…" Click="ConnectServerClick" AutomationProperties.AutomationId="ConnectServer" />
+          <MenuItem Header="_Disconnect from the server" Click="DisconnectServerClick" />
+          <MenuItem Header="Re_vert" Click="RevertClick" Tag="keys:revert" />
+          <MenuItem x:Name="RecentMenu" Header="Open _recent" SubmenuOpened="RecentOpened">
+            <MenuItem Header="(none yet)" IsEnabled="False" />
+          </MenuItem>
+          <Separator />
+          <MenuItem Header="_Save" Command="{x:Static ApplicationCommands.Save}" Tag="keys:save" />
+          <MenuItem Header="Save _as…" Click="SaveAsClick" />
+          <MenuItem Header="Save a cop_y…" Click="SaveCopyClick" />
+          <MenuItem Header="Save _all" Command="{x:Static local:MainWindow.SaveAllCommand}" Tag="keys:save-all" />
+          <MenuItem Header="_Import MIDI…" Click="ImportMidiClick" AutomationProperties.AutomationId="ImportMidi" />
+          <MenuItem Header="_Close" Command="{x:Static ApplicationCommands.Close}" Tag="keys:close" />
+          <Separator />
+          <MenuItem Header="E_xit" Click="ExitClick" InputGestureText="Alt+F4" />
+        </MenuItem>
+        <MenuItem Header="_Edit">
+          <MenuItem Header="_Undo" Click="UndoClick" Tag="keys:undo" />
+          <MenuItem Header="_Redo" Click="RedoClick" Tag="keys:redo" />
+          <MenuItem Header="_Find and replace…" Click="ReplaceClick" Tag="keys:find-replace" />
+          <MenuItem Header="_History of this file" Click="HistoryClick" Tag="keys:history" />
+          <Separator />
+          <MenuItem Header="_Settings…" Click="SettingsClick" Tag="keys:settings" />
+        </MenuItem>
+        <MenuItem x:Name="ViewMenu" Header="_View" SubmenuOpened="ViewMenuOpened">
+          <MenuItem Header="Command _palette…" Click="CommandPaletteClick" Tag="keys:command-palette" />
+          <Separator />
+          <MenuItem Header="_Blocks" Click="ViewBlocksClick" Tag="keys:view-blocks" />
+          <MenuItem Header="_Source" Click="ViewSourceClick" Tag="keys:view-source" />
+          <MenuItem Header="_Arrangement" Click="ViewArrangementClick" Tag="keys:view-arrangement" />
+          <MenuItem Header="_Piano roll" Click="ViewRollClick" Tag="keys:view-roll" />
+          <MenuItem Header="Piano roll in a _window" Click="RollWindowClick" Tag="keys:roll-window" />
+          <MenuItem Header="_Mixer" Click="ViewMixerClick" Tag="keys:view-mixer" />
+          <MenuItem Header="Co_ntrols of the chosen block" Click="ViewControlsWindowClick" Tag="keys:board-controls-window" />
+          <MenuItem Header="P_laylist" Click="ViewPlaylistClick" Tag="keys:view-playlist" />
+          <Separator />
+          <MenuItem Header="Solution E_xplorer" Click="ViewExplorerClick" Tag="keys:view-explorer" />
+          <MenuItem Header="_Toolbox" Click="ViewToolboxClick" Tag="keys:view-toolbox" />
+          <MenuItem Header="AMPLE _Redux" Click="ViewReduxClick" Tag="keys:redux" />
+          <MenuItem x:Name="ShowRightItem" Header="_Properties" IsCheckable="True" IsChecked="True" Click="TogglePropertiesClick" Tag="keys:view-properties" />
+          <MenuItem x:Name="ShowBottomItem" Header="_Error List" IsCheckable="True" IsChecked="True" Click="ToggleErrorListClick" />
+          <MenuItem Header="Build _Log" Click="ViewBuildLogClick" />
+          <MenuItem Header="Song L_og" Click="ViewSongLogClick" />
+          <MenuItem Header="_Assistant" Click="ViewAssistantClick" />
+          <MenuItem x:Name="ShowKodaItem" Header="_Koda" IsCheckable="True" Click="ToggleKodaClick" />
+          <MenuItem Header="Sign Koda _in…" Click="SignKodaInClick" />
+          <MenuItem Header="Assistant per_missions…" Click="AssistantPermissionsClick" />
+          <MenuItem Header="_Reset window layout" Click="ResetLayoutClick" />
+          <Separator />
+          <MenuItem Header="_Fit board" Click="FitBoardClick" />
+        </MenuItem>
+        <!-- the file actions of the Solution Explorer on its chosen rows (MainWindow.Project.cs); the tree's right-click menu runs the same -->
+        <MenuItem Header="_Project">
+          <MenuItem Header="New _folder…" Click="ProjectMenuClick" Tag="new-folder" />
+          <MenuItem Header="_Rename…" Click="ProjectMenuClick" Tag="rename" InputGestureText="F2" />
+          <MenuItem Header="D_uplicate" Click="ProjectMenuClick" Tag="duplicate" />
+          <MenuItem Header="_Move to folder…" Click="ProjectMenuClick" Tag="move" />
+          <MenuItem Header="_Delete" Click="ProjectMenuClick" Tag="delete" InputGestureText="Del" />
+          <Separator />
+          <MenuItem Header="Use in _song" Click="ProjectMenuClick" Tag="use" />
+          <MenuItem Header="Show _where used" Click="ProjectMenuClick" Tag="where-used" />
+          <MenuItem Header="_Play" Click="ProjectMenuClick" Tag="play" />
+          <Separator />
+          <MenuItem Header="Copy _name" Click="ProjectMenuClick" Tag="copy-name" />
+          <MenuItem Header="Copy path in the _project" Click="ProjectMenuClick" Tag="copy-relative" />
+          <MenuItem Header="Copy _full path" Click="ProjectMenuClick" Tag="copy-full" />
+        </MenuItem>
+        <!-- the play controls of the toolbar, with their keys (owner, 2026-11-27; MainWindow.PlayMenu.cs) -->
+        <MenuItem x:Name="PlayMenu" Header="Pl_ay" SubmenuOpened="PlayMenuOpened">
+          <MenuItem Header="_Play or pause" Click="PlayPauseMenuClick" Tag="keys:play-pause" />
+          <MenuItem Header="_Stop" Click="StopClick" Tag="keys:stop" />
+          <Separator />
+          <MenuItem x:Name="PlayModeBuildItem" Header="Mode: B_uild" IsCheckable="True" Click="PlayModeMenuClick" Tag="mode:build" />
+          <MenuItem x:Name="PlayModeFuseItem" Header="Mode: _Fuse" IsCheckable="True" Click="PlayModeMenuClick" Tag="mode:fuse" />
+          <MenuItem x:Name="PlayModePulseItem" Header="Mode: Pu_lse" IsCheckable="True" Click="PlayModeMenuClick" Tag="mode:pulse" />
+          <MenuItem Header="Next mode" Click="NextPlayModeClick" Tag="keys:play-mode" />
+          <Separator />
+          <MenuItem x:Name="PlayLoopItem" Header="Loo_p" IsCheckable="True" Click="PlayToggleMenuClick" Tag="toggle:LoopToggle" />
+          <MenuItem x:Name="PlayLiveItem" Header="L_ive" IsCheckable="True" Click="PlayToggleMenuClick" Tag="toggle:LiveToggle" />
+          <MenuItem x:Name="PlayLightsItem" Header="Li_ghts" IsCheckable="True" Click="PlayToggleMenuClick" Tag="toggle:LightsToggle" />
+          <MenuItem x:Name="PlayWaveItem" Header="_Wave" IsCheckable="True" Click="PlayToggleMenuClick" Tag="toggle:WaveToggle" />
+          <MenuItem x:Name="PlayMidiInItem" Header="_MIDI in" IsCheckable="True" Click="PlayToggleMenuClick" Tag="toggle:MidiInButton" />
+          <MenuItem x:Name="PlayMonitorItem" Header="Mo_nitor" IsCheckable="True" Click="PlayToggleMenuClick" Tag="toggle:MonitorButton" />
+          <MenuItem x:Name="PlayRecordItem" Header="_Record" IsCheckable="True" Click="PlayToggleMenuClick" Tag="toggle:RecordButton" />
+          <Separator x:Name="PerformanceSeparator" />
+          <MenuItem x:Name="PerformanceMenuItem" Header="Performan_ce…" />
+        </MenuItem>
+        <MenuItem Header="_Build">
+          <MenuItem Header="_Build and play" Click="BuildAndPlayClick" Tag="keys:build-play" />
+          <MenuItem Header="B_uild" Click="BuildOnlyMenuClick" Tag="keys:build" />
+          <MenuItem Header="E_xport the song audio…" Click="ExportSongClick" Tag="keys:export-audio" />
+          <MenuItem Header="_Stop" Click="StopClick" Tag="keys:stop" />
+          <MenuItem Header="Sound c_heck…" Click="SoundCheckClick" />
+          <MenuItem Header="_Analyse the master…" Click="AnalyseMasterClick" />
+          <Separator />
+          <MenuItem Header="Bake _clock values of this song…" Click="BakeClockClick" />
+        </MenuItem>
+        <!-- tools: clearing the takes of the open song (owner, 2026-11-27; MainWindow.Tools.cs) -->
+        <MenuItem Header="_Tools" SubmenuOpened="ToolsMenuOpened">
+          <MenuItem Header="Sound _packs…" Click="PacksClick" />
+          <MenuItem Header="Project _storage…" Click="StorageClick" />
+          <MenuItem Header="_Backups…" Click="BackupsClick" />
+          <MenuItem Header="_Libraries and plugins…" Click="LibrariesClick" />
+          <MenuItem Header="Project se_ttings…" Click="ProjectSettingsClick" />
+          <MenuItem x:Name="ClearSongTakesItem" Header="Clear the _takes of this song…" Click="ClearSongTakesClick" />
+          <MenuItem Header="_Hum to notes…" Click="HumClick" />
+          <MenuItem Header="_Separate audio and transcribe…" Click="TranscribeClick" AutomationProperties.AutomationId="Transcribe" />
+        </MenuItem>
+        <!-- debugging the build of a song: breakpoints on helper code, steps, the call stack (plan/native-studio-build-log.md BL6; MainWindow.Debug.cs) -->
+        <MenuItem Header="_Debug">
+          <MenuItem Header="_Debug build" Click="DebugBuildClick" Tag="keys:debug-build" />
+          <MenuItem Header="_Continue" Click="DebugContinueClick" Tag="keys:build-play" />
+          <MenuItem Header="Step _over" Click="DebugStepOverClick" Tag="keys:debug-step-over" />
+          <MenuItem Header="Step _into" Click="DebugStepIntoClick" Tag="keys:debug-step-into" />
+          <MenuItem Header="Step o_ut" Click="DebugStepOutClick" Tag="keys:debug-step-out" />
+          <MenuItem Header="_Stop debugging" Click="DebugStopClick" Tag="keys:debug-stop" />
+          <Separator />
+          <MenuItem Header="Toggle _breakpoint" Click="DebugToggleBreakpointClick" Tag="keys:debug-breakpoint" />
+          <MenuItem Header="Breakpoint _condition…" Click="DebugBreakpointConditionClick" />
+          <MenuItem Header="Delete _all breakpoints" Click="DebugClearBreakpointsClick" />
+          <MenuItem Header="Debug _window" Click="DebugWindowClick" />
+        </MenuItem>
+        <MenuItem Header="_Help">
+          <MenuItem Header="_Guide" Click="GuideClick" AutomationProperties.AutomationId="HelpGuide" />
+          <MenuItem Header="Guide for this _view" Click="GuideForViewClick" />
+          <MenuItem Header="_Help page" Click="HelpPageClick" AutomationProperties.AutomationId="HelpPage" />
+          <MenuItem Header="_Language reference" Click="LanguageReferenceClick" />
+          <MenuItem Header="Help for this _problem" Click="HelpForProblemClick" />
+          <Separator />
+          <MenuItem Header="Help for this _block" Click="HelpForBlockClick" />
+          <MenuItem Header="_Keyboard shortcuts…" Click="KeyboardShortcutsClick" Tag="keys:keyboard-shortcuts" />
+          <MenuItem Header="Show the _tips again" Click="ResetTipsClick" />
+          <MenuItem Header="_Doctor…" Click="DoctorClick" />
+          <MenuItem Header="_About" Click="AboutClick" />
+        </MenuItem>
+      </Menu>
+      <Border x:Name="ProjectChip" DockPanel.Dock="Left" Background="{StaticResource ChipBack}" CornerRadius="3" Padding="8,2" Margin="12,0,0,0" VerticalAlignment="Center"
+              ToolTip="The open project">
+        <TextBlock x:Name="ProjectChipText" Text="AMPLE Stairway" Foreground="{StaticResource Text}" FontWeight="SemiBold" />
+      </Border>
+      <Border />
+    </DockPanel>
+    <!-- the neon line under the title bar (AMPLE Neon; no height in AMPLE Dark) -->
+    <Border x:Name="TitleNeon" DockPanel.Dock="Top" Height="0" Background="{DynamicResource TitleLine}" IsHitTestVisible="False" Panel.ZIndex="1" />
+
+    <!-- toolbar -->
+    <Border DockPanel.Dock="Top" Background="{DynamicResource ToolbarBack}" BorderBrush="{StaticResource Line}" BorderThickness="0,0,0,1" Padding="6,3">
+      <DockPanel>
+        <Button DockPanel.Dock="Left" Style="{StaticResource ToolButton}" Click="OpenProjectClick" ToolTip="Open a project folder (a new folder becomes a project)">
+          <StackPanel Orientation="Horizontal">
+            <TextBlock Style="{StaticResource ToolIcon}" Text="&#xE838;" Foreground="#DCB67A" />
+            <TextBlock Text="Open project…" VerticalAlignment="Center" />
+          </StackPanel>
+        </Button>
+        <Rectangle DockPanel.Dock="Left" Width="1" Fill="{StaticResource Line}" Margin="4,3" />
+        <Button x:Name="PlayButton" DockPanel.Dock="Left" Style="{StaticResource ToolButton}" Click="BuildAndPlayClick" ToolTip="Build the song and play it (F5)">
+          <StackPanel Orientation="Horizontal">
+            <TextBlock Style="{StaticResource ToolIcon}" Text="&#xE768;" Foreground="#89D185" />
+            <TextBlock Text="Build and play" VerticalAlignment="Center" />
+          </StackPanel>
+        </Button>
+        <ToggleButton x:Name="FuseModeButton" DockPanel.Dock="Left" Style="{StaticResource ToolToggle}" Click="ModeClick"
+                      ToolTip="Fuse: play through the live chain while the changed blocks build (W63)">
+          <StackPanel Orientation="Horizontal">
+            <TextBlock Style="{StaticResource ToolIcon}" Text="&#xE945;" Foreground="#2DE2FF" />
+            <TextBlock Text="Fuse" VerticalAlignment="Center" />
+          </StackPanel>
+        </ToggleButton>
+        <ToggleButton x:Name="PulseModeButton" DockPanel.Dock="Left" Style="{StaticResource ToolToggle}" Click="ModeClick" IsEnabled="False" ToolTipService.ShowOnDisabled="True" AutomationProperties.Name="Pulse"
+                      ToolTip="Pulse builds on Fuse: turn Fuse on first">
+          <StackPanel Orientation="Horizontal">
+            <TextBlock Style="{StaticResource ToolIcon}" Text="&#xE9D9;" Foreground="#FF5FD2" />
+            <TextBlock Text="Pulse" VerticalAlignment="Center" />
+          </StackPanel>
+        </ToggleButton>
+        <ToggleButton x:Name="MidiInButton" DockPanel.Dock="Left" Style="{StaticResource ToolToggle}" Click="MidiInClick" ToolTip="MIDI in: play the live instrument of the Fuse chain from a MIDI keyboard (W36)">
+          <StackPanel Orientation="Horizontal">
+            <TextBlock Style="{StaticResource ToolIcon}" Text="&#xEC4F;" />
+            <TextBlock Text="MIDI in" VerticalAlignment="Center" />
+          </StackPanel>
+        </ToggleButton>
+        <ToggleButton x:Name="MonitorButton" DockPanel.Dock="Left" Style="{StaticResource ToolToggle}" Click="MonitorClick" ToolTip="Monitor: hear the input of the machine (a microphone, a line in) with low latency, beside the graph (W37)">
+          <StackPanel Orientation="Horizontal">
+            <TextBlock Style="{StaticResource ToolIcon}" Text="&#xE720;" />
+            <TextBlock Text="Monitor" VerticalAlignment="Center" />
+          </StackPanel>
+        </ToggleButton>
+        <ToggleButton x:Name="RecordButton" DockPanel.Dock="Left" Style="{StaticResource ToolToggle}" Click="RecordClick" ToolTip="Record the notes you play live into a new clip (W38)">
+          <StackPanel Orientation="Horizontal">
+            <TextBlock Style="{StaticResource ToolIcon}" Text="&#xE7C8;" Foreground="#FF4F6A" />
+            <TextBlock Text="Rec" VerticalAlignment="Center" />
+          </StackPanel>
+        </ToggleButton>
+        <Button x:Name="PauseButton" DockPanel.Dock="Left" Style="{StaticResource ToolButton}" Click="PauseClick" IsEnabled="False" ToolTip="Pause or play on (Space)">
+          <StackPanel Orientation="Horizontal">
+            <TextBlock x:Name="PauseIcon" Style="{StaticResource ToolIcon}" Text="&#xE769;" />
+            <TextBlock x:Name="PauseLabel" Text="Pause" VerticalAlignment="Center" />
+          </StackPanel>
+        </Button>
+        <Button DockPanel.Dock="Left" Style="{StaticResource ToolButton}" Click="StopClick" ToolTip="Stop the build and the playback (Esc)">
+          <StackPanel Orientation="Horizontal">
+            <TextBlock Style="{StaticResource ToolIcon}" Text="&#xE71A;" Foreground="#F1707B" />
+            <TextBlock Text="Stop" VerticalAlignment="Center" />
+          </StackPanel>
+        </Button>
+        <Rectangle DockPanel.Dock="Left" Width="1" Fill="{StaticResource Line}" Margin="4,3" />
+        <ToggleButton x:Name="LoopToggle" DockPanel.Dock="Left" Style="{StaticResource ToolToggle}" ToolTip="Play the song again from the start when it ends">
+          <StackPanel Orientation="Horizontal">
+            <TextBlock Style="{StaticResource ToolIcon}" Text="&#xE8EE;" />
+            <TextBlock Text="Loop" VerticalAlignment="Center" />
+          </StackPanel>
+        </ToggleButton>
+        <ToggleButton x:Name="LiveToggle" DockPanel.Dock="Left" Style="{StaticResource ToolToggle}" IsChecked="True"
+                      ToolTip="While the song plays, every change is built again after a short pause and plays on from the same place">
+          <StackPanel Orientation="Horizontal">
+            <TextBlock Style="{StaticResource ToolIcon}" Text="&#xE895;" />
+            <TextBlock Text="Live" VerticalAlignment="Center" />
+          </StackPanel>
+        </ToggleButton>
+        <ToggleButton x:Name="LightsToggle" DockPanel.Dock="Left" Style="{StaticResource ToolToggle}" Checked="LightsToggleClick" Unchecked="LightsToggleClick" AutomationProperties.Name="Play lights"
+                      ToolTip="While the song plays, the blocks that sound glow on the board and the lines carry the signal">
+          <StackPanel Orientation="Horizontal">
+            <TextBlock Style="{StaticResource ToolIcon}" Text="&#xE781;" />
+            <TextBlock Text="Lights" VerticalAlignment="Center" />
+          </StackPanel>
+        </ToggleButton>
+        <ToggleButton x:Name="WaveToggle" DockPanel.Dock="Left" Style="{StaticResource ToolToggle}" Click="WaveToggleClick"
+                      ToolTip="Show the waveform of the whole song under this bar: click or drag to scrub, Shift and drag to choose bars to play in a loop, right click to clear the region">
+          <StackPanel Orientation="Horizontal">
+            <TextBlock Style="{StaticResource ToolIcon}" Text="&#xE8D6;" />
+            <TextBlock Text="Wave" VerticalAlignment="Center" />
+          </StackPanel>
+        </ToggleButton>
+        <Rectangle DockPanel.Dock="Left" Width="1" Fill="{StaticResource Line}" Margin="4,3" />
+        <TextBlock x:Name="TimeText" DockPanel.Dock="Left" Text="0:00 / 0:00" VerticalAlignment="Center" Margin="6,0,8,0"
+                   Foreground="{StaticResource Muted}" MinWidth="90" FontFamily="Cascadia Mono, Consolas" />
+        <TextBlock x:Name="SongName" DockPanel.Dock="Right" VerticalAlignment="Center" Foreground="{StaticResource Muted}"
+                   TextTrimming="CharacterEllipsis" MaxWidth="380" Margin="10,0,4,0" />
+        <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center" Margin="6,0,6,0">
+          <local:StereoMeter x:Name="ListenMeter" Width="46" Height="14" Margin="0,0,6,0" ToolTip="What you hear, left and right (the song is not changed)" />
+          <Slider x:Name="ListenVolume" Width="70" Minimum="0" Maximum="1" Value="1" SmallChange="0.05" LargeChange="0.1" VerticalAlignment="Center"
+                  ToolTip="Listening volume: how loud this Studio plays; the song itself is not changed" AutomationProperties.Name="Listening volume"
+                  ValueChanged="ListenVolumeChanged" />
+        </StackPanel>
+        <Slider x:Name="Position" VerticalAlignment="Center" Minimum="0" Maximum="1" IsEnabled="False" MinWidth="120"
+                PreviewMouseDown="PositionPressed" PreviewMouseUp="PositionReleased" />
+      </DockPanel>
+    </Border>
+
+    <!-- the player strip: the waveform of the whole song, shown when the Wave button is on -->
+    <Border x:Name="WavePanel" DockPanel.Dock="Top" Height="92" Visibility="Collapsed" Background="{StaticResource Back}" BorderBrush="{StaticResource Line}" BorderThickness="0,0,0,1">
+      <local:WaveformView x:Name="WaveStrip" Focusable="True" />
+    </Border>
+
+    <!-- status bar -->
+    <Border x:Name="StatusBarFrame" DockPanel.Dock="Bottom" Background="{DynamicResource StatusBack}" Height="22" Padding="10,0">
+      <DockPanel LastChildFill="True">
+        <!-- the progress of a running build (BL2): a click opens the Build Log -->
+        <StackPanel x:Name="BuildProgressBox" DockPanel.Dock="Right" Orientation="Horizontal" Visibility="Collapsed" Cursor="Hand" Margin="12,0,0,0"
+                    Background="Transparent" ToolTip="Open the Build Log" AutomationProperties.Name="Build progress" MouseLeftButtonUp="BuildProgressClick">
+          <TextBlock x:Name="BuildProgressText" Foreground="White" VerticalAlignment="Center" Margin="0,0,8,0" />
+          <ProgressBar x:Name="BuildProgressBar" Width="120" Height="8" Minimum="0" Maximum="1" VerticalAlignment="Center"
+                       Foreground="White" Background="#40FFFFFF" BorderThickness="0" />
+        </StackPanel>
+        <TextBlock x:Name="Status" Text="Starting…" Foreground="White" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" />
+      </DockPanel>
+    </Border>
+
+    <!-- main area: docking panels around the open files (AvalonDock, Ms-PL, used as an unmodified package) -->
+    <Grid>
+    <avalon:DockingManager x:Name="Dock" Margin="4" AllowMixedOrientation="True">
+      <avalon:DockingManager.DocumentHeaderTemplate>
+        <DataTemplate>
+          <!-- the icon of the kind of file (null when icons are off: the Image then takes no room) and the title -->
+          <StackPanel Orientation="Horizontal">
+            <Image Source="{Binding IconSource}" Margin="0,0,5,0" VerticalAlignment="Center" RenderOptions.BitmapScalingMode="HighQuality" />
+            <!-- a preview tab (H1: a single click in the Solution Explorer) has the description "Preview" and shows its title in italics -->
+            <TextBlock Text="{Binding Title}" VerticalAlignment="Center" TextTrimming="CharacterEllipsis">
+              <TextBlock.Style>
+                <Style TargetType="TextBlock">
+                  <Style.Triggers>
+                    <DataTrigger Binding="{Binding Description}" Value="Preview">
+                      <Setter Property="FontStyle" Value="Italic" />
+                    </DataTrigger>
+                  </Style.Triggers>
+                </Style>
+              </TextBlock.Style>
+            </TextBlock>
+          </StackPanel>
+        </DataTemplate>
+      </avalon:DockingManager.DocumentHeaderTemplate>
+      <avalon:DockingManager.Theme>
+        <avalon:Vs2013DarkTheme />
+      </avalon:DockingManager.Theme>
+      <avalon:LayoutRoot>
+        <avalon:LayoutPanel Orientation="Horizontal">
+          <avalon:LayoutAnchorablePane DockWidth="250">
+            <avalon:LayoutAnchorable x:Name="ExplorerItem" ContentId="explorer" Title="Solution Explorer" CanClose="True">
+              <local:SolutionExplorerPanel x:Name="Explorer" />
+            </avalon:LayoutAnchorable>
+            <avalon:LayoutAnchorable x:Name="ToolboxItem" ContentId="toolbox" Title="Toolbox" CanClose="True">
+              <local:ToolboxPanel x:Name="Toolbox" />
+            </avalon:LayoutAnchorable>
+            <avalon:LayoutAnchorable x:Name="TemplatesItem" ContentId="templates" Title="Templates" CanClose="True">
+              <local:TemplatesPanel x:Name="TemplatesView" />
+            </avalon:LayoutAnchorable>
+            <avalon:LayoutAnchorable x:Name="OutlineItem" ContentId="outline" Title="Outline" CanClose="True">
+              <local:OutlinePanel x:Name="OutlineView" />
+            </avalon:LayoutAnchorable>
+          </avalon:LayoutAnchorablePane>
+          <avalon:LayoutPanel Orientation="Vertical">
+            <avalon:LayoutDocumentPane />
+            <avalon:LayoutAnchorablePane DockHeight="180">
+              <avalon:LayoutAnchorable x:Name="ErrorListItem" ContentId="errors" Title="Error List" CanClose="True">
+                <local:ErrorListPanel x:Name="ErrorList" />
+              </avalon:LayoutAnchorable>
+              <avalon:LayoutAnchorable x:Name="BuildLogItem" ContentId="buildlog" Title="Build Log" CanClose="True">
+                <local:BuildLogPanel x:Name="BuildLogView" />
+              </avalon:LayoutAnchorable>
+              <avalon:LayoutAnchorable x:Name="SongLogItem" ContentId="songlog" Title="Song Log" CanClose="True">
+                <local:SongLogPanel x:Name="SongLogView" />
+              </avalon:LayoutAnchorable>
+              <avalon:LayoutAnchorable x:Name="AssistantItem" ContentId="assistant" Title="Assistant" CanClose="True">
+                <local:AssistantPanel x:Name="AssistantView" />
+              </avalon:LayoutAnchorable>
+            </avalon:LayoutAnchorablePane>
+          </avalon:LayoutPanel>
+          <avalon:LayoutAnchorablePane DockWidth="300">
+            <avalon:LayoutAnchorable x:Name="PropertiesItem" ContentId="properties" Title="Properties" CanClose="True">
+              <local:PropertiesPanel x:Name="Properties" />
+            </avalon:LayoutAnchorable>
+          </avalon:LayoutAnchorablePane>
+        </avalon:LayoutPanel>
+      </avalon:LayoutRoot>
+    </avalon:DockingManager>
+    <local:KodaGaze x:Name="KodaLines" />
+    <local:KodaLayer x:Name="KodaHelper" />
+    <local:ToastHost x:Name="NoticeHost" />
+    <!-- the grey busy screen: it takes every click while something that would make the window stutter runs, and is shown only when that takes over about 120 ms -->
+    <Border x:Name="BusyOverlay" Visibility="Collapsed" Background="#B0101010" Focusable="True">
+      <StackPanel VerticalAlignment="Center" HorizontalAlignment="Center" MinWidth="280">
+        <TextBlock x:Name="BusyText" Foreground="{StaticResource Text}" FontSize="14" HorizontalAlignment="Center" TextAlignment="Center" Margin="0,0,0,10" />
+        <ProgressBar x:Name="BusyBar" Minimum="0" Maximum="1" IsIndeterminate="True" Height="3" Foreground="{StaticResource Accent}" Background="{StaticResource BarTrack}" BorderThickness="0" />
+        <Button x:Name="BusyCancel" Content="Cancel" Visibility="Collapsed" HorizontalAlignment="Center" Margin="0,14,0,0" Padding="18,3,18,3" Click="BusyCancelClick" />
+      </StackPanel>
+    </Border>
+    </Grid>
+  </DockPanel>
+  </Border>
+</Window>
