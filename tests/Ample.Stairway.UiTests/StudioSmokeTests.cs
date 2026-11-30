@@ -258,6 +258,10 @@ public sealed class StudioSmokeTests
         row.Patterns.SelectionItem.Pattern.Select();
         // the text before the replace is the saved text: restoring it leaves the file without changes (one change that Undo takes back)
         studio.WaitFor("Restore the text before this step").Patterns.Invoke.Pattern.Invoke();
+        Window preview = FlaUI.Core.Tools.Retry.WhileNull(
+            () => studio.Main.ModalWindows.FirstOrDefault(w => w.Title == "Restore song.amplet"), TimeSpan.FromSeconds(10), TimeSpan.FromMilliseconds(200)).Result
+            ?? throw new TimeoutException("no dry run of the restore");
+        preview.FindFirstDescendant(studio.By.ByName("Restore"))!.Patterns.Invoke.Pattern.Invoke();
         Assert.NotNull(FlaUI.Core.Tools.Retry.WhileNull(() => studio.DocumentTab("song.amplet"), TimeSpan.FromSeconds(10), TimeSpan.FromMilliseconds(200)).Result);
         studio.Menu("Edit", "Undo");
         Assert.NotNull(FlaUI.Core.Tools.Retry.WhileNull(() => studio.DocumentTab("song.amplet*"), TimeSpan.FromSeconds(10), TimeSpan.FromMilliseconds(200)).Result);

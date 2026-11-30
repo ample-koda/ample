@@ -84,7 +84,7 @@ public sealed class ProjectTreeUiTests
         Window ask = Modal(studio, "Rename");
         ask.FindFirstDescendant(studio.By.ByName("Name").And(studio.By.ByControlType(ControlType.Edit)))!.Patterns.Value.Pattern.SetValue("boom.wav");
         Press(ask, studio, "OK");
-        Window preview = Modal(studio, Product.Title);
+        Window preview = Modal(studio, "Rename kick.wav to boom.wav");   // the dry run of the rename: its title is the plan's
         Assert.NotNull(preview.FindFirstDescendant(studio.By.ByName("Move and change the lines")));
         Press(preview, studio, "Move and change the lines");
 
@@ -114,7 +114,7 @@ public sealed class ProjectTreeUiTests
         AutomationElement list = choose.FindFirstDescendant(studio.By.ByName("Folders").And(studio.By.ByControlType(ControlType.List)))!;
         list.FindFirstDescendant(studio.By.ByName("dest"))!.Patterns.SelectionItem.Pattern.Select();
         Press(choose, studio, "Move here");
-        Press(Modal(studio, Product.Title), studio, "Move");
+        Press(Modal(studio, "Move 2 items into dest"), studio, "Move");
         string dest = Path.Combine(studio.ProjectFolder, "dest");
         WaitUntil(() => File.Exists(Path.Combine(dest, "a.txt")) && File.Exists(Path.Combine(dest, "b.txt")), "both moved: " + studio.StatusText());
         Assert.True(File.Exists(Path.Combine(studio.ProjectFolder, "c.txt")));   // the one that was not chosen stays
@@ -124,10 +124,10 @@ public sealed class ProjectTreeUiTests
 
         Row(studio, "c.txt").Patterns.SelectionItem.Pattern.Select();
         studio.Menu("Project", "Delete");
-        Press(Modal(studio, Product.Title), studio, "Cancel");
+        Press(Modal(studio, "Delete c.txt"), studio, "Cancel");
         Assert.True(File.Exists(Path.Combine(studio.ProjectFolder, "c.txt")), "a cancelled delete deletes nothing");
         studio.Menu("Project", "Delete");
-        Press(Modal(studio, Product.Title), studio, "Delete");
+        Press(Modal(studio, "Delete c.txt"), studio, "Delete");
         WaitUntil(() => !File.Exists(Path.Combine(studio.ProjectFolder, "c.txt")), "deleted after the yes: " + studio.StatusText());
     }
 

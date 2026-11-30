@@ -15,13 +15,9 @@ public sealed class SpecialEditorsUiTests
         using StudioApp studio = StudioApp.Start();
         studio.WaitForTab("song.amplet");
         studio.Menu("View", "Templates and beats…");
-        AutomationElement? window = Retry.WhileNull(() => studio.FindAnywhere("Templates and beats"), TimeSpan.FromSeconds(10), TimeSpan.FromMilliseconds(200)).Result;
-        Assert.NotNull(window);
-        AutomationElement? beats = Retry.WhileNull(() => window.FindFirstDescendant(studio.By.ByName("Beats").And(studio.By.ByControlType(FlaUI.Core.Definitions.ControlType.List))),
-            TimeSpan.FromSeconds(10), TimeSpan.FromMilliseconds(200)).Result;
-        Assert.NotNull(beats);
-        Assert.True(Retry.WhileFalse(() => beats.FindAllChildren().Length > 0, TimeSpan.FromSeconds(10), TimeSpan.FromMilliseconds(200)).Result);
-        window.AsWindow().Close();
+        // the item shows the docked Templates panel (a card opens its form in a window): its list holds the cards of the beats of the catalogue and the templates
+        AutomationElement list = studio.WaitFor("Templates list");
+        Assert.True(Retry.WhileFalse(() => list.FindAllChildren().Length > 0, TimeSpan.FromSeconds(10), TimeSpan.FromMilliseconds(200)).Result);
     }
 
     [UiFact]

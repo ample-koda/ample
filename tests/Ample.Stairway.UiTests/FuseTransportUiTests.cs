@@ -13,7 +13,7 @@ public sealed class FuseTransportUiTests
         using StudioApp studio = StudioApp.Start();
         studio.WaitForTab("song.amplet");
         AutomationElement rec = Retry.WhileNull(() => studio.Main.FindFirstDescendant(c => c.ByAutomationId("RecordButton")), TimeSpan.FromSeconds(10)).Result!;
-        rec.Patterns.Toggle.Pattern.Toggle();
+        studio.Menu("Play", "Record");   // the button acts on a Click, which the Toggle pattern does not raise: the menu item does the same as a click
         Assert.True(Retry.WhileFalse(() => studio.StatusText().StartsWith("Start the Fuse playback first", StringComparison.Ordinal), TimeSpan.FromSeconds(5)).Result,
             studio.StatusText());
         Assert.Equal(ToggleState.Off, rec.Patterns.Toggle.Pattern.ToggleState.Value);
@@ -27,12 +27,12 @@ public sealed class FuseTransportUiTests
         studio.Menu("View", "Build Log");
         studio.WaitFor("Search Build Log");
         AutomationElement fuse = Retry.WhileNull(() => studio.Main.FindFirstDescendant(c => c.ByAutomationId("FuseModeButton")), TimeSpan.FromSeconds(10)).Result!;
-        fuse.Patterns.Toggle.Pattern.Toggle();
+        studio.Menu("Play", "Mode: Fuse");   // as a click on the button (the Toggle pattern raises no Click)
         Assert.Equal(ToggleState.On, fuse.Patterns.Toggle.Pattern.ToggleState.Value);
         studio.Menu("Build", "Build and play");
         // with Fuse on, Build and play goes through the master's live chain: its run is in the Build log, or the status says why it built instead
         bool shown = Retry.WhileFalse(
-            () => studio.Main.FindAllDescendants().Any(e => e.Properties.Name.ValueOrDefault?.StartsWith("Fuse play: song.amplet", StringComparison.Ordinal) == true)
+            () => studio.Main.FindAllDescendants().Any(e => e.Properties.Name.ValueOrDefault?.StartsWith("Fuse: Fuse play: song.amplet", StringComparison.Ordinal) == true)   // the header line of the run: "<kind>: <title>, <time>"
                 || studio.StatusText().StartsWith("Fuse play needs a master block", StringComparison.Ordinal),
             TimeSpan.FromSeconds(60),
             TimeSpan.FromMilliseconds(250)).Result;

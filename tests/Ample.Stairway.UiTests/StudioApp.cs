@@ -164,7 +164,7 @@ internal sealed class StudioApp : IDisposable
             // the process ended while it was being closed
         }
 
-        if (!Retry.WhileFalse(() => app.HasExited, TimeSpan.FromSeconds(5), TimeSpan.FromMilliseconds(100)).Result) app.Kill();   // only the process this test started
+        if (!Retry.WhileFalse(() => app.HasExited, TimeSpan.FromSeconds(20), TimeSpan.FromMilliseconds(100)).Result) app.Kill();   // only the process this test started
     }
 
     public void Dispose()
