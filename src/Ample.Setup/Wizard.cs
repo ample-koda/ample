@@ -205,7 +205,8 @@ namespace Ample.Setup
             foreach (Button b in new[] { copyReport, recheck })
             {
                 b.FlatStyle = FlatStyle.Flat; b.BackColor = Card; b.ForeColor = Ink; b.FlatAppearance.BorderColor = Accent;
-                b.Height = 24; b.Width = 96; b.Top = 0;
+                // tall enough for the whole line with its descenders (g j p q y) and accents, also at 125% and 150% scaling: the height follows the font, not a fixed number
+                b.Height = Math.Max(30, TextRenderer.MeasureText("Agjpqy ÉÅ", Font).Height + 12); b.Width = 96; b.Top = 0;
             }
             copyReport.Text = "Copy report"; copyReport.Left = 330; recheck.Text = "Recheck"; recheck.Left = 432;
             copyReport.Click += (s, e) =>
