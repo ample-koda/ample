@@ -1,0 +1,180 @@
+using System.IO;
+using Ample.Docs;
+using Ample.Language;
+
+namespace Ample.Stairway.Tests;
+
+/// <summary>The language help of the source editor: completion, hover, go to definition, references, rename, actions and format, on a real song and the real spec.</summary>
+public sealed class SongLanguageTests
+{
+    private static readonly string Root = FindRoot();
+    private static readonly SpecData Spec = SpecRoot.At(Root).LoadSpecData();
+    private static readonly string Song = File.ReadAllText(Path.Combine(Root, "docs", "clientside-preview", "demo", "advanced", "sequencer.amplet")).Replace("\r\n", "\n", StringComparison.Ordinal);
+
+    private static string FindRoot()
+    {
+        string? dir = AppContext.BaseDirectory;
+        while (dir is not null && !Directory.Exists(Path.Combine(dir, "spec"))) dir = Path.GetDirectoryName(dir);
+        return dir ?? throw new DirectoryNotFoundException("spec");
+    }
+
+    private static SongLanguage Make() => new(Spec, t => Parser.Parse(t, Spec));
+
+    // the 1-based line and column of the first match of a piece of text (the column of an offset inside it)
+    private static (int Line, int Col) At(string text, string piece, int offset = 0)
+    {
+        string[] lines = text.Split('\n');
+        for (int i = 0; i < lines.Length; i++)
+        {
+            int at = lines[i].IndexOf(piece, StringComparison.Ordinal);
+            if (at >= 0) return (i + 1, at + offset + 1);
+        }
+
+        throw new InvalidOperationException("not found: " + piece);
+    }
+
+    [Fact]
+    public void On_an_empty_line_between_blocks_the_block_types_are_proposed_as_whole_blocks()
+    {
+        string text = Song.Replace("reverb space {", "\nreverb space {", StringComparison.Ordinal);
+        (int line, _) = At(text, "reverb space {");
+        (IReadOnlyList<CodeCompletion> items, int start) = Make().Complete(text, line - 1, 1);
+        CodeCompletion reverb = Assert.Single(items, i => i.Kind == "block-type" && i.Label == "reverb");
+        Assert.StartsWith("reverb reverb {\n", reverb.Insert, StringComparison.Ordinal);
+        Assert.EndsWith("}", reverb.Insert, StringComparison.Ordinal);
+        Assert.Equal(1, start);
+    }
+
+    [Fact]
+    public void Inside_a_block_its_parameters_are_proposed_and_the_word_being_typed_is_replaced()
+    {
+        string text = Song.Replace("  mix 25\n", "  mix 25\n  we\n", StringComparison.Ordinal);
+        (int line, int col) = At(text, "  we", 4);
+        (IReadOnlyList<CodeCompletion> items, int start) = Make().Complete(text, line, col);
+        Assert.Contains(items, i => i.Kind == "parameter");
+        Assert.Equal(3, start);   // "we" starts after the two spaces
+    }
+
+    [Fact]
+    public void Hovering_a_block_type_gives_its_help_as_plain_text()
+    {
+        (int line, int col) = At(Song, "reverb space", 2);
+        string? help = Make().Hover(Song, line, col);
+        Assert.False(string.IsNullOrWhiteSpace(help));
+        Assert.DoesNotContain("**", help, StringComparison.Ordinal);
+        Assert.DoesNotContain("`", help, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void Go_to_definition_from_a_link_finds_the_block_header()
+    {
+        (int line, int col) = At(Song, "from space.audio", 6);
+        CodeTarget? target = Make().Definition(Song, line, col);
+        Assert.NotNull(target);
+        Assert.Equal(At(Song, "reverb space {").Line, target!.Line);
+        Assert.Null(target.File);
+    }
+
+    [Fact]
+    public void The_references_of_a_block_are_its_header_and_every_link_from_it()
+    {
+        (int line, int col) = At(Song, "reverb space", 8);
+        IReadOnlyList<CodeTarget> refs = Make().References(Song, line, col);
+        Assert.True(refs.Count >= 2, refs.Count.ToString(System.Globalization.CultureInfo.InvariantCulture));
+        Assert.Equal(line, refs[0].Line);
+        Assert.Contains(refs, r => r.Line == At(Song, "from space.audio").Line);
+        Assert.Empty(Make().References(Song, 1, 1));   // "composition" is no name
+    }
+
+    [Fact]
+    public void A_rename_changes_the_header_and_every_link_in_one_new_text()
+    {
+        (int line, int col) = At(Song, "from space.audio", 6);
+        SongLanguage language = Make();
+        Assert.Equal("space", language.RenameTarget(Song, line, col)?.Name);
+        (string? renamed, string? error) = language.Rename(Song, line, col, "hall");
+        Assert.Null(error);
+        Assert.Contains("reverb hall {", renamed, StringComparison.Ordinal);
+        Assert.Contains("from hall.audio -> audio2", renamed, StringComparison.Ordinal);
+        Assert.DoesNotContain("space", renamed, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void A_rename_to_a_name_that_is_taken_or_wrong_is_refused_with_a_reason()
+    {
+        (int line, int col) = At(Song, "reverb space", 8);
+        SongLanguage language = Make();
+        (string? taken, string? why) = language.Rename(Song, line, col, "mix");
+        Assert.Null(taken);
+        Assert.False(string.IsNullOrWhiteSpace(why));
+        Assert.Contains("reverb \"two words\" {", language.Rename(Song, line, col, "two words").NewText, StringComparison.Ordinal);   // a name with a space is quoted
+        Assert.Null(language.Rename(Song, 1, 1, "x").NewText);
+    }
+
+    [Fact]
+    public void On_a_block_header_the_lock_refactor_is_offered_as_a_whole_new_text()
+    {
+        (int line, _) = At(Song, "reverb space {");
+        IReadOnlyList<CodeAction> actions = Make().Actions(Song, line, line);
+        CodeAction lockIt = Assert.Single(actions, a => a.Title.StartsWith("Lock \"space\"", StringComparison.Ordinal));
+        Assert.Contains("reverb space lock {", lockIt.NewText, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void The_outline_lists_the_blocks_in_order_and_format_keeps_a_formatted_song()
+    {
+        SongLanguage language = Make();
+        Assert.Equal(["sq", "space", "mix", "master"], language.Outline(Song).Select(s => s.Name));
+        string once = language.Format(Song);
+        Assert.Equal(once, language.Format(once));
+    }
+
+    [Fact]
+    public void One_text_is_parsed_once_for_several_questions()
+    {
+        int parses = 0;
+        SongLanguage language = new(Spec, t => { parses++; return Parser.Parse(t, Spec); });
+        (int line, int col) = At(Song, "from space.audio", 6);
+        language.Definition(Song, line, col);
+        language.References(Song, line, col);
+        language.Hover(Song, line, col);
+        Assert.Equal(1, parses);
+        language.Hover(Song + "\n", line, col);
+        Assert.Equal(2, parses);
+    }
+
+    [Theory]
+    [InlineData("**reverb** block\n```\ncode\n```\nuse `mix`", "reverb block\ncode\nuse mix")]
+    [InlineData("", "")]
+    public void Markdown_help_becomes_plain_text(string markdown, string plain) =>
+        Assert.Equal(plain, SongLanguage.Plain(markdown).Replace("\r\n", "\n", StringComparison.Ordinal));
+
+    [Fact]
+    public void Bake_this_call_is_offered_on_a_call_of_a_dynamic_helper_and_writes_its_value()
+    {
+        string song = "composition \"x\" { ample 1  tempo 100  master-seed 1 }\n\n"
+            + "dynamic helper phase() -> Int {\n  return currentTime().second % 4\n}\n\n"
+            + "dynamic helper shuffle(Int n) -> Int { return currentTime().second + n }\n\n"
+            + "midi-clip a at 1 for auto {\n  notes \"1:0:1:60:100\"\n}\n\n"
+            + "midi-clip b at 2 for auto {\n  notes a.notes |> transpose(phase())\n}\n";
+        string[] lines = song.Split('\n');
+        int line = Array.FindIndex(lines, l => l.Contains("transpose(phase())", StringComparison.Ordinal)) + 1;
+        int col = lines[line - 1].IndexOf("phase", StringComparison.Ordinal) + 2;
+        IReadOnlyList<CodeAction> actions = Make().Actions(song, line, line, col);
+        CodeAction bake = Assert.Single(actions, a => a.Title.StartsWith("Bake this call (", StringComparison.Ordinal));
+        Assert.Contains("transpose(bake phase() as ", bake.NewText, StringComparison.Ordinal);
+        Assert.DoesNotContain(Make().Actions(song, line, line), a => a.Title.StartsWith("Bake this call", StringComparison.Ordinal));   // no caret column: not offered
+    }
+
+    [Fact]
+    public void The_clickable_names_are_every_use_of_a_block_name_in_the_order_of_the_text()
+    {
+        IReadOnlyList<(CodeTarget At, string Kind, string Name)> names = Make().ClickableNames(Song);
+        Assert.All(names, n => Assert.Equal("block", n.Kind));
+        Assert.Contains(names, n => n.Name == "space" && n.At.Line == At(Song, "reverb space {").Line);
+        Assert.Contains(names, n => n.Name == "space" && n.At.Line == At(Song, "from space.audio").Line);
+        Assert.Contains(names, n => n.Name == "sq" && n.At.Line == At(Song, "from sq.lane2").Line);
+        Assert.Equal(names.OrderBy(n => n.At.Line).ThenBy(n => n.At.Col).Select(n => n.At), names.Select(n => n.At));
+        Assert.Equal(names.Count, names.Select(n => (n.At.Line, n.At.Col)).Distinct().Count());
+    }
+}

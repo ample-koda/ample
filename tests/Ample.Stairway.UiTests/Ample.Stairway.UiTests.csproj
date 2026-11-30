@@ -1,0 +1,18 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- UI smoke tests for the native Studio (FlaUI, MIT). They start the Studio as a process of their own and drive only that window through UI Automation
+       patterns (no keyboard or mouse injection). They need a desktop and open a window, so they run only when AMPLE_STUDIO_UITESTS=1.
+       Not part of Ample.sln, like the Studio itself. -->
+  <PropertyGroup>
+    <TargetFramework>net9.0-windows</TargetFramework>
+    <UseWPF>true</UseWPF>
+    <IsTestProject>true</IsTestProject>
+  </PropertyGroup>
+  <ItemGroup>
+    <PackageReference Include="Microsoft.NET.Test.Sdk" />
+    <PackageReference Include="xunit" />
+    <PackageReference Include="xunit.runner.visualstudio" PrivateAssets="all" />
+    <PackageReference Include="FlaUI.Core" />
+    <PackageReference Include="FlaUI.UIA3" />
+    <ProjectReference Include="../../src/Ample.Stairway/Ample.Stairway.csproj" />
+  </ItemGroup>
+</Project>
