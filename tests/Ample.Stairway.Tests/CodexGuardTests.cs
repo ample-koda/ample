@@ -48,6 +48,22 @@ public sealed class CodexGuardTests
         }
     }
 
+    [Fact]
+    public void A_word_inside_a_value_or_a_comment_is_not_a_form_that_stops_the_task()
+    {
+        string home = Home("[tools.x]\ncommand = \"--mcp_servers\"\n# mcp_servers = { a = 1 }\nargs = [\"mcp_servers.y\"]\n[mcp_servers.real]\n");
+        try
+        {
+            string[] arguments = CodexGuard.Arguments(home);
+            Assert.Contains("mcp_servers.real.enabled=false", arguments);
+            Assert.DoesNotContain(arguments, a => a.Contains("mcp_servers.y", StringComparison.Ordinal));
+        }
+        finally
+        {
+            Directory.Delete(home, recursive: true);
+        }
+    }
+
     [Theory]
     [InlineData("mcp_servers.sneaky.command = \"x\"\n")]   // a dotted key instead of a section
     [InlineData("[mcp_servers]\nsneaky = { command = \"x\" }\n")]   // a table of inline tables
