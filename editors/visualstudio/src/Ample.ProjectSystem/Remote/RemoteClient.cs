@@ -96,7 +96,12 @@ public sealed class RemoteClient : System.IDisposable
                 if (response.StatusCode == HttpStatusCode.Unauthorized)
                 {
                     response.Dispose();
-                    if (options.TokenProvider is not null) throw new RemoteAuthException("The server refused the session token; set a new one.");
+                    if (options.TokenProvider is not null)
+                    {
+                        token = null;   // the next request asks the provider again (a new token may have been set); this one is not tried a second time
+                        throw new RemoteAuthException("The server refused the session token; set a new one.");
+                    }
+
                     token = null;   // expired: log in again once, with the same attempt count
                     Report("The session ended; signing in again.");
                     continue;
