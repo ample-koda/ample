@@ -159,7 +159,7 @@ public sealed class GroupStore(string folder)
             Directory.CreateDirectory(Folder);
             string temp = file + ".tmp";
             File.WriteAllText(temp, JsonSerializer.Serialize(groups.Take(MaxGroups)));
-            File.Move(temp, file, overwrite: true);
+            SafeFile.MoveOver(temp, file);   // a scanner may hold the new file for a moment, as with the settings, breakpoints and drafts
             return true;
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
