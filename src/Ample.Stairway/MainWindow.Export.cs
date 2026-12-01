@@ -1,0 +1,83 @@
+using System.IO;
+using System.Windows;
+using Ample.Core.Abstractions;
+
+namespace Ample.Stairway;
+
+/// <summary>
+/// H5: Build &gt; Export the song audio (Ctrl+R): builds the song, writes the audio to the exports folder with
+/// a modal that shows progress and has a Stop that cancels, then shows the file in the Solution Explorer.
+/// </summary>
+public partial class MainWindow
+{
+    private void ExportSongClick(object sender, RoutedEventArgs e) => _ = ExportSongAsync(ActiveSong ?? lastSong);
+
+    private async Task ExportSongAsync(SongDocument? song)
+    {
+        if (session is null) return;
+        if (song is null) { Status.Text = "Open a song to export its audio."; return; }
+        // the person chooses the file (also outside the project), then how to write it, before anything is built
+        string exports = Path.Combine(session.ProjectRoot, SongExport.Folder);
+        Microsoft.Win32.SaveFileDialog dialog = new()
+        {
+            Title = "Export the song audio",
+            Filter = ExportOptions.FilterFor(ExportEngines.FlacAvailable(SongExport.FindFfmpeg())),
+            FilterIndex = ExportOptions.FilterIndexOf(settings.Export.Last()),
+            InitialDirectory = Directory.Exists(exports) ? exports : session.ProjectRoot,
+            FileName = Path.GetFileNameWithoutExtension(song.Path),
+            AddExtension = true,
+            OverwritePrompt = true,
+        };
+        if (dialog.ShowDialog(this) != true) return;
+        if (ExportOptions.Target(dialog.FileName, dialog.FilterIndex) is not var (target, format)) { Say("That is not a file path for an export.", ToastKind.Error); return; }
+        if (ExportDialog.Ask(this, format, settings.Export.For(format)) is not { } options) return;
+        settings.Export.Remember(format, options);
+        if (!PictureRun) _ = settings.Save(StudioSettings.DefaultPath);
+        song.FlushRedux();
+        BuildTicket? ticket = builds.Start(BuildKind.Manual, song);
+        if (ticket is null) return;
+        StudioSession current = session;
+        string text = song.Text;
+        string path = song.Path;
+        StopAudio(keepPosition: true);
+        PlayButton.IsEnabled = !builds.ManualBusy;
+        Status.Text = "Exporting " + Path.GetFileName(path) + "…";
+        BuildRun run = BeginBuildLog(song, Path.GetFileName(path), "Export");
+        using BusyGate.BusyWork work = busy.BeginWork("Exporting " + Path.GetFileName(path) + "…", ticket.Cancel);
+        ShowBusyAfterDelay();
+        Stream? audioStream = null;
+        try
+        {
+            BlockBuildStates states = song.BuildStates;
+            song.BuildStarted(text);
+            BuildOutcome outcome;
+            try { outcome = await Task.Run(() => current.BuildAsync(path, text, ticket.Token, states, run), ticket.Token); }
+            finally { song.BuildEnded(); }
+            audioStream = outcome.Audio;
+            if (audioStream is null) { Say(outcome.Message, ToastKind.Error); return; }
+            string note = await SongExport.RunAsync(target, format, options, audioStream, work.Report, ticket.Token);
+            if (current != session) return;
+            if (current.InProject(target) is not null) Explorer.Reveal(target);   // a file inside the project shows in the Solution Explorer
+            Say("Exported to " + target + "." + note);
+        }
+        catch (OperationCanceledException)
+        {
+            run.Fail("Export stopped.", stopped: true);
+            if (current == session) Say("Export stopped; nothing was written.");
+        }
+        catch (Exception ex) when (ex is AmpleException or IOException or UnauthorizedAccessException or InvalidOperationException)
+        {
+            run.Fail("Export failed: " + ex.Message);
+            if (current == session) Say("Export failed: " + ex.Message, ToastKind.Error);
+        }
+        finally
+        {
+            try { audioStream?.Dispose(); }
+            finally
+            {
+                builds.Finish(ticket);
+                if (!windowClosed) PlayButton.IsEnabled = !builds.ManualBusy;
+            }
+        }
+    }
+}
