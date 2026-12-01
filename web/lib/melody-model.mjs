@@ -9,8 +9,10 @@ const SHARP_NAMES = ['c', 'c#', 'd', 'd#', 'e', 'f', 'f#', 'g', 'g#', 'a', 'a#',
 export const LEVELS = { pp: 32, p: 48, mp: 64, mf: 80, f: 96, ff: 112 };
 export const DEFAULT_VELOCITY = 96;
 const MARK = /^(pp|p|mp|mf|f|ff|<|>)$/i;
-const NOTE = /^([a-gA-G])([#b]?)(-?\d+)(?::(\d*\.?\d+))?(?::(\d+))?$/;
-const REST = /^[rR](?::(\d*\.?\d+))?$/;
+// the number after a colon is \d+(\.\d+)?|\.\d+ (one way to match): \d*\.?\d+ splits a run of digits in many ways
+// and takes quadratic time on a long word that does not fit
+const NOTE = /^([a-gA-G])([#b]?)(-?\d+)(?::(\d+(?:\.\d+)?|\.\d+))?(?::(\d+))?$/;
+const REST = /^[rR](?::(\d+(?:\.\d+)?|\.\d+))?$/;
 
 /** The number as short text: at most six decimals, no trailing zeros. */
 export const fmt = (n) => String(Math.round(n * 1e6) / 1e6);
