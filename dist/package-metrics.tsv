@@ -1,7 +1,0 @@
-step	seconds
-help	45.4
-publish win-x64	72.5
-zip win-x64	3
-koda-browser win-x64	2
-dotnet-runtime win-x64	4
-pack tool	44.8
