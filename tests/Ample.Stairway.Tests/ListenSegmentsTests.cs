@@ -1,4 +1,3 @@
-using System.Diagnostics;
 using System.IO;
 using Ample.Stairway.Playback;
 
@@ -53,11 +52,7 @@ public sealed class ListenSegmentsTests
         File.WriteAllText(file, script);
         try
         {
-            ProcessStartInfo start = new("node") { RedirectStandardOutput = true, UseShellExecute = false };
-            start.ArgumentList.Add(file);
-            using Process node = Process.Start(start)!;
-            double[][][] theirs = System.Text.Json.JsonSerializer.Deserialize<double[][][]>(node.StandardOutput.ReadToEnd())!;
-            node.WaitForExit(30000);
+            double[][][] theirs = System.Text.Json.JsonSerializer.Deserialize<double[][][]>(NodeRun.Output(file))!;
             ListenSilence[] modes = [ListenSilence.Original, ListenSilence.Edges, ListenSilence.Gaps];
             for (int m = 0; m < modes.Length; m++)
             {

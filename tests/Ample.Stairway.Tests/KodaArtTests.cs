@@ -1,4 +1,3 @@
-using System.Diagnostics;
 using System.Globalization;
 using System.IO;
 using System.Text.RegularExpressions;
@@ -48,12 +47,7 @@ public sealed partial class KodaArtTests
         File.WriteAllText(file, script);
         try
         {
-            ProcessStartInfo start = new("node") { RedirectStandardOutput = true, RedirectStandardError = true, UseShellExecute = false };
-            start.ArgumentList.Add(file);
-            using Process node = Process.Start(start)!;
-            string output = node.StandardOutput.ReadToEnd();
-            node.WaitForExit(30000);
-            Assert.Equal(0, node.ExitCode);
+            string output = NodeRun.Output(file);
             Dictionary<string, string> paths = System.Text.Json.JsonSerializer.Deserialize<Dictionary<string, string>>(output)!;
             foreach (string emotion in Emotions)
             {

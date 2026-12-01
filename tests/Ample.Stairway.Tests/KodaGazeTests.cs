@@ -1,4 +1,3 @@
-using System.Diagnostics;
 using System.IO;
 using System.Windows;
 
@@ -34,11 +33,7 @@ public sealed class KodaGazeTests
         File.WriteAllText(file, script);
         try
         {
-            ProcessStartInfo start = new("node") { RedirectStandardOutput = true, UseShellExecute = false };
-            start.ArgumentList.Add(file);
-            using Process node = Process.Start(start)!;
-            double[] theirs = System.Text.Json.JsonSerializer.Deserialize<double[]>(node.StandardOutput.ReadToEnd())!;
-            node.WaitForExit(30000);
+            double[] theirs = System.Text.Json.JsonSerializer.Deserialize<double[]>(NodeRun.Output(file))!;
             List<double> mine = [];
             KodaStrand s = new(new Point(900, 600), new Point(300, 200));
             for (int i = 0; i < 90; i++)

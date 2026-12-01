@@ -1,4 +1,3 @@
-using System.Diagnostics;
 using System.IO;
 using Ample.Stairway.Playback;
 
@@ -42,11 +41,7 @@ public sealed class ListenHighlightTests
         File.WriteAllText(file, script);
         try
         {
-            ProcessStartInfo start = new("node") { RedirectStandardOutput = true, UseShellExecute = false };
-            start.ArgumentList.Add(file);
-            using Process node = Process.Start(start)!;
-            int[][] theirs = System.Text.Json.JsonSerializer.Deserialize<int[][]>(node.StandardOutput.ReadToEnd())!;
-            node.WaitForExit(30000);
+            int[][] theirs = System.Text.Json.JsonSerializer.Deserialize<int[][]>(NodeRun.Output(file))!;
             Assert.Equal(theirs.Select(p => (p[0], p[1])), mine.Select(m => (m.From, m.To)));
         }
         finally
