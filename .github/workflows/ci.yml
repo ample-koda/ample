@@ -74,6 +74,41 @@ jobs:
             dotnet test "$project" -c Release --nologo
           done
 
+  stairway:
+    # Stairway, the native Windows Studio (WPF): it is not in Ample.sln and only builds on Windows. The tests that start the real window are not run here.
+    if: github.repository == 'ample-koda/ample' || github.event_name == 'workflow_dispatch'
+    name: Stairway (Windows)
+    runs-on: windows-latest
+    # a hung test must not hold the runner for the default six hours
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          global-json-file: global.json
+      # five of the tests compare the Studio with the browser studio through node: the version is the one of the other jobs, not what the image has
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Keep the NuGet packages between runs
+        uses: actions/cache@v4
+        with:
+          path: ~/.nuget/packages
+          key: nuget-${{ runner.os }}-stairway-${{ hashFiles('**/Directory.Packages.props', '**/*.csproj') }}
+          restore-keys: nuget-${{ runner.os }}-stairway-
+      - name: Build the release variant and check that it holds no unfinished feature
+        shell: pwsh
+        run: |
+          $out = Join-Path $env:RUNNER_TEMP 'stairway-release'
+          dotnet build src/Ample.Stairway/Ample.Stairway.csproj -c Release -o $out --nologo
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $bytes = [Text.Encoding]::ASCII.GetString([IO.File]::ReadAllBytes((Join-Path $out 'Ample.Stairway.dll')))
+          if ($bytes.Contains('PerformanceWindow')) { throw 'Stairway still holds Perform.' }
+          $info = (Get-Item (Join-Path $out 'Ample.Stairway.exe')).VersionInfo
+          "product $($info.ProductName) $($info.ProductVersion), file $($info.FileVersion)"
+      - name: Test Stairway
+        run: dotnet test tests/Ample.Stairway.Tests -c Release --nologo --filter "FullyQualifiedName!~Twenty_minutes"
+
   studio-plan:
     # How the browser tests are divided. The normal tests go in shards of about 100, one worker each (counted from the suite, so the number grows with it). A test whose title carries
     # @quarantine (it failed, and is waiting for a fix) never runs in those shards: the quarantined tests run apart, 10 to a job, one worker each, and do not fail the run.
