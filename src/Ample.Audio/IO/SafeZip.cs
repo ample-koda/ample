@@ -24,14 +24,14 @@ public static class SafeZip
         return reader.ReadToEnd();
     }
 
-    /// <summary>Extracts one entry to a file; refuses an entry that expands to more than <paramref name="maxBytes"/> (the partial file is removed).</summary>
-    public static void ExtractEntry(ZipArchiveEntry entry, string target, long maxBytes)
+    /// <summary>Extracts one entry to a file; refuses an entry that expands to more than <paramref name="maxBytes"/> (the partial file is removed). Returns the bytes written.</summary>
+    public static long ExtractEntry(ZipArchiveEntry entry, string target, long maxBytes)
     {
         ArgumentNullException.ThrowIfNull(entry);
         try
         {
             using FileStream file = File.Create(target);
-            CopyLimited(entry, file, maxBytes);
+            return CopyLimited(entry, file, maxBytes);
         }
         catch (AmpleException)
         {

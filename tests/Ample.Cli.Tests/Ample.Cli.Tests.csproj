@@ -8,4 +8,8 @@
     <ProjectReference Include="../../src/Ample.Cli/Ample.Cli.csproj" />
     <ProjectReference Include="../Ample.Golden/Ample.Golden.csproj" />
   </ItemGroup>
+  <ItemGroup>
+    <!-- the helper of the MSI custom action that runs ample.exe with a time limit; it has no Windows Installer reference, so it can be tested here -->
+    <Compile Include="../../install/msi/CustomActions/BoundedProcess.cs" Link="BoundedProcess.cs" />
+  </ItemGroup>
 </Project>

@@ -1,5 +1,6 @@
 using System.IO.Compression;
 using System.Security.Cryptography;
+using System.Diagnostics;
 using Ample.Core.Abstractions;
 
 namespace Ample.Cli.Tests;
@@ -255,5 +256,166 @@ public sealed class DotnetRuntimeInstallTests : IDisposable
         Assert.Contains("in use", text, StringComparison.Ordinal);
         Assert.True(File.Exists(held));
         Assert.Empty(Leftovers());
+    }
+
+    /// <summary>
+    /// A real child process (pwsh) that loads a managed dll from a fake bundle, as Stairway or the tray hub load hostfxr.dll from the runtime folder. An open FileStream does not
+    /// model this: Windows lets a folder with a loaded dll be renamed, and only the later delete fails.
+    /// </summary>
+    private sealed class LoadedBundle : IDisposable
+    {
+        private readonly Process child;
+
+        public LoadedBundle(string root, string work)
+        {
+            string fxr = Path.Combine(root, "host", "fxr", "9.0.19");
+            Directory.CreateDirectory(fxr);
+            File.WriteAllText(Path.Combine(root, "bundle.json"), "{}");
+            Dll = Path.Combine(fxr, "hostfxr.dll");
+            File.Copy(typeof(System.Linq.Enumerable).Assembly.Location, Dll, overwrite: true);
+            string script = Path.Combine(work, "hold.ps1");
+            string ready = Path.Combine(work, "ready.txt");
+            File.WriteAllLines(script, ["param($dll, $ready)", "[void][Reflection.Assembly]::LoadFile($dll)", "Set-Content -LiteralPath $ready -Value 'loaded'", "Start-Sleep -Seconds 120"]);
+            ProcessStartInfo start = new("pwsh") { UseShellExecute = false, CreateNoWindow = true };
+            foreach (string a in new[] { "-NoProfile", "-NonInteractive", "-File", script, Dll, ready }) start.ArgumentList.Add(a);
+            child = Process.Start(start) ?? throw new IOException("pwsh did not start.");
+            DateTime until = DateTime.UtcNow.AddSeconds(30);
+            while (!File.Exists(ready) && DateTime.UtcNow < until) Thread.Sleep(100);
+            Assert.True(File.Exists(ready), "the child did not load the dll in time");
+        }
+
+        public string Dll { get; }
+
+        public static bool Possible()
+        {
+            if (!OperatingSystem.IsWindows()) return false;
+            try
+            {
+                using Process p = Process.Start(new ProcessStartInfo("pwsh", "-NoProfile -Command exit") { UseShellExecute = false, CreateNoWindow = true })!;
+                p.WaitForExit(30000);
+                return p.ExitCode == 0;
+            }
+            catch (System.ComponentModel.Win32Exception)
+            {
+                return false;
+            }
+        }
+
+        public void Dispose()
+        {
+            try
+            {
+                if (!child.HasExited) child.Kill(entireProcessTree: true);
+                child.WaitForExit(10000);
+            }
+            finally
+            {
+                child.Dispose();
+            }
+        }
+    }
+
+    [Fact]
+    public void Remove_of_a_bundle_whose_dll_a_running_program_has_loaded_refuses_without_a_stack_trace_and_changes_nothing()
+    {
+        if (!CanRun || !LoadedBundle.Possible()) return;
+        string work = Path.Combine(folder, "work");
+        Directory.CreateDirectory(work);
+        using LoadedBundle running = new(Into, work);
+        using StringWriter output = new();
+        int code = DotnetRuntimeInstall.Remove(output, Into);
+        Assert.Equal(1, code);
+        Assert.Contains("close AMPLE Studio and the tray hub", output.ToString(), StringComparison.Ordinal);
+        Assert.DoesNotContain("   at ", output.ToString(), StringComparison.Ordinal);
+        Assert.True(File.Exists(running.Dll), "the bundle is still complete");
+        Assert.True(File.Exists(Path.Combine(Into, "bundle.json")));
+        Assert.Empty(Leftovers());
+    }
+
+    [Fact]
+    public async Task An_update_over_a_bundle_whose_dll_a_running_program_has_loaded_refuses_and_leaves_the_old_bundle_complete()
+    {
+        if (!CanRun || !LoadedBundle.Possible()) return;
+        string release = Release(GoodEntries());
+        string work = Path.Combine(folder, "work");
+        Directory.CreateDirectory(work);
+        using LoadedBundle running = new(Into, work);
+        (int code, string text) = await Run(release);
+        Assert.Equal(1, code);
+        Assert.Contains("close AMPLE Studio and the tray hub", text, StringComparison.Ordinal);
+        Assert.DoesNotContain("could not be installed", text, StringComparison.Ordinal);
+        Assert.True(File.Exists(running.Dll), "the old bundle is still complete");
+        Assert.False(File.Exists(Path.Combine(Into, "host", "fxr", "9.0.19", "PresentationFramework.dll")));
+        Assert.Empty(Leftovers());
+    }
+
+    [Fact]
+    public async Task Folders_that_an_earlier_run_left_behind_are_cleaned_up_by_the_next_install_and_remove()
+    {
+        if (!CanRun) return;
+        Directory.CreateDirectory(Programs);
+        string[] stale = ["runtime.installing-2000000000", "runtime.old-2000000000", "runtime.removing-2000000000"];
+        foreach (string name in stale) File.WriteAllText(Directory.CreateDirectory(Path.Combine(Programs, name)).FullName + Path.DirectorySeparatorChar + "x.txt", "x");
+        Directory.CreateDirectory(Path.Combine(Programs, "runtime.other"));
+        (int code, _) = await Run(Release(GoodEntries()));
+        Assert.Equal(0, code);
+        Assert.Equal(["runtime.other"], Leftovers().Select(Path.GetFileName));
+
+        Directory.CreateDirectory(Path.Combine(Programs, stale[2]));
+        using StringWriter output = new();
+        Assert.Equal(0, DotnetRuntimeInstall.Remove(output, Into));
+        Assert.Equal(["runtime.other"], Leftovers().Select(Path.GetFileName));
+    }
+
+    private string BigZip(string name, bool lie)
+    {
+        // two entries that each expand to 600 KB, so together they are over a 1 MB total
+        string zip = Path.Combine(folder, name);
+        using (FileStream fs = File.Create(zip))
+        using (ZipArchive archive = new(fs, ZipArchiveMode.Create))
+        {
+            foreach (string entryName in GoodEntries())
+            {
+                using Stream w = archive.CreateEntry(entryName).Open();
+                bool big = entryName is "host/fxr/9.0.19/hostfxr.dll" or "shared/Microsoft.NETCore.App/9.0.19/hostpolicy.dll";
+                if (big) w.Write(new byte[600 * 1024]);
+                else w.WriteByte((byte)'x');
+            }
+        }
+
+        if (!lie) return zip;
+        byte[] bytes = File.ReadAllBytes(zip);
+        for (int i = 0; i + 30 < bytes.Length; i++)
+        {
+            // local file header (PK 03 04): uncompressed size at 22; central directory header (PK 01 02): at 24
+            bool local = bytes[i] == 'P' && bytes[i + 1] == 'K' && bytes[i + 2] == 3 && bytes[i + 3] == 4;
+            bool central = bytes[i] == 'P' && bytes[i + 1] == 'K' && bytes[i + 2] == 1 && bytes[i + 3] == 2;
+            if (!local && !central) continue;
+            int at = i + (local ? 22 : 24);
+            bytes[at] = 1;
+            bytes[at + 1] = bytes[at + 2] = bytes[at + 3] = 0;
+        }
+
+        File.WriteAllBytes(zip, bytes);
+        return zip;
+    }
+
+    [Fact]
+    public void A_zip_whose_entries_together_expand_beyond_the_total_is_refused_and_leaves_nothing()
+    {
+        string stage = Path.Combine(folder, "stage-over");
+        string? problem = DotnetRuntimeInstall.Unpack(BigZip("over.zip", lie: false), stage, maxBytes: 1024 * 1024);
+        Assert.NotNull(problem);
+        Assert.Contains("more than", problem, StringComparison.Ordinal);
+        Assert.False(Directory.Exists(stage), "nothing is left behind");
+    }
+
+    [Fact]
+    public void A_zip_that_declares_small_sizes_cannot_produce_more_bytes_than_it_declares()
+    {
+        // the size check counts what the zip declares; this holds only because the zip reader hands out no more than that. If a runtime change breaks it, this fails.
+        string stage = Path.Combine(folder, "stage-lying");
+        Assert.Null(DotnetRuntimeInstall.Unpack(BigZip("lying.zip", lie: true), stage, maxBytes: 1024 * 1024));
+        Assert.Equal(1, new FileInfo(Path.Combine(stage, "host", "fxr", "9.0.19", "hostfxr.dll")).Length);
     }
 }

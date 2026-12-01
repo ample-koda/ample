@@ -71,15 +71,22 @@ namespace Ample.Msi
         private static string Describe(List<Proc> running)
         {
             StringBuilder sb = new StringBuilder("AMPLE is still running:");
-            foreach (Proc p in running) sb.Append("\r\n  - ").Append(p.Name.StartsWith("Ample.Hub", StringComparison.OrdinalIgnoreCase) ? "the tray hub" : "an AMPLE server or command (process " + p.Id + ")");
+            foreach (Proc p in running) sb.Append("\r\n  - ").Append(Label(p));
             return sb.ToString();
         }
 
-        /// <summary>The AMPLE programs whose file is in the install folder (the hub, ample.exe).</summary>
+        private static string Label(Proc p)
+        {
+            if (p.Name.StartsWith("Ample.Hub", StringComparison.OrdinalIgnoreCase)) return "the tray hub";
+            if (p.Name.StartsWith("Ample.Stairway", StringComparison.OrdinalIgnoreCase)) return "AMPLE Studio (Stairway)";
+            return "an AMPLE server or command (process " + p.Id + ")";
+        }
+
+        /// <summary>The AMPLE programs whose file is in the install folder (the hub, Stairway, ample.exe).</summary>
         private static List<Proc> Find(string folder)
         {
             List<Proc> found = new List<Proc>();
-            foreach (string name in new[] { "Ample.Hub", "ample" })
+            foreach (string name in new[] { "Ample.Hub", "Ample.Stairway", "ample" })
             {
                 foreach (Process process in Process.GetProcessesByName(name))
                 {
