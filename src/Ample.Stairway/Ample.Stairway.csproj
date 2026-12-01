@@ -13,6 +13,10 @@
     <StairwayVersion>0.1.0-alpha.1</StairwayVersion>
     <InformationalVersion>$(StairwayVersion)+ample.$(Version)</InformationalVersion>
     <Product>AMPLE Stairway</Product>
+    <!-- The .NET runtime is looked for in the folder "runtime" next to the exe first (the runtime bundle that the Tune-up can fetch without administrator permission),
+         then in the installed one. Without that folder nothing changes. -->
+    <AppHostRelativeDotNet>runtime</AppHostRelativeDotNet>
+    <AppHostDotNetSearch>AppRelative;Global</AppHostDotNetSearch>
     <ApplicationIcon>../../install/msi/ample.ico</ApplicationIcon>
     <Nullable>enable</Nullable>
     <TreatWarningsAsErrors>false</TreatWarningsAsErrors>
