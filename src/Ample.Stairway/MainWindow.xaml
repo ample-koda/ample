@@ -309,6 +309,12 @@
           <ProgressBar x:Name="BuildProgressBar" Width="120" Height="8" Minimum="0" Maximum="1" VerticalAlignment="Center"
                        Foreground="White" Background="#40FFFFFF" BorderThickness="0" />
         </StackPanel>
+        <!-- resize grip in the corner, as in Visual Studio (the window has no Windows frame) -->
+        <Grid x:Name="ResizeGripMark" DockPanel.Dock="Right" Width="16" Margin="6,0,-10,0" Background="Transparent" Cursor="SizeNWSE"
+              MouseLeftButtonDown="ResizeGripDown">
+          <Path Data="M 12,4 L 4,12 M 12,8 L 8,12" Stroke="#99FFFFFF" StrokeThickness="1.5" VerticalAlignment="Bottom" Margin="0,0,0,2"
+                HorizontalAlignment="Center" IsHitTestVisible="False" />
+        </Grid>
         <TextBlock x:Name="Status" Text="Starting…" Foreground="White" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" />
       </DockPanel>
     </Border>
