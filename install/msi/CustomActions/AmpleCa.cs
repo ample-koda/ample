@@ -156,7 +156,8 @@ namespace Ample.Msi
 
         /// <summary>
         /// Immediate custom action: sets HUB_RUNTIME to "ok" when the .NET 9 (or newer) Desktop Runtime is installed, else "missing". The tray hub is a small
-        /// framework-dependent program that needs it. Looks at the registry of the shared framework, then at the folder of the shared runtimes.
+        /// framework-dependent program that needs it. Looks at the registry of the shared framework, then at the folder of the shared runtimes,
+        /// then at the runtime bundle next to the programs (INSTALLFOLDER\runtime\bundle.json).
         /// </summary>
         [CustomAction]
         public static ActionResult DetectDesktopRuntime(Session session)
@@ -175,6 +176,14 @@ namespace Ample.Msi
                     string programFiles = Environment.GetEnvironmentVariable("ProgramW6432") ?? Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles);
                     string shared = Path.Combine(programFiles, "dotnet", "shared", "Microsoft.WindowsDesktop.App");
                     if (Directory.Exists(shared)) foreach (string dir in Directory.GetDirectories(shared)) ok |= IsNine(Path.GetFileName(dir));
+                }
+
+                if (!ok)
+                {
+                    // the runtime bundle: the folder "runtime" with a bundle.json next to the programs (made by "ample packs install dotnet-runtime"), which Stairway and the hub
+                    // search before the installed .NET; Ample.Setup counts it the same way, so an update of an install that has the bundle does not say that the runtime is missing
+                    string installFolder = session["INSTALLFOLDER"];
+                    if (!string.IsNullOrEmpty(installFolder) && File.Exists(Path.Combine(installFolder, "runtime", "bundle.json"))) ok = true;
                 }
             }
             catch (Exception ex)
