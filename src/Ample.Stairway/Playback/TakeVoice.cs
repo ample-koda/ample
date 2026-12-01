@@ -246,14 +246,11 @@ public sealed class TakeVoice : IAudioVoice
         long until = swapAt - at;
         if (until < 0)
         {
-            if (!next.ReadyNow() || next.NextFrame() != swapAt || !InSameLap(at))
-            {
-                // the boundary passed before the new take was ready (or the loop jumped over it): a new boundary a little later
-                long lead = current.SampleRate * 150L / 1000;
-                swapAt = at + lead;
-                next.Seek(swapAt);
-            }
-
+            // the boundary passed: the new take cannot come in on it, whether it was ready on the boundary frame or not (it starts there, and the old take is past it)
+            // so it starts again a little later; before this it was only moved on when it was not ready, and a ready one waited for a frame that never came again
+            long lead = current.SampleRate * 150L / 1000;
+            swapAt = at + lead;
+            next.Seek(swapAt);
             return current.ReadAdd(own, n);
         }
 
@@ -266,8 +263,6 @@ public sealed class TakeVoice : IAudioVoice
 
         return current.ReadAdd(own, (int)Math.Min(n, until));
     }
-
-    private bool InSameLap(long at) => at >= swapAt;
 
     private int Fade(Span<float> own, int n)
     {
