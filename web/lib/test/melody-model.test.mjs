@@ -16,6 +16,22 @@ test('a word that is not understood keeps the editor out', () => {
   assert.match(m.reasons[0], /wobble/);
 });
 
+test('a long word of digits that does not fit is refused at once (the number is read in linear time)', () => {
+  const digits = '1'.repeat(200000);
+  for (const word of [`c4:${digits}x`, `r:${digits}x`, `c4:1:${digits}x`]) {
+    const started = performance.now();
+    const m = parseMelody(word);
+    const took = performance.now() - started;
+    assert.equal(m.ok, false, word.slice(0, 12));
+    assert.ok(took < 500, `${word.slice(0, 12)} took ${Math.round(took)} ms`);
+  }
+});
+
+test('the number after a colon: whole, with a fraction, or a bare fraction; a trailing dot is not a number', () => {
+  for (const word of ['c4:2', 'c4:0.5', 'c4:.5', 'r:2', 'r:1.25', 'r:.5', 'c4:.5:80']) assert.ok(parseMelody(word).ok, word);
+  for (const word of ['c4:5.', 'c4:.', 'r:5.', 'r:.', 'c4:1.2.3']) assert.equal(parseMelody(word).ok, false, word);
+});
+
 test('velocity: own value, else the last level word, else 96', () => {
   const m = parseMelody('mp c4:1 d4:1:100 ff e4:1');
   assert.deepEqual(m.notes.map((n) => effectiveVelocity(n, m.marks)), [64, 100, 112]);
