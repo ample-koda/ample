@@ -50,7 +50,7 @@ test('@audio the live chain loops a built source through several effects, with a
   const state = await page.evaluate(() => import('/app/live-chain.js').then((m) => m.chainState()));
   expect(state.active).toBe(true);
   expect(state.items.map((i) => i.id)).toEqual(['src', 'tone', 'room']);
-  await expect(page.locator('.livechain')).toContainText('Live chain');
+  await expect(page.locator('.livechain')).toContainText('Fuse');
   await expect(page.locator('.livechain .lcchip')).toHaveCount(2);
   await expect(page.locator('.livechain .lclatency')).toContainText(/^Latency [0-9]/);
 

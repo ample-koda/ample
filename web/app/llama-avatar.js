@@ -284,24 +284,18 @@ export function hideLlamaAvatar(block, keepRemembered = false) {
 
 export const llamaAvatarOpen = (block) => open.has(block);
 
-// one listener for every llama button: the buttons of the block are looked up on the page, so a board that is drawn again leaves nothing behind
-document.addEventListener('ample:llama-avatar', (event) => {
-  for (const button of document.querySelectorAll('[data-llama-block]')) if (button.dataset.llamaBlock === event.detail.block) button.ampleRepaint?.();
-});
-
 /** The small llama button of a Delay Llama block (a toggle). */
 export function llamaAvatarButton(block) {
   const button = document.createElement('button');
   button.type = 'button';
   button.className = 'studio-llama-node';
-  button.dataset.llamaBlock = block;
   button.textContent = '🦙';
   button.setAttribute('aria-label', 'Linked llama');
   const paint = () => { const on = open.has(block); button.setAttribute('aria-pressed', String(on)); button.title = on ? 'Put the linked llama away (or double-click it)' : 'Call the linked llama of this block: it sings along and grooves on the music'; };
   paint();
   button.onpointerdown = (event) => event.stopPropagation();
   button.onclick = (event) => { event.stopPropagation(); if (open.has(block)) hideLlamaAvatar(block); else showLlamaAvatar(block); paint(); };
-  button.ampleRepaint = paint;
+  document.addEventListener('ample:llama-avatar', (event) => { if (event.detail.block === block && button.isConnected) paint(); });
   // a llama that was out the last time comes back with its block
   if (!open.has(block) && read(block).open) setTimeout(() => { if (!open.has(block)) { showLlamaAvatar(block); paint(); } }, 0);
   return button;

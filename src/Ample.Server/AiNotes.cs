@@ -6,7 +6,7 @@ using Ample.Language;
 
 namespace Ample.Server;
 
-/// <summary>The note tools of an assistant task: the logic is <see cref="NoteTools"/>, shared with other hosts; here only the task's proposal is read.</summary>
+/// <summary>The note tools of an assistant task: the logic is <see cref="NoteTools"/>, shared with the native Studio; here only the task's proposal is read.</summary>
 internal sealed partial class AiService
 {
     private (AmpleDocument Doc, AiTask Task, string Path) ProposalSong(string token, string path)

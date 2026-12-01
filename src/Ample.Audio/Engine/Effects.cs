@@ -537,16 +537,16 @@ public static class AudioEffects
     private static int[] LowPassAtCenti(int[] x, int centiHz, int sampleRate) => OnePole(x, CutoffCoefficientCenti(centiHz, sampleRate));
 
     /// <summary>Two one-pole low passes in a row with the -3 dB point of the pair at <paramref name="hz"/> (each stage sits higher, at 1.554 times: one stage is -1.5 dB there).</summary>
-    private static int[] LowPass2At(int[] x, int hz, int sampleRate, int fine = 0)
+    private static int[] LowPass2At(int[] x, int hz, int sampleRate, int fine)
     {
         long a = CutoffCoefficientCenti(PairCenti(hz, sampleRate), sampleRate);   // hz in hundredths
         return OnePole(OnePole(x, a, fine), a, fine);
     }
 
+    internal static int PairCutoff(int hz, int sampleRate) => (int)Math.Min(sampleRate / 2 - 1, (long)hz * 1554 / 1000);
+
     /// <summary>A filter state that carries <paramref name="fine"/> extra bits, as a sample: rounded to the nearest (0 bits: as it is, version 1.0).</summary>
     internal static long Rounded(long state, int fine) => fine == 0 ? state : (state + (1L << (fine - 1))) >> fine;
-
-    internal static int PairCutoff(int hz, int sampleRate) => (int)Math.Min(sampleRate / 2 - 1, (long)hz * 1554 / 1000);
 
     // the same low pass as OnePole, into an array the caller gives (a rented scratch array: it may be longer than x, only x.Length values are written)
     // fine: extra bits in the state. With 0 (version 1.0) the step rounds down, so the output stops short of the input and silence leaves a constant behind.
@@ -619,11 +619,11 @@ public static class AudioEffects
         int highHz = Math.Clamp(p("high_hz", 300000), 100000, 1200000);
         // the two corners may be written the wrong way round (their ranges overlap): the lower one is the low corner, else the mid band is negative and a boost cuts (eq 3)
         if (lowHz > highHz) (lowHz, highHz) = (highHz, lowHz);
-        int fine = p("fine", Rounding.Precise);
         int[] a = ScratchPool.Rent<int>(x.Length);   // scratch: both low passes are gone when the band split is done
         int[] b = ScratchPool.Rent<int>(x.Length);
         try
         {
+            int fine = p("fine", Rounding.Precise);
             OnePoleInto(x, x.Length, CutoffCoefficientCenti(lowHz, rate), a, fine);
             OnePoleInto(x, x.Length, CutoffCoefficientCenti(highHz, rate), b, fine);
             int[] y = new int[x.Length];
@@ -736,7 +736,6 @@ public static class AudioEffects
         long[] wet = ScratchPool.Rent<long>(x.Length, clear: true);   // scratch: the combs add to it, so it starts at zero
         try
         {
-            // the lows are taken out of the input (a one-pole low pass at 160 Hz), in the extra bits of the state
             long lowCoefficient = CutoffCoefficient(160, rate), low = 0;
             for (int i = 0; i < x.Length; i++)
             {

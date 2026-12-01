@@ -1,4 +1,4 @@
-// The live chain of a song: which blocks lie between the built sounds and a chosen block, in the order they must be built into one Web Audio graph. Pure (no audio), so the
+// The Fuse chain of a song: which blocks lie between the built sounds and a chosen block, in the order they must be built into one Web Audio graph. Pure (no audio), so the
 // walk is tested in node. Effects with a live graph run live; mixers and buses sum; any other block with audio out must have a built take, which is looped as a source.
 // The song text stays the truth: the plan is made again from the flat graph whenever blocks or links change.
 import { selectPreviewVoice } from './clientside-note-preview.mjs';
@@ -143,7 +143,7 @@ export function planChain({ nodes, links, target: requested, takeOf }) {
       const link = audioIn(id).find((l) => l.inName === 'in');
       if (!link) return null;
       if (!byId.get(resolveLink(link).from)) return null;
-      // an Autotune with a Melody input follows notes the live chain does not resolve: it plays its built take (the song preview and the build follow the notes)
+      // an Autotune with a Melody input follows notes the Fuse chain does not resolve: it plays its built take (the song preview and the build follow the notes)
       if (node.tpl === 'autotune' && links.some((l) => l.to === id && l.type === 'midi' && l.inName === 'target' && !l.disabled)) return null;
       return () => {
         const problem = visit(sourceOf(link));
@@ -163,9 +163,9 @@ export function planChain({ nodes, links, target: requested, takeOf }) {
     if (!effect && !sum) {
       const local = localItem(node, id);
       if (local) { const problem = local(); return problem || null; }
-      if (node.tpl === 'import-audio' && id !== baseId(id)) return `${baseId(id)} has no file the browser can read, so the ${id.split(':')[1]} of its loop is not heard in the live chain.`;
+      if (node.tpl === 'import-audio' && id !== baseId(id)) return `${baseId(id)} has no file the browser can read, so the ${id.split(':')[1]} of its loop is not heard in the Fuse chain.`;
       const take = takeOf(baseId(id));
-      if (!take) return `Build ${baseId(id)} first: the live chain loops the built sound of the blocks it starts from and never builds by itself.`;
+      if (!take) return `Build ${baseId(id)} first: the Fuse chain loops the built sound of the blocks it starts from and never builds by itself.`;
       // a lane of a sequencer is its own audio of the take (role lane2); the plain take is the mix of all lanes
       const lane = node.tpl === 'sequencer' && /^lane\d+$/.test(id.split(':')[1] || '') ? id.split(':')[1] : '';
       seen.add(id); items.push({ id, kind: 'source', tpl: node.tpl, take, ...(lane ? { role: lane } : {}), inputs: [] });
@@ -181,7 +181,7 @@ export function planChain({ nodes, links, target: requested, takeOf }) {
         if (problem) return problem;
         key = sourceOf(link); continue;
       }
-      if (effect && link.inName !== (node.tpl === 'master' ? 'mix' : 'in')) { notes.push(`${id}: the ${link.inName} input is not heard in the live chain`); continue; }
+      if (effect && link.inName !== (node.tpl === 'master' ? 'mix' : 'in')) { notes.push(`${id}: the ${link.inName} input is not heard in the Fuse chain`); continue; }
       if (sum && laneOf(link.inName) < 0) continue;
       const problem = visit(sourceOf(link));
       if (problem) return problem;

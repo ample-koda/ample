@@ -4,7 +4,7 @@ using System.Text.RegularExpressions;
 namespace Ample.Language;
 
 /// <summary>
-/// The conditions of breakpoints and the watch expressions of a Debug build. The evaluator shows the variables of a stop as text,
+/// The conditions of breakpoints and the watch expressions of a Debug build (plan/native-studio-build-log.md BL6). The evaluator shows the variables of a stop as text,
 /// so a condition is small on purpose: one or more clauses joined by <c>&amp;&amp;</c>, each <c>name</c> (set: not empty, not 0, not false) or
 /// <c>name op value</c> with <c>==</c> <c>!=</c> <c>&lt;</c> <c>&lt;=</c> <c>&gt;</c> <c>&gt;=</c>; numbers compare as numbers, anything else as text (quotes around the value are optional).
 /// A watch expression is the name of a variable (a dotted path reads the text of that name as it is shown). A condition that cannot be read stops the build (the person must see it).

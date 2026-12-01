@@ -109,15 +109,6 @@ public sealed class SpecData
     /// <summary>Gets the templates by block type id, in catalogue order.</summary>
     public IReadOnlyDictionary<string, TemplateSpec> Templates { get; private set; } = new Dictionary<string, TemplateSpec>();
 
-    /// <summary>The block type a song means: the type itself, or the type that has it as another name (<see cref="TemplateSpec.Aliases"/>).</summary>
-    /// <param name="written">The type as written.</param>
-    /// <returns>The type.</returns>
-    public string TypeOf(string written)
-    {
-        if (written is null || Templates.ContainsKey(written)) return written ?? string.Empty;
-        return Templates.Values.FirstOrDefault(t => t.Aliases.Contains(written, StringComparer.Ordinal))?.Id ?? written;
-    }
-
     /// <summary>Gets a copy in which a template declares a delay (for a host that adds a processor with a real delay, and for tests of the delay compensation).</summary>
     /// <param name="template">The block type.</param>
     /// <param name="milliseconds">The delay it adds to its signal.</param>
@@ -127,6 +118,27 @@ public sealed class SpecData
         ArgumentNullException.ThrowIfNull(template);
         if (!Templates.TryGetValue(template, out TemplateSpec? existing)) return this;
         Dictionary<string, TemplateSpec> changed = new(Templates, StringComparer.Ordinal) { [template] = existing with { LatencyMs = milliseconds } };
+        SpecData copy = (SpecData)MemberwiseClone();
+        copy.Templates = changed;
+        return copy;
+    }
+
+    /// <summary>The block type a song means: the type itself, or the type that has it as another name (<see cref="TemplateSpec.Aliases"/>).</summary>
+    /// <param name="written">The type as written.</param>
+    /// <returns>The type.</returns>
+    public string TypeOf(string written)
+    {
+        if (written is null || Templates.ContainsKey(written)) return written ?? string.Empty;
+        return Templates.Values.FirstOrDefault(t => t.Aliases.Contains(written, StringComparer.Ordinal))?.Id ?? written;
+    }
+
+    /// <summary>Gets a copy in which one block type reads differently (a plugin instrument with the parameters of its plugin).</summary>
+    /// <param name="template">The template that takes the place of the one with its id.</param>
+    /// <returns>The copy.</returns>
+    public SpecData WithReplaced(TemplateSpec template)
+    {
+        ArgumentNullException.ThrowIfNull(template);
+        Dictionary<string, TemplateSpec> changed = new(Templates, StringComparer.Ordinal) { [template.Id] = template };
         SpecData copy = (SpecData)MemberwiseClone();
         copy.Templates = changed;
         return copy;

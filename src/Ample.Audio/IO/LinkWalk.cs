@@ -4,7 +4,7 @@ namespace Ample.Audio.IO;
 
 /// <summary>
 /// The recursive walks of a folder whose content another person made (a project, a task copy). A link (junction, symlink) is followed only while it stays inside
-/// that folder and does not lead to a folder it is in, so a walk never reaches outside files and always ends.
+/// that folder and does not lead to a folder it is in, so a walk never reaches outside files and always ends (security finding 80).
 /// </summary>
 public static class LinkWalk
 {

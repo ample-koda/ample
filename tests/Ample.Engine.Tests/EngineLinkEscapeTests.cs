@@ -8,7 +8,7 @@ using Ample.Language;
 namespace Ample.Core.Tests;
 
 /// <summary>
-/// A link (a junction on Windows, a symbolic link elsewhere) inside a project that leads out of it must not let a block read a file
+/// Security finding 64: a link (a junction on Windows, a symbolic link elsewhere) inside a project that leads out of it must not let a block read a file
 /// outside the project, through any of the engine's file reads, however the path is written. A link that stays inside the project, and the links of an
 /// assistant stage into the project it copies (<see cref="EngineFiles.AllowLinks"/>), still work.
 /// </summary>
@@ -28,7 +28,7 @@ public sealed class EngineLinkEscapeTests : IDisposable
         linked = Link(Path.Combine(project, "linked"), outside) && Link(Path.Combine(project, "inner"), Path.Combine(project, "real"));
     }
 
-    /// <summary>The spellings of one path through the link.</summary>
+    /// <summary>The spellings of one path through the link (CLAUDE.md security rule 12).</summary>
     public static TheoryData<string> Spellings => new() { "linked/{0}", "./linked/{0}", "LINKED/{0}", "linked\\{0}", "real/../linked/{0}", "linked/./{0}", "linked//{0}" };
 
     [Theory]

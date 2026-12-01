@@ -35,6 +35,12 @@ public static class ComponentEmbedding
 
     private static bool SamePayload(ComponentDefinition a, ComponentDefinition b) => a.Seal is { } x && b.Seal is { } y && x.Payload.Length > 0 && x.Payload == y.Payload;
 
+    // what a version may be when it is written after pinned@: nothing that could end the line or the block
+    private static System.Text.RegularExpressions.Regex VersionText() => VersionPattern;
+
+    private static readonly System.Text.RegularExpressions.Regex VersionPattern =
+        new(@"^[0-9A-Za-z.+-]{1,40}\z",System.Text.RegularExpressions.RegexOptions.CultureInvariant, TimeSpan.FromSeconds(1));
+
     private static string Label(ComponentDefinition d) => $"{d.DeclaredName} {d.Version}";
 
     /// <summary>Gets the payload hash of a module: the payload hashes of its sealed components, in order of id and version.</summary>
@@ -228,8 +234,7 @@ public static class ComponentEmbedding
     /// <param name="builtIn">True for a component that ships with AMPLE: no import line is written, only the instance.</param>
     /// <param name="version">A version to pin the instance to (<c>pinned@version</c>), or null for the default one.</param>
     /// <returns>The new text and what was added.</returns>
-    public static ComponentImportAdd AddImport(
-        string songText, string importPath, string? componentName, bool addBlock, SpecData spec, string? alias = null, bool builtIn = false, string? version = null)
+    public static ComponentImportAdd AddImport(string songText, string importPath, string? componentName, bool addBlock, SpecData spec, string? alias = null, bool builtIn = false, string? version = null)
     {
         ArgumentNullException.ThrowIfNull(songText);
         ArgumentNullException.ThrowIfNull(importPath);
@@ -263,12 +268,7 @@ public static class ComponentEmbedding
             block = stem;
             for (int n = 2; taken.Contains(block); n++) block = stem + n.ToString(CultureInfo.InvariantCulture);
             while (lines.Count > 0 && lines[^1].Trim().Length == 0) lines.RemoveAt(lines.Count - 1);
-            // only a version (SemVer, the rule the parser reads pinned@ with) is written after pinned@: nothing else can end the line or the block
-            if (!string.IsNullOrWhiteSpace(version) && !SemVer.TryParse(version.Trim(), out _))
-            {
-                throw new ArgumentException($"\"{version.Trim()}\" is not a component version (1.2.3, 1.2 or 2.0.0-beta.1).", nameof(version));
-            }
-
+            if (!string.IsNullOrWhiteSpace(version) && !VersionText().IsMatch(version.Trim())) throw new ArgumentException("A component version is digits, letters, dots, + and -.", nameof(version));
             string pin = string.IsNullOrWhiteSpace(version) ? string.Empty : " pinned@" + version.Trim();   // a chosen version of the component
             lines.AddRange(["", $"{componentName} {block}{pin} {{", "}", string.Empty]);
             added.Add($"{componentName} {block}{pin} {{");

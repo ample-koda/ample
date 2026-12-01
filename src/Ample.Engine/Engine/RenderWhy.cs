@@ -41,28 +41,15 @@ public static class RenderWhy
         return changes.Count == 0 ? "its earlier take is gone or was not complete" : string.Join("; ", changes.Take(4)) + (changes.Count > 4 ? $"; and {changes.Count - 4} more" : string.Empty);
     }
 
-    // inputs by what they are called: a take by its source and role (Toolprint), a pinned file by its kind and path; two inputs with one name are
-    // told apart by their order (the second one is name#2), so each is compared with the input in the same place of the earlier plan
+    // inputs by what they are called: a take by its source and role (Toolprint), a pinned file by its kind and path
     private static Dictionary<string, PlanInput> Labelled(IReadOnlyList<PlanInput> inputs)
     {
         Dictionary<string, PlanInput> map = new(StringComparer.Ordinal);
-        Dictionary<string, int> seen = new(StringComparer.Ordinal);
-        foreach (PlanInput input in inputs)
-        {
-            string label = input.Kind + ":" + (input.Toolprint ?? input.Id);
-            int n = seen[label] = seen.GetValueOrDefault(label) + 1;
-            map[n == 1 ? label : label + "#" + n.ToString(System.Globalization.CultureInfo.InvariantCulture)] = input;
-        }
-
+        foreach (PlanInput input in inputs) map[input.Kind + ":" + (input.Toolprint ?? input.Id)] = input;
         return map;
     }
 
-    private static string Short(string label)
-    {
-        string name = label[(label.IndexOf(':', StringComparison.Ordinal) + 1)..];
-        int hash = name.LastIndexOf('#');
-        return hash > 0 && int.TryParse(name[(hash + 1)..], System.Globalization.NumberStyles.None, System.Globalization.CultureInfo.InvariantCulture, out _) ? name[..hash] : name;
-    }
+    private static string Short(string label) => label[(label.IndexOf(':', StringComparison.Ordinal) + 1)..];
 
     private static string SettingsChange(string previous, string current)
     {
@@ -70,7 +57,8 @@ public static class RenderWhy
         {
             using JsonDocument a = JsonDocument.Parse(previous), b = JsonDocument.Parse(current);
             if (a.RootElement.ValueKind != JsonValueKind.Object || b.RootElement.ValueKind != JsonValueKind.Object) return "its settings changed";
-            Dictionary<string, string> was = Members(a.RootElement), is_ = Members(b.RootElement);
+            Dictionary<string, string> was = a.RootElement.EnumerateObject().ToDictionary(p => p.Name, p => p.Value.GetRawText(), StringComparer.Ordinal);
+            Dictionary<string, string> is_ = b.RootElement.EnumerateObject().ToDictionary(p => p.Name, p => p.Value.GetRawText(), StringComparer.Ordinal);
             string[] keys = [.. was.Keys.Union(is_.Keys).Where(k => was.GetValueOrDefault(k) != is_.GetValueOrDefault(k)).OrderBy(k => k, StringComparer.Ordinal).Take(3)];
             return keys.Length == 0 ? "its settings changed" : "settings changed: " + string.Join(", ", keys);
         }
@@ -78,13 +66,5 @@ public static class RenderWhy
         {
             return "its settings changed";
         }
-    }
-
-    // the members of an object as a JSON reader takes them: a name written twice has the value written last (no exception)
-    private static Dictionary<string, string> Members(JsonElement element)
-    {
-        Dictionary<string, string> members = new(StringComparer.Ordinal);
-        foreach (JsonProperty p in element.EnumerateObject()) members[p.Name] = p.Value.GetRawText();
-        return members;
     }
 }

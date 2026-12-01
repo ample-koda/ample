@@ -245,7 +245,8 @@ export function openPianoRollLite(blockId, options = {}) {
   // the quick audition is the instrument alone; the routed one plays the clip through the instrument, its effects and the mix, as the live chain, and says why when a block falls back to its built take (issue 249)
   const contextButton = el('button', {
     type: 'button', className: 'mls-context', textContent: 'Hear in the song',
-    title: 'Play this clip through its instrument, the effects after it and the mix of the song (the live chain). A block that has to be built first is named; the quick audition leaves all of that out.',
+    title: 'Play this clip through its instrument, the effects after it and the mix of the song (through Fuse). '
+      + 'A block that has to be built first is named; the quick audition leaves all of that out.',
     onclick: async () => {
       const graph = flat();
       const { resolveRollInstrument } = await import('../lib/roll-instrument.mjs');

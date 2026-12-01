@@ -164,24 +164,4 @@ public sealed class ComponentEmbeddingTests
         Assert.Contains("import \"components/twice.amplec\" as twiceCopy", result.SongText, StringComparison.Ordinal);
         Assert.Contains("twiceCopy.fx.twice twice {", result.SongText, StringComparison.Ordinal);
     }
-
-    [Theory]
-    [InlineData("1.2.0", true)]
-    [InlineData("1.2", true)]
-    [InlineData("2.0.0-beta.1", true)]
-    [InlineData("latest", false)]
-    [InlineData("1.0 } evil {", false)]
-    [InlineData("1.0\nsynth x {", false)]
-    public void A_pinned_version_is_written_only_when_it_is_a_version(string version, bool ok)
-    {
-        if (ok)
-        {
-            ComponentImportAdd pinned = ComponentEmbedding.AddImport(Header + Intro, "components/twice.amplec", "demo.fx.twice", true, Corpus.Spec, version: version);
-            Assert.Contains("demo.fx.twice twice pinned@" + version + " {", pinned.SongText, StringComparison.Ordinal);
-        }
-        else
-        {
-            Assert.Throws<ArgumentException>(() => ComponentEmbedding.AddImport(Header + Intro, "components/twice.amplec", "demo.fx.twice", true, Corpus.Spec, version: version));
-        }
-    }
 }

@@ -9,8 +9,8 @@ namespace Ample.Storage.Tests;
 public sealed class PythonFindingTests
 {
     [Theory]
-    [InlineData("3 14 C:\\Users\\tim\\AppData\\Local\\Python\\pythoncore-3.14-64\\python.exe", 3, 14, "C:\\Users\\tim\\AppData\\Local\\Python\\pythoncore-3.14-64\\python.exe")]
-    [InlineData("3 12 C:\\Program Files\\Python312\\python.exe", 3, 12, "C:\\Program Files\\Python312\\python.exe")]
+    [InlineData("3 14 D:\\Snakes\\Python\\pythoncore-3.14-64\\python.exe", 3, 14, "D:\\Snakes\\Python\\pythoncore-3.14-64\\python.exe")]
+    [InlineData("3 12 D:\\Python312\\python.exe", 3, 12, "D:\\Python312\\python.exe")]
     [InlineData("  3 10 /usr/bin/python3  ", 3, 10, "/usr/bin/python3")]
     public void The_line_a_python_prints_is_read_with_spaces_in_its_path(string line, int major, int minor, string exe)
     {

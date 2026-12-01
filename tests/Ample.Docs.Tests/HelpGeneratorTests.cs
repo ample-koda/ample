@@ -43,6 +43,7 @@ public sealed partial class HelpGeneratorTests
         foreach (string file in Directory.GetFiles(Root.Combine("spec", "templates"), "*.json"))
         {
             string id = Path.GetFileNameWithoutExtension(file);
+            if (!ShippedFiles.IsShipped(Root, "spec/templates/" + Path.GetFileName(file))) continue;   // a template the tree does not ship has no card (ShippedFiles)
             Assert.Contains($"id=\"template-{id}\"", html, StringComparison.Ordinal);
         }
 

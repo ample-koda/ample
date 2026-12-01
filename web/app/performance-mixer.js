@@ -1,6 +1,6 @@
 // Performance mixer (issue 276): a temporary mixer for rehearsal and live control. Faders, pans, mutes, solos and
 // live effect moves (also from MIDI CC and snapshot recall) are
-// kept in a session layer and heard through the live chain; the song is NOT edited until "Apply to project" (one undo
+// kept in a session layer and heard through the Fuse chain; the song is NOT edited until "Apply to project" (one undo
 // step). "Reset" brings the saved mix back.
 // HOOK for the Performance workspace (issue 266): import { performanceMixerPanel } from './performance-mixer.js' and
 // append performanceMixerPanel() where the mixer should show.
@@ -20,7 +20,7 @@ const watchSong = () => {
 };
 
 /**
- * The one dispatcher: mouse, touch and MIDI CC all call this. Heard at once (live chain), kept in the session, the
+ * The one dispatcher: mouse, touch and MIDI CC all call this. Heard at once (Fuse chain), kept in the session, the
  * song is untouched. range = { min, max } of the parameter when it is known.
  */
 export function performSet(block, name, value, range) { watchSong(); return mixer.performSet(block, name, value, range); }

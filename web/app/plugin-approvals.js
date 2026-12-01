@@ -1,4 +1,4 @@
-// what a project asks of this machine for its AI plugins (programs, folders, servers) is approved once by the person.
+// Security finding 81: what a project asks of this machine for its AI plugins (programs, folders, servers) is approved once by the person.
 // @ample:plugin-approvals
 
 import { api } from './api.js';

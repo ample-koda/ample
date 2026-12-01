@@ -84,9 +84,7 @@ A module is a file `modules/<name>.module` (project, linked folder or pack) and 
 
 Results are kept per take in `.ample/quality/<take>.json` (derived data, easy to make again). They are advisory. `.ample/quality.json` can set the target and tolerance, thresholds per rule, switch rules off and name the rules that **must** pass before a tag or a promote (`{"require":{"tag":["Q001","Q002"],"promote":["Q001"]}}`); then the newest take of the master block is measured at that moment and a failure stops the tag or promote with AMP5333.
 
-Every channel of a stereo take is measured, as in the master line of `ample build`: peak, true peak, clipping and DC of the worse channel, and the loudness sums the energy of the channels (BS.1770). The true peak is read with the 48-tap filter of BS.1770 Annex 2; `"truePeak":"fast"` in `.ample/quality.json` chooses the older cubic estimate instead, which is quicker on very long takes and reads a little differently.
-
-Limits: only 16-bit PCM WAV (mono or stereo) is measured; there is no UI for the results yet (the data is in the files and the command output).
+Limits: only 16-bit PCM WAV (mono or stereo, mixed down) is measured; the true peak uses a cubic interpolation, not the 48-tap filter of the standard; there is no UI for the results yet (the data is in the files and the command output).
 
 ### Credits
 `ample credits [--format md|json] [--out file] [--write]` makes the credit sheet from the plans of the newest takes (plugin, version, voice, toolprint), the modules and the library assets that the songs use (with licence and credit as kept in the library), and the people in `.ample/credits.json` (`{"usage":"commercial","people":[{"name":"...","role":"words","note":""}]}`). Licence warnings (AMP5332): a non-commercial asset when the project has a release (a tag, or usage `commercial`), a no-derivatives asset, an asset without a licence. **Advisory, not legal advice.** `--write` keeps the sheet in `.ample/credits/`; `ample export` and the server's export refresh it first, so every export carries a sheet made from what was really used.

@@ -353,3 +353,5 @@ body:has(#keys-dock), html:has(#keys-dock) { overscroll-behavior: none; }
 .miauw-control label { display: flex; align-items: center; gap: 8px; }
 .miauw-tabs button[aria-selected="true"] { border-color: var(--acc); }
 @media (max-width: 720px) { .studio-miauw-panel { grid-template-columns: 1fr; } }
+.board-zoom-row { display: grid; gap: 4px; margin: 10px 0; }
+.board-zoom-row label { display: flex; justify-content: space-between; gap: 12px; align-items: center; } .board-zoom-row input { width: 80px; }

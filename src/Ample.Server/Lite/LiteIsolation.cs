@@ -46,7 +46,10 @@ internal sealed class LiteIsolation(string workerPath, string ampleRoot)
     /// <returns>The outcome.</returns>
     /// <exception cref="LiteRejectedException">The project is refused, the worker needed too much memory or failed.</exception>
     /// <param name="options">The observation options of this build, or null.</param>
-    public async Task<LiteBuildResult> BuildAsync(string libraryHome, string entry, IReadOnlyList<LiteFile> files, LiteLimits limits, LiteOutputs outputs, Action<string, double>? log, CancellationToken cancellationToken, IReadOnlyDictionary<string, string>? options = null)
+    /// <param name="cacheFolder">The folder of the shared block cache, or null.</param>
+    public async Task<LiteBuildResult> BuildAsync(string libraryHome, string entry, IReadOnlyList<LiteFile> files, LiteLimits limits,
+        LiteOutputs outputs, Action<string, double>? log, CancellationToken cancellationToken, IReadOnlyDictionary<string, string>? options = null,
+        string? cacheFolder = null)
     {
         string work = Path.Combine(LiteWorkspace.WorkRoot(libraryHome), "job-" + Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(work);
@@ -85,7 +88,7 @@ internal sealed class LiteIsolation(string workerPath, string ampleRoot)
             {
                 try
                 {
-                    await LiteWorker.WriteRequestAsync(process.StandardInput.BaseStream, entry, files, limits, limit.Token, options).ConfigureAwait(false);
+                    await LiteWorker.WriteRequestAsync(process.StandardInput.BaseStream, entry, files, limits, limit.Token, options, cacheFolder).ConfigureAwait(false);
                 }
                 catch (IOException)
                 {

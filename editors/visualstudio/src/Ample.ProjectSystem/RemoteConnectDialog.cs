@@ -25,7 +25,7 @@ internal sealed class RemoteConnectDialog : Form
         ClientSize = new Size(520, 330);
         folder.Text = System.IO.Path.Combine(System.Environment.GetFolderPath(System.Environment.SpecialFolder.MyDocuments), "AMPLE remote");
         int y = 12;
-        Row("Address of the AMPLE (as the server sees it for a tunnel, for example http://127.0.0.1:55077)", url, ref y);
+        Row("Address of the AMPLE (for a tunnel: as the server sees it, e.g. http://127.0.0.1:55077)", url, ref y);
         direct.Location = new Point(12, y);
         Controls.Add(direct);
         y += 24;
@@ -36,9 +36,14 @@ internal sealed class RemoteConnectDialog : Form
         Row("User name of the AMPLE", user, ref y);
         Row("Password (kept in the Windows credential store)", password, ref y);
         Row("Folder for the local copy", folder, ref y);
+        folder.Width = 410;
+        Button browse = new() { Text = "Browse...", Location = new Point(428, folder.Top - 1), Size = new Size(80, folder.Height + 2) };
+        browse.Click += (_, _) => PickFolder();
+        Controls.Add(browse);
         tunnel.CheckedChanged += (_, _) => ssh.Enabled = tunnel.Checked;
-        Button ok = new() { Text = "Connect", DialogResult = DialogResult.OK, Location = new Point(344, 292), Size = new Size(80, 28) };
-        Button cancel = new() { Text = "Cancel", DialogResult = DialogResult.Cancel, Location = new Point(430, 292), Size = new Size(80, 28) };
+        ClientSize = new Size(520, y + 36);
+        Button ok = new() { Text = "Connect", DialogResult = DialogResult.OK, Location = new Point(344, y), Size = new Size(80, 28) };
+        Button cancel = new() { Text = "Cancel", DialogResult = DialogResult.Cancel, Location = new Point(430, y), Size = new Size(80, 28) };
         Controls.Add(ok);
         Controls.Add(cancel);
         AcceptButton = ok;
@@ -57,9 +62,20 @@ internal sealed class RemoteConnectDialog : Form
 
     public string Folder => folder.Text.Trim();
 
+    private void PickFolder()
+    {
+        using FolderBrowserDialog picker = new()
+        {
+            Description = "Folder for the local copy of the server's project",
+            ShowNewFolderButton = true,
+            SelectedPath = System.IO.Directory.Exists(folder.Text) ? folder.Text : string.Empty,
+        };
+        if (picker.ShowDialog(this) == DialogResult.OK) folder.Text = picker.SelectedPath;
+    }
+
     private void Row(string label, TextBox box, ref int y)
     {
-        Controls.Add(new Label { Text = label, Location = new Point(12, y), AutoSize = true });
+        Controls.Add(new Label { Text = label, Location = new Point(12, y), AutoSize = true, MaximumSize = new Size(496, 0) });
         y += 18;
         box.Location = new Point(12, y);
         box.Width = 496;

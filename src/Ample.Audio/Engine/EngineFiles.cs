@@ -5,7 +5,7 @@ namespace Ample.Audio.Engine;
 
 /// <summary>
 /// The one way the engine turns a path that a block names (a recording, a sample folder, a sequence, a MIDI or lyrics file, a SoundFont) into a file of
-/// the project: the form of <see cref="ProjectPath"/> that takes the file system, on the disk,
+/// the project (security finding 64, CLAUDE.md security rule 1): the form of <see cref="ProjectPath"/> that takes the file system, on the disk,
 /// so a link (a junction or a symbolic link) inside the project that leads out of it is refused (AMP5203),
 /// as are <c>..</c>, absolute paths and reserved names (AMP5201, AMP5202).
 /// </summary>
@@ -17,8 +17,8 @@ namespace Ample.Audio.Engine;
 public static class EngineFiles
 {
     private static readonly PhysicalFileSystem Disk = new();
-    // paths compare as the file system does (PathNames: the one rule)
-    private static readonly StringComparer PathComparer = Ample.Core.Abstractions.PathNames.Comparer;
+    // paths compare as the file system does: without case on Windows, with case elsewhere
+    private static readonly StringComparer PathComparer = OperatingSystem.IsWindows() ? StringComparer.OrdinalIgnoreCase : StringComparer.Ordinal;
     private static readonly ConcurrentDictionary<string, string[]> LinkRoots = new(PathComparer);
 
     /// <summary>Resolves a path a block names inside the project folder it is built in.</summary>
@@ -53,7 +53,7 @@ public static class EngineFiles
 
     /// <summary>
     /// The files of a folder that was resolved inside the project (a sample folder), without a file that is a link leading out of that folder
-    /// (the folder itself is checked by <see cref="Resolve"/>, but a symbolic link to a file inside it was read as it was).
+    /// (security finding 68: the folder itself is checked by <see cref="Resolve"/>, but a symbolic link to a file inside it was read as it was).
     /// </summary>
     /// <param name="folderFull">The resolved folder.</param>
     /// <param name="pattern">The search pattern, for example <c>*.wav</c>.</param>

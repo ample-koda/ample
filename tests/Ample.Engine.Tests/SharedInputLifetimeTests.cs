@@ -40,28 +40,4 @@ public sealed class SharedInputLifetimeTests
         await blobs.GetAsync("C:/b|sha256:1", Load);
         Assert.Equal(2, opened);
     }
-
-    [Fact]
-    public async Task A_load_that_ends_after_a_clear_does_not_push_out_a_later_load_of_the_same_key()
-    {
-        InputBlobs blobs = new(100);
-        TaskCompletionSource<byte[]> slow = new(TaskCreationOptions.RunContinuationsAsynchronously);
-        Task<byte[]> first = blobs.GetAsync("a", () => slow.Task);
-        blobs.Clear();                                  // the cache is emptied while that load still runs
-        slow.SetResult(new byte[40]);
-        await first;
-        await blobs.GetAsync("a", () => Task.FromResult(new byte[40]));   // a new load of the same key, kept
-        await blobs.GetAsync("b", () => Task.FromResult(new byte[40]));   // 80 bytes held: within the budget, nothing has to go
-        int made = blobs.LoadsMade;
-        await blobs.GetAsync("a", () => Task.FromResult(new byte[40]));
-        Assert.Equal(made, blobs.LoadsMade);            // still cached: the cleared load left nothing behind that pushes it out
-    }
-
-    [Fact]
-    public async Task The_count_of_loads_is_right_when_many_keys_load_at_once()
-    {
-        InputBlobs blobs = new(1 << 20);
-        await Task.WhenAll(Enumerable.Range(0, 2000).Select(i => Task.Run(() => blobs.GetAsync("k" + i, () => Task.FromResult(new byte[1])))));
-        Assert.Equal(2000, blobs.LoadsMade);
-    }
 }

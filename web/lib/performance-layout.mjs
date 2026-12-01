@@ -187,7 +187,7 @@ export function chainOptions(nodes) {
   const out = [];
   for (const node of nodes ?? []) {
     if (!node?.id || !(CHAIN_EFFECTS.has(node.tpl) || SUM_TYPES.has(node.tpl))) continue;
-    out.push({ id: chainClipId(node.id), label: `${clean(node.title) || node.id} (live chain)`, chain: true });
+    out.push({ id: chainClipId(node.id), label: `${clean(node.title) || node.id} (Fuse chain)`, chain: true });
   }
 
   return out.sort((a, b) => a.label.localeCompare(b.label));

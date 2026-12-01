@@ -9,7 +9,12 @@ const root = path.join(path.dirname(fileURLToPath(import.meta.url)), '..');
 const readJson = (...p) => JSON.parse(fs.readFileSync(path.join(root, ...p), 'utf8'));
 const tokens = readJson('spec', 'tokens.json');
 const classes = readJson('spec', 'classes.json').classes.map((c) => c.id);
-const templates = fs.readdirSync(path.join(root, 'spec', 'templates')).filter((f) => f.endsWith('.json')).map((f) => readJson('spec', 'templates', f)).sort((a, b) => a.id.localeCompare(b.id));
+// templates the tree marks as not shipped ('!' lines of release-paths.txt) are left out, as in the help (src/Ample.Docs/ShippedFiles.cs)
+const releasePaths = fs.existsSync(path.join(root, 'release-paths.txt')) ? fs.readFileSync(path.join(root, 'release-paths.txt'), 'utf8').split(/\r?\n/) : [];
+const notShipped = releasePaths.map((l) => l.trim()).filter((l) => l.startsWith('!')).map((l) => l.slice(1));
+const shipped = (rel) => !notShipped.some((p) => (p.endsWith('/') ? rel.startsWith(p) : rel === p));
+const templateFiles = fs.readdirSync(path.join(root, 'spec', 'templates')).filter((f) => f.endsWith('.json') && shipped('spec/templates/' + f));
+const templates = templateFiles.map((f) => readJson('spec', 'templates', f)).sort((a, b) => a.id.localeCompare(b.id));
 const version = readJson('spec', 'version.json');
 
 const alt = (list) => list.map((s) => s.replace(/[-/\\^$*+?.()|[\]{}]/g, '\\$&')).join('|');

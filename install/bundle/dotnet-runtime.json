@@ -1,0 +1,6 @@
+{
+  "note": "Pinned by install/bundle/pin-dotnet.ps1 only (it checks Microsoft's release metadata and the Authenticode signature). Not pinned yet: the bundle refuses to build.",
+  "version": "",
+  "sha512": "",
+  "size": 0
+}

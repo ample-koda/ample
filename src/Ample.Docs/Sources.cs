@@ -50,6 +50,7 @@ public sealed class TemplatesSource : IDocSource
         html.Append("<p>Every block type of the language, generated from <code>spec/templates/</code>. Click a type for its ports and parameters.</p>\n");
         foreach (string file in Directory.GetFiles(context.Root.Combine("spec", "templates"), "*.json").OrderBy(f => f, StringComparer.Ordinal))
         {
+            if (!ShippedFiles.IsShipped(context.Root, "spec/templates/" + Path.GetFileName(file))) continue;
             using JsonDocument doc = JsonDocument.Parse(File.ReadAllText(file));
             JsonElement t = doc.RootElement;
             string id = t.GetProperty("id").GetString()!;

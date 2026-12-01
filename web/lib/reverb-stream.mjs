@@ -1,7 +1,7 @@
 // The room of the server, one sample at a time: the core that both the offline render (clientside-reverb.mjs) and the live AudioWorklet (reverb-worklet.mjs) run, so the preview
-// precise (the default) carries 16 extra bits as the server does; rounding legacy is version 1.0, in whole 16-bit steps (every value stays below 2^53, so it is exact).
 // you hear while a knob moves is the same sound as the render, sample for sample (the pattern of the Delay Llama). The input loses its lows (160 Hz), eight damped combs ring in
 // parallel and four all-passes smooth the tail; the dry sound stays and mix sets the level of the room. Integer arithmetic like the server (Effects.cs Reverb).
+// precise (the default) carries 16 extra bits as the server does; rounding legacy is version 1.0, in whole 16-bit steps (every value stays below 2^53, so it is exact).
 import { cutoffCoefficient } from './one-pole.mjs';
 
 // The comb and all-pass lengths of the classic Freeverb (samples at 44.1 kHz); the right channel is a little longer.

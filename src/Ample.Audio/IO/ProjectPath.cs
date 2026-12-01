@@ -139,7 +139,7 @@ public static class ProjectPath
     /// <summary>Determines whether a full path lies inside a root folder (the root itself counts as inside).</summary>
     public static bool IsInside(string rootFull, string fullPath)
     {
-        StringComparison comparison = Ample.Core.Abstractions.PathNames.Comparison;
+        StringComparison comparison = OperatingSystem.IsWindows() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal;
         string root = rootFull.TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
         string path = fullPath.TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
         return path.Equals(root, comparison) || path.StartsWith(root + Path.DirectorySeparatorChar, comparison);

@@ -102,6 +102,22 @@ P['/'] = () => `
 </div>
 <h2>New in AMPLE</h2>
 <table><tr><th>Word</th><th>What it does</th></tr>
+<tr><td><a href="#/learn/music/expert/miauw-the-singing-cat"><code>miauw</code>, <code>meow</code></a></td><td>New in 0.1.31: a cat that sings
+your notes. Four cats (Molly, Milo, Luna, Bruno), a mouth that goes "m-i-a-ou", a scoop in the pitch and a late vibrato.
+<code>meow</code> is another name for the same block.</td></tr>
+<tr><td><a href="#/learn/music/expert/delay-llama"><code>delay-llama</code></a></td><td>A singing voice made from formants: vowel, mouth,
+voice size, glide, a choir of llamas (<code>unison</code>) and the classic stereo echo.</td></tr>
+<tr><td><a href="#/blocks/eq"><code>gain -1.5 dB</code>, <code>pan 12.5</code></a></td><td>Decimals in levels, times,
+ratios, frequencies and tuning count now. A parameter that only takes whole numbers says so (<code>AMP2100</code>).</td></tr>
+<tr><td><a href="#/blocks/compressor"><code>compressor@1.0</code></a></td><td><code>compressor</code>, <code>gate</code>,
+<code>de-esser</code>, <code>eq</code>, <code>filter</code> and <code>reverb</code> 1.1 have more precise maths; pin <code>@1.0</code> to keep the old
+sound.</td></tr>
+<tr><td><a href="#/blocks/midi"><code>channels mono</code></a></td><td><code>midi</code> and <code>midi-render</code> keep the stereo of their
+parts; <code>channels mono</code> gives the old sum.</td></tr>
+<tr><td><a href="#/learn/ample/language/composition-line"><code>composition "x" { tempo 120  ample 1 … }</code></a></td><td>The settings of the
+composition line may come in any order.</td></tr>
+<tr><td><code>ample dap</code></td><td>Debug the build of a song with breakpoints and conditions; the Build Log says why a block was rendered
+again.</td></tr>
 <tr><td><a href="#/learn/ample/language/text-records-conditions"><code>"Bar " + 4</code>, <code>String(…)</code>,
 <code>sprintf(…)</code></a></td><td>Makes text
 from values: <code>+</code> joins a text with a number, <code>String</code> turns one value into text, <code>sprintf("Bar %03d", 4)</code> formats

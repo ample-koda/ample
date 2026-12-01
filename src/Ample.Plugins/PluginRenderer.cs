@@ -66,13 +66,9 @@ public sealed class PluginRenderer : IBlockRenderer, IConfigurableRenderer
             foreach (string block in p.Manifest.Blocks)
             {
                 string own = settingsFor?.Invoke(p.Manifest.Id) ?? settingsJson;
-                list.Add(new PluginRenderer(host, p, block, JsonSerializer.Serialize(new
-                {
-                    plugin = p.Manifest.Id,
-                    version = p.Manifest.Version,
-                    reported = toolprint,
-                    settingsSchema = JsonSerializer.Deserialize<JsonElement>(p.Manifest.SettingsSchemaJson)
-                }), jobsFolder, own, timeout)
+                list.Add(new PluginRenderer(host, p, block, JsonSerializer.Serialize(new {
+                    plugin = p.Manifest.Id, version = p.Manifest.Version, reported = toolprint,
+                    settingsSchema = JsonSerializer.Deserialize<JsonElement>(p.Manifest.SettingsSchemaJson) }), jobsFolder, own, timeout)
                 {
                     projectRoot = projectRoot,
                     approvalStore = approvalStore,
@@ -103,7 +99,7 @@ public sealed class PluginRenderer : IBlockRenderer, IConfigurableRenderer
             }
         }
 
-        // security: what reaches out of the project is never the song's to say
+        // security: what reaches out of the project is never the song's to say (finding 81)
         if (MachineSettings.Names(plugin.Manifest).FirstOrDefault(name => request.Settings?.ContainsKey(name) == true) is { } named)
         {
             throw new Ample.Core.Abstractions.AmpleException("AMP5372", $"A song cannot set {plugin.Manifest.Id}.{named}: remove it from the settings line "

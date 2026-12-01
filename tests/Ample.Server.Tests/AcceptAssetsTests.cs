@@ -101,7 +101,7 @@ public sealed class StageDeletionTests
     [Fact]
     public void The_engine_reads_the_linked_folders_of_a_stage_and_only_while_the_stage_lives()
     {
-        // the engine refuses a link out of the folder it builds in, but a stage's folders are links into its own project
+        // finding 64: the engine refuses a link out of the folder it builds in, but a stage's folders are links into its own project
         string source = Directory.CreateTempSubdirectory("ample-stage-src-").FullName;
         string stage = Directory.CreateTempSubdirectory("ample-stage-dst-").FullName;
         try

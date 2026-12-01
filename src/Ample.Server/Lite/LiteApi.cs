@@ -132,8 +132,8 @@ public static class LiteApi
                 if (context.Request.Query["stream"] == "1") return await StreamBuild(context, spec, libraryHome, entry, files, options, lim, outputs, governor, keys, isolation).ConfigureAwait(false);
                 using IDisposable slot = await governor.EnterBuildAsync(keys, null, context.RequestAborted).ConfigureAwait(false);
                 LiteBuildResult result = isolation is not null
-                    ? await isolation.BuildAsync(libraryHome, entry, files, lim, outputs, null, context.RequestAborted, options).ConfigureAwait(false)
-                    : await LiteBuilder.BuildAsync(spec, libraryHome, entry, files, lim, outputs, context.RequestAborted, null, options).ConfigureAwait(false);
+                    ? await isolation.BuildAsync(libraryHome, entry, files, lim, outputs, null, context.RequestAborted, options, LiteBuildCache.CacheFolder(libraryHome)).ConfigureAwait(false)
+                    : await LiteBuilder.BuildAsync(spec, libraryHome, entry, files, lim, outputs, context.RequestAborted, null, options, LiteBuildCache.CacheFolder(libraryHome)).ConfigureAwait(false);
                 return Results.Json(Shape(result), Json);
             }
             catch (LiteRejectedException rejected)
@@ -244,8 +244,8 @@ public static class LiteApi
                 }
 
                 return isolation is not null
-                    ? await isolation.BuildAsync(libraryHome, entry, files, lim, outputs, Told, context.RequestAborted, options).ConfigureAwait(false)
-                    : await LiteBuilder.BuildAsync(spec, libraryHome, entry, files, lim, outputs, context.RequestAborted, Told, options).ConfigureAwait(false);
+                    ? await isolation.BuildAsync(libraryHome, entry, files, lim, outputs, Told, context.RequestAborted, options, LiteBuildCache.CacheFolder(libraryHome)).ConfigureAwait(false)
+                    : await LiteBuilder.BuildAsync(spec, libraryHome, entry, files, lim, outputs, context.RequestAborted, Told, options, LiteBuildCache.CacheFolder(libraryHome)).ConfigureAwait(false);
             }
             finally
             {

@@ -1,4 +1,4 @@
-// The live chain of the song: the built sounds that lead to a chosen block loop in the browser through persistent Web Audio nodes for every effect and mixer in between,
+// The Fuse chain of the song: the built sounds that lead to a chosen block loop in the browser through persistent Web Audio nodes for every effect and mixer in between,
 // so several blocks in a row can be tuned while they play and bypassed one by one (a dry/wet crossfade: the nodes stay in the graph). The plan (which blocks, in what order)
 // is web/lib/live-chain-model.mjs; the song text stays the truth: a knob preview is local, the written value arrives through the store and clears the preview.
 // Advisory like every live preview: nothing is built or written here. @ample:live-chain
@@ -68,7 +68,7 @@ export function chainState() {
 }
 
 const LOOP_KEY = 'ample.live.loopBars';
-/** How many bars the live chain loops (0 is the whole take). Remembered per viewer. */
+/** How many bars the Fuse chain loops (0 is the whole take). Remembered per viewer. */
 export function loopBars() { try { const n = Number(localStorage.getItem(LOOP_KEY)); return [1, 2, 4, 8].includes(n) ? n : 0; } catch { return 0; } }
 const barSeconds = (s) => 60 / s.tempo * barBeats();
 /** Where in the take the loop is at audio time `now` (seconds), with or without a region. */
@@ -107,7 +107,7 @@ export function setSafeMode(mode) { try { localStorage.setItem(SAFE_KEY, mode ==
 /** Whether a block of the session stops computing while bypassed (today only the worklet reverb). */
 const suspends = (s, id) => Boolean(s.built.get(id)?.graph.suspends);
 
-/** The load of the live chain: { load (0..1+), level, estimated, mode }. Measured by renderCapacity where the browser has it, else estimated from the blocks. */
+/** The load of the Fuse chain: { load (0..1+), level, estimated, mode }. Measured by renderCapacity where the browser has it, else estimated from the blocks. */
 export function chainLoad() {
   if (!session) return { load: 0, level: 'ok', estimated: true, mode: safeMode() };
   if (session.measured) return { ...session.cpu.state(), estimated: false, mode: safeMode() };
@@ -169,8 +169,8 @@ let warm = { target: null, timer: 0, token: 0, count: 0, warmed: new Set() };
 /** How many pre-warms ran (tests and the status line). */
 export const prewarmCount = () => warm.count;
 /**
- * Pre-warm (6.3): when a block that can sit in a live chain is selected, decode the built sounds its chain starts from (into the take cache, under the key the chain uses) and load the worklets,
- * so Live chain starts without a download. Cancelled when the selection moves on, never builds anything and never starts a sound.
+ * Pre-warm (6.3): when a block that can sit in a Fuse chain is selected, decode the built sounds its chain starts from (into the take cache, under the key the chain uses) and load the worklets,
+ * so Fuse starts without a download. Cancelled when the selection moves on, never builds anything and never starts a sound.
  */
 export function prewarm(target) {
   clearTimeout(warm.timer);
@@ -413,7 +413,8 @@ async function renderUpstream(s, id) {
 }
 
 /**
- * The sound of the live chain of a block as one buffer, made without starting a chain (issue 272): its sources are decoded, the blocks the browser makes itself are made, and the effects and mixers up to the block
+ * The sound of the Fuse chain of a block as one buffer, made without starting a chain (issue 272): its sources are decoded, the blocks the browser makes itself are made,
+ * and the effects and mixers up to the block
  * are rendered offline with the knobs as they are now. A lane of the Performance workspace plays this the way it plays a built take.
  */
 export async function chainClipBuffer(target) {
@@ -429,14 +430,14 @@ export async function chainClipBuffer(target) {
   return toBuffer(context, await renderUpstream(mine, target));
 }
 
-/** The blocks a live chain starts from that have no built take yet (empty when it can play), or null when the chain cannot be planned for another reason. */
+/** The blocks a Fuse chain starts from that have no built take yet (empty when it can play), or null when the chain cannot be planned for another reason. */
 export function chainMissingSources(target) {
   const plan = planChain({ nodes: flat().nodes.map((n) => ({ id: n.id, tpl: n.tpl, params: n.params })), links: flat().links, target, takeOf: (id) => takeOf(id) || 'unbuilt' });
   if (!plan.ok) return null;
   return [...new Set(plan.items.filter((i) => i.kind === 'source' && i.take === 'unbuilt').map((i) => baseId(i.id)))];
 }
 
-/** The plan of the live chain of a block as it is now (for the readiness of a set). */
+/** The plan of the Fuse chain of a block as it is now (for the readiness of a set). */
 export const chainPlanOf = (target) => planNow(target);
 
 async function makeLocal(s, item) {
@@ -633,7 +634,7 @@ export function chainRevert(block, name) {
 }
 
 /**
- * A/B against the build: the built take of the target block plays in place of the live chain (same place of the loop, a short crossfade); false puts the live chain back.
+ * A/B against the build: the built take of the target block plays in place of the Fuse chain (same place of the loop, a short crossfade); false puts the Fuse chain back.
  * Returns the new state, or null when there is nothing to compare with.
  */
 export async function setCompareBuilt(on) {
@@ -661,7 +662,7 @@ export async function setCompareBuilt(on) {
   if (session !== s || !gate.current(intent)) return null;
   const node = s.context.createBufferSource(), gain = s.context.createGain(), now = s.context.currentTime;
   node.buffer = buffer; node.loop = true; gain.gain.value = 0; node.connect(gain).connect(playbackOutput(s.context));
-  // the live chain is late by the look-ahead of its blocks (a limiter); the built sound is delayed by the same amount so the two line up
+  // the Fuse chain is late by the look-ahead of its blocks (a limiter); the built sound is delayed by the same amount so the two line up
   node.start(now, (s.region ? loopPosition(s, now - blockLatencyOf(s)) : ((((now - s.t0 - blockLatencyOf(s)) % s.loop) + s.loop) % s.loop)) % buffer.duration);
   s.builtTake = { node, gain };
   applyRegion(s);
@@ -680,7 +681,7 @@ export function setChainBypass(id, on) {
   emit();
 }
 
-/** The blocks that a model makes (ace-music, ai-voice, voice-clone, choir) are never built by the live chain: it plays the stored take. When was that take made? Asked once per start. */
+/** The blocks that a model makes (ace-music, ai-voice, voice-clone, choir) are never built by the Fuse chain: it plays the stored take. When was that take made? Asked once per start. */
 const AI_BLOCKS = new Set(['ace-music', 'ai-voice', 'voice-clone', 'choir']);
 async function loadTakeTimes(s) {
   s.takeTimes = new Map();

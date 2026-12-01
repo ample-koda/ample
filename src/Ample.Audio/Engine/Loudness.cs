@@ -125,7 +125,7 @@ public static class Loudness
     /// Gets the true peak in dBTP of one or more channels after ITU-R BS.1770-4/-5 Annex 2: 4 times oversampling with the 48 tap, 4 phase
     /// interpolating FIR of the annex (its coefficient table, in floating point, so the 12.04 dB attenuation step is not needed), the absolute value,
     /// and 20 log10. Like libebur128, the result is never below the highest sample (the annex filter reads a lone full sample 0.25 dB low).
-    /// Minus infinity for silence.
+    /// Minus infinity for silence. The decision and its sources: plan/agent-findings/native-remarks.md (Z13).
     /// </summary>
     /// <param name="channels">The channels.</param>
     public static double TruePeakDb(IReadOnlyList<short[]> channels)

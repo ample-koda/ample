@@ -50,6 +50,8 @@ namespace Ample.Server.Lite;
 /// <param name="MaxSpeechInputCharacters">Maximum text or phoneme input characters per speech block.</param>
 /// <param name="MaxSpeechNoteEvents">Maximum note events inspected per speech block.</param>
 /// <param name="MaxSpeechBlocks">Maximum expanded speech blocks per build.</param>
+/// <param name="CacheMinutes">How long a cached block take is kept after its last use (0 switches the build cache off).</param>
+/// <param name="CacheTotalMegabytes">The most megabytes the shared build cache holds (0 switches it off).</param>
 public sealed record LiteLimits(
     int MaxFiles = 200,
     int MaxDepth = 6,
@@ -90,13 +92,15 @@ public sealed record LiteLimits(
     int BuildsPerFiveMinutes = 0,
     int BuildsPerFifteenMinutes = 0,
     int MaxSpeechOutputSeconds = 60,
-    int MaxSpeechOutputSecondsPerBuild = 240,
+    int MaxSpeechOutputSecondsPerBuild = 480,
     long MaxSpeechPeakBytes = 288L * 1024 * 1024,
     int MaxSpeechWorkingSamples = 1_200_000,
     int MaxSpeechInputCharacters = 4096,
     int MaxSpeechInputCharactersPerBuild = 16_384,
     int MaxSpeechNoteEvents = 1024,
-    int MaxSpeechBlocks = 16)
+    int MaxSpeechBlocks = 128,
+    int CacheMinutes = 15,
+    int CacheTotalMegabytes = 8192)
 {
     /// <summary>The most files a build still accepts: <see cref="MaxFiles"/>, or <see cref="BuildMaxFiles"/> when that is higher. Lower MaxFiles later and set BuildMaxFiles to the old value: projects that exist keep building, new files cannot be added past MaxFiles.</summary>
     public int FilesAccepted => Math.Max(MaxFiles, BuildMaxFiles);
@@ -117,7 +121,7 @@ public sealed record LiteLimits(
         MaxAudioBytes: 8L * 1024 * 1024,
         MaxSoundFontBytes: 16L * 1024 * 1024,
         MaxProjectBytes: 64L * 1024 * 1024,
-        BuildSeconds: 120,   // owner 2026-11-25: 90 s was too short for some demos and songs
+        BuildSeconds: 180,   // owner 2026-11-29: 180 s (was 120; 90 before 2026-11-25)
         MaxOutputSeconds: 240,
         OutputMinutes: 5,
         MaxKeptOutputs: 8,
@@ -137,7 +141,9 @@ public sealed record LiteLimits(
         MaxSockets: 6,
         BlobCacheMegabytes: 96,
         BlobCacheMinutes: 60,
-        MaxBuildMemoryMegabytes: 2500);
+        MaxBuildMemoryMegabytes: 2500,
+        CacheMinutes: 15,
+        CacheTotalMegabytes: 8192);   // owner 2026-11-29: 8 GB (was 2 GB)
 
     /// <summary>
     /// The defaults with the rate limits of the environment on top (<c>AMPLE_LITE_BUILDS_PER_MINUTE</c>, <c>AMPLE_LITE_BUILDS_PER_HOUR</c>, <c>AMPLE_LITE_DOWNLOADS_PER_MINUTE</c>,

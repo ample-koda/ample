@@ -10,7 +10,7 @@ using Ample.Storage.Projects;
 namespace Ample.Server.Tests;
 
 /// <summary>Lite: the limits and the capability boundary (unit), and the routes with a real build (integration). plan/lite/PLAN.md, section 5 and 9.</summary>
-public sealed class LiteTests : IAsyncLifetime, IDisposable
+public sealed partial class LiteTests : IAsyncLifetime, IDisposable
 {
     [Fact]
     public async Task Remix_build_refuses_a_speech_block_that_is_longer_than_the_limit()
@@ -56,19 +56,19 @@ public sealed class LiteTests : IAsyncLifetime, IDisposable
         Assert.Equal("AMPL924", block.Code);
         Assert.Contains("62 seconds", block.Message, StringComparison.Ordinal);
 
-        string three = SpeechHeader + string.Concat(Enumerable.Range(0, 5).Select(i => $"speech s{i} at {1 + i * 25} for 25 {{\n text \"hello\"\n}}\n"));
+        string three = SpeechHeader + string.Concat(Enumerable.Range(0, 10).Select(i => $"speech s{i} at {1 + i * 25} for 25 {{\n text \"hello\"\n}}\n"));
         LiteRejectedException build = SpeechRefused(three);
         Assert.Equal("AMPL924", build.Code);
-        Assert.Contains("250 seconds", build.Message, StringComparison.Ordinal);
+        Assert.Contains("500 seconds", build.Message, StringComparison.Ordinal);
     }
 
     [Fact]
     public void An_unplaced_speech_block_counts_as_long_as_the_build_makes_it()
     {
         // tempo 120, 4/4: bar = 2 s. A words-mode block without a placement is given 8 bars by the build (the Notes decide, not the text),
-        // so 16 blocks are 256 s, over the 240 s of a build
-        string eight = SpeechHeader + string.Concat(Enumerable.Range(0, 16).Select(i => $"speech s{i} {{\n mode \"words\"\n text \"hello\"\n}}\n"));
-        Assert.Contains("256 seconds", SpeechRefused(eight).Message, StringComparison.Ordinal);
+        // so 32 blocks are 512 s, over the 480 s of a build
+        string eight = SpeechHeader + string.Concat(Enumerable.Range(0, 32).Select(i => $"speech s{i} {{\n mode \"words\"\n text \"hello\"\n}}\n"));
+        Assert.Contains("512 seconds", SpeechRefused(eight).Message, StringComparison.Ordinal);
 
         // a bars parameter sets the length of an unplaced block (40 bars = 80 s, over the 60 s of one block)
         Assert.Contains("80 seconds", SpeechRefused(SpeechHeader + "speech a {\n bars 40\n text \"hello\"\n}\n").Message, StringComparison.Ordinal);
@@ -158,13 +158,13 @@ public sealed class LiteTests : IAsyncLifetime, IDisposable
     [Fact]
     public async Task The_real_remix_build_route_refuses_an_unplaced_speech_overrun()
     {
-        string song = SpeechHeader + string.Concat(Enumerable.Range(0, 16).Select(i => $"speech s{i} {{\n mode \"words\"\n text \"hello\"\n}}\n"))
+        string song = SpeechHeader + string.Concat(Enumerable.Range(0, 32).Select(i => $"speech s{i} {{\n mode \"words\"\n text \"hello\"\n}}\n"))
             + "master out {\n  from s0.audio -> audio\n}\n";
         LiteRejectedException error = await Assert.ThrowsAsync<LiteRejectedException>(() => LiteBuilder.BuildAsync(spec, home, "song.amplet",
             [Text("song.amplet", song)], Limits, new LiteOutputs(), CancellationToken.None));
 
         Assert.Equal("AMPL924", error.Code);
-        Assert.Contains("256 seconds", error.Message, StringComparison.Ordinal);
+        Assert.Contains("512 seconds", error.Message, StringComparison.Ordinal);
     }
 
     [Fact]
@@ -206,18 +206,18 @@ public sealed class LiteTests : IAsyncLifetime, IDisposable
     }
 
     [Fact]
-    public void Remix_default_accepts_sixteen_speech_blocks_and_rejects_seventeen()
+    public void Remix_default_accepts_128_speech_blocks_and_rejects_129()
     {
         string SongWith(int count) => SpeechHeader + string.Concat(Enumerable.Range(0, count)
             .Select(i => $"speech s{i} at 1 for 1 {{\n text \"hello\"\n}}\n"));
-        string sixteen = SongWith(16);
+        string sixteen = SongWith(128);
         LitePolicy.CheckSong(new Dictionary<string, string> { ["song.amplet"] = sixteen },
             Parser.Parse(sixteen, spec), spec, LiteLimits.Default);
-        string seventeen = SongWith(17);
+        string seventeen = SongWith(129);
         LiteRejectedException error = Assert.Throws<LiteRejectedException>(() => LitePolicy.CheckSong(
             new Dictionary<string, string> { ["song.amplet"] = seventeen }, Parser.Parse(seventeen, spec), spec, LiteLimits.Default));
         Assert.Equal("AMPL924", error.Code);
-        Assert.Contains("16 speech blocks", error.Message, StringComparison.Ordinal);
+        Assert.Contains("128 speech blocks", error.Message, StringComparison.Ordinal);
     }
 
     private static readonly LiteLimits Limits = LiteLimits.Default;

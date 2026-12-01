@@ -46,7 +46,7 @@ const UI_KEY = 'performanceLayout';
 let layout = emptyLayout();
 let session = null;      // { ctx, engine, player } while a performance is on
 let entering = false;
-let mode = 'takes';   // how the next Enter goes: 'takes' (the built takes of the server) or 'live' (also the live chains); remembered in the project (plan/performance-live.md)
+let mode = 'takes';   // how the next Enter goes: 'takes' (the built takes of the server) or 'live' (also the Fuse chains); remembered in the project (plan/performance-live.md)
 let loadingState = null;   // while the takes are made ready: { cancelled, text } (the button and the header Stop cancel it)
 const CLIP_TIMEOUT_MS = 240000;
 let timer = 0;
@@ -198,8 +198,8 @@ const bufferOfTake = (take) => takeCache.getDecoded(`chain:${take}`, async () =>
 
 /** Starts the session: stops other playback, loads every take on the lanes, then the clock and the launch engine exist. */
 /**
- * The blocks that have to be built before the clips of the lanes can play: a plain clip needs its own take, a live chain the takes of the sounds it starts from. `{ blocks, names }`: the block ids, and the
- * clips they are for.
+ * The blocks that have to be built before the clips of the lanes can play: a plain clip needs its own take, a Fuse chain the takes of the sounds it
+ * starts from. `{ blocks, names }`: the block ids, and the clips they are for.
  */
 function neededBuilds(forMode = mode) {
   const takes = S.build.takes || {};
@@ -303,9 +303,9 @@ async function enter() {
   if (!S.doc) { toast('Open a song first.'); return; }
   const everything = layout.lanes.flatMap((lane) => lane.clips.map((c) => ({ lane: lane.name, ...c })));
   if (!everything.length) { toast('Put at least one clip on a lane first.'); return; }
-  const wanted = everything.filter((c) => clipPlaysIn(c.id, mode));   // a live chain is not made in the plain mode
+  const wanted = everything.filter((c) => clipPlaysIn(c.id, mode));   // a Fuse chain is not made in the plain mode
   const liveOnly = liveOnlyClips(layout, mode);
-  if (!wanted.length) { toast('These clips are live chains: use Enter Live Performance.', { label: 'Enter Live Performance', run: () => enterAs('live') }); return; }
+  if (!wanted.length) { toast('These clips are Fuse chains: use Enter Live Performance.', { label: 'Enter Live Performance', run: () => enterAs('live') }); return; }
   const needed = neededBuilds(mode);
   if (needed.names.length) { toast(`Build first: ${needed.names.join(', ')} ${needed.names.length === 1 ? 'needs' : 'need'} ${needed.blocks.join(', ')} built.`, { label: 'Build what is needed', run: buildNeeded }); return; }
   entering = true;
@@ -320,7 +320,7 @@ async function enter() {
     const ctx = getContext();
     const resumed = ctx.state !== 'running' ? ctx.resume().catch(() => {}) : null;   // inside the click
     const buffers = new Map();
-    // a built take, a pattern made alone or a live chain made from its sources; one after the other, with the progress on the button and in the log, and a way out
+    // a built take, a pattern made alone or a Fuse chain made from its sources; one after the other, with the progress on the button and in the log, and a way out
     const ids = loadOrder(wanted.map((c) => c.id)), labelOf = (id) => wanted.find((c) => c.id === id)?.label ?? id;
     for (const [n, id] of ids.entries()) {
       if (loadingState.cancelled) throw new Error('Loading cancelled.');
@@ -375,7 +375,11 @@ async function enter() {
     session.logMix = () => { if (session?.mixLog) session.mixLog.record((ctx.currentTime - session.t0) / session.beatSec, laneMix.settings(laneNames())); };
     session.unsubMix = laneMix.subscribe(session.logMix);
     session.logMix();
-    if (liveOnly.length) toast(`${liveOnly.map((c) => c.label).join(', ')} ${liveOnly.length === 1 ? 'is a live chain and stays off' : 'are live chains and stay off'} in this session.`, { label: 'Enter Live Performance', run: async () => { await leave(); enterAs('live'); } });
+    if (liveOnly.length) {
+      const verb = liveOnly.length === 1 ? 'plays through Fuse and stays off' : 'play through Fuse and stay off';
+      const enterLive = { label: 'Enter Live Performance', run: async () => { await leave(); enterAs('live'); } };
+      toast(`${liveOnly.map((c) => c.label).join(', ')} ${verb} in this session.`, enterLive);
+    }
     buses.apply(laneMix.settings(laneNames()));
     watchLoad(ctx);
     // pads and keys launch the same way the buttons do: through launchAction
@@ -842,10 +846,10 @@ function clipCell(lane, clip) {
     button.setAttribute('aria-label', `${clip.label} on ${lane.name}: ${pending}`);
     queueMicrotask(paintBuildBars);
   }
-  if (session && !clipPlaysIn(clip.id, session.mode)) {   // a live chain in a plain session: it is not in the engine
+  if (session && !clipPlaysIn(clip.id, session.mode)) {   // a Fuse chain in a plain session: it is not in the engine
     button.disabled = true; button.dataset.liveonly = '1'; button.dataset.status = 'liveonly';
     button.querySelector('.perf-state').textContent = 'Live only';
-    button.title = 'This clip is a live chain: it plays in a live performance (the arrow beside Enter Performance)';
+    button.title = 'This clip plays through Fuse: it plays in a live performance (the arrow beside Enter Performance)';
   }
 
   if (lane.mode !== 'loop') {
