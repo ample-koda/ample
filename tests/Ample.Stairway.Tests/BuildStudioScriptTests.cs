@@ -15,10 +15,13 @@ public sealed class BuildStudioScriptTests : IDisposable
 
     public void Dispose() => Directory.Delete(root, recursive: true);
 
-    private static (int Code, string Text)? Run(params string[] arguments)
+    private static (int Code, string Text)? Run(params string[] arguments) => Run([], arguments);
+
+    private static (int Code, string Text)? Run((string Name, string? Value)[] environment, params string[] arguments)
     {
         string script = Path.Combine(StudioSession.FindAmpleRoot(), "install", "msi", "build-studio.ps1");
         ProcessStartInfo info = new("pwsh") { RedirectStandardOutput = true, RedirectStandardError = true, UseShellExecute = false, CreateNoWindow = true };
+        foreach ((string name, string? value) in environment) info.Environment[name] = value;
         foreach (string item in new[] { "-NoProfile", "-NonInteractive", "-File", script }.Concat(arguments)) info.ArgumentList.Add(item);
         try
         {
@@ -90,5 +93,62 @@ public sealed class BuildStudioScriptTests : IDisposable
         Assert.NotEqual(0, Run("-Out", StudioSession.FindAmpleRoot(), "-CheckOnly")!.Value.Code);
         Assert.NotEqual(0, Run("-Out", Path.Combine(StudioSession.FindAmpleRoot(), "src"), "-Replace", "-CheckOnly")!.Value.Code);   // not empty and no marker
         Assert.NotEqual(0, Run("-Out", Path.GetDirectoryName(StudioSession.FindAmpleRoot())!, "-CheckOnly")!.Value.Code);   // a folder around the repository
+    }
+
+    [Fact]
+    public void A_link_is_never_an_output_folder_and_what_it_points_to_survives()
+    {
+        string target = Sentinel("target");
+        string link = Path.Combine(root, "link");
+        if (!FileKindsTests.MakeJunction(link, target)) return;   // no pwsh here: nothing to check
+        try
+        {
+            File.WriteAllText(Path.Combine(link, ".stairway-staging"), "made by the script");   // even with the marker inside, a link is not replaced
+            if (Run("-Out", link, "-Replace", "-CheckOnly") is not { } refused) return;
+            Assert.NotEqual(0, refused.Code);
+            Assert.Contains("is a link", refused.Text, StringComparison.Ordinal);
+            StillThere(target);
+        }
+        finally
+        {
+            Directory.Delete(link, recursive: false);   // the link only: the clean-up of the test must not walk through it
+        }
+    }
+
+    [Fact]
+    public void A_file_that_is_put_into_the_output_folder_during_the_build_is_not_removed()
+    {
+        // a stand-in for dotnet that makes the files the script asks for and, meanwhile, someone puts a file into the (still empty) output folder
+        string fake = Path.Combine(root, "fake");
+        Directory.CreateDirectory(fake);
+        File.WriteAllText(
+            Path.Combine(fake, "dotnet.cmd"),
+            """
+            @echo off
+            setlocal enabledelayedexpansion
+            set "next="
+            for %%a in (%*) do (
+              if "!next!"=="1" set "dest=%%~a" & set "next="
+              if "%%~a"=="-o" set "next=1"
+            )
+            mkdir "!dest!" 2>nul
+            for %%f in (Ample.Stairway.exe Ample.Stairway.dll libmp3lame.64.dll NAudio.Lame.dll) do echo x> "!dest!\%%f"
+            echo precious> "%RACE_FILE%"
+            exit /b 0
+            """);
+        string output = Path.Combine(root, "out-race");
+        Directory.CreateDirectory(output);
+        if (Run(
+                [("PATH", fake + Path.PathSeparator + Environment.GetEnvironmentVariable("PATH")), ("RACE_FILE", Path.Combine(output, "precious.txt"))],
+                "-Out",
+                output) is not { } raced)
+        {
+            return;
+        }
+
+        Assert.NotEqual(0, raced.Code);
+        Assert.Contains("not empty", raced.Text, StringComparison.Ordinal);
+        Assert.Equal("precious", File.ReadAllText(Path.Combine(output, "precious.txt")).Trim());
+        Assert.DoesNotContain(Directory.GetDirectories(root), folder => Path.GetFileName(folder).StartsWith(".stairway-build-", StringComparison.Ordinal));   // the half-made build is gone
     }
 }

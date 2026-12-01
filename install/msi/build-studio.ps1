@@ -25,16 +25,20 @@ foreach ($folder in $never) {
   if ($target.Equals($folder.TrimEnd('\', '/'), [StringComparison]::OrdinalIgnoreCase)) { throw "'$target' is not an output folder (it is a drive, profile or system folder). Nothing was changed." }
 }
 if (Test-SameOrInside $repo $target) { throw "'$target' is this repository or a folder around it. Nothing was changed." }
-if (Test-Path -LiteralPath $target) {
-  $item = Get-Item -LiteralPath $target -Force
-  if (-not $item.PSIsContainer) { throw "'$target' is a file. Nothing was changed." }
-  if (($item.Attributes -band [IO.FileAttributes]::ReparsePoint) -ne 0) { throw "'$target' is a link. Nothing was changed." }
-  $inside = @(Get-ChildItem -LiteralPath $target -Force)
-  if ($inside.Count -gt 0) {
-    if (-not $Replace) { throw "'$target' is not empty. Choose a new or empty folder (or pass -Replace for a folder this script made). Nothing was changed." }
-    if (-not (Test-Path -LiteralPath (Join-Path $target $marker))) { throw "'$target' is not empty and was not made by this script (no $marker in it), so it is not replaced. Nothing was changed." }
+# the checks of -Out: made now, and made again just before anything is removed (the build takes minutes, and a file can be put into the folder meanwhile)
+function Assert-OutUsable([string]$folder) {
+  if (Test-Path -LiteralPath $folder) {
+    $item = Get-Item -LiteralPath $folder -Force
+    if (-not $item.PSIsContainer) { throw "'$folder' is a file. Nothing was changed." }
+    if (($item.Attributes -band [IO.FileAttributes]::ReparsePoint) -ne 0) { throw "'$folder' is a link. Nothing was changed." }
+    $inside = @(Get-ChildItem -LiteralPath $folder -Force)
+    if ($inside.Count -gt 0) {
+      if (-not $Replace) { throw "'$folder' is not empty. Choose a new or empty folder (or pass -Replace for a folder this script made). Nothing was changed." }
+      if (-not (Test-Path -LiteralPath (Join-Path $folder $marker))) { throw "'$folder' is not empty and was not made by this script (no $marker in it), so it is not replaced. Nothing was changed." }
+    }
   }
 }
+Assert-OutUsable $target
 if ($CheckOnly) { Write-Output "ok: '$target' can be used"; return }
 
 # the build is made next to the target and moved into place when it is complete
@@ -62,6 +66,7 @@ $links = @(Get-ChildItem -LiteralPath $target -Recurse -Force | Where-Object { (
 if ($links.Count -gt 0) { throw "The Studio output holds a link: $($links[0].FullName)" }
 
 Set-Content -LiteralPath (Join-Path $target $marker) -Value 'Made by install/msi/build-studio.ps1. It may be replaced with -Replace.'
+Assert-OutUsable $finalTarget   # again: what was put there during the build is not removed
 if (Test-Path -LiteralPath $finalTarget) { Remove-Item -LiteralPath $finalTarget -Recurse -Force }
 Move-Item -LiteralPath $target -Destination $finalTarget
 $target = $finalTarget
