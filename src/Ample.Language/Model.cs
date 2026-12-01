@@ -157,7 +157,16 @@ public sealed class BlockNode
     /// <returns>The copy, with empty lists.</returns>
     public BlockNode CopyHeader() => new()
     {
-        AutoBars = AutoBars, Type = Type, Name = Name, RawName = RawName, Class = Class, Version = Version, Freeze = Freeze, Line = Line, CloseLine = CloseLine, Skipped = Skipped,
+        AutoBars = AutoBars,
+        Type = Type,
+        Name = Name,
+        RawName = RawName,
+        Class = Class,
+        Version = Version,
+        Freeze = Freeze,
+        Line = Line,
+        CloseLine = CloseLine,
+        Skipped = Skipped,
     };
 }
 

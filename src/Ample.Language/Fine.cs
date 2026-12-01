@@ -4,7 +4,7 @@ namespace Ample.Language;
 public static class Fine
 {
     private static readonly System.Text.RegularExpressions.Regex Fraction =
-        new(@"(?<![\d.])\d*\.\d*[1-9]",System.Text.RegularExpressions.RegexOptions.CultureInvariant, TimeSpan.FromSeconds(1));
+        new(@"(?<![\d.])\d*\.\d*[1-9]", System.Text.RegularExpressions.RegexOptions.CultureInvariant, TimeSpan.FromSeconds(1));
 
     /// <summary>
     /// True when a value holds a number with a decimal part that is not zero: <c>-3.5</c>, <c>.5</c>, <c>-.25 dB</c>, <c>auto(1:-3.5, 3:0)</c>; not <c>2.0</c> or <c>3</c>.

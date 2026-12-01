@@ -37,9 +37,14 @@ public static class NoteTools
         string tempo = TempoText(doc);
         if (expression.Length > 0)
         {
-            PipeResult result = NotePipeline.Evaluate(expression, new NotePipeline.Context { Tempo = tempo,
-                BeatsPerBar = (decimal)(doc.Project?.BeatsPerBar ?? 4.0), Limit = NotePipeline.DefaultBuildLimit,
-                Source = name => ClipSource(doc, name, tempo), Helpers = doc.HelperTable });
+            PipeResult result = NotePipeline.Evaluate(expression, new NotePipeline.Context
+            {
+                Tempo = tempo,
+                BeatsPerBar = (decimal)(doc.Project?.BeatsPerBar ?? 4.0),
+                Limit = NotePipeline.DefaultBuildLimit,
+                Source = name => ClipSource(doc, name, tempo),
+                Helpers = doc.HelperTable
+            });
             if (result.Notes is null) throw new AmpleException("AMP5458",
                 "The expression has an error: " + (result.Errors.FirstOrDefault()?.Message ?? "it gave no "
                 + "notes") + (result.Errors.FirstOrDefault() is { } first ? $" (at {first.Start}-{first.End})" : string.Empty));
@@ -215,4 +220,5 @@ public static class NoteTools
                 + "as they are, or look for structure that needs a helper (a sequence that rises by a constant step, a motif transposed "
                 + "per bar: ample_docs name=language/14-helpers-types-and-dynamic).";
         return result;
-    }}
+    }
+}

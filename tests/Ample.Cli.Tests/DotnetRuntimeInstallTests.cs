@@ -1,6 +1,6 @@
+using System.Diagnostics;
 using System.IO.Compression;
 using System.Security.Cryptography;
-using System.Diagnostics;
 using Ample.Core.Abstractions;
 
 namespace Ample.Cli.Tests;

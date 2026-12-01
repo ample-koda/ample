@@ -39,7 +39,7 @@ public static class ComponentEmbedding
     private static System.Text.RegularExpressions.Regex VersionText() => VersionPattern;
 
     private static readonly System.Text.RegularExpressions.Regex VersionPattern =
-        new(@"^[0-9A-Za-z.+-]{1,40}\z",System.Text.RegularExpressions.RegexOptions.CultureInvariant, TimeSpan.FromSeconds(1));
+        new(@"^[0-9A-Za-z.+-]{1,40}\z", System.Text.RegularExpressions.RegexOptions.CultureInvariant, TimeSpan.FromSeconds(1));
 
     private static string Label(ComponentDefinition d) => $"{d.DeclaredName} {d.Version}";
 
