@@ -79,11 +79,17 @@ jobs:
     if: github.repository == 'ample-koda/ample' || github.event_name == 'workflow_dispatch'
     name: Stairway (Windows)
     runs-on: windows-latest
+    # a hung test must not hold the runner for the default six hours
+    timeout-minutes: 60
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-dotnet@v4
         with:
           global-json-file: global.json
+      # five of the tests compare the Studio with the browser studio through node: the version is the one of the other jobs, not what the image has
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
       - name: Keep the NuGet packages between runs
         uses: actions/cache@v4
         with:

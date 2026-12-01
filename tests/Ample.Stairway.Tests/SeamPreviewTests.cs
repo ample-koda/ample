@@ -1,4 +1,3 @@
-using System.Diagnostics;
 using System.IO;
 using Ample.Docs;
 using Ample.Language;
@@ -33,11 +32,7 @@ public sealed class SeamPreviewTests
         File.WriteAllText(file, script);
         try
         {
-            ProcessStartInfo start = new("node") { RedirectStandardOutput = true, UseShellExecute = false };
-            start.ArgumentList.Add(file);
-            using Process node = Process.Start(start)!;
-            int[][] theirs = System.Text.Json.JsonSerializer.Deserialize<int[][]>(node.StandardOutput.ReadToEnd())!;
-            node.WaitForExit(30000);
+            int[][] theirs = System.Text.Json.JsonSerializer.Deserialize<int[][]>(NodeRun.Output(file))!;
             Assert.Equal(theirs.Select(w => (w[0], w[1])), mine);
         }
         finally
