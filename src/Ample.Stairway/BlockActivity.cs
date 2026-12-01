@@ -386,9 +386,9 @@ public static partial class BlockActivity
         foreach (ActivityNode consumer in nodes)
         {
             string text = consumer.Type == "midi-clip" ? consumer.Notes : string.Empty;
-            if (!PipelineStart().IsMatch(CommentLine().Replace(text, string.Empty))) continue;
+            if (!SafeRegex.IsMatch(PipelineStart(), SafeRegex.Replace(CommentLine(), text, string.Empty))) continue;
             Dictionary<string, List<(double, double)>> per = new(StringComparer.Ordinal);
-            foreach (Match m in NoteUse().Matches(text))
+            foreach (Match m in SafeRegex.Matches(NoteUse(), text))
             {
                 if (!byId.TryGetValue(m.Groups[1].Value, out ActivityNode? source) || ReferenceEquals(source, consumer) || source.Type != "midi-clip") continue;
                 double length = source.Bars is { } bars && bars > 0 ? bars : source.Parts.Count > 0 ? source.Parts.Sum(p => p.Length) : double.PositiveInfinity;
@@ -404,12 +404,12 @@ public static partial class BlockActivity
         return result;
     }
 
-    [GeneratedRegex(@"^\s*[A-Za-z(]")]
+    [GeneratedRegex(@"^\s*[A-Za-z(]", RegexOptions.None, matchTimeoutMilliseconds: 1000)]
     private static partial Regex PipelineStart();
 
-    [GeneratedRegex(@"#[^\n]*")]
+    [GeneratedRegex(@"#[^\n]*", RegexOptions.None, matchTimeoutMilliseconds: 1000)]
     private static partial Regex CommentLine();
 
-    [GeneratedRegex(@"([A-Za-z_][\w-]*)\.notes\b(?:\s*\|>\s*shift\(\s*(-?\d+(?:\.\d+)?)\s*bars?\s*\))?")]
+    [GeneratedRegex(@"([A-Za-z_][\w-]*)\.notes\b(?:\s*\|>\s*shift\(\s*(-?\d+(?:\.\d+)?)\s*bars?\s*\))?", RegexOptions.None, matchTimeoutMilliseconds: 1000)]
     private static partial Regex NoteUse();
 }

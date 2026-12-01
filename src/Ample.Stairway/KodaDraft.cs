@@ -93,7 +93,7 @@ public static partial class KodaDraft
         foreach (string raw in lines)
         {
             string line = raw.Trim();
-            Match m = Option().Match(line);
+            Match m = SafeRegex.Match(Option(), line);
             if (m.Success && int.TryParse(m.Groups[1].Value, out int n) && n == options.Count + 1)
             {
                 string text = m.Groups[2].Value.Trim().Trim('*').Trim();
@@ -138,6 +138,6 @@ public static partial class KodaDraft
 
     private static string Counted(int n, string word) => n.ToString(System.Globalization.CultureInfo.InvariantCulture) + " " + word + (n == 1 ? string.Empty : "s");
 
-    [GeneratedRegex(@"^(\d{1,2})[.)]\s+(.+)\z", RegexOptions.CultureInvariant)]
+    [GeneratedRegex(@"^(\d{1,2})[.)]\s+(.+)\z", RegexOptions.CultureInvariant, matchTimeoutMilliseconds: 1000)]
     private static partial Regex Option();
 }

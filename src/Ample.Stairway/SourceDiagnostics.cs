@@ -29,16 +29,16 @@ public static partial class SourceDiagnostics
         if (wanted.Count == 0 || line < 1 || line > lines.Count) return null;
         string joined = string.Join(", ", wanted);
         string here = lines[line - 1];
-        if (HeaderLine().IsMatch(here))
+        if (SafeRegex.IsMatch(HeaderLine(), here))
         {
             string above = line > 1 ? lines[line - 2] : string.Empty;
-            if (line > 1 && IgnoreComment().IsMatch(above)) lines[line - 2] = above.TrimEnd() + ", " + joined;
+            if (line > 1 && SafeRegex.IsMatch(IgnoreComment(), above)) lines[line - 2] = above.TrimEnd() + ", " + joined;
             else lines.Insert(line - 1, Indent(here) + "# ample-ignore " + joined);
         }
         else
         {
             int hash = CommentStart(here);
-            if (hash >= 0 && IgnoreComment().IsMatch(here[hash..])) lines[line - 1] = here.TrimEnd() + ", " + joined;
+            if (hash >= 0 && SafeRegex.IsMatch(IgnoreComment(), here[hash..])) lines[line - 1] = here.TrimEnd() + ", " + joined;
             else if (hash >= 0) lines[line - 1] = here[..hash] + "# ample-ignore " + joined + "  " + here[hash..];   // before the comment that is there
             else lines[line - 1] = here.TrimEnd() + "  # ample-ignore " + joined;
         }
@@ -114,9 +114,9 @@ public static partial class SourceDiagnostics
         return -1;
     }
 
-    [GeneratedRegex(@"^\S.*\{\s*$")]
+    [GeneratedRegex(@"^\S.*\{\s*$", RegexOptions.None, matchTimeoutMilliseconds: 1000)]
     private static partial Regex HeaderLine();
 
-    [GeneratedRegex(@"^\s*#\s*ample-ignore\s+")]
+    [GeneratedRegex(@"^\s*#\s*ample-ignore\s+", RegexOptions.None, matchTimeoutMilliseconds: 1000)]
     private static partial Regex IgnoreComment();
 }

@@ -27,7 +27,9 @@ public static partial class SequenceEdits
     /// <returns>The name.</returns>
     public static string UniqueName(string? baseName, IEnumerable<string> taken)
     {
-        string clean = UnsafeName().Replace(baseName ?? string.Empty, "-").Trim('-');
+        string clean;
+        try { clean = UnsafeName().Replace(baseName ?? string.Empty, "-").Trim('-'); }
+        catch (RegexMatchTimeoutException) { clean = string.Empty; }   // not made safe in time: the name is not used at all
         if (clean.Length == 0) clean = "item";
         if (clean.Length > 50) clean = clean[..50];
         HashSet<string> used = new(taken, StringComparer.Ordinal);
@@ -423,7 +425,7 @@ public static partial class SequenceEdits
     {
         if (string.IsNullOrWhiteSpace(row) || row.TrimStart().StartsWith('=')) return [];
         List<(int, double, double, int, int)> notes = [];
-        foreach (Match m in NoteEntry().Matches(row))
+        foreach (Match m in SafeRegex.Matches(NoteEntry(), row))
         {
             if (notes.Count >= 4096) break;
             if (!int.TryParse(m.Groups[1].Value, NumberStyles.None, CultureInfo.InvariantCulture, out int bar)
@@ -509,9 +511,10 @@ public static partial class SequenceEdits
     // a row whose bars are all the same is written as one bar (the engine repeats it), as the file usually has it
     private static string Compact(string[] rows) => rows.Distinct(StringComparer.Ordinal).Count() == 1 ? rows[0] : string.Join('|', rows);
 
-    [GeneratedRegex("[^A-Za-z0-9_-]+")]
+    [GeneratedRegex("[^A-Za-z0-9_-]+", RegexOptions.None, matchTimeoutMilliseconds: 1000)]
     private static partial Regex UnsafeName();
 
-    [GeneratedRegex(@"(\d+):([\d.]+):([\d.]+):(\d+):(\d+)")]
+    // (?<!\d): an entry starts at the beginning of a run of digits, not at every digit of it (the same matches, but a long run of digits is read once, not once per digit)
+    [GeneratedRegex(@"(?<!\d)(\d+):([\d.]+):([\d.]+):(\d+):(\d+)",RegexOptions.None, matchTimeoutMilliseconds: 1000)]
     private static partial Regex NoteEntry();
 }

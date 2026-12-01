@@ -165,13 +165,13 @@ public static partial class SpeechModel
             }
 
             // the tags in the text belong to flite as well: the words stay, the tags go (Undo brings them back)
-            if (written.TryGetValue("text", out string? said) && FliteTags().IsMatch(said)) items.Add(("text", FliteTags().Replace(said, string.Empty)));
+            if (written.TryGetValue("text", out string? said) && SafeRegex.IsMatch(FliteTags(), said)) items.Add(("text", SafeRegex.Replace(FliteTags(), said, string.Empty)));
         }
 
         return items;
     }
 
-    [System.Text.RegularExpressions.GeneratedRegex(@"</?(pitch|rate|range|emph|break)(?![A-Za-z0-9])[^<>]*>")]
+    [System.Text.RegularExpressions.GeneratedRegex(@"</?(pitch|rate|range|emph|break)(?![A-Za-z0-9])[^<>]*>", System.Text.RegularExpressions.RegexOptions.None, matchTimeoutMilliseconds: 1000)]
     private static partial System.Text.RegularExpressions.Regex FliteTags();
 
     /// <summary>The changes words mode writes when the phonemes are in use: the phonemes go and the text draft comes back.</summary>

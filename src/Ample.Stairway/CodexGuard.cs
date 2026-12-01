@@ -40,8 +40,8 @@ public static partial class CodexGuard
             foreach (string line in File.ReadLines(config))
             {
                 string text = line.TrimStart();
-                if (!NamesServers().IsMatch(text)) continue;   // only a line that begins with the key (or the table) of the servers; a comment or a word inside a value is not one
-                Match header = Header().Match(text);
+                if (!NamesServersChecked(text)) continue;   // only a line that begins with the key (or the table) of the servers; a comment or a word inside a value is not one
+                Match header = SafeRegex.Match(Header(), text);
                 if (header.Success) names.Add(header.Groups[1].Success ? header.Groups[1].Value : header.Groups[2].Success ? header.Groups[2].Value : header.Groups[3].Value);
                 else
                 {
@@ -59,16 +59,28 @@ public static partial class CodexGuard
         }
     }
 
-    // the name of a server is a bare key, or a key in double quotes
-    private static string Key(string name) => Bare().IsMatch(name) ? name : "\"" + name.Replace("\\", "\\\\", StringComparison.Ordinal).Replace("\"", "\\\"", StringComparison.Ordinal) + "\"";
+    // a line that cannot be checked in time is not skipped: it could name servers that then stay switched on, so the task is not started
+    private static bool NamesServersChecked(string text)
+    {
+        try { return NamesServers().IsMatch(text); }
+        catch (RegexMatchTimeoutException)
+        {
+            throw new AssistantException("Codex's configuration has a line that could not be checked in time, so its tool servers cannot all be switched off: the task is not started.");
+        }
+    }
 
-    [GeneratedRegex(@"^[A-Za-z0-9_-]+\z", RegexOptions.CultureInvariant)]
+    // the name of a server is a bare key, or a key in double quotes
+    private static string Key(string name) => SafeRegex.IsMatch(Bare(), name)
+        ? name
+        : "\"" + name.Replace("\\", "\\\\", StringComparison.Ordinal).Replace("\"", "\\\"", StringComparison.Ordinal) + "\"";
+
+    [GeneratedRegex(@"^[A-Za-z0-9_-]+\z", RegexOptions.CultureInvariant, matchTimeoutMilliseconds: 1000)]
     private static partial Regex Bare();
 
     // a table header or a key at the start of a line: [mcp_servers..., [[mcp_servers..., [ "mcp_servers"..., mcp_servers = ..., mcp_servers.x = ...
-    [GeneratedRegex(@"^\[*\s*[""']?mcp_servers", RegexOptions.CultureInvariant)]
+    [GeneratedRegex(@"^\[*\s*[""']?mcp_servers", RegexOptions.CultureInvariant, matchTimeoutMilliseconds: 1000)]
     private static partial Regex NamesServers();
 
-    [GeneratedRegex(@"^\[mcp_servers\.(?:""([^""\r\n]+)""|'([^'\r\n]+)'|([A-Za-z0-9_-]+))(?:\]|\.)", RegexOptions.CultureInvariant)]
+    [GeneratedRegex(@"^\[mcp_servers\.(?:""([^""\r\n]+)""|'([^'\r\n]+)'|([A-Za-z0-9_-]+))(?:\]|\.)", RegexOptions.CultureInvariant, matchTimeoutMilliseconds: 1000)]
     private static partial Regex Header();
 }
