@@ -159,10 +159,7 @@ public static class EnvironmentCheck
             python = plain.Ok ? plain : python;
         }
 
-        if (python.Ok && python.Detail.StartsWith("Python 2", StringComparison.OrdinalIgnoreCase))
-        {
-            python = new EnvironmentFinding(python.Name, false, python.Detail, "The python on the PATH is version 2. Install Python 3.10 or newer, or set the interpreter of the engine in the plugin settings.\n" + PythonCommands(env));
-        }
+        python = JudgePython(python, env);
 
         if (!python.Ok && FindPython3Elsewhere() is { } elsewhere)
         {
@@ -204,6 +201,55 @@ public static class EnvironmentCheck
         }
 
         return list;
+    }
+
+    /// <summary>
+    /// What the probe of <c>python --version</c> really found. A program that answers is not yet a Python: on Windows <c>python</c> can be the Microsoft Store shortcut, which says
+    /// "Python was not found; run without arguments to install from the Microsoft Store" and installs nothing, and a Python 2 is no use either. Only an answer that starts with
+    /// "Python 3" stays ok; the others become a missing Python with the hint to install one (and, for the shortcut, how to switch it off).
+    /// </summary>
+    public static EnvironmentFinding JudgePython(EnvironmentFinding probed, InstallEnvironment env)
+    {
+        if (!probed.Ok) return probed;
+        if (TryReadPythonVersion(probed.Detail, out int major, out int minor))
+        {
+            if (IsUsablePython(major, minor)) return probed;
+            string tooOld = major < 3
+                ? $"The python on the PATH is version {major}. Install Python 3.10 or newer, or set the interpreter of the engine in the plugin settings."
+                : $"The python on the PATH is version {major}.{minor}. The voice worker needs Python 3.10 or newer: install it, or set the interpreter of the engine in the plugin settings.";
+            return new EnvironmentFinding(probed.Name, false, probed.Detail, tooOld + "\n" + PythonCommands(env));
+        }
+
+        string alias = env == InstallEnvironment.Windows
+            ? "\nIf the python that answered is the Microsoft Store shortcut (it is not Python), switch it off after the install under Settings > Apps > Advanced app settings > App execution aliases."
+            : string.Empty;
+        string said = probed.Detail.Length == 0 ? "no version" : probed.Detail;
+        return new EnvironmentFinding(probed.Name, false, $"not Python: the python on the PATH answered \"{said}\"", PythonHint(env) + alias);
+    }
+
+    /// <summary>Whether this Python version can run the voice worker: 3.10 or newer (the one rule, used by the check of the python on the PATH and by the search for another one).</summary>
+    /// <param name="major">The major version.</param>
+    /// <param name="minor">The minor version.</param>
+    /// <returns>True when it is 3.10 or newer.</returns>
+    public static bool IsUsablePython(int major, int minor) => major > 3 || (major == 3 && minor >= 10);
+
+    /// <summary>Reads the version from the answer of <c>python --version</c> ("Python 3.12.4", "Python 3.13.0rc1"); false for anything that is not a Python version.</summary>
+    /// <param name="detail">The answer.</param>
+    /// <param name="major">The major version.</param>
+    /// <param name="minor">The minor version.</param>
+    /// <returns>True when a version was read.</returns>
+    internal static bool TryReadPythonVersion(string detail, out int major, out int minor)
+    {
+        major = 0;
+        minor = 0;
+        string text = (detail ?? string.Empty).Trim();
+        if (!text.StartsWith("Python ", StringComparison.OrdinalIgnoreCase)) return false;
+        string[] parts = text["Python ".Length..].Trim().Split('.', 3);
+        if (parts.Length < 2) return false;
+        System.Globalization.CultureInfo invariant = System.Globalization.CultureInfo.InvariantCulture;
+        string Digits(string part) => new([.. part.TakeWhile(char.IsAsciiDigit)]);
+        return int.TryParse(Digits(parts[0]), System.Globalization.NumberStyles.None, invariant, out major)
+            && int.TryParse(Digits(parts[1]), System.Globalization.NumberStyles.None, invariant, out minor);
     }
 
     /// <summary>The hint for a missing ffmpeg: a sentence, then the commands of this machine, one per line.</summary>
@@ -383,7 +429,7 @@ public static class EnvironmentCheck
         foreach ((string program, string argument) in candidates)
         {
             EnvironmentFinding answer = Probe("python", program, argument, string.Empty);
-            if (answer.Ok && TryParsePython(answer.Detail, out int major, out int minor, out string exe) && (major > 3 || (major == 3 && minor >= 10)))
+            if (answer.Ok && TryParsePython(answer.Detail, out int major, out int minor, out string exe) && IsUsablePython(major, minor))
             {
                 return (major, minor, exe);
             }
