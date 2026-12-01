@@ -47,7 +47,14 @@ public sealed class AssistantFetchTests : IDisposable
         Assert.True(Fetch("https://freesound.org/s/1/", "https://freesound.org/data/k.exe").Error);
         Assert.Empty(workspace.Changes());
 
-        page = "<a href=\"https://creativecommons.org/publicdomain/zero/1.0/\">cc0</a>";
+        // a CC0 page that offers another sound: its licence says nothing about this file
+        page = "<a href=\"https://creativecommons.org/publicdomain/zero/1.0/\">cc0</a> <a href=\"/data/snare.wav\">Snare</a>";
+        (string other, bool refused) = Fetch("https://freesound.org/s/1/", "https://cdn.freesound.org/data/k.wav");
+        Assert.True(refused, other);
+        Assert.Contains("does not link this file", other, StringComparison.Ordinal);
+        Assert.Empty(workspace.Changes());
+
+        page = "<a href=\"https://creativecommons.org/publicdomain/zero/1.0/\">cc0</a> <a href=\"/data/k.wav\">Kick</a>";
         (string text, bool error) = Fetch("https://freesound.org/s/1/", "https://cdn.freesound.org/data/k.wav");
         Assert.False(error, text);
         Assert.Equal(["assets/web/kick-one.wav", "assets/web/kick-one.wav.source.md"], workspace.Changes().Select(c => c.Path));
