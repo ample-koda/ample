@@ -38,3 +38,11 @@ test('the patterns carry their backslashes (a pattern like "pid"s*:s*(d+) never 
     assert.ok(m[1].includes(bs + 's') || m[1].includes(bs + 'd'), name);
   }
 });
+
+test('the programs that the install looks for include the tray hub, the Windows studio (Stairway) and ample, and the list names Stairway', () => {
+  const m = /foreach \(string name in new\[\] \{([^}]*)\}\)/.exec(source);
+  assert.ok(m, 'the list of program names was not found');
+  const names = [...m[1].matchAll(/"([^"]+)"/g)].map((x) => x[1]);
+  assert.deepEqual(names, ['Ample.Hub', 'Ample.Stairway', 'ample']);
+  assert.ok(source.includes('"AMPLE Studio (Stairway)"'));
+});
