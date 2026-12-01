@@ -33,6 +33,20 @@ class SplitPauses(unittest.TestCase):
             worker.split_pauses(" ".join("a [pause 9 s]" for _ in range(8)) + " z")
 
 
+    def test_a_long_run_of_digits_that_does_not_fit_is_read_in_linear_time(self):
+        import time
+        text = "a [pause " + "1" * 100000 + "x b"
+        started = time.perf_counter()
+        parts = worker.split_pauses(text)
+        took = time.perf_counter() - started
+        self.assertEqual(parts, [("text", text)])
+        self.assertLess(took, 0.5, "took %.2f s" % took)
+
+    def test_fraction_shapes(self):
+        self.assertEqual(worker.split_pauses("a [pause .5 s] b"), [("text", "a"), ("pause", 0.5), ("text", "b")])
+        self.assertEqual(worker.split_pauses("a [pause 5. s] b"), [("text", "a [pause 5. s] b")])
+
+
 class SpeakWithPauses(unittest.TestCase):
     def test_the_pieces_are_joined_with_silence_of_the_right_length(self):
         import numpy as np

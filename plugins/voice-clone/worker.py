@@ -410,7 +410,8 @@ def run(request):
         json.dump(recipe, recipe_file, default=str)
     progress("Voice synthesis complete", 1.0, 1.0)
 
-PAUSE = re.compile(r"\[\s*pause\s+([0-9]*\.?[0-9]+)\s*(ms|s)\s*\]", re.IGNORECASE)
+# the number has one way to match (a digit run split two ways made a long run of digits cost quadratic time)
+PAUSE = re.compile(r"\[\s*pause\s+([0-9]+(?:\.[0-9]+)?|\.[0-9]+)\s*(ms|s)\s*\]", re.IGNORECASE)
 MAX_PAUSE_S = 10.0
 MAX_TOTAL_PAUSE_S = 60.0
 
