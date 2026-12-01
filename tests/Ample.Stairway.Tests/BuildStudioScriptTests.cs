@@ -151,4 +151,129 @@ public sealed class BuildStudioScriptTests : IDisposable
         Assert.Equal("precious", File.ReadAllText(Path.Combine(output, "precious.txt")).Trim());
         Assert.DoesNotContain(Directory.GetDirectories(root), folder => Path.GetFileName(folder).StartsWith(".stairway-build-", StringComparison.Ordinal));   // the half-made build is gone
     }
+
+    [Fact]
+    public void A_link_inside_an_otherwise_valid_output_folder_is_refused_and_what_it_points_to_survives()
+    {
+        string target = Sentinel("target");
+        string made = Sentinel("made-before");
+        File.WriteAllText(Path.Combine(made, ".stairway-staging"), "made by the script");
+        string link = Path.Combine(made, "inner-link");
+        if (!FileKindsTests.MakeJunction(link, target)) return;   // no pwsh here: nothing to check
+        try
+        {
+            if (Run("-Out", made, "-Replace", "-CheckOnly") is not { } refused) return;
+            Assert.NotEqual(0, refused.Code);
+            Assert.Contains("holds a link", refused.Text, StringComparison.Ordinal);
+            StillThere(target);
+            StillThere(made);
+        }
+        finally
+        {
+            Directory.Delete(link, recursive: false);   // the link only
+        }
+    }
+
+    [Fact]
+    public async Task A_relative_output_folder_is_taken_from_the_PowerShell_location_not_from_the_process_folder()
+    {
+        string script = Path.Combine(StudioSession.FindAmpleRoot(), "install", "msi", "build-studio.ps1");
+        string where = Path.GetFullPath(Path.Combine(root, "elsewhere"));
+        Directory.CreateDirectory(where);
+        ProcessStartInfo info = new("pwsh") { RedirectStandardOutput = true, RedirectStandardError = true, UseShellExecute = false, CreateNoWindow = true };
+        info.Environment["STAGE_WHERE"] = where;
+        info.Environment["STAGE_SCRIPT"] = script;
+        string command = "Set-Location -LiteralPath $env:STAGE_WHERE; & $env:STAGE_SCRIPT -Out rel-out -CheckOnly";
+        foreach (string item in new[] { "-NoProfile", "-NonInteractive", "-Command", command }) info.ArgumentList.Add(item);
+        string text;
+        int code;
+        try
+        {
+            using Process process = Process.Start(info)!;
+            Task<string> error = process.StandardError.ReadToEndAsync();
+            string output = await process.StandardOutput.ReadToEndAsync();
+            await process.WaitForExitAsync();
+            code = process.ExitCode;
+            text = output + await error;
+        }
+        catch (Win32Exception)
+        {
+            return;   // no PowerShell 7 here
+        }
+
+        Assert.Equal(0, code);
+        Assert.Contains(Path.Combine(where, "rel-out"), text, StringComparison.OrdinalIgnoreCase);
+        Assert.False(Directory.Exists(Path.Combine(where, "rel-out")));   // -CheckOnly makes nothing
+    }
+
+    [Fact]
+    public void The_script_demands_PowerShell_7()
+    {
+        string text = File.ReadAllText(Path.Combine(StudioSession.FindAmpleRoot(), "install", "msi", "build-studio.ps1"));
+        Assert.Contains("\n#Requires -Version 7.0\n", "\n" + text.Replace("\r\n", "\n", StringComparison.Ordinal), StringComparison.Ordinal);
+    }
+
+    // a stand-in for dotnet that only makes the files the script asks for
+    private string FakeDotnet()
+    {
+        string fake = Path.Combine(root, "fake");
+        Directory.CreateDirectory(fake);
+        File.WriteAllText(
+            Path.Combine(fake, "dotnet.cmd"),
+            """
+            @echo off
+            setlocal enabledelayedexpansion
+            set "next="
+            for %%a in (%*) do (
+              if "!next!"=="1" set "dest=%%~a" & set "next="
+              if "%%~a"=="-o" set "next=1"
+            )
+            mkdir "!dest!" 2>nul
+            for %%f in (Ample.Stairway.exe Ample.Stairway.dll libmp3lame.64.dll NAudio.Lame.dll) do echo x> "!dest!\%%f"
+            exit /b 0
+            """);
+        return fake;
+    }
+
+    private (string Name, string? Value)[] FakePath() => [("PATH", FakeDotnet() + Path.PathSeparator + Environment.GetEnvironmentVariable("PATH"))];
+
+    private static bool LeftOver(string parent) => Directory.GetDirectories(parent).Any(folder =>
+        Path.GetFileName(folder).StartsWith(".stairway-build-", StringComparison.Ordinal) || Path.GetFileName(folder).StartsWith(".stairway-old-", StringComparison.Ordinal));
+
+    [Fact]
+    public void A_failed_replace_leaves_the_old_folder_complete_and_no_half_made_folder()
+    {
+        string output = Path.Combine(root, "out-locked");
+        Directory.CreateDirectory(Path.Combine(output, "sub"));
+        File.WriteAllText(Path.Combine(output, ".stairway-staging"), "made by the script");
+        File.WriteAllText(Path.Combine(output, "first.txt"), "one");
+        File.WriteAllText(Path.Combine(output, "sub", "inner.txt"), "two");
+        File.WriteAllText(Path.Combine(output, "z-locked.txt"), "three");   // sorts last: a removal that goes in order has deleted the rest before it reaches this file
+        using FileStream held = new(Path.Combine(output, "z-locked.txt"), FileMode.Open, FileAccess.Read, FileShare.None);   // a program still running from the folder
+        if (Run(FakePath(), "-Out", output, "-Replace") is not { } failed) return;
+        Assert.NotEqual(0, failed.Code);
+        Assert.Equal("one", File.ReadAllText(Path.Combine(output, "first.txt")));
+        Assert.True(File.Exists(Path.Combine(output, ".stairway-staging")));
+        Assert.Equal("two", File.ReadAllText(Path.Combine(output, "sub", "inner.txt")));
+        Assert.False(File.Exists(Path.Combine(output, "Ample.Stairway.exe")));   // the new build did not get in
+        held.Dispose();
+        Assert.Equal("two", File.ReadAllText(Path.Combine(output, "sub", "inner.txt")));
+        Assert.Equal("three", File.ReadAllText(Path.Combine(output, "z-locked.txt")));
+        Assert.False(LeftOver(root), "no .stairway-build-* or .stairway-old-* folder is left");
+    }
+
+    [Fact]
+    public void A_replace_puts_the_new_build_in_place_and_leaves_nothing_behind()
+    {
+        string output = Path.Combine(root, "out-replace");
+        Directory.CreateDirectory(output);
+        File.WriteAllText(Path.Combine(output, ".stairway-staging"), "made by the script");
+        File.WriteAllText(Path.Combine(output, "old.txt"), "old");
+        if (Run(FakePath(), "-Out", output, "-Replace") is not { } done) return;
+        Assert.True(done.Code == 0, done.Text);
+        Assert.True(File.Exists(Path.Combine(output, "Ample.Stairway.exe")));
+        Assert.True(File.Exists(Path.Combine(output, ".stairway-staging")));
+        Assert.False(File.Exists(Path.Combine(output, "old.txt")));
+        Assert.False(LeftOver(root));
+    }
 }

@@ -2,7 +2,7 @@
 // The script that makes the bundle never removes what is in its -Out folder.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { readFileSync, mkdtempSync, writeFileSync, existsSync, rmSync, readdirSync } from 'node:fs';
+import { readFileSync, mkdtempSync, writeFileSync, existsSync, rmSync, readdirSync, realpathSync, mkdirSync, symlinkSync } from 'node:fs';
 import { spawnSync } from 'node:child_process';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -52,7 +52,43 @@ test('the bundle script needs a source: -Version or -From', { skip: process.plat
   }
 });
 
-const canMakeBundle = process.platform === 'win32' && hasDesktopRuntime;
+test('a relative -Out is taken from the PowerShell location, not from the folder of the process', { skip: process.platform !== 'win32' }, () => {
+  const where = realpathSync(mkdtempSync(join(tmpdir(), 'bundle-test-')));
+  try {
+    const command = `Set-Location -LiteralPath $env:BUNDLE_WHERE; & $env:BUNDLE_SCRIPT -Out rel-out -CheckOnly`;
+    const run = spawnSync('pwsh', ['-NoProfile', '-NonInteractive', '-Command', command], { encoding: 'utf8', env: { ...process.env, BUNDLE_WHERE: where, BUNDLE_SCRIPT: script } });
+    assert.equal(run.status, 0, run.stdout + run.stderr);
+    assert.ok(run.stdout.toLowerCase().includes(join(where, 'rel-out').toLowerCase()), run.stdout);
+    assert.equal(existsSync(join(where, 'rel-out')), false, '-CheckOnly makes nothing');
+  } finally {
+    rmSync(where, { recursive: true, force: true });
+  }
+});
+
+test('the bundle script never uses a link as its output folder', { skip: process.platform !== 'win32' }, () => {
+  const parent = realpathSync(mkdtempSync(join(tmpdir(), 'bundle-test-')));
+  try {
+    const real = join(parent, 'real');
+    const link = join(parent, 'link');
+    mkdirSync(real);
+    symlinkSync(real, link, 'junction');
+    const run = spawnSync('pwsh', ['-NoProfile', '-File', script, '-Out', link, '-CheckOnly'], { encoding: 'utf8' });
+    assert.notEqual(run.status, 0);
+    assert.match(run.stdout + run.stderr, /is a link/);
+    rmSync(link, { recursive: false, force: true });   // the link only
+    assert.equal(existsSync(real), true);
+  } finally {
+    rmSync(parent, { recursive: true, force: true });
+  }
+});
+
+test('both staging scripts demand PowerShell 7', () => {
+  for (const name of ['build-studio.ps1', 'build-runtime-bundle.ps1']) {
+    assert.match(read(`./${name}`), /^#Requires -Version 7\.0$/m, name);
+  }
+});
+
+const canMakeBundle =process.platform === 'win32' && hasDesktopRuntime;
 
 test('a bundle made from an installed .NET holds the host and both runtimes, and says which versions', { skip: !canMakeBundle }, () => {
   const parent = mkdtempSync(join(tmpdir(), 'bundle-test-'));

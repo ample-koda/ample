@@ -1,3 +1,4 @@
+#Requires -Version 7.0
 # Builds Stairway (Ample.Stairway.exe and the files it needs) into one folder, for an installer to pack.
 # Framework-dependent (it needs the .NET 9 Desktop Runtime), not a single file: the LAME dll of the MP3 export stays a separate file next to the Studio that the person can replace
 # (LGPL-2.1). The folder is built without the unfinished features (no -p:Experimental).
@@ -7,12 +8,16 @@
 # -Out must be a folder that does not exist yet or is empty. A folder with something in it is never removed: to build into a folder this script made before, pass -Replace (it is
 # recognised by the file .stairway-staging that the script leaves in it); anything else is refused, so a typo or a folder with your files in it is safe. The build is made in a new
 # folder next to -Out and moved into place when it is complete, so a failed build leaves nothing half made. -CheckOnly checks -Out and stops (nothing is built or changed).
+# PowerShell 7 is required: in Windows PowerShell 5.1, Remove-Item -Recurse -Force can walk through a junction in the folder and delete what it points to. -Out is also refused when
+# any link (junction or symbolic link) is found anywhere under it. A relative -Out is taken from the PowerShell location (Set-Location), not from the folder of the process.
+# Replacing is done by renaming the old folder aside, moving the new build in and only then removing the old one, so a step that fails (a file in use) leaves the old folder complete.
 param([Parameter(Mandatory)][string]$Out, [switch]$Replace, [switch]$CheckOnly)
 $ErrorActionPreference = 'Stop'
 Set-StrictMode -Version Latest
 $repo = (Resolve-Path -LiteralPath (Join-Path $PSScriptRoot '..\..')).Path
 $marker = '.stairway-staging'
-$target = [IO.Path]::GetFullPath($Out).TrimEnd('\', '/')
+if ((Get-Location).Provider.Name -ne 'FileSystem') { throw 'Run this script from a file system location. Nothing was changed.' }
+$target = [IO.Path]::GetFullPath([IO.Path]::Combine((Get-Location).ProviderPath, $Out)).TrimEnd('\', '/')
 
 function Test-SameOrInside([string]$path, [string]$folder) {
   $p = $path.TrimEnd('\', '/'); $f = $folder.TrimEnd('\', '/')
@@ -31,6 +36,9 @@ function Assert-OutUsable([string]$folder) {
     $item = Get-Item -LiteralPath $folder -Force
     if (-not $item.PSIsContainer) { throw "'$folder' is a file. Nothing was changed." }
     if (($item.Attributes -band [IO.FileAttributes]::ReparsePoint) -ne 0) { throw "'$folder' is a link. Nothing was changed." }
+    # a link anywhere below is refused too: a removal of the folder must never reach what the link points to
+    $links = @(Get-ChildItem -LiteralPath $folder -Recurse -Force -ErrorAction Stop | Where-Object { ($_.Attributes -band [IO.FileAttributes]::ReparsePoint) -ne 0 })
+    if ($links.Count -gt 0) { throw "'$folder' holds a link (junction or symbolic link): $($links[0].FullName). Nothing was changed." }
     $inside = @(Get-ChildItem -LiteralPath $folder -Force)
     if ($inside.Count -gt 0) {
       if (-not $Replace) { throw "'$folder' is not empty. Choose a new or empty folder (or pass -Replace for a folder this script made). Nothing was changed." }
@@ -48,6 +56,7 @@ $work = Join-Path $parent ('.stairway-build-' + [Guid]::NewGuid().ToString('N'))
 New-Item -ItemType Directory -Path $work | Out-Null
 $finalTarget = $target
 $target = $work
+$keepWork = $false
 try {
 $project = Join-Path $repo 'src\Ample.Stairway\Ample.Stairway.csproj'
 & dotnet publish $project -c Release -r win-x64 --no-self-contained -o $target -nologo -v q
@@ -67,12 +76,25 @@ if ($links.Count -gt 0) { throw "The Studio output holds a link: $($links[0].Ful
 
 Set-Content -LiteralPath (Join-Path $target $marker) -Value 'Made by install/msi/build-studio.ps1. It may be replaced with -Replace.'
 Assert-OutUsable $finalTarget   # again: what was put there during the build is not removed
-if (Test-Path -LiteralPath $finalTarget) { Remove-Item -LiteralPath $finalTarget -Recurse -Force }
-Move-Item -LiteralPath $target -Destination $finalTarget
+# the old folder is renamed aside first, with one rename (Directory.Move; Move-Item can fall back to moving file by file) that fails at once, and changes nothing, when a file in it is in use; then the new build is moved in, and only then the old one is removed
+$aside = $null
+if (Test-Path -LiteralPath $finalTarget) {
+  $aside = Join-Path $parent ('.stairway-old-' + [Guid]::NewGuid().ToString('N'))
+  [IO.Directory]::Move($finalTarget, $aside)
+}
+try { [IO.Directory]::Move($target, $finalTarget) }
+catch {
+  if ($aside) {
+    try { [IO.Directory]::Move($aside, $finalTarget) }
+    catch { $keepWork = $true; throw "The new build could not be moved into place and the old folder could not be put back. The old folder is '$aside' and the new build is '$work'. Nothing was removed. $($_.Exception.Message)" }
+  }
+  throw
+}
 $target = $finalTarget
+if ($aside) { Remove-Item -LiteralPath $aside -Recurse -Force -ErrorAction SilentlyContinue; if (Test-Path -LiteralPath $aside) { Write-Warning "The old folder '$aside' could not be removed completely; remove it yourself." } }
 }
 catch {
-  if (Test-Path -LiteralPath $work) { Remove-Item -LiteralPath $work -Recurse -Force -ErrorAction SilentlyContinue }
+  if (-not $keepWork -and (Test-Path -LiteralPath $work)) { Remove-Item -LiteralPath $work -Recurse -Force -ErrorAction SilentlyContinue }
   throw
 }
 
