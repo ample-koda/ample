@@ -366,4 +366,56 @@ public sealed class DotnetRuntimeInstallTests : IDisposable
         Assert.Equal(0, DotnetRuntimeInstall.Remove(output, Into));
         Assert.Equal(["runtime.other"], Leftovers().Select(Path.GetFileName));
     }
+
+    private string BigZip(string name, bool lie)
+    {
+        // two entries that each expand to 600 KB, so together they are over a 1 MB total
+        string zip = Path.Combine(folder, name);
+        using (FileStream fs = File.Create(zip))
+        using (ZipArchive archive = new(fs, ZipArchiveMode.Create))
+        {
+            foreach (string entryName in GoodEntries())
+            {
+                using Stream w = archive.CreateEntry(entryName).Open();
+                bool big = entryName is "host/fxr/9.0.19/hostfxr.dll" or "shared/Microsoft.NETCore.App/9.0.19/hostpolicy.dll";
+                if (big) w.Write(new byte[600 * 1024]);
+                else w.WriteByte((byte)'x');
+            }
+        }
+
+        if (!lie) return zip;
+        byte[] bytes = File.ReadAllBytes(zip);
+        for (int i = 0; i + 30 < bytes.Length; i++)
+        {
+            // local file header (PK 03 04): uncompressed size at 22; central directory header (PK 01 02): at 24
+            bool local = bytes[i] == 'P' && bytes[i + 1] == 'K' && bytes[i + 2] == 3 && bytes[i + 3] == 4;
+            bool central = bytes[i] == 'P' && bytes[i + 1] == 'K' && bytes[i + 2] == 1 && bytes[i + 3] == 2;
+            if (!local && !central) continue;
+            int at = i + (local ? 22 : 24);
+            bytes[at] = 1;
+            bytes[at + 1] = bytes[at + 2] = bytes[at + 3] = 0;
+        }
+
+        File.WriteAllBytes(zip, bytes);
+        return zip;
+    }
+
+    [Fact]
+    public void A_zip_whose_entries_together_expand_beyond_the_total_is_refused_and_leaves_nothing()
+    {
+        string stage = Path.Combine(folder, "stage-over");
+        string? problem = DotnetRuntimeInstall.Unpack(BigZip("over.zip", lie: false), stage, maxBytes: 1024 * 1024);
+        Assert.NotNull(problem);
+        Assert.Contains("more than", problem, StringComparison.Ordinal);
+        Assert.False(Directory.Exists(stage), "nothing is left behind");
+    }
+
+    [Fact]
+    public void A_zip_that_declares_small_sizes_cannot_produce_more_bytes_than_it_declares()
+    {
+        // the size check counts what the zip declares; this holds only because the zip reader hands out no more than that. If a runtime change breaks it, this fails.
+        string stage = Path.Combine(folder, "stage-lying");
+        Assert.Null(DotnetRuntimeInstall.Unpack(BigZip("lying.zip", lie: true), stage, maxBytes: 1024 * 1024));
+        Assert.Equal(1, new FileInfo(Path.Combine(stage, "host", "fxr", "9.0.19", "hostfxr.dll")).Length);
+    }
 }

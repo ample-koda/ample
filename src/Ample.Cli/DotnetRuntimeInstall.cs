@@ -341,12 +341,15 @@ internal static partial class DotnetRuntimeInstall
         return 0;
     }
 
+    private static string LimitMessage(long maxBytes) =>
+        "The zip would unpack to more than " + (maxBytes >= 1024 * 1024 ? maxBytes / 1024 / 1024 + " MB." : maxBytes + " bytes.");
+
     /// <summary>
     /// Unpacks the bundle into <paramref name="stage"/> after checking every entry: no unsafe path, only the expected top level (the host, the two runtimes of major 9, the licences and
     /// bundle.json), a limit on the number of entries and on the bytes that are really produced, and the files that the host needs present. Returns the reason when the zip is refused
     /// (and leaves nothing behind), else null.
     /// </summary>
-    internal static string? Unpack(string zipPath, string stage)
+    internal static string? Unpack(string zipPath, string stage, long maxBytes = MaxUnpackedBytes)
     {
         using ZipArchive archive = ZipFile.OpenRead(zipPath);
         if (archive.Entries.Count > MaxEntries) return $"The zip holds more than {MaxEntries} entries.";
@@ -363,7 +366,7 @@ internal static partial class DotnetRuntimeInstall
 
             if (!AllowedPath().IsMatch(path)) return $"The zip holds a file that is not part of the bundle ('{path}').";
             total += entry.Length;
-            if (total > MaxUnpackedBytes) return "The zip would unpack to more than 600 MB.";
+            if (total > maxBytes) return LimitMessage(maxBytes);
             fxr |= HostFxr().IsMatch(path);
             policy |= HostPolicy().IsMatch(path);
             wpf |= Wpf().IsMatch(path);
@@ -376,6 +379,7 @@ internal static partial class DotnetRuntimeInstall
         try
         {
             Directory.CreateDirectory(stage);
+            long remaining = maxBytes;   // the bytes really produced count, not the size the zip says: every entry gets what is left
             foreach (ZipArchiveEntry entry in archive.Entries)
             {
                 string target = Path.GetFullPath(Path.Combine(stage, entry.FullName));
@@ -387,10 +391,15 @@ internal static partial class DotnetRuntimeInstall
                 }
 
                 Directory.CreateDirectory(Path.GetDirectoryName(target)!);
-                Ample.Audio.IO.SafeZip.ExtractEntry(entry, target, MaxUnpackedBytes);
+                remaining -= Ample.Audio.IO.SafeZip.ExtractEntry(entry, target, remaining);
             }
 
             return null;
+        }
+        catch (AmpleException)
+        {
+            Directory.Delete(stage, recursive: true);
+            return LimitMessage(maxBytes);
         }
         catch
         {
