@@ -26,6 +26,17 @@ public partial class MainWindow
         else SystemCommands.MaximizeWindow(this);
     }
 
+    // the corner grip asks Windows for a resize from the bottom right (SC_SIZE + WMSZ_BOTTOMRIGHT), as the frame's own corner does
+    private void ResizeGripDown(object sender, System.Windows.Input.MouseButtonEventArgs e)
+    {
+        if (WindowState != WindowState.Normal || new WindowInteropHelper(this).Handle == IntPtr.Zero) return;
+        e.Handled = true;
+        PostMessage(new WindowInteropHelper(this).Handle, 0x0112, (IntPtr)(0xF000 + 8), IntPtr.Zero);
+    }
+
+    [DllImport("user32.dll")]
+    private static extern bool PostMessage(IntPtr hWnd, uint msg, IntPtr wParam, IntPtr lParam);
+
     // a maximized window without a Windows frame reaches past the screen by the resize border: the frame takes it back in, and the maximize button shows "restore"
     private void WindowStateChanged(object? sender, EventArgs e)
     {
@@ -33,6 +44,7 @@ public partial class MainWindow
         Thickness border = SystemParameters.WindowResizeBorderThickness;
         WindowFrame.BorderThickness = maximized ? new Thickness(border.Left + 2, border.Top + 2, border.Right + 2, border.Bottom + 2) : new Thickness(1);
         WindowFrame.BorderBrush = maximized ? Brushes.Transparent : (Brush)FindResource("Line");
+        ResizeGripMark.Visibility = maximized ? Visibility.Collapsed : Visibility.Visible;
         MaximizeGlyph.Text = maximized ? "" : "";
         MaximizeButton.ToolTip = maximized ? "Restore Down" : "Maximize";
         System.Windows.Automation.AutomationProperties.SetName(MaximizeButton, maximized ? "Restore" : "Maximize");
