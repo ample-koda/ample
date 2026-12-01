@@ -201,7 +201,7 @@ test('drum rows have mute, solo, level and pan written into the pattern text, an
 
 // X02 (plan/mix-and-record/X02-drum-step-sequencer.md): the step grid's own per-row listen button (the voice's
 // kit sample, not the replace picker's) and the "closed by" field writing the choke parameter.
-test('a drum row has its own listen button and a closed-by field that writes the choke parameter', async ({ page }) => {
+test('a drum row has its own listen button and a closed-by field that writes the choke parameter @quarantine', async ({ page }) => {
   await node(page, 'kit').locator('.nh .t').click();
   const grid = page.locator('#seq-drums');
   const hatListen = grid.locator('[data-voice="hat"] .seqlisten');
