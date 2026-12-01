@@ -73,6 +73,13 @@ internal static partial class DotnetRuntimeInstall
             return 2;
         }
 
+        CleanLeftovers(parent);
+        if (Directory.Exists(final) && FindInUse(final) is { } loaded)
+        {
+            output.WriteLine($"{InUseMessage} ({Path.GetFileName(loaded)} is loaded.) Nothing was changed.");
+            return 1;
+        }
+
         string temp = Path.Combine(Path.GetTempPath(), "ample-dotnet-runtime-" + Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(temp);
         string stage = final + ".installing-" + Environment.ProcessId;
@@ -135,20 +142,28 @@ internal static partial class DotnetRuntimeInstall
                 return 1;
             }
 
-            // 4. switch: the old bundle (if any) is moved aside first and removed only when the new one is in place; a program that runs from it (Stairway, the tray hub) stops the move
+            // 4. switch: the old bundle (if any) is moved aside first and removed only when the new one is in place. A running program does NOT stop the move (Windows lets a folder
+            // with loaded dlls be renamed, and only the later delete fails), so use is checked first, by opening every dll for writing (a loaded dll refuses that)
             progress?.Invoke(95, "Putting the runtime bundle in place");
             string? old = null;
             if (Directory.Exists(final))
             {
+                if (FindInUse(final) is { } busy)
+                {
+                    TryDelete(stage);
+                    output.WriteLine($"{InUseMessage} ({Path.GetFileName(busy)} is loaded.) Nothing was changed.");
+                    return 1;
+                }
+
                 old = final + ".old-" + Environment.ProcessId;
                 try
                 {
                     Directory.Move(final, old);
                 }
-                catch (IOException)
+                catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
                 {
-                    Directory.Delete(stage, recursive: true);
-                    output.WriteLine("The runtime folder is in use (Stairway or the tray hub runs from it). Close them and try again. Nothing was changed.");
+                    TryDelete(stage);
+                    output.WriteLine(InUseMessage + " Nothing was changed.");
                     return 1;
                 }
             }
@@ -160,9 +175,9 @@ internal static partial class DotnetRuntimeInstall
                 {
                     Directory.Delete(old, recursive: true);
                 }
-                catch (IOException)
+                catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
                 {
-                    output.WriteLine($"The new bundle is in place; the old one could not be removed completely: {old}");
+                    output.WriteLine($"The new bundle is in place; the old one could not be removed completely: {old} (it is removed the next time this runs).");
                 }
             }
 
@@ -175,24 +190,103 @@ internal static partial class DotnetRuntimeInstall
         }
         finally
         {
-            try
-            {
-                Directory.Delete(temp, recursive: true);
-                if (Directory.Exists(stage)) Directory.Delete(stage, recursive: true);
-            }
-            catch (IOException)
-            {
-                // a locked temporary file must not hide the result
-            }
+            // a locked temporary file must not hide the result; what stays is cleaned up by the next run
+            TryDelete(temp);
+            TryDelete(stage);
         }
 
         progress?.Invoke(100, "The runtime bundle is installed");
         return 0;
     }
 
+    internal const string InUseMessage = "The runtime folder is in use (AMPLE Studio or the tray hub runs from it): close AMPLE Studio and the tray hub first, then try again.";
+
+    /// <summary>
+    /// The first dll under <paramref name="folder"/> that a running program has loaded, else null. Windows lets a folder with loaded dlls be renamed (only the later delete fails),
+    /// so a move proves nothing; a loaded dll cannot be opened for writing, which is what this tries (nothing is written). A file that cannot be opened for another reason counts as in use.
+    /// </summary>
+    internal static string? FindInUse(string folder)
+    {
+        try
+        {
+            foreach (string file in Directory.EnumerateFiles(folder, "*.dll", SearchOption.AllDirectories))
+            {
+                try
+                {
+                    using FileStream probe = new(file, FileMode.Open, FileAccess.Write, FileShare.ReadWrite | FileShare.Delete);
+                }
+                catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+                {
+                    return file;
+                }
+            }
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            return folder;
+        }
+
+        return null;
+    }
+
+    private static void TryDelete(string folder)
+    {
+        try
+        {
+            if (Directory.Exists(folder)) Directory.Delete(folder, recursive: true);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            // stays behind; CleanLeftovers removes it the next time
+        }
+    }
+
+    /// <summary>
+    /// Removes what an earlier run left next to the bundle (runtime.installing-N, runtime.old-N, runtime.removing-N), unless the process N still runs (it may be at work).
+    /// A link is never followed.
+    /// </summary>
+    internal static void CleanLeftovers(string parent)
+    {
+        string[] kinds = [FolderName + ".installing-", FolderName + ".old-", FolderName + ".removing-"];
+        try
+        {
+            foreach (string dir in Directory.GetDirectories(parent, FolderName + ".*"))
+            {
+                string name = Path.GetFileName(dir);
+                string? kind = kinds.FirstOrDefault(k => name.StartsWith(k, StringComparison.Ordinal));
+                if (kind is null || !int.TryParse(name.AsSpan(kind.Length), out int pid)) continue;
+                if (pid != Environment.ProcessId && IsRunning(pid)) continue;
+                if (new DirectoryInfo(dir).Attributes.HasFlag(FileAttributes.ReparsePoint)) continue;
+                TryDelete(dir);
+            }
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            // cleaning up is best effort
+        }
+    }
+
+    private static bool IsRunning(int pid)
+    {
+        try
+        {
+            using System.Diagnostics.Process process = System.Diagnostics.Process.GetProcessById(pid);
+            return !process.HasExited;
+        }
+        catch (ArgumentException)
+        {
+            return false;
+        }
+        catch (InvalidOperationException)
+        {
+            return false;
+        }
+    }
+
     /// <summary>
     /// Removes the runtime bundle: only a folder named runtime that holds a bundle.json (so never another folder by mistake) and is not a link. A program that runs from it
-    /// (Stairway, the tray hub) holds files open: then nothing is left half removed that matters (the host is removed last), and the person is told to close it.
+    /// (Stairway, the tray hub) has dlls loaded: that is checked first and nothing is touched, and the person is told to close it. Otherwise the folder is renamed aside whole
+    /// and deleted; what a failed delete leaves is removed the next time.
     /// </summary>
     internal static int Remove(TextWriter output, string into)
     {
@@ -203,6 +297,7 @@ internal static partial class DotnetRuntimeInstall
             return 2;
         }
 
+        if (Path.GetDirectoryName(final) is { Length: > 0 } parent) CleanLeftovers(parent);
         if (!Directory.Exists(final))
         {
             output.WriteLine("There is no runtime bundle to remove.");
@@ -215,14 +310,20 @@ internal static partial class DotnetRuntimeInstall
             return 2;
         }
 
+        if (FindInUse(final) is { } busy)
+        {
+            output.WriteLine($"{InUseMessage} ({Path.GetFileName(busy)} is loaded.) Nothing was removed.");
+            return 1;
+        }
+
         string aside = final + ".removing-" + Environment.ProcessId;
         try
         {
             Directory.Move(final, aside);
         }
-        catch (IOException)
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
-            output.WriteLine("The runtime folder is in use (Stairway or the tray hub runs from it). Close them and try again. Nothing was removed.");
+            output.WriteLine(InUseMessage + " Nothing was removed.");
             return 1;
         }
 
@@ -230,7 +331,7 @@ internal static partial class DotnetRuntimeInstall
         {
             Directory.Delete(aside, recursive: true);
         }
-        catch (IOException ex)
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
             output.WriteLine($"The bundle is out of use, but a part could not be deleted: {aside} ({ex.Message})");
             return 1;
