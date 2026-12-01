@@ -106,7 +106,7 @@
              Description="The AMPLE Studio as a Windows program: edits, builds and plays a song without a browser or a server. Needs the .NET 9 Desktop Runtime; the setup after the install says if it is missing.">
       <Files Include="$(StudioDir)\**" Directory="INSTALLFOLDER" />
       <Component Id="NativeShortcutComponent" Directory="AmpleMenuFolder" Guid="a9a3eeab-3938-4e87-8bc2-a6f0f627bd0b">
-        <Shortcut Id="NativeShortcut" Name="AMPLE Stairway (alpha)" Description="Stairway, the AMPLE Studio as a Windows program" Target="[INSTALLFOLDER]Ample.Stairway.exe" WorkingDirectory="INSTALLFOLDER" />
+        <Shortcut Id="NativeShortcut" Name="Stairway (AMPLE Studio, alpha)" Description="Stairway, the AMPLE Studio as a Windows program" Target="[INSTALLFOLDER]Ample.Stairway.exe" WorkingDirectory="INSTALLFOLDER" />
         <RemoveFolder Id="RemoveAmpleMenuFolder4" On="uninstall" />
         <RegistryValue Root="HKCU" Key="Software\AMPLE\msi" Name="menu-native" Type="integer" Value="1" KeyPath="yes" />
       </Component>
