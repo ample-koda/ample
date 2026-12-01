@@ -59,6 +59,11 @@ public sealed partial class AssistantTools
             string body = Encoding.UTF8.GetString(await ReadAsync(http, licence, MaxPageBytes).ConfigureAwait(false));
             (bool ok, string name, string evidence) = SampleLicence.Check(body);
             if (!ok) throw new ArgumentException($"Not fetched: {name} on that page. Only CC0 or public domain.");
+            // the licence read on the page counts for the file only when the page offers that file (the rule of the server): a CC0 page of one sound must not release another
+            if (!SampleLicence.Links(body, file))
+            {
+                throw new ArgumentException("That page does not link this file, so its licence may be of another sound. Give the file that the page offers.");
+            }
             byte[] data = await ReadAsync(http, file, AssistantWorkspace.MaxFetchedBytes).ConfigureAwait(false);
             if (data.Length < 512) throw new ArgumentException("The file is empty or not audio.");
 
