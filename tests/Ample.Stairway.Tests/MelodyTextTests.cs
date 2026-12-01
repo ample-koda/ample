@@ -94,4 +94,24 @@ public sealed class MelodyTextTests
         Assert.False(CodeEditor.IsNoteLine("  notes 1:0:1:60:100"));
         Assert.False(CodeEditor.IsNoteLine(string.Empty));
     }
+
+    [Fact]
+    public void A_long_word_of_digits_that_does_not_fit_is_refused_at_once()
+    {
+        string digits = new('1', 50_000);
+        foreach (string word in new[] { $"c4:{digits}x", $"r:{digits}x", $"c4:1:{digits}x" })
+        {
+            System.Diagnostics.Stopwatch watch = System.Diagnostics.Stopwatch.StartNew();
+            Melody m = MelodyText.ParseMelody(word);
+            Assert.False(m.Ok);
+            Assert.True(watch.ElapsedMilliseconds < 500, $"{word[..8]} took {watch.ElapsedMilliseconds} ms");
+        }
+    }
+
+    [Fact]
+    public void The_number_after_a_colon_is_whole_with_a_fraction_or_a_bare_fraction()
+    {
+        foreach (string word in new[] { "c4:2", "c4:0.5", "c4:.5", "r:2", "r:1.25", "r:.5", "c4:.5:80" }) Assert.True(MelodyText.ParseMelody(word).Ok, word);
+        foreach (string word in new[] { "c4:5.", "c4:.", "r:5.", "r:.", "c4:1.2.3" }) Assert.False(MelodyText.ParseMelody(word).Ok, word);
+    }
 }

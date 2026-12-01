@@ -35,6 +35,15 @@ public sealed partial class SongDocument
         return candidate;
     }
 
+    /// <summary>
+    /// The full path of the module that a block's written <c>variant-module</c> names, or null when the name leaves the project (the value is text of the song, which can
+    /// come from a shared project: it goes through the one project-path function, never joined onto a folder).
+    /// </summary>
+    /// <param name="projectRoot">The project folder.</param>
+    /// <param name="module">The written module name.</param>
+    internal static string? VariantModulePath(string projectRoot, string module) =>
+        ProjectFileAccess.Resolve(projectRoot, "modules/" + module + ".module");
+
     /// <summary>Makes (or opens) the editable module of a midi block's file and names it in the block (source-file, variant-module), then opens the module.</summary>
     /// <param name="block">The midi block.</param>
     /// <returns>The task.</returns>
@@ -44,8 +53,7 @@ public sealed partial class SongDocument
         string modulesFolder = System.IO.Path.Combine(ProjectRoot, "modules");
         if (module.Length > 0)
         {
-            // the name is text of the song (it can come from a project that was shared): it is a project path first, so ".." or a drive cannot lead out of the project
-            string? existing = ProjectFileAccess.Resolve(ProjectRoot, "modules/" + module + ".module");
+            string? existing = VariantModulePath(ProjectRoot, module);
             if (existing is null || !File.Exists(existing)) { Say("The MIDI variant module is missing; the original file is still active."); return; }
             OpenRequested?.Invoke(existing);
             return;

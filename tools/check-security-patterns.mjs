@@ -13,9 +13,18 @@ export const RULES = [
   {
     id: 'path-without-link-check',
     // the form that never looks at the disk: a folder of the project can be a link (junction, symlink) to somewhere else
-    pattern: /ProjectPath\.Resolve\(\s*[\w.]*(?:Root|ProjectRoot)\b\s*,/,
-    only: /(^|\/)src\/Ample\.(Server|Storage)\//,
-    use: 'ProjectPath.Resolve(fs, root, path): it also refuses a link that leads out of the project',
+    // finding 68: the same idea outside the engine (the CLI, modules, bundles, the assistant, backups, the library): any two-argument call
+    pattern: /ProjectPath\.Resolve\((?![^,()]*(?:[Ff]s|FileSystem|Disk)(?:\(\))?\s*,)/,
+    only: /(^|\/)src\//,
+    skip: /(^|\/)(IO\/ProjectPath|Engine\/EngineFiles)\.cs$/,
+    use: 'EngineFiles.Resolve(root, path) or ProjectPath.Resolve(fs, root, path): they also refuse a link that leads out of the project',
+  },
+  {
+    id: 'engine-path-without-link-check',
+    // finding 64: the engine read the files of blocks with the form that never looks at the disk, so a link inside a project led a render out of it
+    pattern: /ProjectPath\.Resolve\((?!\s*(?:Disk|fs|[\w.]+\.Fs)\s*,)/,
+    only: /(^|\/)src\/Ample\.Audio\/(Engine|Instruments|Streaming)\/|(^|\/)src\/Ample\.Engine\/Engine\//,
+    use: 'EngineFiles.Resolve(projectRoot, path): the one engine helper, it refuses a link that leads out of the project',
   },
   {
     id: 'private-folder-by-text',
@@ -23,6 +32,13 @@ export const RULES = [
     pattern: /StartsWith\(\s*(?:"\.ample(?=["\/\\])|(?:ProjectLayout\.)?AmpleFolder\b)/,
     only: /(^|\/)src\//,
     use: 'ProjectPath.IsPrivate(path): it resolves the path first',
+  },
+  {
+    id: 'project-walk-through-links',
+    // finding 80: a recursive listing follows junctions, so a project led a backup, an export or a task copy to files outside it
+    pattern: /Enumerate\w+\(\s*(?:s\.Root|projectRoot|task\.ProjectDir)\b[^;]*SearchOption\.AllDirectories/,
+    only: /(^|\/)src\//,
+    use: 'LinkWalk.Files or LinkWalk.Folders: they follow a link only while it stays inside the folder',
   },
   {
     id: 'zip-without-limits',
@@ -95,6 +111,27 @@ export const RULES = [
     pattern: /^(?!.*protocol_whitelist).*"-i",\s+(?!"pipe:0")/,
     only: /(^|\/)src\//,
     use: '"-protocol_whitelist", "file" before "-i"',
+  },
+  {
+    id: 'optional-digits-before-optional-dot',
+    // \d*\.?\d+ splits a run of digits in many ways: a word of 20,000 digits that does not fit took seconds to refuse (quadratic time, melody words)
+    pattern: /\\d\*\\\.\?\\d\+/,
+    only: /(^|\/)src\//,
+    use: '\\d+(?:\\.\\d+)?|\\.\\d+ (one way to match), or a digit limit like \\d{1,9}',
+  },
+  {
+    id: 'hex-id-ends-with-dollar',
+    // $ also matches before a last line break: "sha256:<hex>\n" passed as an id that then became a file or folder name (finding 65, W41)
+    pattern: /\[0-9a-f\]\{\d+\}\$"/,
+    only: /(^|\/)(src|editors)\//,
+    use: '\\z at the end of the pattern (or Takebank.IsId for a data id)',
+  },
+  {
+    id: 'guid-id-trims-whitespace',
+    // Guid.TryParseExact(id, "N") trims white space: "<32 hex>\n" passed as a job id that then became a file and folder name (finding 70, R5)
+    pattern: /Guid\.TryParseExact\([^,]+,\s*"N"[^)]*\)(?![^;\n]*\.Length\s*!=\s*32)/,
+    only: /(^|\/)(src|editors)\//,
+    use: 'also check id.Length != 32 on the same line (a "N" id has exactly 32 characters)',
   },
 ];
 
