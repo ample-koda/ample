@@ -45,7 +45,7 @@ internal static partial class DotnetRuntimeInstall
     /// release, or, for tests, a file or loopback address). <paramref name="verifyManifest"/> returns the signer's key id or throws; the default checks the keys built into the program.
     /// </summary>
     internal static async Task<int> RunAsync(
-        TextWriter output, string into,string version, string baseUrl, Func<string, string>? verifyManifest, CancellationToken token, Action<int, string>? progress = null)
+        TextWriter output, string into, string version, string baseUrl, Func<string, string>? verifyManifest, CancellationToken token, Action<int, string>? progress = null)
     {
         verifyManifest ??= ReleaseTrust.VerifyFile;
         if (Environment.IsPrivilegedProcess)

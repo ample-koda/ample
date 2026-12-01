@@ -17,8 +17,21 @@ internal sealed class Miauw
 
     private readonly Dictionary<string, double> p = new(StringComparer.Ordinal)
     {
-        ["attack"] = 0.06, ["decay"] = 0.9, ["meow"] = 0.7, ["resonance"] = 0.65, ["vibrato"] = 0.3, ["vibratoDelay"] = 0.35, ["speed"] = 2,
-        ["chorus"] = 0.35, ["noise"] = 0.04, ["poly"] = 1, ["glide"] = 0.08, ["bend"] = 0.4, ["gain"] = 0.7, ["voice"] = 0, ["say"] = 0,
+        ["attack"] = 0.06,
+        ["decay"] = 0.9,
+        ["meow"] = 0.7,
+        ["resonance"] = 0.65,
+        ["vibrato"] = 0.3,
+        ["vibratoDelay"] = 0.35,
+        ["speed"] = 2,
+        ["chorus"] = 0.35,
+        ["noise"] = 0.04,
+        ["poly"] = 1,
+        ["glide"] = 0.08,
+        ["bend"] = 0.4,
+        ["gain"] = 0.7,
+        ["voice"] = 0,
+        ["say"] = 0,
     };
 
     private readonly List<Voice> voices = [];
@@ -54,7 +67,12 @@ internal sealed class Miauw
         else if (!double.TryParse(t, NumberStyles.Float, CultureInfo.InvariantCulture, out value) || !double.IsFinite(value)) return;
         (double min, double max) = id switch
         {
-            "voice" => (0.0, 3.0), "say" => (0.0, 4.0), "attack" => (0.001, 1.0), "decay" => (0.05, 5.0), "speed" => (0.0, 4.0), "vibratoDelay" => (0.0, 2.0),
+            "voice" => (0.0, 3.0),
+            "say" => (0.0, 4.0),
+            "attack" => (0.001, 1.0),
+            "decay" => (0.05, 5.0),
+            "speed" => (0.0, 4.0),
+            "vibratoDelay" => (0.0, 2.0),
             _ => (0.0, 1.0),
         };
         p[id] = Math.Clamp(value, min, max);
