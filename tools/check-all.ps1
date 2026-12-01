@@ -28,6 +28,21 @@ try {
   }
   if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
+  # Stairway (the native Windows Studio) is not in the solution: its tests build it here, so a change it compiles can never go unchecked
+  if ($IsWindows -ne $false) {
+    dotnet test (Join-Path $repositoryRoot 'tests/Ample.Stairway.Tests') --filter 'FullyQualifiedName!~Twenty_minutes'
+    if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+    # the release build leaves Perform out: it must compile on its own and must not hold it
+    $plain = Join-Path ([IO.Path]::GetTempPath()) ('ample-stairway-plain-' + [Guid]::NewGuid().ToString('N'))
+    try {
+      dotnet build (Join-Path $repositoryRoot 'src/Ample.Stairway/Ample.Stairway.csproj') -o $plain -nologo -v q
+      if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      $bytes = [Text.Encoding]::ASCII.GetString([IO.File]::ReadAllBytes((Join-Path $plain 'Ample.Stairway.dll')))
+      if ($bytes.Contains('PerformanceWindow')) { Write-Error 'Stairway still holds Perform.'; exit 1 }
+    } finally { Remove-Item -LiteralPath $plain -Recurse -Force -ErrorAction SilentlyContinue }
+  }
+
   dotnet format $solution --no-restore --verify-no-changes
   if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
