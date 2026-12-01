@@ -1,3 +1,4 @@
+#Requires -Version 7.0
 # Makes the .NET runtime bundle: a "dotnet root" folder with the two runtimes that the Windows studio (Stairway) and the tray hub need (Microsoft.NETCore.App and
 # Microsoft.WindowsDesktop.App, win-x64) and the host that finds them. It is meant to sit as the folder "runtime" next to the programs: they look there first
 # (AppHostRelativeDotNet in Ample.Stairway.csproj and Ample.Hub.csproj) and then in the runtime that is installed on the computer. The Tune-up offers it to a person
@@ -6,19 +7,25 @@
 #   pwsh install/msi/build-runtime-bundle.ps1 -Out dist/runtime -Version 9.0.19      (downloads the runtimes with Microsoft's dotnet-install script)
 #   pwsh install/msi/build-runtime-bundle.ps1 -Out dist/runtime -From "$env:ProgramFiles\dotnet"   (takes the newest 9.x of the two runtimes of an installed .NET)
 #
-# -Out must not exist or be empty: nothing in it is ever removed. The folder gets a bundle.json that says which versions it holds.
+# -Out must not exist or be empty (and not be a link): nothing in it is ever removed. A relative -Out is taken from the PowerShell location (Set-Location), not from the folder of the
+# process. PowerShell 7 is required (as for build-studio.ps1). -CheckOnly checks -Out and stops. The folder gets a bundle.json that says which versions it holds.
 param(
   [Parameter(Mandatory)][string]$Out,
   [string]$Version = '',
-  [string]$From = ''
+  [string]$From = '',
+  [switch]$CheckOnly
 )
 $ErrorActionPreference = 'Stop'
 Set-StrictMode -Version Latest
-$target = [IO.Path]::GetFullPath($Out).TrimEnd('\', '/')
+if ((Get-Location).Provider.Name -ne 'FileSystem') { throw 'Run this script from a file system location. Nothing was changed.' }
+$target = [IO.Path]::GetFullPath([IO.Path]::Combine((Get-Location).ProviderPath, $Out)).TrimEnd('\', '/')
 if (Test-Path -LiteralPath $target) {
-  if (-not (Get-Item -LiteralPath $target -Force).PSIsContainer) { throw "'$target' is a file. Nothing was changed." }
+  $item = Get-Item -LiteralPath $target -Force
+  if (-not $item.PSIsContainer) { throw "'$target' is a file. Nothing was changed." }
+  if (($item.Attributes -band [IO.FileAttributes]::ReparsePoint) -ne 0) { throw "'$target' is a link. Nothing was changed." }
   if (@(Get-ChildItem -LiteralPath $target -Force).Count -gt 0) { throw "'$target' is not empty. Choose a new or empty folder. Nothing was changed." }
 }
+if ($CheckOnly) { Write-Output "ok: '$target' can be used"; return }
 if (-not $From -and -not $Version) { throw 'Give -Version (to download the runtimes) or -From (an installed dotnet folder).' }
 
 function Newest([string]$folder) {
@@ -31,7 +38,7 @@ function Newest([string]$folder) {
 New-Item -ItemType Directory -Path $target -Force | Out-Null
 try {
   if ($From) {
-    $root = [IO.Path]::GetFullPath($From)
+    $root = [IO.Path]::GetFullPath([IO.Path]::Combine((Get-Location).ProviderPath, $From))
     $core = Newest (Join-Path $root 'shared\Microsoft.NETCore.App')
     $desktop = Newest (Join-Path $root 'shared\Microsoft.WindowsDesktop.App')
     $fxr = Newest (Join-Path $root 'host\fxr')
