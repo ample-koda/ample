@@ -163,6 +163,30 @@ public sealed class FusePlaybackTests
         Assert.Equal(9_600 + 19_199, FrameOf(got[^1], 0.5f));
     }
 
+    [Theory]
+    [InlineData(9_600)]   // the lead after the position (4,800 + 150 ms) lies past the end of the loop: the old take wraps before it
+    [InlineData(48_000)]  // a long loop: the new take must still come in at the loop return, not 150 ms after the request
+    public void A_swap_at_the_loop_return_waits_for_the_loop_to_come_round(int loopEnd)
+    {
+        using TakeStream first = new(Ramp(96_000), Rate, 1);
+        using TakeStream second = new(Ramp(96_000, offset: 0.5f), Rate, 1);
+        TakeVoice voice = new(first) { Playing = true };
+        voice.SetLoop(0, loopEnd);
+        RenderVoice(voice, [first], 4_800);   // played into the loop
+        second.SetLoop(0, loopEnd);
+        second.Seek(0);
+        for (int guard = 0; guard < 100 && !second.ReadyNow(); guard++) second.Pump();   // ready on the boundary frame, which is the loop start
+        voice.SwapTo(second, 0, 240);   // the loop return: the old take is past it
+        float[] got = RenderVoice(voice, [first, second], loopEnd + 2_000);
+        Assert.Equal(1, voice.Swaps);
+        int wrap = -1;   // the loop return of the old take: its ramp falls back to the loop start (it rises by one step per frame otherwise)
+        for (int i = 1; i < got.Length && wrap < 0; i++) if (got[i] < got[i - 1] - 1e-4f) wrap = i;
+        Assert.True(wrap > 0, "the old take never came round");
+        int firstOfNew = Array.FindIndex(got, v => v >= 0.5f);   // the first frame that is (at least partly) the new take; the crossfade is 240 frames
+        Assert.InRange(firstOfNew, wrap, wrap + 240);   // not 150 ms after the request: at the loop return
+        Assert.Equal(got.Length - 1 - wrap, FrameOf(got[^1], 0.5f));   // the new take played from its frame 0 at the loop return
+    }
+
     [Fact]
     public void A_loop_on_the_voice_wraps_on_the_audio_clock()
     {

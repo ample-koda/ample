@@ -246,10 +246,15 @@ public sealed class TakeVoice : IAudioVoice
         long until = swapAt - at;
         if (until < 0)
         {
-            // the boundary passed: the new take cannot come in on it, whether it was ready on the boundary frame or not (it starts there, and the old take is past it)
-            // so it starts again a little later; before this it was only moved on when it was not ready, and a ready one waited for a frame that never came again
+            // the boundary passed. When the old take loops and the boundary lies inside its loop (a swap at the loop return), it comes round again: a new take that is ready on it waits for that
+            long loopStart = current.LoopStart, loopEnd = current.LoopEnd;
+            bool looping = loopEnd > loopStart;
+            if (looping && swapAt >= loopStart && swapAt < loopEnd && next.ReadyNow() && next.NextFrame() == swapAt) return current.ReadAdd(own, n);
+
+            // otherwise the new take cannot come in on it (it was not ready, or the old take does not come round to it): a new boundary a little later; before this a take that was ready
+            // on the boundary frame waited for a frame that never came again. When the old take wraps before that point, the boundary is the loop start, which the old take reaches next.
             long lead = current.SampleRate * 150L / 1000;
-            swapAt = at + lead;
+            swapAt = looping && at + lead >= loopEnd ? loopStart : at + lead;
             next.Seek(swapAt);
             return current.ReadAdd(own, n);
         }
