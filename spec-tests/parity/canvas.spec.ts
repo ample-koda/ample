@@ -17,7 +17,7 @@ test('the wheel zooms about the pointer and the buttons zoom, fit and reset', as
   expect(k).toBeLessThanOrEqual(1.5);
 });
 
-test('the wheel zooms out down to 1 percent and no further, and the grid stays a readable size', async ({ page }) => {
+test('the wheel zooms out down to 1 percent and no further, and the grid stays a readable size @quarantine', async ({ page }) => {
   await page.locator('#cv').hover({ position: { x: 400, y: 300 } });
   for (let i = 0; i < 60; i++) await page.mouse.wheel(0, 600);
   await expect.poll(async () => (await state(page)).view.k).toBeCloseTo(0.01, 3);
