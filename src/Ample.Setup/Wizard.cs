@@ -27,7 +27,9 @@ namespace Ample.Setup
         private static readonly Color Bad = Color.FromArgb(255, 107, 129);
 
         private readonly string mode;
-        private readonly bool runtimeOk;
+        private readonly bool runtimeOk;           // a .NET 9 Desktop Runtime the programs can use now: the installed one, or the runtime bundle next to them
+        private readonly bool globalRuntimeOk;     // the .NET 9 Desktop Runtime that is installed on the computer
+        private readonly bool bundlePresent;       // the runtime bundle (the folder runtime) is installed next to the programs
         private readonly string installFolder;
         private readonly string ample;
         private readonly string hubPath;
@@ -54,6 +56,8 @@ namespace Ample.Setup
         private readonly Label healthStatus = new Label();
         private readonly ProgressBar healthBar = new ProgressBar();
         private readonly FlowLayoutPanel healthRows = new FlowLayoutPanel();
+        private readonly FlowLayoutPanel extraRows = new FlowLayoutPanel();
+        private Control extrasPage;
         private readonly List<CheckBox> fixBoxes = new List<CheckBox>();
         private readonly CheckBox startAmple = new CheckBox();
         private readonly CheckBox startHub = new CheckBox();
@@ -78,8 +82,11 @@ namespace Ample.Setup
         internal Wizard(string mode, bool runtimeOk)
         {
             this.mode = mode;
-            this.runtimeOk = runtimeOk;
             installFolder = Path.GetFullPath(AppDomain.CurrentDomain.BaseDirectory).TrimEnd(Path.DirectorySeparatorChar);   // Ample.Setup.exe sits next to ample.exe
+            // the runtime bundle (the folder runtime next to the programs, made by "ample packs install dotnet-runtime") is searched by Stairway and the hub before the installed .NET
+            bundlePresent = File.Exists(Path.Combine(installFolder, "runtime", "bundle.json"));
+            globalRuntimeOk = runtimeOk;
+            this.runtimeOk = runtimeOk || bundlePresent;
             ample = Path.Combine(installFolder, "ample.exe");
             hubPath = Path.Combine(installFolder, "hub", "Ample.Hub.exe");
             hubPresent = File.Exists(hubPath);
@@ -113,6 +120,7 @@ namespace Ample.Setup
             // the sign-in is the one of the web studio's server: without the web studio the page is not shown (it is still made, so that its controls hold the current setting and nothing changes)
             signInPage = SignInPage(); if (webPresent) pages.Add(signInPage);
             healthPage = HealthPage(); pages.Add(healthPage);
+            extrasPage = ExtrasPage(); pages.Add(extrasPage);
             packsPage = PacksPage(); pages.Add(packsPage);
             actionsPage = ActionsPage(); pages.Add(actionsPage);
             resultPage = ResultPage(); pages.Add(resultPage);
@@ -200,7 +208,8 @@ namespace Ample.Setup
             foreach (Button b in new[] { copyReport, recheck })
             {
                 b.FlatStyle = FlatStyle.Flat; b.BackColor = Card; b.ForeColor = Ink; b.FlatAppearance.BorderColor = Accent;
-                b.Height = 24; b.Width = 96; b.Top = 0;
+                // tall enough for the whole line with its descenders (g j p q y) and accents, also at 125% and 150% scaling: the height follows the font, not a fixed number
+                b.Height = Math.Max(30, TextRenderer.MeasureText("Agjpqy ÉÅ", Font).Height + 12); b.Width = 96; b.Top = 0;
             }
             copyReport.Text = "Copy report"; copyReport.Left = 330; recheck.Text = "Recheck"; recheck.Left = 432;
             copyReport.Click += (s, e) =>
@@ -211,6 +220,27 @@ namespace Ample.Setup
             recheck.Click += async (s, e) => await RunDoctorAsync();
             p.Controls.AddRange(new Control[] { healthStatus, healthBar, healthRows, copyReport, recheck });
             return p;
+        }
+
+        // The optional extras (Audiveris, the General MIDI sound font, the assistant's browser) have their own page: they are not things that are wrong, and each shows its version
+        private Control ExtrasPage()
+        {
+            Panel p = new Panel();
+            p.Controls.Add(new Label { Text = "Extras", Font = new Font("Segoe UI Semibold", 11f), AutoSize = true, ForeColor = Ink, Location = new Point(0, 0) });
+            p.Controls.Add(new Label
+            {
+                Text = "Optional: tick what AMPLE may download or update for you.", AutoSize = false,
+                Size = new Size(528, 24), Location = new Point(0, 28), ForeColor = Ink,
+            });
+            extraRows.Location = new Point(0, 56); extraRows.Size = new Size(528, 202); extraRows.AutoScroll = true; extraRows.FlowDirection = FlowDirection.TopDown; extraRows.WrapContents = false;
+            p.Controls.Add(extraRows);
+            return p;
+        }
+
+        private static bool IsExtra(Finding f)
+        {
+            return f.Name.StartsWith("Audiveris", StringComparison.Ordinal) || f.Name.StartsWith("General MIDI sound font", StringComparison.Ordinal)
+                || f.Name.StartsWith("assistant browser", StringComparison.Ordinal);
         }
 
         private Control ActionsPage()
@@ -234,13 +264,20 @@ namespace Ample.Setup
                   Text = "The tray hub is not part of this installation (Ample.Hub.exe was not found next to this setup), so it cannot be started from here."
                   });
             else if (hubPresent && !runtimeOk)
-                p.Controls.Add(new Label { AutoSize = false, Size = new Size(520, 60), Location = new Point(0, 76), ForeColor = Warn, Text = "The tray hub needs the .NET 9 Desktop Runtime, which is not installed. The check on the previous page can install it for all users (that asks for administrator permission); then start the hub from the Start menu." });
+                p.Controls.Add(new Label
+                {
+                    AutoSize = false, Size = new Size(520, 60), Location = new Point(0, 76), ForeColor = Warn,
+                    Text = "The tray hub needs the .NET 9 Desktop Runtime, which is not installed. The check on the previous page can install it "
+                        + "for all users (that asks for administrator permission) or download the runtime bundle (no administrator permission); "
+                        + "then start the hub from the Start menu.",
+                });
             if (nativePresent && !runtimeOk && !hubPresent)
                 p.Controls.Add(new Label
                 {
                     AutoSize = false, Size = new Size(520, 60), Location = new Point(0, webPresent ? 120 : 76), ForeColor = Warn,
                     Text = "The Windows studio (Stairway) needs the .NET 9 Desktop Runtime, which is not installed. The check on the previous page can install it "
-                        + "for all users (that asks for administrator permission); then start Stairway from the Start menu.",
+                        + "for all users (that asks for administrator permission) or download the runtime bundle (no administrator permission); "
+                        + "then start Stairway from the Start menu.",
                 });
             return p;
         }
@@ -280,11 +317,11 @@ namespace Ample.Setup
                 restartRecommendation = recommended;
             }
 
-            if (current == healthPage && !healthStarted) { healthStarted = true; _ = RunDoctorAsync(); }
+            if ((current == healthPage || current == extrasPage) && !healthStarted) { healthStarted = true; _ = RunDoctorAsync(); }
             if (packsGate.ShouldStart(current == packsPage)) { _ = LoadPacksAsync(); }
             back.Visible = index > 0 && !finished && current != resultPage;
             next.Text = finished ? "Close" : current == actionsPage ? "Finish" : "Next";
-            next.Enabled = (current != resultPage || finished) && !(current == healthPage && healthBusy)
+            next.Enabled = (current != resultPage || finished) && !((current == healthPage || current == extrasPage) && healthBusy)
                 && !(current == packsPage && packsGate.Loading);
             cancel.Visible = !finished;
             UpdateShield();
@@ -309,7 +346,8 @@ namespace Ample.Setup
             if (pages[page] == signInPage && !ValidSignIn()) return;
             if (pages[page] == packsPage && !ConfirmPackRemoval()) return;
             if (pages[page] != actionsPage) { Go(page + 1); return; }
-            // the actions page: run the steps
+            // the actions page: run the steps (after a last word about a missing runtime)
+            if (!ConfirmNoRuntime()) { Go(Math.Max(0, pages.IndexOf(healthPage))); return; }
             Go(pages.Count - 1);
             next.Enabled = false; back.Visible = false;
             cancel.Text = "Stop"; running = true; stopRequested = false; runCancel = new System.Threading.CancellationTokenSource();
@@ -354,11 +392,14 @@ namespace Ample.Setup
             List<Finding> findings = await Task.Run(() => ReadFindings());
             healthRows.SuspendLayout();
             healthRows.Controls.Clear();
+            extraRows.SuspendLayout();
+            extraRows.Controls.Clear();
             fixBoxes.Clear();
             healthReport.Clear();
             foreach (Finding f in findings) AddRow(f);
             foreach (CheckBox b in fixBoxes) { bool was; if (before.TryGetValue(((Fix)b.Tag).Key, out was)) b.Checked = was; }
             healthRows.ResumeLayout();
+            extraRows.ResumeLayout();
             healthBar.Visible = false;
             recheck.Enabled = true;
             HashSet<string> nowOpen = new HashSet<string>(findings.Where(f => f.Level != "ok").Select(f => f.Name), StringComparer.Ordinal);
@@ -371,10 +412,10 @@ namespace Ample.Setup
 
             lastOpen = nowOpen;
             // the sound packs are optional downloads (and removals): they are not "things to look at"
-            Func<Finding, bool> isPack = x => x.Name.StartsWith("sound pack:", StringComparison.Ordinal);
+            Func<Finding, bool> isPack = x => x.Name.StartsWith("sound pack:", StringComparison.Ordinal) || IsExtra(x);   // the extras have their own page
             int open = findings.Count(f => f.Level != "ok" && !isPack(f)), fixable = findings.Count(f => f.Level != "ok" && f.Fix != null && !isPack(f));
             int packs = findings.Count(isPack);
-            string packNote = packs > 0 ? " Sound packs: optional, below." : "";
+            string packNote = packs > 0 ? " Extras: optional, on the next page." : "";
             healthStatus.Text = (open == 0 ? "Everything AMPLE needs is in place." : open + " thing(s) to look at" + (fixable > 0 ? "; tick what AMPLE may fix for you." : ".")) + packNote;
             healthBusy = false;
             Show(page);
@@ -406,7 +447,14 @@ namespace Ample.Setup
                     var d = (Dictionary<string, object>)o;
                     Finding f = new Finding { Level = Field(d, "level"), Name = Field(d, "name"), Detail = Field(d, "detail"), Hint = Field(d, "hint") };
                     if (d.ContainsKey("fix") && d["fix"] is Dictionary<string, object> fx)
-                        f.Fix = new Fix { Kind = Field(fx, "kind"), Id = Field(fx, "id"), Title = Field(fx, "title"), Scope = Field(fx, "scope").Length > 0 ? Field(fx, "scope") : null, SizeMb = fx.ContainsKey("sizeMb") ? Convert.ToInt32(fx["sizeMb"]) : 0, Admin = fx.ContainsKey("admin") && Convert.ToBoolean(fx["admin"]) };
+                        f.Fix = new Fix
+                        {
+                            Kind = Field(fx, "kind"), Id = Field(fx, "id"), Title = Field(fx, "title"),
+                            Scope = Field(fx, "scope").Length > 0 ? Field(fx, "scope") : null,
+                            SizeMb = fx.ContainsKey("sizeMb") ? Convert.ToInt32(fx["sizeMb"]) : 0,
+                            Admin = fx.ContainsKey("admin") && Convert.ToBoolean(fx["admin"]),
+                            Preselect = fx.ContainsKey("preselect") && Convert.ToBoolean(fx["preselect"]),
+                        };
                     // ffmpeg is how the web studio exports mp3; the Windows studio has its own encoder (LAME, next to it): without the web studio it is not a thing to fix
                     if (!webPresent && f.Name.StartsWith("ffmpeg", StringComparison.Ordinal)) continue;
                     list.Add(f);
@@ -421,18 +469,77 @@ namespace Ample.Setup
                 });
             }
 
-            if ((hubPresent || nativePresent) && !runtimeOk)
-                list.Add(new Finding
-                {
-                    Level = "missing", Name = ".NET 9 Desktop Runtime",
-                    Detail = (hubPresent && nativePresent ? "the tray hub and the Windows studio (Stairway) need it"
-                        : nativePresent ? "the Windows studio (Stairway) needs it" : "the tray hub needs it") + " and it is not installed",
-                    Hint = "",
-                    Fix = new Fix { Kind = "winget", Id = "Microsoft.DotNet.DesktopRuntime.9", Scope = "machine", Admin = true, SizeMb = 60, Title = "Install the .NET 9 Desktop Runtime for all users with winget" },
-                });
+            if (hubPresent || nativePresent) list.AddRange(RuntimeFindings());
             return list;
         }
 
+        // The runtime the tray hub and Stairway need. Missing: two ways to get it, pick one (the installed runtime needs administrator permission; the bundle does not and
+        // lives in a folder next to the programs). Installed and a bundle too: the bundle is used first, so offer to update it or to remove it.
+        private List<Finding> RuntimeFindings()
+        {
+            List<Finding> rows = new List<Finding>();
+            string who = hubPresent && nativePresent ? "the tray hub and the Windows studio (Stairway)" : nativePresent ? "the Windows studio (Stairway)" : "the tray hub";
+            if (!globalRuntimeOk && !bundlePresent)
+            {
+                rows.Add(new Finding
+                {
+                    Level = "missing", Name = ".NET 9 Desktop Runtime",
+                    Detail = who + " need" + (hubPresent && nativePresent ? "" : "s") + " it and it is not installed. Choose one of the two ways below.",
+                    Hint = "",
+                    Fix = new Fix { Kind = "winget", Id = "Microsoft.DotNet.DesktopRuntime.9", Scope = "machine", Admin = true, SizeMb = 60, Title = "Install the .NET 9 Desktop Runtime for all users with winget" },
+                });
+                rows.Add(new Finding
+                {
+                    Level = "note", Name = "or without administrator permission", Detail = "a runtime bundle is kept in the AMPLE folder and used by AMPLE only", Hint = "",
+                    Fix = new Fix { Kind = "pack", Id = "dotnet-runtime", SizeMb = 72, Title = "Download the .NET runtime bundle into the AMPLE folder" },
+                });
+            }
+            else if (bundlePresent && !globalRuntimeOk)
+            {
+                rows.Add(new Finding { Level = "ok", Name = ".NET runtime bundle", Detail = "installed in the AMPLE folder: " + who + " use it", Hint = "" });
+            }
+            else if (bundlePresent)
+            {
+                rows.Add(new Finding
+                {
+                    Level = "note", Name = ".NET runtime bundle and .NET 9 Desktop Runtime",
+                    Detail = "both are installed. " + who + " use the bundle in the AMPLE folder first. You can keep it, update it, or remove it and use the installed runtime.",
+                    Hint = "",
+                    Fix = new Fix { Kind = "pack", Id = "dotnet-runtime", SizeMb = 72, Title = "Update the .NET runtime bundle and keep using it" },
+                });
+                rows.Add(new Finding
+                {
+                    Level = "ok", Name = "remove the bundle", Detail = "frees about 170 MB", Hint = "",
+                    Fix = new Fix { Kind = "pack-remove", Id = "dotnet-runtime", Title = "Remove the .NET runtime bundle (the installed runtime is used)" },
+                });
+            }
+
+            return rows;
+        }
+
+        private static bool IsRuntimeFix(Fix fix)
+        {
+            return fix != null && (fix.Id == "dotnet-runtime" || fix.Id == "Microsoft.DotNet.DesktopRuntime.9");
+        }
+
+        // a runtime choice is one choice: ticking one of its boxes unticks the others
+        private void KeepOneRuntimeChoice(CheckBox ticked)
+        {
+            if (!ticked.Checked) return;
+            foreach (CheckBox other in fixBoxes)
+                if (other != ticked && IsRuntimeFix((Fix)other.Tag)) other.Checked = false;
+        }
+
+        // Finish: no runtime and none chosen means Stairway and the hub will not start; the person may still go on, or go back
+        private bool ConfirmNoRuntime()
+        {
+            if ((!hubPresent && !nativePresent) || runtimeOk || SelectedFixes.Any(IsRuntimeFix)) return true;
+            string who = hubPresent && nativePresent ? "The tray hub and the Windows studio (Stairway) cannot" : nativePresent ? "The Windows studio (Stairway) cannot" : "The tray hub cannot";
+            return MessageBox.Show(this,
+                who + " start without the .NET 9 Desktop Runtime, and none is installed or chosen.\r\n\r\n"
+                + "Go back to choose how to get it (install it, or download the runtime bundle), or finish without it.\r\n\r\nFinish without a runtime?",
+                "AMPLE setup", MessageBoxButtons.YesNo, MessageBoxIcon.Warning, MessageBoxDefaultButton.Button2) == DialogResult.Yes;
+        }
         private static string Field(Dictionary<string, object> d, string key) { return d.ContainsKey(key) && d[key] != null ? Convert.ToString(d[key]) : string.Empty; }
 
         private void AddRow(Finding f)
@@ -441,7 +548,9 @@ namespace Ample.Setup
             string glyph = f.Level == "ok" ? "✓" : f.Level == "note" ? "i" : "✕";
             string detail = f.Detail;
             bool choice = f.Fix != null && (f.Level != "ok" || f.Fix.Kind == "pack-remove");   // a sound pack that is installed offers its removal (unticked)
-            string text = f.Name + (detail.Length > 0 && f.Level != "ok" ? ": " + detail : "")
+            // an extra that is installed says which version it is (the detail of the three is the version, or a short line with it); the other fine rows stay short
+            bool extra = IsExtra(f);
+            string text = f.Name + (detail.Length > 0 && (f.Level != "ok" || extra) ? ": " + detail : "")
                 + (f.Hint.Length > 0 && f.Level != "ok" ? "\r\nHint: " + f.Hint : "");
             healthReport.AppendLine("[" + f.Level + "] " + text.Replace("\r\n", " | "));
             int textHeight = Math.Max(22, TextRenderer.MeasureText(text, Font, new Size(478, 0), TextFormatFlags.WordBreak).Height + 4);
@@ -461,14 +570,15 @@ namespace Ample.Setup
                     Tag = f.Fix, AutoSize = false, Size = new Size(476, 40), Location = new Point(22, textHeight + 2),
                     CheckAlign = ContentAlignment.TopLeft, TextAlign = ContentAlignment.TopLeft,
                     ForeColor = f.Fix.Admin ? Warn : Ink,
-                    Checked = f.Fix.Kind == "pack" && f.Fix.Id == "soundfont",
+                    Checked = (f.Fix.Kind == "pack" && f.Fix.Id == "soundfont") || f.Fix.Preselect,
                 };
                 box.CheckedChanged += (s, e) => UpdateShield();
+                if (IsRuntimeFix(f.Fix)) box.CheckedChanged += (s, e) => KeepOneRuntimeChoice(box);
                 fixBoxes.Add(box);
                 row.Controls.Add(box);
             }
 
-            healthRows.Controls.Add(row);
+            (IsExtra(f) ? extraRows : healthRows).Controls.Add(row);
         }
 
         // ---- the steps, with live progress ----

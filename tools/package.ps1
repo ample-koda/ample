@@ -26,16 +26,16 @@ $metrics = Join-Path $dist 'package-metrics.tsv'
 
 # A zip made with .NET, so that a Linux zip keeps its Unix modes (Compress-Archive stores none, and `unzip` then gives a program that cannot be run).
 # The entries are the top-level folder itself and everything below it, with '/' separators. Modes (Linux only): the program, the Node program of a pack and *.sh 0755, other files 0644, folders 0755.
-function New-ZipTree([string] $Folder, [string] $ZipPath, [bool] $UnixModes) {
+function New-ZipTree([string] $Folder, [string] $ZipPath, [bool] $UnixModes, [bool] $Flat = $false) {
   Add-Type -AssemblyName System.IO.Compression.FileSystem
   $Folder = (Resolve-Path -LiteralPath $Folder).Path.TrimEnd('\', '/')
-  $parent = Split-Path -Parent $Folder
+  $parent = if ($Flat) { $Folder } else { Split-Path -Parent $Folder }   # Flat: the entries start inside the folder, not with its name
   if (Test-Path -LiteralPath $ZipPath) { Remove-Item -LiteralPath $ZipPath -Force }
   $stream = [IO.File]::Open($ZipPath, [IO.FileMode]::CreateNew)
   try {
     $zip = New-Object IO.Compression.ZipArchive($stream, [IO.Compression.ZipArchiveMode]::Create)
     try {
-      $items = @(Get-Item -LiteralPath $Folder -Force) + @(Get-ChildItem -LiteralPath $Folder -Recurse -Force)
+      $items = @(if (-not $Flat) { Get-Item -LiteralPath $Folder -Force }) + @(Get-ChildItem -LiteralPath $Folder -Recurse -Force)
       foreach ($item in $items) {
         if (($item.Attributes -band [IO.FileAttributes]::ReparsePoint) -ne 0) { throw "Refusing to pack a link: $($item.FullName)" }
         $name = $item.FullName.Substring($parent.Length + 1).Replace('\', '/')
@@ -128,6 +128,19 @@ foreach ($rid in $Runtimes) {
     Copy-Item -LiteralPath (Join-Path $driverSource "node\$nodeFolder") -Destination (Join-Path $target 'node') -Recurse
     Copy-Item -LiteralPath (Join-Path $driverSource 'package') -Destination $target -Recurse
     New-ZipTree $target (Join-Path $dist "ample-koda-browser-$rid.zip") ($rid -like 'linux-*')   # the node program of a Linux pack keeps its mode too (the installer also sets it)
+    Remove-Item -LiteralPath $stage -Recurse -Force
+  }
+}
+
+# The optional pack dotnet-runtime: the .NET host and the two runtimes of the installed SDK (Microsoft.NETCore.App and Microsoft.WindowsDesktop.App) for a person who has no
+# .NET 9 Desktop Runtime and cannot install one; `ample packs install dotnet-runtime` fetches it through the release manifest into the folder "runtime" next to the programs.
+if ($Runtimes -contains 'win-x64') {
+  Step 'dotnet-runtime win-x64' {
+    $dotnetRoot = Split-Path -Parent (Get-Command dotnet).Source
+    $stage = Join-Path $dist 'stage-dotnet-runtime'
+    $bundleScript = Join-Path (Join-Path (Join-Path (Split-Path -Parent $PSScriptRoot) 'install') 'msi') 'build-runtime-bundle.ps1'
+    & $bundleScript -Out $stage -From $dotnetRoot
+    New-ZipTree $stage (Join-Path $dist 'ample-dotnet-runtime-win-x64.zip') $false $true
     Remove-Item -LiteralPath $stage -Recurse -Force
   }
 }

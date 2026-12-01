@@ -13,6 +13,28 @@ public static class AudiverisLocator
         ? Path.GetFullPath(value)
         : Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "ample");
 
+    /// <summary>
+    /// The version that <c>ample packs install audiveris</c> wrote into installed.json when it unpacked Audiveris, or null (no marker, or a version that is not a short plain
+    /// number such as 5.3.1 or 5.10.0-rc1).
+    /// </summary>
+    public static string? InstalledVersion(string? home = null)
+    {
+        try
+        {
+            string marker = Path.Combine(home ?? DefaultHome(), "audiveris", "installed.json");
+            if (!File.Exists(marker) || new FileInfo(marker).Length > 64 * 1024) return null;
+            using JsonDocument json = JsonDocument.Parse(File.ReadAllText(marker));
+            if (!json.RootElement.TryGetProperty("version", out JsonElement element) || element.ValueKind != JsonValueKind.String) return null;
+            string text = element.GetString() ?? string.Empty;
+            bool plain = text.Length is > 0 and <= 30 && char.IsAsciiDigit(text[0]) && text.All(c => char.IsAsciiLetterOrDigit(c) || c is '.' or '-' or '+');
+            return plain ? text : null;
+        }
+        catch (Exception ex) when (ex is IOException or JsonException or UnauthorizedAccessException or ArgumentException)
+        {
+            return null;
+        }
+    }
+
     /// <summary>The Audiveris program of the pack in this AMPLE folder, or null when it is not installed (or its file is gone).</summary>
     public static string? FindExe(string? home = null)
     {

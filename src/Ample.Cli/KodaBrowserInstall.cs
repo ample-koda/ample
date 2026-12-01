@@ -16,6 +16,7 @@ namespace Ample.Cli;
 internal static class KodaBrowserInstall
 {
     internal const string AssetPrefix = "ample-koda-browser-";
+    internal const string VersionStampName = ".ample-version";
     internal const long MaxPackBytes = 400L * 1024 * 1024;
     internal const long MaxUnpackedBytes = 1024L * 1024 * 1024;
 
@@ -117,6 +118,9 @@ internal static class KodaBrowserInstall
                 output.WriteLine(problem + " Nothing was installed.");
                 return 1;
             }
+
+            // the version of AMPLE that installed it: the Tune-up offers an update when the installed AMPLE is newer (see AssistantCheck.BrowserStatus)
+            File.WriteAllText(Path.Combine(stage, VersionStampName), version);
 
             // 4. switch: the old pack (if any) is moved aside first and removed only when the new one is in place
             string? old = null;
@@ -239,7 +243,7 @@ internal static class KodaBrowserInstall
         }
     }
 
-    private static async Task<bool> TryFetchAsync(TextWriter output, string url, string destination, long maxBytes, CancellationToken token)
+    internal static async Task<bool> TryFetchAsync(TextWriter output, string url, string destination, long maxBytes, CancellationToken token)
     {
         try
         {
@@ -303,7 +307,7 @@ internal static class KodaBrowserInstall
         }
     }
 
-    private static async Task<byte[]> HashAsync(string path, CancellationToken token)
+    internal static async Task<byte[]> HashAsync(string path, CancellationToken token)
     {
         await using FileStream stream = File.OpenRead(path);
         return await SHA256.HashDataAsync(stream, token);

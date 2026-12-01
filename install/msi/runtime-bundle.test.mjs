@@ -75,3 +75,14 @@ test('a bundle made from an installed .NET holds the host and both runtimes, and
     rmSync(parent, { recursive: true, force: true });
   }
 });
+
+test('an uninstall removes the runtime bundle through ample, and an update keeps it', () => {
+  const wxs = read('./Package.wxs');
+  const gate = 'REMOVE=&quot;ALL&quot; AND NOT UPGRADINGPRODUCTCODE';
+  // the data of the action is the ample.exe of the package itself, and the action runs only on a real uninstall, before the files are removed
+  assert.match(wxs, /<SetProperty Id="RemoveRuntimeBundle" Value="\[INSTALLFOLDER\]ample\.exe"[^>]*Condition="REMOVE=&quot;ALL&quot; AND NOT UPGRADINGPRODUCTCODE"/);
+  assert.ok(wxs.includes(`<Custom Action="RemoveRuntimeBundle" Before="RemoveFiles" Condition="${gate}" />`));
+  const code = read('./CustomActions/AmpleCa.cs');
+  assert.ok(code.includes('"packs remove dotnet-runtime"'));
+  assert.ok(code.includes('"ample.exe"'));   // it runs nothing but the ample.exe of the package
+});

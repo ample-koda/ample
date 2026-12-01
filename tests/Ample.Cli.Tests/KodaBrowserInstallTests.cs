@@ -75,6 +75,8 @@ public sealed class KodaBrowserInstallTests : IDisposable
         Assert.Equal(0, code);
         Assert.True(Installed(), text);
         Assert.Empty(Leftovers());
+        // the version of AMPLE that installed it is kept, so a later AMPLE can tell that the pack is out of date
+        Assert.Equal("9.9.9", File.ReadAllText(Path.Combine(folder, "home", "koda-browser", KodaBrowserInstall.VersionStampName)));
     }
 
     [Fact]

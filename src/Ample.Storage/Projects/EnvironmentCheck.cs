@@ -140,6 +140,12 @@ public static class EnvironmentCheck
         // 2b. Audiveris (optional: PDF/image score import via optical music recognition)
         list.Add(Probe("Audiveris (score PDF/image import)", Environment.GetEnvironmentVariable("AMPLE_AUDIVERIS") is { Length: > 0 } configured ? configured : AudiverisLocator.FindExe() ?? "Audiveris", "-version", "Audiveris (audiveris.org, the reader of sheet music in a PDF or a picture) is not installed. It is only needed for ample_import_score on a PDF or image: run `ample packs install audiveris` (the setup wizard and the installer offer it), or install it yourself and set AMPLE_AUDIVERIS to its executable."));
 
+        // the program only says its name here; the version is the one that ample wrote when it unpacked Audiveris (installed.json)
+        if (list[^1].Ok && AudiverisLocator.InstalledVersion() is { } audiverisVersion)
+        {
+            list[^1] = list[^1] with { Detail = $"version {audiverisVersion}" };
+        }
+
         // 2c. MuseScore (optional: MuseScore/Guitar Pro/Capella/Overture score import)
         list.Add(Probe("MuseScore (score file conversion)", Environment.GetEnvironmentVariable("AMPLE_MUSESCORE") is { Length: > 0 } configuredMuseScore ? configuredMuseScore : "MuseScore4", "-v", "MuseScore (musescore.org) is not found on the PATH. This is only needed for ample_import_score on a .mscz, Guitar Pro, Capella or Overture file: install MuseScore and set AMPLE_MUSESCORE to its executable, or put it on the PATH."));
 
@@ -177,8 +183,9 @@ public static class EnvironmentCheck
         string[] roots = [Path.Combine(programFolder, "audio-packs"), Path.Combine(AppContext.BaseDirectory, "..", "..", "..", "..", "..", "audio-packs"), Path.Combine(Environment.GetEnvironmentVariable("LOCALAPPDATA") ?? string.Empty, "ample", "audio-packs")];
         bool font = Ample.Audio.IO.AmpleHome.LookupPackFile(Ample.Audio.IO.AmpleHome.DefaultPath(), null, projectRoot ?? Directory.GetCurrentDirectory(), "licensed/musescore-general/MuseScore_General.sf2").Path is not null
             || roots.Any(r => Directory.Exists(Path.Combine(r, "licensed", "musescore-general")) || Directory.Exists(Path.Combine(r, "free", "musescore-general")));
+        string? fontVersion = font ? SoundFontVersion([.. roots, Path.Combine(Ample.Audio.IO.AmpleHome.DefaultPath(), "audio-packs")]) : null;
         list.Add(font
-            ? new EnvironmentFinding("General MIDI sound font", true, "pack musescore-general found", string.Empty)
+            ? new EnvironmentFinding("General MIDI sound font", true, "pack musescore-general found" + (fontVersion is null ? string.Empty : $" (version {fontVersion})"), string.Empty)
             : new EnvironmentFinding("General MIDI sound font", false, "pack musescore-general was not found", "gm blocks need it. Fetch it with: ample packs install soundfont   (or set AMPLE_PACKS to the folder that holds it)."));
 
         // 5. free disk space where the project lives
@@ -240,6 +247,46 @@ public static class EnvironmentCheck
             default:
                 return null;
         }
+    }
+
+    /// <summary>
+    /// The version of the installed MuseScore General sound font, read from the line "Current version: 0.2 ..." of the licence file that comes with it (the first pack folder
+    /// that has one), or null when no such line is found. Only the first 8 KB of the file are read.
+    /// </summary>
+    public static string? SoundFontVersion(IEnumerable<string> packRoots)
+    {
+        foreach (string root in packRoots)
+        {
+            foreach (string tier in new[] { "licensed", "free" })
+            {
+                try
+                {
+                    string file = Path.Combine(root, tier, "musescore-general", "MuseScore_General_License.md");
+                    if (!File.Exists(file)) continue;
+                    using StreamReader reader = new(file);
+                    char[] buffer = new char[8192];
+                    string text = new(buffer, 0, reader.Read(buffer, 0, buffer.Length));
+                    const string label = "Current version:";
+                    int at = text.IndexOf(label, StringComparison.OrdinalIgnoreCase);
+                    if (at < 0) continue;
+                    string rest = text[(at + label.Length)..].TrimStart(' ', '\t');
+                    int end = 0;
+                    while (end < rest.Length && end < 20 && (char.IsAsciiDigit(rest[end]) || rest[end] == '.')) end++;
+                    string version = rest[..end].TrimEnd('.');
+                    if (version.Length > 0 && char.IsAsciiDigit(version[0])) return version;
+                }
+                catch (IOException)
+                {
+                    // an unreadable licence file only means that no version is shown
+                }
+                catch (UnauthorizedAccessException)
+                {
+                    // the same
+                }
+            }
+        }
+
+        return null;
     }
 
     /// <summary>
