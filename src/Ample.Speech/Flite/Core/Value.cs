@@ -272,7 +272,7 @@ internal static class Values
         return unchecked((int)value);
     }
 
-    private static readonly Regex DecimalPrefix = new(@"\A[ \t\n\v\f\r]*[+-]?(?:[0-9]+\.?[0-9]*|\.[0-9]+)(?:[eE][+-]?[0-9]+)?", RegexOptions.CultureInvariant);
+    private static readonly Regex DecimalPrefix = new(@"\A[ \t\n\v\f\r]*[+-]?(?:[0-9]+\.?[0-9]*|\.[0-9]+)(?:[eE][+-]?[0-9]+)?", RegexOptions.CultureInvariant, TimeSpan.FromSeconds(1));
 
     /// <summary>
     /// <c>atof</c> of the C library for decimal numbers: blanks, a sign, digits with an optional point and exponent, then anything.
@@ -280,8 +280,15 @@ internal static class Values
     /// </summary>
     public static double Atof(string s)
     {
-        Match m = DecimalPrefix.Match(s);
-        return m.Success && double.TryParse(m.Value, NumberStyles.Float, CultureInfo.InvariantCulture, out double d) ? d : 0.0;
+        try
+        {
+            Match m = DecimalPrefix.Match(s);
+            return m.Success && double.TryParse(m.Value, NumberStyles.Float, CultureInfo.InvariantCulture, out double d) ? d : 0.0;
+        }
+        catch (RegexMatchTimeoutException)
+        {
+            return 0.0;   // no number read in time is "no match", as for atof
+        }
     }
 
     /// <summary>ASCII lower case of <c>cst_downcase</c> (the C locale: only A to Z change).</summary>

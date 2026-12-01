@@ -85,4 +85,24 @@ public class FliteHardeningTests(ITestOutputHelper output)
     [InlineData("4294967297", 1)]
     [InlineData("", 0)]
     public void Atoi_follows_strtol_and_keeps_the_low_32_bits(string text, int expected) => Assert.Equal(expected, Ample.Speech.Flite.Text.ByteText.Atoi(text));
+
+    [Theory]
+    [InlineData("12.5kg", 12.5)]
+    [InlineData("  -3e2x", -300.0)]
+    [InlineData("abc", 0.0)]
+    public void Atof_reads_the_decimal_prefix(string text, double expected) => Assert.Equal(expected, Ample.Speech.Flite.Core.Values.Atof(text));
+
+    [Fact]
+    public void Atof_of_a_hostile_long_text_is_read_in_bounded_time_and_never_throws()
+    {
+        Stopwatch watch = Stopwatch.StartNew();
+        double digits = Ample.Speech.Flite.Core.Values.Atof(new string('9', 200_000) + "x");
+        double blanks = Ample.Speech.Flite.Core.Values.Atof(new string(' ', 200_000) + "x");
+        double dots = Ample.Speech.Flite.Core.Values.Atof(new string('.', 200_000));
+        watch.Stop();
+        Assert.True(double.IsFinite(digits) || double.IsInfinity(digits));
+        Assert.Equal(0.0, blanks);
+        Assert.Equal(0.0, dots);
+        Assert.True(watch.ElapsedMilliseconds < 5000, "took " + watch.ElapsedMilliseconds + " ms");
+    }
 }
