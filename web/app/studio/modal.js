@@ -68,7 +68,7 @@ let topZ = 40, cascade = 0;
 
 function numericValue(value, unit) {
   const text = String(value).trim().replace(unit || '\u0000', '').trim();
-  return /^[-+]?(?:\d+\.?\d*|\.\d+)$/.test(text) ? Number(text) : null;
+  return /^[-+]?(?:\d+(?:\.\d*)?|\.\d+)$/.test(text) ? Number(text) : null;
 }
 
 function panelState(state) {

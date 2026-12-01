@@ -23,7 +23,7 @@ export function panPoints(text, samplesPerBar, rate, decibels = false) {
   if (!call) return null;
   const parts = call[2].split(',').map((p) => p.trim()).filter((p) => p !== '');
   // a level in decibels keeps its decimals; a pan stays a whole number
-  const level = (text) => (/^[+-]?(\d+\.?\d*|\.\d+)$/.test(text) ? Math.round(Number(text) * 100) / 100 : null);
+  const level = (text) => (/^[+-]?(\d+(?:\.\d*)?|\.\d+)$/.test(text) ? Math.round(Number(text) * 100) / 100 : null);
   const value = (p) => { const text = p.replace(/dB/g, '').trim(); return decibels ? level(text) : wholeNumber(text, true); };
   if (call[1] === 'auto') {
     const points = [];
@@ -32,7 +32,7 @@ export function panPoints(text, samplesPerBar, rate, decibels = false) {
       if (colon <= 0) return null;
       let position = part.slice(0, colon).trim(); const seconds = /s$/i.test(position);
       if (seconds) position = position.slice(0, -1).trim();
-      const at = /^[+-]?(\d+\.?\d*|\.\d+)(e[+-]?\d+)?$/i.test(position) ? Number(position) : NaN, v = value(part.slice(colon + 1));
+      const at = /^[+-]?(\d+(?:\.\d*)?|\.\d+)(e[+-]?\d+)?$/i.test(position) ? Number(position) : NaN, v = value(part.slice(colon + 1));
       if (!Number.isFinite(at) || at < 0 || (!seconds && at < 1) || v === null) return null;
       points.push({ sample: seconds ? Math.round(at * rate) : Math.round((at - 1) * samplesPerBar), value: v });
     }

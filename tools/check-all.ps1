@@ -36,7 +36,7 @@ try {
     # the release build leaves Perform out: it must compile on its own and must not hold it
     $plain = Join-Path ([IO.Path]::GetTempPath()) ('ample-stairway-plain-' + [Guid]::NewGuid().ToString('N'))
     try {
-      dotnet build (Join-Path $repositoryRoot 'src/Ample.Stairway/Ample.Stairway.csproj') -o $plain -nologo -v q
+      dotnet build (Join-Path $repositoryRoot 'src/Ample.Stairway/Ample.Stairway.csproj') -c Release -o $plain -nologo -v q
       if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
       $bytes = [Text.Encoding]::ASCII.GetString([IO.File]::ReadAllBytes((Join-Path $plain 'Ample.Stairway.dll')))
       if ($bytes.Contains('PerformanceWindow')) { Write-Error 'Stairway still holds Perform.'; exit 1 }
