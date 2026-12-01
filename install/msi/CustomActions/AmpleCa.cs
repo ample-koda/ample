@@ -113,21 +113,10 @@ namespace Ample.Msi
             try
             {
                 if (exe.Length == 0 || !string.Equals(Path.GetFileName(exe), "ample.exe", StringComparison.OrdinalIgnoreCase) || !File.Exists(exe)) return ActionResult.Success;
-                ProcessStartInfo start = new ProcessStartInfo(exe, "packs remove dotnet-runtime")
-                {
-                    UseShellExecute = false,
-                    CreateNoWindow = true,
-                    RedirectStandardOutput = true,
-                    RedirectStandardError = true,
-                    StandardOutputEncoding = Encoding.UTF8,
-                };
-                using (Process process = Process.Start(start))
-                {
-                    string text = process.StandardOutput.ReadToEnd();
-                    string error = process.StandardError.ReadToEnd();
-                    if (!process.WaitForExit(60000)) { try { process.Kill(); } catch (InvalidOperationException) { } }
-                    session.Log("AmpleCa: packs remove dotnet-runtime: " + (text + " " + error).Trim());
-                }
+                ProcessStartInfo start = new ProcessStartInfo(exe, "packs remove dotnet-runtime") { StandardOutputEncoding = Encoding.UTF8 };
+                BoundedProcess.Result result = BoundedProcess.Run(start, 60000);   // a hung ample.exe is stopped after 60 seconds, with what it started
+                if (result.TimedOut) session.Log("AmpleCa: packs remove dotnet-runtime did not finish in 60 seconds and was stopped");
+                session.Log("AmpleCa: packs remove dotnet-runtime: " + (result.Output + " " + result.Error).Trim());
             }
             catch (Exception ex)
             {
