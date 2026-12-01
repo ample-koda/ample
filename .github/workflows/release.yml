@@ -109,12 +109,18 @@ jobs:
       - name: Build the tray hub and the setup wizard
         shell: pwsh
         run: ./install/msi/build-hub.ps1 -Out (Join-Path $env:RUNNER_TEMP 'hub')
+      - name: Build the Windows studio (Stairway) for the MSI
+        shell: pwsh
+        run: |
+          # framework dependent, the LAME dll next to it; the folder does not exist yet (the script refuses a folder with something in it)
+          ./install/msi/build-studio.ps1 -Out (Join-Path $env:RUNNER_TEMP 'stairway')
+          if ($LASTEXITCODE -ne 0) { throw 'the Windows studio (Stairway) did not build' }
       - name: Build the MSI from the Windows zip
         shell: pwsh
         env:
           VERSION: ${{ needs.build.outputs.version }}
         run: |
-          ./install/msi/build-msi.ps1 -Zip "dist/ample-$env:VERSION-win-x64.zip" -Out "dist/ample-$env:VERSION-win-x64.msi" -Wix (Join-Path $env:RUNNER_TEMP 'wix\wix.exe') -HubDir (Join-Path $env:RUNNER_TEMP 'hub')
+          ./install/msi/build-msi.ps1 -Zip "dist/ample-$env:VERSION-win-x64.zip" -Out "dist/ample-$env:VERSION-win-x64.msi" -Wix (Join-Path $env:RUNNER_TEMP 'wix\wix.exe') -HubDir (Join-Path $env:RUNNER_TEMP 'hub') -StudioDir (Join-Path $env:RUNNER_TEMP 'stairway')
       - name: Test the MSI (silent install without extras, run, uninstall, nothing left)
         shell: pwsh
         env:
@@ -126,6 +132,10 @@ jobs:
           if ($p.ExitCode -ne 0) { throw "install failed: $($p.ExitCode)" }
           & "$dir\ample.exe" --version
           if ($LASTEXITCODE -ne 0) { throw 'the installed program does not run' }
+          # the Windows studio (Stairway) is a feature of the same MSI: it is in the install folder with the LAME dll next to it (it is not started here: it needs a desktop)
+          foreach ($file in 'Ample.Stairway.exe', 'libmp3lame.64.dll') {
+            if (-not (Test-Path -LiteralPath (Join-Path $dir $file))) { throw "the Windows studio (Stairway) is not installed: $file is missing" }
+          }
           $p = Start-Process msiexec -ArgumentList '/x', "`"$msi`"", '/qn' -Wait -PassThru
           if ($p.ExitCode -ne 0) { throw "uninstall failed: $($p.ExitCode)" }
           if (Test-Path -LiteralPath $dir) { throw "the uninstall left $dir behind" }

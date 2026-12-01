@@ -7,9 +7,15 @@
   (the General MIDI SoundFont: on by default; the browser pack of the assistant, koda-browser: off by default).
   A failure of such a download does not fail the install: the command "ample doctor" says what is missing.
   The installer starts nothing: no service, no network port, no sign-in.
-  Build: install/msi/build-msi.ps1 (WiX 6). Variables: Version (a.b.c), SourceDir (the unpacked win-x64 folder).
+  The program comes in three features (decision Z130), all in the same install folder: Program (the core: the ample command, spec, docs,
+  plug-ins, the licences; it cannot be left out), Web (the web studio and its Start menu entry, with the tray hub below it) and Native (the native
+  Windows Studio, Ample.Stairway.exe with its dlls and the LAME dll of the MP3 export). At least one of Web and Native must stay: the feature page
+  does not go on without one (AmpleUI.wxs), and a silent install without one is refused after costing (StudioCheck.wxi is the rule).
+  Build: install/msi/build-msi.ps1 (WiX 6). Variables: Version (a.b.c), SourceDir (the unpacked win-x64 folder), HasHub, HasNative,
+  StudioDir (the staged files of the native Studio).
 -->
-<Wix xmlns="http://wixtoolset.org/schemas/v4/wxs" xmlns:ui="http://wixtoolset.org/schemas/v4/wxs/ui" xmlns:util="http://wixtoolset.org/schemas/v4/wxs/util">
+<Wix xmlns="http://wixtoolset.org/schemas/v4/wxs" xmlns:util="http://wixtoolset.org/schemas/v4/wxs/util">
+  <?include StudioCheck.wxi ?>
   <Package Name="AMPLE" Manufacturer="AMPLE" Version="$(Version)" UpgradeCode="6f1d0a52-8a5e-4c43-9d1b-3c2f7e8b9a10"
            Scope="perUser" Language="1033" Compressed="yes" InstallerVersion="500">
     <SummaryInformation Description="AMPLE (beta): songs as reproducible text" />
@@ -31,15 +37,18 @@
         <Directory Id="AmpleFolder" Name="AMPLE">
           <Directory Id="INSTALLFOLDER" Name="msi">
             <Directory Id="HUBFOLDER" Name="hub" />
+            <Directory Id="WEBFOLDER" Name="web" />
           </Directory>
         </Directory>
       </Directory>
     </StandardDirectory>
 
-    <Feature Id="Program" Title="AMPLE program and studio" Level="1" AllowAbsent="no" AllowAdvertise="no"
-             Description="The ample command, the studio, the documentation and the plug-ins that come with AMPLE.">
+    <!-- the core keeps the Id "Program" of the earlier versions, so a major upgrade carries its state over -->
+    <Feature Id="Program" Title="AMPLE core" Level="1" AllowAbsent="no" AllowAdvertise="no"
+             Description="The ample command, the documentation, the plug-ins and the licences that come with AMPLE. Both studios need it.">
       <Files Include="$(SourceDir)\**">
         <Exclude Files="$(SourceDir)\hub\**" />
+        <Exclude Files="$(SourceDir)\web\**" />
       </Files>
 <?if $(HasHub) = 1?>
       <Component Id="SettingsShortcutComponent" Directory="AmpleMenuFolder" Guid="c8f2d3e4-5a6b-4c7d-8e9f-1a2b3c4d5e6f">
@@ -48,6 +57,11 @@
         <RegistryValue Root="HKCU" Key="Software\AMPLE\msi" Name="menu-settings" Type="integer" Value="1" KeyPath="yes" />
       </Component>
 <?endif?>
+    </Feature>
+
+    <Feature Id="Web" Title="Web studio" Level="1" AllowAdvertise="no"
+             Description="The studio in your browser: the ample command serves it on this computer only. With the tray hub below it, a tray icon starts and stops it.">
+      <Files Include="$(SourceDir)\web\**" Directory="WEBFOLDER" />
       <!-- The Start menu entry for the studio must not depend on the optional tray hub. Without the hub the entry starts the server for the
            most recent project and opens the studio through the ample command (it needs neither the tray nor the .NET Desktop Runtime).
            When the hub is installed, its own entry "AMPLE" (in the Hub feature) is the one that is shown. -->
@@ -64,7 +78,6 @@
         <RegistryValue Root="HKCU" Key="Software\AMPLE\msi" Name="menu-studio-cli" Type="integer" Value="1" KeyPath="yes" />
       </Component>
 <?endif?>
-    </Feature>
 
 <?if $(HasHub) = 1?>
     <Feature Id="Hub" Title="Tray hub" Level="1" AllowAdvertise="no"
@@ -81,6 +94,22 @@
           <RegistryValue Root="HKCU" Key="Software\Microsoft\Windows\CurrentVersion\Run" Name="AMPLE Hub" Type="string" Value="&quot;[HUBFOLDER]Ample.Hub.exe&quot;" KeyPath="yes" />
         </Component>
       </Feature>
+    </Feature>
+<?endif?>
+    </Feature>
+
+<?if $(HasNative) = 1?>
+    <!-- The native Windows Studio (plan/native-studio-packaging.md, Z129): in the same folder as the ample command, because it reads spec/ and the
+         help pages there (StudioSession.FindAmpleRoot). It needs the .NET 9 Desktop Runtime, as the tray hub does. libmp3lame.64.dll (LAME,
+         LGPL-2.1, Z128) is a separate file next to Ample.Stairway.exe that the person may replace; its licence text is LICENSES\lgpl-2.1.txt of the core. -->
+    <Feature Id="Native" Title="Windows studio (Stairway) [alpha]" Level="1" AllowAdvertise="no"
+             Description="The AMPLE Studio as a Windows program: edits, builds and plays a song without a browser or a server. Needs the .NET 9 Desktop Runtime; the setup after the install says if it is missing.">
+      <Files Include="$(StudioDir)\**" Directory="INSTALLFOLDER" />
+      <Component Id="NativeShortcutComponent" Directory="AmpleMenuFolder" Guid="a9a3eeab-3938-4e87-8bc2-a6f0f627bd0b">
+        <Shortcut Id="NativeShortcut" Name="AMPLE Stairway (alpha)" Description="Stairway, the AMPLE Studio as a Windows program" Target="[INSTALLFOLDER]Ample.Stairway.exe" WorkingDirectory="INSTALLFOLDER" />
+        <RemoveFolder Id="RemoveAmpleMenuFolder4" On="uninstall" />
+        <RegistryValue Root="HKCU" Key="Software\AMPLE\msi" Name="menu-native" Type="integer" Value="1" KeyPath="yes" />
+      </Component>
     </Feature>
 <?endif?>
 
@@ -127,16 +156,8 @@
 <?if $(HasHub) = 1?>
     <!-- After the wizard: the mini wizard (Ample.Setup.exe) offers the sign-in and the actions. Never in a silent install (no UI sequence, no exit dialog). -->
     <Property Id="SETUPMODE" Value="fresh" />
-    <Property Id="HUB_RUNTIME" Value="missing" />
     <SetProperty Id="SETUPMODE" Value="update" After="FindRelatedProducts" Sequence="both" Condition="WIX_UPGRADE_DETECTED" />
-    <CustomAction Id="DetectRuntime" DllEntry="DetectDesktopRuntime" Execute="immediate" Return="ignore" BinaryRef="AmpleCa" />
     <CustomAction Id="LaunchSetup" Directory="INSTALLFOLDER" ExeCommand="&quot;[INSTALLFOLDER]Ample.Setup.exe&quot; --mode [SETUPMODE] --runtime [HUB_RUNTIME]" Return="asyncNoWait" />
-    <InstallUISequence>
-      <Custom Action="DetectRuntime" After="CostFinalize" Condition="NOT Installed" />
-    </InstallUISequence>
-    <InstallExecuteSequence>
-      <Custom Action="DetectRuntime" After="CostFinalize" Condition="NOT Installed" />
-    </InstallExecuteSequence>
     <Property Id="WIXUI_EXITDIALOGOPTIONALCHECKBOXTEXT" Value="Open the AMPLE setup (recommended)" />
     <Property Id="WIXUI_EXITDIALOGOPTIONALCHECKBOX" Value="1" />
     <UI>
@@ -144,9 +165,33 @@
     </UI>
 <?endif?>
 
+    <!-- Z130: an install keeps at least one studio. The wizard does not go on without one (AmpleUI.wxs); a silent install (msiexec /qn ADDLOCAL=Program,
+         or REMOVE=Web,Native) is refused here, once the feature states are known (after CostFinalize), before anything is changed. An uninstall
+         (REMOVE=ALL) is never refused. -->
+    <!-- The .NET 9 Desktop Runtime (the native Studio and the tray hub need it): the MSI never installs it (the setup program, install/bundle, can).
+         The MSI on its own looks whether it is there (HUB_RUNTIME, also read by the mini wizard) and, when Native is installed without it, says so on
+         the last page and in the log. AMPLE_RUNTIME_CHOICE comes from the setup program ("auto" or "self"); empty when the MSI runs on its own. -->
+    <Property Id="HUB_RUNTIME" Value="missing" />
+    <CustomAction Id="DetectRuntime" DllEntry="DetectDesktopRuntime" Execute="immediate" Return="ignore" BinaryRef="AmpleCa" />
+    <InstallUISequence>
+      <Custom Action="DetectRuntime" After="CostFinalize" Condition="NOT REMOVE~=&quot;ALL&quot;" />
+    </InstallUISequence>
+    <InstallExecuteSequence>
+      <Custom Action="DetectRuntime" After="NeedOneStudio" Condition="NOT REMOVE~=&quot;ALL&quot;" />
+    </InstallExecuteSequence>
+<?if $(HasNative) = 1?>
+    <SetProperty Id="WIXUI_EXITDIALOGOPTIONALTEXT" Value="!(loc.RuntimeMissingText)" Before="ExecuteAction" Sequence="ui"
+                 Condition="HUB_RUNTIME = &quot;missing&quot; AND &amp;Native=3" />
+<?endif?>
+
+    <CustomAction Id="NeedOneStudio" Error="!(loc.NeedOneStudio)" />
+    <InstallExecuteSequence>
+      <Custom Action="NeedOneStudio" After="CostFinalize" Condition="NOT (REMOVE~=&quot;ALL&quot;) AND NOT ($(StudioChosen))" />
+    </InstallExecuteSequence>
+
     <WixVariable Id="WixUILicenseRtf" Value="license.rtf" />
     <WixVariable Id="WixUIDialogBmp" Value="dialog.bmp" />
     <WixVariable Id="WixUIBannerBmp" Value="banner.bmp" />
-    <ui:WixUI Id="WixUI_FeatureTree" />
+    <UIRef Id="WixUI_AmpleFeatureTree" />
   </Package>
 </Wix>

@@ -22,13 +22,13 @@ function featureText(id) {
   throw new Error(`feature ${id} is not closed`);
 }
 
-test('the mandatory program feature has a studio entry that does not need the tray hub', () => {
-  const program = featureText('Program');
+test('the web feature has a studio entry that does not need the tray hub', () => {
+  const program = featureText('Web');
   assert.match(program, /<Shortcut Id="StudioCliShortcut"[^>]*Target="\[INSTALLFOLDER\]ample\.exe"[^>]*Arguments="open --last"/);
   assert.doesNotMatch(program.match(/<Shortcut Id="StudioCliShortcut"[^>]*>/)[0], /Ample\.Hub\.exe/);
 });
 
-test('the program feature cannot be left out, so the studio entry is always possible', () => {
+test('the core feature cannot be left out (both studios read its spec and docs)', () => {
   assert.match(featureText('Program').split('\n')[0], /AllowAbsent="no"/);
 });
 
