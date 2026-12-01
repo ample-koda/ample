@@ -91,7 +91,7 @@ public static partial class AssistantSessionStore
     /// <summary>Whether a text is a task id (the name of a work folder).</summary>
     /// <param name="id">The text.</param>
     /// <returns>True for 12 lower-case hexadecimal characters.</returns>
-    public static bool IsId(string? id) => id is not null && IdShape().IsMatch(id);
+    public static bool IsId(string? id) => id is not null && SafeRegex.IsMatch(IdShape(), id);
 
     /// <summary>Reads the saved conversations; a missing or broken file gives none, a session whose values do not hold or whose copy is gone is left out.</summary>
     /// <param name="workFolder">The assistant's work folder.</param>
@@ -150,7 +150,7 @@ public static partial class AssistantSessionStore
 
     private static string Cut(string text) => text.Length > MaxText ? text[..MaxText] : text;
 
-    [GeneratedRegex(@"^[0-9a-f]{12}\z", RegexOptions.CultureInvariant)]
+    [GeneratedRegex(@"^[0-9a-f]{12}\z", RegexOptions.CultureInvariant, matchTimeoutMilliseconds: 1000)]
     private static partial Regex IdShape();
 }
 

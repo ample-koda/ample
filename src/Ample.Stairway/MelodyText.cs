@@ -79,7 +79,7 @@ public static partial class MelodyText
     /// <returns>The pitch, or null.</returns>
     public static int? MidiOf(string name)
     {
-        Match m = NoteName().Match((name ?? string.Empty).Trim());
+        Match m = SafeRegex.Match(NoteName(), (name ?? string.Empty).Trim());
         if (!m.Success || !int.TryParse(m.Groups[3].Value, NumberStyles.AllowLeadingSign, CultureInfo.InvariantCulture, out int octave) || octave is < -2 or > 9) return null;
         return (12 * (octave + 1)) + PitchClass(m.Groups[1].Value + m.Groups[2].Value);
     }
@@ -106,7 +106,7 @@ public static partial class MelodyText
         double at = 0, trailing = 0;
         foreach (string word in body.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries))
         {
-            Match note = NoteWord().Match(word), rest = RestWord().Match(word);
+            Match note = SafeRegex.Match(NoteWord(), word), rest = SafeRegex.Match(RestWord(), word);
             if (note.Success && MidiOf(note.Groups[1].Value + note.Groups[2].Value + note.Groups[3].Value) is { } midi
                 && Number(note.Groups[4], 1) is { } length && (!note.Groups[5].Success || Velocity(note.Groups[5].Value) is not null))
             {
@@ -119,7 +119,7 @@ public static partial class MelodyText
                 at += restLength;
                 trailing += restLength;
             }
-            else if (MarkWord().IsMatch(word))
+            else if (SafeRegex.IsMatch(MarkWord(), word))
             {
                 marks.Add(new MelodyMark(at, word.ToLowerInvariant()));
             }
@@ -216,7 +216,7 @@ public static partial class MelodyText
     /// <returns>The chord.</returns>
     public static ChordWord ParseChord(string word)
     {
-        Match m = ChordName().Match(word ?? string.Empty);
+        Match m = SafeRegex.Match(ChordName(), word ?? string.Empty);
         if (!m.Success || !Qualities.ContainsKey(m.Groups[3].Value)) return new ChordWord(string.Empty, string.Empty, string.Empty, word ?? string.Empty);
         string bass = m.Groups[4].Success ? char.ToUpperInvariant(m.Groups[4].Value[0]) + m.Groups[4].Value[1..] : string.Empty;
         return new ChordWord(char.ToUpperInvariant(m.Groups[1].Value[0]) + m.Groups[2].Value, m.Groups[3].Value, bass);
@@ -314,18 +314,18 @@ public static partial class MelodyText
 
     private static int? Velocity(string text) => int.TryParse(text, NumberStyles.None, CultureInfo.InvariantCulture, out int v) && v is >= 0 and <= 127 ? v : null;
 
-    [GeneratedRegex(@"^([a-gA-G])([#b]?)(-?\d+)$")]
+    [GeneratedRegex(@"^([a-gA-G])([#b]?)(-?\d+)$", RegexOptions.None, matchTimeoutMilliseconds: 1000)]
     private static partial Regex NoteName();
 
-    [GeneratedRegex(@"^([a-gA-G])([#b]?)(-?\d+)(?::(\d+(?:\.\d+)?|\.\d+))?(?::(\d+))?$")]
+    [GeneratedRegex(@"^([a-gA-G])([#b]?)(-?\d+)(?::(\d+(?:\.\d+)?|\.\d+))?(?::(\d+))?$", RegexOptions.None, matchTimeoutMilliseconds: 1000)]
     private static partial Regex NoteWord();
 
-    [GeneratedRegex(@"^[rR](?::(\d+(?:\.\d+)?|\.\d+))?$")]
+    [GeneratedRegex(@"^[rR](?::(\d+(?:\.\d+)?|\.\d+))?$", RegexOptions.None, matchTimeoutMilliseconds: 1000)]
     private static partial Regex RestWord();
 
-    [GeneratedRegex("^(pp|p|mp|mf|f|ff|<|>)$", RegexOptions.IgnoreCase)]
+    [GeneratedRegex("^(pp|p|mp|mf|f|ff|<|>)$", RegexOptions.IgnoreCase, matchTimeoutMilliseconds: 1000)]
     private static partial Regex MarkWord();
 
-    [GeneratedRegex("^([A-Ga-g])([#b]?)([^/]*)(?:/([A-Ga-g][#b]?))?$")]
+    [GeneratedRegex("^([A-Ga-g])([#b]?)([^/]*)(?:/([A-Ga-g][#b]?))?$", RegexOptions.None, matchTimeoutMilliseconds: 1000)]
     private static partial Regex ChordName();
 }

@@ -80,7 +80,7 @@ public static partial class DocTip
     public static DocTipContent Read(string markdown)
     {
         List<DocBlock> blocks = [.. Blocks(markdown)];
-        int at = blocks.FindIndex(b => b.Kind == "p" && b.Parts.Count == 1 && KindLine().IsMatch(b.Parts[0].Text));
+        int at = blocks.FindIndex(b => b.Kind == "p" && b.Parts.Count == 1 && SafeRegex.IsMatch(KindLine(), b.Parts[0].Text));
         if (at < 0) return new DocTipContent(null, blocks);
         string text = blocks[at].Parts[0].Text;
         int colon = text.IndexOf(": ", StringComparison.Ordinal);
@@ -100,7 +100,7 @@ public static partial class DocTip
     public static DocTipContent? ForBlockType(string markdown, IReadOnlyDictionary<string, Ample.Language.TemplateSpec> templates)
     {
         ArgumentNullException.ThrowIfNull(templates);
-        Match m = BlockTypeLine().Match(markdown ?? string.Empty);
+        Match m = SafeRegex.Match(BlockTypeLine(), markdown ?? string.Empty);
         if (!m.Success || !templates.TryGetValue(m.Groups["id"].Value, out Ample.Language.TemplateSpec? t) || t.Title != m.Groups["title"].Value) return null;
         string rest = markdown![m.Length..];
         int end = rest.IndexOf("\n\n", StringComparison.Ordinal);
@@ -127,7 +127,7 @@ public static partial class DocTip
     private static List<DocPart> Inline(string text)
     {
         List<DocPart> parts = [];
-        foreach (string piece in InlineSplit().Split(text).Where(p => p.Length > 0))
+        foreach (string piece in SafeRegex.Split(InlineSplit(), text).Where(p => p.Length > 0))
         {
             if (piece.Length >= 2 && piece[0] == '`' && piece[^1] == '`') parts.Add(new DocPart(piece[1..^1], Code: true));
             else if (piece.Length >= 4 && piece.StartsWith("**", StringComparison.Ordinal) && piece.EndsWith("**", StringComparison.Ordinal)) parts.Add(new DocPart(piece[2..^2], Bold: true));
@@ -137,12 +137,13 @@ public static partial class DocTip
         return parts;
     }
 
-    [GeneratedRegex(@"^(?:(?<name>[^\n:]+): )?(?<title>[^\n(]+?) \((?<id>[A-Za-z0-9_.\-]+), version (?<ver>[^)\n]+)\)\. ")]
+    [GeneratedRegex(@"^(?:(?<name>[^\n:]+): )?(?<title>[^\n(]+?) \((?<id>[A-Za-z0-9_.\-]+), version (?<ver>[^)\n]+)\)\. ", RegexOptions.None, matchTimeoutMilliseconds: 1000)]
     private static partial Regex BlockTypeLine();
 
-    [GeneratedRegex(@"(`[^`]+`|\*\*[^*]+\*\*)")]
+    [GeneratedRegex(@"(`[^`]+`|\*\*[^*]+\*\*)", RegexOptions.None, matchTimeoutMilliseconds: 1000)]
     private static partial Regex InlineSplit();
 
-    [GeneratedRegex(@"^(helper \(pure\)|dynamic helper(: .*)?|constant|type alias|Built in\.|let|var|parameter|loop variable|property|input|output|component(?: · .*)?)$", RegexOptions.Singleline)]
+    [GeneratedRegex(@"^(helper \(pure\)|dynamic helper(: .*)?|constant|type alias|Built in\.|let|var|parameter|loop variable|property|input|output|component(?: · .*)?)$",
+        RegexOptions.Singleline, matchTimeoutMilliseconds: 1000)]
     private static partial Regex KindLine();
 }

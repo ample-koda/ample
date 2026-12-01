@@ -22,7 +22,7 @@ public static partial class ListenHighlight
     public static (int From, int To, int Open, string Type)? BlockSpan(string text, string name)
     {
         ArgumentNullException.ThrowIfNull(text);
-        foreach (Match m in Declaration().Matches(text))
+        foreach (Match m in SafeRegex.Matches(Declaration(), text))
         {
             string found = m.Groups[1].Value;
             if (found.StartsWith('"'))
@@ -81,11 +81,11 @@ public static partial class ListenHighlight
         int offset = span.Open + 1;
         foreach (string line in text[(span.Open + 1)..(span.To - 1)].Split('\n'))
         {
-            Match m = NotesLine().Match(line);
+            Match m = SafeRegex.Match(NotesLine(), line);
             if (m.Success)
             {
                 string value = m.Groups[2].Value.Trim();
-                bool literal = LiteralValue().IsMatch(value) && HasNote().IsMatch(value) && !value.Contains("|>", StringComparison.Ordinal) && !value.Contains('(');
+                bool literal = SafeRegex.IsMatch(LiteralValue(), value) && SafeRegex.IsMatch(HasNote(), value) && !value.Contains("|>", StringComparison.Ordinal) && !value.Contains('(');
                 found.Add((offset + m.Groups[1].Length, offset + line.Length, literal));
             }
 
@@ -102,7 +102,7 @@ public static partial class ListenHighlight
         List<ListenMark> found = [];
         string segment = text[line.From..line.To];
         double clipBar = songBar - (clipFirstBar - 1);
-        foreach (Match m in Note().Matches(segment))
+        foreach (Match m in SafeRegex.Matches(Note(), segment))
         {
             double bar = Number(m.Groups[2].Value), beat = Number(m.Groups[3].Value), length = Number(m.Groups[4].Value);
             double start = bar + (beat / quartersPerBar), end = start + (length / quartersPerBar);
@@ -138,10 +138,10 @@ public static partial class ListenHighlight
         foreach ((string word, int from, int to) in line)
         {
             string[] parts = word.ToLowerInvariant().Split(':');
-            if (parts.Length == 1 && Dynamics.IsMatch(parts[0])) continue;
+            if (parts.Length == 1 && SafeRegex.IsMatch(Dynamics, parts[0])) continue;
             double beats = parts.Length > 1 && double.TryParse(parts[1], NumberStyles.Float, CultureInfo.InvariantCulture, out double b) && b > 0 ? b : 1;
             int barIndex = (int)Math.Floor(at / quartersPerBar);
-            bool isNote = parts[0] != "r" && NoteName().IsMatch(parts[0]);
+            bool isNote = parts[0] != "r" && SafeRegex.IsMatch(NoteName(), parts[0]);
             double end = at + Math.Min(beats, (quartersPerBar * (barIndex + 1)) - at);
             if (isNote && now >= at && now < end) return [new ListenMark(from, to, true)];
             if (now < at) return [];
@@ -181,11 +181,13 @@ public static partial class ListenHighlight
 
     private static List<(string Word, int From, int To)>? Words((int From, int To, string Text) line, string keyword)
     {
-        Match m = Regex.Match(line.Text, "^(\\s*)" + Regex.Escape(keyword) + "\\s+(.*)$", RegexOptions.None, TimeSpan.FromMilliseconds(100));
+        Match m;
+        try { m = Regex.Match(line.Text, "^(\\s*)" + Regex.Escape(keyword) + "\\s+(.*)$", RegexOptions.None, TimeSpan.FromMilliseconds(100)); }
+        catch (RegexMatchTimeoutException) { return null; }   // too slow to read: the line gets no marks
         if (!m.Success) return null;
         List<(string, int, int)> words = [];
         int start = line.From + line.Text.Length - m.Groups[2].Length;
-        foreach (Match w in WordPattern().Matches(m.Groups[2].Value))
+        foreach (Match w in SafeRegex.Matches(WordPattern(), m.Groups[2].Value))
         {
             if (w.Value.StartsWith('#')) break;
             words.Add((w.Value, start + w.Index, start + w.Index + w.Length));
@@ -196,27 +198,27 @@ public static partial class ListenHighlight
 
     private static double Number(string s) => double.Parse(s, NumberStyles.Float, CultureInfo.InvariantCulture);
 
-    [GeneratedRegex("^[\\t ]*[A-Za-z0-9_.-]+\\s+(\"(?:\\\\.|[^\"\\\\])*\"|[A-Za-z0-9_-]+)[^\\n]*\\{", RegexOptions.Multiline)]
+    [GeneratedRegex("^[\\t ]*[A-Za-z0-9_.-]+\\s+(\"(?:\\\\.|[^\"\\\\])*\"|[A-Za-z0-9_-]+)[^\\n]*\\{", RegexOptions.Multiline, matchTimeoutMilliseconds: 1000)]
     private static partial Regex Declaration();
 
-    [GeneratedRegex("(^|[\\s\"])(\\d+):(\\d+(?:\\.\\d+)?):(\\d+(?:\\.\\d+)?):(\\d+):(\\d+)((?::\\d+){0,4}(?:;[^\\s\"]*)?)")]
+    [GeneratedRegex("(^|[\\s\"])(\\d+):(\\d+(?:\\.\\d+)?):(\\d+(?:\\.\\d+)?):(\\d+):(\\d+)((?::\\d+){0,4}(?:;[^\\s\"]*)?)", RegexOptions.None, matchTimeoutMilliseconds: 1000)]
     private static partial Regex Note();
 
-    [GeneratedRegex("^(\\s*)notes\\b\\s*(.*)$")]
+    [GeneratedRegex("^(\\s*)notes\\b\\s*(.*)$", RegexOptions.None, matchTimeoutMilliseconds: 1000)]
     private static partial Regex NotesLine();
 
-    [GeneratedRegex("^\"?[\\d:.;=\\sA-Za-z_-]*\"?$")]
+    [GeneratedRegex("^\"?[\\d:.;=\\sA-Za-z_-]*\"?$", RegexOptions.None, matchTimeoutMilliseconds: 1000)]
     private static partial Regex LiteralValue();
 
-    [GeneratedRegex("\\d+:\\d")]
+    [GeneratedRegex("\\d+:\\d", RegexOptions.None, matchTimeoutMilliseconds: 1000)]
     private static partial Regex HasNote();
 
-    [GeneratedRegex("[^\\s\"]+")]
+    [GeneratedRegex("[^\\s\"]+", RegexOptions.None, matchTimeoutMilliseconds: 1000)]
     private static partial Regex WordPattern();
 
-    [GeneratedRegex("^[a-g](#|b(?=-?\\d))?-?\\d+$")]
+    [GeneratedRegex("^[a-g](#|b(?=-?\\d))?-?\\d+$", RegexOptions.None, matchTimeoutMilliseconds: 1000)]
     private static partial Regex NoteName();
 
-    [GeneratedRegex("^(pp|p|mp|mf|f|ff|<|>)$", RegexOptions.IgnoreCase)]
+    [GeneratedRegex("^(pp|p|mp|mf|f|ff|<|>)$", RegexOptions.IgnoreCase, matchTimeoutMilliseconds: 1000)]
     private static partial Regex DynamicsPattern();
 }
