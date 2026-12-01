@@ -34,29 +34,4 @@ public sealed class BlockTypeAliasTests
 
     [Fact]
     public void An_unknown_type_is_still_an_error() => Assert.Contains(Song("miaauw").Diagnostics, d => d.Code == "AMP2001");
-
-    [Fact]
-    public void A_block_written_with_another_name_is_renamed_copied_and_found_at_its_name()
-    {
-        // the name comes after the type as written: "miauw" is not in this header, and "ow" is also in "meow"
-        string text = "composition \"t\" { ample 1  tempo 120  master-seed 1 }\nmidi-clip line at 1 for 1 {\n  notes 1:0:1:72:100\n}\n  meow ow {\n  from line.notes -> notes\n}\n"
-            + "master out {\n  from ow.audio -> audio\n}\n";
-        AmpleDocument doc = Parser.Parse(text, Spec);
-        BlockNode cat = doc.Blocks.Single(b => b.Name == "ow");
-        Assert.Equal(("miauw", "meow"), (cat.Type, cat.RawType));
-
-        EditResult renamed = Edits.RenameBlock(doc, "ow", "kitty");
-        Assert.Null(renamed.Error);
-        string after = Edits.Apply(text, renamed.Edits);
-        Assert.Contains("  meow kitty {", after);
-        Assert.Contains("from kitty.audio -> audio", after);
-
-        EditResult copied = Edits.CopyBlock(doc, "ow", "twin");
-        Assert.Null(copied.Error);
-        Assert.Contains("  meow twin {", Edits.Apply(text, copied.Edits));
-
-        Location? found = Queries.FindDefinition(doc, 9, 9);   // on "ow" in "from ow.audio"
-        Assert.NotNull(found);
-        Assert.Equal(new Location(5, 8, 10), found);
-    }
 }

@@ -2,6 +2,9 @@ using Ample.Cli;
 
 string? logFile = null;
 bool visible = false;
+// what this build sets up before a command runs (nothing in a build without it)
+Startup.Before(args);
+
 if (args.Length > 0 && args[0] == "serve")
 {
     for (int i = 1; i + 1 < args.Length; i++)

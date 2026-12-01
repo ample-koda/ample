@@ -33,9 +33,9 @@ public sealed record DebugFrame(int Id, string Name, string File, int Line, int 
 public sealed record DebugPause(string Reason, string File, int Line, IReadOnlyList<DebugFrame> Frames);
 
 /// <summary>
-/// The one debugger of a build: it is the hook of the evaluator
+/// The one debugger of a build (plan/visual-studio-integration.md VS06, plan/native-studio-build-log.md BL6): it is the hook of the evaluator
 /// (<see cref="NotePipeline.AmbientDebug"/> or <see cref="NotePipeline.Context.Debug"/>) and decides before each statement of helper code whether the build
-/// waits there (a breakpoint, a step). <c>ample dap</c> and other hosts use it, so a step means the same everywhere.
+/// waits there (a breakpoint, a step). <c>ample dap</c> and the native Studio both use it, so a step means the same in Visual Studio and in the Studio.
 /// The build waits on its own thread; whoever drives the debugger (a DAP client, the Studio window) is never blocked. Only one statement waits at a
 /// time: when blocks are evaluated on several threads, another thread that reaches a stop waits until the first one goes on.
 /// </summary>
@@ -44,18 +44,18 @@ public sealed class BuildDebugger : IDisposable
     private readonly object gate = new();
     private readonly Func<string, string> resolveFile;
     private readonly Action<DebugPause> paused;
-    private readonly Dictionary<string, HashSet<int>> breakpoints = new(Ample.Core.Abstractions.PathNames.Comparer);
-    private readonly Dictionary<string, Dictionary<int, string>> conditions = new(Ample.Core.Abstractions.PathNames.Comparer);
+    private readonly Dictionary<string, HashSet<int>> breakpoints = new(StringComparer.OrdinalIgnoreCase);
+    private readonly Dictionary<string, Dictionary<int, string>> conditions = new(StringComparer.OrdinalIgnoreCase);
     private readonly SemaphoreSlim resume = new(0);
     private readonly SemaphoreSlim single = new(1, 1);
     private readonly CancellationTokenSource abort = new();
-    // a step belongs to the thread that waited when it was asked for: another thread that stops meanwhile (at a breakpoint) neither uses it up nor
-    // takes it over, so after that thread runs on, the stepped thread still stops where its step leads
-    private readonly Dictionary<int, Step> steps = [];
+    private DebugResume mode = DebugResume.Continue;
     private bool entry;
+    private string stepFile = string.Empty;
+    private int stepLine = -1;
+    private int stepDepth = -1;
     private DebugPause? current;
     private int currentDepth;
-    private int currentThread;
     private bool waiting;
 
     /// <summary>Initializes a new instance of the <see cref="BuildDebugger"/> class.</summary>
@@ -87,7 +87,14 @@ public sealed class BuildDebugger : IDisposable
     /// <summary>Makes the build wait at the first statement of helper code it reaches.</summary>
     public void StopOnEntry()
     {
-        lock (gate) entry = true;   // the first statement of any thread
+        lock (gate)
+        {
+            entry = true;
+            mode = DebugResume.StepInto;
+            stepFile = string.Empty;
+            stepLine = -1;
+            stepDepth = -1;
+        }
     }
 
     /// <summary>Sets the breakpoints of one file (replaces what it had; an empty list removes them). It may be called while the build runs or waits.</summary>
@@ -136,8 +143,10 @@ public sealed class BuildDebugger : IDisposable
             if (current is not { } at || !waiting) return;
             waiting = false;
             entry = false;
-            if (how == DebugResume.Continue) steps.Remove(currentThread);
-            else steps[currentThread] = new Step(how, at.File, at.Line, currentDepth);
+            mode = how;
+            stepFile = at.File;
+            stepLine = at.Line;
+            stepDepth = currentDepth;
         }
 
         resume.Release();
@@ -196,21 +205,19 @@ public sealed class BuildDebugger : IDisposable
         if (at.Site is not { } site || abort.IsCancellationRequested) return;
         string file = resolveFile(site.Origin);
         int depth = at.Stack.Count;
-        int thread = Environment.CurrentManagedThreadId;
-        if (ReasonAt(thread, file, site.Line, depth, at.Variables) is null) return;
+        if (ReasonAt(file, site.Line, depth, at.Variables) is null) return;
         single.Wait(abort.Token);   // one waiting statement at a time; a stop is cancelled with the debugging
         try
         {
-            string? reason = ReasonAt(thread, file, site.Line, depth, at.Variables);   // again: a thread that waited first may have changed the steps meanwhile
+            string? reason = ReasonAt(file, site.Line, depth, at.Variables);   // again: the first waiting thread may have changed the mode meanwhile
             if (reason is null) return;
             DebugPause pause = new(reason, file, site.Line, FramesOf(at, resolveFile));
             lock (gate)
             {
                 current = pause;
                 currentDepth = depth;
-                currentThread = thread;
                 waiting = true;
-                steps.Remove(thread);   // a step of this thread is used up by the stop it makes, the steps of other threads stay
+                mode = DebugResume.Continue;   // a step is used up by the stop it makes
                 entry = false;
             }
 
@@ -229,7 +236,7 @@ public sealed class BuildDebugger : IDisposable
         }
     }
 
-    private string? ReasonAt(int thread, string file, int line, int depth, IReadOnlyList<NotePipeline.DebugVariable> variables)
+    private string? ReasonAt(string file, int line, int depth, IReadOnlyList<NotePipeline.DebugVariable> variables)
     {
         lock (gate)
         {
@@ -239,20 +246,16 @@ public sealed class BuildDebugger : IDisposable
                 if (DebugCondition.Holds(condition, variables)) return "breakpoint";
             }
 
-            if (entry) return "entry";
-            if (!steps.TryGetValue(thread, out Step? step)) return null;
-            bool sameLine = depth == step.Depth && line == step.Line && string.Equals(file, step.File, Ample.Core.Abstractions.PathNames.Comparison);
-            bool stops = step.Mode switch
+            bool sameLine = depth == stepDepth && line == stepLine && string.Equals(file, stepFile, StringComparison.OrdinalIgnoreCase);
+            bool stops = mode switch
             {
                 DebugResume.StepInto => !sameLine,
-                DebugResume.StepOver => depth < step.Depth || (depth == step.Depth && !sameLine),
-                DebugResume.StepOut => depth < step.Depth,
+                DebugResume.StepOver => depth < stepDepth || (depth == stepDepth && !sameLine),
+                DebugResume.StepOut => depth < stepDepth,
                 _ => false,
             };
-            return stops ? "step" : null;
+            if (!stops) return null;
+            return entry ? "entry" : "step";
         }
     }
-
-    // a step asked for at a pause: how, and where that pause was (file, line, call depth)
-    private sealed record Step(DebugResume Mode, string File, int Line, int Depth);
 }

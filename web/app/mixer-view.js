@@ -178,7 +178,7 @@ function laneStrip(node, i, ctx) {
     type: 'range', className: 'mixfader', min: '-60', max: '12', step: '0.1', value: String(Number.parseFloat(gains[i]) || 0),
     'aria-label': `${node.id} input ${i + 1} gain${name ? ` (${name})` : ''}`, 'aria-valuetext': `${Number(gains[i]) || 0} dB`,
     title: 'Gain in dB (double-click: 0 dB)' });
-  // while the fader moves it is heard at once when the live chain of this mixer plays; the song is written on release (change)
+  // while the fader moves it is heard at once when the Fuse chain of this mixer plays; the song is written on release (change)
   range.oninput = () => { readout.textContent = `${range.value} dB`; range.setAttribute('aria-valuetext', `${range.value} dB`); const live = [...gains]; live[i] = range.value; chainPreview(node.id, 'gains', `"${live.join(' ')}"`); };
   range.onchange = () => { gains[i] = range.value; writeGains(node, gains); };
   range.ondblclick = () => { range.value = '0'; range.dispatchEvent(new Event('change')); readout.textContent = '0 dB'; };
@@ -277,7 +277,7 @@ function animate() {
     set(bars.left, left); set(bars.right, right);
     const levels = state.playing ? blockLevels() : null;
     for (const m of chanMeters) {
-      const own = chainActive() && m.src ? chainLevels(m.src) : null;   // the live chain taps every input itself, left and right
+      const own = chainActive() && m.src ? chainLevels(m.src) : null;   // the Fuse chain taps every input itself, left and right
       if (own) { paintMeter(m.meter, own.left, own.right, now); continue; }
       const level = levels && m.src ? levels.get(m.src) || 0 : 0;
       paintMeter(m.meter, level, level, now);

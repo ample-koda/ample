@@ -416,7 +416,7 @@ function renderTransport(state) {
     : null;
   if (effectControls) {
     const more = el('details', { className: 'studio-preview-more' });
-    const chain = el('button', { type: 'button', textContent: 'Live chain', 'aria-label': 'Live chain from the built sources to this block', title: 'Loop the built sounds that lead to this block through every effect and mixer on the way, live: tune several blocks while it plays and bypass them one by one' });
+    const chain = el('button', { type: 'button', textContent: 'Fuse', 'aria-label': 'Fuse from the built sources to this block', title: 'Loop the built sounds that lead to this block through every effect and mixer on the way, live: tune several blocks while it plays and bypass them one by one' });
     chain.onclick = () => import('../live-chain.js').then((m) => m.startChain(panel.block));
     const parity = el('button', { type: 'button', textContent: 'Check live vs render', title: 'Plays a test sound through the live version of this block and through the browser render, and says how far apart they are', hidden: !PARITY_TYPES.has(panel.type) });
     const parityBadge = el('span', { className: 'parity-badge', role: 'status', hidden: true });

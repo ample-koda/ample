@@ -11,12 +11,10 @@ internal sealed class InputBlobs(long budgetBytes)
 {
     private readonly ConcurrentDictionary<string, Lazy<Task<byte[]>>> loads = new(StringComparer.Ordinal);
     private long held;
-    // oldest first, under its own lock; each record names the entry it counts, so a record left by a cleared or replaced load removes nothing newer
-    private readonly Queue<(string Id, long Length, Lazy<Task<byte[]>> Entry)> order = new();
-    private int loadsMade;
+    private readonly Queue<(string Id, long Length)> order = new();   // oldest first, under its own lock
 
     /// <summary>How many loads were really made (the rest were served from the bytes already read).</summary>
-    public int LoadsMade => Volatile.Read(ref loadsMade);
+    public int LoadsMade { get; private set; }
 
     /// <summary>
     /// The bytes of a take, read with <paramref name="load"/> when no other block is reading or has just read them. The array is shared: read it, never write into it.
@@ -30,12 +28,7 @@ internal sealed class InputBlobs(long budgetBytes)
     {
         ArgumentNullException.ThrowIfNull(key);
         ArgumentNullException.ThrowIfNull(load);
-        Lazy<Task<byte[]>> entry = loads.GetOrAdd(key, _ =>
-        {
-            Lazy<Task<byte[]>>? made = null;
-            made = new Lazy<Task<byte[]>>(() => Remember(key, made!, load), LazyThreadSafetyMode.ExecutionAndPublication);
-            return made;
-        });
+        Lazy<Task<byte[]>> entry = loads.GetOrAdd(key, _ => new Lazy<Task<byte[]>>(() => Remember(key, load), LazyThreadSafetyMode.ExecutionAndPublication));
         try
         {
             return await entry.Value.WaitAsync(cancellationToken).ConfigureAwait(false);
@@ -47,28 +40,26 @@ internal sealed class InputBlobs(long budgetBytes)
         }
     }
 
-    private async Task<byte[]> Remember(string dataId, Lazy<Task<byte[]>> entry, Func<Task<byte[]>> load)
+    private async Task<byte[]> Remember(string dataId, Func<Task<byte[]>> load)
     {
-        Interlocked.Increment(ref loadsMade);
+        LoadsMade++;
         byte[] bytes = await load().ConfigureAwait(false);
         if (bytes.Length > budgetBytes)
         {
             // too big to keep: the readers that are waiting still get these bytes, a later block reads them again
-            loads.TryRemove(new KeyValuePair<string, Lazy<Task<byte[]>>>(dataId, entry));   // only this load, not a newer one of the same key
+            loads.TryRemove(dataId, out _);
             return bytes;
         }
 
         lock (order)
         {
             // the oldest bytes go first, so the cache of a long session keeps the takes the blocks read last
-            // a load that ends after a Clear (or after its key was loaded again) is no longer the cache's entry: it is handed out but not counted
-            if (!loads.TryGetValue(dataId, out Lazy<Task<byte[]>>? current) || !ReferenceEquals(current, entry)) return bytes;
-            order.Enqueue((dataId, bytes.Length, entry));
+            order.Enqueue((dataId, bytes.Length));
             held += bytes.Length;
             while (held > budgetBytes && order.Count > 1)
             {
-                (string oldId, long oldLength, Lazy<Task<byte[]>> oldEntry) = order.Dequeue();
-                loads.TryRemove(new KeyValuePair<string, Lazy<Task<byte[]>>>(oldId, oldEntry));
+                (string oldId, long oldLength) = order.Dequeue();
+                loads.TryRemove(oldId, out _);
                 held -= oldLength;
             }
         }

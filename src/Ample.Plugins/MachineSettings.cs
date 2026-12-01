@@ -13,7 +13,7 @@ namespace Ample.Plugins;
 public sealed record MachineRequest(string Plugin, IReadOnlyDictionary<string, string> Values, IReadOnlyList<(string Path, string Hash)> Files, string Hash);
 
 /// <summary>
-/// The plugin settings that reach out of a project: a program, a folder of programs or models, or a server that gets the data and the token.
+/// The plugin settings that reach out of a project (security finding 81): a program, a folder of programs or models, or a server that gets the data and the token.
 /// A plugin marks them with <c>"x-machine": true</c> in its settings schema. A song may never set them. A project may, and they count only after a person approved
 /// exactly these values and program files on this machine; the approval is kept in the AMPLE folder of the user, never in a project.
 /// </summary>

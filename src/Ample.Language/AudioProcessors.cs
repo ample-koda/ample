@@ -42,8 +42,8 @@ public static class AudioProcessors
 {
     private static readonly HashSet<string> NotProcessors = new(StringComparer.Ordinal)
     {
-        "group", "bus", "mixer", "join", "master", "send", "splitter", "crossfade", "variants", "import-audio",
-        "ambience", "ace-music", "ai-voice", "voice-clone", "vocoder", "convolution", "delay-llama", "miauw",
+        "group", "bus", "mixer", "join", "master", "send", "splitter", "crossfade", "variants", "import-audio", "ambience", "ace-music", "ai-voice", "voice-clone",
+        "vocoder", "convolution", "delay-llama", "miauw",
     };
 
     private static readonly Dictionary<string, string> Aliases = new(StringComparer.Ordinal) { ["gain"] = "volume" };

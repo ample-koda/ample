@@ -58,6 +58,10 @@ export function initHelpMenu() {
   button.parentElement.addEventListener('keydown', (event) => { if (event.key === 'Escape') { close(); button.focus(); } });
   menu.addEventListener('click', (event) => { if (event.target.closest('[role="menuitem"]')) close(); });   // the switch for text selection stays open: it shows its state
   $('#btn-about').onclick = () => { showAbout(); };
+  const zoom = el('button', { type: 'button', textContent: 'Board zoom…', title: 'How far the board of blocks zooms out and in' });
+  zoom.setAttribute('role', 'menuitem');
+  menu.append(zoom);
+  zoom.onclick = () => import('./board-zoom.js').then((m) => m.showBoardZoomSettings());
   const playlist = $('#btn-playlist-view');
   if (playlist) {
     const sync = () => document.querySelectorAll('[data-playlist-view-state]').forEach((item) => item.setAttribute('aria-checked', String(localStorage.getItem('ample.playlist.on') === '1')));

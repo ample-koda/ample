@@ -24,7 +24,9 @@ public static class LiteWorker
     /// <param name="cancellationToken">Cancelled when the build is given up.</param>
     /// <returns>A task that ends when everything is written.</returns>
     /// <param name="options">The observation options of this build, or null.</param>
-    public static async Task WriteRequestAsync(Stream output, string entry, IReadOnlyList<LiteFile> files, LiteLimits limits, CancellationToken cancellationToken, IReadOnlyDictionary<string, string>? options = null)
+    /// <param name="cacheFolder">The folder of the shared block cache, or null.</param>
+    public static async Task WriteRequestAsync(Stream output, string entry, IReadOnlyList<LiteFile> files, LiteLimits limits,
+        CancellationToken cancellationToken, IReadOnlyDictionary<string, string>? options = null, string? cacheFolder = null)
     {
         ArgumentNullException.ThrowIfNull(output);
         ArgumentNullException.ThrowIfNull(files);
@@ -35,6 +37,7 @@ public static class LiteWorker
             w.Write(entry);
             w.Write(JsonSerializer.Serialize(limits, Json));
             w.Write(JsonSerializer.Serialize(options ?? new Dictionary<string, string>(), Json));   // the observation options of this build
+            w.Write(cacheFolder ?? string.Empty);   // the shared build cache folder of the server, or empty
             w.Write(files.Count);
             foreach (LiteFile file in files)
             {
@@ -66,6 +69,8 @@ public static class LiteWorker
         string entry = reader.ReadString();
         LiteLimits limits = JsonSerializer.Deserialize<LiteLimits>(reader.ReadString(), Json) ?? LiteLimits.Default;
         Dictionary<string, string> options = JsonSerializer.Deserialize<Dictionary<string, string>>(reader.ReadString(), Json) ?? [];
+        string cacheFolder = reader.ReadString();
+        if (cacheFolder.Length > 0 && !LiteBuildCache.IsCacheFolder(cacheFolder)) return 2;
         int count = reader.ReadInt32();
         if (count < 0 || count > limits.FilesAccepted + 8) return 2;
         List<LiteFile> files = new(count);
@@ -90,7 +95,8 @@ public static class LiteWorker
         LiteOutputs kept = new();
         try
         {
-            LiteBuildResult result = await LiteBuilder.BuildAsync(spec, work, entry, files, limits, kept, cancellationToken, (text, fraction) => Send(new { t = "log", text, fraction }), options).ConfigureAwait(false);
+            LiteBuildResult result = await LiteBuilder.BuildAsync(spec, work, entry, files, limits, kept, cancellationToken, (text,
+                fraction) => Send(new { t = "log", text, fraction }), options, cacheFolder.Length > 0 ? cacheFolder : null).ConfigureAwait(false);
             if (result.OutputId is not null && kept.Get(result.OutputId) is { } wav) await File.WriteAllBytesAsync(Path.Combine(work, "out.wav"), wav, cancellationToken).ConfigureAwait(false);
             Send(new { t = "result", result });
         }

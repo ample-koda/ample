@@ -3,7 +3,7 @@ using Ample.Storage.Backup;
 
 namespace Ample.Core.Tests;
 
-/// <summary>A backup or an export takes what is in the project: a link that leads out of it is left out.</summary>
+/// <summary>A backup or an export takes what is in the project: a link that leads out of it is left out (security finding 80).</summary>
 [Trait("Category", "Backup")]
 public sealed class BackupLinkTests : IDisposable
 {

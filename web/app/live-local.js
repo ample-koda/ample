@@ -1,4 +1,4 @@
-// Blocks of the live chain that the browser makes itself instead of looping a built take: the built-in drums, the sampler (its notes pass the five MIDI transforms, which are plain
+// Blocks of the Fuse chain that the browser makes itself instead of looping a built take: the built-in drums, the sampler (its notes pass the five MIDI transforms, which are plain
 // functions of the note list) and the buffer operations cut, fade, shift, reverse and chop. They run on the same libraries as the "Build and play preview" (the exact seeded drums,
 // the sampler worker), so what you hear is that preview's sound; when a knob moves the block is made again and swapped in at the same place of the loop (live-chain.js).
 // Advisory: nothing is written or built here. @ample:live-local
@@ -55,7 +55,7 @@ const samplesPerBar = (rate) => Math.floor(barBeats() * 60 * rate * 1000 / Math.
 /** The bars of the song (the longest block), the same count the "Build and play preview" uses. */
 export const songBars = () => Math.max(0, ...flat().nodes.flatMap((node) => (node.parts?.length ? node.parts.map((part) => part.at + part.length - 1) : [Number(node.params?.bars) || 0]))) || 8;
 
-/** The bars the live chain plays: the song, or a window of the bars that fit the working set (long songs loop that window; the badge says so). */
+/** The bars the Fuse chain plays: the song, or a window of the bars that fit the working set (long songs loop that window; the badge says so). */
 export const liveBars = () => fitLiveBars(songBars(), samplesPerBar(RATE));
 let wanted = 1;
 /** The first bar of the window (1 when the song fits entirely): the loop range start the user chose, kept inside the song. Every live render below starts at this bar. */
@@ -135,7 +135,7 @@ async function sampleOf(file, context) {
 export const drumBars = (node, bars, first = 1) => (node?.parts?.length ? node.parts.flatMap((part) => Array.from({ length: part.length }, (_, k) => part.at + k)) : Array.from({ length: bars }, (_, k) => first + k)).filter((bar) => bar >= first && bar < first + bars);
 const hitBuffers = new Map(), noises = new Map();   // every hit is rendered once: the key is the sound (seed, kind, length, place in the noise), so a pattern change reuses the buffers it shares
 /**
- * The built-in drums as single hits for the live chain: { rate, loop (seconds), hits: [{ at (seconds), kind, samples }] }. The hits are the exact ones of the offline render
+ * The built-in drums as single hits for the Fuse chain: { rate, loop (seconds), hits: [{ at (seconds), kind, samples }] }. The hits are the exact ones of the offline render
  * (drum-core.mjs), so a pattern or song knob only changes which hits play and when; nothing is rendered again for the hits that were heard before.
  */
 export async function drumVoicePlan(item, { paramsOf }) {

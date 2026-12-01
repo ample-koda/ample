@@ -6,7 +6,7 @@ using Ample.Audio.Engine;
 namespace Ample.Plugins.Analysis;
 
 /// <summary>
-/// Runs project stem separation on Faer while keeping validated results in the local analysis cache. Shared by the server route and other hosts
+/// Runs project stem separation on Faer while keeping validated results in the local analysis cache. Shared by the server route and the native Studio
 /// (R5, moved here from Ample.Server so both call the same service); ffmpeg is the one of the machine (the PATH), never named by a project.
 /// </summary>
 public static class FaerSeparation

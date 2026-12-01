@@ -146,42 +146,23 @@ public static partial class BuiltInRenderers
     /// <summary>Gets all built-in renderers, including SF2 General MIDI instruments.</summary>
     public static IReadOnlyList<IBlockRenderer> All { get; } =
     [
-        new MidiClip(),
-        new Midi(),
-        new MidiRender(),
-        new Drums(),
-        new Bass(),
-        new Piano(),
-        new SampledInstruments.Guitar(),
-        new SampledInstruments.Gm(),
-        new MachineExactRenderer(new SampledInstruments.Gm()),
-        new MachineExactRenderer(new MidiRender()),
-        new Mixer("mixer"),
-        new Mixer("bus"),
-        new Master(),
-        new Group(),
-        new Lyrics(),
-        new MoodScene(),
-        new SplitterRenderer(),
-        new SynthRenderer(),
-        new DelayLlamaRenderer(),
-        new MiauwRenderer(),
-        new SpeechRenderer(),
-        new ImportAudioRenderer(),
-        new RegionMergeRenderer(),
-        new OneShotSamplerRenderer(),
-        new SendRenderer(),
-        new FadeRenderer(),
-        new CrossfadeRenderer(),
-        new SequencerRenderer(),
-        .. MidiEffects.All,
-        .. AudioEffects.All,
-        .. ExtraEffects.All,
-        .. ControlBlocks.All,
-        .. TrimBlock.All,
-        .. SilenceBlock.All,
-        .. ClickBlock.All,
-    ];
+        new MidiClip(), new Midi(), new MidiRender(), new Drums(), new Bass(),
+        new Piano(), new SampledInstruments.Guitar(), new SampledInstruments.Gm(), new MachineExactRenderer(new SampledInstruments.Gm()),
+        new MachineExactRenderer(new MidiRender()), new Mixer("mixer"), new Mixer("bus"), new Master(),
+        new Group(), new Lyrics(), new MoodScene(), new SplitterRenderer(), new SynthRenderer(), new DelayLlamaRenderer(), new MiauwRenderer(),
+        new SpeechRenderer(), new ImportAudioRenderer(), new RegionMergeRenderer(), new OneShotSamplerRenderer(), new SendRenderer(),
+        new FadeRenderer(), new CrossfadeRenderer(), new SequencerRenderer(), .. MidiEffects.All, .. AudioEffects.All,
+        .. ExtraEffects.All, .. ControlBlocks.All, .. TrimBlock.All, .. SilenceBlock.All, .. ClickBlock.All, .. Extended()];
+
+    // the renderers this build adds (none in a build without them)
+    private static List<IBlockRenderer> Extended()
+    {
+        List<IBlockRenderer> list = [];
+        AddExtended(list);
+        return list;
+    }
+
+    static partial void AddExtended(List<IBlockRenderer> list);
 
     /// <summary>Parses a chord name (<c>Am</c>, <c>F</c>, <c>C#m</c>, <c>Bb</c>) into a triad of MIDI notes around C3 (<see cref="ClipShorthand.Triad"/>).</summary>
     public static int[] Triad(string chord) => ClipShorthand.Triad(chord);

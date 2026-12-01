@@ -34,7 +34,7 @@ const loudnessLast = { momentary: -Infinity, shortTerm: -Infinity, integrated: -
 let loudnessNode = null;
 let liveEffect = null;
 let auditionBlock = null;
-const externals = new Set();   // other players that share the Stop button (the looping player of the sequencer, the live chain): { playing(), take(), stop(), loading?() }
+const externals = new Set();   // other players that share the Stop button (the looping player of the sequencer, the Fuse chain): { playing(), take(), stop(), loading?() }
 const externalPlaying = () => [...externals].find((player) => player.playing());
 const externalLoading = () => [...externals].map((player) => player.loading?.()).find(Boolean) || null;   // an external player that is still preparing (Playlist Hear it while its takes load)
 
@@ -109,7 +109,7 @@ export const playerState = () => ({
   source: current?.filePath || null,
   playing: (!audio.paused && !audio.ended) || !!externalPlaying(),
   loading: pendingPlay?.takeId || externalLoading(),
-  time: externalPlaying()?.time ? externalPlaying().time() : audio.currentTime || 0,   // an external player (the live chain) may tell where its loop is, so the step-pattern effects follow it
+  time: externalPlaying()?.time ? externalPlaying().time() : audio.currentTime || 0,   // an external player (the Fuse chain) may tell where its loop is, so the step-pattern effects follow it
   duration: externalPlaying()?.duration ? externalPlaying().duration() : Number.isFinite(audio.duration) ? audio.duration : 0,
   loop: audio.loop || Boolean(loopRegion), loopRegion: loopRegion ? [...loopRegion] : null,
   ...meterLevel(),

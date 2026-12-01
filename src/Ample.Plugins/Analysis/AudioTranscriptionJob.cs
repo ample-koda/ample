@@ -18,7 +18,7 @@ public sealed record StoredAudioTranscriptionFile(string Path, string ContentTyp
 public sealed record StoredAudioTranscription(string Id, string ResultJson, SortedDictionary<string, StoredAudioTranscriptionFile> Files);
 
 /// <summary>
-/// Separate audio and transcribe: the one job that the server route <c>POST /api/audio/transcriptions</c> and other hosts run. It makes the job
+/// Separate audio and transcribe (R5): the one job that the server route <c>POST /api/audio/transcriptions</c> and the native Studio both run. It makes the job
 /// folder under the project's <c>.ample/transcriptions</c> with a lease, lets the caller write the input, checks it as a bounded WAV, runs the route (a local
 /// analysis plugin from the installed plugin folders, or the machine's Faer connection), checks every artifact (inside the out folder, an aligned bounded WAV
 /// or a valid MIDI, unique paths, vocals and backing present, sizes), and writes <c>result.json</c>. A failure removes the job folder. No program is named by

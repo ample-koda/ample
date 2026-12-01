@@ -97,6 +97,28 @@ public sealed class ModuleServiceTests : IDisposable
     }
 
     [Fact]
+    public async Task A_module_soundfont_twin_gets_the_module_midi_as_the_build_does()
+    {
+        using EngineRig rig = await EngineRig.CreateAsync();
+        Directory.CreateDirectory(Path.Combine(rig.ProjectRoot, "modules"));
+        File.WriteAllBytes(Path.Combine(rig.ProjectRoot, "event-test.sf2"), Sf2Fixture.Tiny());
+        string module = "module playback version 1.0\noutput audio mix.mix\n# midi-source version=1 format=0 ppq=480\nmidi-clip track-001 at 1 for 1 {\n  ppq 480\n  notes 1:0:480:60:96:0:0:5:0\n}\ngm instrument-001-gm-00000-005-ch00 at 1 for 1 {\n  file event-test.sf2\n  bank 0\n  program 5\n  channel 0\n  from track-001.notes -> notes\n}\nmixer mix {\n  from instrument-001-gm-00000-005-ch00.audio -> audio1\n}\n# source-event track=0 tick=0 kind=ControlChange channel=0 data1=7 data2=127 meta=none payload=\n";
+        await File.WriteAllTextAsync(Path.Combine(rig.ProjectRoot, "modules", "playback.module"), module);
+        using ModuleService service = new(rig.ProjectRoot, (Ample.Storage.Library.Library?)null);
+        AmpleDocument doc = service.ParseExpanded("composition \"demo\" { ample 1  tempo 100  master-seed 7 }\nuse playback@1.0 as imported {\n}\nmaster master {\n  from imported.audio -> audio\n}\n", EngineRig.Spec);
+        Ample.Audio.Streaming.StreamTiming timing = new(1, 96000, 48000, 48000);
+        BlockNode gm = doc.Blocks.Single(b => b.Name == "imported/instrument-001-gm-00000-005-ch00");
+
+        Ample.Audio.Streaming.ModuleMidiTwin? twin = BuildEngine.ModuleMidiFor(rig.ProjectRoot, doc, gm, null, timing, 1);
+
+        Assert.NotNull(twin);
+        Assert.Equal(480, twin!.Ppq);
+        Ample.Audio.Engine.MidiPerformanceEvent volume = Assert.Single(twin.Events);
+        Assert.Equal((0, 0, 7, 127), (volume.Sample, volume.Channel, volume.Data1, volume.Data2));
+        Assert.Null(BuildEngine.ModuleMidiFor(rig.ProjectRoot, doc, doc.Blocks.Single(b => b.Type == "master"), null, timing, 1));
+    }
+
+    [Fact]
     public async Task The_lock_file_pins_modules_and_a_changed_module_is_reported()
     {
         using ModuleService service = Service();

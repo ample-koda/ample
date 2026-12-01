@@ -57,7 +57,7 @@ export function createTour({ root, onCancel, onPlay, onRetry, onSkip = null, onC
       const date = (value) => new Date(value).toLocaleString();
       $('#lite-about-by').textContent = `By ${info.author}`;
       $('#lite-about-desc').textContent = info.description ?? '';
-      $('#lite-about-dates').textContent = `Shared ${date(info.created)}. ${info.expires ? `It expires ${date(info.expires)} at the latest (it may disappear earlier).` : 'No end date was chosen (it may still disappear earlier).'}`;
+      $('#lite-about-dates').textContent = `Shared ${date(info.created)}${info.expires ? `. It expires ${date(info.expires)} at the latest (it may disappear earlier).` : ''}`;
       $('#lite-about-id').textContent = `ID ${info.id}`;
       const reportHref = reportLink(info.id, location.origin);
       if (reportHref) $('#lite-about-report').href = reportHref;

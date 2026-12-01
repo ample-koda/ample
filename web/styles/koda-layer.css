@@ -431,7 +431,7 @@ body:has(dialog.mls-panel[data-window="max"]) .koda-gaze{z-index:1099}
 /* Bare metal: no tint for the picture itself; the body takes the fire gradient, a sweatband shows, the glow warms towards orange (#ff9a3d, 70 % mix) */
 .koda .pet .teal{fill:var(--k-fire,var(--k-teal))}
 .koda .pet .tealline{stroke:var(--k-fire,var(--k-teal))}
-/* The ribbon tail burns too */
+/* The ribbon tail burns too, as in the native Studio */
 .koda .pet .tail{fill:var(--k-fire,var(--k-teal));stroke:var(--k-fire,var(--k-teal))}
 .koda .pet .fs{stop-color:var(--k-teal,#19e3c8);transition:stop-color .6s}
 .koda .pet[data-mode=bare] .fs-yellow,.koda .pet[data-mode=bare] .fs-orange,.koda .pet[data-mode=bare] .fs-red{stop-color:var(--fc)}

@@ -1014,8 +1014,7 @@ public sealed class BuildEngine(Takebank bank, SpecData spec, Guid projectId, st
         Dictionary<string, ModuleMidiSource> modules = ReadMidiModules(projectRoot, doc, tempoMilli, moduleSources);
         if (FindMidiModule(block, modules) is not { } module) return null;
         int samplesPerBar = timing.DeviceRate == timing.SongRate ? timing.SamplesPerBar : (int)((long)timing.SamplesPerBar * timing.DeviceRate / timing.SongRate);
-        int firstBar = timing.FirstBar + BlockTiming.Origin(block, doc, []) - 1;
-        IReadOnlyList<MidiPerformanceEvent> events = PerformanceEvents(block, module, timing.DeviceRate, samplesPerBar, firstBar, Math.Max(1, barCount));
+        IReadOnlyList<MidiPerformanceEvent> events = PerformanceEvents(block, module, timing.DeviceRate, samplesPerBar, timing.FirstBar + BlockTiming.Origin(block, doc, []) - 1, Math.Max(1, barCount));
         return new ModuleMidiTwin(module.Ppq, module.Tempos, events);
     }
 

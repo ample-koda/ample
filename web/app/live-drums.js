@@ -1,4 +1,4 @@
-// The built-in drums of the live chain as single hits (plan local-preview F2): every hit of the pattern is a short buffer (rendered once, exactly, by web/lib/drum-core.mjs) that is
+// The built-in drums of the Fuse chain as single hits (plan local-preview F2): every hit of the pattern is a short buffer (rendered once, exactly, by web/lib/drum-core.mjs) that is
 // started on the audio clock a moment ahead of its time, so a knob that changes the pattern is heard from the next hit on, with no re-render of the loop and no swap.
 // Looks like a looping source to the chain (start, stop), but it is a scheduler. @ample:live-drums
 import { hitsInWindow } from '../lib/drum-schedule.mjs';

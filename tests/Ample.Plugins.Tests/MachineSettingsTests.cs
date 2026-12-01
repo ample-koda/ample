@@ -1,6 +1,6 @@
 namespace Ample.Plugins.Tests;
 
-/// <summary>What reaches out of a project counts only after an approval on this machine, for exactly those values and program files.</summary>
+/// <summary>What reaches out of a project counts only after an approval on this machine, for exactly those values and program files (finding 81).</summary>
 public sealed class MachineSettingsTests : IDisposable
 {
     private readonly string folder = Directory.CreateTempSubdirectory("ample-machine-").FullName;

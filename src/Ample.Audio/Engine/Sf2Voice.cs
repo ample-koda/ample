@@ -118,10 +118,7 @@ internal static partial class SampledInstruments
                 int rate = checked((int)header.Rate);
                 int cutoffHz = (int)Math.Max(20, (long)rate * 65536 * 9 / (20L * step));
                 long alpha = AudioEffects.CutoffCoefficient((int)Math.Min(rate / 2 - 1, (long)cutoffHz * 230 / 100), rate);
-                if (!plan.Smoothed.TryGetValue((region.Sample, (int)alpha), out int[]? low))
-                {
-                    plan.Smoothed[(region.Sample, (int)alpha)] = low = bank.Smoothed(region.Sample, (int)alpha, () => AntiAlias(source, alpha, extraBits));
-                }
+                if (!plan.Smoothed.TryGetValue((region.Sample, (int)alpha), out int[]? low)) plan.Smoothed[(region.Sample, (int)alpha)] = low = bank.Smoothed(region.Sample, (int)alpha, () => AntiAlias(source, alpha, extraBits));
                 read = low;
             }
 

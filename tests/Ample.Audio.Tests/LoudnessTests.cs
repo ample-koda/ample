@@ -51,7 +51,7 @@ public sealed class LoudnessTests
         double samplePeak = 20 * Math.Log10(Math.Abs((int)sine.Max(v => Math.Abs((int)v))) / 32768d);
         Assert.InRange(samplePeak, -9.1, -8.9);
 
-        // the expected values are those of the BS.1770-5 Annex 2 filter; ffmpeg ebur128 reads -5.4
+        // the expected values are those of the BS.1770-5 Annex 2 filter (plan/agent-findings/native-remarks.md, Z13); ffmpeg ebur128 reads -5.4
         // on this abrupt start (its resampler rings on the step) and -6.0 on the faded one
         Assert.InRange(Loudness.TruePeakDb([sine]), -5.96, -5.92);   // annex: -5.938
         short[] faded = [.. Enumerable.Range(0, 4800).Select(i => (short)Math.Round(32768 * 0.5 * Math.Sin((Math.PI / 2 * i) + (Math.PI / 4)) * Fade(i, 4800, 480)))];

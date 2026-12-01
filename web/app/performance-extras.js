@@ -13,7 +13,7 @@ const bytesOf = (buffer) => buffer.length * buffer.numberOfChannels * 4;
 /**
  * @typedef {object} ExtrasContext
  * @property {() => ({ name: string|null, clips: Array<{ id: string }> }|null)} busiest the scene that plays the most clips together
- * @property {(id: string) => object|null} planOf the plan of the live chain of a clip, or null for a built take
+ * @property {(id: string) => object|null} planOf the plan of the Fuse chain of a clip, or null for a built take
  * @property {() => string[]} filteredLanes the lanes with a filter that a fallback can take off
  * @property {() => Array<{ id: string, label: string }>} clips every clip on the lanes (one entry per block)
  * @property {() => Array<{ id: string, label: string }>} choices the blocks that have a built take (what a deck can load)
@@ -42,8 +42,8 @@ export function createExtras(context) {
         const chain = context.planOf?.(clip.id) ?? null;
         entries.push({
           id: clip.id,
-          // a built take needs no live chain (an audio take decoded in memory); a live chain was made from its sources and impulses, which are in memory now
-          plan: chain ?? { ok: false, reason: 'this clip is a built take, not a live chain' },
+          // a built take needs no Fuse chain (an audio take decoded in memory); a Fuse chain was made from its sources and impulses, which are in memory now
+          plan: chain ?? { ok: false, reason: 'this clip is a built take, not a Fuse chain' },
           assets: new Set(chain?.ok ? chain.items.flatMap((item) => (item.kind === 'source' ? [`chain:${item.take}${item.role ? `:${item.role}` : ''}`] : item.tpl === 'convolution' ? [`impulse:${item.id}`] : [])) : []),
           prepared: { key: `chain:${clip.id}`, bytes: bytesOf(buffer) },
         });

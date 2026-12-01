@@ -11,7 +11,7 @@ namespace Ample.Engine.Modules;
 /// <param name="projectRoot">The project folder.</param>
 /// <param name="library">The user's library, or null when there is none.</param>
 /// <param name="projectId">The project id (for project-scoped linked folders), or null.</param>
-public sealed class ModuleService(string projectRoot, Func<Ample.Storage.Library.Library?> library, string? projectId = null) : IDisposable
+public sealed partial class ModuleService(string projectRoot, Func<Ample.Storage.Library.Library?> library, string? projectId = null) : IDisposable
 {
     private Ample.Storage.Library.Library? opened;
 
@@ -390,7 +390,17 @@ public sealed class ModuleService(string projectRoot, Func<Ample.Storage.Library
     private ConfigLayerInput? SessionLayer() => ObservationSession is not { Count: > 0 } session ? null
         : new ConfigLayerInput(new ConfigSource(ConfigLayer.Session, "session"), session.ToDictionary(p => p.Key, p => (p.Value, 0), StringComparer.Ordinal));
 
-    private ParseOptions BuildOptions() => new()
+    private ParseOptions BuildOptions()
+    {
+        ParseOptions options = ProjectOptions();
+        ExtendOptions(options);
+        return options;
+    }
+
+    // what this build adds to the options of the checks (nothing in a build without it)
+    partial void ExtendOptions(ParseOptions options);
+
+    private ParseOptions ProjectOptions() => new()
     {
         ObservationOverride = SessionLayer(),
         ObservationDefaults = ProjectLayer() is { } projectLayer ? [projectLayer] : [],

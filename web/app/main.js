@@ -41,7 +41,7 @@ import { initKoda, toggleKoda } from './koda.js';
 import { initKeysDock } from './keys-dock.js';
 import { buildButton, failedBadge, masterTakeOf, playButton, playingLabel, runningText, songState, stopButton } from '../lib/transport-model.mjs';
 import { liveActive, onLiveChange, stopLive } from './component-live.js';
-import './live-chain-ui.js';   // the bar of the live chain (the chain itself starts from the Studio window of an effect)
+import './live-chain-ui.js';   // the bar of the Fuse chain (the chain itself starts from the Studio window of an effect)
 import { buildAndPlayClientPreview, cancelClientPreview, clientPreviewProgress, clientPreviewRunning } from './clientside-preview.js';
 import { announcement, buildState, percentOf } from '../lib/build-status.mjs';
 

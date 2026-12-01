@@ -4,7 +4,7 @@ using System.Text.RegularExpressions;
 namespace Ample.Language;
 
 /// <summary>Options for parsing and analysing a document.</summary>
-public sealed class ParseOptions
+public sealed partial class ParseOptions
 {
     /// <summary>Gets or sets whether a project declaration is required (module bodies do not have one).</summary>
     public bool RequireProjectLine { get; set; } = true;
@@ -268,7 +268,7 @@ public static partial class Parser
     [GeneratedRegex("^\\s*(?:project|composition)\\b", RegexOptions.None, matchTimeoutMilliseconds: 2000)]
     private static partial Regex ProjectWord();
 
-    private sealed class Run(string[] lines, SpecData spec, ParseOptions options)
+    private sealed partial class Run(string[] lines, SpecData spec, ParseOptions options)
     {
         private readonly List<Diagnostic> diagnostics = [];
         private readonly Dictionary<int, List<string>> ignoreFor = [];
@@ -1141,7 +1141,7 @@ public static partial class Parser
                 return new BlockNode { Name = "?", RawName = "?", Line = i, Skipped = true };
             }
 
-            BlockNode b = new() { Type = spec.TypeOf(tk[0]), RawType = tk[0], Name = Unquote(tk[1]), RawName = tk[1], Line = i };   // another name of a type is read as the type
+            BlockNode b = new() { Type = spec.TypeOf(tk[0]), Name = Unquote(tk[1]), RawName = tk[1], Line = i };   // another name of a type is read as the type
             if (!spec.Templates.ContainsKey(b.Type))
             {
                 string? near = Nearest(b.Type, spec.Templates.Keys);
@@ -2087,6 +2087,10 @@ public static partial class Parser
                     continue;
                 }
 
+                // a block type this build extends reads its own parameters (it may change the template, or leave unknown lines alone)
+                bool looseParameters = false;
+                ExtendBlock(b, ref t, ref looseParameters);
+
                 foreach (Parameter p in b.Parameters)
                 {
                     if (t.ParameterSpecs.TryGetValue(p.Name, out TemplateParameterSpec? automatable) && automatable.Automatable && ControlExpression.LooksLike(p.Value))
@@ -2114,7 +2118,7 @@ public static partial class Parser
                         continue;
                     }
 
-                    if (!t.Parameters.ContainsKey(p.Name) && !p.Name.StartsWith("random-stream:", StringComparison.Ordinal))
+                    if (!t.Parameters.ContainsKey(p.Name) && !looseParameters && !p.Name.StartsWith("random-stream:", StringComparison.Ordinal))
                     {
                         string? near = Nearest(p.Name, t.Parameters.Keys);
                         Add(p.Line, "AMP2003", Severity.Error, $"Unknown parameter \"{p.Name}\" for {b.Type}.", new Opts { Needle = p.Name, Hint = (near is null ? string.Empty : DidYou(near) + "  ") + (t.Parameters.Count > 0 ? "Known parameters: " + string.Join(", ", t.Parameters.Keys) : "This block has no parameters."), FixLabel = near is null ? null : $"Replace with \"{near}\"", FixText = near });
@@ -2216,6 +2220,8 @@ public static partial class Parser
                 {
                     Add(b.Line, "AMP5001", Severity.Warning, $"Block \"{b.Name}\" needs the plugin \"{t.Plugin}\", which is not installed.", new Opts { Needle = b.Type, Hint = "Plugins are opt-in. Install it from the plugin list, or remove the block." });
                 }
+
+                CheckExtended(b);
 
                 for (int fi = 0; fi < b.Froms.Count; fi++)
                 {
@@ -2608,6 +2614,12 @@ public static partial class Parser
 
             return cp;
         }
+
+        /// <summary>Lets a block type this build extends read the block: another template, or unknown lines left alone. Nothing in a build without one.</summary>
+        partial void ExtendBlock(BlockNode b, ref TemplateSpec t, ref bool looseParameters);
+
+        /// <summary>Lets a block type this build extends check the block once its lines are read. Nothing in a build without one.</summary>
+        partial void CheckExtended(BlockNode b);
 
         private void Add(int i, string code, Severity severity, string message, Opts o)
         {

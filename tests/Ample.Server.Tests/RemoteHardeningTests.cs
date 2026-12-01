@@ -104,7 +104,7 @@ public sealed class RemoteHardeningTests
     }
 
     [Theory]
-    [InlineData("root@dev.example.org", true)]
+    [InlineData("root@devhost", true)]
     [InlineData("myalias", true)]
     [InlineData("user@192.168.1.5", true)]
     [InlineData("", false)]
@@ -122,7 +122,7 @@ public sealed class RemoteHardeningTests
     public async Task A_tunnel_does_not_start_for_a_target_that_is_an_option()
     {
         await Assert.ThrowsAsync<ArgumentException>(() => SshTunnel.StartAsync("-oProxyCommand=calc", "http://127.0.0.1:55077", CancellationToken.None));
-        await Assert.ThrowsAsync<ArgumentException>(() => SshTunnel.StartAsync("root@dev.example.org", "file:///c:/x", CancellationToken.None));
+        await Assert.ThrowsAsync<ArgumentException>(() => SshTunnel.StartAsync("root@devhost", "file:///c:/x", CancellationToken.None));
     }
 
     [Theory]

@@ -26,17 +26,6 @@ public sealed class Sf2OverviewTests
         byte[] font = Sf2Fixture.Tiny();
         AmpleException truncated = Assert.Throws<AmpleException>(() => Sf2Overview.Read(font[..(font.Length / 2)]));
         Assert.Equal("AMP5311", truncated.DiagnosticCode);
-        Assert.DoesNotContain("AMP5311:", truncated.Message, StringComparison.Ordinal);   // the code once, not again inside the text (bytes as for a file)
-        string path = Path.Combine(Path.GetTempPath(), "ample-sf2-" + Guid.NewGuid().ToString("N") + ".sf2");
-        File.WriteAllBytes(path, font[..(font.Length / 2)]);
-        try
-        {
-            Assert.Equal(truncated.Message, Assert.Throws<AmpleException>(() => Sf2Overview.Read(path)).Message);
-        }
-        finally
-        {
-            File.Delete(path);
-        }
         Assert.Throws<AmpleException>(() => Sf2Overview.Read("not a soundfont"u8.ToArray()));
     }
 

@@ -47,7 +47,7 @@ public sealed record LiteObservation(long Seq, string Level, string? Code, strin
 public static partial class LiteBuilder
 {
     /// <summary>How many blocks of one Remix build render at the same time (the memory estimate of the speech blocks is the sum of the largest ones).</summary>
-    internal const int BlockParallelism = 4;   // owner 2026-11-25: twice the blocks at a time (the server has 12 cores; the memory check of LitePolicy counts this many)
+    internal const int BlockParallelism = 6;   // owner 2026-11-29: six at a time (the service has 6 CPUs) (the server has 12 cores; the memory check of LitePolicy counts this many)
 
     [GeneratedRegex(@"[A-Za-z]:[\\/][^\s""'<>|]*|\\\\[^\s""']+|/(?:home|usr|var|tmp|etc|mnt|root|opt)/[^\s""']*", RegexOptions.None, matchTimeoutMilliseconds: 1000)]
     private static partial Regex AbsolutePath();
@@ -64,7 +64,10 @@ public static partial class LiteBuilder
     /// <returns>The outcome.</returns>
     /// <exception cref="LiteRejectedException">The project is not acceptable.</exception>
     /// <param name="observation">The observation options of this build (the session layer: logging.level, diagnostics.assertions), or null.</param>
-    public static async Task<LiteBuildResult> BuildAsync(SpecData spec, string libraryHome, string entry, IReadOnlyList<LiteFile> files, LiteLimits limits, LiteOutputs outputs, CancellationToken cancellationToken, Action<string, double>? log = null, IReadOnlyDictionary<string, string>? observation = null)
+    /// <param name="cacheFolder">The folder of the shared block cache (<see cref="LiteBuildCache.CacheFolder"/>), or null for a build without a cache.</param>
+    public static async Task<LiteBuildResult> BuildAsync(SpecData spec, string libraryHome, string entry, IReadOnlyList<LiteFile> files,
+        LiteLimits limits, LiteOutputs outputs, CancellationToken cancellationToken, Action<string, double>? log = null, IReadOnlyDictionary<string,
+        string>? observation = null, string? cacheFolder = null)
     {
         ArgumentNullException.ThrowIfNull(spec);
         ArgumentNullException.ThrowIfNull(files);
@@ -80,6 +83,8 @@ public static partial class LiteBuilder
         else limit.CancelAfter(TimeSpan.FromSeconds(limits.BuildSeconds));
         List<LiteDiagnostic> found = [];
         List<LiteObservation> events = [];
+        Takebank? bank = null;
+        LiteBuildCache? cache = LiteBuildCache.IsOn(limits) && LiteBuildCache.IsCacheFolder(cacheFolder) ? new LiteBuildCache(cacheFolder!, limits) : null;
         try
         {
             Dictionary<string, string> texts = files.Where(f => LitePolicy.IsText(f.Path)).ToDictionary(f => f.Path, f => Encoding.UTF8.GetString(f.Data), StringComparer.Ordinal);
@@ -95,7 +100,8 @@ public static partial class LiteBuilder
             events.AddRange(doc.Observations.Take(200).Select(e => Observe(e, workspace.Root)));
             if (doc.Diagnostics.Any(d => d.Severity == Severity.Error)) return Result(events, false, found, null, clock, 0, 0);
             LitePolicy.CheckSong(texts, doc, spec, limits);
-            Takebank bank = Takebank.Open(fs, time, workspace.Root);
+            bank = Takebank.Open(fs, time, workspace.Root);
+            Takebank? shared = OpenCache(cache, log);
             log?.Invoke("The song passes the Remix rules. Rendering the blocks (2 at a time).", 0.1);
             if (limits.MaxSpeechOutputSeconds <= 0 || limits.MaxSpeechWorkingSamples <= 0 || limits.MaxSpeechPeakBytes <= 0
                 || limits.MaxSpeechInputCharacters <= 0 || limits.MaxSpeechNoteEvents <= 0 || limits.MaxSpeechBlocks <= 0)
@@ -111,7 +117,8 @@ public static partial class LiteBuilder
                 }
             };
             if (log is not null) options = options with { Progress = ProgressLog(log, workspace.Root, doc.Blocks.Count), Detail = DetailLog(log, workspace.Root, doc.Blocks.Count) };
-            BuildReport report = await new BuildEngine(bank, spec, open.Manifest.Id, workspace.Root).BuildAsync(doc, options, limit.Token).ConfigureAwait(false);
+            BuildReport report = await new BuildEngine(bank, spec, cache is null ? open.Manifest.Id : LiteBuildCache.CachedProjectId, workspace.Root,
+                null, shared).BuildAsync(doc, options, limit.Token).ConfigureAwait(false);
             // the engine reports a block it had to stop as cancelled, without throwing: when the time limit is what stopped it, that is the answer (AMPL923), not a failed block
             if (limit.IsCancellationRequested && !cancellationToken.IsCancellationRequested) throw new OperationCanceledException(limit.Token);
             log?.Invoke("All blocks are done. Reading the master.", 0.92);
@@ -155,6 +162,38 @@ public static partial class LiteBuilder
         {
             found.Add(new LiteDiagnostic(ex.DiagnosticCode, "error", 0, 0, Clean(ex.Message, workspace.Root)));
             return Result(events, false, found, null, clock, 0, 0);
+        }
+        finally
+        {
+            // also a failed or stopped build keeps the takes that finished; a fault of the cache is never a build error
+            await StoreInCache(cache, bank, log).ConfigureAwait(false);
+        }
+    }
+
+    private static Takebank? OpenCache(LiteBuildCache? cache, Action<string, double>? log)
+    {
+        if (cache is null) return null;
+        try
+        {
+            return cache.OpenForRead();
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            log?.Invoke("The block cache is not available (not in cache).", -1);
+            return null;
+        }
+    }
+
+    private static async Task StoreInCache(LiteBuildCache? cache, Takebank? bank, Action<string, double>? log)
+    {
+        if (cache is null || bank is null) return;
+        try
+        {
+            await cache.StoreAsync(bank, CancellationToken.None).ConfigureAwait(false);
+        }
+        catch (Exception)
+        {
+            log?.Invoke("The finished blocks could not be kept in the cache.", -1);
         }
     }
 

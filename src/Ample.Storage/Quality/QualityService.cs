@@ -46,15 +46,7 @@ public sealed record QualityResult(string TakeId, string Block, DateTimeOffset C
 /// <param name="Thresholds">Per rule threshold overrides.</param>
 /// <param name="Disabled">Rules that are switched off.</param>
 /// <param name="Require">For <c>tag</c> and <c>promote</c>: the rules that must pass.</param>
-/// <param name="TruePeakMethod">How the true peak is read (<c>truePeak</c>: <c>bs1770</c>, the default, or <c>fast</c>).</param>
-public sealed record QualityPolicy(
-    double TargetLufs,
-    double ToleranceLu,
-    string MasterBlock,
-    IReadOnlyDictionary<string, double> Thresholds,
-    IReadOnlyList<string> Disabled,
-    IReadOnlyDictionary<string, IReadOnlyList<string>> Require,
-    TruePeakMethod TruePeakMethod = TruePeakMethod.Bs1770)
+public sealed record QualityPolicy(double TargetLufs, double ToleranceLu, string MasterBlock, IReadOnlyDictionary<string, double> Thresholds, IReadOnlyList<string> Disabled, IReadOnlyDictionary<string, IReadOnlyList<string>> Require)
 {
     /// <summary>The default policy: -14 LUFS within 1.5 LU, nothing required.</summary>
     public static QualityPolicy Default { get; } = new(-14, 1.5, "master", new Dictionary<string, double>(), [], new Dictionary<string, IReadOnlyList<string>>());
@@ -87,16 +79,7 @@ public sealed record QualityPolicy(
                 }
             }
 
-            TruePeakMethod truePeak = !r.TryGetProperty("truePeak", out JsonElement tp) ? TruePeakMethod.Bs1770 : tp.GetString() switch
-            {
-                "bs1770" => TruePeakMethod.Bs1770,
-                "fast" => TruePeakMethod.Fast,
-                var other => throw new FormatException($"truePeak is \"bs1770\" or \"fast\", not \"{other}\"."),
-            };
-            double target = r.TryGetProperty("targetLufs", out JsonElement tl) ? tl.GetDouble() : -14;
-            double tolerance = r.TryGetProperty("toleranceLu", out JsonElement tol) ? tol.GetDouble() : 1.5;
-            string master = r.TryGetProperty("masterBlock", out JsonElement mb) ? mb.GetString()! : "master";
-            return new QualityPolicy(target, tolerance, master, th, disabled, req, truePeak);
+            return new QualityPolicy(r.TryGetProperty("targetLufs", out JsonElement tl) ? tl.GetDouble() : -14, r.TryGetProperty("toleranceLu", out JsonElement tol) ? tol.GetDouble() : 1.5, r.TryGetProperty("masterBlock", out JsonElement mb) ? mb.GetString()! : "master", th, disabled, req);
         }
         catch (Exception ex) when (ex is JsonException or InvalidOperationException or KeyNotFoundException or FormatException)
         {
@@ -164,7 +147,7 @@ public sealed class QualityService
                 }
 
                 (float[][] channels, int rate) = AudioAnalysis.ReadChannels(bytes);
-                AudioMetrics m = AudioAnalysis.Measure(channels, rate, policy.TruePeakMethod);
+                AudioMetrics m = AudioAnalysis.Measure(channels, rate);
                 result = new QualityResult(read.Take.TakeId, block, clock.UtcNow, m, Evaluate(m, block, read.Plan.Plan.Intent, policy), null);
             }
             catch (Exception ex) when (ex is InvalidDataException or IOException)

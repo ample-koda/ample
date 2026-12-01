@@ -149,24 +149,30 @@ test('the mix of a lane is kept in the layout and read back; a neutral mix keeps
   assert.equal(setLaneMixes(back, new Map()).lanes[0].mix, undefined);   // kept as neutral again
 });
 
-test('the live chain of a block can be a lane clip, and stays only while its block is in the song (issue 272)', async () => {
+test('the Fuse chain of a block can be a lane clip, and stays only while its block is in the song (issue 272)', async () => {
   const { addClip, addLane, chainClipId, chainOptions, emptyLayout, parseChainClipId, pruneLayout } = await import('../performance-layout.mjs');
   const nodes = [{ id: 'verb', tpl: 'reverb', title: 'Hall' }, { id: 'mix', tpl: 'mixer', title: 'Mix' }, { id: 'drums', tpl: 'drums', title: 'Beat' }];
   const options = chainOptions(nodes);
   assert.deepEqual(options.map((o) => o.id), ['chain:verb', 'chain:mix']);   // a source block is not a chain
-  assert.equal(options[0].label, 'Hall (live chain)');
+  assert.equal(options[0].label, 'Hall (Fuse chain)');
   assert.equal(parseChainClipId(chainClipId('verb')), 'verb');
   assert.equal(parseChainClipId('verb'), null);
   let layout = addLane(emptyLayout(), 'Fx').layout;
-  layout = addClip(layout, 'Fx', { id: 'chain:verb', label: 'Hall (live chain)' }).layout;
+  layout = addClip(layout, 'Fx', { id: 'chain:verb', label: 'Hall (Fuse chain)' }).layout;
   assert.equal(pruneLayout(layout, ['verb']).dropped.length, 0);
   assert.equal(pruneLayout(layout, ['mix']).dropped.length, 1);
 });
 
-test('only a plain clip needs a built take of its own block: patterns and live chains are made when the performance starts (issue 272)', async () => {
+test('only a plain clip needs a built take of its own block: patterns and Fuse chains are made when the performance starts (issue 272)', async () => {
   const { addClip, addLane, clipsWithoutTake, emptyLayout } = await import('../performance-layout.mjs');
   let layout = addLane(emptyLayout(), 'Mix').layout;
-  for (const clip of [{ id: 'kick', label: 'Kick' }, { id: 'snare', label: 'Snare' }, { id: 'chain:verb', label: 'Hall (live chain)' }, { id: 'pattern:seq:A', label: 'Seq A (pattern)' }]) layout = addClip(layout, 'Mix', clip).layout;
+  const clips = [
+    { id: 'kick', label: 'Kick' },
+    { id: 'snare', label: 'Snare' },
+    { id: 'chain:verb', label: 'Hall (Fuse chain)' },
+    { id: 'pattern:seq:A', label: 'Seq A (pattern)' },
+  ];
+  for (const clip of clips) layout = addClip(layout, 'Mix', clip).layout;
   assert.deepEqual(clipsWithoutTake(layout, { kick: 't1' }), ['Snare']);
   assert.deepEqual(clipsWithoutTake(layout, { kick: 't1', snare: 't2' }), []);
   assert.deepEqual(clipsWithoutTake(layout, undefined), ['Kick', 'Snare']);

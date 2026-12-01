@@ -16,7 +16,11 @@ const old = fs.existsSync(path.join(here, 'manifest.json')) ? JSON.parse(rd('man
 
 // 1. blocks from the spec
 const blocks = [], man = { spec: {}, content: {} };
-for (const f of fs.readdirSync(specDir).filter((f) => f.endsWith('.json')).sort()) {
+// templates the tree marks as not shipped ('!' lines of release-paths.txt) get no page, as in the help (src/Ample.Docs/ShippedFiles.cs)
+const releasePaths = fs.existsSync(path.join(root, 'release-paths.txt')) ? fs.readFileSync(path.join(root, 'release-paths.txt'), 'utf8').split(/\r?\n/) : [];
+const notShipped = releasePaths.map((l) => l.trim()).filter((l) => l.startsWith('!')).map((l) => l.slice(1));
+const shipped = (rel) => !notShipped.some((p) => (p.endsWith('/') ? rel.startsWith(p) : rel === p));
+for (const f of fs.readdirSync(specDir).filter((f) => f.endsWith('.json') && shipped('spec/templates/' + f)).sort()) {
   const raw = fs.readFileSync(path.join(specDir, f), 'utf8'), j = JSON.parse(raw); man.spec[j.id] = hash(raw);
   blocks.push({ id: j.id, title: j.title, category: j.category, cls: j.class, version: j.version, since: j.since, status: j.status, ex: j.example || '', needs: j.needs || [], description: j.description, preview: !!(j.clientPreview || j.livePreview),
     inputs: (j.inputs || []).map((p) => ({ n: streamName(p), t: p.type, r: !!p.required })), outputs: (j.outputs || []).map((p) => ({ n: streamName(p), t: p.type })),

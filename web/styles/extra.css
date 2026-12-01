@@ -743,7 +743,7 @@ header h1#brand{display:flex;align-items:center;margin:0 8px 0 0;line-height:0;c
 /* the view switch and the breadcrumbs share the top edge: when the canvas is narrow the breadcrumbs shrink (names get an ellipsis, the full path is in the tooltip) and the switch moves to the right instead of covering them */
 #canvaswrap{container-type:inline-size}
 #crumbs{max-width:calc(50% - 150px)}
-#crumbs span.c{min-width:0;max-width:22ch;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+#crumbs span.c{min-width:0;max-width:330px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 @container (max-width: 900px){
   #vswitch{left:auto;right:10px;transform:none}
   #crumbs{max-width:calc(100% - 300px)}

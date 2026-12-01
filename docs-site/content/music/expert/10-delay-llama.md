@@ -32,6 +32,43 @@ The `delay-llama` block builds a voice from formants (a method called FOF synthe
 | unison | how many voices sing the same note: a choir of llamas |
 | echo | the classic stereo echo of the Delay Lama |
 
+The rest of its settings:
+
+| Setting | Default | What it changes |
+|---|---|---|
+| vibrato_rate | 5.5 Hz | how fast the vibrato is (it wanders a little around this, like a real voice) |
+| detune | 12 cents | how far the unison voices are apart |
+| spread | 60% | how wide the unison voices are spread over left and right |
+| attack, decay, sustain, release | 20 ms, 200 ms, 85%, 180 ms | the envelope of every note |
+| leveler | 50% | keeps a low note or an open mouth from jumping out |
+| gain | -6 dB | the level of the voice |
+| character | on | shows the llama in the window of the block; it sings along |
+
+A small chant, with the vowel and the mouth as curves:
+
+```ample
+composition "Delay Llama" { ample 1  tempo 84  master-seed 20261025 }
+
+midi-clip chant at 1 for 4 {
+  bars 4
+  notes 1:0:2:57:92 1:2:2:60:96 2:0:3:64:104 3:0:4:60:100 4:0:2:57:92 4:2:2:55:90
+}
+
+delay-llama llama {
+  vowel auto(1:100, 3:30, 5:0)
+  mouth auto(1:15, 3:85, 5:40)
+  voice 40
+  glide 120 ms
+  echo 0%
+  gain -4 dB
+  from chant.notes -> notes
+}
+
+master output {
+  from llama.audio -> audio
+}
+```
+
 {{try Make it say something}}
 Give `vowel` a curve that moves from 0 to 100 over four bars, and let `mouth` open at the same time. Play a long note. You will hear the voice go from a wide "aaah" to a closed "ooo".
 {{/try}}

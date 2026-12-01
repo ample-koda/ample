@@ -9,13 +9,13 @@ using Ample.Audio.Engine;
 using Ample.Audio.IO;
 using Ample.Core.Abstractions;
 using Ample.Engine.Engine;
-using Ample.Engine.Hum;
 using Ample.Language;
 using Ample.Storage.BlackBox;
 using Ample.Storage.History;
 using Ample.Storage.Projects;
 using Ample.Storage.Takes;
 using Microsoft.Playwright;
+using Ample.Engine.Hum;
 
 namespace Ample.Server;
 
@@ -5352,7 +5352,7 @@ Answer in English, whatever language the question is in, unless the user asks fo
         string source, string stage, Dictionary<string, string> proposed, HashSet<string>? removed = null)
     {
         StageBudget budget = new();
-        // the folders of the stage are links into the project (LinkDirectory): the engine may follow them into it, and only for this stage
+        // the folders of the stage are links into the project (LinkDirectory): the engine may follow them into it, and only for this stage (finding 64)
         Ample.Audio.Engine.EngineFiles.AllowLinks(stage, source);
         HashSet<string> dirs = new(StringComparer.OrdinalIgnoreCase) { string.Empty };
 
@@ -6279,7 +6279,7 @@ Answer in English, whatever language the question is in, unless the user asks fo
         long total = 0;
         try
         {
-            foreach (string f in Ample.Audio.IO.LinkWalk.Files(folder))   // a link out of the working copy is not counted (and cannot loop)
+            foreach (string f in Directory.EnumerateFiles(folder, "*", SearchOption.AllDirectories))
             {
                 total += new FileInfo(f).Length;
                 if (total > KeepLimit) return false;

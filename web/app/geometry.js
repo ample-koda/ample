@@ -1,12 +1,17 @@
 // Pure geometry and layout maths for the canvas. No DOM here, so node --test can check it.
 // @ample:canvas
 
+import { clampZoom, fitCeiling, zoomLimits } from '../lib/board-zoom.mjs';
+
 export const W = 300;
 export const HEAD = 60;
 export const ROW = 20;
 export const GRID = 10;
-export const MIN_ZOOM = 0.01;   // 1 %: a very large song can be seen whole
-export const MAX_ZOOM = 2.5;
+
+// How far the board zooms (20 % to 200 % by default; the settings change it, see lib/board-zoom.mjs)
+let limits = zoomLimits();
+export const getZoomLimits = () => limits;
+export function setZoomLimits(next) { limits = next; }
 
 export const snap = (v, grid = GRID) => Math.round(v / grid) * grid;
 export const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
@@ -45,7 +50,7 @@ export const toWorld = (view, rect, cx, cy) => ({ x: (cx - rect.left - view.x) /
 
 /** Zooms about a point of the canvas (in canvas pixels), keeping that point still. */
 export function zoomAt(view, mx, my, factor) {
-  const k1 = clamp(view.k * factor, MIN_ZOOM, MAX_ZOOM);
+  const k1 = clampZoom(view.k * factor, limits);
   return { k: k1, x: mx - (mx - view.x) * (k1 / view.k), y: my - (my - view.y) * (k1 / view.k) };
 }
 
@@ -67,7 +72,7 @@ export function fitView(nodes, size, margin = 60, top = 0) {
   const b = bounds(nodes);
   if (!b) return { x: 20, y: 10, k: 0.8 };
   const height = size.height - top;
-  const k = clamp(Math.min((size.width - margin) / (b.x1 - b.x0), (height - margin) / (b.y1 - b.y0)), MIN_ZOOM, 1.5);
+  const k = clamp(Math.min((size.width - margin) / (b.x1 - b.x0), (height - margin) / (b.y1 - b.y0)), limits.min, fitCeiling(limits));
   return { k, x: (size.width - (b.x1 - b.x0) * k) / 2 - b.x0 * k, y: top + (height - (b.y1 - b.y0) * k) / 2 - b.y0 * k };
 }
 
@@ -90,7 +95,7 @@ export function fitReadableView(nodes, size, top = 0) {
   const widthFit = (size.width - 100) / (b.x1 - b.x0);
   const heightFit = (height - 100) / (b.y1 - b.y0);
   const fitted = Math.min(1, widthFit, heightFit);
-  const k = clamp(Math.max(0.8, fitted), MIN_ZOOM, 1);
+  const k = clamp(Math.max(0.8, fitted), limits.min, fitCeiling(limits, 1));
   const x = fitted < 0.8 && widthFit < heightFit ? 20 - b.x0 * k : (size.width - (b.x1 - b.x0) * k) / 2 - b.x0 * k;
   return { k, x, y: top + (height - (b.y1 - b.y0) * k) / 2 - b.y0 * k };
 }

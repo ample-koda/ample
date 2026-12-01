@@ -1,4 +1,5 @@
 import { isQuoted, quoteLiteral, unquoteLiteral } from '../lib/string-literal.mjs';
+import { offeredTemplates } from '../lib/hidden-blocks.mjs';
 import { SEED_LINE } from '../lib/seed-line.mjs';
 import { aceDefaults, withEngineModel } from '../lib/ace-generation.mjs';
 import { linesToDrop, withoutTags } from '../lib/speech-defaults.mjs';
@@ -122,7 +123,7 @@ export function renderLib() {
   const q = $('#lib-q').value.toLowerCase();
   const box = $('#lib');
   box.innerHTML = '';
-  const sorted = [...S.templates].sort((a, b) => rank(a) - rank(b) || a.title.localeCompare(b.title));
+  const sorted = [...offeredTemplates(S.templates)].sort((a, b) => rank(a) - rank(b) || a.title.localeCompare(b.title));
   const cats = [...new Set(sorted.map((t) => t.category))];
   // favourites (a star on an item, kept in this browser) and the blocks that were added last come first
   const favs = new Set(readList('ample.lib.fav')), recent = readList('ample.lib.recent');

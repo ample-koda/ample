@@ -506,6 +506,16 @@ public sealed partial class Takebank
         }
     });
 
+    /// <summary>
+    /// Takes a drop back: a take id is the hash of its plan and its data, so a take that is made again after it was dropped is the same row, still marked dropped, and the
+    /// build cache would never find it. Only the build cache of Remix calls this.
+    /// </summary>
+    public void Revive(string takeId) => Run(c =>
+    {
+        EnsureWritable();
+        Exec(c, null, "UPDATE takes SET tombstoned = 0, tombstone_reason = NULL, tombstone_at = NULL WHERE take_id = $id", ("$id", takeId));
+    });
+
     /// <summary>Finds blobs that no take references: rows without takes and files on disk without a row.</summary>
     public IReadOnlyList<Orphan> FindOrphans()
     {

@@ -40,7 +40,20 @@ public static partial class LitePolicy
     }
 
     /// <summary>The block types that are always forbidden, whatever their template says.</summary>
-    public static IReadOnlySet<string> ForbiddenBlocks { get; } = new HashSet<string>(StringComparer.Ordinal) { "ace-music", "ai-voice", "choir", "scorer", "voice-clone", "lyrics", "mood-scene" };
+    public static IReadOnlySet<string> ForbiddenBlocks { get; } = Forbidden();
+
+    private static HashSet<string> Forbidden()
+    {
+        HashSet<string> set = new(StringComparer.Ordinal) { "ace-music", "ai-voice", "choir", "scorer", "voice-clone", "lyrics", "mood-scene" };
+        AddForbidden(set);
+        return set;
+    }
+
+    // the block types this build adds that Remix must not run (none in a build without them)
+    static partial void AddForbidden(HashSet<string> set);
+
+    // refuses the text of a file that uses such a block, also inside a component (nothing in a build without them)
+    static partial void RefuseExtended(string path, string text);
 
     /// <summary>The file types a project may hold: sources, components, WAV and FLAC audio, SoundFonts, MIDI and a few text kinds.</summary>
     public static IReadOnlySet<string> Extensions { get; } = new HashSet<string>(StringComparer.OrdinalIgnoreCase) { ".amplet", ".amplec", ".ampleseq", ".wav", ".flac", ".sf2", ".sf3", ".sfz", ".mid", ".midi", ".txt", ".md", ".json" };
@@ -211,6 +224,7 @@ public static partial class LitePolicy
         CheckSpeech(texts, doc, spec, limits);
         foreach ((string path, string text) in texts)
         {
+            RefuseExtended(path, text);
             if (CapabilityGrant().IsMatch(text)) throw new LiteRejectedException("AMPL910", 400, $"\"{path}\" asks for a capability that Remix does not give (environment, network, filesystem, external-process, external-plugin).");
             if (path.EndsWith(".ampleseq", StringComparison.OrdinalIgnoreCase)) { CheckSequence(path, text, limits); continue; }
             if (!path.EndsWith(".amplet", StringComparison.OrdinalIgnoreCase) && !path.EndsWith(".amplec", StringComparison.OrdinalIgnoreCase)) continue;

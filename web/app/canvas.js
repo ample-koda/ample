@@ -2,12 +2,16 @@
 // Every change of the song is an edit call to the server; this file keeps no authoritative state.
 // @ample:canvas @ample:ports-links @ample:groups
 
+import { offeredTemplates } from '../lib/hidden-blocks.mjs';
 import { llamaAvatarButton } from './llama-avatar.js';
 import { catAvatarButton } from './miauw-avatar.js';
 import { derivedChips, derivedMenuItems } from './package.js';
 import { aiItems } from './ai.js';
 import { $, el, showMenu, toast, ask } from './ui.js';
-import { HEAD, ROW, W, baseWidth, sizes, compatible, fitView, fitPhoneView, fitReadableView, linkPath, nodeHeight, nodeWidth, nodesInRect, portPos, snap, toWorld, zoomAt, align, distribute, bounds } from './geometry.js';
+import './board-zoom.js';
+import { CRUMB_ROOM, crumbScale } from '../lib/crumb-scale.mjs';
+import { clampZoom } from '../lib/board-zoom.mjs';
+import { getZoomLimits, HEAD, ROW, W, baseWidth, sizes, compatible, fitView, fitPhoneView, fitReadableView, linkPath, nodeHeight, nodeWidth, nodesInRect, portPos, snap, toWorld, zoomAt, align, distribute, bounds } from './geometry.js';
 import { containerView, groupBlocks, ungroup } from './graph.js';
 import { S, tplOf, bakeDynamicHelpers, blockReadsClock, quiet, recordGroups, saveViewSoon, setPinned, subscribeProgress, build, container, pinUnplaced, current, edit, editAll, flat, notify, notifySelection, readOnly, graphBroken, blockProblems, saveGroups, select, undo, redo, enterModule, setModuleLevel, applyText, openDoc, enterMidiVariant } from './store.js';
 import { gotoSource, showBlockStatusError } from './panels.js';
@@ -98,6 +102,14 @@ export function fitInitialView() {
   applyView();
 }
 
+// a change of the zoom settings: the board that is zoomed past the new limits comes back inside them at once
+document.addEventListener('ample:board-zoom', () => {
+  if (!world) return;
+  const r = canvasRect();
+  S.view = zoomAt(S.view, r.width / 2, r.height / 2, 1);
+  applyView();
+});
+
 function zoomBy(f) {
   const r = canvasRect();
   S.view = zoomAt(S.view, r.width / 2, r.height / 2, f);
@@ -106,7 +118,7 @@ function zoomBy(f) {
 
 export function focusNode(n) {
   const r = canvasRect();
-  const k = Math.max(S.view.k, 0.9);
+  const k = clampZoom(Math.max(S.view.k, 0.9), getZoomLimits());
   world.style.transition = 'transform .35s';
   S.view = { k, x: r.width / 2 - (n.x + nodeWidth(n) / 2) * k, y: r.height / 2 - (n.y + 40) * k };
   applyView();
@@ -936,8 +948,23 @@ function whenVisible(element, run) {
 /** The template's own description of a port (a friendly title and a tooltip text), when it has one. */
 const portSpec = (n, pt, side) => (tplOf(n)?.[side] || []).find((p) => p.name === pt[0]);
 
+// a name wider than its room is drawn smaller (down to 60 %) so it shows whole; the style keeps the room as its width and cuts only past that
+function fitCrumbs(c) {
+  for (const span of c.querySelectorAll('span.c')) {
+    span.style.fontSize = ''; span.style.maxWidth = 'none';
+    const scale = crumbScale(span.getBoundingClientRect().width);
+    span.style.maxWidth = `${CRUMB_ROOM}px`;
+    if (scale < 1) span.style.fontSize = `${scale}em`;
+  }
+}
+
 function renderCrumbs() {
   const c = $('#crumbs');
+  renderCrumbLevels(c);
+  fitCrumbs(c);
+}
+
+function renderCrumbLevels(c) {
   c.innerHTML = '';
   const name = S.doc && S.doc.project ? S.doc.project.name : S.project ? S.project.name : 'song';
   if (S.moduleStack.length) {
@@ -1557,7 +1584,7 @@ function childMenuItems(n, place = null) {
   const outputType = (n.outs.find((port) => port[1] === 'audio') || n.outs[0])?.[1];
   if (!outputType) return [];
   const byName = (a, b) => a.localeCompare(b, 'en', { sensitivity: 'base' });
-  const fits = S.templates.filter((t) => (S.tpl[t.id]?.inputs || []).some((port) => compatible(outputType, port.type)));
+  const fits = offeredTemplates(S.templates).filter((t) => (S.tpl[t.id]?.inputs || []).some((port) => compatible(outputType, port.type)));
   const item = (t) => ({ label: t.title, title: t.description || '', fn: () => addChild(n, t.id, place).catch((error) => toast(error.message || String(error))) });
   const routingIds = new Set(['crossfade', 'splitter']);
   const routing = fits.filter((t) => t.category === 'Mix' || routingIds.has(t.id));
@@ -1900,9 +1927,9 @@ export function initCanvas() {
     const p = point(e.clientX, e.clientY);
     // the blocks by category (A to Z), each category a list that opens beside it, and the blocks in it A to Z
     const byName = (a, b) => a.localeCompare(b, 'en', { sensitivity: 'base' });
-    const categories = [...new Set(S.templates.map((t) => t.category))].sort(byName);
+    const categories = [...new Set(offeredTemplates(S.templates).map((t) => t.category))].sort(byName);
     const items = readOnly() ? [] : categories.map((category) => {
-      const templates = S.templates.filter((t) => t.category === category).sort((a, b) => byName(a.title, b.title));
+      const templates = offeredTemplates(S.templates).filter((t) => t.category === category).sort((a, b) => byName(a.title, b.title));
       const item = (t) => ({ label: t.title, title: t.description || '', fn: () => addBlock(t.id, p.x, p.y) });
       return { label: category, children: category === 'Effects' ? effectMenuGroups(templates, item, byName) : templates.map(item) };
     });

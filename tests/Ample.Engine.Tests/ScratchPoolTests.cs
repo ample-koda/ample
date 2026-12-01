@@ -90,8 +90,7 @@ public sealed class ScratchPoolTests : IDisposable
         ScratchPool.BudgetBytes = pooled ? 512L * 1024 * 1024 : 0;
         if (pooled)
         {
-            // every size the pool serves for these songs: a rent finds an array full of old numbers
-            foreach (int length in Enumerable.Range(1, 16).Select(k => k * 65_536).Concat([1 << 10, 1 << 12, 1 << 14]))
+            foreach (int length in Enumerable.Range(1, 16).Select(k => k * 65_536).Concat([1 << 10, 1 << 12, 1 << 14]))   // every size the pool serves for these songs: a rent finds an array full of old numbers
             {
                 int[] ints = ScratchPool.Rent<int>(length);
                 long[] longs = ScratchPool.Rent<long>(length);
@@ -107,8 +106,7 @@ public sealed class ScratchPoolTests : IDisposable
         using OpenProject p = await ProjectStore.CreateAsync(fs, new SystemClock(), new GuidV7Generator(), root, "fx");
         Takebank bank = Takebank.Open(fs, new SystemClock(), root);
         BuildEngine engine = new(bank, EngineRig.Spec, p.Manifest.Id, root);
-        string song = $"composition \"s\" {{ ample 1  tempo 120  master-seed 1 }}\nmidi-clip c {{\n  chords Am\n  bars 2\n}}\n"
-            + $"piano pn pinned@2.0 at 1 for 2 {{\n  from c.notes -> notes\n}}\n{effect} fx at 1 for 2 {{\n  from pn.audio -> audio\n{body}}}\n";
+        string song = $"composition \"s\" {{ ample 1  tempo 120  master-seed 1 }}\nmidi-clip c {{\n  chords Am\n  bars 2\n}}\npiano pn pinned@2.0 at 1 for 2 {{\n  from c.notes -> notes\n}}\n{effect} fx at 1 for 2 {{\n  from pn.audio -> audio\n{body}}}\n";
         BuildReport report = await engine.BuildAsync(Parser.Parse(song, EngineRig.Spec));
         BlockResult result = report.Blocks.Single(b => b.Block == "fx");
         Assert.True(result.Status is "rendered" or "cached", result.Message);

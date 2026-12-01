@@ -9,7 +9,6 @@ using Ample.Audio.Midi;
 using Ample.Core.Abstractions;
 using Ample.Engine.Control;
 using Ample.Engine.Engine;
-using Ample.Engine.Hum;
 using Ample.Engine.Midi;
 using Ample.Engine.Projects;
 using Ample.Language;
@@ -22,6 +21,7 @@ using Ample.Storage.Takes;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Http.Features;
+using Ample.Engine.Hum;
 
 namespace Ample.Server;
 
@@ -1545,7 +1545,7 @@ public static class Routes
 
             string requestedId = form["job"].ToString();
             string id = string.IsNullOrEmpty(requestedId) ? Guid.NewGuid().ToString("N") : requestedId;
-            // the job is the one other hosts run too (Ample.Plugins AudioTranscriptionJob): the same folder, checks and result.json
+            // R5: the job is the one the native Studio runs too (Ample.Plugins AudioTranscriptionJob): the same folder, checks and result.json
             StoredAudioTranscription done = await AudioTranscriptionJob.RunAsync(
                 s.Root,
                 id,
