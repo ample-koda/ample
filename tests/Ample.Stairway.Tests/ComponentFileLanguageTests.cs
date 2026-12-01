@@ -60,6 +60,17 @@ public sealed class ComponentFileLanguageTests : IDisposable
         Assert.All(found.Value.items, i => Assert.Equal("widget", i.Kind));
     }
 
+    [Fact]
+    public void An_import_over_the_size_limit_reads_as_missing_so_the_parser_reports_it()
+    {
+        File.WriteAllText(Path.Combine(project, "big.amplec"), new string('a', (int)Ample.Audio.IO.ProjectPath.MaxTextBytes + 1));
+        File.WriteAllText(Path.Combine(project, "fits.amplec"), new string('a', 1000));
+        Func<string, string?> read = ComponentFileLanguage.Reader(project);
+        Assert.Null(read("big.amplec"));
+        Assert.Equal(1000, read("fits.amplec")!.Length);
+        Assert.Null(read("../big.amplec"));   // a path that leaves the project is still missing
+    }
+
     [Theory]
     [InlineData("component x {", 5)]       // not in an attribute
     [InlineData("#[Category(\"a\")] x", 19)] // the attribute is closed

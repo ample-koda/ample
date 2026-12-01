@@ -76,4 +76,32 @@ public sealed class ComponentContainmentTests : IDisposable
 
         Assert.Null(ComponentsApi.SafeFull(fs, folder, "outside/secret.amplec"));
     }
+
+    [Fact]
+    public void A_normal_import_is_read_and_a_missing_or_outside_one_reads_as_missing()
+    {
+        Func<string, string?> read = ComponentsApi.DiskReader(fs, folder);
+        Assert.Equal("component inside {\n}\n", read("inside.amplec"));
+        Assert.Null(read("missing.amplec"));
+        Assert.Null(read("../" + Path.GetFileName(folder) + "-x/secret.amplec"));
+    }
+
+    [Fact]
+    public void An_import_over_the_size_limit_reads_as_missing_and_one_at_the_limit_still_reads()
+    {
+        File.WriteAllText(Path.Combine(folder, "atlimit.amplec"), new string('a', (int)ProjectPath.MaxTextBytes));
+        File.WriteAllText(Path.Combine(folder, "big.amplec"), new string('a', (int)ProjectPath.MaxTextBytes + 1));
+        Func<string, string?> read = ComponentsApi.DiskReader(fs, folder);
+        Assert.Equal((int)ProjectPath.MaxTextBytes, read("atlimit.amplec")!.Length);
+        Assert.Null(read("big.amplec"));
+    }
+
+    [Fact]
+    public void A_stream_that_holds_more_than_its_length_said_is_cut_at_the_limit_while_it_is_read()
+    {
+        using MemoryStream grown = new(new byte[100]);
+        Assert.Null(ProjectPath.ReadBoundedText(grown, 50));   // the length was checked before, the bytes are counted again
+        using MemoryStream fits = new("hello"u8.ToArray());
+        Assert.Equal("hello", ProjectPath.ReadBoundedText(fits, 5));
+    }
 }

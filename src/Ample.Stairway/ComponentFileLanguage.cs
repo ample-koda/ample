@@ -30,7 +30,7 @@ public static class ComponentFileLanguage
         try
         {
             string full = Ample.Audio.IO.ProjectPath.Resolve(new Ample.Audio.IO.PhysicalFileSystem(), projectRoot, relative);
-            return File.Exists(full) ? File.ReadAllText(full) : null;
+            return Ample.Audio.IO.ProjectPath.ReadImportText(full);
         }
         catch (Exception ex) when (ex is ArgumentException or UnauthorizedAccessException or IOException or NotSupportedException or Ample.Core.Abstractions.AmpleException)
         {

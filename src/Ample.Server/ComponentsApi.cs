@@ -122,7 +122,10 @@ internal static class ComponentsApi
         return new { items = Queries.CompletionAt(doc, spec, line + 1, character + 1).Select(c => new { label = c.Label, detail = c.Detail, kind = c.Kind, insert = c.Insert }) };
     }
 
-    private static Func<string, string?> DiskReader(ProjectSession s) => target => SafeFull(s.Fs, s.Root, target) is { } full && File.Exists(full) ? File.ReadAllText(full) : null;
+    private static Func<string, string?> DiskReader(ProjectSession s) => DiskReader(s.Fs, s.Root);
+
+    /// <summary>Reads a project file for an import: null when it is missing, outside the project, or over the size limit of a project text file.</summary>
+    internal static Func<string, string?> DiskReader(IFileSystem fs, string root) => target => SafeFull(fs, root, target) is { } full ? Ample.Audio.IO.ProjectPath.ReadImportText(full) : null;
 
     /// <summary>The full path of a file of the project, or null when the path leaves the project (a link, a sibling folder that starts with the same letters, the private folder).</summary>
     internal static string? SafeFull(IFileSystem fs, string root, string target)

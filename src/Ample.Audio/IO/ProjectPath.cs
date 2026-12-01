@@ -188,5 +188,53 @@ public static class ProjectPath
     /// <returns>True when it is inside.</returns>
     public static bool IsPhysicallyInside(string rootFull, string path) => IsInside(Physical(rootFull), Physical(path));
 
+    /// <summary>The largest text file of a project that is read whole (an import, an editor): 4 MB. The one limit of the Studio and the server.</summary>
+    public const long MaxTextBytes = 4L * 1024 * 1024;
+
+    /// <summary>
+    /// Reads an imported project file as text: null when it is missing, unreadable, or larger than <paramref name="max"/> bytes. The length is checked before the file is read,
+    /// and the bytes that really arrive are counted again (a file can grow in between).
+    /// </summary>
+    /// <param name="full">The full path, already resolved inside the project.</param>
+    /// <param name="max">The most bytes that are read.</param>
+    /// <returns>The text, or null.</returns>
+    public static string? ReadImportText(string full, long max = MaxTextBytes)
+    {
+        try
+        {
+            FileInfo info = new(full);
+            if (!info.Exists || info.Length > max) return null;
+            using FileStream stream = new(full, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
+            return ReadBoundedText(stream, max);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            return null;
+        }
+    }
+
+    /// <summary>Reads a stream as text (UTF-8, a byte-order mark is honoured), at most <paramref name="max"/> bytes: more than that gives null.</summary>
+    /// <param name="stream">The stream.</param>
+    /// <param name="max">The most bytes.</param>
+    /// <returns>The text, or null when the stream holds more than the limit.</returns>
+    public static string? ReadBoundedText(Stream stream, long max)
+    {
+        ArgumentNullException.ThrowIfNull(stream);
+        using MemoryStream bytes = new();
+        byte[] buffer = new byte[81920];
+        long total = 0;
+        int read;
+        while ((read = stream.Read(buffer, 0, buffer.Length)) > 0)
+        {
+            total += read;
+            if (total > max) return null;
+            bytes.Write(buffer, 0, read);
+        }
+
+        bytes.Position = 0;
+        using StreamReader reader = new(bytes, System.Text.Encoding.UTF8, true);
+        return reader.ReadToEnd();
+    }
+
     private static string Shown(string relative) => relative.Length > 80 ? relative[..80] + "..." : relative.Replace('\0', '?');
 }

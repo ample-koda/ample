@@ -12,7 +12,7 @@ namespace Ample.Stairway;
 public static class ProjectFileAccess
 {
     /// <summary>The largest text an editor reads.</summary>
-    public const long MaxTextBytes = 4L * 1024 * 1024;
+    public const long MaxTextBytes = ProjectPath.MaxTextBytes;
 
     /// <summary>The full path of a project path, or null when it is empty, private, leaves the project or goes through a link out of it.</summary>
     /// <param name="projectRoot">The project folder.</param>
