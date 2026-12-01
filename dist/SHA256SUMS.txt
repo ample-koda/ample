@@ -1,0 +1,4 @@
+2a300f5ffa80a77f69718e78a4cb66e008148d425f48f05ca93c646e35f9612e  ample-0.1.32-win-x64.zip
+4d6107b5053c9f74025fe8bb595295b3a8f9d1fb4b5e5c0a78dd8ed623c81b6b  ample-dotnet-runtime-win-x64.zip
+3f9814c8cfd7378dd6c8b350d0a233d5766dd8d218634b166c13f45c4927fbd7  ample-koda-browser-win-x64.zip
+8ee3ccbc3bcf4abc0e152c4edb6a3bd4ee66ab724168e3d53f671e7625691229  Ample.Cli.0.1.32.nupkg
