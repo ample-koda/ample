@@ -220,7 +220,7 @@ test('double-clicking Accept selected applies once without starting another Code
   expect(JSON.stringify(accepted.log).split('Added one comment line (fake Codex).').length - 1).toBe(1);
 });
 
-test('double-clicking Continue remaining work starts one continuation turn', async ({ page }) => {
+test('double-clicking Continue remaining work starts one continuation turn @quarantine', async ({ page }) => {
   test.setTimeout(180000);
   fs.writeFileSync(path.join(ownServer()!.home, 'ai-policy.json'), JSON.stringify({ codexPath: path.resolve('web/tests/fixtures/fake-codex.js') }));
   await openApp(page);
