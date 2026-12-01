@@ -71,8 +71,24 @@ public static partial class SampleLicence
         ArgumentNullException.ThrowIfNull(file);
         string name = file.Segments.Length == 0 ? string.Empty : file.Segments[^1];
         if (name.Length < 3 || name.EndsWith('/')) return false;
-        return body.Contains(name, StringComparison.OrdinalIgnoreCase) || body.Contains(Uri.UnescapeDataString(name), StringComparison.OrdinalIgnoreCase);
+        return HasToken(body, name) || HasToken(body, Uri.UnescapeDataString(name));
     }
+
+    // the name counts only as a whole token: "k.wav" is not in "kick.wav" and "kick.wav" is not in "not-kick.wav"
+    private static bool HasToken(string body, string name)
+    {
+        for (int at = body.IndexOf(name, StringComparison.OrdinalIgnoreCase); at >= 0; at = body.IndexOf(name, at + 1, StringComparison.OrdinalIgnoreCase))
+        {
+            int end = at + name.Length;
+            bool before = at == 0 || !InName(body[at - 1]) || (at >= 3 && body[at - 3] == '%' && body[at - 2] == '2' && (body[at - 1] is 'F' or 'f'));   // an encoded slash may stand before it
+            bool after = end >= body.Length || !InName(body[end]) || (body[end] == '.' && (end + 1 >= body.Length || !char.IsLetterOrDigit(body[end + 1])));   // a full stop that ends a sentence
+            if (before && after) return true;
+        }
+
+        return false;
+    }
+
+    private static bool InName(char c) => char.IsLetterOrDigit(c) || c is '.' or '_' or '-' or '%';
 
     /// <summary>Gets a file name for a fetched sample: the title, lower case letters and digits, with the extension.</summary>
     /// <param name="title">The title the AI gave.</param>

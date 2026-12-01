@@ -25,6 +25,38 @@ public sealed class AiSampleFetchTests
     }
 
     [Fact]
+    public void A_page_that_links_a_longer_name_does_not_link_a_name_that_is_only_the_end_of_it()
+    {
+        Uri shorter = new("https://archive.org/download/other-item/k.wav");
+        Assert.False(SampleLicence.Links("<a href=\"/data/kick.wav\">kick</a>", shorter));
+        Assert.True(SampleLicence.Links("<a href=\"/data/k.wav\">k</a>", shorter));
+    }
+
+    [Fact]
+    public void A_name_inside_a_longer_file_name_is_not_linked_but_a_whole_name_before_a_quote_or_a_query_is()
+    {
+        Uri file = new("https://archive.org/download/drums/kick.wav");
+        Assert.False(SampleLicence.Links("<a href=\"/download/drums/not-kick.wav\">", file));
+        Assert.False(SampleLicence.Links("<a href=\"/download/drums/kick.wav.txt\">", file));
+        Assert.False(SampleLicence.Links("<a href=\"/download/drums/kick.wav_2\">", file));
+        Assert.True(SampleLicence.Links("<a href=\"/download/drums/kick.wav\">", file));
+        Assert.True(SampleLicence.Links("<a href='/download/drums/kick.wav?x=1'>", file));
+        Assert.True(SampleLicence.Links("{\"name\":\"kick.wav\"}", file));
+        Assert.True(SampleLicence.Links("Download kick.wav.", file));
+        Assert.True(SampleLicence.Links("not-kick.wav and kick.wav", file));   // a later whole occurrence counts
+    }
+
+    [Fact]
+    public void A_percent_encoded_name_counts_as_written_and_as_decoded()
+    {
+        Uri file = new("https://archive.org/download/drums/Kick%20One.wav");
+        Assert.True(SampleLicence.Links("/download/drums/Kick%20One.wav", file));
+        Assert.True(SampleLicence.Links("download%2Fdrums%2FKick%20One.wav", file));
+        Assert.True(SampleLicence.Links("{\"name\":\"Kick One.wav\"}", file));
+        Assert.False(SampleLicence.Links("{\"name\":\"Big Kick One.wav2\"}", file));
+    }
+
+    [Fact]
     public void Only_the_known_hosts_over_https_are_allowed_and_a_file_needs_an_audio_extension()
     {
         Assert.False(SampleLicence.AllowedHost(new Uri("http://freesound.org/people/x/sounds/1/")));   // plain http could be changed on the way
