@@ -10,7 +10,18 @@ test('a project path resolved without the file system is caught, with it is not'
   assert.ok(hit('path-without-link-check', 'string full = ProjectPath.Resolve(s.Root, rel);'));
   assert.ok(hit('path-without-link-check', 'string full = ProjectPath.Resolve(context.ProjectRoot, relativePath);'));
   assert.ok(!hit('path-without-link-check', 'string full = ProjectPath.Resolve(s.Fs, s.Root, rel);'));
-  assert.ok(!hit('path-without-link-check', 'string full = ProjectPath.Resolve(task.ProjectDir, rel);'));
+  assert.ok(hit('path-without-link-check', 'string full = ProjectPath.Resolve(task.ProjectDir, rel);'))   // finding 68: every two-argument call;
+});
+
+test('an engine file read without the file system is caught, the engine helper is not (finding 64)', () => {
+  const id = 'engine-path-without-link-check';
+  assert.ok(hit(id, 'string full = ProjectPath.Resolve(projectRoot, value);'));
+  assert.ok(hit(id, 'string path = Ample.Audio.IO.ProjectPath.Resolve(r.ProjectRoot, value);'));
+  assert.ok(hit(id, 'return ProjectPath.Resolve( projectRoot, folder);'));
+  assert.ok(!hit(id, 'return ProjectPath.Resolve(Disk, projectRoot, relative, roots);'));
+  assert.ok(!hit(id, 'string full = EngineFiles.Resolve(projectRoot, value);'));
+  assert.ok(rule(id).only.test('src/Ample.Audio/Engine/ImportAudio.cs') && rule(id).only.test('src/Ample.Engine/Engine/BuildEngine.cs'));
+  assert.ok(!rule(id).only.test('src/Ample.Server/Routes.cs'));
 });
 
 test('the private folder tested by the text of the path is caught', () => {
@@ -51,6 +62,14 @@ test('a number of a song read with Parse is caught, TryParse and a parse of a sh
   assert.ok(hit(id, 'long whole = long.Parse(text.AsSpan(start, Position - start), NumberStyles.None, CultureInfo.InvariantCulture);'));
   assert.ok(!hit(id, 'int n = int.TryParse(mm.Groups["mn"].Value, NumberStyles.None, CultureInfo.InvariantCulture, out int tn) ? tn : 0;'));
   assert.ok(!hit(id, 'int times = int.Parse(parts[1], CultureInfo.InvariantCulture);'));
+});
+
+test('a number pattern with optional digits before an optional dot is caught, the linear form is not', () => {
+  const id = 'optional-digits-before-optional-dot';
+  assert.ok(hit(id, '[GeneratedRegex(@"^[rR](?::(\\d*\\.?\\d+))?$")]'));
+  assert.ok(hit(id, '[GeneratedRegex(@"^([a-gA-G])([#b]?)(-?\\d+)(?::(\\d*\\.?\\d+))?(?::(\\d+))?$")]'));
+  assert.ok(!hit(id, '[GeneratedRegex(@"^[rR](?::(\\d+(?:\\.\\d+)?|\\.\\d+))?$")]'));
+  assert.ok(!hit(id, '[GeneratedRegex(@"^\\d{1,9}$")]'));
 });
 
 test('a folder test by the start of a full path is caught, IsInside is not', () => {
