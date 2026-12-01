@@ -60,6 +60,8 @@ namespace Ample.Setup
         private Control extrasPage;
         private readonly List<CheckBox> fixBoxes = new List<CheckBox>();
         private readonly CheckBox startAmple = new CheckBox();
+        private readonly RadioButton openInBrowser = new RadioButton();     // with both studios installed: where "open the studio" opens it
+        private readonly RadioButton openInStairway = new RadioButton();
         private readonly CheckBox startHub = new CheckBox();
         private readonly Label stepLabel = new Label();
         private readonly ProgressBar stepBar = new ProgressBar();
@@ -246,27 +248,38 @@ namespace Ample.Setup
         private Control ActionsPage()
         {
             Panel p = new Panel();
-            startAmple.Text = !webPresent && nativePresent ? "Open the Windows studio (Stairway)"
-                : mode == "fresh" ? "Start AMPLE and open the studio"
-                : mode == "update" ? "Apply the update to the running AMPLE and open the studio"
-                : "Restart AMPLE so the changes apply, and open the studio";
+            // with both studios the person chooses where the studio opens: Stairway when it can run (it needs no server), else the browser
+            bool both = webPresent && nativePresent;
+            int shift = both ? 30 : 0;
             startAmple.Checked = true; startAmple.AutoSize = true; startAmple.ForeColor = Ink; startAmple.Location = new Point(0, 8);
+            if (both)
+            {
+                openInBrowser.Text = "in the browser (the web studio)"; openInStairway.Text = "in Stairway (the Windows studio)";
+                foreach (RadioButton radio in new[] { openInBrowser, openInStairway }) { radio.AutoSize = true; radio.ForeColor = Ink; }
+                openInBrowser.Location = new Point(26, 32); openInStairway.Location = new Point(250, 32);
+                openInStairway.AutoCheck = runtimeOk;   // Stairway cannot start without the .NET runtime: shown, not offered (the note below says what to do); a disabled box would be unreadable
+                openInStairway.Checked = runtimeOk; openInBrowser.Checked = !runtimeOk;
+                openInStairway.CheckedChanged += (sender, e) => SetStartText();
+                p.Controls.Add(openInBrowser); p.Controls.Add(openInStairway);
+            }
+
+            SetStartText();
             // the Windows studio cannot start without the runtime it needs: the option is shown but not offered, as the tray hub's is (the note below says what to do)
             if (!webPresent && nativePresent && !runtimeOk) { startAmple.Checked = false; startAmple.AutoCheck = false; }
             startHub.Text = "Start the AMPLE tray hub (a tray icon to start, stop and restart AMPLE)";
-            startHub.Checked = runtimeOk && hubPresent; startHub.AutoCheck = runtimeOk && hubPresent; startHub.AutoSize = true; startHub.ForeColor = Ink; startHub.Location = new Point(0, 44);
-            restartNote.AutoSize = false; restartNote.Size = new Size(520, 36); restartNote.Location = new Point(0, 28);
+            startHub.Checked = runtimeOk && hubPresent; startHub.AutoCheck = runtimeOk && hubPresent; startHub.AutoSize = true; startHub.ForeColor = Ink; startHub.Location = new Point(0, 44 + shift);
+            restartNote.AutoSize = false; restartNote.Size = new Size(520, 36); restartNote.Location = new Point(0, 28 + shift);
             restartNote.ForeColor = Warn;
             p.Controls.Add(startAmple); p.Controls.Add(restartNote);
             if (webPresent) p.Controls.Add(startHub);   // the tray hub belongs to the web studio: with only the Windows studio there is no hub to offer
             if (webPresent && !hubPresent)
-                p.Controls.Add(new Label { AutoSize = false, Size = new Size(520, 40), Location = new Point(0, 76), ForeColor = Warn,
+                p.Controls.Add(new Label { AutoSize = false, Size = new Size(520, 40), Location = new Point(0, 76 + shift), ForeColor = Warn,
                   Text = "The tray hub is not part of this installation (Ample.Hub.exe was not found next to this setup), so it cannot be started from here."
                   });
             else if (hubPresent && !runtimeOk)
                 p.Controls.Add(new Label
                 {
-                    AutoSize = false, Size = new Size(520, 60), Location = new Point(0, 76), ForeColor = Warn,
+                    AutoSize = false, Size = new Size(520, 84), Location = new Point(0, 76 + shift), ForeColor = Warn,
                     Text = "The tray hub needs the .NET 9 Desktop Runtime, which is not installed. The check on the previous page can install it "
                         + "for all users (that asks for administrator permission) or download the runtime bundle (no administrator permission); "
                         + "then start the hub from the Start menu.",
@@ -274,12 +287,22 @@ namespace Ample.Setup
             if (nativePresent && !runtimeOk && !hubPresent)
                 p.Controls.Add(new Label
                 {
-                    AutoSize = false, Size = new Size(520, 60), Location = new Point(0, webPresent ? 120 : 76), ForeColor = Warn,
+                    AutoSize = false, Size = new Size(520, 60), Location = new Point(0, (webPresent ? 120 : 76) + shift), ForeColor = Warn,
                     Text = "The Windows studio (Stairway) needs the .NET 9 Desktop Runtime, which is not installed. The check on the previous page can install it "
                         + "for all users (that asks for administrator permission) or download the runtime bundle (no administrator permission); "
                         + "then start Stairway from the Start menu.",
                 });
             return p;
+        }
+
+        // the words of the "open the studio" box: they follow where the person chose to open it
+        private void SetStartText()
+        {
+            bool stairway = nativePresent && (!webPresent || openInStairway.Checked);
+            startAmple.Text = stairway ? "Open the Windows studio (Stairway)"
+                : mode == "fresh" ? "Start AMPLE and open the studio"
+                : mode == "update" ? "Apply the update to the running AMPLE and open the studio"
+                : "Restart AMPLE so the changes apply, and open the studio";
         }
 
         private Control ResultPage()
@@ -353,9 +376,10 @@ namespace Ample.Setup
             cancel.Text = "Stop"; running = true; stopRequested = false; runCancel = new System.Threading.CancellationTokenSource();
             string choice = Choice, name = user.Text.Trim(), secret = password.Text;
             bool doAmple = startAmple.Checked, doHub = startHub.Checked && runtimeOk && hubPresent;
+            StartPlan plan = StartPlan.For(webPresent, nativePresent, openInStairway.Checked, doAmple, mode);
             List<Fix> fixes = SelectedFixes;
             fixes.AddRange(PackFixes());
-            await Task.Run(() => RunSteps(choice, name, secret, fixes, doAmple, doHub));
+            await Task.Run(() => RunSteps(choice, name, secret, fixes, doAmple, doHub, plan));
             finished = true;
             running = false; cancel.Text = "Cancel"; cancel.Enabled = true;
             Show(pages.Count - 1);
@@ -596,7 +620,7 @@ namespace Ample.Setup
 
         private void Log(string line) { Invoke((Action)(() => results.AppendText(line + "\r\n"))); }
 
-        private void RunSteps(string choice, string signInUser, string secret, List<Fix> fixes, bool doAmple, bool doHub)
+        private void RunSteps(string choice, string signInUser, string secret, List<Fix> fixes, bool doAmple, bool doHub, StartPlan plan)
         {
             bool wantLogin = loginOn;
             bool changeLogin = choice != "stored" || !loginOn;
@@ -638,9 +662,9 @@ namespace Ample.Setup
                 Log("SKIPPED  " + (doAmple ? "Starting AMPLE" : "Starting the tray hub") + " (stopped by you).");
                 doHub = doAmple = false;
             }
-            if (doAmple && !webPresent && nativePresent)
+            if (doAmple && plan.Stairway)
             {
-                // without the web studio there is nothing for AMPLE to serve: "open the studio" opens the Windows studio
+                // without the web studio there is nothing for AMPLE to serve, and with both the person chose Stairway: "open the studio" opens the Windows studio
                 Say(counter() + "starting the Windows studio (Stairway)"); Progress(-1);
                 if (!runtimeOk) Log("SKIPPED  Starting the Windows studio (Stairway): it needs the .NET 9 Desktop Runtime, which is not installed.");
                 else
@@ -664,7 +688,7 @@ namespace Ample.Setup
                 {
                     try
                     {
-                        string arguments = doAmple ? (mode == "fresh" ? "--start-main --open-studio" : "--restart-main --open-studio") : string.Empty;
+                        string arguments = doAmple ? (mode == "fresh" ? "--start-main --open-studio" : "--restart-main --open-studio") : plan.HubArgumentsWithoutBrowser ?? string.Empty;
                         Process hubProcess = Process.Start(new ProcessStartInfo(hubPath, arguments) { UseShellExecute = false });
                         if (hubProcess != null && hubProcess.WaitForExit(2000) && hubProcess.ExitCode != 0) throw new
                           InvalidOperationException("it ended at once (exit code " + hubProcess.ExitCode + ")");
