@@ -192,6 +192,22 @@ public sealed class LspTests
     }
 
     [Fact]
+    public async Task A_drums_block_without_kit_offers_both_kit_fixes_that_write_the_line()
+    {
+        await using LspClient c = await LspClient.StartAsync();
+        string text = File.ReadAllText(Path.Combine(Root.Dir, "spec-tests", "invalid", "AMP1127-drums-default-kit.amplet"));
+        await c.DiagnosticsAfterOpenAsync(Uri, text);
+        var range = new { start = new { line = 2, character = 0 }, end = new { line = 2, character = 0 } };
+        JsonArray actions = (JsonArray)(await c.RequestAsync("textDocument/codeAction",
+            new { textDocument = new { uri = Uri }, range, context = new { diagnostics = Array.Empty<object>() } }))!;
+        JsonNode circuit = actions.First(a => (string?)a!["title"] == "Write kit ample-circuit")!;
+        JsonNode legacy = actions.First(a => (string?)a!["title"] == "Write kit ample-legacy-v0.1.32")!;
+        Assert.Equal("  kit ample-circuit\n", (string?)circuit["edit"]!["changes"]![Uri]![0]!["newText"]);
+        Assert.Equal("  kit ample-legacy-v0.1.32\n", (string?)legacy["edit"]!["changes"]![Uri]![0]!["newText"]);
+        Assert.Equal(3, (int)legacy["edit"]!["changes"]![Uri]![0]!["range"]!["start"]!["line"]!);
+    }
+
+    [Fact]
     public async Task Semantic_tokens_mark_types_names_parameters_and_comments()
     {
         await using LspClient c = await LspClient.StartAsync();

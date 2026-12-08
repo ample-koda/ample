@@ -5,6 +5,11 @@
   "class": "stable",
   "version": "1.0",
   "dynamic": false,
+  "pulse": {
+    "realtimeClass": [
+      "live"
+    ]
+  },
   "livePreview": true,
   "clientPreview": true,
   "plugin": null,

@@ -5,6 +5,11 @@
   "class": "stable",
   "version": "1.0",
   "dynamic": false,
+  "pulse": {
+    "realtimeClass": [
+      "live"
+    ]
+  },
   "plugin": null,
   "description": "Moves the start of notes to the nearest point of a grid (for example 1/16), fully or partly, so that loose playing becomes tight. It takes notes and gives notes back.",
   "inputs": [
@@ -65,6 +70,17 @@
         "off"
       ],
       "doc": "On also rounds the length of every note to the grid."
+    },
+    {
+      "name": "meter",
+      "type": "text",
+      "default": "song",
+      "kind": "choice",
+      "options": [
+        "song",
+        "ample-legacy-v0.1.32"
+      ],
+      "doc": "How far a moved note may go: song keeps its start inside the bar of the song (a 3/4 song has three beats); ample-legacy-v0.1.32 keeps it inside four beats whatever the meter, as AMPLE 0.1.32 did."
     }
   ],
   "innerGraph": null,

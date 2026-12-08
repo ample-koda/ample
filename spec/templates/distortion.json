@@ -5,6 +5,12 @@
   "class": "stable",
   "version": "1.0",
   "dynamic": false,
+  "pulse": {
+    "realtimeClass": [
+      "history"
+    ],
+    "note": "uncertain: may be pointwise (then live); the twin keeps filter state"
+  },
   "livePreview": true,
   "clientPreview": true,
   "plugin": null,
@@ -68,7 +74,8 @@
       "unit": "dB",
       "min": 0,
       "max": 36,
-      "doc": "How hard the sound is pushed."
+      "doc": "How hard the sound is pushed. Can be a curve (auto, lfo, env), followed at every sample.",
+      "follows": "sample"
     },
     {
       "name": "mode",
@@ -89,7 +96,8 @@
       "unit": "Hz",
       "min": 500,
       "max": 16000,
-      "doc": "Darkens the result: lower is duller."
+      "doc": "Darkens the result: lower is duller. Can be a curve (auto, lfo, env), followed at every sample.",
+      "follows": "sample"
     },
     {
       "name": "level",
@@ -99,7 +107,8 @@
       "unit": "dB",
       "min": -24,
       "max": 12,
-      "doc": "Output level."
+      "doc": "Output level. Can be a curve (auto, lfo, env), followed at every sample.",
+      "follows": "sample"
     },
     {
       "name": "mix",
@@ -109,7 +118,8 @@
       "unit": "%",
       "min": 0,
       "max": 100,
-      "doc": "How much of the effect is heard against the original."
+      "doc": "How much of the effect is heard against the original. Can be a curve (auto, lfo, env), followed at every sample.",
+      "follows": "sample"
     },
     {
       "name": "channels",

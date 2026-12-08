@@ -17,7 +17,12 @@ public sealed class NoteTypesTests
     [Fact]
     public void The_catalogue_has_a_typed_signature_for_every_operator_and_value_function()
     {
-        string[] names = ["bars", "beats", "time", "mask", "remove", "cut", "replace", "transpose", "shift", "concat", "merge", "reverse", "stretch", "legato", "quantize", "humanize", "repeat", "arp", "where", "euclid", "randomize", "thin", "scramble", "clamp", "fold", "snap", "keep", "avoid", "walk", "chords", "scale", "random", "choose", "chance", "stable", "random-seed", "bake"];
+        string[] names =
+        [
+            "bars", "beats", "time", "mask", "remove", "cut", "replace", "transpose", "shift", "concat", "merge", "reverse", "stretch", "legato", "quantize",
+            "humanize", "repeat", "arp", "where", "euclid", "randomize", "thin", "scramble", "clamp", "fold", "snap", "keep", "avoid", "walk", "chords", "scale",
+            "random", "choose", "chance", "stable", "random-seed", "bake", "inversion", "drop", "voicing",
+        ];
         foreach (string name in names) Assert.True(NoteCatalog.Signatures.ContainsKey(name), name);
         foreach (NoteSignature sig in NoteCatalog.Signatures.Values)
         {
@@ -34,6 +39,7 @@ public sealed class NoteTypesTests
         Assert.Empty(Ids("euclid(3, 8, pitch=C2, step=0.25beat)"));
         Assert.Empty(Ids("1:0:1:60:100 |> transpose(+7st) |> shift(0.5beat) |> thin(25%, seed=1) |> bars(1..=2)"));
         Assert.Empty(Ids("1:0:1:60:100 |> humanize(timing=20ms, velocity=8, seed=stable(\"a\").fork(\"b\"))"));
+        Assert.Empty(Ids("1:0:1:60:100 |> inversion(1) |> inversion(-2) |> drop(2) |> drop(2, 4) |> voicing(close) |> voicing(open)"));
     }
 
     [Fact]

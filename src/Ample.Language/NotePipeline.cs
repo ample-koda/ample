@@ -27,6 +27,12 @@ public sealed record PipeNote(long At, long Len, int Pitch, int Vel, string Tail
     /// <summary>Gets where this note comes from: the source block and the place of the note in it (null for a note an operator made, or a literal). It lives in memory only: it is never written, hashed or compared.</summary>
     public NoteOrigin? Origin { get; init; }
 
+    /// <summary>
+    /// Gets which step made this note or moved it last, as a short text (<c>echo#2</c>, <c>ratchet 3/8</c>, <c>strum +115µb</c>, <c>chance kept</c>, <c>scale -1</c>); null when none of the
+    /// steps that say so touched it. In memory only, like <see cref="Origin"/>: it is never written, hashed or compared, so takes do not change.
+    /// </summary>
+    public string? Step { get; init; }
+
     /// <summary>Notes are equal by what they sound; the origin does not count, so no recipe, hash or comparison changes.</summary>
     public bool Equals(PipeNote? other) => other is not null && At == other.At && Len == other.Len && Pitch == other.Pitch && Vel == other.Vel && Tail == other.Tail && Ext == other.Ext;
 
@@ -83,6 +89,12 @@ public sealed class PipeResult
 
     /// <summary>Gets the notes in structured form (null when there were errors).</summary>
     public PipeValue? Value { get; init; }
+
+    /// <summary>
+    /// Gets which step made or last moved every note of <see cref="Notes"/>, one entry per written note entry (a note over a bar line is two entries with the same text), in the
+    /// order of the text; an empty text where no step says anything. Empty when there were errors. The step names come from <see cref="PipeNote.Step"/>.
+    /// </summary>
+    public IReadOnlyList<string> NoteSteps { get; init; } = [];
 
     /// <summary>Gets where the randomness came from: every use of a seed.</summary>
     public IReadOnlyList<SeedUseInfo> Seeds { get; init; } = [];
@@ -165,9 +177,189 @@ public static partial class NotePipeline
     /// <summary>The default limit of a build: lower than the hard cap, so a pipeline that runs away is stopped early; a song raises it with settings { notes.maxEvents ... }.</summary>
     public const int DefaultBuildLimit = 200_000;
 
-    private static readonly string[] OperatorNames = ["bars", "beats", "time", "mask", "remove", "cut", "replace", "transpose", "shift", "concat", "merge", "reverse", "stretch", "legato", "quantize", "humanize", "repeat", "arp", "where", "euclid", "randomize", "thin", "scramble", "clamp", "fold", "snap", "keep", "avoid", "walk", "chords", "scale", "set"];
+    /// <summary>
+    /// The one rule of a strum (the <c>strum</c> step and the <c>strum</c> block): how late each note of a chord starts. The notes are given in
+    /// order of pitch, lowest first (rank 0). The first note of the strum is not delayed, the last one is delayed by <paramref name="spread"/>,
+    /// the others evenly in between (whole micro-beats, rounded down). With a key every note but the first moves by a seeded amount of up to a
+    /// quarter of the gap either way (never before the first note), so the strum sounds played by hand.
+    /// JavaScript twin: <c>strumDelays</c> in web/lib/note-pipeline.mjs.
+    /// </summary>
+    /// <param name="count">The number of notes in the chord.</param>
+    /// <param name="spread">The time from the first to the last note, in micro-beats (0 or more).</param>
+    /// <param name="lowFirst">True for a down strum (the lowest note first), false for an up strum (the highest first).</param>
+    /// <param name="key">The seed for the loose feel, or null for an exact strum.</param>
+    /// <param name="address">Where the draws come from (the place of the chord).</param>
+    /// <returns>The delay of every note, by rank of pitch (lowest first).</returns>
+    public static long[] StrumDelays(int count, long spread, bool lowFirst, ulong? key, string address)
+    {
+        long[] delays = new long[count];
+        if (count < 2 || spread <= 0) return delays;
+        long gap = spread / (count - 1);
+        for (int p = 1; p < count; p++)
+        {
+            long delay = spread * p / (count - 1);
+            if (key is ulong k)
+            {
+                long wobble = (long)(NoteRandom.Draw(k, "strum", address + ":" + p.ToString(CultureInfo.InvariantCulture)) % (ulong)((gap / 2) + 1)) - (gap / 4);
+                delay += wobble;
+            }
 
-    private static readonly Dictionary<string, string> OperatorVersions = OperatorNames.Concat(["random", "choose", "chance", "stable", "random-seed"]).ToDictionary(n => n, _ => "1", StringComparer.Ordinal);
+            delays[lowFirst ? p : count - 1 - p] = Math.Max(0, delay);
+        }
+
+        return delays;
+    }
+
+    /// <summary>
+    /// The one rule of <c>unique</c>: notes with the same start, pitch and length are one note. Of a group of such notes the loudest stays (the first of them when
+    /// they are equally loud) with its own marks (pan, tie, bend ...); the others go. The survivors keep the order they came in. JavaScript twin: <c>uniqueNotes</c>.
+    /// </summary>
+    /// <param name="notes">The notes.</param>
+    /// <returns>The notes without duplicates.</returns>
+    public static List<PipeNote> Unique(IReadOnlyList<PipeNote> notes)
+    {
+        Dictionary<(long, int, long), int> best = [];
+        for (int i = 0; i < notes.Count; i++)
+        {
+            (long, int, long) key = (notes[i].At, notes[i].Pitch, notes[i].Len);
+            if (!best.TryGetValue(key, out int at) || notes[i].Vel > notes[at].Vel) best[key] = i;
+        }
+
+        return [.. notes.Where((n, i) => best[(n.At, n.Pitch, n.Len)] == i)];
+    }
+
+    /// <summary>
+    /// The one rule for two notes of a chord that land on the same pitch when a scale puts them on its tones (<c>collide=</c> of <c>scale</c> and <c>snap</c>). The chord is the
+    /// notes with the same start. keep leaves them (the notes as they are). drop keeps one: the loudest, the first of the equally loud. next goes through the notes of the chord
+    /// from the lowest original pitch up; a note that lands on a pitch that is taken moves up to the next tone of the scale that is free, and when there is none (past 127)
+    /// it is dropped. JavaScript twin: <c>resolveCollisions</c> in web/lib/note-pipeline.mjs.
+    /// </summary>
+    /// <param name="before">The notes before the scale.</param>
+    /// <param name="after">The same notes after the scale (same order, same count).</param>
+    /// <param name="root">The root, 0 to 11.</param>
+    /// <param name="degrees">The scale.</param>
+    /// <param name="mode">keep, drop or next.</param>
+    /// <returns>The notes to use, in the order of <paramref name="after"/>.</returns>
+    public static List<PipeNote> ResolveCollisions(IReadOnlyList<PipeNote> before, IReadOnlyList<PipeNote> after, int root, int[] degrees, string mode)
+    {
+        if (mode == "keep") return [.. after];
+        bool[] gone = new bool[after.Count];
+        PipeNote[] result = [.. after];
+        foreach (IGrouping<string, int> chord in Enumerable.Range(0, after.Count).GroupBy(i => NoteMarks.GroupKey(after[i])))
+        {
+            int[] order = [.. chord.OrderBy(i => before[i].Pitch).ThenBy(i => i)];
+            HashSet<int> taken = [];
+            foreach (int i in order)
+            {
+                int pitch = after[i].Pitch;
+                if (mode == "drop")
+                {
+                    int best = order.Where(j => after[j].Pitch == pitch).Aggregate((a, b) => after[b].Vel > after[a].Vel ? b : a);
+                    if (best != i) gone[i] = true;
+                    continue;
+                }
+
+                while (taken.Contains(pitch) && pitch <= 127) pitch += 1 + NoteTheory.SnapDelta(pitch + 1, root, degrees, "up");
+                if (pitch > 127) gone[i] = true;
+                else
+                {
+                    taken.Add(pitch);
+                    result[i] = after[i] with { Pitch = pitch };
+                }
+            }
+        }
+
+        return [.. result.Where((n, i) => !gone[i])];
+    }
+
+    /// <summary>The most repeats <c>echo</c> adds after a note.</summary>
+    public const int MaxEchoCount = 64;
+
+    /// <summary>
+    /// The one rule of a note echo (a MIDI delay): the repeats of a note, not the note itself. Repeat k (1 to count) starts k * time later,
+    /// lasts at most one time (so a repeat never runs into the next one), has the velocity of the one before times decay (rounded half up,
+    /// never below 1) and sounds k * transposeStep semitones higher (0..127).
+    /// JavaScript twin: <c>echoNotes</c> in web/lib/note-pipeline.mjs.
+    /// </summary>
+    /// <param name="note">The note.</param>
+    /// <param name="time">The distance between repeats in micro-beats (positive).</param>
+    /// <param name="count">How many repeats, 1 to <see cref="MaxEchoCount"/>.</param>
+    /// <param name="decayNum">The numerator of the velocity kept per repeat (0 to 1).</param>
+    /// <param name="decayDen">The denominator of the velocity kept per repeat.</param>
+    /// <param name="transposeStep">The semitones added per repeat (the scale steps when <paramref name="scale"/> is given).</param>
+    /// <param name="scale">The scale the repeats move in (root and tones), or null for semitones.</param>
+    /// <returns>The repeats in time order.</returns>
+    public static IReadOnlyList<PipeNote> Echo(PipeNote note, long time, int count, BigInteger decayNum, BigInteger decayDen, int transposeStep, (int Root, int[] Degrees)? scale = null)
+    {
+        List<PipeNote> repeats = [];
+        BigInteger vel = note.Vel;
+        for (int k = 1; k <= count; k++)
+        {
+            vel = ((vel * decayNum * 2) + decayDen) / (2 * decayDen);
+            repeats.Add(note with
+            {
+                Step = "echo#" + k.ToString(CultureInfo.InvariantCulture),
+                At = note.At + (k * time),
+                Len = Math.Min(note.Len, time),
+                Vel = (int)BigInteger.Max(1, BigInteger.Min(127, vel)),
+                Pitch = Math.Clamp(scale is { } s ? NoteTheory.StepPitch(note.Pitch, s.Root, s.Degrees, k * transposeStep) : note.Pitch + (k * transposeStep), 0, 127),
+                Ext = NoteMarks.ForCopy(note.Ext),
+            });
+            vel = BigInteger.Max(1, vel);
+        }
+
+        return repeats;
+    }
+
+    /// <summary>The most repeats one note can be split into by <c>ratchet</c>.</summary>
+    public const int MaxRatchet = 32;
+
+    /// <summary>
+    /// The one rule of a ratchet (a roll): a note is split into <paramref name="count"/> even repeats inside its own length. The pieces start at
+    /// at + len*i/count (whole micro-beats, so they add up to the note exactly), the velocity of piece i is vel + i*velocityStep (1..127),
+    /// and a tie of the note is dropped, so every piece is struck. A note shorter than <paramref name="count"/> micro-beats stays as it is.
+    /// The ratchet operator and the r3 step of a drums grid both call it. JavaScript twin: <c>ratchetNote</c> in web/lib/note-pipeline.mjs.
+    /// </summary>
+    /// <param name="note">The note.</param>
+    /// <param name="count">The number of repeats, 1 to <see cref="MaxRatchet"/>.</param>
+    /// <param name="velocityStep">The velocity change per repeat (negative: dies away).</param>
+    /// <returns>The pieces in time order.</returns>
+    public static IReadOnlyList<PipeNote> Ratchet(PipeNote note, int count, int velocityStep)
+    {
+        if (count <= 1 || note.Len < count) return [note];
+        List<PipeNote> pieces = [];
+        string ext = NoteMarks.ForCopy(note.Ext);
+        for (int i = 0; i < count; i++)
+        {
+            long from = note.Len * i / count, to = note.Len * (i + 1) / count;
+            long length = to - from;   // the curves of the note are squeezed into the repeat: a position x becomes x * length / note.Len (rounded half up)
+            string pieceExt = NoteCurves.ScaleExt(ext, x => (long)(((Int128)x * length * 2) + note.Len) / (2 * note.Len));
+            pieces.Add(note with { Step = $"ratchet {i + 1}/{count}", At = note.At + from, Len = length, Vel = Math.Clamp(note.Vel + (i * velocityStep), 1, 127), Ext = pieceExt });
+        }
+
+        return pieces;
+    }
+
+    /// <summary>
+    /// Whether the note with this place (0 for the first, in the order of the notes) is picked by a ratchet pattern:
+    /// x picks, anything else skips, the pattern cycles; no pattern picks every note.
+    /// </summary>
+    /// <param name="pattern">The pattern, like x.x. , or null.</param>
+    /// <param name="rank">The place of the note.</param>
+    /// <returns>True when the note is ratcheted.</returns>
+    public static bool RatchetPicks(string? pattern, int rank) => string.IsNullOrEmpty(pattern) || pattern[rank % pattern.Length] is 'x' or 'X';
+
+    private static readonly string[] OperatorNames =
+    [
+      "bars", "beats", "time", "mask", "remove", "cut", "replace", "transpose", "shift",
+      "concat", "merge", "reverse", "stretch", "legato", "quantize", "humanize", "repeat", "arp", "ratchet", "echo", "strum", "unique", "swing", "where",
+      "euclid", "randomize", "thin", "chance", "scramble", "clamp", "fold", "snap", "keep", "avoid", "walk",
+      "chords", "scale", "set", "inversion", "drop", "voicing",
+    ];
+
+    private static readonly Dictionary<string, string> OperatorVersions = OperatorNames
+        .Concat(["random", "choose", "stable", "random-seed"])
+        .ToDictionary(n => n, _ => "1", StringComparer.Ordinal);
 
     /// <summary>Whether the value of a <c>notes</c> parameter is an expression (it starts with a word or a parenthesis) and not a plain note literal.</summary>
     /// <param name="value">The raw value text.</param>
@@ -725,7 +917,13 @@ public static partial class NotePipeline
     /// <summary>Writes events as compact notes text: canonical order; a note that crosses a bar line becomes consecutive pieces.</summary>
     /// <param name="events">The events.</param>
     /// <returns>The compact text.</returns>
-    public static string WriteNotes(IEnumerable<PipeNote> events)
+    public static string WriteNotes(IEnumerable<PipeNote> events) => WriteNotes(events, null);
+
+    /// <summary>Writes events as compact notes text and lists, entry by entry, which step made or last moved the note (<see cref="PipeNote.Step"/>).</summary>
+    /// <param name="events">The events.</param>
+    /// <param name="steps">Receives one text per written entry (empty where there is none), or null.</param>
+    /// <returns>The compact text.</returns>
+    public static string WriteNotes(IEnumerable<PipeNote> events, List<string>? steps)
     {
         List<string> output = [];
         int tie = 0;
@@ -737,6 +935,7 @@ public static partial class NotePipeline
             while (left > 0)
             {
                 long take = Math.Min(left, Bar - (start % Bar));
+                steps?.Add(e.Step ?? string.Empty);
                 output.Add($"{(start / Bar) + 1}:{FormatMicro(start % Bar)}:{FormatMicro(take)}:{e.Pitch.ToString(CultureInfo.InvariantCulture)}:{e.Vel.ToString(CultureInfo.InvariantCulture)}{e.Tail}{e.Ext}{tied}");
                 start += take;
                 left -= take;
@@ -750,9 +949,21 @@ public static partial class NotePipeline
 
     private static bool HasTie(PipeNote e) => e.Ext.Contains(";tie=", StringComparison.Ordinal) || e.Tail.Count(c => c == ':') >= 4;
 
-    private static readonly string[] ExtOrder = ["pan", "fine", "rel", "cut", "slide", "port", "bend", "tie"];
-
-    private static readonly Dictionary<string, long> ExtDefault = new(StringComparer.Ordinal) { ["pan"] = 0, ["fine"] = 0, ["rel"] = -1, ["cut"] = 100, ["slide"] = 0, ["port"] = 0, ["bend"] = 0 };
+    private static readonly Dictionary<string, long> ExtDefault = new(StringComparer.Ordinal)
+    {
+        ["pan"] = 0,
+        ["fine"] = 0,
+        ["rel"] = -1,
+        ["cut"] = 100,
+        ["slide"] = 0,
+        ["port"] = 0,
+        ["bend"] = 0,
+        ["x"] = 0,
+        ["y"] = 0,
+        ["pressure"] = 0,
+        ["timbre"] = 50,
+        ["gain"] = 0
+    };
 
     private static readonly Dictionary<string, (long Min, long Max)> SetRange = new(StringComparer.Ordinal)
     {
@@ -765,6 +976,11 @@ public static partial class NotePipeline
         ["slide"] = (0, 1),
         ["port"] = (0, 2000),
         ["bend"] = (-2400, 2400),
+        ["x"] = (0, 100),
+        ["y"] = (0, 100),
+        ["pressure"] = (0, 100),
+        ["timbre"] = (0, 100),
+        ["gain"] = (-240, 120),
         ["channel"] = (-1, 15),
         ["bank"] = (0, 16383),
         ["program"] = (0, 127),
@@ -786,7 +1002,16 @@ public static partial class NotePipeline
         pairs.RemoveAll(x => x.Key == key);
         if (!ExtDefault.TryGetValue(key, out long normal) || normal != value) pairs.Add((key, value.ToString(CultureInfo.InvariantCulture)));
         // known keys in a fixed order, so that the same settings always give the same text
-        return string.Concat(pairs.OrderBy(x => Array.IndexOf(ExtOrder, x.Key) is var at && at < 0 ? int.MaxValue : at).Select(x => ";" + x.Key + "=" + x.Value));
+        return string.Concat(pairs.OrderBy(x => NoteMarks.Order(x.Key)).Select(x => ";" + x.Key + "=" + x.Value));
+    }
+
+    private static string SetCurveExt(string ext, string key, string text)
+    {
+        List<(string Key, string Value)> pairs = [.. ext.Split(';', StringSplitOptions.RemoveEmptyEntries)
+            .Select(x => { int eq = x.IndexOf('=', StringComparison.Ordinal); return (x[..eq], x[(eq + 1)..]); })];
+        pairs.RemoveAll(x => x.Key == key);
+        if (text != "off") pairs.Add((key, text));
+        return string.Concat(pairs.OrderBy(x => NoteMarks.Order(x.Key)).Select(x => ";" + x.Key + "=" + x.Value));
     }
 
     private static string Sha(string text) => "sha256:" + Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(text)));
@@ -838,6 +1063,12 @@ public static partial class NotePipeline
 
         /// <summary>Gets or sets the length of a bar in quarter notes (4 in 4/4, 3 in 3/4 or 6/8).</summary>
         public decimal BeatsPerBar { get; set; } = 4m;
+
+        /// <summary>
+        /// Gets or sets the AMPLE version the expression is read as (the version of its block, <see cref="AmpleVersions.OfBlock"/>): from 2, <c>strum</c> and
+        /// <c>humanize</c> leave the piece of a tied note (<c>;tie=</c>) with its note; an older song moves it like any other note.
+        /// </summary>
+        public int AmpleVersion { get; set; } = AmpleVersions.Current;
 
         /// <summary>Gets or sets the limit on the number of notes.</summary>
         public int Limit { get; set; } = MaxEvents;
@@ -988,6 +1219,8 @@ public static partial class NotePipeline
                         {
                             case "repeat" when c.Args.Count == 1 && c.Args[0] is QuantityNode { Unit: null } q && q.Value.IsInt && q.Value.N > 0: total *= q.Value.N; break;
                             case "arp": total *= 64; break;
+                            case "ratchet": total *= MaxRatchet; break;
+                            case "echo": total *= MaxEchoCount + 1; break;
                             case "concat" or "merge" when c.Args.Count == 1: total += EstimateNode(c.Args[0], context); break;
                             case "replace" when c.Args.Count == 2: total += EstimateNode(c.Args[1], context); break;
                         }
@@ -998,6 +1231,47 @@ public static partial class NotePipeline
 
             default: return BigInteger.Zero;
         }
+    }
+
+    /// <summary>
+    /// The expression with <paramref name="name"/>=<paramref name="value"/> added to every call of one of <paramref name="steps"/> that does not name it
+    /// (the migration writes <c>ties=restrike</c> into strum and humanize of an ample 1 song); an expression that does not parse comes back as it is.
+    /// </summary>
+    /// <param name="text">The expression.</param>
+    /// <param name="steps">The names of the steps.</param>
+    /// <param name="name">The argument.</param>
+    /// <param name="value">Its value.</param>
+    /// <returns>The expression.</returns>
+    public static string WithStepArgument(string text, IReadOnlyCollection<string> steps, string name, string value)
+    {
+        Node root;
+        try
+        {
+            string clean = StripComments(text);
+            root = new ExprParser(clean, Tokenize(clean)).Parse();
+        }
+        catch (SyntaxError)
+        {
+            return text;
+        }
+
+        List<(int At, bool First)> inserts = [];
+        Stack<Node> pending = new();
+        pending.Push(root);
+        while (pending.Count > 0)
+        {
+            Node node = pending.Pop();
+            if (node is CallNode c && steps.Contains(c.Name) && c.End > 0 && text[c.End - 1] == ')' && !c.Args.Any(a => a is NamedNode n && n.Name == name))
+            {
+                inserts.Add((c.End - 1, c.Args.Count == 0));
+            }
+
+            foreach (Node child in Children(node)) pending.Push(child);
+        }
+
+        StringBuilder sb = new(text);
+        foreach ((int at, bool first) in inserts.OrderByDescending(i => i.At)) sb.Insert(at, (first ? string.Empty : ", ") + name + "=" + value);
+        return sb.ToString();
     }
 
     /// <summary>The hand-written <c>editable { }</c> pieces of an expression, in the order they stand: where each one starts and ends in the text and its note entries.</summary>
@@ -1121,7 +1395,7 @@ public static partial class NotePipeline
         Node ast;
         try
         {
-            ast = Typed(new ExprParser(clean, Tokenize(clean)).Parse());
+            ast = Typed(new ExprParser(clean, Tokenize(clean)).Parse(), context.Helpers);
         }
         catch (SyntaxError e)
         {
@@ -1159,9 +1433,11 @@ public static partial class NotePipeline
         PipeValue? value = run.Eval(ast, out string? recipe);
         run.Finish();
         if (errors.Count > 0 || value is null) return new PipeResult { Errors = errors, Warnings = warnings, Recipe = recipe, Seeds = run.Uses, Streams = run.StreamUses };
+        List<string> noteSteps = [];
         return new PipeResult
         {
-            Notes = WriteNotes(value.Events),
+            Notes = WriteNotes(value.Events, noteSteps),
+            NoteSteps = noteSteps,
             Span = value.Span,
             Warnings = warnings,
             Recipe = recipe,
@@ -1254,6 +1530,7 @@ public static partial class NotePipeline
             PipeValue? value = Eval(p.Source, out string? acc);
             recipe = null;
             if (value is null) return null;
+            value = new PipeValue { Events = NoteMarks.Assign(value.Events), Span = value.Span };   // notes that start together are a chord from here on
             // one pass over the steps keeps the recipe (what the notes are made of) and checks every stage that has notes: a stage is stale when its input-hash is not the hash of the recipe before it,
             // and edited by hand when its notes do not match its notes-hash. The last stage with notes is authoritative: the value starts there and the steps before it are not run.
             string accNow = acc ?? string.Empty;
@@ -1337,7 +1614,7 @@ public static partial class NotePipeline
         {
             QuantityNode q => q.Value + (q.Unit ?? string.Empty),
             RangeNode r => Normalize(r.From) + (r.Inclusive ? "..=" : "..") + Normalize(r.To),
-            CallNode c => c.Name + (OperatorNames.Contains(c.Name) ? "@" + (OperatorVersions.GetValueOrDefault(c.Name) ?? "?") : string.Empty) + "(" + string.Join(',', c.Args.Select(Normalize)) + ")",
+            CallNode c => c.Name + (OperatorNames.Contains(c.Name) ? "@" + OperatorVersion(c.Name) : string.Empty) + "(" + string.Join(',', c.Args.Select(Normalize)) + ")",
             LiteralNode l => "lit:" + WriteNotes(ReadNotes(l.Entries, [])),
             EditableNode e => "lit:" + WriteNotes(ReadNotes(e.Entries, [])),
             RefNode rf => "ref:" + rf.Block + "." + rf.Port + "@" + (context.Source?.Invoke(rf.Block)?.Recipe ?? "?"),
@@ -1603,6 +1880,45 @@ public static partial class NotePipeline
             return NoteRandom.Draw(use.Key, purpose, address);
         }
 
+        // the version of a step in a recipe: strum and humanize read ties from ample 2 on (TiedPieces), so their recipe says 2 there and keeps 1 for an older song
+        private string OperatorVersion(string name) =>
+            name is "strum" or "humanize" && context.AmpleVersion >= 2 ? "2" : OperatorVersions.GetValueOrDefault(name) ?? "?";
+
+        // ties=join|restrike of strum and humanize: join leaves a tied piece with its note (TiedPieces), restrike moves it like any other note; without the word
+        // ample 2 joins and an older song restrikes, as before (owner, 2026-12-07; the migration writes ties=restrike)
+        private bool TiesArg(Dictionary<string, Node> m, out bool keep)
+        {
+            keep = context.AmpleVersion >= 2;
+            if (!m.TryGetValue("ties", out Node? tn)) return true;
+            if (tn is WordNode { Text: "join" or "restrike" } w)
+            {
+                keep = w.Text == "join";
+                return true;
+            }
+
+            Problem(errors, "bad-argument", "ties is join (a tied piece stays with its note) or restrike (it is moved like any other note)", tn);
+            return false;
+        }
+
+        // the indexes of the pieces of a tied note that continue an earlier piece (the same ;tie= id and pitch, ending where the piece starts): strum and
+        // humanize with ties join leave such a piece where it is, so the note is held over the bar line
+        private static HashSet<int> TiedPieces(List<PipeNote> events)
+        {
+            HashSet<int> pieces = [];
+            HashSet<(string, int, long)> ends = [];
+            foreach (PipeNote e in events)
+            {
+                if (NoteMarks.Get(e.Ext, "tie") is { } id) ends.Add((id, e.Pitch, e.At + e.Len));
+            }
+
+            for (int i = 0; i < events.Count; i++)
+            {
+                if (NoteMarks.Get(events[i].Ext, "tie") is { } id && ends.Contains((id, events[i].Pitch, events[i].At))) pieces.Add(i);
+            }
+
+            return pieces;
+        }
+
         private static string[] Addresses(List<PipeNote> events)
         {
             string[] result = new string[events.Count];
@@ -1684,7 +2000,8 @@ public static partial class NotePipeline
                 default:
                     {
                         if (positional.Count != 1 || positional[0] is not QuantityNode { Unit: null } p || p.Value.N.Sign < 0 || p.Value.N > p.Value.D) { Problem(errors, "bad-argument", "chance takes a probability from 0 to 1, like chance(0.25, seed=...)", c); return null; }
-                        bool hit = new BigInteger(DrawBits(use, "chance", address)) * p.Value.D < p.Value.N * (BigInteger.One << 64);
+                        use.Draws++;
+                        bool hit = NoteRandom.ChanceHit(use.Key, "chance", address, p.Value.N, p.Value.D);
                         return new QuantityNode(Rat.Of(hit ? 1 : 0), null, hit ? "1" : "0", c.Start, c.End);
                     }
             }
@@ -1790,8 +2107,55 @@ public static partial class NotePipeline
             for (int i = 0; i < value.Events.Count; i++)
             {
                 string address = per == "bar" ? "bar:" + (value.Events[i].At / NotePipeline.Bar).ToString(CultureInfo.InvariantCulture) : addresses[i];
-                bool drop = new BigInteger(DrawBits(use, "thin", address)) * p.Value.D < p.Value.N * (BigInteger.One << 64);
+                use.Draws++;
+                bool drop = NoteRandom.ChanceHit(use.Key, "thin", address, p.Value.N, p.Value.D);
                 if (!drop) kept.Add(value.Events[i]);
+            }
+
+            return new PipeValue { Events = kept, Span = value.Span };
+        }
+
+        /// <summary>The step <c>chance(p, seed=, per=note|step|chord)</c>: every note (or step, or chord) is kept with the probability p
+        /// and dropped otherwise; the decision is <see cref="NoteRandom.ChanceHit"/>.</summary>
+        private PipeValue? Chance(PipeValue value, CallNode node)
+        {
+            Dictionary<string, Node>? m = ArgMap(node, ["p", "seed", "per"], 1);
+            if (m is null) return null;
+            if (m["p"] is not QuantityNode { Unit: null } p || p.Value.N.Sign < 0 || p.Value.N > p.Value.D)
+            {
+                Problem(errors, "bad-argument", "chance takes the chance to keep a note, from 0 to 1, like chance(0.8, seed=...)", m["p"]);
+                return null;
+            }
+
+            string per = "note";
+            if (m.TryGetValue("per", out Node? pn))
+            {
+                if (pn is WordNode { Text: "note" or "step" or "chord" } w) per = w.Text;
+                else { Problem(errors, "bad-argument", "per is note, step or chord", pn); return null; }
+            }
+
+            if (!SeedArg(m, node, "chance", out SeedUse use)) return null;
+            string[] addresses = Addresses(value.Events);
+            Dictionary<string, bool> decided = [];
+            Dictionary<string, long> chordStart = value.Events.GroupBy(NoteMarks.GroupKey).ToDictionary(g => g.Key, g => g.Min(n => n.At));
+            List<PipeNote> kept = [];
+            for (int i = 0; i < value.Events.Count; i++)
+            {
+                PipeNote e = value.Events[i];
+                string address = per switch
+                {
+                    "step" => "step:" + (e.At / (NotePipeline.Beat / 4)).ToString(CultureInfo.InvariantCulture),
+                    "chord" => "chord:" + chordStart[NoteMarks.GroupKey(e)].ToString(CultureInfo.InvariantCulture),
+                    _ => addresses[i],
+                };
+                if (!decided.TryGetValue(address, out bool keep))
+                {
+                    use.Draws++;
+                    keep = NoteRandom.ChanceHit(use.Key, "chance.note", address, p.Value.N, p.Value.D);
+                    decided[address] = keep;
+                }
+
+                if (keep) kept.Add(e with { Step = "chance kept" });
             }
 
             return new PipeValue { Events = kept, Span = value.Span };
@@ -1832,32 +2196,70 @@ public static partial class NotePipeline
 
         private PipeValue? SnapKeepAvoid(PipeValue value, CallNode node)
         {
-            Dictionary<string, Node>? m = ArgMap(node, ["root", "scale"], 2);
+            Dictionary<string, Node>? m = ArgMap(node, node.Name == "snap" ? ["root", "scale", "collide"] : ["root", "scale"], 2);
             if (m is null || !ScaleArgs(m, node, out int root, out int[] degrees)) return null;
+            string collide = "keep";
+            if (m.TryGetValue("collide", out Node? cn) && !CollideArg(cn, out collide)) return null;
             bool InScale(int pitch) => degrees.Contains((((pitch - root) % 12) + 12) % 12);
             switch (node.Name)
             {
                 case "keep": return new PipeValue { Events = [.. value.Events.Where(e => InScale(e.Pitch))], Span = value.Span };
                 case "avoid": return new PipeValue { Events = [.. value.Events.Where(e => !InScale(e.Pitch))], Span = value.Span };
                 default:
-                    return new PipeValue
                     {
-                        Events = [.. value.Events.Select(e =>
-                        {
-                            int rel = (((e.Pitch - root) % 12) + 12) % 12, best = 0, bestDistance = int.MaxValue;
-                            foreach (int d in degrees)
-                            {
-                                int delta = d - rel;
-                                if (delta > 6) delta -= 12;
-                                if (delta <= -6) delta += 12;
-                                if (Math.Abs(delta) < bestDistance || (Math.Abs(delta) == bestDistance && delta < best)) { best = delta; bestDistance = Math.Abs(delta); }
-                            }
-
-                            return e with { Pitch = Math.Clamp(e.Pitch + best, 0, 127) };
-                        })],
-                        Span = value.Span,
-                    };
+                        List<PipeNote> snapped = [.. value.Events.Select(e => Snapped(e, root, degrees))];
+                        return new PipeValue { Events = ResolveCollisions(value.Events, snapped, root, degrees, collide), Span = value.Span };
+                    }
             }
+        }
+
+        /// <summary>
+        /// The step <c>scale(root, mode, snap=nearest|up|down)</c>: every note goes to a tone of the scale (<see cref="NoteTheory.SnapDelta"/>);
+        /// a note pushed out of 0..127 moves an octave back, so it stays on the scale.
+        /// </summary>
+        private PipeValue? ScaleStep(PipeValue value, CallNode node)
+        {
+            Dictionary<string, Node>? m = ArgMap(node, ["root", "scale", "snap", "collide"], 2);
+            if (m is null || !ScaleArgs(m, node, out int root, out int[] degrees)) return null;
+            string collide = "keep";
+            if (m.TryGetValue("collide", out Node? cn) && !CollideArg(cn, out collide)) return null;
+            string direction = "nearest";
+            if (m.TryGetValue("snap", out Node? sn))
+            {
+                if (sn is WordNode { Text: "nearest" or "up" or "down" } w) direction = w.Text;
+                else { Problem(errors, "bad-argument", "snap is nearest, up or down", sn); return null; }
+            }
+
+            int Place(int pitch)
+            {
+                int p = pitch + NoteTheory.SnapDelta(pitch, root, degrees, direction);
+                while (p > 127) p -= 12;
+                while (p < 0) p += 12;
+                return p;
+            }
+
+            PipeNote Placed(PipeNote e)
+            {
+                int to = Place(e.Pitch);
+                return e with { Pitch = to, Step = to == e.Pitch ? e.Step : "scale " + (to - e.Pitch).ToString("+0;-0", CultureInfo.InvariantCulture) };
+            }
+
+            List<PipeNote> placed = [.. value.Events.Select(Placed)];
+            return new PipeValue { Events = ResolveCollisions(value.Events, placed, root, degrees, collide), Span = value.Span };
+        }
+
+        private static PipeNote Snapped(PipeNote e, int root, int[] degrees)
+        {
+            int to = Math.Clamp(e.Pitch + NoteTheory.SnapDelta(e.Pitch, root, degrees, "nearest"), 0, 127);
+            return e with { Pitch = to, Step = to == e.Pitch ? e.Step : "snap " + (to - e.Pitch).ToString("+0;-0", CultureInfo.InvariantCulture) };
+        }
+
+        private bool CollideArg(Node n, out string mode)
+        {
+            mode = "keep";
+            if (n is WordNode { Text: "keep" or "drop" or "next" } w) { mode = w.Text; return true; }
+            Problem(errors, "bad-argument", "collide is keep (as it is), drop (keep the loudest) or next (move to the next free tone up)", n);
+            return false;
         }
 
         private PipeValue? ClampFold(PipeValue value, CallNode node)
@@ -1930,7 +2332,11 @@ public static partial class NotePipeline
             for (int i = 0; i < symbols.Count; i++)
             {
                 if (!NoteTheory.TryChord(symbols[i], out int root, out int[] intervals)) { Problem(errors, "bad-argument", $"\"{symbols[i]}\" is not a chord symbol (examples: C, Am, F#m7, Bbmaj7, Gsus4, E7)", g); return null; }
-                foreach (int interval in intervals) events.Add(new PipeNote(i * length, length, (int)Math.Clamp((12 * (octave + 1)) + root + interval, 0, 127), (int)velocity, string.Empty, string.Empty));
+                foreach (int interval in intervals)
+                {
+                    int pitch = (int)Math.Clamp((12 * (octave + 1)) + root + interval, 0, 127);
+                    events.Add(new PipeNote(i * length, length, pitch, (int)velocity, string.Empty, ";chord=" + (i + 1).ToString(CultureInfo.InvariantCulture)));
+                }
             }
 
             return new PipeValue { Events = events, Span = SpanFor(symbols.Count, length) };
@@ -1974,20 +2380,205 @@ public static partial class NotePipeline
 
         private PipeValue? Humanize(PipeValue value, CallNode node)
         {
-            Dictionary<string, Node>? m = ArgMap(node, ["timing", "velocity", "seed"], 0);
-            if (m is null) return null;
+            Dictionary<string, Node>? m = ArgMap(node, ["timing", "velocity", "seed", "ties"], 0);
+            if (m is null || !TiesArg(m, out bool keep)) return null;
             long timing = 0, velocity = 0;
             if (m.TryGetValue("timing", out Node? tn) && (!Length(tn, out timing) || timing < 0)) return null;
             if (m.TryGetValue("velocity", out Node? vn) && !Int(vn, "velocity", 0, 127, out velocity)) return null;
             if (!SeedArg(m, node, "humanize", out SeedUse use)) return null;
             string[] addresses = Addresses(value.Events);
+            // ample 2: a tied piece stays (TiedPieces) and the piece before it keeps its end, so the note is held; the draws stay the same
+            HashSet<int> pieces = keep ? TiedPieces(value.Events) : [];
+            HashSet<(string, int, long)> continued = [.. pieces.Select(i => (NoteMarks.Get(value.Events[i].Ext, "tie")!, value.Events[i].Pitch, value.Events[i].At))];
             List<PipeNote> events = [];
             for (int i = 0; i < value.Events.Count; i++)
             {
                 PipeNote e = value.Events[i];
                 long dt = timing > 0 ? (long)NoteRandom.Below(DrawBits(use, "humanize.timing", addresses[i]), (2 * timing) + 1) - timing : 0;
                 long dv = velocity > 0 ? (long)NoteRandom.Below(DrawBits(use, "humanize.velocity", addresses[i]), (2 * velocity) + 1) - velocity : 0;
-                events.Add(e with { At = Math.Max(0, e.At + dt), Vel = (int)Math.Clamp(e.Vel + dv, 1, 127) });
+                if (pieces.Contains(i))
+                {
+                    events.Add(e);
+                    continue;
+                }
+
+                long at = Math.Max(0, e.At + dt);
+                bool head = continued.Count > 0 && NoteMarks.Get(e.Ext, "tie") is { } id && continued.Contains((id, e.Pitch, e.At + e.Len));
+                events.Add(e with { At = at, Len = head ? Math.Max(1, e.Len - (at - e.At)) : e.Len, Vel = (int)Math.Clamp(e.Vel + dv, 1, 127) });
+            }
+
+            return Grown(new PipeValue { Events = events, Span = value.Span });
+        }
+
+        private PipeValue? UniqueStep(PipeValue value, CallNode node)
+        {
+            if (!Arity(node, 0)) return null;
+            return new PipeValue { Events = Unique(value.Events), Span = value.Span };
+        }
+
+        private PipeValue? StrumStep(PipeValue value, CallNode node)
+        {
+            Dictionary<string, Node>? m = ArgMap(node, ["spread", "direction", "seed", "ties"], 1);
+            if (m is null || !Length(m["spread"], out long spread) || !TiesArg(m, out bool keep)) return null;
+            if (spread < 0 || spread > 4 * Beat) { Problem(errors, "bad-argument", "The spread must be from 0 to 4 beats", m["spread"]); return null; }
+            string direction = "down";
+            if (m.TryGetValue("direction", out Node? dn))
+            {
+                if (dn is WordNode { Text: "down" or "up" or "alternate" } w) direction = w.Text;
+                else { Problem(errors, "bad-argument", "direction is down (lowest note first), up (highest first) or alternate", dn); return null; }
+            }
+
+            SeedUse? use = null;
+            if (m.ContainsKey("seed") && !SeedArg(m, node, "strum", out use)) return null;
+            List<PipeNote> events = [.. value.Events];
+            int chordIndex = 0;
+            HashSet<int> pieces = keep ? TiedPieces(events) : [];   // ties join: a tied piece is no new chord, it stays with its note
+            IEnumerable<IGrouping<string, int>> chords = Enumerable.Range(0, events.Count).Where(i => !pieces.Contains(i))
+                .GroupBy(i => NoteMarks.GroupKey(events[i])).OrderBy(g => g.Min(i => events[i].At));
+            foreach (IGrouping<string, int> chord in chords)
+            {
+                int[] ranked = [.. chord.OrderBy(i => events[i].Pitch).ThenBy(i => i)];
+                bool lowFirst = direction == "down" || (direction == "alternate" && chordIndex % 2 == 0);
+                if (use is not null) use.Draws += Math.Max(0, ranked.Length - 1);
+                long[] delays = StrumDelays(ranked.Length, spread, lowFirst, use?.Key, "c:" + chord.Min(i => events[i].At).ToString(CultureInfo.InvariantCulture));
+                for (int r = 0; r < ranked.Length; r++)
+                {
+                    PipeNote e = events[ranked[r]];
+                    string? step = delays[r] > 0 ? "strum +" + delays[r].ToString(CultureInfo.InvariantCulture) + "µb" : e.Step;
+                    events[ranked[r]] = e with { At = e.At + delays[r], Len = Math.Max(1, e.Len - delays[r]), Step = step };
+                }
+
+                if (ranked.Length > 1) chordIndex++;
+            }
+
+            return Grown(new PipeValue { Events = events, Span = value.Span });
+        }
+
+        /// <summary>
+        /// The step <c>swing(amount, grid)</c>: a note that starts on an odd step of the grid comes later by the amount (a part of a step,
+        /// at most 60 %); the rule is <see cref="Swing.Offset"/>, the one the swing of a drums block uses. The grid is a length (0.25beat) or a
+        /// note value (1/16 is a sixteenth); 1/16 when it is left out. Notes between the grid points stay where they are.
+        /// </summary>
+        private PipeValue? SwingStep(PipeValue value, CallNode node)
+        {
+            Dictionary<string, Node>? m = ArgMap(node, ["amount", "grid"], 1);
+            if (m is null) return null;
+            if (m["amount"] is not QuantityNode { Unit: null } a || a.Value.N.Sign < 0 || a.Value.N * 10 > a.Value.D * 6)
+            {
+                Problem(errors, "bad-argument", "swing takes an amount from 0 to 60%, like swing(30%, 1/16)", m["amount"]);
+                return null;
+            }
+
+            long stepNum = Beat / 4, stepDen = 1;   // the step as a fraction of micro-beats: a 1/12 note is 4,000,000/12
+            if (m.TryGetValue("grid", out Node? gn))
+            {
+                if (gn is QuantityNode { Unit: null } f && f.Value.N.Sign > 0)
+                {
+                    if (Swing.NoteValue(f.Value.N, f.Value.D) is not { } note) { Problem(errors, "bad-argument", "The grid is a note value like 1/16 or 1/12", gn); return null; }
+                    stepNum = 4 * Beat * note.Num;
+                    stepDen = note.Den;
+                }
+                else if (!Length(gn, out stepNum)) return null;
+                if (stepNum <= 0) { Problem(errors, "bad-argument", "The grid must be longer than zero", gn); return null; }
+            }
+
+            int hundredths = (int)(a.Value.N * 10000 / a.Value.D);
+            List<PipeNote> events = [.. value.Events.Select(e => e with { At = e.At + Swing.NoteOffset(e.At, stepNum, stepDen, hundredths) })];
+            return new PipeValue { Events = events, Span = value.Span };
+        }
+
+        private PipeValue? EchoStep(PipeValue value, CallNode node)
+        {
+            Dictionary<string, Node>? m = ArgMap(node, ["time", "count", "decay", "transpose", "key", "mode"], 2);
+            if (m is null || !Length(m["time"], out long time) || !Int(m["count"], "count", 1, MaxEchoCount, out long count)) return null;
+            if (time <= 0) { Problem(errors, "bad-argument", "The time must be longer than zero", m["time"]); return null; }
+            BigInteger decayNum = 3, decayDen = 5;
+            if (m.TryGetValue("decay", out Node? dn))
+            {
+                if (dn is not QuantityNode { Unit: null } d || d.Value.N.Sign < 0 || d.Value.N > d.Value.D)
+                {
+                    Problem(errors, "bad-argument", "decay is the part of the velocity that is kept per repeat, from 0 to 1 (or 0% to 100%), like decay=60%", dn);
+                    return null;
+                }
+
+                decayNum = d.Value.N;
+                decayDen = d.Value.D;
+            }
+
+            long step = 0;
+            (int Root, int[] Degrees)? scale = null;
+            bool inSteps = m.TryGetValue("transpose", out Node? tn) && tn is QuantityNode { Unit: "step" or "steps" };
+            if (inSteps)
+            {
+                QuantityNode q = (QuantityNode)m["transpose"];
+                if (!q.Value.IsInt || q.Value.N < -48 || q.Value.N > 48)
+                {
+                    Problem(errors, "bad-argument", "transpose must be a whole number of steps from -48 to 48", q);
+                    return null;
+                }
+
+                step = (long)q.Value.N;
+                if (!m.TryGetValue("key", out Node? kn) || !m.TryGetValue("mode", out Node? mn))
+                {
+                    Problem(errors, "bad-argument", "transpose in steps needs the scale: key=C, mode=major", node);
+                    return null;
+                }
+
+                Dictionary<string, Node> scaleArgs = new() { ["root"] = kn, ["scale"] = mn };
+                if (!ScaleArgs(scaleArgs, node, out int root, out int[] degrees)) return null;
+                scale = (root, degrees);
+            }
+            else
+            {
+                if (m.ContainsKey("key") || m.ContainsKey("mode")) { Problem(errors, "bad-argument", "key and mode go with a transpose in steps, like transpose=1step", node); return null; }
+                if (m.TryGetValue("transpose", out Node? sn) && !Int(sn, "transpose", -48, 48, out step)) return null;
+            }
+
+            if ((long)value.Events.Count * (count + 1) > context.Limit) { Problem(errors, "cap-events", $"echo({count}) would make more than {context.Limit} notes", node); return null; }
+            List<PipeNote> events = [];
+            List<int> ids = NoteMarks.ChordIds(value.Events);
+            foreach (PipeNote e in value.Events)
+            {
+                events.Add(e);
+                IReadOnlyList<PipeNote> repeats = Echo(e, time, (int)count, decayNum, decayDen, (int)step, scale);
+                int chord = NoteMarks.ChordOf(e);
+                for (int k = 0; k < repeats.Count; k++) events.Add(NoteMarks.Renumbered(repeats[k], chord, ids, k + 1));
+            }
+
+            return Grown(new PipeValue { Events = events, Span = value.Span });
+        }
+
+        private PipeValue? RatchetStep(PipeValue value, CallNode node)
+        {
+            Dictionary<string, Node>? m = ArgMap(node, ["n", "where", "velocity"], 1);
+            if (m is null || !Int(m["n"], "n", 1, MaxRatchet, out long n)) return null;
+            long step = 0;
+            if (m.TryGetValue("velocity", out Node? vn) && !Int(vn, "velocity", -126, 126, out step)) return null;
+            string? pattern = null;
+            if (m.TryGetValue("where", out Node? wn))
+            {
+                pattern = WordOf(wn);
+                if (pattern is null || pattern.Length is 0 or > 64 || pattern.Any(c => c is not ('x' or 'X' or '.' or '-')))
+                {
+                    Problem(errors, "bad-argument", "where is a pattern of x (ratchet this note) and . (leave it), like where=\"x.\" for every second note", wn);
+                    return null;
+                }
+            }
+
+            int picked = 0;
+            for (int i = 0; i < value.Events.Count; i++) if (RatchetPicks(pattern, i)) picked++;
+            if (value.Events.Count + (picked * (n - 1)) > context.Limit) { Problem(errors, "cap-events", $"ratchet({n}) would make more than {context.Limit} notes", node); return null; }
+            int[] order = [.. Enumerable.Range(0, value.Events.Count).OrderBy(i => value.Events[i].At).ThenBy(i => value.Events[i].Pitch).ThenBy(i => i)];
+            int[] rank = new int[order.Length];
+            for (int r = 0; r < order.Length; r++) rank[order[r]] = r;
+            List<PipeNote> events = [];
+            List<int> ids = NoteMarks.ChordIds(value.Events);
+            for (int i = 0; i < value.Events.Count; i++)
+            {
+                if (!RatchetPicks(pattern, rank[i])) { events.Add(value.Events[i]); continue; }
+                IReadOnlyList<PipeNote> pieces = Ratchet(value.Events[i], (int)n, (int)step);
+                int chord = NoteMarks.ChordOf(value.Events[i]);
+                for (int k = 0; k < pieces.Count; k++) events.Add(pieces.Count > 1 ? NoteMarks.Renumbered(pieces[k], chord, ids, k + 1) : pieces[k]);
             }
 
             return Grown(new PipeValue { Events = events, Span = value.Span });
@@ -1999,13 +2590,13 @@ public static partial class NotePipeline
             if (m is null || !Length(m["rate"], out long rate)) return null;
             if (rate <= 0) { Problem(errors, "bad-argument", "The rate must be longer than zero", node); return null; }
             List<PipeNote> events = [];
-            foreach (IGrouping<long, PipeNote> group in value.Events.GroupBy(e => e.At).OrderBy(g => g.Key))
+            foreach (IGrouping<string, PipeNote> group in value.Events.GroupBy(NoteMarks.GroupKey).OrderBy(g => g.Min(e => e.At)))
             {
                 List<PipeNote> chord = [.. group.OrderBy(e => e.Pitch)];
                 if (chord.Count < 2) { events.AddRange(chord); continue; }
-                long length = chord.Max(e => e.Len), slots = Math.Max(1, length / rate);
+                long start = chord.Min(e => e.At), length = chord.Max(e => e.Len), slots = Math.Max(1, length / rate);
                 if (events.Count + slots > context.Limit) { Problem(errors, "cap-events", $"arp would make more than {context.Limit} notes", node); return null; }
-                for (long s = 0; s < slots; s++) events.Add(chord[(int)(s % chord.Count)] with { At = group.Key + (s * rate), Len = Math.Min(rate, length - (s * rate)) });
+                for (long s = 0; s < slots; s++) events.Add(NoteMarks.WithoutChord(chord[(int)(s % chord.Count)] with { At = start + (s * rate), Len = Math.Min(rate, length - (s * rate)) }));
             }
 
             return Grown(new PipeValue { Events = events, Span = value.Span });
@@ -2034,13 +2625,29 @@ public static partial class NotePipeline
         /// <summary>set(pitch="38 50 45", velocity=100, pan=...): puts a value, or a cycle of values, on every note in the order of the notes (start, then pitch).</summary>
         private PipeValue? SetFields(PipeValue value, CallNode node)
         {
-            string[] names = ["pitch", "velocity", "pan", "fine", "rel", "cut", "slide", "port", "bend", "channel", "bank", "program"];
+            string[] names = ["pitch", "velocity", "pan", "fine", "rel", "cut", "slide", "port", "bend", "x", "y", "pressure", "timbre", "gain", "channel", "bank", "program",
+                .. NoteCurves.Lanes.Select(l => l.Key)];
             Dictionary<string, Node>? m = ArgMap(node, names, 0);
             if (m is null) return null;
             if (m.Count == 0) { Problem(errors, "bad-argument", "set needs at least one of: " + string.Join(", ", names), node); return null; }
             Dictionary<string, long[]> lists = [];
+            Dictionary<string, string> curves = [];
             foreach (string key in names.Where(m.ContainsKey))
             {
+                if (NoteCurves.IsKey(key))
+                {
+                    (_, _, int min, int max) = NoteCurves.Lanes.First(l => l.Key == key);
+                    string? text = WordOf(m[key]);
+                    if (text is null || (text != "off" && !NoteCurves.TryParse(text, min, max, out _)))
+                    {
+                        Problem(errors, "bad-argument", $"{key} takes a curve like \"auto(0:0,1:100)\" (positions in beats from the note start, values {min} to {max}) or \"off\"", m[key]);
+                        return null;
+                    }
+
+                    curves[key] = text;
+                    continue;
+                }
+
                 if (!SetValues(key, m[key], out long[] values)) return null;
                 lists[key] = values;
             }
@@ -2056,6 +2663,7 @@ public static partial class NotePipeline
                     e = key switch { "pitch" => e with { Pitch = (int)v }, "velocity" => e with { Vel = (int)v }, "channel" or "bank" or "program" => e with { Tail = SetTail(e.Tail, key, v) }, _ => e with { Ext = SetExt(e.Ext, key, v) } };
                 }
 
+                foreach ((string key, string text) in curves) e = e with { Ext = SetCurveExt(e.Ext, key, text) };
                 result[order[rank]] = e;
             }
 
@@ -2148,7 +2756,7 @@ public static partial class NotePipeline
                         PipeValue? other = Eval(node.Args[1], out _);
                         if (w is null || other is null) return null;
                         List<PipeNote> kept = [.. value.Events.Where(e => e.At < w.Value.From || e.At >= w.Value.To)];
-                        kept.AddRange(other.Events.Select(e => e with { At = e.At + w.Value.From }));
+                        kept.AddRange(NoteMarks.Shift(other.Events, NoteMarks.MaxChord(kept)).Select(e => e with { At = e.At + w.Value.From }));
                         return Grown(new PipeValue { Events = kept, Span = value.Span });
                     }
 
@@ -2158,6 +2766,32 @@ public static partial class NotePipeline
                         if (node.Args[0] is not QuantityNode { Unit: null } a || !a.Value.IsInt) { Problem(errors, "bad-argument", "transpose takes whole semitones, like +12", node.Args[0]); return null; }
                         int semitones = (int)BigInteger.Clamp(a.Value.N, -48, 48);
                         return new PipeValue { Events = [.. value.Events.Select(e => e with { Pitch = Math.Clamp(e.Pitch + semitones, 0, 127) })], Span = value.Span };
+                    }
+
+                case "inversion":
+                    {
+                        if (!Arity(node, 1) || !Int(node.Args[0], "inversion", -12, 12, out long times)) return null;
+                        return new PipeValue { Events = ChordVoicings.Apply(value.Events, p => ChordVoicings.Inversion(p, (int)times)), Span = value.Span };
+                    }
+
+                case "drop":
+                    {
+                        if (node.Args.Count is < 1 or > 2) { Problem(errors, "bad-argument", "drop takes one or two places from the top, like drop(2) or drop(2, 4)", node); return null; }
+                        List<int> from = [];
+                        foreach (Node arg in node.Args)
+                        {
+                            if (!Int(arg, "drop", 2, 8, out long k)) return null;
+                            from.Add((int)k);
+                        }
+
+                        return new PipeValue { Events = ChordVoicings.Apply(value.Events, p => ChordVoicings.Drop(p, from)), Span = value.Span };
+                    }
+
+                case "voicing":
+                    {
+                        if (!Arity(node, 1)) return null;
+                        if (node.Args[0] is not WordNode { Text: "close" or "open" } mode) { Problem(errors, "bad-argument", "voicing is close or open", node.Args[0]); return null; }
+                        return new PipeValue { Events = ChordVoicings.Apply(value.Events, p => ChordVoicings.Voicing(p, mode.Text)), Span = value.Span };
                     }
 
                 case "shift":
@@ -2175,9 +2809,11 @@ public static partial class NotePipeline
 
                 case "randomize": return Randomize(value, node);
                 case "thin": return Thin(value, node);
+                case "chance": return Chance(value, node);
                 case "scramble": return Scramble(value, node);
                 case "clamp" or "fold": return ClampFold(value, node);
                 case "snap" or "keep" or "avoid": return SnapKeepAvoid(value, node);
+                case "scale": return ScaleStep(value, node);
                 case "reverse":
                     {
                         if (!Arity(node, 0)) return null;
@@ -2189,7 +2825,11 @@ public static partial class NotePipeline
                         if (!Arity(node, 1)) return null;
                         if (node.Args[0] is not QuantityNode { Unit: null } q || q.Value.N.Sign <= 0 || q.Value.N * 64 < q.Value.D || q.Value.N > 64 * q.Value.D) { Problem(errors, "bad-argument", "stretch takes a factor between 1/64 and 64, like 2 (twice as slow) or 0.5", node.Args[0]); return null; }
                         long Scale(long x) => (long)RoundHalfEven(Rat.Of(x) * q.Value);
-                        return Grown(new PipeValue { Events = [.. value.Events.Select(e => e with { At = Scale(e.At), Len = Math.Max(1, Scale(e.Len)) })], Span = Scale(value.Span) });
+                        return Grown(new PipeValue
+                        {
+                            Events = [.. value.Events.Select(e => e with { At = Scale(e.At), Len = Math.Max(1, Scale(e.Len)), Ext = NoteCurves.ScaleExt(e.Ext, Scale) })],
+                            Span = Scale(value.Span),
+                        });
                     }
 
                 case "legato":
@@ -2228,15 +2868,34 @@ public static partial class NotePipeline
                         if (value.Events.Count * times > context.Limit) { Problem(errors, "cap-events", $"repeat({times}) would make {value.Events.Count * times} notes; the limit is {context.Limit}", node); return null; }
                         List<PipeNote> copies = [];
                         int lapSpan = 1 + value.Events.Select(e => e.Origin?.Lap ?? 0).DefaultIfEmpty(0).Max();   // laps of a repeat of a repeat stay apart
-                        for (long k = 0; k < times; k++) copies.AddRange(value.Events.Select(e => e with { At = e.At + (k * value.Span), Origin = e.Origin is null ? null : e.Origin with { Lap = e.Origin.Lap + ((int)k * lapSpan) } }));
+                        int lapChords = NoteMarks.MaxChord(value.Events);   // every lap has chords of its own
+                        for (long k = 0; k < times; k++)
+                        {
+                            copies.AddRange(NoteMarks.Shift(value.Events, (int)k * lapChords).Select(e => e with
+                            {
+                                At = e.At + (k * value.Span),
+                                Origin = e.Origin is null ? null : e.Origin with { Lap = e.Origin.Lap + ((int)k * lapSpan) },
+                            }));
+                        }
+
                         return new PipeValue { Events = copies, Span = value.Span * times };
                     }
 
                 case "arp":
                     return Arpeggio(value, node);
+                case "ratchet":
+                    return RatchetStep(value, node);
+                case "echo":
+                    return EchoStep(value, node);
+                case "strum":
+                    return StrumStep(value, node);
+                case "unique":
+                    return UniqueStep(value, node);
+                case "swing":
+                    return SwingStep(value, node);
                 case "where":
                     return Where(value, node);
-                case "euclid" or "walk" or "chords" or "scale":
+                case "euclid" or "walk" or "chords":
                     Problem(errors, "bad-argument", $"{name}(...) makes notes, it does not work on notes: start a pipeline with it", node);
                     return null;
                 case "concat" or "merge":
@@ -2244,8 +2903,14 @@ public static partial class NotePipeline
                         if (!Arity(node, 1)) return null;
                         PipeValue? other = Eval(node.Args[0], out _);
                         if (other is null) return null;
-                        if (name == "concat") return new PipeValue { Events = [.. value.Events, .. other.Events.Select(e => e with { At = e.At + value.Span })], Span = value.Span + other.Span };
-                        return Grown(new PipeValue { Events = [.. value.Events, .. other.Events], Span = Math.Max(value.Span, other.Span) });
+                        int offset = NoteMarks.MaxChord(value.Events);   // the chords of the other notes get numbers of their own
+                        if (name == "concat")
+                        {
+                            List<PipeNote> later = [.. NoteMarks.Shift(other.Events, offset).Select(e => e with { At = e.At + value.Span })];
+                            return new PipeValue { Events = [.. value.Events, .. later], Span = value.Span + other.Span };
+                        }
+
+                        return Grown(new PipeValue { Events = [.. value.Events, .. NoteMarks.Shift(other.Events, offset)], Span = Math.Max(value.Span, other.Span) });
                     }
             }
 
@@ -2265,7 +2930,7 @@ public static partial class NotePipeline
     [GeneratedRegex(@"^([+-]?)(\d+)(?:\.(\d+))?$", RegexOptions.None, 1000)]
     private static partial Regex DecimalPattern();
 
-    [GeneratedRegex(@"\d+:\d+(?:\.\d+)?:\d+(?:\.\d+)?:\d+:\d+(?::\d+){0,4}(?:;[a-z]+=-?\d+)*", RegexOptions.None, 1000)]
+    [GeneratedRegex(@"\d+:\d+(?:\.\d+)?:\d+(?:\.\d+)?:\d+:\d+(?::\d+){0,4}(?:;[a-z]+=(?:-?\d+|auto\([-0-9.:,]{1,250}\)))*", RegexOptions.None, 1000)]
     private static partial Regex EntryPattern();
 
     [GeneratedRegex(@"[+-]?\d+(?:\.\d+)?", RegexOptions.None, 1000)]
@@ -2283,6 +2948,6 @@ public static partial class NotePipeline
     [GeneratedRegex(@"^(\d+(?:\.\d+)?)\s*([a-z]*)$", RegexOptions.None, 1000)]
     private static partial Regex SpanPattern();
 
-    [GeneratedRegex(@"^(\d+):(\d+(?:\.\d+)?):(\d+(?:\.\d+)?):(\d+):(\d+)((?::\d+){0,4})((?:;[a-z]+=-?\d+)*)$", RegexOptions.None, 1000)]
+    [GeneratedRegex(@"^(\d+):(\d+(?:\.\d+)?):(\d+(?:\.\d+)?):(\d+):(\d+)((?::\d+){0,4})((?:;[a-z]+=(?:-?\d+|auto\([-0-9.:,]{1,250}\)))*)$", RegexOptions.None, 1000)]
     private static partial Regex EntryOf();
 }

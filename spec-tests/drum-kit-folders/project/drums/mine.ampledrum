@@ -1,0 +1,4 @@
+voice kick { preset 808-kick  pitch 140Hz..45Hz }
+voice snare { preset 909-snare  level -2dB }
+voice cowbell { preset 808-cowbell }
+voice hat { preset 909-hat }

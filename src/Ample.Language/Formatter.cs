@@ -6,10 +6,29 @@ namespace Ample.Language;
 /// <summary>Formats AMPLE source into the canonical form (spec page 09). Idempotent; never refuses; leaves lines it cannot parse unchanged.</summary>
 public static partial class Formatter
 {
+    // the braces a section line opens (positive) or closes (negative); text in quotes and a comment do not count
+    private static int Braces(string line)
+    {
+        int n = 0;
+        bool quoted = false;
+        for (int i = 0; i < line.Length; i++)
+        {
+            char c = line[i];
+            if (c == '"') quoted = !quoted;
+            else if (!quoted && c == '#' && (i == 0 || line[i - 1] is ' ' or '\t')) break;
+            else if (!quoted && c == '{') n++;
+            else if (!quoted && c == '}') n--;
+        }
+
+        return n;
+    }
+
     /// <summary>Formats a whole document.</summary>
     public static string Format(string text, SpecData spec)
     {
-        _ = spec;
+        ArgumentNullException.ThrowIfNull(spec);
+        bool takesSections = false;   // the block takes sections (plan instrument-depth D1): their lines keep the layout the author chose
+        int sectionDepth = 0;
         string normalized = text.TrimStart('﻿').Replace("\r\n", "\n", StringComparison.Ordinal).Replace('\r', '\n');
         string[] lines = normalized.Split('\n');
         List<string> output = [];
@@ -20,8 +39,12 @@ public static partial class Formatter
         int viewDepth = 0;
         int codeDepth = 0, parenDepth = 0;   // inside the braces of a helper or a component
         bool pipeCarry = false;
-        foreach (string raw in lines)
+        int version = AmpleVersions.Unstated;
+        TemplateSpec? template = null;
+        List<string> work = [.. lines];   // a line of several statements is put back as one line per statement
+        for (int at = 0; at < work.Count; at++)
         {
+            string raw = work[at];
             string line = raw.Replace('\t', ' ').Trim();
             if (line.Length == 0)
             {
@@ -96,6 +119,22 @@ public static partial class Formatter
                     output.Add("  notes {");
                     continue;
                 }
+
+                if (sectionDepth == 0 && Statements.Splits(line, version, name => Statements.IsProse(template, name)))
+                {
+                    work.RemoveAt(at);
+                    work.InsertRange(at, Statements.Split(line, version, name => Statements.IsProse(template, name)).Select(x => x.Text));
+                    at--;
+                    continue;
+                }
+
+                if (takesSections && (sectionDepth > 0 || Sections.StartOf(line) is not null))
+                {
+                    int depth = sectionDepth - (line.StartsWith('}') ? 1 : 0);
+                    output.Add(new string(' ', 2 + (Math.Max(0, depth) * 2)) + line);
+                    sectionDepth = Math.Max(0, sectionDepth + Braces(line));
+                    continue;
+                }
                 if (line == "}")
                 {
                     inBlock = false;
@@ -124,10 +163,14 @@ public static partial class Formatter
                 inBlock = true;
                 midiClip = line.StartsWith("midi-clip ", StringComparison.Ordinal);
                 rewind = line.StartsWith("rewind ", StringComparison.Ordinal);
+                takesSections = spec.Templates.TryGetValue(line.Split(' ')[0], out TemplateSpec? owner) && owner.Sections.Count > 0;
+                template = owner;
+                sectionDepth = 0;
                 output.Add(FormatHeader(line));
                 continue;
             }
 
+            if (CompositionLine.Read(line, requireSpace: false) is { Ample: { } stated } && int.TryParse(stated, out int n)) version = n;
             output.Add(FormatTopLine(line));
         }
 
@@ -252,7 +295,7 @@ public static partial class Formatter
         Match f = BraceLine().Match(line);
         if (f.Success)
         {
-            IReadOnlyList<string> tk = Parser.Tokenize(f.Groups[2].Value);
+            IReadOnlyList<string> tk = Parser.TokenizePairs(f.Groups[2].Value);
             StringBuilder sb = new();
             for (int i = 0; i < tk.Count; i += 2)
             {

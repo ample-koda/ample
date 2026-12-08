@@ -5,6 +5,11 @@
   "class": "stable",
   "version": "1.1",
   "dynamic": false,
+  "pulse": {
+    "realtimeClass": [
+      "history"
+    ]
+  },
   "livePreview": true,
   "clientPreview": true,
   "plugin": null,
@@ -79,13 +84,15 @@
       "unit": "Hz",
       "min": 2000,
       "max": 12000,
-      "doc": "Sounds above this frequency are watched for sibilance; the renderer caps it just below Nyquist for the output sample rate."
+      "doc": "Sounds above this frequency are watched for sibilance; the renderer caps it just below Nyquist for the output sample rate. Can be a curve (auto, lfo, env): the split follows it, its coefficient worked out again every 32 samples.",
+      "follows": "block"
     },
     {
       "name": "threshold",
       "type": "text",
       "default": "-30 dB",
       "kind": "number",
+      "follows": "sample",
       "unit": "dB",
       "min": -60,
       "max": 0,
@@ -96,6 +103,7 @@
       "type": "text",
       "default": "4",
       "kind": "number",
+      "follows": "sample",
       "min": 1,
       "max": 20,
       "doc": "Reduction of the high part over the threshold."

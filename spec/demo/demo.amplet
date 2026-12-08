@@ -26,7 +26,7 @@ midi-clip piano_stabs at 1 for 8 {
   bars 8
 }
 midi-clip piano_notes at 1 for 60 {
-  notes piano_held8.notes |> shift(0bars) |> merge(piano_stabs.notes |> shift(8bars)) |> merge(piano_stabs.notes |> shift(16bars)) |> merge(piano_stabs.notes |> shift(24bars)) |> merge(piano_held8.notes |> shift(32bars)) |> merge(piano_stabs.notes |> shift(40bars)) |> merge(piano_stabs.notes |> shift(48bars)) |> merge(piano_held8.notes |> shift(56bars))
+  notes piano_held8.notes |> shift(0bars) |> merge(piano_stabs.notes |> shift(8bars)) |> merge(piano_stabs.notes |> shift(16bars)) |> merge(piano_stabs.notes |> shift(24bars)) |> merge(piano_held8.notes |> shift(32bars)) |> merge(piano_stabs.notes |> shift(40bars)) |> merge(piano_stabs.notes |> shift(48bars)) |> merge(piano_held8.notes |> bars(1..5) |> shift(56bars))
 }
 
 gm piano at 1 for 60 {
@@ -43,7 +43,7 @@ midi-clip pad_held8 at 1 for 8 {
   bars 8
 }
 midi-clip pad_notes at 1 for 60 {
-  notes pad_held8.notes |> shift(0bars) |> merge(pad_held8.notes |> shift(16bars)) |> merge(pad_held8.notes |> shift(24bars)) |> merge(pad_held8.notes |> shift(32bars)) |> merge(pad_held8.notes |> shift(40bars)) |> merge(pad_held8.notes |> shift(48bars)) |> merge(pad_held8.notes |> shift(56bars))
+  notes pad_held8.notes |> shift(0bars) |> merge(pad_held8.notes |> shift(16bars)) |> merge(pad_held8.notes |> shift(24bars)) |> merge(pad_held8.notes |> shift(32bars)) |> merge(pad_held8.notes |> shift(40bars)) |> merge(pad_held8.notes |> shift(48bars)) |> merge(pad_held8.notes |> bars(1..5) |> shift(56bars))
 }
 
 synth pad at 1 for 60 {

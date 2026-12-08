@@ -5,6 +5,11 @@
   "class": "stable",
   "version": "1.0",
   "dynamic": false,
+  "pulse": {
+    "realtimeClass": [
+      "live"
+    ]
+  },
   "plugin": null,
   "description": "Turns every incoming note into a chord of the chosen type (for example major) and inversion. It takes notes between a clip and an instrument and gives notes back.",
   "inputs": [

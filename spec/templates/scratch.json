@@ -5,6 +5,12 @@
   "class": "stable",
   "version": "1.0",
   "dynamic": false,
+  "pulse": {
+    "realtimeClass": [
+      "lookahead"
+    ],
+    "note": "unbounded: needs the whole input (prepared segments)"
+  },
   "clientPreview": true,
   "plugin": null,
   "description": "Moves the sound like a record under the hand of a DJ: per step the record is pushed forward and pulled back, pulled back only, spun back or cut, so the sound squeals up and down in pitch.",
@@ -75,7 +81,8 @@
       "unit": "ms",
       "min": 10,
       "max": 600,
-      "doc": "How far the record is moved in one scratch, in milliseconds of sound: more is a bigger, higher squeal."
+      "doc": "How far the record is moved in one scratch, in milliseconds of sound: more is a bigger, higher squeal. Can be a curve (auto, lfo, env): it is read at the start of each step of the pattern, so it changes from step to step and not inside one.",
+      "follows": "note"
     },
     {
       "name": "bars",
@@ -93,7 +100,8 @@
       "unit": "%",
       "min": 0,
       "max": 100,
-      "doc": "How much of the scratched sound replaces the plain sound in the scratched steps."
+      "doc": "How much of the scratched sound replaces the plain sound in the scratched steps. Can be a curve (auto, lfo, env), followed at every sample.",
+      "follows": "sample"
     },
     {
       "name": "channels",

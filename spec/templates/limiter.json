@@ -3,18 +3,41 @@
   "title": "Limiter",
   "category": "Effects",
   "class": "stable",
-  "version": "1.0",
+  "version": "2.0",
   "dynamic": false,
+  "pulse": {
+    "realtimeClass": [
+      "lookahead",
+      "history"
+    ]
+  },
   "livePreview": true,
   "clientPreview": true,
   "plugin": null,
-  "description": "Keeps the sound under a ceiling (for example -1 dB) so that it can never clip. Takes audio and gives audio.",
+  "description": "Keeps the sound under a ceiling (for example -1 dB) so that it can never clip. Takes audio and gives audio. 2.0 with sections (experimental: AMPLE_EXPERIMENTAL=sections).",
   "inputs": [
     {
       "name": "audio",
       "internalName": "in",
       "type": "audio",
-      "required": false
+      "required": false,
+      "pulse": {
+        "role": "audio",
+        "range": "same",
+        "optional": true
+      }
+    },
+    {
+      "name": "key",
+      "type": "audio",
+      "required": false,
+      "title": "Key",
+      "description": "The sound that drives the limiter instead of the sound itself (a sidechain).",
+      "pulse": {
+        "role": "key",
+        "range": "same",
+        "optional": true
+      }
     },
     {
       "name": "render",
@@ -36,6 +59,12 @@
       "name": "audio",
       "internalName": "out",
       "type": "audio"
+    },
+    {
+      "name": "reduction",
+      "type": "control<dB>",
+      "title": "Reduction",
+      "description": "How far the sound is turned down, in dB, 1000 values per second. Needs sections. It can drive a parameter or a meter."
     },
     {
       "name": "render",
@@ -75,10 +104,11 @@
       "type": "text",
       "default": "100 ms",
       "kind": "number",
+      "follows": "block",
       "unit": "ms",
-      "min": 10,
-      "max": 1000,
-      "doc": "How fast the gain comes back after a peak."
+      "min": 1,
+      "max": 4000,
+      "doc": "How fast the gain comes back. 1 to 4000 ms; below 10 ms or above 1000 ms needs sections."
     },
     {
       "name": "lookahead",
@@ -86,9 +116,9 @@
       "default": "5 ms",
       "kind": "number",
       "unit": "ms",
-      "min": 1,
-      "max": 20,
-      "doc": "How far ahead peaks are seen; the sound is delayed by this much internally and realigned."
+      "min": 0,
+      "max": 100,
+      "doc": "How far ahead of the sound the limiter looks, so the gain is down before a peak arrives. 0 to 100 ms; below 1 ms or above 20 ms needs sections."
     },
     {
       "name": "channels",
@@ -105,5 +135,198 @@
   "innerGraph": null,
   "status": "provisional",
   "since": "1.0",
-  "example": "composition \"Limiter preview\" { ample 1  tempo 96  master-seed 17 }\n\nmidi-clip phrase {\n  chords C Am F G\n  bars 4\n}\n\nsynth source {\n  wave saw\n  gain -3 dB\n  from phrase.notes -> notes\n}\n\nlimiter safe {\n  ceiling -6 dB\n  lookahead 5 ms\n  release 100 ms\n  from source.audio -> audio\n}\n\nmaster master {\n  from safe.audio -> audio\n}\n"
+  "example": "composition \"Limiter preview\" { ample 1  tempo 96  master-seed 17 }\n\nmidi-clip phrase {\n  chords C Am F G\n  bars 4\n}\n\nsynth source {\n  wave saw\n  gain -3 dB\n  from phrase.notes -> notes\n}\n\nlimiter safe {\n  ceiling -6 dB\n  lookahead 5 ms\n  release 100 ms\n  from source.audio -> audio\n}\n\nmaster master {\n  from safe.audio -> audio\n}\n",
+  "sectionsSince": "2.0",
+  "sections": [
+    {
+      "kind": "input",
+      "label": "none",
+      "options": [
+        {
+          "name": "gain",
+          "kind": "text",
+          "default": "0 dB",
+          "doc": "The level added before limiting, -12 to 36 dB (a limiter pushed this way gets louder, the ceiling stays). Takes a curve (auto, lfo, env)."
+        }
+      ]
+    },
+    {
+      "kind": "time",
+      "label": "none",
+      "options": [
+        {
+          "name": "attack",
+          "kind": "number",
+          "unit": "ms",
+          "min": 0,
+          "max": 100,
+          "default": "5 ms",
+          "doc": "How long the gain takes to come down; at most the look-ahead (0 ms: at once). The ceiling holds at every setting."
+        },
+        {
+          "name": "hold",
+          "kind": "number",
+          "unit": "ms",
+          "min": 0,
+          "max": 1000,
+          "default": "0 ms",
+          "doc": "How long the gain stays down after the level falls, before release starts."
+        },
+        {
+          "name": "auto-release",
+          "kind": "choice",
+          "options": [
+            "off",
+            "on"
+          ],
+          "default": "off",
+          "doc": "on: short peaks let go quickly and long limiting slowly; release is the longest time."
+        },
+        {
+          "name": "curve",
+          "kind": "choice",
+          "options": [
+            "smooth",
+            "linear",
+            "fast",
+            "slow"
+          ],
+          "default": "smooth",
+          "doc": "How the gain comes back. smooth: exponential. linear: the same number of dB per ms. fast: exponential, about three times quicker. slow: the gain moves a part of what is left at every step, a slow start (the limiter without sections)."
+        }
+      ]
+    },
+    {
+      "kind": "curve",
+      "label": "none",
+      "options": [
+        {
+          "name": "knee",
+          "kind": "number",
+          "unit": "dB",
+          "min": 0,
+          "max": 24,
+          "default": "0 dB",
+          "doc": "The width of the soft approach to the ceiling. The sound stays under the ceiling at every width."
+        }
+      ]
+    },
+    {
+      "kind": "detector",
+      "label": "none",
+      "options": [
+        {
+          "name": "true-peak",
+          "kind": "choice",
+          "options": [
+            "off",
+            "on"
+          ],
+          "default": "off",
+          "doc": "on: peaks between the samples count too, found on a sound played 2, 4 or 8 times as fast."
+        },
+        {
+          "name": "oversample",
+          "kind": "choice",
+          "options": [
+            "2",
+            "4",
+            "8"
+          ],
+          "default": "4",
+          "doc": "The factor of true-peak."
+        },
+        {
+          "name": "link",
+          "kind": "number",
+          "unit": "%",
+          "min": 0,
+          "max": 100,
+          "default": "100 %",
+          "doc": "How much of the loudest channel both channels follow: 100 is one gain for both, 0 two separate limiters."
+        }
+      ]
+    },
+    {
+      "kind": "clip",
+      "label": "none",
+      "options": [
+        {
+          "name": "amount",
+          "kind": "number",
+          "unit": "%",
+          "min": 0,
+          "max": 100,
+          "default": "0 %",
+          "doc": "How much the peaks are rounded off at the ceiling before limiting."
+        },
+        {
+          "name": "shape",
+          "kind": "choice",
+          "options": [
+            "tanh",
+            "sine"
+          ],
+          "default": "tanh",
+          "doc": "tanh: a soft bend. sine: a rounder bend that reaches the ceiling and stays."
+        }
+      ]
+    },
+    {
+      "kind": "key",
+      "label": "none",
+      "options": [
+        {
+          "name": "low-cut",
+          "kind": "number",
+          "unit": "Hz",
+          "min": 0,
+          "max": 8000,
+          "default": "0 Hz",
+          "doc": "Only sound above this frequency drives the limiter (0 Hz: off). Also works without a key input."
+        },
+        {
+          "name": "high-cut",
+          "kind": "number",
+          "unit": "Hz",
+          "min": 0,
+          "max": 20000,
+          "default": "0 Hz",
+          "doc": "Only sound below this frequency drives the limiter (0 Hz: off)."
+        },
+        {
+          "name": "listen",
+          "kind": "choice",
+          "options": [
+            "off",
+            "on"
+          ],
+          "default": "off",
+          "doc": "on: the output is the filtered sound the detector sees."
+        }
+      ]
+    },
+    {
+      "kind": "output",
+      "label": "none",
+      "options": [
+        {
+          "name": "mix",
+          "kind": "text",
+          "default": "100",
+          "doc": "The level of the limited sound in percent, the rest is the sound itself (parallel). Takes a curve (auto, lfo, env)."
+        },
+        {
+          "name": "auto-gain",
+          "kind": "choice",
+          "options": [
+            "off",
+            "on"
+          ],
+          "default": "off",
+          "doc": "on: takes the gain of the input section off again after limiting, so the sound is as loud as before."
+        }
+      ]
+    }
+  ]
 }

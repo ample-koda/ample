@@ -5,6 +5,12 @@
   "class": "stable",
   "version": "1.0",
   "dynamic": false,
+  "pulse": {
+    "realtimeClass": [
+      "history"
+    ],
+    "note": "uncertain: envelope with a window"
+  },
   "clientPreview": true,
   "plugin": null,
   "description": "Listens to a sound and makes a control that follows how loud it is: a car passing, a kick, a voice. Choose the band (so the cars count, not the rain), subtract the steady background, and say how fast it rises and falls. The control steers any parameter that can be automated, and the gate is on while the sound is above a level.",
@@ -145,7 +151,8 @@
       "unit": "%",
       "min": 1,
       "max": 100,
-      "doc": "Where the gate switches on (a part of the loudest moment)."
+      "doc": "Where the gate switches on (a part of the loudest moment). Can be a curve (auto, lfo, env), followed at every value of the gate (1000 a second).",
+      "follows": "sample"
     },
     {
       "name": "hold",

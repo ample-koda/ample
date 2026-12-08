@@ -5,6 +5,11 @@
   "class": "stable",
   "version": "1.0",
   "dynamic": false,
+  "pulse": {
+    "realtimeClass": [
+      "live"
+    ]
+  },
   "plugin": null,
   "description": "Sums several tracks into one, each with its own gain and pan. Drag the grip at the bottom right to add input lanes (4 to 16); lanes that are in use cannot be taken away.",
   "inputs": [
@@ -12,97 +17,177 @@
       "name": "audio1",
       "internalName": "in1",
       "type": "audio",
-      "required": false
+      "required": false,
+      "pulse": {
+        "role": "audio",
+        "range": "same",
+        "optional": true
+      }
     },
     {
       "name": "audio2",
       "internalName": "in2",
       "type": "audio",
-      "required": false
+      "required": false,
+      "pulse": {
+        "role": "audio",
+        "range": "same",
+        "optional": true
+      }
     },
     {
       "name": "audio3",
       "internalName": "in3",
       "type": "audio",
-      "required": false
+      "required": false,
+      "pulse": {
+        "role": "audio",
+        "range": "same",
+        "optional": true
+      }
     },
     {
       "name": "audio4",
       "internalName": "in4",
       "type": "audio",
-      "required": false
+      "required": false,
+      "pulse": {
+        "role": "audio",
+        "range": "same",
+        "optional": true
+      }
     },
     {
       "name": "audio5",
       "internalName": "in5",
       "type": "audio",
-      "required": false
+      "required": false,
+      "pulse": {
+        "role": "audio",
+        "range": "same",
+        "optional": true
+      }
     },
     {
       "name": "audio6",
       "internalName": "in6",
       "type": "audio",
-      "required": false
+      "required": false,
+      "pulse": {
+        "role": "audio",
+        "range": "same",
+        "optional": true
+      }
     },
     {
       "name": "audio7",
       "internalName": "in7",
       "type": "audio",
-      "required": false
+      "required": false,
+      "pulse": {
+        "role": "audio",
+        "range": "same",
+        "optional": true
+      }
     },
     {
       "name": "audio8",
       "internalName": "in8",
       "type": "audio",
-      "required": false
+      "required": false,
+      "pulse": {
+        "role": "audio",
+        "range": "same",
+        "optional": true
+      }
     },
     {
       "name": "audio9",
       "internalName": "in9",
       "type": "audio",
-      "required": false
+      "required": false,
+      "pulse": {
+        "role": "audio",
+        "range": "same",
+        "optional": true
+      }
     },
     {
       "name": "audio10",
       "internalName": "in10",
       "type": "audio",
-      "required": false
+      "required": false,
+      "pulse": {
+        "role": "audio",
+        "range": "same",
+        "optional": true
+      }
     },
     {
       "name": "audio11",
       "internalName": "in11",
       "type": "audio",
-      "required": false
+      "required": false,
+      "pulse": {
+        "role": "audio",
+        "range": "same",
+        "optional": true
+      }
     },
     {
       "name": "audio12",
       "internalName": "in12",
       "type": "audio",
-      "required": false
+      "required": false,
+      "pulse": {
+        "role": "audio",
+        "range": "same",
+        "optional": true
+      }
     },
     {
       "name": "audio13",
       "internalName": "in13",
       "type": "audio",
-      "required": false
+      "required": false,
+      "pulse": {
+        "role": "audio",
+        "range": "same",
+        "optional": true
+      }
     },
     {
       "name": "audio14",
       "internalName": "in14",
       "type": "audio",
-      "required": false
+      "required": false,
+      "pulse": {
+        "role": "audio",
+        "range": "same",
+        "optional": true
+      }
     },
     {
       "name": "audio15",
       "internalName": "in15",
       "type": "audio",
-      "required": false
+      "required": false,
+      "pulse": {
+        "role": "audio",
+        "range": "same",
+        "optional": true
+      }
     },
     {
       "name": "audio16",
       "internalName": "in16",
       "type": "audio",
-      "required": false
+      "required": false,
+      "pulse": {
+        "role": "audio",
+        "range": "same",
+        "optional": true
+      }
     }
   ],
   "outputs": [

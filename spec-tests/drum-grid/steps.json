@@ -1,0 +1,54 @@
+{
+  "$comment": "The one reading of a drum grid (plan note-tools NT11): Ample.Language.DrumGrid and web/lib/drum-grid.mjs. Each step is [text, base, strength, nudge, roll, chance, extra, level, rollStep]. Read by tests/Ample.Language.Tests/DrumStepGridTests.cs and web/lib/test/drum-grid.test.mjs.",
+  "strict": [
+    { "grid": "x...X...o...9..1", "steps": [["x","x",-1,0,0,0,0,"x",0],[".",".",-1,0,0,0,0,".",0],[".",".",-1,0,0,0,0,".",0],[".",".",-1,0,0,0,0,".",0],["X","X",-1,0,0,0,0,"X",0],[".",".",-1,0,0,0,0,".",0],[".",".",-1,0,0,0,0,".",0],[".",".",-1,0,0,0,0,".",0],["o","o",-1,0,0,0,0,"o",0],[".",".",-1,0,0,0,0,".",0],[".",".",-1,0,0,0,0,".",0],[".",".",-1,0,0,0,0,".",0],["9","9",-1,0,0,0,0,"9",0],[".",".",-1,0,0,0,0,".",0],[".",".",-1,0,0,0,0,".",0],["1","1",-1,0,0,0,0,"1",0]] },
+    { "grid": "x7x0X9o3", "steps": [["x7","x",7,0,0,0,0,"7",0],["x0","x",0,0,0,0,0,"0",0],["X9","X",9,0,0,0,0,"9",0],["o3","o",3,0,0,0,0,"3",0]] },
+    { "grid": "x<x<<x>x>>", "steps": [["x<","x",-1,-1,0,0,0,"x",0],["x<<","x",-1,-2,0,0,0,"x",0],["x>","x",-1,1,0,0,0,"x",0],["x>>","x",-1,2,0,0,0,"x",0]] },
+    { "grid": "ff5r3r32", "steps": [["f","f",-1,0,0,0,0,"x",0],["f5","f",5,0,0,0,0,"5",0],["r3","r",-1,0,3,0,0,"x",0],["r32","r",-1,0,32,0,0,"x",0]] },
+    { "grid": "x?x?30%x?100%x?5%", "steps": [["x?","x",-1,0,0,50,0,"x",0],["x?30%","x",-1,0,0,30,0,"x",0],["x?100%","x",-1,0,0,100,0,"x",0],["x?5%","x",-1,0,0,5,0,"x",0]] },
+    { "grid": "x_X__.", "steps": [["x_","x",-1,0,0,0,1,"x",0],["X__","X",-1,0,0,0,2,"X",0],[".",".",-1,0,0,0,0,".",0]] },
+    { "grid": "x7<?25%__", "steps": [["x7<?25%__","x",7,-1,0,25,2,"7",0]] },
+    { "grid": "r4>?", "steps": [["r4>?","r",-1,1,4,50,0,"x",0]] },
+    { "grid": "r3-10r4+25r2-100", "steps": [["r3-10","r",-1,0,3,0,0,"x",-10],["r4+25","r",-1,0,4,0,0,"x",25],["r2-100","r",-1,0,2,0,0,"x",-100]] },
+    { "grid": "9?", "steps": [["9?","9",-1,0,0,50,0,"9",0]] },
+    { "grid": "x99", "steps": [["x9","x",9,0,0,0,0,"9",0],["9","9",-1,0,0,0,0,"9",0]] },
+    { "grid": "", "steps": [] },
+    { "grid": "xyz", "error": true },
+    { "grid": "r", "error": true },
+    { "grid": "r1", "error": true },
+    { "grid": "r33", "error": true },
+    { "grid": "x?0%", "error": true },
+    { "grid": "x?101%", "error": true },
+    { "grid": "x?30", "error": true },
+    { "grid": "x?%", "error": true },
+    { "grid": "r3-", "error": true },
+    { "grid": "r3-101", "error": true },
+    { "grid": "x<>", "error": true },
+    { "grid": "x<<<", "error": true },
+    { "grid": "x??", "error": true },
+    { "grid": "0", "error": true },
+    { "grid": "x_________________", "error": true }
+  ],
+  "lenient": [
+    { "grid": "x-x.", "levels": "x.x." },
+    { "grid": "xr.f", "levels": "x..x" },
+    { "grid": "x?0x", "levels": "x..x" }
+  ],
+  "$comment1": "ample 1 (issue 1837): a digit right after x X o f is a step of its own, as in 0.1.32 (one character per step). levels is the level of every step, strict tells whether the strict reading accepts the grid. upgrade is [ample 1 grid, the same steps written for ample 2] (DrumGrid.UpgradeGrids, upgradeGrids).",
+  "ample1": [
+    { "grid": "x7", "levels": "x7", "strict": true },
+    { "grid": "x77X9o3f5..", "levels": "x77X9o3x5..", "strict": true },
+    { "grid": "9..1x...X...o...", "levels": "9..1x...X...o...", "strict": true },
+    { "grid": "x0", "levels": "x.", "strict": false },
+    { "grid": "x7<?30%_r3", "levels": "x7x", "strict": true }
+  ],
+  "upgrade": [
+    ["kick:x7", "kick:xx7"],
+    ["kick:x77X9o3f5.. snare:....x...", "kick:xx77Xx9ox3fx5.. snare:....x..."],
+    ["kick:9..1x...X...o...", "kick:9..1x...X...o..."],
+    ["hat:x7x7x7x7@l-3,p20 kick:x...", "hat:xx7xx7xx7xx7@l-3,p20 kick:x..."],
+    ["beat-A", "beat-A"],
+    ["verse=kick:x5...;chorus=kick:X9...", "verse=kick:xx5...;chorus=kick:Xx9..."],
+    ["kick:x7<?30%_r3", "kick:xx7<?30%_r3"]
+  ]
+}

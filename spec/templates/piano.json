@@ -5,6 +5,12 @@
   "class": "pinned",
   "version": "1.0",
   "dynamic": false,
+  "pulse": {
+    "realtimeClass": [
+      "history"
+    ],
+    "note": "streaming twin (StreamingInstruments); needs its voice state at a bar (checkpoints)"
+  },
   "clientPreview": true,
   "plugin": null,
   "description": "Plays the notes it receives with a piano from a sample set of the project (for example felt-piano); the sample set is pinned by its content hash so the song always sounds the same. It needs a sample set and gives audio.",
@@ -51,7 +57,8 @@
       "unit": "dB",
       "min": -24,
       "max": 48,
-      "doc": "Level of a sampled piano. It applies to the built-in sound too."
+      "doc": "Level of a sampled piano. It applies to the built-in sound too. Can be a curve (auto, lfo, env), followed at every sample.",
+      "follows": "sample"
     },
     {
       "name": "humanize",
@@ -62,6 +69,17 @@
       "min": 0,
       "max": 100,
       "doc": "A little human feel: at 100 every note starts up to 6 ms early or late and up to 15 % louder or softer (deterministic from the seed). 0 plays exactly on the grid. Works for a sampled instrument and for the built-in sound."
+    },
+    {
+      "name": "ties",
+      "type": "text",
+      "default": "join",
+      "kind": "choice",
+      "options": [
+        "join",
+        "restrike"
+      ],
+      "doc": "What a note that is tied over a bar line does, for the built-in sound and a sample set. join (ample 2): the pieces are one note, struck once and held for all the pieces, also when the note starts off the beat. restrike: every piece is struck again, as in ample 1 (migrating an ample 1 song writes it where a tie can reach the piano)."
     },
     {
       "name": "channels",

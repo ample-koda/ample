@@ -5,6 +5,12 @@
   "class": "stable",
   "version": "1.0",
   "dynamic": false,
+  "pulse": {
+    "realtimeClass": [
+      "history"
+    ],
+    "note": "uncertain: no twin listed in StreamingInstruments.Types; same state needs as the other instruments"
+  },
   "plugin": null,
   "description": "An advanced block: channels, patterns and a playlist from a .ampleseq file or kept in the song, mixed into one output and into up to eight lanes that name the channels they carry. It can read a sequence file and gives audio.",
   "inputs": [],
@@ -76,7 +82,8 @@
       "unit": "dB",
       "min": -60,
       "max": 12,
-      "doc": "Output gain of the mix and of every lane."
+      "doc": "Output gain of the mix and of every lane. Can be a curve (auto, lfo, env), followed at every sample.",
+      "follows": "sample"
     },
     {
       "name": "sequence",

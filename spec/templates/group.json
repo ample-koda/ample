@@ -5,6 +5,11 @@
   "class": "stable",
   "version": "1.0",
   "dynamic": false,
+  "pulse": {
+    "realtimeClass": [
+      "live"
+    ]
+  },
   "plugin": null,
   "description": "A container that holds other blocks and shows them as one block with one input and one output. Use it to keep a chain of blocks together.",
   "inputs": [

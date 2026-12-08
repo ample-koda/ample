@@ -5,6 +5,11 @@
   "class": "stable",
   "version": "1.0",
   "dynamic": false,
+  "pulse": {
+    "realtimeClass": [
+      "history"
+    ]
+  },
   "livePreview": true,
   "clientPreview": true,
   "plugin": null,
@@ -68,13 +73,15 @@
       "unit": "dB",
       "min": 0,
       "max": 40,
-      "doc": "How far the sound dips at a hit."
+      "doc": "How far the sound dips at a hit. Can be a curve (auto, lfo, env), followed at every sample.",
+      "follows": "sample"
     },
     {
       "name": "release",
       "type": "text",
       "default": "160 ms",
       "kind": "number",
+      "follows": "note",
       "unit": "ms",
       "min": 10,
       "max": 2000,

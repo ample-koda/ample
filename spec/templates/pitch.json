@@ -5,6 +5,13 @@
   "class": "stable",
   "version": "1.0",
   "dynamic": false,
+  "pulse": {
+    "realtimeClass": [
+      "lookahead",
+      "not-yet"
+    ],
+    "note": "windowed algorithm; stretch exact needs the whole input (uncertain)"
+  },
   "clientPreview": true,
   "plugin": null,
   "description": "Moves the pitch up or down and keeps the length. The method matters: wsola is clean for instruments and sounds, voice keeps the character of a singing or speaking voice, granular is the simple first one.",

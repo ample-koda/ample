@@ -18,7 +18,7 @@ public sealed class LspServer(SpecData spec, string helpBase = "/help",
     Func<string, (IReadOnlyList<ComponentDefinition> Components,
     IReadOnlyList<Ample.Language.Diagnostic> Issues)>? components = null, Func<ConfigLayerInput?>? observationSession = null,
     Func<ConfigLayerInput?>? observationProject = null, Func<IReadOnlyDictionary<string, string>?>? projectCapabilities = null,
-    Func<IReadOnlyList<string>>? projectFiles = null)
+    Func<IReadOnlyList<string>>? projectFiles = null, Func<IReadOnlyList<string>?>? projectExperimental = null)
 {
     private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web) { DefaultIgnoreCondition = JsonIgnoreCondition.WhenWritingNull };
     private readonly Dictionary<string, Doc> docs = [];
@@ -186,7 +186,16 @@ public sealed class LspServer(SpecData spec, string helpBase = "/help",
                 {
                     string uri = Uri(p);
                     JsonNode item = p!["textDocument"]!;
-                    docs[uri] = new Doc((string?)item["text"] ?? string.Empty, (int?)item["version"] ?? 0) { ReadFile = readFile, Preflight = preflight, Components = components, ObservationSession = observationSession, ObservationProject = observationProject, ProjectCapabilities = projectCapabilities };
+                    docs[uri] = new Doc((string?)item["text"] ?? string.Empty, (int?)item["version"] ?? 0)
+                    {
+                        ReadFile = readFile,
+                        Preflight = preflight,
+                        Components = components,
+                        ObservationSession = observationSession,
+                        ObservationProject = observationProject,
+                        ProjectCapabilities = projectCapabilities,
+                        ProjectExperimental = projectExperimental,
+                    };
                     await PublishAsync(uri, ct).ConfigureAwait(false);
                     break;
                 }
@@ -593,6 +602,12 @@ public sealed class LspServer(SpecData spec, string helpBase = "/help",
         foreach (Ample.Language.Diagnostic x in fixable.Where(x => x.Line >= startLine && x.Line <= endLine))
         {
             actions.Add(new { title = x.Fix!.Label, kind = "quickfix", isPreferred = !x.Fix.Risky, diagnostics = new[] { new { code = x.Code, message = x.Message, range = Positions.RangeOf(x.Line - 1, 0, x.Line - 1, 0) } }, edit = new { changes = new Dictionary<string, object[]> { [uri] = [FixEdit(x.Fix)] } } });
+            foreach (Fix other in x.Alternatives ?? [])
+            {
+                var about = new[] { new { code = x.Code, message = x.Message, range = Positions.RangeOf(x.Line - 1, 0, x.Line - 1, 0) } };
+                var edit = new { changes = new Dictionary<string, object[]> { [uri] = [FixEdit(other)] } };
+                actions.Add(new { title = other.Label, kind = "quickfix", isPreferred = false, diagnostics = about, edit });
+            }
         }
 
         List<Fix> safe = [.. fixable.Where(x => !x.Fix!.Risky).Select(x => x.Fix!).OrderBy(f => f.Line).ThenBy(f => f.Col)];
@@ -751,6 +766,9 @@ public sealed class LspServer(SpecData spec, string helpBase = "/help",
         /// <summary>Gets what reads the capabilities of the project of this editor (its project layer), or null for none.</summary>
         public Func<IReadOnlyDictionary<string, string>?>? ProjectCapabilities { get; init; }
 
+        /// <summary>Gets what reads the experimental features the project switches on (project.json), or null for none.</summary>
+        public Func<IReadOnlyList<string>?>? ProjectExperimental { get; init; }
+
         public AmpleDocument Parse(SpecData spec)
         {
             if (parsed is not null) return parsed;
@@ -758,6 +776,7 @@ public sealed class LspServer(SpecData spec, string helpBase = "/help",
             options.ObservationOverride = ObservationSession?.Invoke();
             if (ObservationProject?.Invoke() is { } projectLayer) options.ObservationDefaults = [projectLayer];
             options.ProjectCapabilities = ProjectCapabilities?.Invoke();
+            options.Experimental = ProjectExperimental?.Invoke();
             options.ReadFile = ReadFile;
             options.Preflight = Preflight;
             if (Components is not null)

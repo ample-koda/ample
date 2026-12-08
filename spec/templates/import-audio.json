@@ -5,6 +5,11 @@
   "class": "stable",
   "version": "1.0",
   "dynamic": false,
+  "pulse": {
+    "realtimeClass": [
+      "live"
+    ]
+  },
   "plugin": null,
   "description": "Plays an audio (WAV) file of the project as a sound source, optionally only a part of it, offset in time or looped. The file is identified by its content, so the song keeps working if the file is renamed. It needs a file and gives audio.",
   "inputs": [],

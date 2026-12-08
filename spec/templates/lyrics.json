@@ -5,6 +5,11 @@
   "class": "stable",
   "version": "1.0",
   "dynamic": false,
+  "pulse": {
+    "realtimeClass": [
+      "live"
+    ]
+  },
   "plugin": null,
   "description": "Holds the timed words of a song in a lyrics file and gives them as text. The voice and music blocks read their words from it. It needs a lyrics file.",
   "inputs": [],

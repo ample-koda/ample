@@ -8,8 +8,15 @@
   "class": "stable",
   "version": "1.0",
   "dynamic": false,
+  "pulse": {
+    "realtimeClass": [
+      "not-yet"
+    ],
+    "note": "uncertain: made on the server"
+  },
   "clientPreview": false,
   "plugin": null,
+  "strictChoices": true,
   "description": "A synthesizer that meows (also written meow): notes in, a cat out. Four cats (Molly, Milo, Luna, Bruno), each with its own head and mouth; meow and resonance shape the m-i-a-ou of the mouth, bend the scoop of a cat's pitch, vibrato comes in slowly in step with the tempo, chorus widens it. With say the cat says a name instead of meowing. Polyphonic, or one voice that glides. A character instrument: use it where a cat is meant, not as a general lead.",
   "inputs": [
     {
@@ -47,7 +54,17 @@
         "Luna",
         "Bruno"
       ],
-      "doc": "Which cat sings. A name, or its number from 0."
+      "doc": "Which cat sings: Molly, Milo, Luna or Bruno. Older songs may write its number from 0 or the name in lower case: they are still read that way, with a warning whose fix writes the name.",
+      "legacyWords": {
+        "0": "Molly",
+        "1": "Milo",
+        "2": "Luna",
+        "3": "Bruno",
+        "molly": "Molly",
+        "milo": "Milo",
+        "luna": "Luna",
+        "bruno": "Bruno"
+      }
     },
     {
       "name": "say",
@@ -61,7 +78,18 @@
         "Luna",
         "Bruno"
       ],
-      "doc": "A name the cat says instead of meowing. A name, or its number from 0."
+      "doc": "A name the cat says instead of meowing: nothing, Molly, Milo, Luna or Bruno. Older songs may write 0 for nothing, 1 to 4 for the names, or a name in lower case: they are still read that way, with a warning whose fix writes the word.",
+      "legacyWords": {
+        "0": "nothing",
+        "1": "Molly",
+        "2": "Milo",
+        "3": "Luna",
+        "4": "Bruno",
+        "molly": "Molly",
+        "milo": "Milo",
+        "luna": "Luna",
+        "bruno": "Bruno"
+      }
     },
     {
       "name": "attack",
@@ -70,7 +98,8 @@
       "kind": "number",
       "min": 0.001,
       "max": 1,
-      "doc": "How fast the sound comes up. In seconds, 0.001 to 1."
+      "doc": "How fast the sound comes up. In seconds, 0.001 to 1. Can be a curve (auto, lfo, env): it is read at the start of each note, so it changes through the song and not inside one note.",
+      "follows": "note"
     },
     {
       "name": "decay",
@@ -79,7 +108,8 @@
       "kind": "number",
       "min": 0.05,
       "max": 5,
-      "doc": "How long one meow lasts. In seconds, 0.05 to 5."
+      "doc": "How long one meow lasts. In seconds, 0.05 to 5. Can be a curve (auto, lfo, env): it is read at the start of each note, so it changes through the song and not inside one note.",
+      "follows": "note"
     },
     {
       "name": "meow",
@@ -88,7 +118,8 @@
       "kind": "number",
       "min": 0,
       "max": 1,
-      "doc": "How strongly the mouth moves. 0 to 1."
+      "doc": "How strongly the mouth moves. 0 to 1. Can be a curve (auto, lfo, env), followed at every sample.",
+      "follows": "sample"
     },
     {
       "name": "resonance",
@@ -97,7 +128,8 @@
       "kind": "number",
       "min": 0,
       "max": 1,
-      "doc": "How sharp the vowels are. 0 to 1."
+      "doc": "How sharp the vowels are. 0 to 1. Can be a curve (auto, lfo, env), followed at every sample.",
+      "follows": "sample"
     },
     {
       "name": "bend",
@@ -106,7 +138,8 @@
       "kind": "number",
       "min": 0,
       "max": 1,
-      "doc": "How much the pitch bends. 0 to 1."
+      "doc": "How much the pitch bends. 0 to 1. Can be a curve (auto, lfo, env), followed at every sample.",
+      "follows": "sample"
     },
     {
       "name": "vibrato",
@@ -115,7 +148,8 @@
       "kind": "number",
       "min": 0,
       "max": 1,
-      "doc": "Depth of the vibrato. 0 to 1."
+      "doc": "Depth of the vibrato. 0 to 1. Can be a curve (auto, lfo, env), followed at every sample.",
+      "follows": "sample"
     },
     {
       "name": "vibratoDelay",
@@ -134,9 +168,10 @@
       "kind": "number",
       "min": 0,
       "max": 4,
-      "doc": "0 fast to 4 slow. 0 to 4.",
+      "doc": "0 fast to 4 slow. 0 to 4. Can be a curve (auto, lfo, env), followed at every sample.",
       "step": 1,
-      "advanced": true
+      "advanced": true,
+      "follows": "sample"
     },
     {
       "name": "chorus",
@@ -145,7 +180,8 @@
       "kind": "number",
       "min": 0,
       "max": 1,
-      "doc": "Chorus. 0 to 1."
+      "doc": "Chorus. 0 to 1. Can be a curve (auto, lfo, env), followed at every sample.",
+      "follows": "sample"
     },
     {
       "name": "noise",
@@ -154,7 +190,8 @@
       "kind": "number",
       "min": 0,
       "max": 1,
-      "doc": "A hoarse voice. 0 to 1."
+      "doc": "A hoarse voice. 0 to 1. Can be a curve (auto, lfo, env), followed at every sample.",
+      "follows": "sample"
     },
     {
       "name": "poly",
@@ -165,7 +202,11 @@
         "on",
         "off"
       ],
-      "doc": "On: several notes at once. Off: one voice that glides."
+      "doc": "On: several notes at once. Off: one voice that glides. Older songs may write 0 (off) or 1 (on): they are still read that way, with a warning whose fix writes off or on; any other word or number is an error.",
+      "legacyWords": {
+        "0": "off",
+        "1": "on"
+      }
     },
     {
       "name": "glide",
@@ -174,8 +215,9 @@
       "kind": "number",
       "min": 0,
       "max": 1,
-      "doc": "Glide between notes (not polyphonic). 0 to 1.",
-      "advanced": true
+      "doc": "Glide between notes (not polyphonic). 0 to 1. Can be a curve (auto, lfo, env): it is read at the start of each note, so it changes through the song and not inside one note.",
+      "advanced": true,
+      "follows": "note"
     },
     {
       "name": "gain",
@@ -184,7 +226,8 @@
       "kind": "number",
       "min": 0,
       "max": 1,
-      "doc": "The level of the cat, 0 to 1 (not in dB)."
+      "doc": "The level of the cat, 0 to 1 (not in dB). Can be a curve (auto, lfo, env), followed at every sample.",
+      "follows": "sample"
     }
   ],
   "innerGraph": null,

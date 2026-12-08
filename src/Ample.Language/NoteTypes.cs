@@ -58,7 +58,7 @@ public static class NoteCatalog
     /// <returns>The dimension.</returns>
     public static string? DimensionOf(string unit)
     {
-        foreach (string dimension in new[] { "Interval", "Length", "Time" })
+        foreach (string dimension in new[] { "Interval", "Length", "Time", "ScaleSteps" })
         {
             if (Types.TryGetValue(dimension, out NoteTypeInfo? t) && t.Units.Contains(unit)) return dimension;
         }
@@ -175,7 +175,16 @@ public static partial class NotePipeline
     /// <summary>Checks the arguments of every operator in an expression against the typed catalogue, without running it: vocabulary (pitch classes, scales, chords), refinements (octave, velocity, counts), units and dimensions, seeds and windows.</summary>
     /// <param name="text">The expression text (comments allowed; offsets of the issues refer to this text).</param>
     /// <returns>The problems; syntax problems are not reported here (the evaluation reports them).</returns>
-    public static IReadOnlyList<PipeIssue> CheckTypes(string text)
+    public static IReadOnlyList<PipeIssue> CheckTypes(string text) => CheckTypes(text, null);
+
+    /// <summary>
+    /// Checks the arguments of every operator in an expression against the typed catalogue; a call of a helper of the file is the helper's and is not
+    /// checked as the step with its name.
+    /// </summary>
+    /// <param name="text">The expression text.</param>
+    /// <param name="helpers">The helpers of the file, or null.</param>
+    /// <returns>The problems.</returns>
+    public static IReadOnlyList<PipeIssue> CheckTypes(string text, HelperTable? helpers)
     {
         List<PipeIssue> issues = [];
         string clean = StripComments(text);
@@ -189,24 +198,25 @@ public static partial class NotePipeline
             return issues;
         }
 
-        new TypeCheck(issues).Walk(ast);
+        new TypeCheck(issues, helpers).Walk(ast);
         return issues;
     }
 
     /// <summary>Rewrites the typed spellings to the plain ones the evaluator knows, so that +7 and +7st (and 25% and 0.25, C2 and 36) are the same expression with the same recipe.</summary>
-    private static Node Typed(Node node) => node switch
+    private static Node Typed(Node node, HelperTable? helpers = null) => node switch
     {
-        PipelineNode p => p with { Source = Typed(p.Source), Steps = [.. p.Steps.Select(Typed)] },
-        CallNode c => TypedCall(c),
-        NamedNode n => n with { Value = Typed(n.Value) },
-        MethodNode m => m with { Target = Typed(m.Target), Args = [.. m.Args.Select(Typed)] },
+        PipelineNode p => p with { Source = Typed(p.Source, helpers), Steps = [.. p.Steps.Select(s => Typed(s, helpers))] },
+        CallNode c => TypedCall(c, helpers),
+        NamedNode n => n with { Value = Typed(n.Value, helpers) },
+        MethodNode m => m with { Target = Typed(m.Target, helpers), Args = [.. m.Args.Select(a => Typed(a, helpers))] },
         _ => node,
     };
 
-    private static CallNode TypedCall(CallNode c)
+    private static CallNode TypedCall(CallNode c, HelperTable? helpers)
     {
-        if (c.Name == "randomSeed") c = c with { Name = "random-seed" };
-        NoteCatalog.Signatures.TryGetValue(c.Name, out NoteSignature? sig);
+        if (c.Name == "randomSeed" && helpers?.IsHelper(c.Name) != true) c = c with { Name = "random-seed" };
+        NoteSignature? sig = null;
+        if (helpers?.IsHelper(c.Name) != true) NoteCatalog.Signatures.TryGetValue(c.Name, out sig);
         List<Node> args = [];
         for (int i = 0; i < c.Args.Count; i++)
         {
@@ -218,7 +228,7 @@ public static partial class NotePipeline
             }
 
             Node inner = a is NamedNode nn ? nn.Value : a;
-            Node converted = prm is null ? Typed(inner) : TypedValue(prm, Typed(inner));
+            Node converted = prm is null ? Typed(inner, helpers) : TypedValue(prm, Typed(inner, helpers));
             args.Add(a is NamedNode nn2 ? nn2 with { Value = converted } : converted);
         }
 
@@ -230,9 +240,9 @@ public static partial class NotePipeline
         NoteCatalog.Types.TryGetValue(prm.Type, out NoteTypeInfo? t);
         switch (node)
         {
-            case QuantityNode { Unit: "st" } q when prm.Type == "Interval": return q with { Unit = null };
-            case QuantityNode { Unit: "oct" } q when prm.Type == "Interval": return q with { Unit = null, Value = q.Value * Rat.Of(12) };
-            case QuantityNode { Unit: "cents" } q when prm.Type == "Interval": return q with { Unit = null, Value = q.Value * Rat.Of(1, 100) };
+            case QuantityNode { Unit: "st" } q when prm.Type is "Interval" or "Transposition": return q with { Unit = null };
+            case QuantityNode { Unit: "oct" } q when prm.Type is "Interval" or "Transposition": return q with { Unit = null, Value = q.Value * Rat.Of(12) };
+            case QuantityNode { Unit: "cents" } q when prm.Type is "Interval" or "Transposition": return q with { Unit = null, Value = q.Value * Rat.Of(1, 100) };
             case QuantityNode { Unit: "%" } q when t is { Percent: true }: return q with { Unit = null, Value = q.Value * Rat.Of(1, 100) };
             case WordNode w when t is { NoteNames: true } && TryNoteName(w.Text, out int pitch): return new QuantityNode(Rat.Of(pitch), null, pitch.ToString(CultureInfo.InvariantCulture), w.Start, w.End);
             case RangeNode r when prm.Type == "Range" && prm.Of is not null:
@@ -245,7 +255,7 @@ public static partial class NotePipeline
         }
     }
 
-    private sealed class TypeCheck(List<PipeIssue> issues)
+    private sealed class TypeCheck(List<PipeIssue> issues, HelperTable? helpers)
     {
         private static string A(string name) => ("AEIOU".Contains(name[0], StringComparison.Ordinal) ? "an " : "a ") + name;
 
@@ -288,7 +298,7 @@ public static partial class NotePipeline
         private void Call(CallNode c)
         {
             if (c.Name == "random-seed") issues.Add(new PipeIssue("deprecated-name", "random-seed() is spelled randomSeed()", c.Start, c.NameEnd, "randomSeed"));
-            if (!NoteCatalog.Signatures.TryGetValue(c.Name, out NoteSignature? sig)) { foreach (Node a in c.Args) Walk(a); return; }
+            if (helpers?.IsHelper(c.Name) == true || !NoteCatalog.Signatures.TryGetValue(c.Name, out NoteSignature? sig)) { foreach (Node a in c.Args) Walk(a); return; }
             HashSet<string> given = [];
             int position = 0;
             foreach (Node a in c.Args)
@@ -397,7 +407,8 @@ public static partial class NotePipeline
 
         private void Window(Node value, string how)
         {
-            if (value is CallNode { Name: "bars" or "beats" or "time", Args.Count: 1 } c) { Window(c.Args[0], c.Name); return; }
+            if (value is CallNode { Name: "bars" or "beats" or "time", Args.Count: 1 } c && helpers?.IsHelper(c.Name) != true) { Window(c.Args[0], c.Name); return; }
+            if (value is CallNode h && helpers?.IsHelper(h.Name) == true) { Walk(h); return; }   // a helper gives the range when it runs
             if (value is not RangeNode r) { Issue("type-mismatch", "A range like 1..5 or bars(1..5) is expected", value); return; }
             foreach (QuantityNode end in new[] { r.From, r.To })
             {
@@ -533,7 +544,7 @@ public static partial class NotePipeline
             switch (value)
             {
                 case QuantityNode { Unit: null } q:
-                    if (t.Name == "Interval") return;   // a bare number is semitones
+                    if (t.Name == "Interval" || (t.Kind == "union" && t.Of.Contains("Interval"))) return;   // a bare number is semitones
                     issues.Add(new PipeIssue("missing-unit", $"{q.Text} needs a unit: {A(t.Name)} is written like {ExampleOf(t)}", value.Start, value.End));
                     return;
                 case QuantityNode q:
@@ -563,6 +574,7 @@ public static partial class NotePipeline
         private static string DescribeDimension(string dimension) => dimension switch
         {
             "Interval" => "a pitch distance",
+            "ScaleSteps" => "a number of scale steps",
             "Length" => "a musical length",
             "Time" => "a time",
             "Percent" => "a percentage",

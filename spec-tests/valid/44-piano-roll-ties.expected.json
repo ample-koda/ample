@@ -16,7 +16,7 @@
       "type": "synth",
       "name": "voice",
       "class": "stable",
-      "version": "1.0"
+      "version": "2.0"
     },
     {
       "type": "master",
@@ -25,5 +25,14 @@
       "version": "1.0"
     }
   ],
-  "diagnostics": []
+  "diagnostics": [
+    {
+      "code": "AMP1133",
+      "severity": "info",
+      "line": 1,
+      "col": 27,
+      "endCol": 32,
+      "message": "This song is written for AMPLE 1; some of its blocks read differently in AMPLE 2."
+    }
+  ]
 }

@@ -1,0 +1,18 @@
+[
+  {
+    "code": "L001",
+    "severity": "info",
+    "line": 3,
+    "col": 8,
+    "endCol": 9,
+    "message": "The output of \u0022v\u0022 is not used by any block.  [unused-output]"
+  },
+  {
+    "code": "AMP2103",
+    "severity": "error",
+    "line": 6,
+    "col": 3,
+    "endCol": 14,
+    "message": "pitch_range belongs to the flite engine, and this block uses the engine retro: the build refuses it."
+  }
+]

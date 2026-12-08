@@ -5,6 +5,11 @@
   "class": "stable",
   "version": "1.0",
   "dynamic": false,
+  "pulse": {
+    "realtimeClass": [
+      "live"
+    ]
+  },
   "livePreview": true,
   "clientPreview": true,
   "plugin": null,
@@ -93,7 +98,8 @@
       "unit": "dB",
       "min": -60,
       "max": 48,
-      "doc": "Left output gain, applied after mono and common gain."
+      "doc": "Left output gain, applied after mono and common gain. Can be a curve (auto, lfo, env), followed at every sample.",
+      "follows": "sample"
     },
     {
       "name": "right_gain",
@@ -103,7 +109,8 @@
       "unit": "dB",
       "min": -60,
       "max": 48,
-      "doc": "Right output gain, applied after mono and common gain."
+      "doc": "Right output gain, applied after mono and common gain. Can be a curve (auto, lfo, env), followed at every sample.",
+      "follows": "sample"
     },
     {
       "name": "linked",

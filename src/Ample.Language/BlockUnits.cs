@@ -24,7 +24,7 @@ public static class BlockUnits
             ["chorus"] = Of(
             ("depth", "ms"), ("period", "ms")),
             ["compressor"] = Of(
-            ("threshold", "dB"), ("attack", "ms"), ("release", "ms"), ("makeup", "dB"),
+            ("threshold", "dB"), ("attack", "ms"), ("release", "ms"), ("makeup", "dB"), ("knee", "dB"),
             ("keyFilter", "Hz")),
             ["convolution"] = Of(
             ("mix", "%"), ("predelay", "ms"), ("length", "s"), ("level", "dB")),
@@ -49,7 +49,7 @@ public static class BlockUnits
             ("low", "dB"), ("mid", "dB"), ("high", "dB"), ("low_hz", "Hz"),
             ("high_hz", "Hz")),
             ["filter"] = Of(
-            ("cutoff", "Hz"), ("resonance", "%"), ("lfo_depth", "oct")),
+            ("cutoff", "Hz"), ("resonance", "%"), ("lfo_depth", "oct"), ("drive", "%"), ("gain", "dB")),
             ["fire"] = Of(
             ("length", "ms"), ("gap", "ms")),
             ["flanger"] = Of(
@@ -59,6 +59,10 @@ public static class BlockUnits
             ("hold", "ms")),
             ["gate"] = Of(
             ("threshold", "dB"), ("attack", "ms"), ("hold", "ms"), ("release", "ms")),
+            ["drums"] = Of(
+            ("nudge", "%")),
+            ["drum-voice"] = Of(
+            ("nudge", "%")),
             ["gm"] = Of(
             ("bank", "bank"), ("program", "GM program"), ("channel", "MIDI channel"), ("gain", "dB")),
             ["granular"] = Of(
@@ -97,6 +101,8 @@ public static class BlockUnits
             ["rewind"] = Of(
             ("fade", "ms"), ("hardness", "%"), ("blend", "ms"), ("smear", "ms"),
             ("brake", "ms")),
+            ["ringmod"] = Of(
+            ("frequency", "Hz"), ("mix", "%"), ("wobble_rate", "Hz"), ("wobble_depth", "%")),
             ["sampler"] = Of(
             ("release", "ms"), ("gain", "dB")),
             ["scratch"] = Of(
@@ -114,7 +120,7 @@ public static class BlockUnits
             ("attack", "ms"), ("decay", "ms"), ("release", "ms"), ("cutoff", "Hz"),
             ("gain", "dB")),
             ["tremolo"] = Of(
-            ("rate", "Hz"), ("depth", "%"), ("phase", "deg")),
+            ("rate", "Hz"), ("depth", "%"), ("phase", "deg"), ("width", "%")),
             ["trim"] = Of(
             ("threshold", "dB"), ("gap", "ms"), ("padding", "ms")),
             ["vocoder"] = Of(

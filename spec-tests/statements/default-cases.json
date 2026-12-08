@@ -1,0 +1,135 @@
+[
+  {
+    "id": "default in a section option, ample 2",
+    "song": [
+      "composition \"x\" { ample 2  tempo 100  master-seed 1 }",
+      "peq p {",
+      "  band 3 { type default  hz 900 Hz }",
+      "}"
+    ],
+    "header": 1,
+    "sections": [
+      [
+        "band3",
+        {
+          "hz": "900 Hz"
+        }
+      ]
+    ]
+  },
+  {
+    "id": "default in a section option, ample 1 (the plain word)",
+    "song": [
+      "composition \"x\" { ample 1  tempo 100  master-seed 1 }",
+      "peq p {",
+      "  band 3 { type default  hz 900 Hz }",
+      "}"
+    ],
+    "header": 1,
+    "sections": [
+      [
+        "band3",
+        {
+          "type": "default",
+          "hz": "900 Hz"
+        }
+      ]
+    ]
+  },
+  {
+    "id": "a quoted \"default\" is the word",
+    "song": [
+      "composition \"x\" { ample 2  tempo 100  master-seed 1 }",
+      "peq p {",
+      "  band 2 { type \"default\" }",
+      "}"
+    ],
+    "header": 1,
+    "sections": [
+      [
+        "band2",
+        {
+          "type": "default"
+        }
+      ]
+    ]
+  },
+  {
+    "id": "quotes come off in ample 2",
+    "song": [
+      "composition \"x\" { ample 2  tempo 100  master-seed 1 }",
+      "synth s {",
+      "  osc 1 { wave \"saw\" }",
+      "}"
+    ],
+    "header": 1,
+    "sections": [
+      [
+        "osc1",
+        {
+          "wave": "saw"
+        }
+      ]
+    ]
+  },
+  {
+    "id": "quotes stay in ample 1",
+    "song": [
+      "composition \"x\" { ample 1  tempo 100  master-seed 1 }",
+      "synth s {",
+      "  osc 1 { wave \"saw\" }",
+      "}"
+    ],
+    "header": 1,
+    "sections": [
+      [
+        "osc1",
+        {
+          "wave": "\"saw\""
+        }
+      ]
+    ]
+  },
+  {
+    "id": "a section after } in ample 2, default inside it",
+    "song": [
+      "composition \"x\" { ample 2  tempo 100  master-seed 1 }",
+      "synth s {",
+      "  osc 1 { wave saw }  osc 2 { wave default  level -6 dB }",
+      "}"
+    ],
+    "header": 1,
+    "sections": [
+      [
+        "osc1",
+        {
+          "wave": "saw"
+        }
+      ],
+      [
+        "osc2",
+        {
+          "level": "-6 dB"
+        }
+      ]
+    ]
+  },
+  {
+    "id": "the migration of an ample 1 loop { mode default } reads the word in ample 2",
+    "song": [
+      "composition \"x\" { ample 2  tempo 100  master-seed 1 }",
+      "sampler p {",
+      "  loop { mode \"default\" }",
+      "}"
+    ],
+    "header": 1,
+    "sections": [
+      [
+        "loop",
+        {
+          "mode": "default"
+        }
+      ]
+    ]
+  }
+]

@@ -3,12 +3,17 @@
   "title": "Chorus",
   "category": "Effects",
   "class": "stable",
-  "version": "1.0",
+  "version": "2.0",
   "dynamic": false,
+  "pulse": {
+    "realtimeClass": [
+      "history"
+    ]
+  },
   "livePreview": true,
   "clientPreview": true,
   "plugin": null,
-  "description": "Thickens the sound by mixing in a slightly delayed copy whose pitch moves slowly, so one voice sounds like several. Takes audio and gives audio.",
+  "description": "Thickens the sound by mixing in a slightly delayed copy whose pitch moves slowly, so one voice sounds like several. Takes audio and gives audio. 2.0 with sections (experimental: AMPLE_EXPERIMENTAL=sections).",
   "inputs": [
     {
       "name": "audio",
@@ -66,9 +71,10 @@
       "default": "5 ms",
       "kind": "number",
       "unit": "ms",
-      "min": 1,
-      "max": 15,
-      "doc": "How far the delay of the copy moves."
+      "min": 0,
+      "max": 30,
+      "doc": "How far the delay of the copy moves. Can be a curve (auto, lfo, env), followed at every sample. Above 15 ms or below 1 ms needs sections.",
+      "follows": "sample"
     },
     {
       "name": "period",
@@ -78,14 +84,15 @@
       "unit": "ms",
       "min": 100,
       "max": 10000,
-      "doc": "Time of one movement, in milliseconds. You can also write it as a speed: \"rate 0.5\" (Hz, cycles per second) is the same as \"period 2000 ms\".",
+      "doc": "Time of one movement, in milliseconds. You can also write it as a speed: \"rate 0.5\" (Hz, cycles per second) is the same as \"period 2000 ms\". Can be a curve (auto, lfo, env), followed at every sample: the sweep adds up its rate from the start of the render, so the sweep speeds up and slows down without a jump.",
       "label": "Period",
       "aliases": [
         {
           "name": "rate",
           "convert": "hz-to-period-ms"
         }
-      ]
+      ],
+      "follows": "sample"
     },
     {
       "name": "mix",
@@ -112,5 +119,128 @@
   "innerGraph": null,
   "status": "provisional",
   "since": "1.0",
-  "example": "composition \"Chorus preview\" { ample 1  tempo 96  master-seed 17 }\n\nmidi-clip phrase {\n  chords C Am F G\n  bars 4\n}\n\nsynth source {\n  wave triangle\n  gain -9 dB\n  from phrase.notes -> notes\n}\n\nchorus widen {\n  depth 5 ms\n  period 1500 ms\n  mix 50 %\n  from source.audio -> audio\n}\n\nmaster master {\n  from widen.audio -> audio\n}\n"
+  "example": "composition \"Chorus preview\" { ample 1  tempo 96  master-seed 17 }\n\nmidi-clip phrase {\n  chords C Am F G\n  bars 4\n}\n\nsynth source {\n  wave triangle\n  gain -9 dB\n  from phrase.notes -> notes\n}\n\nchorus widen {\n  depth 5 ms\n  period 1500 ms\n  mix 50 %\n  from source.audio -> audio\n}\n\nmaster master {\n  from widen.audio -> audio\n}\n",
+  "sectionsSince": "2.0",
+  "sections": [
+    {
+      "kind": "voices",
+      "label": "none",
+      "options": [
+        {
+          "name": "count",
+          "kind": "number",
+          "min": 1,
+          "max": 8,
+          "default": "1",
+          "doc": "The number of moving copies."
+        },
+        {
+          "name": "delay",
+          "kind": "number",
+          "unit": "ms",
+          "min": 1,
+          "max": 80,
+          "default": "20 ms",
+          "doc": "The delay the copies move around."
+        },
+        {
+          "name": "dry",
+          "kind": "number",
+          "unit": "%",
+          "min": 0,
+          "max": 100,
+          "default": "100 %",
+          "doc": "The level of the sound itself. Not written: 100 % minus mix, as the chorus without sections. mix is the level of the copies."
+        }
+      ]
+    },
+    {
+      "kind": "lfo",
+      "label": "none",
+      "options": [
+        {
+          "name": "rate",
+          "kind": "text",
+          "default": "",
+          "doc": "The speed of the movement: Hz (0.5 Hz) or a note value (1/4, 1/8d, 1 bar). Empty: period."
+        },
+        {
+          "name": "shape",
+          "kind": "choice",
+          "options": [
+            "triangle",
+            "sine",
+            "saw",
+            "square",
+            "random"
+          ],
+          "default": "triangle",
+          "doc": "The shape of the movement. random glides between a new value on every cycle."
+        }
+      ]
+    },
+    {
+      "kind": "stereo",
+      "label": "none",
+      "options": [
+        {
+          "name": "spread",
+          "kind": "number",
+          "unit": "%",
+          "min": 0,
+          "max": 100,
+          "default": "100 %",
+          "doc": "How far the copies are spread between left and right."
+        },
+        {
+          "name": "phase",
+          "kind": "number",
+          "unit": "deg",
+          "min": 0,
+          "max": 360,
+          "default": "90 deg",
+          "doc": "How far the right side is ahead of the left in the movement."
+        }
+      ]
+    },
+    {
+      "kind": "feedback",
+      "label": "none",
+      "options": [
+        {
+          "name": "amount",
+          "kind": "number",
+          "unit": "%",
+          "min": -90,
+          "max": 90,
+          "default": "0 %",
+          "doc": "How much of the copies goes back into the delay; below 0 inverts it."
+        }
+      ]
+    },
+    {
+      "kind": "tone",
+      "label": "none",
+      "options": [
+        {
+          "name": "low-cut",
+          "kind": "number",
+          "unit": "Hz",
+          "min": 0,
+          "max": 20000,
+          "default": "0 Hz",
+          "doc": "Takes the lows out of the copies (0 Hz: off)."
+        },
+        {
+          "name": "high-cut",
+          "kind": "number",
+          "unit": "Hz",
+          "min": 0,
+          "max": 20000,
+          "default": "0 Hz",
+          "doc": "Takes the highs out of the copies (0 Hz: off)."
+        }
+      ]
+    }
+  ]
 }

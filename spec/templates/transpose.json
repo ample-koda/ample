@@ -5,6 +5,11 @@
   "class": "stable",
   "version": "1.0",
   "dynamic": false,
+  "pulse": {
+    "realtimeClass": [
+      "live"
+    ]
+  },
   "plugin": null,
   "description": "Moves every note up or down by a number of semitones. It takes notes between a clip and an instrument and gives notes back.",
   "inputs": [

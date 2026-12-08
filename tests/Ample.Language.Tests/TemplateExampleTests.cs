@@ -17,6 +17,8 @@ public sealed class TemplateExampleTests
         using JsonDocument doc = JsonDocument.Parse(Corpus.Read($"spec/templates/{id}.json"));
         Assert.True(doc.RootElement.TryGetProperty("example", out JsonElement example), $"{id} has no example");
         string text = Corpus.Normalize(example.GetString()!);
+        string experimental = doc.RootElement.TryGetProperty("experimental", out JsonElement needs) ? needs.GetString()! : string.Empty;
+        using IDisposable? gate = experimental.Length > 0 ? SyntaxGate.Use(SyntaxGate.Enabled | SyntaxGate.FromNames(experimental.Split(','), [])) : null;
 
         AmpleDocument parsed = Parser.Parse(text, Corpus.Spec);
         Assert.DoesNotContain(parsed.Diagnostics, d => d.Severity == Severity.Error);

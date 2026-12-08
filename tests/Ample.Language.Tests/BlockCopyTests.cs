@@ -2,13 +2,27 @@ using System.Reflection;
 
 namespace Ample.Language.Tests;
 
-/// <summary>Every place that makes a changed block starts from <see cref="BlockNode.CopyHeader"/>, so a property added later is copied everywhere or this test fails.</summary>
+/// <summary>Every place that makes a changed block starts from <see cref="BlockNode.CopyHeader()"/>, so a property added later is copied everywhere or this test fails.</summary>
 public sealed class BlockCopyTests
 {
     [Fact]
     public void The_header_copy_keeps_every_property_that_is_not_a_list()
     {
-        BlockNode block = new() { AutoBars = 18, Type = "synth", Name = "lead", RawName = "\"lead\"", Class = "pinned", Version = "1.0", Freeze = "f", Line = 4, CloseLine = 9, Skipped = true };
+        BlockNode block = new()
+        {
+            AutoBars = 18,
+            AmpleVersion = 2,
+            Type = "synth",
+            Name = "lead",
+            RawName = "\"lead\"",
+            Class = "pinned",
+            Version = "1.0",
+            Freeze = "f",
+            Line = 4,
+            CloseLine = 9,
+            Skipped = true,
+            Sections = [new SectionNode { Kind = "voice" }]
+        };
         BlockNode copy = block.CopyHeader();
         foreach (PropertyInfo p in typeof(BlockNode).GetProperties().Where(p => p.CanWrite))
         {

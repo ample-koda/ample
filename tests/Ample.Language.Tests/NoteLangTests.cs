@@ -112,9 +112,9 @@ public sealed class NoteLangTests
     [Fact]
     public void Recursion_is_guarded_by_the_stack_depth_and_loops_by_their_limits_and_the_fuel()
     {
-        string echo = "helper echo(Notes n, Int times) -> Notes {\n  if times == 0 { return n }\n  return n |> merge(echo(n |> shift(1beat) |> transpose(-12), times - 1))\n}";
-        Assert.Equal(16, Run($"echo({Theme}, 3)", [echo]).Notes!.Split(' ').Length);
-        Assert.Contains(Run($"echo({Theme}, 100)", [echo], limits: new LangLimits(StackDepth: 8)).Errors, e => e.Id == "stack-depth");
+        string cascade = "helper cascade(Notes n, Int times) -> Notes {\n  if times == 0 { return n }\n  return n |> merge(cascade(n |> shift(1beat) |> transpose(-12), times - 1))\n}";
+        Assert.Equal(16, Run($"cascade({Theme}, 3)", [cascade]).Notes!.Split(' ').Length);
+        Assert.Contains(Run($"cascade({Theme}, 100)", [cascade], limits: new LangLimits(StackDepth: 8)).Errors, e => e.Id == "stack-depth");
         string many = "helper many(Notes n) -> Notes {\n  repeat 100000000 { }\n  return n\n}";
         Assert.Contains(Run($"many({Theme})", [many]).Errors, e => e.Id == "loop-limit");
         string busy = "helper busy(Notes n) -> Notes {\n  var k = 0\n  for i in 0..5000 { k = k + 1 }\n  return n\n}";

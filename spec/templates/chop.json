@@ -5,6 +5,11 @@
   "class": "stable",
   "version": "1.0",
   "dynamic": false,
+  "pulse": {
+    "realtimeClass": [
+      "analysis"
+    ]
+  },
   "clientPreview": true,
   "plugin": null,
   "description": "Cuts a recording into slices (the words of a spoken phrase, found by following the level, or start times you give) and puts them back on the beat in the order of a pattern: 1 2 3 4 3 4*2 plays the four slices on the grid, - is a rest and 4*2 repeats a slice twice inside its step (a stutter). Use it on a spoken line, then through a vocoder, for a rhythmic robot voice.",

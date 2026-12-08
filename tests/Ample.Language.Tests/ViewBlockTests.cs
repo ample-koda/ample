@@ -2,7 +2,7 @@ namespace Ample.Language.Tests;
 
 public sealed class ViewBlockTests
 {
-    private const string Head = "composition \"demo\" { ample 1  tempo 92  master-seed 1 }\ndrums kick at 1 for 4 {\n}\nlayout kick 10 20\n";
+    private const string Head = "composition \"demo\" { ample 2  tempo 92  master-seed 1 }\ndrums kick at 1 for 4 {\n}\nlayout kick 10 20\n";
 
     private const string Old = Head + "\n# view: the groups, block sizes and pinned blocks of the canvas (kept by AMPLE; the song does not depend on them)\n"
         + "# view group {\"id\":\"g1\",\"title\":\"Group \\\"1\\\"\",\"members\":[\"kick\",\"b c\"],\"x\":5,\"y\":6,\"labels\":{\"a:0\":\"Beat\"}}\n"

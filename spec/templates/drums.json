@@ -5,6 +5,12 @@
   "class": "stable",
   "version": "1.0",
   "dynamic": false,
+  "pulse": {
+    "realtimeClass": [
+      "history"
+    ],
+    "note": "streaming twin (StreamingInstruments); needs its voice state at a bar (checkpoints)"
+  },
   "plugin": null,
   "description": "Plays a drum pattern with the samples of a drum kit folder of the project, triggered by the pattern you write (and optionally by notes). It needs a kit (a sample set) and gives audio.",
   "inputs": [
@@ -32,15 +38,15 @@
     {
       "name": "kit",
       "type": "text",
-      "default": "kit/tape",
+      "default": "ample-circuit",
       "kind": "sampleset",
-      "doc": "A sample kit (a folder of the project with WAV files) or the built-in sound."
+      "doc": "A built-in kit (ample-circuit, 808, 909, chip, ample-legacy-v0.1.32: the sound of AMPLE 0.1.32 and before, byte for byte), the installed Big Rusty samples (pack:big-rusty), or a sample kit (a folder of the project with WAV files). Without kit the block plays ample-circuit. A .ampledrum file of the project (kit drums/808.ampledrum) is a kit made of the voices of that file: the engine makes them, with the seeds a drum-voice block gives the same voices, and the file is part of the take. synth:<name of a drum-voice block> and synth:<file.ampledrum> are kits made of the voices of that block or file (the block can itself start from a kit). A kit that cannot be found (a missing folder or one without WAV files, a pack that is not installed, a word that is no kit) plays silence and gives the warning AMP1129; builtin and kit/tape still mean the old sound."
     },
     {
       "name": "pattern",
       "type": "text",
       "default": "beat-A",
-      "doc": "A pattern name (beat-A, beat-B) or voice grids like kick:x...x... snare:....x...: one character per sixteenth note (x hit, X accent, o ghost, . rest). 16 steps fill a 4/4 bar, a shorter grid repeats inside the bar, a longer grid goes on over the next bars (32 steps are two bars). Use the expanded editor for longer definitions.",
+      "doc": "A pattern name (beat-A, beat-B) or voice grids like kick:x...x... snare:....x...: one character per sixteenth note (x hit, X accent, o ghost, . rest). 16 steps fill a 4/4 bar, a shorter grid repeats inside the bar, a longer grid goes on over the next bars (32 steps are two bars). A step can say more (every addition is optional): a strength after the letter (x7, 0 silent to 9 full), < or << earlier and > or >> later (by the nudge parameter), f a flam (a soft grace hit just before), r3 a roll (3 even hits in the step, r2 to r32; r3-10 softer at every hit), ? or ?30% a chance in percent that it plays (the number always with its percent sign) (seeded, the same every build), _ per step the hit lasts longer (the built-in sound; a sample plays in full). Use the expanded editor for longer definitions.",
       "modalEditor": true,
       "multiline": true,
       "kind": "pattern"
@@ -78,7 +84,15 @@
       "default": "",
       "kind": "text",
       "placeholder": "open:hat,pedal",
-      "doc": "Choke rules, separated by ;. The voice before the colon is cut (short fade) by a hit of any voice after it, for example open:hat,pedal cuts an open hat when a closed or pedal hat is struck."
+      "doc": "Choke rules, one per choke line (choke open: self, hat, pedal; several lines add up; self names the voice itself; several rules on one line go in quotes, separated by ;). The voice before the colon is cut (short fade) by a hit of any voice after it, for example open:hat,pedal cuts an open hat when a closed or pedal hat is struck; crash:crash cuts a crash with its own next hit."
+    },
+    {
+      "name": "choke-fade",
+      "type": "text",
+      "default": "",
+      "kind": "text",
+      "placeholder": "7 ms",
+      "doc": "How long a cut hit takes to fall silent: 0 to 1000 ms (0: a hard cut). Empty: the off_time of an SFZ kit, else 7 ms. Needs a kit (not ample-legacy-v0.1.32)."
     },
     {
       "name": "map",
@@ -103,6 +117,24 @@
       "min": 0,
       "max": 100,
       "doc": "Deterministic timing and velocity variation in percent."
+    },
+    {
+      "name": "nudge",
+      "type": "text",
+      "default": "10 %",
+      "kind": "number",
+      "unit": "%",
+      "min": 0,
+      "max": 50,
+      "doc": "How far a step marked < or > moves, in percent of a step (<< and >> move twice as far)."
+    },
+    {
+      "name": "seed",
+      "type": "text",
+      "default": "",
+      "kind": "text",
+      "placeholder": "7",
+      "doc": "A whole number for the chances of the steps marked ?: the same number gives the same hits, like seed=7 in a note pipeline. Empty: the seed of the block."
     },
     {
       "name": "patterns",
@@ -132,12 +164,78 @@
       "doc": "auto: stereo when an input or the source is stereo, otherwise mono; mono: sum to mono; stereo: always two channels (a mono sound is copied to both)."
     }
   ],
+  "sections": [
+    {
+      "kind": "voice",
+      "label": "name",
+      "options": [
+        {
+          "name": "source",
+          "doc": "Where the sound of this lane comes from: a built-in kit, pack:<name>, a sample folder, a .ampledrum file or synth:<drum-voice block>, each with an optional .<sample> (pack:big-rusty.snare); or synth:<synth block> played at the note and length below.",
+          "kind": "text"
+        },
+        {
+          "name": "gain",
+          "doc": "Level of this lane, added to the level the pattern gives it.",
+          "kind": "number",
+          "unit": "dB"
+        },
+        {
+          "name": "pan",
+          "doc": "Pan of this lane, when the pattern gives it none.",
+          "kind": "number",
+          "unit": "%"
+        },
+        {
+          "name": "note",
+          "doc": "The note a synth block plays for this lane (C5, F#3, or 0 to 127). Default C4.",
+          "kind": "text"
+        },
+        {
+          "name": "length",
+          "doc": "The length of the note a synth block plays for this lane. Default 500 ms.",
+          "kind": "number",
+          "unit": "ms"
+        }
+      ],
+      "sections": [
+        {
+          "kind": "choke",
+          "label": "none",
+          "options": [
+            {
+              "name": "group",
+              "kind": "text",
+              "default": "",
+              "doc": "The choke group of this voice in the song: a number from 1 to 128 or a name (hats). A hit of a voice or a note of a sampler whose cuts names it cuts what this voice still plays."
+            },
+            {
+              "name": "cuts",
+              "kind": "text",
+              "default": "",
+              "doc": "The group whose sounding hits and notes a hit of this voice cuts: a number or a name."
+            },
+            {
+              "name": "self",
+              "kind": "choice",
+              "options": [
+                "on",
+                "off"
+              ],
+              "default": "off",
+              "doc": "A new hit of this voice cuts its own hits that still sound."
+            }
+          ]
+        }
+      ]
+    }
+  ],
   "innerGraph": null,
   "status": "provisional",
   "since": "1.0",
-  "example": "composition \"Built-in drum preview\" { ample 1  tempo 104  master-seed 20261017 }\n\n# Built-in kick/snare/hat patterns need no sample pack and render locally from the exact block seed.\ndrums groove at 1 for 8 {\n  kit builtin\n  pattern beat-B\n  humanize 0\n}\n\nmaster output {\n  from groove.audio -> audio\n}\n",
+  "example": "composition \"Built-in drum preview\" { ample 1  tempo 104  master-seed 20261017 }\n\n# The built-in kits need no sample pack and render from the exact block seed.\ndrums groove at 1 for 8 {\n  kit ample-circuit\n  pattern beat-B\n  humanize 0\n}\n\nmaster output {\n  from groove.audio -> audio\n}\n",
   "needs": [
-    "Nothing for the built-in kit (kit builtin). For your own sounds: a drum kit, a sample set folder of the project (parameter kit); an optional second set as fallback."
+    "Nothing for a built-in kit (kit ample-circuit). For your own sounds: a drum kit, a sample set folder of the project (parameter kit); an optional second set as fallback."
   ],
   "soundSource": true
 }

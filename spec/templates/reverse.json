@@ -5,6 +5,12 @@
   "class": "stable",
   "version": "1.0",
   "dynamic": false,
+  "pulse": {
+    "realtimeClass": [
+      "lookahead"
+    ],
+    "note": "unbounded: needs the whole input (prepared segments)"
+  },
   "clientPreview": true,
   "plugin": null,
   "description": "Plays the sound backwards: a reversed hit or cymbal makes a swell that lands on the beat.",

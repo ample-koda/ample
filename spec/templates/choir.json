@@ -5,6 +5,12 @@
   "class": "stable",
   "version": "1.0",
   "dynamic": true,
+  "pulse": {
+    "realtimeClass": [
+      "cannot"
+    ],
+    "note": "external AI: not a function of the song in a time budget; the newest compatible take plays"
+  },
   "plugin": "acestep",
   "description": "Layers several AI voices that sing the linked lyrics together, slightly spread apart in time. It needs lyrics as input, the ACE-Step plugin, and gives audio.",
   "inputs": [

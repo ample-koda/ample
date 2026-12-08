@@ -1,0 +1,127 @@
+{
+  "description": "The built-in drum kits made of voices: the source of src/Ample.Audio/Engine/DrumKits.Table.cs and web/lib/drum-kits-table.mjs (node tools/gen-drum-kits.mjs; --check fails when a generated file differs). A voice is the options of a drum-voice voice section, one line or an array of lines. The order of the kits and of the voices is part of a take identity.",
+  "order": [
+    "ample-circuit",
+    "808",
+    "909",
+    "chip"
+  ],
+  "rusty": {
+    "name": "pack:big-rusty",
+    "folder": "pack:free/big-rusty-drums/kit",
+    "gainDb": 13
+  },
+  "kits": {
+    "808": {
+      "gainDb": -4.7,
+      "voices": {
+        "kick": "preset 808-kick",
+        "snare": "preset 808-snare",
+        "clap": "preset 808-clap",
+        "rim": "preset 808-rim",
+        "cowbell": "preset 808-cowbell",
+        "hat": "preset 808-hat",
+        "open": "preset 808-open-hat",
+        "tom": "preset 808-tom",
+        "lowtom": "preset 808-tom  pitch 150Hz..105Hz",
+        "hightom": "preset 808-tom  pitch 300Hz..210Hz",
+        "crash": "preset 808-open-hat  cutoff 5000Hz  noise-decay 1600ms  decay 1800ms",
+        "ride": "preset 808-open-hat  cutoff 8000Hz  noise-decay 900ms  decay 1000ms  level -6dB"
+      }
+    },
+    "909": {
+      "gainDb": -7.9,
+      "voices": {
+        "kick": "preset 909-kick",
+        "snare": "preset 909-snare",
+        "clap": "preset 909-clap",
+        "rim": "preset 808-rim",
+        "hat": "preset 909-hat",
+        "open": "preset 909-open-hat",
+        "tom": "preset 808-tom  click 20 %",
+        "lowtom": "preset 808-tom  click 20 %  pitch 160Hz..110Hz",
+        "hightom": "preset 808-tom  click 20 %  pitch 300Hz..220Hz",
+        "crash": "preset 909-open-hat  cutoff 6000Hz  noise-decay 1800ms  decay 2000ms",
+        "ride": "preset 909-open-hat  cutoff 10000Hz  noise-decay 1000ms  decay 1100ms  level -6dB"
+      }
+    },
+    "ample-circuit": {
+      "gainDb": -3.7,
+      "voices": {
+        "clap": "preset 808-clap",
+        "rim": [
+          "tone 100 %  pitch 1800Hz  tone-decay 25ms  decay 80ms",
+          "mode 1 { ratio 1.722  level 67 %  decay 25ms }",
+          "click 10 %  click-length 2ms",
+          "level -6dB"
+        ],
+        "kick": [
+          "tone 100 %  pitch 160Hz..50Hz  pitch-decay 35ms  tone-decay 1500ms  decay 1500ms",
+          "click 70 %  click-length 4ms",
+          "level -3.3dB"
+        ],
+        "snare": [
+          "tone 50 %  pitch 190Hz  tone-decay 250ms  decay 2000ms",
+          "mode 1 { ratio 1.59  level 57 %  decay 150ms }",
+          "noise 60 %  noise-filter bandpass  cutoff 4900Hz  resonance 20 %  noise-decay 650ms",
+          "level -6.5dB"
+        ],
+        "hat": [
+          "tone 0 %  noise 4 %  noise-filter highpass  cutoff 3500Hz  noise-decay 700ms  decay 700ms  drive 20 %",
+          "metal { base 330Hz  ratios \"1 1.21 1.47 1.66 2.03 2.41\"  decay 700ms  highpass 3000Hz  bandpass 3800Hz  bandpass-resonance 50 % }",
+          "level -6.6dB"
+        ],
+        "open": [
+          "tone 0 %  noise 4 %  noise-filter highpass  cutoff 3500Hz  noise-decay 2400ms  decay 2400ms  drive 20 %",
+          "metal { base 330Hz  ratios \"1 1.21 1.47 1.66 2.03 2.41\"  decay 2400ms  highpass 3000Hz  bandpass 3800Hz  bandpass-resonance 50 % }",
+          "level -5dB"
+        ],
+        "lowtom": [
+          "tone 100 %  pitch 89.25Hz..85Hz  pitch-decay 50ms  tone-decay 4000ms  decay 4000ms",
+          "noise 25 %  noise-filter bandpass  cutoff 3000Hz  resonance 38 %  noise-decay 130ms",
+          "mode 2 { ratio 1.59  level 50 %  decay 1760ms }",
+          "mode 3 { ratio 2.14  level 28 %  decay 990ms }",
+          "level -9.5dB"
+        ],
+        "tom": [
+          "tone 100 %  pitch 120.75Hz..115Hz  pitch-decay 50ms  tone-decay 4000ms  decay 4000ms",
+          "noise 25 %  noise-filter bandpass  cutoff 3000Hz  resonance 38 %  noise-decay 130ms",
+          "mode 2 { ratio 1.59  level 50 %  decay 1760ms }",
+          "mode 3 { ratio 2.14  level 28 %  decay 990ms }",
+          "level -9.8dB"
+        ],
+        "hightom": [
+          "tone 100 %  pitch 264.5Hz..230Hz  pitch-decay 20ms  tone-decay 1430ms  decay 1430ms",
+          "noise 90 %  noise-filter bandpass  cutoff 3000Hz  resonance 38 %  noise-decay 385ms",
+          "level -8.4dB"
+        ],
+        "crash": [
+          "tone 0 %  noise 25 %  noise-filter highpass  cutoff 6500Hz  noise-decay 300ms  decay 2500ms",
+          "metal { base 410.6Hz  decay 0ms  highpass 6000Hz  bandpass 7500Hz  bandpass-resonance 17 %  punch 80 %  punch-decay 30ms }",
+          "level 0.8dB"
+        ],
+        "ride": [
+          "tone 8 %  wave square  pitch 3150Hz  tone-decay 15ms  noise 30 %  noise-filter highpass  cutoff 6000Hz  noise-decay 15ms  decay 2100ms",
+          "metal { base 256.6Hz  decay 0ms  highpass 3500Hz  bandpass 8000Hz  bandpass-resonance 45 % }",
+          "level 4.5dB"
+        ]
+      }
+    },
+    "chip": {
+      "gainDb": -2.9,
+      "voices": {
+        "kick": "preset chip-kick",
+        "snare": "preset chip-snare",
+        "hat": "preset chip-hat",
+        "open": "preset chip-hat  noise-decay 200ms  decay 220ms",
+        "clap": "preset chip-snare  noise-decay 80ms  decay 90ms",
+        "rim": "preset chip-snare  pitch 800Hz..700Hz  tone-decay 15ms  noise-decay 20ms  decay 25ms",
+        "tom": "preset chip-kick  pitch 300Hz..200Hz",
+        "lowtom": "preset chip-kick  pitch 220Hz..150Hz",
+        "hightom": "preset chip-kick  pitch 400Hz..300Hz",
+        "crash": "preset chip-hat  noise-decay 900ms  decay 1000ms",
+        "ride": "preset chip-hat  cutoff 6000Hz  noise-decay 400ms  decay 450ms"
+      }
+    }
+  }
+}

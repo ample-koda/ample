@@ -1,0 +1,235 @@
+{
+ "$comment": "A value with a prefixed unit of the declared one is written in the declared unit (kHz for Hz, s and ms), also in the points of an auto(...) curve, where only the number is kept; an expression is not rewritten. Read by tests/Ample.Language.Tests/UnitCorpusTests.cs and web/lib/test/unit-values.test.mjs.",
+ "cases": [
+  {
+   "kind": "flat",
+   "value": "1 kHz",
+   "unit": "Hz",
+   "expected": "1000 Hz"
+  },
+  {
+   "kind": "flat",
+   "value": "1kHz",
+   "unit": "Hz",
+   "expected": "1000 Hz"
+  },
+  {
+   "kind": "flat",
+   "value": "1.2 kHz",
+   "unit": "Hz",
+   "expected": "1200 Hz"
+  },
+  {
+   "kind": "flat",
+   "value": "2 KHz",
+   "unit": "Hz",
+   "expected": "2000 Hz"
+  },
+  {
+   "kind": "flat",
+   "value": "0.5 s",
+   "unit": "ms",
+   "expected": "500 ms"
+  },
+  {
+   "kind": "flat",
+   "value": "2s",
+   "unit": "ms",
+   "expected": "2000 ms"
+  },
+  {
+   "kind": "flat",
+   "value": "300 ms",
+   "unit": "s",
+   "expected": "0.3 s"
+  },
+  {
+   "kind": "flat",
+   "value": "1000 Hz",
+   "unit": "Hz",
+   "expected": "1000 Hz"
+  },
+  {
+   "kind": "flat",
+   "value": "12 dB",
+   "unit": "dB",
+   "expected": "12 dB"
+  },
+  {
+   "kind": "flat",
+   "value": "-3 dB",
+   "unit": "dB",
+   "expected": "-3 dB"
+  },
+  {
+   "kind": "flat",
+   "value": "12",
+   "unit": "Hz",
+   "expected": "12"
+  },
+  {
+   "kind": "flat",
+   "value": "-6 dB",
+   "unit": "Hz",
+   "expected": "-6 dB"
+  },
+  {
+   "kind": "flat",
+   "value": "loud",
+   "unit": "Hz",
+   "expected": "loud"
+  },
+  {
+   "kind": "flat",
+   "value": "1 kHz",
+   "unit": "ms",
+   "expected": "1 kHz"
+  },
+  {
+   "kind": "flat",
+   "value": "1 kHz",
+   "unit": null,
+   "expected": "1 kHz"
+  },
+  {
+   "kind": "curve",
+   "value": "auto(1:1 kHz, 3:3000)",
+   "unit": "Hz",
+   "expected": "auto(1:1000, 3:3000)"
+  },
+  {
+   "kind": "curve",
+   "value": "auto(1:200, 3:3000)",
+   "unit": "Hz",
+   "expected": "auto(1:200, 3:3000)"
+  },
+  {
+   "kind": "curve",
+   "value": "auto(1:0.5 s, 4:1 s)",
+   "unit": "ms",
+   "expected": "auto(1:500, 4:1000)"
+  },
+  {
+   "kind": "curve",
+   "value": "auto(1:-6 dB, 3:0 dB)",
+   "unit": "dB",
+   "expected": "auto(1:-6 dB, 3:0 dB)"
+  },
+  {
+   "kind": "curve",
+   "value": "auto(1:1 kHz, 3:2 kHz)",
+   "unit": "dB",
+   "expected": "auto(1:1 kHz, 3:2 kHz)"
+  },
+  {
+   "kind": "expression",
+   "value": "400 Hz + 3500 * c.level",
+   "unit": "Hz",
+   "expected": "400 Hz + 3500 * c.level"
+  },
+  {
+   "kind": "expression",
+   "value": "1 kHz + 2 * c.level",
+   "unit": "Hz",
+   "expected": "1 kHz + 2 * c.level"
+  },
+  {
+   "kind": "expression",
+   "value": "ctl:wobble.level",
+   "unit": "Hz",
+   "expected": "ctl:wobble.level"
+  },
+  {
+   "kind": "curve",
+   "value": "auto(1:200 Hz, 3:2 kHz, 5:500 Hz)",
+   "unit": "Hz",
+   "expected": "auto(1:200, 3:2000, 5:500)"
+  },
+  {
+   "kind": "curve",
+   "value": "auto(1:250 ms, 4:1 s)",
+   "unit": "ms",
+   "expected": "auto(1:250, 4:1000)"
+  },
+  {
+   "kind": "flat",
+   "block": "duck",
+   "param": "release",
+   "value": "0.5 s",
+   "unit": "ms",
+   "expected": "500 ms"
+  },
+  {
+   "kind": "flat",
+   "block": "tremolo",
+   "param": "rate",
+   "value": "0.004 kHz",
+   "unit": "Hz",
+   "expected": "4 Hz"
+  },
+  {
+   "kind": "flat",
+   "block": "scratch",
+   "param": "depth",
+   "value": "0.2 s",
+   "unit": "ms",
+   "expected": "200 ms"
+  },
+  {
+   "kind": "flat",
+   "block": "chop",
+   "param": "gap",
+   "value": "0.3 s",
+   "unit": "ms",
+   "expected": "300 ms"
+  },
+  {
+   "kind": "flat",
+   "block": "convolution",
+   "param": "predelay",
+   "value": "0.05 s",
+   "unit": "ms",
+   "expected": "50 ms"
+  },
+  {
+   "kind": "flat",
+   "block": "convolution",
+   "param": "length",
+   "value": "2500 ms",
+   "unit": "s",
+   "expected": "2.5 s"
+  },
+  {
+   "kind": "flat",
+   "block": "granular",
+   "param": "grain",
+   "value": "0.12 s",
+   "unit": "ms",
+   "expected": "120 ms"
+  },
+  {
+   "kind": "flat",
+   "block": "delay-llama",
+   "param": "glide",
+   "value": "0.1 s",
+   "unit": "ms",
+   "expected": "100 ms"
+  },
+  {
+   "kind": "flat",
+   "block": "delay-llama",
+   "param": "vibrato_rate",
+   "value": "0.006 kHz",
+   "unit": "Hz",
+   "expected": "6 Hz"
+  },
+  {
+   "kind": "flat",
+   "block": "delay-llama",
+   "param": "release",
+   "value": "1 s",
+   "unit": "ms",
+   "expected": "1000 ms"
+  }
+ ]
+}

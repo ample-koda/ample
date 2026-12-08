@@ -151,7 +151,7 @@ public sealed class ComponentAudioTests
         Assert.Equal(Semantic(plain), Semantic(documented));
         ComponentDefinition changed = Only(Echo.Replace("reverb(size=room)", "reverb(size=room * 0.5)", StringComparison.Ordinal));
         Assert.NotEqual(Semantic(plain), Semantic(changed));
-        Assert.Contains("processor=delay@1.0", ComponentHashing.DependenciesOf(plain, Corpus.Spec, () => []));
+        Assert.Contains("processor=delay@2.0", ComponentHashing.DependenciesOf(plain, Corpus.Spec, () => []));
     }
 
     [Fact]

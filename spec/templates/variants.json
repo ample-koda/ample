@@ -5,6 +5,11 @@
   "class": "stable",
   "version": "1.0",
   "dynamic": false,
+  "pulse": {
+    "realtimeClass": [
+      "live"
+    ]
+  },
   "plugin": null,
   "description": "Makes several takes of a block (the count) by changing its seed, so that you can pick the one you like best. It takes the block as input and gives the chosen take.",
   "inputs": [

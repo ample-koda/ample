@@ -103,6 +103,14 @@
       "description": "A controller of a midi-clip is not a value it can play (a number outside its range, a word, or a cc that is not controller=value entries); the build would stop with AMP5506.",
       "autofix": null,
       "since": "1.0"
+    },
+    {
+      "code": "L014",
+      "name": "reduction-needs-sections",
+      "defaultLevel": "warning",
+      "description": "A wire comes from the reduction output of a compressor that has no sections; only a compressor with sections (version 2.0) has that output, so the wire carries no value. The fix adds an empty curve section.",
+      "autofix": "add an empty curve section to the compressor",
+      "since": "1.0"
     }
   ]
 }

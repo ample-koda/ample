@@ -1,0 +1,16 @@
+{
+ "$comment": "The top-level sections of a synth block when other text shares their lines (#1815): the block lines between `synth lead {` and its `}`, and the sections the song parser (Parser.cs) gives the block as [path, line, closeLine], lines counted from the header line. Read by web/lib/test/block-sections.test.mjs (blockSections of web/lib/synth-editing.mjs) and tests/Ample.Language.Tests/BlockSectionsCorpusTests.cs (the parser is the reference). Text after a section's closing brace on its line, and a section after an option on its line, are not sections for either reader.",
+ "cases": [
+  { "id": "sections on lines of their own", "body": ["  gain -6 dB", "  osc 1 { wave saw }", "  filter 1 {", "    type lowpass", "  }"], "sections": [["osc1", 2, 2], ["filter1", 3, 5]] },
+  { "id": "an option after a section on its line", "body": ["  osc 1 { wave saw }  gain -3 dB", "  filter 1 { type lowpass }"], "sections": [["osc1", 1, 1], ["filter1", 2, 2]] },
+  { "id": "a section after an option on its line", "body": ["  gain -3 dB  osc 1 { wave saw }", "  filter 1 { type lowpass }"], "sections": [["filter1", 2, 2]] },
+  { "id": "two sections on one line", "body": ["  osc 1 { wave saw }  osc 2 { wave sine }", "  filter 1 { type lowpass }"], "sections": [["osc1", 1, 1], ["filter1", 2, 2]] },
+  { "id": "a section opened on the close line of another", "body": ["  osc 1 {", "    wave saw", "  }  filter 1 { type lowpass }", "  lfo 1 { shape sine }"], "sections": [["osc1", 1, 3], ["lfo1", 4, 4]] },
+  { "id": "an option on the close line of a section", "body": ["  osc 1 {", "    wave saw", "  }  gain -3 dB", "  lfo 1 { shape sine }"], "sections": [["osc1", 1, 3], ["lfo1", 4, 4]] },
+  { "id": "a comment after a section", "body": ["  osc 1 { wave saw }  # the saw", "  filter 1 { type lowpass }"], "sections": [["osc1", 1, 1], ["filter1", 2, 2]] },
+  { "id": "a comment line and a blank line", "body": ["  # the oscillators", "", "  osc 1 { wave saw }"], "sections": [["osc1", 3, 3]] },
+  { "id": "a tab indent", "body": ["\tosc 1 { wave saw }", "\tfilter 1 { type lowpass }"], "sections": [["osc1", 1, 1], ["filter1", 2, 2]] },
+  { "id": "a section indented less than the others", "body": ["    osc 1 { wave saw }", "  filter 1 { type lowpass }"], "sections": [["osc1", 1, 1], ["filter1", 2, 2]] },
+  { "id": "a closing brace with a comment inside the block", "body": ["  osc 1 {", "    wave saw", "  }  # end of osc", "  filter 1 { type lowpass }"], "sections": [["osc1", 1, 3], ["filter1", 4, 4]] }
+ ]
+}

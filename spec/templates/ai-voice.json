@@ -5,6 +5,12 @@
   "class": "live",
   "version": "1.0",
   "dynamic": true,
+  "pulse": {
+    "realtimeClass": [
+      "cannot"
+    ],
+    "note": "external AI: not a function of the song in a time budget; the newest compatible take plays"
+  },
   "plugin": "acestep",
   "description": "Sings the linked timed lyrics as isolated vocals only; it never intentionally asks ACE-Step for backing music.",
   "inputs": [
