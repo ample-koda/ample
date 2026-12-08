@@ -133,6 +133,29 @@ public sealed class ControlBlocksTests
         Assert.Equal(2, list[1].GetProperty("bar").GetInt32());                  // 3.0 s is in bar 2
     }
 
+    [Theory]
+    [InlineData(3)]
+    [InlineData(5)]
+    [InlineData(7)]
+    [InlineData(4)]
+    public async Task Fire_places_a_crossing_halfway_through_a_bar_at_half_the_beats_of_the_meter(int beats)
+    {
+        // 120 bpm: a beat is 500 ms, so a bar of n beats lasts n * 500 ms; the control crosses at half of it (1 ms per value)
+        int perBar = beats * Rate / 2;
+        int cross = beats * 250;
+        int[] values = new int[beats * 500 * 3];
+        for (int k = cross; k < cross + 300; k++) values[k] = 900;
+        BlockNode block = new() { Type = "fire", Name = "b", Class = "stable", Version = "1.0" };
+        block.Parameters.Add(new Parameter("note", "36", 1));
+        RenderRequest request = new RenderRequest(block, EngineRig.Spec.Templates["fire"], Rate, perBar, 1, 3, new HashSet<int>([1, 2, 3]), new Dictionary<string, byte[]> { ["in"] = new ControlCurve(1, null, values).Encode() }, 0, Path.GetTempPath(), null, null) with { BeatsPerBar = beats };
+        IReadOnlyList<RenderOutput> outputs = await Renderer("fire").RenderAsync(request, CancellationToken.None);
+        using JsonDocument notes = JsonDocument.Parse(outputs.First(o => o.Role == "notes").Data);
+        JsonElement note = notes.RootElement.GetProperty("notes").EnumerateArray().Single();
+        Assert.Equal(1, note.GetProperty("bar").GetInt32());
+        Assert.Equal(beats / 2m, note.GetProperty("beat").GetDecimal(), 2);
+        Assert.Equal(0.5m, note.GetProperty("beats").GetDecimal(), 2);   // 250 ms is half a beat at 120 bpm in every meter
+    }
+
     [Fact]
     public void The_control_blocks_have_templates_with_control_ports()
     {

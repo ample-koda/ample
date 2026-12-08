@@ -16,6 +16,7 @@ public static class ExtraEffects
         new AudioRateRenderer(new NormalizeRenderer()),
         new AudioRateRenderer(new MeterRenderer()),
         new AudioRateRenderer(new TremoloRenderer()),
+        new AudioRateRenderer(new RingmodRenderer()),
         new AudioRateRenderer(new PeqRenderer()),
         new AmbienceRenderer(),
         new AudioRateRenderer(new GranularRenderer()),
@@ -28,7 +29,11 @@ public static class ExtraEffects
     ];
 
     /// <summary>The block types of <see cref="All"/>.</summary>
-    internal static readonly HashSet<string> Types = new(["reverse", "normalize", "meter", "tremolo", "peq", "ambience", "granular", "denoise", "convolution", "rewind", "autotune", "vocoder", "chop"], StringComparer.Ordinal);
+    internal static readonly HashSet<string> Types = new(
+    [
+        "reverse", "normalize", "meter", "tremolo", "ringmod", "peq", "ambience", "granular", "denoise", "convolution", "rewind",
+        "autotune", "vocoder", "chop"
+    ], StringComparer.Ordinal);
 }
 
 internal static class Dsp

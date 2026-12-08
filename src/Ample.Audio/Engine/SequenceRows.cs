@@ -20,8 +20,9 @@ public static class SequenceRows
     /// <param name="tempo">The tempo of the song, as a decimal text (only a formula needs it).</param>
     /// <param name="notes">The notes (every piece of a note that goes over a bar line is one note).</param>
     /// <param name="error">What is wrong, when it is.</param>
+    /// <param name="ampleVersion">The AMPLE version of the block (<see cref="NotePipeline.Context.AmpleVersion"/>).</param>
     /// <returns>True when the row could be read.</returns>
-    public static bool TryRead(string row, int ticksPerQuarter, string tempo, out IReadOnlyList<StructuredMidiNote> notes, out string error)
+    public static bool TryRead(string row, int ticksPerQuarter, string tempo, out IReadOnlyList<StructuredMidiNote> notes, out string error, int ampleVersion = AmpleVersions.Current)
     {
         notes = [];
         error = string.Empty;
@@ -32,7 +33,7 @@ public static class SequenceRows
             return false;
         }
 
-        PipeResult result = NotePipeline.Evaluate(row.TrimStart()[1..], new NotePipeline.Context { Tempo = tempo, Limit = NotePipeline.DefaultBuildLimit });
+        PipeResult result = NotePipeline.Evaluate(row.TrimStart()[1..], new NotePipeline.Context { Tempo = tempo, Limit = NotePipeline.DefaultBuildLimit, AmpleVersion = ampleVersion });
         if (result.Notes is null)
         {
             error = "the formula has an error: " + (result.Errors.FirstOrDefault()?.Message ?? "it did not give notes");

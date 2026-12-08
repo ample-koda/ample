@@ -8,6 +8,16 @@ public sealed class DrumSongTests
 {
     private static readonly string[] BuiltIn = ["beat-A", "beat-B"];
 
+    [Theory]
+    [InlineData("end = \"kick:x... snare:..x.\"")]
+    [InlineData("end=\"kick:x... snare:..x.\"")]
+    [InlineData("\"end=kick:x... snare:..x.\"")]
+    public void A_grid_in_quotes_with_spaces_around_the_equals_sign_is_the_same_pattern_without_the_quotes(string text)
+    {
+        DrumSong song = DrumSong.Parse(text, "end", BuiltIn);
+        Assert.Equal("kick:x... snare:..x.", song.Patterns["end"]);
+    }
+
     [Fact]
     public void Named_patterns_and_a_song_are_read_and_expanded_one_name_per_bar()
     {

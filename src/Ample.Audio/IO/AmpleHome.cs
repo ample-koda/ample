@@ -37,7 +37,7 @@ public static class AmpleHome
     }
 
     /// <summary>Lists pack folders in the documented lookup order, without duplicate paths.</summary>
-    public static IReadOnlyList<string> PackFolders(string home, string? ampleRoot, string projectRoot)
+    public static IReadOnlyList<string> PackFolders(string home, string? ampleRoot, string? projectRoot)
     {
         List<string> folders = [];
         foreach (string path in SplitEnvironmentFolders(Environment.GetEnvironmentVariable("AMPLE_PACKS"))) Add(folders, path);
@@ -47,7 +47,7 @@ public static class AmpleHome
         Add(folders, SystemPackFolder());
         if (!string.IsNullOrWhiteSpace(ampleRoot)) Add(folders, Path.Combine(ampleRoot, "audio-packs"));
         foreach (string root in AncestorRoots(AppContext.BaseDirectory)) Add(folders, Path.Combine(root, "audio-packs"));
-        foreach (string root in AncestorRoots(projectRoot)) Add(folders, Path.Combine(root, "audio-packs"));
+        if (!string.IsNullOrEmpty(projectRoot)) foreach (string root in AncestorRoots(projectRoot)) Add(folders, Path.Combine(root, "audio-packs"));
         return folders;
     }
 

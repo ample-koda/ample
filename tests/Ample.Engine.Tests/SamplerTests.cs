@@ -80,6 +80,26 @@ public sealed class SamplerTests : IDisposable
         Assert.Contains(SampleSet.ReadWav(wave, Rate), sample => sample != 0);
     }
 
+    [Theory]
+    [InlineData("level", "loud")]
+    [InlineData("limiter", "hard")]
+    public async Task SoundFont_GM_refuses_a_word_its_choices_do_not_take(string name, string word)
+    {
+        File.WriteAllBytes(Path.Combine(folder, "tiny.sf2"), Sf2Fixture.Tiny());
+        BlockNode block = new() { Type = "gm", Name = "gm" };
+        block.Parameters.Add(new Parameter("file", "tiny.sf2", 0));
+        block.Parameters.Add(new Parameter("bank", "0", 1));
+        block.Parameters.Add(new Parameter("program", "5", 2));
+        block.Parameters.Add(new Parameter(name, word, 3));
+        Dictionary<string, byte[]> inputs = new(StringComparer.Ordinal) { ["notes"] = Encoding.UTF8.GetBytes("{\"notes\":[{\"bar\":1,\"pitch\":60,\"beat\":0,\"beats\":1,\"velocity\":96}]}") };
+        RenderRequest request = new(block, EngineRig.Spec.Templates["gm"], Rate, Rate * 4, 1, 1, new HashSet<int> { 1 }, inputs, 0, folder);
+        IBlockRenderer renderer = BuiltInRenderers.All.Single(r => r.BlockType == "gm");
+
+        AmpleException error = await Assert.ThrowsAsync<AmpleException>(async () => await renderer.RenderAsync(request, CancellationToken.None));
+
+        Assert.Equal(name == "level" ? "AMP5351" : "AMP5352", error.DiagnosticCode);
+    }
+
     [Fact]
     public async Task SoundFont_GM_with_a_missing_project_file_names_the_file_and_the_pack_alternative()
     {
@@ -367,7 +387,8 @@ public sealed class SamplerTests : IDisposable
             ["in1"] = Wav.Encode(Flat(30_000, 8), Rate),
             ["in2"] = Wav.Encode(Flat(30_000, 8), Rate)
         };
-        RenderRequest request = new(block, EngineRig.Spec.Templates["mixer"], Rate, Rate * 4, 1, 1, new HashSet<int> { 1 }, inputs, 0, folder);
+        // the soft knee of the 16-bit mix is ample 1; ample 2 keeps the sum in float and only the master limits (FloatTakeFloorTests)
+        RenderRequest request = new(block, EngineRig.Spec.Templates["mixer"], Rate, Rate * 4, 1, 1, new HashSet<int> { 1 }, inputs, 0, folder) { AmpleVersion = 1 };
         IBlockRenderer renderer = BuiltInRenderers.All.Single(r => r.BlockType == "mixer");
 
         short[] output = Wav.Decode((await renderer.RenderAsync(request, CancellationToken.None)).Single(o => o.Role == "mix").Data).Samples;
@@ -729,6 +750,51 @@ public sealed class SamplerTests : IDisposable
         Assert.Contains("AMP5351", bad.Blocks.Single(b => b.Block == "d").Message, StringComparison.Ordinal);
     }
 
+    // L6: a kit voice that names itself in choke (open:open) is cut by its own next hit, sample for sample where that hit starts (ample 2);
+    // ample 1 skipped the name in a kit, so its step leaves it out and the song sounds as before
+    [Fact]
+    public async Task Choke_lines_with_self_play_the_bytes_of_the_quoted_rules()
+    {
+        // one rule per choke line and self: the same sound as the older quoted form that names the voices (a different text, so a render of its own)
+        Rig rig = await RigAsync();
+        Kit(rig.Root);
+        Wave(rig.Root, "samples/kit/open.wav", Flat(10000, 20000));
+        Wave(rig.Root, "samples/kit/crash.wav", Flat(8000, 30000));
+        static string Two(string extra) => DrumSong("open:x.x. hat:...x crash:x.x.", extra).Replace("{ ample 1 ", "{ ample 2 ", StringComparison.Ordinal);
+        short[] lines = await RenderAsync(rig, Two("  choke open: self, hat\n  choke crash: self\n"));
+        Assert.Equal(await RenderAsync(rig, Two("  choke \"open:open,hat; crash:crash\"\n")), lines);
+        Assert.NotEqual(await RenderAsync(rig, Two(string.Empty)), lines);
+        Assert.NotEqual(await RenderAsync(rig, Two("  choke open: hat\n  choke crash: ride\n")), lines);   // self cuts: without it the rules differ
+    }
+
+    [Fact]
+    public async Task A_kit_voice_that_names_itself_is_cut_by_its_own_next_hit()
+    {
+        Rig rig = await RigAsync();
+        Kit(rig.Root);
+        Wave(rig.Root, "samples/kit/open.wav", Flat(10000, 20000));
+        int step = 88200 / 16;
+        int cutAt = 2 * step;
+        int fade = Rate * 7 / 1000;
+        static string Two(string body, string extra = "") => DrumSong(body, extra).Replace("{ ample 1 ", "{ ample 2 ", StringComparison.Ordinal);
+        short[] free = await RenderAsync(rig, Two("open:x.x."));
+        short[] cut = await RenderAsync(rig, Two("open:x.x.", "  choke open:open\n"));
+        short[] second = await RenderAsync(rig, Two("open:..x."));
+        Assert.Equal(free[..(cutAt - fade - 1)], cut[..(cutAt - fade - 1)]);
+        Assert.True(cut[cutAt - 1] < free[cutAt - 1]);
+        // from the second hit on only that hit sounds, up to the fade before the third hit (the pattern repeats): the first one is gone at the frame it starts
+        int until = (2 * cutAt) - fade - 1;
+        Assert.Equal(second[cutAt..until], cut[cutAt..until]);
+        Assert.NotEqual(free[cutAt..until], cut[cutAt..until]);
+        // two lanes of one voice that start together never cut each other
+        Assert.Equal(await RenderAsync(rig, Two("open:x... open:x...")), await RenderAsync(rig, Two("open:x... open:x...", "  choke open:open\n")));
+        // ample 1: the kit skipped the self name; the step leaves it out (open:open,hat is open:hat)
+        Assert.Equal(await RenderAsync(rig, DrumSong("open:x.x.")), await RenderAsync(rig, DrumSong("open:x.x.", "  choke open:open\n")));
+        Assert.Equal(
+            await RenderAsync(rig, DrumSong("open:x.x. hat:...x", "  choke open:hat\n")),
+            await RenderAsync(rig, DrumSong("open:x.x. hat:...x", "  choke open:open,hat\n")));
+    }
+
     [Fact]
     public async Task A_voice_map_plays_a_sample_of_another_kit_and_a_fallback_kit_fills_missing_voices()
     {
@@ -1020,6 +1086,69 @@ public sealed class SamplerTests : IDisposable
         Assert.Contains(plan.Inputs, i => i.Kind == "sample" && i.Toolprint == "samples/gtr/a2.wav");
         // how an SFZ file is read is part of the plan: the same file can mean something else after a change of the reader (607-A)
         Assert.Contains(plan.Inputs, i => i.Kind == "setting" && i.Id == "sfz-reading:" + SampleSet.SfzReading);
+    }
+
+    // ample 2: a stereo sample of an SFZ file plays stereo (each side its own channel); ample 1 plays its left channel only, as 0.1.32 did (owner, 2026-12-08)
+    [Theory]
+    [InlineData(1)]
+    [InlineData(2)]
+    public async Task A_stereo_sample_of_an_sfz_set_plays_both_sides_from_ample_2_and_its_left_side_in_ample_1(int version)
+    {
+        Rig rig = await RigAsync();
+        StereoWave(rig.Root, "samples/gtr/a2.wav", Flat(1000, 44100), Flat(-3000, 44100));
+        File.WriteAllText(Path.Combine(rig.Root, "samples", "gtr.sfz"), "<region> sample=gtr/a2.wav key=45\n");
+        string song = GuitarSong().Replace("set samples/gtr", "set samples/gtr.sfz", StringComparison.Ordinal).Replace("ample 1 ", $"ample {version} ", StringComparison.Ordinal);
+        AssertSides(await TakeAudioAsync(rig, song, "g"), version);
+    }
+
+    [Theory]
+    [InlineData(1)]
+    [InlineData(2)]
+    public async Task A_stereo_sample_of_an_sfz_drum_kit_plays_both_sides_from_ample_2_and_its_left_side_in_ample_1(int version)
+    {
+        Rig rig = await RigAsync();
+        StereoWave(rig.Root, "samples/kit/k.wav", Flat(1000, 4000), Flat(-3000, 4000));
+        File.WriteAllText(Path.Combine(rig.Root, "samples", "kit.sfz"), "<region> key=36 sample=kit/k.wav\n");
+        string song = $"composition \"k\" {{ ample {version}  tempo 120  master-seed 1 }}\ndrums d at 1 for 1 {{\n  kit samples/kit.sfz\n  pattern \"kick:x...x...x...x...\"\n}}\n";
+        AssertSides(await TakeAudioAsync(rig, song, "d"), version);
+    }
+
+    private static void StereoWave(string root, string rel, short[] left, short[] right)
+    {
+        string path = Path.Combine(root, rel);
+        Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+        File.WriteAllBytes(path, StereoWav.Encode(new StereoBuffer(left, right), Rate));
+    }
+
+    private static async Task<byte[]> TakeAudioAsync(Rig rig, string song, string blockName)
+    {
+        BuildReport report = await rig.Engine.BuildAsync(Parser.Parse(song, EngineRig.Spec));
+        BlockResult block = report.Blocks.Single(b => b.Block == blockName);
+        Assert.True(block.Status is "rendered" or "cached", block.Message);
+        await using Stream data = rig.Bank.OpenData(rig.Bank.GetTake(block.TakeId!).Data[0].DataId);
+        using MemoryStream bytes = new();
+        await data.CopyToAsync(bytes);
+        return bytes.ToArray();
+    }
+
+    // the left side of the sample is positive and the right negative: ample 2 keeps them apart, ample 1 has the left side only (mono)
+    private static void AssertSides(byte[] audio, int version)
+    {
+        StereoBuffer sides = ChannelAudio.Decode(audio).Buffer;
+        if (version >= 2)
+        {
+            Assert.True(ChannelAudio.IsStereo(audio));
+            Assert.Contains(sides.Left, s => s > 0);
+            Assert.DoesNotContain(sides.Left, s => s < 0);
+            Assert.Contains(sides.Right, s => s < 0);
+            Assert.DoesNotContain(sides.Right, s => s > 0);
+        }
+        else
+        {
+            Assert.False(ChannelAudio.IsStereo(audio));
+            Assert.Contains(sides.Left, s => s > 0);
+            Assert.DoesNotContain(sides.Left, s => s < 0);
+        }
     }
 
     [Fact]

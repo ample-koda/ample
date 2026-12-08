@@ -24,17 +24,30 @@ internal sealed record SampleNoteExpression(int Start, int Held, int Pitch, int 
         return notes;
     }
 
-    internal static (List<SampleNoteExpression> Voices, Dictionary<int, List<(int Start, int End, int Pitch)>> Paths) Plan(IReadOnlyList<SampleNoteExpression> notes, int sampleRate)
+    internal static (List<SampleNoteExpression> Voices, Dictionary<int, List<(int Start, int End, int Pitch)>> Paths) Plan(
+        IReadOnlyList<SampleNoteExpression> notes, int sampleRate, bool joinTies = false)
     {
-        List<SampleNoteExpression> voices = [.. notes.Where(n => !n.Slide && n.Port == 0)];
+        List<SampleNoteExpression> voices = [];
+        foreach (SampleNoteExpression note in notes.Where(n => !n.Slide && n.Port == 0))
+        {
+            // joinTies (ample 2): a tied piece goes on with the voice of its pitch and channel that sounds up to its start (TieJoin)
+            int sounding = joinTies && note.Tied ? voices.FindLastIndex(v => v.Channel == note.Channel && v.Pitch == note.Pitch && TieJoin.Continues(v.Start + v.Held, note.Start)) : -1;
+            if (sounding >= 0) voices[sounding] = voices[sounding] with { Held = Math.Max(voices[sounding].Held, note.Start + note.Held - voices[sounding].Start) };
+            else voices.Add(note);
+        }
+
+        // a tied slide piece goes on with its path (and finds its voice) within TieJoin.Frames in ample 2, only on the exact frame in ample 1 (0.1.32)
+        int tieFrames = joinTies ? TieJoin.Frames : 0;
         Dictionary<int, List<(int Start, int End, int Pitch)>> paths = [];
         foreach (SampleNoteExpression slide in notes.Where(n => n.Slide).OrderBy(n => n.Start))
         {
-            int previous = Enumerable.Range(0, voices.Count).Where(i => voices[i].Channel == slide.Channel && voices[i].Start <= slide.Start && voices[i].Start + voices[i].Held >= slide.Start).OrderByDescending(i => voices[i].Start).DefaultIfEmpty(-1).First();
+            int previous = Enumerable.Range(0, voices.Count)
+                .Where(i => voices[i].Channel == slide.Channel && voices[i].Start <= slide.Start && TieJoin.Reaches(voices[i].Start + voices[i].Held, slide.Start, slide.Tied, tieFrames))
+                .OrderByDescending(i => voices[i].Start).DefaultIfEmpty(-1).First();
             if (previous < 0) continue;
             if (!paths.TryGetValue(previous, out List<(int Start, int End, int Pitch)>? path)) paths[previous] = path = [];
             int end = checked(slide.Start + slide.Held);
-            if (slide.Tied && path.Count > 0 && path[^1].End == slide.Start && path[^1].Pitch == slide.Pitch) path[^1] = (path[^1].Start, end, slide.Pitch);
+            if (slide.Tied && path.Count > 0 && TieJoin.Continues(path[^1].End, slide.Start, tieFrames) && path[^1].Pitch == slide.Pitch) path[^1] = (path[^1].Start, end, slide.Pitch);
             else path.Add((slide.Start, end, slide.Pitch));
             voices[previous] = voices[previous] with { Held = Math.Max(voices[previous].Held, end - voices[previous].Start) };
         }

@@ -36,8 +36,16 @@ public sealed class MigrateComponentPortsTests
             using ModuleService service = new(folder, (Ample.Storage.Library.Library?)null);
             (IReadOnlyList<ComponentDefinition> imported, _) = service.ComponentsForEditors(old, EngineRig.Spec);
 
-            Assert.Equal(old, AmpleMigration.Plan(old, EngineRig.Spec).Text);   // without the components the song alone shows nothing to rename
-            Assert.Equal(current, AmpleMigration.Plan(old, EngineRig.Spec, null, imported).Text);
+            // a migration also writes ample 2 (issue 1837); without the components the song alone shows nothing to rename.
+            // The pad clip writes tied pieces (;tie=), so the humanize step keeps the ample 1 reading with ties=restrike
+            // (ample 2 joins them when the word is left out)
+            const string humanize = "humanize(timing=12ms, velocity=8, seed=6)";
+            Assert.Contains(humanize, old, StringComparison.Ordinal);
+            Assert.Contains(";tie=", old, StringComparison.Ordinal);
+            static string Two(string text) => text.Replace("{ ample 1  ", "{ ample 2  ", StringComparison.Ordinal)
+                .Replace(humanize, "humanize(timing=12ms, velocity=8, seed=6, ties=restrike)", StringComparison.Ordinal);
+            Assert.Equal(Two(old), AmpleMigration.Plan(old, EngineRig.Spec).Text);
+            Assert.Equal(Two(current), AmpleMigration.Plan(old, EngineRig.Spec, null, imported).Text);
         }
         finally
         {
