@@ -166,29 +166,38 @@ public partial class MainWindow
     private async Task<IStudioDocument?> RestoreTabsAsync(StudioSession current, IReadOnlyList<OpenTabState> tabs)
     {
         IStudioDocument? first = null, active = null;
-        foreach (OpenTabState tab in tabs.ToList())
+        restoringTabs = true;
+        try
         {
-            string full;
-            try
+            foreach (OpenTabState tab in tabs.ToList())
             {
-                full = Ample.Audio.IO.ProjectPath.Resolve(new Ample.Audio.IO.PhysicalFileSystem(), current.ProjectRoot, tab.Path);   // text from the settings file
-            }
-            catch (Exception ex) when (ex is ArgumentException or UnauthorizedAccessException or IOException or Ample.Core.Abstractions.AmpleException)
-            {
-                continue;
-            }
+                string full;
+                try
+                {
+                    full = Ample.Audio.IO.ProjectPath.Resolve(new Ample.Audio.IO.PhysicalFileSystem(), current.ProjectRoot, tab.Path);   // text from the settings file
+                }
+                catch (Exception ex) when (ex is ArgumentException or UnauthorizedAccessException or IOException or Ample.Core.Abstractions.AmpleException)
+                {
+                    continue;
+                }
 
-            if (!File.Exists(full)) continue;
-            IStudioDocument? doc = await OpenFileAsync(full);
-            if (!ReferenceEquals(current, session)) return null;
-            if (doc is null) continue;
-            doc.Place = tab.Place;
-            first ??= doc;
-            if (tab.Active) active = doc;
+                if (!File.Exists(full)) continue;
+                IStudioDocument? doc = await OpenFileAsync(full);
+                if (!ReferenceEquals(current, session)) return null;
+                if (doc is null) continue;
+                doc.Place = tab.Place;
+                first ??= doc;
+                if (tab.Active) active = doc;
+            }
+        }
+        finally
+        {
+            restoringTabs = false;
         }
 
         IStudioDocument? shown = active ?? first;
         if (shown is not null) ShowOpen(shown.Path);
+        CheckActiveSongSamples();   // the one tab the person sees; the others when they are gone to
         return shown;
     }
 }

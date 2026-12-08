@@ -63,6 +63,64 @@ public sealed class LivePanelTests
     }
 
     [Fact]
+    public void A_compressor_with_sections_shows_the_reduction_of_its_built_take_while_it_does_not_run_live()
+    {
+        double? played = 9.0;
+        RunSta(() =>
+        {
+            EffectPanelContext context = new("compressor", new Dictionary<string, string>(), Spec.Templates["compressor"].ParameterSpecs, 120, 4, _ => { })
+            {
+                LiveMeter = () => null,
+                PlayedReduction = () => played,
+                Compressor = new Ample.Audio.Voice.CompressorPatch("vintage"),
+            };
+            FrameworkElement panel = EffectPanels.Build(context)!;
+            LiveMeterStrip strip = Find<LiveMeterStrip>(panel).Single();
+            strip.Update();
+            Assert.Contains("played; reduction 9.0 dB", System.Windows.Automation.AutomationProperties.GetItemStatus(strip), StringComparison.Ordinal);
+            played = null;
+            strip.Update();
+            Assert.Contains("built; reduction 0.0 dB", System.Windows.Automation.AutomationProperties.GetItemStatus(strip), StringComparison.Ordinal);
+        });
+    }
+
+    [Fact]
+    public void The_gr_bar_is_drawn_again_only_when_the_play_position_moves_and_the_value_changed()
+    {
+        double? played = null;
+        Action? watcher = null;
+        RunSta(() =>
+        {
+            EffectPanelContext context = new("compressor", new Dictionary<string, string>(), Spec.Templates["compressor"].ParameterSpecs, 120, 4, _ => { })
+            {
+                LiveMeter = () => null,
+                PlayedReduction = () => played,
+                Compressor = new Ample.Audio.Voice.CompressorPatch("vintage"),
+                WatchPlay = h => watcher = h,
+                UnwatchPlay = h => { if (watcher == h) watcher = null; },
+            };
+            FrameworkElement panel = EffectPanels.Build(context)!;
+            EffectPlot plot = Find<EffectPlot>(panel).Single();
+            plot.RaiseEvent(new RoutedEventArgs(FrameworkElement.LoadedEvent));
+            Assert.NotNull(watcher);
+            int start = plot.OverlayDraws;
+            System.Threading.Thread.Sleep(1000);   // stopped: no event, no timer
+            Assert.Equal(start, plot.OverlayDraws);
+            watcher!();   // the position moved, the value did not
+            Assert.Equal(start, plot.OverlayDraws);
+            played = 3;
+            watcher();
+            watcher();   // same value again
+            Assert.Equal(start + 1, plot.OverlayDraws);
+            played = 4;
+            watcher();
+            Assert.Equal(start + 2, plot.OverlayDraws);
+            plot.RaiseEvent(new RoutedEventArgs(FrameworkElement.UnloadedEvent));
+            Assert.Null(watcher);
+        });
+    }
+
+    [Fact]
     public void Without_a_live_meter_the_panel_is_drawn_as_before()
     {
         RunSta(() =>
@@ -95,14 +153,11 @@ public sealed class LivePanelTests
     private static void RunSta(Action body)
     {
         Exception? failure = null;
-        Thread thread = new(() =>
+        WpfThread.Run(() =>
         {
             try { body(); }
             catch (Exception exception) { failure = exception; }
         });
-        thread.SetApartmentState(ApartmentState.STA);
-        thread.Start();
-        thread.Join();
         if (failure is not null) throw new InvalidOperationException("The check on the STA thread failed.", failure);
     }
 }

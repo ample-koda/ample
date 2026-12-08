@@ -80,6 +80,23 @@ public sealed class WavePeaksTests
         WavePeaks peaks = new(new float[10], new float[10], 2.0);
         Assert.Equal(column, peaks.ColumnAt(seconds));
     }
+
+    [Fact]
+    public void A_long_read_reports_the_part_read_so_far_and_leaves_the_rest_flat()
+    {
+        using MemoryStream wav = Wav(1, (4.0, 0.5f));
+        List<WavePeaks> parts = [];
+        WavePeaks? whole = WavePeaks.Compute(wav, 100, CancellationToken.None, progress: parts.Add, progressMs: 0);
+        Assert.NotNull(whole);
+        Assert.NotEmpty(parts);
+        WavePeaks first = parts[0];
+        Assert.Equal(100, first.Columns);
+        Assert.Equal(whole.Seconds, first.Seconds);
+        Assert.Equal(0f, first.Max[^1]);   // not read yet: flat
+        Assert.InRange(first.ReadPart, 0, 0.999);   // and it says how far it got
+        Assert.Equal(1, whole.ReadPart);
+        Assert.Equal(0.5f, parts[^1].Max[0], 3);   // read: the level
+    }
 }
 
 /// <summary>Folding a waveform into fewer columns keeps every peak (the cards of the board draw at most 200 columns).</summary>

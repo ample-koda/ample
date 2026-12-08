@@ -32,7 +32,7 @@ public partial class MainWindow
 
     private void PlayPauseMenuClick(object sender, RoutedEventArgs e) => Run("play-pause");
 
-    private void BuildOnlyMenuClick(object sender, RoutedEventArgs e) => _ = BuildAsync(ActiveSong ?? lastSong, BuildKind.Manual);
+    private void BuildOnlyMenuClick(object sender, RoutedEventArgs e) => _ = BuildAsync(ActiveSong ?? lastSong, BuildKind.Manual, play: false);
 
     private PlayMode playModeNow = PlayMode.Build;   // the one place that says which mode is on (PlayModes holds the rules)
 
@@ -48,6 +48,10 @@ public partial class MainWindow
         playModeNow = mode;
         FuseModeButton.IsChecked = PlayModes.FuseOn(mode);   // Pulse builds on Fuse: both show on in Pulse
         PulseModeButton.IsChecked = PlayModes.PulseOn(mode);
+        // the button names what it does in this mode
+        PlayLabel.Text = PlayModes.PulseOn(mode) ? "Pulse and play" : PlayModes.FuseOn(mode) ? "Fuse and play" : "Build and play";
+        PlayButton.ToolTip = PlayModes.PulseOn(mode) ? "Play with Pulse (F5)" : PlayModes.FuseOn(mode) ? "Play with Fuse (F5)" : "Build the song and play it (F5)";
+        System.Windows.Automation.AutomationProperties.SetName(PlayButton, PlayLabel.Text);
         PulseModeButton.IsEnabled = PlayModes.PulseEnabled(mode);   // greyed while Fuse is off
         PulseModeButton.ToolTip = PlayModes.PulseTip(mode);
         SyncPlayMenu();

@@ -39,6 +39,17 @@ public sealed class EffectPanelsTests
     }
 
     [Fact]
+    public void The_gate_curve_is_the_function_the_engine_reduces_with()
+    {
+        Ample.Audio.Voice.GatePatch patch = new() { Ratio = 4, KneeDb = 0, RangeDb = 80 };
+        Assert.Equal(-10, Ample.Audio.Voice.GateTransfer.OutputDb(-10, -30, patch));   // over the threshold: unchanged
+        Assert.Equal(-70, Ample.Audio.Voice.GateTransfer.OutputDb(-40, -30, patch), 6);   // 10 dB under, three times as far down
+        Assert.Equal(-52, Ample.Audio.Voice.GateTransfer.OutputDb(-40, -30, patch with { RangeDb = 12 }), 6);   // the range holds it
+        Assert.Equal(-40, Ample.Audio.Voice.GateTransfer.OutputDb(-40, -30, patch with { Ratio = 1 }), 6);   // ratio 1: nothing
+        Assert.True(Ample.Audio.Voice.GateTransfer.OutputDb(-31, -30, null) < -45);   // the 1.x block: near a hard gate
+    }
+
+    [Fact]
     public void The_delay_sentence_is_the_one_of_the_web()
     {
         Assert.Equal("250 ms · 0.5 quarter notes at 120 BPM", EffectMath.DelayTiming(250, "off", 120));
@@ -126,14 +137,11 @@ public sealed class EffectPanelsTests
     private static void RunSta(Action body)
     {
         Exception? failure = null;
-        Thread thread = new(() =>
+        WpfThread.Run(() =>
         {
             try { body(); }
             catch (Exception exception) { failure = exception; }
         });
-        thread.SetApartmentState(ApartmentState.STA);
-        thread.Start();
-        thread.Join();
         if (failure is not null) throw new InvalidOperationException("The check on the STA thread failed.", failure);
     }
 }

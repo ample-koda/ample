@@ -28,8 +28,12 @@ internal sealed class StudioApp : IDisposable
     private readonly string scratch;
     private readonly Application app;
 
+    /// <summary>Gets the Studio that was started last and is not disposed yet (for the dump of a failed check).</summary>
+    public static StudioApp? Active { get; private set; }
+
     private StudioApp(string scratch, Application app, Window main)
     {
+        Active = this;
         this.scratch = scratch;
         this.app = app;
         Main = main;
@@ -64,6 +68,7 @@ internal sealed class StudioApp : IDisposable
         ProcessStartInfo start = new(exe) { WorkingDirectory = FindRepositoryRoot(), UseShellExecute = false };
         start.Environment["AMPLE_STUDIO_PROJECT"] = Path.Combine(scratch, "project");
         start.Environment["AMPLE_STUDIO_SETTINGS"] = Path.Combine(scratch, "settings.json");
+        start.Environment["AMPLE_STUDIO_UITEST_LAYOUT"] = "1";   // lays the windows out by itself: a session without an active desktop holds WPF layout back
         foreach ((string name, string value) in environment ?? new Dictionary<string, string>()) start.Environment[name] = value;   // a test hook of one test
         Application app = Application.Launch(start);
         UIA3Automation probe = new();
@@ -90,20 +95,109 @@ internal sealed class StudioApp : IDisposable
         return dir ?? throw new DirectoryNotFoundException("spec");
     }
 
+    /// <summary>Gives the element of a lookup, or throws with the dump of the window when the lookup found nothing (a bare Assert.NotNull says nothing).</summary>
+    /// <typeparam name="T">The element type.</typeparam>
+    /// <param name="value">The result of the lookup.</param>
+    /// <param name="what">The text of the lookup (filled in by the compiler).</param>
+    /// <returns>The element.</returns>
+    public T Need<T>(T? value, [System.Runtime.CompilerServices.CallerArgumentExpression(nameof(value))] string what = "") where T : class =>
+        value ?? throw new TimeoutException($"lookup found nothing: {what}{Dump()}");
+
     /// <summary>Waits until an element with this name shows up in the window (the song opens and the panels fill in after the start).</summary>
     public AutomationElement WaitFor(string name, TimeSpan? timeout = null) =>
         Retry.WhileNull(() => Main.FindFirstDescendant(By.ByName(name)), timeout ?? TimeSpan.FromSeconds(20), TimeSpan.FromMilliseconds(200)).Result
-        ?? throw new TimeoutException($"nothing named '{name}' showed up");
+        ?? throw new TimeoutException($"nothing named '{name}' showed up{Dump()}");
 
     /// <summary>The tab of an open file (not the entry of the same name in the Solution Explorer): the text of a tab item.</summary>
     public AutomationElement? DocumentTab(string name) =>
         // the text of a tab sits in a tab item; the entry of the Solution Explorer sits in a tree
         Main.FindAllDescendants(By.ByName(name)).FirstOrDefault(e => e.Parent?.ControlType == FlaUI.Core.Definitions.ControlType.TabItem);
 
+    /// <summary>
+    /// What the Studio shows, for the message of a timeout: every top-level window of the process (title, class, automation id, state), the tabs, the Solution Explorer rows, the
+    /// status text and the first 200 names of the main window. Every property is read on its own and never throws (an element may not support it or may be gone). With
+    /// AMPLE_STUDIO_UITEST_SHOTS=&lt;folder&gt; it also saves a picture of each window and of the desktop.
+    /// </summary>
+    public string Dump()
+    {
+        System.Text.StringBuilder text = new();
+        static string Read(Func<object?> get)
+        {
+            try { return get()?.ToString() ?? string.Empty; }
+            catch (Exception ex) { return "(" + ex.GetType().Name + ")"; }
+        }
+
+        try
+        {
+            text.AppendLine().Append("process exited=").Append(Read(() => app.HasExited)).Append(" exit code=").Append(Read(() => app.ExitCode))
+                .Append(" responding=").Append(Read(() => System.Diagnostics.Process.GetProcessById(app.ProcessId).Responding));
+            AutomationElement[] top = [.. automation.GetDesktop().FindAllChildren(By.ByProcessId(app.ProcessId))];
+            text.AppendLine().Append("windows (").Append(top.Length).Append("): ");
+            foreach (AutomationElement w in top)
+            {
+                text.Append("[title='").Append(Read(() => w.Name)).Append("' class=").Append(Read(() => w.ClassName)).Append(" id=").Append(Read(() => w.AutomationId))
+                    .Append(" type=").Append(Read(() => w.ControlType)).Append(" offscreen=").Append(Read(() => w.IsOffscreen)).Append(" bounds=").Append(Read(() => w.BoundingRectangle))
+                    .Append("] ");
+            }
+
+            text.AppendLine().Append("main window: title='").Append(Read(() => Main.Title)).Append("' class=").Append(Read(() => Main.ClassName)).Append(" offscreen=")
+                .Append(Read(() => Main.IsOffscreen)).Append(" modal windows=").Append(Read(() => Main.ModalWindows.Length));
+            SaveDesktop();
+        }
+        catch (Exception ex)
+        {
+            text.AppendLine().Append("(the windows could not be listed: ").Append(ex.Message).Append(')');
+        }
+
+        List<string> tabs = [], rows = [], names = [];
+        try
+        {
+            foreach (AutomationElement e in Main.FindAllDescendants())
+            {
+                string name = Read(() => e.Name), id = Read(() => e.AutomationId);
+                if (Read(() => e.ControlType) == nameof(FlaUI.Core.Definitions.ControlType.TabItem)) tabs.Add(name);
+                if (id.StartsWith("file:", StringComparison.Ordinal)) rows.Add(id);
+                if (name.Length > 0 && names.Count < 200 && !names.Contains(name)) names.Add(name);
+            }
+        }
+        catch (Exception ex)
+        {
+            text.AppendLine().Append("(the main window could not be read: ").Append(ex.Message).Append(')');
+        }
+
+        // an error that nothing caught is written to errors.log next to the settings (App.xaml.cs): the last 2000 characters
+        string log = Path.Combine(scratch, "errors.log");
+        string errors = Read(() => !File.Exists(log) ? "none" : File.ReadAllText(log) is { Length: > 2000 } all ? all[^2000..] : File.ReadAllText(log));
+        text.AppendLine().Append("errors.log: ").Append(errors);
+        string status = Read(StatusText);
+        text.AppendLine().Append("tabs: [").Append(string.Join(" | ", tabs)).Append(']').AppendLine().Append("explorer rows: [").Append(string.Join(" | ", rows)).Append(']')
+            .AppendLine().Append("status: ").Append(status).AppendLine().Append("names (").Append(names.Count).Append("): [").Append(string.Join(" | ", names)).Append(']');
+        return text.ToString();
+    }
+
+    // a picture of the desktop (the windows of the Studio on it), when AMPLE_STUDIO_UITEST_SHOTS names a folder
+    private static void SaveDesktop()
+    {
+        if (Environment.GetEnvironmentVariable("AMPLE_STUDIO_UITEST_SHOTS") is not { Length: > 0 } folder) return;
+        try
+        {
+            Directory.CreateDirectory(folder);
+            string stamp = DateTime.Now.ToString("HHmmss", System.Globalization.CultureInfo.InvariantCulture);
+            System.Drawing.Rectangle screen = System.Windows.Forms.Screen.PrimaryScreen?.Bounds ?? new System.Drawing.Rectangle(0, 0, 1920, 1080);
+            using System.Drawing.Bitmap desktop = new(screen.Width, screen.Height);
+            using (System.Drawing.Graphics g = System.Drawing.Graphics.FromImage(desktop)) g.CopyFromScreen(screen.Location, System.Drawing.Point.Empty, screen.Size);
+            desktop.Save(Path.Combine(folder, "timeout-" + stamp + "-desktop.png"), System.Drawing.Imaging.ImageFormat.Png);
+        }
+        catch (Exception)
+        {
+            // a picture is a help, never the reason a test fails differently
+        }
+    }
+
     /// <summary>Waits until the tab of a file shows up.</summary>
     public AutomationElement WaitForTab(string name) =>
-        Retry.WhileNull(() => DocumentTab(name), TimeSpan.FromSeconds(20), TimeSpan.FromMilliseconds(200)).Result
-        ?? throw new TimeoutException($"no tab named '{name}' showed up");
+        Retry.WhileNull(() => DocumentTab(name), TimeSpan.FromSeconds(45), TimeSpan.FromMilliseconds(200)).Result
+        ?? throw new TimeoutException($"no tab named '{name}' showed up{Dump()}");
 
     /// <summary>Opens a menu and runs one of its items (by patterns: no mouse).</summary>
     /// <summary>
@@ -153,22 +247,30 @@ internal sealed class StudioApp : IDisposable
     public string StatusText() => Main.FindFirstDescendant(By.ByAutomationId("Status"))?.AsLabel()?.Text ?? string.Empty;
 
     /// <summary>Closes the Studio (a clean close, as a person does it) and waits for the process to end; the scratch project stays for the test to look at.</summary>
+    public string CloseReport { get; private set; } = string.Empty;
+
     public void CloseApp()
     {
         try
         {
-            if (!app.HasExited) app.Close();   // the window is asked to close: a clean song closes without a question
+            // the window is asked to close: a clean song closes without a question. Not FlaUI's own kill: it kills after a few seconds,
+            // before the Closed handler has written the last Redux steps ("Closed the project"); the wait below allows 20 s
+            if (!app.HasExited) app.Close(killIfCloseFails: false);
         }
         catch (Exception ex) when (ex is InvalidOperationException or System.ComponentModel.Win32Exception or TimeoutException)
         {
             // the process ended while it was being closed
         }
 
-        if (!Retry.WhileFalse(() => app.HasExited, TimeSpan.FromSeconds(20), TimeSpan.FromMilliseconds(100)).Result) app.Kill();   // only the process this test started
+        System.Diagnostics.Stopwatch closing = System.Diagnostics.Stopwatch.StartNew();
+        bool exited = Retry.WhileFalse(() => app.HasExited, TimeSpan.FromSeconds(20), TimeSpan.FromMilliseconds(100)).Result;
+        CloseReport = exited ? $"closed in {closing.ElapsedMilliseconds} ms" : "did not exit in 20 s and was killed" + Dump();   // a modal question of the window shows in the dump
+        if (!exited) app.Kill();   // only the process this test started
     }
 
     public void Dispose()
     {
+        if (ReferenceEquals(Active, this)) Active = null;
         CloseApp();
         automation.Dispose();
         app.Dispose();

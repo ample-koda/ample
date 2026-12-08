@@ -11,14 +11,11 @@ public sealed class KodaPresenceTests
     private static void OnSta(Action body)
     {
         Exception? failure = null;
-        Thread thread = new(() =>
+        WpfThread.Run(() =>
         {
             try { body(); }
             catch (Exception exception) { failure = exception; }
         });
-        thread.SetApartmentState(ApartmentState.STA);
-        thread.Start();
-        thread.Join();
         if (failure is not null) throw new InvalidOperationException("STA body failed", failure);
     }
 

@@ -22,13 +22,13 @@ public sealed class ParityDocumentTests
         ask.FindFirstDescendant(studio.By.ByControlType(FlaUI.Core.Definitions.ControlType.Edit))!.Patterns.Value.Pattern.SetValue("second");
         ask.FindFirstDescendant(studio.By.ByName("Create"))!.Patterns.Invoke.Pattern.Invoke();
         studio.WaitForTab("second.amplet");
-        Assert.NotNull(studio.DocumentTab("song.amplet"));   // the first tab stays
+        studio.Need(studio.DocumentTab("song.amplet"));   // the first tab stays
         studio.DocumentTab("song.amplet")!.Parent.Patterns.SelectionItem.Pattern.Select();   // the tab item is the parent of its text
-        Assert.True(FlaUI.Core.Tools.Retry.WhileFalse(() => studio.DocumentTab("song.amplet")!.Parent.Patterns.SelectionItem.Pattern.IsSelected.Value, Wait, Poll).Result);
+        UiAssert.True(FlaUI.Core.Tools.Retry.WhileFalse(() => studio.DocumentTab("song.amplet")!.Parent.Patterns.SelectionItem.Pattern.IsSelected.Value, Wait, Poll).Result);
         studio.Main.Focus();
         Keyboard.TypeSimultaneously(VirtualKeyShort.CONTROL, VirtualKeyShort.F4);   // closes the active tab (song.amplet has no changes: no question)
-        Assert.True(FlaUI.Core.Tools.Retry.WhileFalse(() => studio.DocumentTab("song.amplet") is null, Wait, Poll).Result);
-        Assert.NotNull(studio.DocumentTab("second.amplet"));
+        UiAssert.True(FlaUI.Core.Tools.Retry.WhileFalse(() => studio.DocumentTab("song.amplet") is null, Wait, Poll).Result);
+        studio.Need(studio.DocumentTab("second.amplet"));
     }
 
     // spec parity/transport: "Space plays and stops, Ctrl+B builds, and typing in a field keeps the space"
@@ -40,7 +40,7 @@ public sealed class ParityDocumentTests
         AutomationElement search = studio.WaitFor("Search Solution Explorer");
         search.Focus();
         Keyboard.Type("a b");
-        Assert.True(FlaUI.Core.Tools.Retry.WhileFalse(() => search.Patterns.Value.Pattern.Value.Value == "a b", Wait, Poll).Result, search.Patterns.Value.Pattern.Value.Value);
+        UiAssert.True(FlaUI.Core.Tools.Retry.WhileFalse(() => search.Patterns.Value.Pattern.Value.Value == "a b", Wait, Poll).Result, search.Patterns.Value.Pattern.Value.Value);
         Assert.DoesNotContain("Building", studio.StatusText(), StringComparison.Ordinal);   // the space did not play (or build) the song
     }
 }

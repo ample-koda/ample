@@ -87,8 +87,7 @@ public static class RenderTrace
         string top = string.Join(" | ", heavy.OrderByDescending(h => h.Size).Take(6).Select(h => $"{h.Size} {h.Name}"));
         string types = string.Join(", ", byType.OrderByDescending(kv => kv.Value).Take(6).Select(kv => $"{kv.Key} {kv.Value}"));
         (long poolHits, long poolMisses, long poolMissBytes) = Ample.Audio.Engine.ScratchPool.Counters;
-        Line($"{DateTime.Now:HH:mm:ss.fff} visuals {total}; heavy: {top}; types: {types}; "
-          + $"scratch pool hits {poolHits} misses {poolMisses} ({poolMissBytes / 1048576} MB) held {Ample.Audio.Engine.ScratchPool.RetainedBytes / 1048576} MB");
+        Line($"{DateTime.Now:HH:mm:ss.fff} visuals {total}; heavy: {top}; types: {types}; scratch pool hits {poolHits} misses {poolMisses} ({poolMissBytes / 1048576} MB) held {Ample.Audio.Engine.ScratchPool.RetainedBytes / 1048576} MB");
     }
 
     /// <summary>A stall of the UI thread: an operation that ran this long or longer is written at once (with what ran).</summary>

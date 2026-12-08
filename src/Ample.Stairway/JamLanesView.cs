@@ -149,10 +149,10 @@ public sealed class JamLanesView : FrameworkElement
             StreamGeometry curve = new();
             using (StreamGeometryContext g = curve.Open())
             {
-                if (lane.Points is { Count: > 0 } points)
+                if (lane.Path is { Count: > 0 } points)
                 {
                     g.BeginFigure(new Point(left, YOf(points[0].Value)), false, false);
-                    foreach ((int bar, int value) in points) g.LineTo(new Point(XOfBar(bar), YOf(value)), true, false);
+                    foreach ((double bar, double value) in points) g.LineTo(new Point(XOfBar(bar), YOf(value)), true, false);
                     g.LineTo(new Point(w, YOf(points[^1].Value)), true, false);
                 }
                 else

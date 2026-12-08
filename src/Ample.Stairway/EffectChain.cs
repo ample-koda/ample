@@ -203,7 +203,7 @@ public static class EffectChain
     private static string Written(AmpleDocument doc, string block, Func<FromLine, bool> which) =>
         doc.Blocks.FirstOrDefault(b => b.Name == block)?.Froms.FirstOrDefault(f => !f.Disabled && which(f))?.Input ?? string.Empty;
 
-    private static string? AudioIn(TemplateSpec template) => template.Inputs.FirstOrDefault(p => p.Type == "audio")?.Name;
+    private static string? AudioIn(TemplateSpec template) => template.Inputs.FirstOrDefault(p => p.Type == "audio" && p.Name != "key")?.Name;
 
     private static string? AudioOut(TemplateSpec template) => template.Outputs.FirstOrDefault(p => p.Type == "audio")?.Name;
 

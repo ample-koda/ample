@@ -208,9 +208,7 @@ public sealed class AssistantWorkspace
                 {
                     byte[] data = File.ReadAllBytes(source);
                     Directory.CreateDirectory(Path.GetDirectoryName(target)!);
-                    string temp = target + ".assistant-tmp";
-                    File.WriteAllBytes(temp, data);
-                    File.Move(temp, target, overwrite: true);
+                    AtomicFile.WriteNew(target, data, overwrite: true);   // never a fixed temporary name in the project (issue #1841)
                     before[relative] = Hash(data);   // what the project has now is what the copy is compared with from here on
                 }
 

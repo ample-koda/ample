@@ -123,8 +123,7 @@ public static class ExportEngines
 
         LameMP3FileWriter writer = options.Mode switch
         {
-            "vbr" => new LameMP3FileWriter(output, source.WaveFormat, (LAMEPreset)Enum.Parse(typeof(LAMEPreset),
-                "VBR_" + Math.Clamp(options.VbrQuality, 0, 9).ToString("00", System.Globalization.CultureInfo.InvariantCulture))),
+            "vbr" => new LameMP3FileWriter(output, source.WaveFormat, (LAMEPreset)Enum.Parse(typeof(LAMEPreset), "VBR_" + Math.Clamp(options.VbrQuality, 0, 9).ToString("00", System.Globalization.CultureInfo.InvariantCulture))),
             "abr" => new LameMP3FileWriter(output, source.WaveFormat, (LAMEPreset)Enum.Parse(typeof(LAMEPreset), "ABR_" + options.Kbps.ToString(System.Globalization.CultureInfo.InvariantCulture))),
             _ => new LameMP3FileWriter(output, source.WaveFormat, options.Kbps),
         };

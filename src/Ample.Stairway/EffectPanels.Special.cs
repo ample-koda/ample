@@ -165,6 +165,7 @@ public static partial class EffectPanels
                 dc.DrawLine(new Pen(EffectPlot.Paint(0xFF, 0x9F, 0x4A, 0x80), 1), new Point(x, 60), new Point(landing, 60));
             }
         });
+        plot.PlayX = () => c.PlaySeconds?.Invoke() is { } now && input is { Seconds: > 0 } ? XOfSeconds(now, input) : null;   // F9.1
         void Write()
         {
             string now = FormatRewind(events);
@@ -238,6 +239,7 @@ public static partial class EffectPanels
 
             Wave(dc, plot, input, 10, 100);
         });
+        plot.PlayX = () => c.PlaySeconds?.Invoke() is { } now && input is { Seconds: > 0 } ? XOfSeconds(now, input) : null;   // F9.1
         TextBlock readout = Note(marked
             ? string.Create(CultureInfo.InvariantCulture, $"Noise: {from:0.##} s to {from + length:0.##} s")
             : "Noise: learned from the quietest part (auto). Drag over the wave to mark it yourself.");
@@ -425,11 +427,11 @@ public static partial class EffectPanels
         show.Click += async (_, _) =>
         {
             show.IsEnabled = false;
-            status.Text = "Working out the pitch of the input…";
+            status.Text = "Analyzing…";
             (short[] Mono, int Rate)? audio = await input().ConfigureAwait(true);
             if (audio is not { } a || a.Mono.Length == 0)
             {
-                status.Text = "The input could not be read: build the song first.";
+                status.Text = "No input: build the song first";
                 show.IsEnabled = true;
                 return;
             }
@@ -546,6 +548,7 @@ public static partial class EffectPanels
                 plot.Label(dc, (i + 1).ToString(CultureInfo.InvariantCulture), new Point(x + 2, 4), 9);
             }
         });
+        plot.PlayX = () => c.PlaySeconds?.Invoke() is { } now && input is { Seconds: > 0 } ? XOfSeconds(now, input) : null;   // F9.1
         if (input is { Seconds: > 0 })
         {
             double TimeAt(Point at) => SecondsOfX(at.X * plot.BoxWidth / Math.Max(1, plot.ActualWidth), input);
@@ -564,7 +567,7 @@ public static partial class EffectPanels
         }
 
         Button auto = new() { Content = "Find the words", Padding = new Thickness(6, 0, 6, 0), Margin = new Thickness(0, 2, 6, 2), IsEnabled = cuts is not null };
-        auto.ToolTip = "Throw the cuts away and let the block find the words from the level of the sound";
+        auto.ToolTip = "Clear the cuts; detect words from the level";
         AutomationProperties.SetName(auto, "Find the words");
         auto.Click += (_, _) => c.Commit([("slices", "auto")]);
         (IReadOnlyList<ChopStep> steps, string? problem) = ChopSteps.Parse(pattern, sliceCount);
@@ -575,7 +578,7 @@ public static partial class EffectPanels
         TextBox field = new()
         {
             Text = pattern, MinWidth = 220, Margin = new Thickness(0, 2, 6, 2),
-            ToolTip = "Steps separated by spaces: a slice number, - for a rest, 3*2 plays slice 3 twice inside the step",
+            ToolTip = "Steps: slice number, - rest, 3*2 repeats a slice",
         };
         field.SetResourceReference(System.Windows.Controls.Control.BackgroundProperty, "Chrome");
         field.SetResourceReference(System.Windows.Controls.Control.ForegroundProperty, "Text");
@@ -616,7 +619,7 @@ public static partial class EffectPanels
                 MinWidth = 26, Margin = new Thickness(0, 0, 3, 0), Padding = new Thickness(3, 0, 3, 0),
                 Background = step.Slice < 0 ? EffectPlot.Paint(0x2D, 0x2D, 0x30) : colours[step.Slice % colours.Length],
                 Foreground = step.Slice < 0 ? EffectPlot.Paint(0x9D, 0x9D, 0x9D) : EffectPlot.Paint(0x1E, 0x1E, 0x1E),
-                ToolTip = "Click: the next slice (after the last a rest); Shift+click: play it 1 to 4 times in the step",
+                ToolTip = "Click: next slice; Shift+click: repeat 1 to 4 times",
             };
             AutomationProperties.SetName(chip, $"Step {i + 1}");
             AutomationProperties.SetItemStatus(chip, step.Slice < 0 ? "rest" : $"slice {step.Slice + 1} times {step.Times}");

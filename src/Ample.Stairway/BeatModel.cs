@@ -123,7 +123,7 @@ public static class BeatModel
         if (bpm >= min && bpm <= max) return ("in range", $"{N(bpm)} bpm is in the range of this beat ({N(min)}-{N(max)}).");
         if (bpm * 2 >= min && bpm * 2 <= max) return ("double", $"At {N(bpm)} bpm this feels like double time: it fits at {N(bpm * 2)} bpm played with half the hits.");
         if (bpm / 2 >= min && bpm / 2 <= max) return ("half", $"At {N(bpm)} bpm this feels like half time: it fits at {N(bpm / 2)} bpm.");
-        return ("outside", $"{N(bpm)} bpm is outside the range of this beat ({N(min)}-{N(max)}). It still plays, it just may not feel right.");
+        return ("outside", $"{N(bpm)} bpm is outside the range of this beat ({N(min)}-{N(max)}). It still plays; the feel may be off.");
     }
 
     /// <summary>A block name from the id of a beat: letters, digits and - only.</summary>

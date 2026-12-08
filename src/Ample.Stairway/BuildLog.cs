@@ -142,12 +142,16 @@ public sealed class BuildRun
     /// <summary>Whether the build has ended (built, failed or stopped).</summary>
     public bool Ended { get; private set; }
 
+    /// <summary>Called on the build's thread with every report of a block, before it is logged (a Debug build stops at a block line here).</summary>
+    public Action<string, string>? Reported { get; set; }
+
     /// <summary>A block is queued or renders (the Detail of the engine).</summary>
     /// <param name="block">The block.</param>
     /// <param name="state">"queued", "rendering", ...</param>
     /// <param name="fraction">How far the block is, 0 to 1.</param>
     public void Report(string block, string state, double fraction)
     {
+        Reported?.Invoke(block, state);   // outside the lock: a Debug build may wait here at a block breakpoint
         lock (log.Gate)
         {
             if (Ended) return;

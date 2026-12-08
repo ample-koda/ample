@@ -15,6 +15,9 @@ namespace Ample.Stairway;
 public sealed record GraphNode(string Name, string Type, double X, double Y, int Line, bool Placed, IReadOnlyList<string> Inputs, IReadOnlyList<string> Outputs,
     IReadOnlyList<(int At, int Length)> Parts)
 {
+    /// <summary>Gets the title shown on the card instead of the name (a collapsed group card: its name is the group id); empty for a block.</summary>
+    public string Title { get; init; } = string.Empty;
+
     /// <summary>Gets the port types of <see cref="Inputs"/> (same order; "" when the template does not say, e.g. a dynamic lane).</summary>
     public IReadOnlyList<string> InputTypes { get; init; } = [];
 
@@ -131,6 +134,81 @@ public sealed class BlockGraph
         {
             Badges = Badges.Where(b => names.Contains(b.Key)).ToDictionary(b => b.Key, b => b.Value, StringComparer.Ordinal),
         };
+    }
+
+    /// <summary>The type of the card that stands for a collapsed group (B4).</summary>
+    public const string GroupCardType = "group";
+
+    /// <summary>
+    /// The graph with each given group drawn as one card (B4, the web's collapsed group): the member blocks are gone, the card sits where the members started, its ports
+    /// are the links that cross the edge of the group, and those links now end at the card. The name of a card is the group id; its <see cref="GraphNode.Title"/> the title.
+    /// </summary>
+    /// <param name="cards">The id, title and blocks of each group to collapse.</param>
+    /// <returns>The graph with cards.</returns>
+    public BlockGraph WithGroupCards(IReadOnlyList<(string Id, string Title, IReadOnlyList<string> Members)> cards)
+    {
+        ArgumentNullException.ThrowIfNull(cards);
+        Dictionary<string, string> cardOf = new(StringComparer.Ordinal);
+        foreach ((string id, _, IReadOnlyList<string> members) in cards)
+        {
+            foreach (string m in members) cardOf[m] = id;
+        }
+
+        if (cardOf.Count == 0) return this;
+        Dictionary<string, GraphNode> byName = Nodes.ToDictionary(n => n.Name, StringComparer.Ordinal);
+        List<GraphNode> nodes = [.. Nodes.Where(n => !cardOf.ContainsKey(n.Name))];
+        List<GraphLink> links = [];
+        HashSet<GraphLink> seen = [];
+        foreach (GraphLink l in Links)
+        {
+            bool fromIn = cardOf.TryGetValue(l.From, out string? fromCard), toIn = cardOf.TryGetValue(l.To, out string? toCard);
+            if (fromIn && toIn && fromCard == toCard) continue;   // inside one card
+            GraphLink shown = new(fromIn ? fromCard! : l.From, fromIn ? $"{l.From}.{l.Output}" : l.Output, toIn ? toCard! : l.To, toIn ? $"{l.To}.{l.Input}" : l.Input);
+            if (seen.Add(shown)) links.Add(shown);
+        }
+
+        foreach ((string id, string title, IReadOnlyList<string> members) in cards)
+        {
+            List<GraphNode> inside = [.. members.Where(byName.ContainsKey).Select(m => byName[m])];
+            if (inside.Count == 0) continue;
+            List<string> ins = [], outs = [], inTypes = [], outTypes = [];
+            foreach (GraphLink l in links.Where(l => l.To == id))
+            {
+                if (ins.Contains(l.Input)) continue;
+                ins.Add(l.Input);
+                inTypes.Add(PortTypeOf(byName, l.Input, input: true));
+            }
+
+            foreach (GraphLink l in links.Where(l => l.From == id))
+            {
+                if (outs.Contains(l.Output)) continue;
+                outs.Add(l.Output);
+                outTypes.Add(PortTypeOf(byName, l.Output, input: false));
+            }
+
+            nodes.Add(new GraphNode(id, GroupCardType, inside.Min(n => n.X), inside.Min(n => n.Y), 0, true, ins, outs, [])
+            {
+                Title = title,
+                InputTypes = inTypes,
+                OutputTypes = outTypes,
+                InputLabels = ins,
+                OutputLabels = outs,
+            });
+        }
+
+        HashSet<string> left = [.. nodes.Select(n => n.Name)];
+        return new BlockGraph(nodes, links, [.. UnconnectedBlocks.Where(left.Contains)])
+        {
+            Badges = Badges.Where(b => left.Contains(b.Key)).ToDictionary(b => b.Key, b => b.Value, StringComparer.Ordinal),
+        };
+    }
+
+    // the type of a card port named "block.port": the type the port of that block has ("" when unknown)
+    private static string PortTypeOf(Dictionary<string, GraphNode> byName, string port, bool input)
+    {
+        int dot = port.IndexOf('.', StringComparison.Ordinal);
+        if (dot <= 0 || !byName.TryGetValue(port[..dot], out GraphNode? node)) return string.Empty;
+        return input ? node.InputType(port[(dot + 1)..]) : node.OutputType(port[(dot + 1)..]);
     }
 
     /// <summary>Gets the names of the blocks whose sound goes nowhere (see <see cref="Unconnected"/>); the board marks them.</summary>
@@ -284,7 +362,7 @@ public sealed class BlockGraph
     {
         if (type is "mixer" or "bus" or "send" or "master") return "mix";
         if (template is null) return "other";
-        bool audioIn = template.Inputs.Any(p => p.Type == "audio"), audioOut = template.Outputs.Any(p => p.Type == "audio");
+        bool audioIn = template.Inputs.Any(p => p.Type == "audio" && p.Name != "key"), audioOut = template.Outputs.Any(p => p.Type == "audio");
         if (audioOut && !audioIn) return "source";
         if (audioIn && audioOut) return "effect";
         if (template.Inputs.Concat(template.Outputs).Any(p => IsNoteType(p.Type))) return "midi";
@@ -358,9 +436,9 @@ public sealed class BlockGraph
     }
 
     /// <summary>The song text with a parameter set, or the reason it was refused.</summary>
-    public static (string? Text, string? Error) WithParameter(AmpleDocument doc, string text, string block, string name, string value)
+    public static (string? Text, string? Error) WithParameter(AmpleDocument doc, string text, string block, string name, string value, SpecData? spec = null)
     {
-        EditResult result = Edits.SetParameter(doc, block, name, value);
+        EditResult result = Edits.SetParameter(doc, block, name, value, spec);
         return result.Ok ? (Edits.Apply(text, result.Edits), null) : (null, result.Error);
     }
 }

@@ -629,11 +629,11 @@ public sealed partial class MelodyEditorWindow : Window
     /// <summary>Two octaves of keys with the notes of the chosen chord lit (the bass in another colour).</summary>
     internal sealed class ChordKeys : FrameworkElement
     {
-        private static readonly Brush White = new SolidColorBrush(StudioTheme.Rgb(0xD8, 0xD8, 0xD8));
-        private static readonly Brush Black = new SolidColorBrush(StudioTheme.Rgb(0x2D, 0x2D, 0x30));
-        private static readonly Brush Lit = new SolidColorBrush(StudioTheme.Rgb(0x37, 0x94, 0xFF));
-        private static readonly Brush Bass = new SolidColorBrush(StudioTheme.Rgb(0xF2, 0x99, 0x4A));
-        private static readonly Pen Edge = new(new SolidColorBrush(StudioTheme.Rgb(0x3F, 0x3F, 0x46)), 1);
+        private static readonly Brush White = StaticFrozen.Of(new SolidColorBrush(StudioTheme.Rgb(0xD8, 0xD8, 0xD8)));
+        private static readonly Brush Black = StaticFrozen.Of(new SolidColorBrush(StudioTheme.Rgb(0x2D, 0x2D, 0x30)));
+        private static readonly Brush Lit = StaticFrozen.Of(new SolidColorBrush(StudioTheme.Rgb(0x37, 0x94, 0xFF)));
+        private static readonly Brush Bass = StaticFrozen.Of(new SolidColorBrush(StudioTheme.Rgb(0xF2, 0x99, 0x4A)));
+        private static readonly Pen Edge = StaticFrozen.Of(new Pen(new SolidColorBrush(StudioTheme.Rgb(0x3F, 0x3F, 0x46)), 1));
         private IReadOnlyList<int> classes = [];
 
         public ChordKeys()

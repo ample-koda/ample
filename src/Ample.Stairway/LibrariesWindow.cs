@@ -287,7 +287,7 @@ public sealed class LibrariesWindow : Window
     }
 
     private bool Ask(string question, string title) =>
-        MessageBox.Show(this, question, title, MessageBoxButton.YesNo, MessageBoxImage.Question, MessageBoxResult.No) == MessageBoxResult.Yes;
+        StudioMessage.Confirm(this, title, question, defaultIsNo: true);
 
     private void Play()
     {

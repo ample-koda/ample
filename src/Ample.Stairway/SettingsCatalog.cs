@@ -370,8 +370,7 @@ public sealed class AssistantSettings
         ClaudeModel = ClaudeModel is "opus" or "haiku" ? ClaudeModel : "sonnet";
         Provider = Provider == "claude" && ClaudeAccepted ? "claude" : "codex";   // never Claude without the acceptance
         WriteOutside = string.Equals(WriteOutside, OutsideNever, StringComparison.Ordinal) ? OutsideNever : OutsideAsk;
-        Grants = [.. (Grants ?? []).Where(g => g is not null && System.IO.Path.IsPathFullyQualified(g.Project ?? string.Empty)
-                    && AssistantGrants.MayBeGranted(g.Folder)).Take(AssistantGrants.MaxGrants)];
+        Grants = [.. (Grants ?? []).Where(g => g is not null && System.IO.Path.IsPathFullyQualified(g.Project ?? string.Empty) && AssistantGrants.MayBeGranted(g.Folder)).Take(AssistantGrants.MaxGrants)];
         Effort = Effort is "low" or "medium" or "high" ? Effort : string.Empty;
         Risk = KodaRisk.Normalize(Risk);
         if (!LiveAcknowledged) Risk = KodaRisk.Safe;   // a file cannot skip the acknowledgement

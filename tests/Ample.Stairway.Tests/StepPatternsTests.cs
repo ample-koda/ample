@@ -17,7 +17,7 @@ public sealed class StepPatternsTests
         Assert.Null(named);
         Assert.Equal("x...x...x...x...", voices[0].Steps);   // a shorter grid repeats
         Assert.Equal(8, voices[0].Length);
-        Assert.Equal(new DrumVoice("snare", "....x.......x...", 16, true, -3, 8, 20, -2), voices[1]);
+        Assert.Equal(new DrumVoice("snare", "....x.......x...", 16, true, -3, 8, 20, -2), voices[1] with { Tokens = null });   // the tokens (NT11) are checked in StepPatternsGridTests
         Assert.Equal("kick:x...x... snare:....x.......x...@m,l-3,p8,s20,t-2", StepPatterns.FormatDrums(voices));
         (IReadOnlyList<DrumVoice> beat, string? name, _) = StepPatterns.ParseDrums("beat-A", 16);
         Assert.Equal("beat-A", name);
@@ -94,14 +94,11 @@ public sealed class StepPatternsTests
     private static void RunSta(Action body)
     {
         Exception? failure = null;
-        Thread thread = new(() =>
+        WpfThread.Run(() =>
         {
             try { body(); }
             catch (Exception exception) { failure = exception; }
         });
-        thread.SetApartmentState(ApartmentState.STA);
-        thread.Start();
-        thread.Join();
         if (failure is not null) throw new InvalidOperationException("The check on the STA thread failed.", failure);
     }
 }

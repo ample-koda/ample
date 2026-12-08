@@ -127,6 +127,282 @@ public sealed class PulseColdStartTests : IAsyncLifetime
         }
     }
 
+    // a compressor on a mixer input: a block inside a branch of the tree
+    private const string Squeezed = """
+        composition "squeezed" { ample 1  tempo 120  master-seed 7 }
+
+        midi-clip melody at 1 for 2 {
+          notes 1:0:1:60:110 1:2:1:67:100 2:0:2:72:120
+        }
+
+        synth lead {
+          from melody.notes -> notes
+        }
+
+        compressor comp {
+          threshold -20
+          ratio 4
+          from lead.audio -> audio
+        }
+
+        synth pad {
+          wave saw
+          from melody.notes -> notes
+        }
+
+        mixer mix {
+          inputs 2
+          from comp.audio -> audio1
+          from pad.audio -> audio2
+        }
+
+        master final {
+          from mix.audio -> audio
+        }
+        """;
+
+    [Fact]
+    public async Task A_block_in_a_branch_of_the_Pulse_tree_has_a_meter_for_the_panels()
+    {
+        // the meter panels read FuseChainHost.Meter: before, only the blocks of the master's own chain were there, a block on a mixer input never
+        AmpleDocument parsed = session!.Parse(Squeezed);
+        int rate = FuseChainHost.ChainRate(parsed);
+        FusePlan plan = FuseChainHost.PlayedPlan(parsed, session.Spec, "final", new FuseChainHost.Played(rate, 0, Pulse: true), new FuseSettings())!.Plan;
+        Assert.Contains("comp", plan.Inputs!.Values.SelectMany(p => p.Live));
+        PulseProject pulse = new(session) { SilentRate = rate, SilentFrames = (long)FuseChainHost.SongBars(parsed) * FusePlan.TimingOf(parsed, rate).SamplesPerBar };
+        await pulse.Prepare(songPath, Squeezed, FuseChainHost.NotesOf(parsed));
+        FuseChainHost? before = FuseChainHost.Shared;
+        FuseChainHost host = new(() => session, () => { });
+        FuseChainHost.Shared = host;
+        List<Stream> opened = [];
+        FuseChainVoice? voice = null;
+        try
+        {
+            host.StartBranchMeters();
+            (voice, IReadOnlyList<string> late) = await FuseChainHost.FirstTreeAsync(pulse, songPath, Squeezed, parsed, plan, rate, opened, 60_000);
+            Assert.Empty(late);
+            BlockMeter? meter = FuseChainHost.Meter("comp");
+            Assert.NotNull(meter);
+            Assert.Contains(voice!.AllMeters(), m => m.Block == "comp" && ReferenceEquals(m.Meter, meter));
+            int[] got = new int[441 * 2];
+            bool waiting = FuseWorkers.BeginWait();
+            try
+            {
+                for (int i = 0; i < 100; i++)
+                {
+                    Assert.True(SpinWait.SpinUntil(voice.Ready, 5000), "the tree did not read ahead");
+                    voice.Pull(got, 441);
+                }
+            }
+            finally
+            {
+                FuseWorkers.EndWait(waiting);
+            }
+
+            Assert.True(meter.PeakIn > 0, "the meter of the compressor heard nothing");
+        }
+        finally
+        {
+            FuseChainHost.Shared = before;
+            voice?.RetireAll();
+            foreach (Stream s in opened) s.Dispose();
+        }
+    }
+
+    [Fact]
+    public async Task A_branch_made_again_when_its_notes_come_puts_its_meter_in_place()
+    {
+        AmpleDocument parsed = session!.Parse(Twice);
+        int rate = FuseChainHost.ChainRate(parsed);
+        int spb = FusePlan.TimingOf(parsed, rate).SamplesPerBar;
+        PulsePass whole = (await session.PulsePassAsync(songPath, Twice, FuseChainHost.NotesOf(parsed)))!;
+        Early early = new(session, whole);
+        FusePlan plan = FuseChainHost.PlayedPlan(parsed, session.Spec, "final", new FuseChainHost.Played(rate, 0, Pulse: true), new FuseSettings())!.Plan;
+        PulseProject pulse = new(early) { SilentRate = rate, SilentFrames = (long)FuseChainHost.SongBars(parsed) * spb, NextLine = () => spb };
+        _ = pulse.Prepare(songPath, Twice, FuseChainHost.NotesOf(parsed));
+        FuseChainHost? before = FuseChainHost.Shared;
+        FuseChainHost host = new(() => session, () => { });
+        FuseChainHost.Shared = host;
+        List<Stream> opened = [];
+        FuseChainVoice? voice = null;
+        try
+        {
+            host.StartBranchMeters();
+            voice = await FuseChainHost.SubVoiceAsync(pulse, songPath, Twice, parsed, plan, rate, 2, opened);
+            BlockMeter? first = FuseChainHost.Meter("wide");   // the chorus waits for the lead's notes: what plays meanwhile is made again
+            Assert.NotNull(first);
+            using SemaphoreSlim arrived = new(0);
+            pulse.CameIn += _ => arrived.Release();
+            early.Hand("melody.notes");
+            for (int i = 0; i < 3; i++) Assert.True(await arrived.WaitAsync(TimeSpan.FromSeconds(30)), "a branch of the lead did not come in");
+            // the new branches come in on the bar line (frame spb), and nothing was pulled yet: the old chorus still plays, so its meter stays
+            Assert.Same(first, FuseChainHost.Meter("wide"));
+            int[] got = new int[441 * 2];
+            bool waiting = FuseWorkers.BeginWait();
+            try
+            {
+                for (int i = 0; i < 4000 && ReferenceEquals(FuseChainHost.Meter("wide"), first); i++)
+                {
+                    Assert.True(SpinWait.SpinUntil(voice!.Ready, 5000), "the tree did not read ahead");
+                    voice.Pull(got, 441);
+                }
+
+                BlockMeter? remade = FuseChainHost.Meter("wide");
+                Assert.NotNull(remade);
+                Assert.NotSame(first, remade);   // the meter of the branch that plays now, not of the one it replaced
+                for (int i = 0; i < 100; i++)
+                {
+                    Assert.True(SpinWait.SpinUntil(voice!.Ready, 5000), "the tree did not read ahead");
+                    voice.Pull(got, 441);
+                }
+
+                Assert.True(remade.PeakIn > 0, "the meter of the chorus that came in heard nothing");
+            }
+            finally
+            {
+                FuseWorkers.EndWait(waiting);
+            }
+
+            Assert.NotNull(FuseChainHost.Meter("tone"));
+        }
+        finally
+        {
+            FuseChainHost.Shared = before;
+            early.Open();
+            voice?.RetireAll();
+            foreach (Stream s in opened) s.Dispose();
+        }
+    }
+
+    [Fact]
+    public async Task A_branch_made_again_that_cannot_come_in_leaves_the_meter_of_the_one_that_plays()
+    {
+        AmpleDocument parsed = session!.Parse(Twice);
+        int rate = FuseChainHost.ChainRate(parsed);
+        int spb = FusePlan.TimingOf(parsed, rate).SamplesPerBar;
+        PulsePass whole = (await session.PulsePassAsync(songPath, Twice, FuseChainHost.NotesOf(parsed)))!;
+        Early early = new(session, whole);
+        FusePlan plan = FuseChainHost.PlayedPlan(parsed, session.Spec, "final", new FuseChainHost.Played(rate, 0, Pulse: true), new FuseSettings())!.Plan;
+        // a bar line that has always gone by: every hand-over fails and the new branch is retired
+        PulseProject pulse = new(early) { SilentRate = rate, SilentFrames = (long)FuseChainHost.SongBars(parsed) * spb, NextLine = () => 0 };
+        _ = pulse.Prepare(songPath, Twice, FuseChainHost.NotesOf(parsed));
+        FuseChainHost? before = FuseChainHost.Shared;
+        FuseChainHost host = new(() => session, () => { });
+        FuseChainHost.Shared = host;
+        List<Stream> opened = [];
+        FuseChainVoice? voice = null;
+        try
+        {
+            host.StartBranchMeters();
+            voice = await FuseChainHost.SubVoiceAsync(pulse, songPath, Twice, parsed, plan, rate, 2, opened);
+            BlockMeter? first = FuseChainHost.Meter("wide");
+            Assert.NotNull(first);
+            Assert.Equal(4, pulse.Late);
+            early.Hand("melody.notes");
+            // the three branches of the lead are made again and taken off the waiting list before their hand-over (which fails)
+            Assert.True(SpinWait.SpinUntil(() => pulse.Late == 1, 30_000), "the branches of the lead were not made again");
+            Assert.Same(first, FuseChainHost.Meter("wide"));   // the chorus that plays is still the first one
+        }
+        finally
+        {
+            FuseChainHost.Shared = before;
+            early.Open();
+            voice?.RetireAll();
+            foreach (Stream s in opened) s.Dispose();
+        }
+    }
+
+    [Fact]
+    public async Task A_meter_of_an_old_tree_put_in_while_a_newer_tree_opens_stays_out()
+    {
+        // P1 of the follow-up review of #2016: the check of the tree and the write of the meter were two steps
+        FuseChainHost? before = FuseChainHost.Shared;
+        FuseChainHost host = new(() => session, () => { });
+        FuseChainHost.Shared = host;
+        using ManualResetEventSlim between = new(), go = new();
+        try
+        {
+            Action<string, BlockMeter> old = host.StartBranchMeters();
+            FuseChainHost.MeterAdding = block =>
+            {
+                if (block != "late") return;
+                between.Set();
+                go.Wait();
+            };
+            BlockMeter stale = new();
+            Task adding = Task.Factory.StartNew(() => old("late", stale), CancellationToken.None, TaskCreationOptions.LongRunning, TaskScheduler.Default);
+            Assert.True(between.Wait(10_000), "the old tree did not reach its write");
+            host.StartBranchMeters();   // a newer tree takes over while the old one is between its check and its write
+            go.Set();
+            await adding.WaitAsync(TimeSpan.FromSeconds(10));
+            Assert.Null(FuseChainHost.Meter("late"));
+        }
+        finally
+        {
+            go.Set();
+            FuseChainHost.MeterAdding = null;
+            FuseChainHost.Shared = before;
+        }
+    }
+
+    [Fact]
+    public async Task A_meter_of_an_old_tree_put_in_while_the_chain_stops_stays_out()
+    {
+        FuseChainHost? before = FuseChainHost.Shared;
+        FuseChainHost host = new(() => session, () => { });
+        FuseChainHost.Shared = host;
+        using ManualResetEventSlim between = new(), go = new();
+        try
+        {
+            Action<string, BlockMeter> old = host.StartBranchMeters();
+            FuseChainHost.MeterAdding = block =>
+            {
+                if (block != "late") return;
+                between.Set();
+                go.Wait();
+            };
+            Task adding = Task.Factory.StartNew(() => old("late", new BlockMeter()), CancellationToken.None, TaskCreationOptions.LongRunning, TaskScheduler.Default);
+            Assert.True(between.Wait(10_000), "the old tree did not reach its write");
+            host.Stop();
+            go.Set();
+            await adding.WaitAsync(TimeSpan.FromSeconds(10));
+            Assert.Null(FuseChainHost.Meter("late"));
+        }
+        finally
+        {
+            go.Set();
+            FuseChainHost.MeterAdding = null;
+            FuseChainHost.Shared = before;
+        }
+    }
+
+    [Fact]
+    public async Task A_tree_made_elsewhere_after_a_host_tree_puts_no_meter_with_the_host()
+    {
+        // the sink is set where the host makes a tree; a tree made on another path (the clip launcher) does not inherit it
+        AmpleDocument parsed = session!.Parse(Squeezed);
+        int rate = FuseChainHost.ChainRate(parsed);
+        FusePlan plan = FuseChainHost.PlayedPlan(parsed, session.Spec, "final", new FuseChainHost.Played(rate, 0, Pulse: true), new FuseSettings())!.Plan;
+        FuseChainHost? before = FuseChainHost.Shared;
+        FuseChainHost host = new(() => session, () => { });
+        FuseChainHost.Shared = host;
+        List<Stream> opened = [];
+        FuseChainVoice? voice = null;
+        try
+        {
+            await Task.Run(() => host.StartBranchMeters());   // set inside another flow: it ends with it
+            voice = await FuseChainHost.SubVoiceAsync(session, songPath, Squeezed, parsed, plan, rate, 2, opened);
+            Assert.NotNull(voice);
+            Assert.Null(FuseChainHost.Meter("comp"));
+        }
+        finally
+        {
+            FuseChainHost.Shared = before;
+            voice?.RetireAll();
+            foreach (Stream s in opened) s.Dispose();
+        }
+    }
+
     [Fact]
     public async Task The_notes_of_a_block_come_in_before_the_pass_ends_and_only_their_branches_are_made_again()
     {

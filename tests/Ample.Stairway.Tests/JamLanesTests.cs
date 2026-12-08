@@ -74,5 +74,17 @@ public sealed class JamLanesTests
         Assert.Equal((20, 20000), (cutoff.Min, cutoff.Max));
         Assert.DoesNotContain(lanes, l => l.Block == "other");
         Assert.All(lanes.Where(l => l.Block == "f" && l.Parameter != "cutoff"), l => Assert.Null(l.Points));   // not set: a flat line at the default
+        Assert.Equal([(1.0, 200.0), (3.0, 2000.0)], cutoff.Path);
+    }
+
+    [Fact]
+    public void A_lane_draws_a_segment_shape_through_the_points_it_is_written_out_as()
+    {
+        IReadOnlyList<(double Bar, double Value)> path = AutomationModel.DrawnPath(AutomationModel.Parse("auto(1:0 stairs 4, 3:100, 5:0)")!);
+        Assert.Equal((1.0, 0.0), path[0]);
+        Assert.Equal((5.0, 0.0), path[^1]);
+        Assert.Contains((1.5, 33.0), path);
+        Assert.Contains((2.0, 66.0), path);
+        Assert.Equal([(1.0, 0.0), (3.0, 100.0)], AutomationModel.DrawnPath(AutomationModel.Parse("auto(1:0, 3:100)")!));
     }
 }

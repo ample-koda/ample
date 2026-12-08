@@ -42,7 +42,10 @@ public sealed class PianoRollView : FrameworkElement
     private const double KeysWidth = 56;
     private const double RulerHeight = 22;
     private const double RowHeight = 12;
-    private const double VelocityHeight = 70;
+    private const double MinLaneHeight = 80;
+    private double laneHeight = LaneHeightDefault;
+    private const double LaneTabHeight = 40;
+    private const double CurveGrab = 7;
     private const double LaneGrab = 4;
     private const double EdgeGrab = 6;
     private const double DragStart = 4;
@@ -66,10 +69,18 @@ public sealed class PianoRollView : FrameworkElement
     private EditNote? grabbed;
     private Dictionary<EditNote, (double Start, double Length, int Pitch)> origin = [];
     private Dictionary<EditNote, int> velocityOrigin = [];
+    private LaneField laneField = LaneField.Velocity;
+    private bool curveMode;
+    private bool pitchZoom;
+    private (EditNote Note, int Index)? curveGrab;
+    private Dictionary<EditNote, string> markOrigin = [];
+    private static readonly Brush CurveSpan = Frozen(new SolidColorBrush(StudioTheme.Argb(0x28, 0x5F, 0xB3, 0xFF)));
+    private static readonly Brush DimBrush = Frozen(new SolidColorBrush(StudioTheme.Rgb(0x5A, 0x5A, 0x5A)));
+    private static readonly Pen CurvePen = Frozen(new Pen(new SolidColorBrush(StudioTheme.Rgb(0x9F, 0xD3, 0xFF)), 1.5));
     private HashSet<EditNote> bandBase = [];
     private int lastPreviewPitch = -1;
 
-    private enum Mode { None, Pending, Band, Move, Resize, Key, Velocity, Pan, Ruler, Ramp }
+    private enum Mode { None, Pending, Band, Move, Resize, Key, Velocity, Pan, Ruler, Ramp, Curve, LaneSize }
 
     /// <summary>
     /// Gets or sets whether the web mouse scheme is on (the setting "Mouse in the editors"): a drag on an empty spot moves the view and Shift and a drag selects.
@@ -93,6 +104,26 @@ public sealed class PianoRollView : FrameworkElement
     private double quantizeStrength = 1;
 
     /// <summary>Gets or sets the person's own keys (the window sets it): the roll runs its keys (copy, paste, duplicate, quantize, split) from the key map with them.</summary>
+    /// <summary>Gets or sets the height a new roll gives its lower lane (the Studio sets the saved one).</summary>
+    public static double LaneHeightDefault { get; set; } = 112;
+
+    /// <summary>Raised when the user has dragged the lane to a new height (the Studio saves it in its layout).</summary>
+    public static event Action<double>? LaneHeightChanged;
+
+    /// <summary>Gets or sets the height of the lower lane, kept between 80 and half of the roll.</summary>
+    public double LaneHeight
+    {
+        get => laneHeight;
+        set
+        {
+            double max = Math.Max(MinLaneHeight, (ActualHeight - RulerHeight) / 2);
+            double next = Math.Clamp(value, MinLaneHeight, ActualHeight > 0 ? max : 2000);
+            if (next == laneHeight) return;
+            laneHeight = next;
+            InvalidateVisual();
+        }
+    }
+
     public static Func<IReadOnlyDictionary<string, string>?> OwnKeys { get; set; } = () => null;
 
     /// <summary>Gets or sets how far Quantize moves a note towards the grid (0.1 to 1; the setting "Quantize strength").</summary>
@@ -120,6 +151,14 @@ public sealed class PianoRollView : FrameworkElement
     /// <summary>Raised with the formatted notes text after each finished gesture (never during a drag).</summary>
     public event Action<string>? NotesChanged;
 
+    /// <summary>Raised when a read-only roll took an edit back (the host says why).</summary>
+    public event Action? EditRefused;
+
+    /// <summary>Gets or sets whether the roll only shows its notes (what a pipeline makes): a note can be selected, an edit is taken back.</summary>
+    public bool ReadOnly { get; set; }
+
+    private string? shownFormatted;   // the shown notes as this roll writes them (see RaiseChanged)
+
     /// <summary>Raised with a MIDI pitch when a key is clicked or a note is added or grabbed, so the host can play it.</summary>
     public event Action<int>? NotePreviewRequested;
 
@@ -130,6 +169,9 @@ public sealed class PianoRollView : FrameworkElement
         FocusVisualStyle = null;
         ClipToBounds = true;
     }
+
+    /// <inheritdoc/>
+    protected override System.Windows.Automation.Peers.AutomationPeer OnCreateAutomationPeer() => new DrawnViewPeer(this, "PianoRollView");   // the UI tests find the drawn roll
 
     /// <summary>Gets or sets the grid step in beats (1, 0.5, 0.25, 0.125 ...): the time snap and the length of a new note.</summary>
     public double GridBeats
@@ -166,6 +208,7 @@ public sealed class PianoRollView : FrameworkElement
         foreach (RollNote n in parsed) notes.Add(new EditNote(n, meter));
         unread = rest;
         lastText = notesText;
+        shownFormatted = NotesText.Format(notes.Select(n => n.ToRoll(meter)), unread);
         if (!scrolledOnce && ActualHeight > 0)
         {
             ScrollToNotes();
@@ -181,12 +224,73 @@ public sealed class PianoRollView : FrameworkElement
     {
         if (playBar is null && bar is null) return;
         playBar = bar;
-        InvalidateVisual();
+        DrawHead();   // only the playhead layer: a full render of every row, note, key label and lane on each frame made playing lag (perf review #12)
+    }
+
+    /// <summary>How often the whole roll was drawn (OnRender), for the test that playing moves only the playhead layer.</summary>
+    internal int FullRenders { get; private set; }
+
+    private readonly DrawingVisual head = new();
+
+    /// <inheritdoc/>
+    protected override int VisualChildrenCount => 1;
+
+    /// <inheritdoc/>
+    protected override Visual GetVisualChild(int index) => index == 0 ? head : throw new ArgumentOutOfRangeException(nameof(index));
+
+    /// <summary>The layer over the roll that moves while a song plays: the playhead line over the grid and on the ruler.</summary>
+    private void DrawHead()
+    {
+        using DrawingContext dc = head.RenderOpen();
+        double w = ActualWidth, h = ActualHeight;
+        if (playBar is not { } now || w <= KeysWidth || h <= RulerHeight + laneHeight) return;
+        double x = XOf((now - 1) * beatsPerBar);
+        if (x < GridLeft || x > w) return;
+        dc.DrawLine(PlayPen, new Point(x, 0), new Point(x, RulerHeight));
+        dc.DrawLine(PlayPen, new Point(x, GridTop), new Point(x, GridBottom));
     }
 
     // ---------- geometry ----------
 
     private double GridLeft => KeysWidth;
+
+    /// <summary>Gets or sets the step of every note of a pipeline the roll shows (NT18), in the order of the text, or null: a note then says on hover which step
+    /// made it.</summary>
+    public IReadOnlyList<string>? Steps { get; set; }
+
+    // NT18: the hover tip of a note of a pipeline. The roll is one element, so a ToolTip property set while the mouse is already over it never opens (seen on the
+    // test VM, 2026-12-01): the tip is a ToolTip of its own, opened and closed here, at the mouse
+    private readonly System.Windows.Controls.ToolTip whyTip = new() { Placement = System.Windows.Controls.Primitives.PlacementMode.Mouse };
+
+    /// <summary>Gets the text of the hover tip that is open now, or null (tests).</summary>
+    public string? OpenWhyTip => whyTip.IsOpen ? whyTip.Content as string : null;
+
+    /// <summary>Opens the hover tip of a note with this text at the mouse, moves it when the text changes, or closes it for null.</summary>
+    /// <param name="tip">The text, or null.</param>
+    public void ShowWhyTip(string? tip)
+    {
+        if (tip is null)
+        {
+            whyTip.IsOpen = false;
+            return;
+        }
+
+        if (whyTip.IsOpen && Equals(whyTip.Content, tip)) return;
+        whyTip.IsOpen = false;   // closed and opened again, so it moves to the note under the mouse
+        whyTip.Content = tip;
+        whyTip.PlacementTarget = this;
+        whyTip.IsOpen = true;
+    }
+
+    /// <inheritdoc/>
+    protected override void OnMouseLeave(MouseEventArgs e)
+    {
+        whyTip.IsOpen = false;
+        base.OnMouseLeave(e);
+    }
+
+    /// <summary>Gets the places of the selected notes in the order of the shown text (NT18: the steps of a pipeline are in that order).</summary>
+    public IReadOnlyList<int> SelectedIndexes => [.. notes.Select((n, i) => (n, i)).Where(x => x.n.Selected).Select(x => x.i)];
 
     /// <summary>Gets the notes that are selected, in beats from the start of the clip (for the tools of the roll: arpeggiate, the riff machine).</summary>
     public IReadOnlyList<ToolNote> SelectedNotes => [.. notes.Where(n => n.Selected).Select(n => new ToolNote(n.Start, n.Length, n.Pitch, n.Velocity))];
@@ -221,14 +325,14 @@ public sealed class PianoRollView : FrameworkElement
 
     private double GridWidth => Math.Max(0, ActualWidth - KeysWidth);
 
-    private double GridHeight => Math.Max(0, ActualHeight - RulerHeight - VelocityHeight);
+    private double GridHeight => Math.Max(0, ActualHeight - RulerHeight - laneHeight);
 
     private double GridBottom => GridTop + GridHeight;
 
     /// <summary>The y of velocity 0 in the lane (a bar of velocity 127 reaches <see cref="LaneValueHeight"/> above it).</summary>
     private double LaneValueBottom => ActualHeight - 3;
 
-    private double LaneValueHeight => Math.Max(1, VelocityHeight - 9);
+    private double LaneValueHeight => Math.Max(1, laneHeight - 9 - LaneTabHeight);
 
     private double ShownBeats
     {
@@ -241,6 +345,9 @@ public sealed class PianoRollView : FrameworkElement
     }
 
     private double XOf(double beat) => GridLeft + (beat * pixelsPerBeat) - scrollX;
+
+    /// <summary>Where a bar (1-based) starts on the roll, in its own pixels.</summary>
+    internal double XOfBar(double bar) => XOf((bar - 1) * beatsPerBar);
 
     private double BeatAt(double x) => (x - GridLeft + scrollX) / pixelsPerBeat;
 
@@ -287,6 +394,8 @@ public sealed class PianoRollView : FrameworkElement
     /// <inheritdoc/>
     protected override void OnRender(DrawingContext dc)
     {
+        FullRenders++;
+        DrawHead();   // the scroll, zoom or size may have changed: the playhead layer follows
         if (lastView != (pixelsPerBeat, scrollX))
         {
             lastView = (pixelsPerBeat, scrollX);
@@ -295,7 +404,7 @@ public sealed class PianoRollView : FrameworkElement
 
         double w = ActualWidth, h = ActualHeight;
         dc.DrawRectangle(Back, null, new Rect(0, 0, w, h));
-        if (w <= KeysWidth || h <= RulerHeight + VelocityHeight) return;
+        if (w <= KeysWidth || h <= RulerHeight + laneHeight) return;
         double gb = GridBottom;
         double dpi = VisualTreeHelper.GetDpi(this).PixelsPerDip;
         Rect grid = new(GridLeft, GridTop, GridWidth, GridHeight);
@@ -331,12 +440,6 @@ public sealed class PianoRollView : FrameworkElement
         {
             double lx = XOf((shownLoop.Start - 1) * beatsPerBar), rx = XOf(shownLoop.End * beatsPerBar);
             dc.DrawRectangle(LoopShade, null, new Rect(lx, GridTop, Math.Max(0, rx - lx), GridHeight));
-        }
-
-        if (playBar is { } bar)
-        {
-            double x = XOf((bar - 1) * beatsPerBar);
-            if (x >= GridLeft && x <= w) dc.DrawLine(PlayPen, new Point(x, GridTop), new Point(x, gb));
         }
 
         dc.Pop();
@@ -391,49 +494,549 @@ public sealed class PianoRollView : FrameworkElement
             dc.DrawLine(LoopPen, new Point(rx - 1, 1), new Point(rx - 1, RulerHeight * 0.6));
         }
 
-        if (playBar is { } now)
-        {
-            double x = XOf((now - 1) * beatsPerBar);
-            dc.DrawLine(PlayPen, new Point(x, 0), new Point(x, RulerHeight));
-        }
-
         dc.Pop();
         dc.DrawLine(BarPen, new Point(0, RulerHeight - 0.5), new Point(w, RulerHeight - 0.5));
         dc.DrawLine(BarPen, new Point(KeysWidth - 0.5, 0), new Point(KeysWidth - 0.5, h));
     }
 
-    /// <summary>The velocity lane under the grid: a bar per note at its start, as high as its velocity, in the colour of the note.</summary>
+    /// <summary>The lane under the grid: a bar per note at its start (or, in curve mode, the curve across the note), as high as its value.</summary>
     private void DrawVelocityLane(DrawingContext dc, double firstBeat, double lastBeat, double w, double h, double dpi)
     {
         double laneTop = GridBottom;
         dc.DrawRectangle(LaneBack, null, new Rect(0, laneTop, w, h - laneTop));
         dc.DrawRectangle(KeysBack, null, new Rect(0, laneTop, KeysWidth, h - laneTop));
-        FormattedText label = Text("Velocity", 9, LabelBrush, dpi);
-        dc.DrawText(label, new Point(4, laneTop + 4));
-        dc.PushClip(new RectangleGeometry(new Rect(GridLeft, laneTop, Math.Max(0, w - GridLeft), h - laneTop)));
-        DrawTimeLines(dc, firstBeat, lastBeat, laneTop, h);
-        double half = LaneValueBottom - (LaneValueHeight * 64 / 127.0);
-        dc.DrawLine(StepPen, new Point(GridLeft, half), new Point(w, half));
+        double textY = laneTop + 4;
+        dc.DrawText(Text(NoteExpressionLane.Info(laneField).Short, 9, LabelBrush, dpi), new Point(4, textY));
+        foreach (string line in LaneUnit().Split('\n'))
+        {
+            textY += 12;
+            dc.DrawText(Text(line, 9, LabelBrush, dpi), new Point(4, textY));
+        }
+
+        dc.PushClip(new RectangleGeometry(new Rect(GridLeft, laneTop + LaneTabHeight, Math.Max(0, w - GridLeft), h - laneTop - LaneTabHeight)));
+        DrawTimeLines(dc, firstBeat, lastBeat, laneTop + LaneTabHeight, h);
+        (int laneMin, int laneMax) = LaneRange();
+        int laneDefault = NoteExpressionLane.Info(laneField).Default;
+        bool hasCentre = laneField is LaneField.Velocity or LaneField.Timbre or LaneField.Gain or LaneField.Pitch;
+        double half = LaneValueBottom - (LaneValueHeight * (laneField == LaneField.Velocity ? 64 / 127.0 : (laneDefault - laneMin) / (double)(laneMax - laneMin)));
+        if (hasCentre) dc.DrawLine(StepPen, new Point(GridLeft, half), new Point(w, half));
+        bool curves = CurveActive;
         foreach (EditNote n in notes.Where(x => !x.Selected).Concat(notes.Where(x => x.Selected)))
         {
+            if (curves)
+            {
+                DrawCurve(dc, n, w);
+                continue;
+            }
+
             Rect bar = VelocityRect(n);
-            if (bar.Right < GridLeft || bar.Left > w) continue;
-            int v = Math.Clamp(n.Velocity, 0, 127);
+            if (bar.Right < GridLeft || bar.Left > w || bar.Height < 0.5) continue;
+            int v = Math.Clamp((int)Math.Round((LaneValue(n) - laneMin) * 127.0 / (laneMax - laneMin)), 0, 127);
             dc.DrawRectangle(n.Selected ? SelectedFill[v] : NoteFill[v], n.Selected ? SelectedBorder : NoteBorder, bar);
         }
 
         dc.Pop();
+        string centre = laneField switch { LaneField.Gain => "0 dB", LaneField.Timbre => "50", LaneField.Pitch => "0", _ => "64" };
+        if (hasCentre) dc.DrawText(Text(centre, 9, LabelBrush, dpi), new Point(GridLeft + 2, half - 12));
         dc.DrawLine(BarPen, new Point(0, laneTop + 0.5), new Point(w, laneTop + 0.5));
+        foreach ((Rect tab, string id) in LaneTabs())
+        {
+            bool on = TabIsOn(id), usable = TabIsUsable(id);
+            dc.DrawRectangle(on ? SelectedBorder.Brush : null, StepPen, tab);   // the frozen pen: a new pen per tab per draw is garbage
+            dc.DrawText(Text(TabLabel(id), 9, on ? Brushes.Black : usable ? LabelBrush : DimBrush, dpi), new Point(tab.Left + 4, tab.Top + 2));
+        }
     }
+
+    private void DrawCurve(DrawingContext dc, EditNote n, double w)
+    {
+        double x0 = XOf(n.Start), x1 = XOf(n.Start + n.Length);
+        if (x1 < GridLeft || x0 > w) return;
+        double top = GridBottom + LaneTabHeight;
+        dc.DrawRectangle(CurveSpan, null, new Rect(x0, top, Math.Max(1, x1 - x0), Math.Max(1, LaneValueBottom + 3 - top)));
+        Pen pen = n.Selected ? SelectedBorder : CurvePen;
+        List<(long Micro, int Value)> points = NoteExpressionLane.ReadCurve(n.Marks, laneField);
+        Point? last = null;
+        foreach (Point p in CurveLine(n, points))
+        {
+            if (last is { } from) dc.DrawLine(pen, from, p);
+            last = p;
+        }
+
+        foreach ((long micro, int value) in points)
+        {
+            Point c = new(XOf(n.Start + (micro / 1e6)), ValueY(value));
+            dc.DrawRectangle(Brushes.White, NoteBorder, new Rect(c.X - 3, c.Y - 3, 6, 6));
+        }
+    }
+
+    // the line of a curve across its note: the first value is held up to the first point and the last one to the end of the note; a note without a curve is flat at its value
+    private List<Point> CurveLine(EditNote n, List<(long Micro, int Value)> points)
+    {
+        double x0 = XOf(n.Start), x1 = XOf(n.Start + n.Length);
+        if (points.Count == 0) return [new Point(x0, ValueY(LaneValue(n))), new Point(x1, ValueY(LaneValue(n)))];
+        List<Point> line = [new Point(x0, ValueY(points[0].Value))];
+        foreach ((long micro, int value) in points) line.Add(new Point(XOf(n.Start + (micro / 1e6)), ValueY(value)));
+        if (line[^1].X < x1) line.Add(new Point(x1, line[^1].Y));
+        return line;
+    }
+
+    private double ValueY(int value)
+    {
+        (int min, int max) = LaneRange();
+        return LaneValueBottom - (LaneValueHeight * (Math.Clamp(value, min, max) - min) / (max - min));
+    }
+
+    /// <summary>The range of the lane: the range of the field (a pitch curve shows 2400 cents either way, or 200 when zoomed).</summary>
+    private (int Min, int Max) LaneRange()
+    {
+        (_, _, _, int min, int max, _) = NoteExpressionLane.Info(laneField);
+        return laneField == LaneField.Pitch && pitchZoom ? (-200, 200) : (min, max);
+    }
+
+    private string LaneUnit() => laneField == LaneField.Pitch ? (pitchZoom ? "cents, \u00B1200" : "cents, \u00B12400") + "\n" + "0 is mid" : NoteExpressionLane.Info(laneField).Unit;
+
+    /// <summary>Gets a value indicating whether the lane shows curves: the field has one and the curve button is on (the pitch has nothing else).</summary>
+    private bool CurveActive => NoteExpressionLane.CurveKey(laneField) is not null && (curveMode || laneField == LaneField.Pitch);
 
     private Rect VelocityRect(EditNote n)
     {
         double width = Math.Clamp((n.Length * pixelsPerBeat) - 1, 3, 7);
-        double height = Math.Max(1, LaneValueHeight * Math.Clamp(n.Velocity, 1, 127) / 127.0);
+        (int min, int max) = LaneRange();
+        if (laneField == LaneField.Gain)
+        {
+            // a signed field: the bar runs from the zero line, up for plus and down for minus (nothing at zero)
+            double zero = ValueY(0), at = ValueY(LaneValue(n));
+            return new Rect(XOf(n.Start), Math.Min(zero, at), width, Math.Abs(zero - at));
+        }
+
+        double height = Math.Max(1, LaneValueHeight * (Math.Clamp(LaneValue(n), min, max) - min) / (max - min));
         return new Rect(XOf(n.Start), LaneValueBottom - height, width, height);
     }
 
-    private int VelocityAt(double y) => Math.Clamp((int)Math.Round((LaneValueBottom - y) / LaneValueHeight * 127), 1, 127);
+    private int VelocityAt(double y)
+    {
+        (int min, int max) = LaneRange();
+        return Math.Clamp((int)Math.Round(min + ((LaneValueBottom - y) / LaneValueHeight * (max - min))), min, max);
+    }
+
+    /// <summary>Gets or sets what the lane under the grid edits: the velocity or an expression mark of the notes.</summary>
+    public LaneField Field
+    {
+        get => laneField;
+        set
+        {
+            if (laneField == value) return;
+            laneField = value;
+            if (value == LaneField.Pitch) pitchZoom = notes.All(n => Points(n).All(p => Math.Abs(p.Value) <= 200));   // starts zoomed when every point fits
+            InvalidateVisual();
+        }
+    }
+
+    /// <summary>Gets or sets a value indicating whether the lane edits the curves inside the notes instead of one value per note.</summary>
+    public bool CurveMode
+    {
+        get => curveMode;
+        set
+        {
+            if (curveMode == value) return;
+            curveMode = value;
+            InvalidateVisual();
+        }
+    }
+
+    /// <summary>Gets or sets a value indicating whether the pitch lane shows 200 cents either way instead of 2400.</summary>
+    public bool PitchZoom
+    {
+        get => pitchZoom;
+        set
+        {
+            if (pitchZoom == value) return;
+            pitchZoom = value;
+            InvalidateVisual();
+        }
+    }
+
+    /// <summary>Picks the next (1) or the previous (-1) field of the lane; the keys [ and ] do this.</summary>
+    /// <param name="direction">1 or -1.</param>
+    public void CycleField(int direction)
+    {
+        IReadOnlyList<LaneField> fields = NoteExpressionLane.Fields;
+        Field = fields[(((int)laneField) + (direction >= 0 ? 1 : fields.Count - 1)) % fields.Count];
+    }
+
+    private List<(long Micro, int Value)> Points(EditNote n) => NoteExpressionLane.ReadCurve(n.Marks, laneField);
+
+    private bool WritePoints(EditNote n, List<(long Micro, int Value)> points)
+    {
+        if (NoteExpressionLane.WriteCurve(n.Marks, laneField, points) is not { } marks) return false;
+        n.Marks = marks;
+        return true;
+    }
+
+    /// <summary>Changes the value of the lane for the selected notes (Ctrl+Up and Ctrl+Down: 1, with Shift 10); with curves a curve moves as a whole.</summary>
+    /// <param name="delta">The change.</param>
+    /// <returns>True when a note changed.</returns>
+    public bool NudgeLane(int delta)
+    {
+        bool moved = false;
+        (int min, int max) = LaneRange();
+        foreach (EditNote n in notes.Where(x => x.Selected))
+        {
+            string before = n.Marks;
+            int beforeValue = LaneValue(n);
+            if (CurveActive)
+            {
+                List<(long Micro, int Value)> points = Points(n);
+                if (points.Count == 0 && laneField == LaneField.Pitch) points = [(0, 0)];
+                if (points.Count > 0) WritePoints(n, [.. points.Select(p => (p.Micro, Math.Clamp(p.Value + delta, min, max)))]);
+                else SetLaneValue(n, beforeValue + delta);
+            }
+            else SetLaneValue(n, beforeValue + delta);
+            moved |= LaneValue(n) != beforeValue || n.Marks != before;
+        }
+
+        if (moved)
+        {
+            RaiseChanged();
+            InvalidateVisual();
+        }
+
+        return moved;
+    }
+
+    /// <summary>Adds a point to the curve of every selected note (Insert): in the longest gap, at the value the curve has there.</summary>
+    /// <returns>True when a note changed.</returns>
+    public bool AddCurvePoint()
+    {
+        if (!CurveActive) return false;
+        bool changed = false;
+        foreach (EditNote n in notes.Where(x => x.Selected))
+        {
+            List<(long Micro, int Value)> points = Points(n);
+            long length = (long)Math.Round(n.Length * 1e6);
+            if (points.Count == 0) points = [(0, LaneValue(n))];
+            List<long> marks = [.. points.Select(p => p.Micro), Math.Max(length, points[^1].Micro)];
+            int gap = 0;
+            for (int i = 1; i < marks.Count; i++) if (marks[i] - marks[i - 1] > marks[gap + 1] - marks[gap]) gap = i - 1;
+            long at = (marks[gap] + marks[gap + 1]) / 2 / 1000 * 1000;
+            if (points.Any(p => p.Micro == at)) continue;
+            points.Add((at, (int)Math.Round(Ample.Language.NoteCurves.At(points.OrderBy(p => p.Micro).ToList(), at))));
+            points.Sort((a, b) => a.Micro.CompareTo(b.Micro));
+            changed |= WritePoints(n, points);
+        }
+
+        if (changed)
+        {
+            RaiseChanged();
+            InvalidateVisual();
+        }
+        else EditRefused?.Invoke();
+        return changed;
+    }
+
+    /// <summary>Takes the curve of the field away from the selected notes (Ctrl+Backspace).</summary>
+    /// <returns>True when a note changed.</returns>
+    public bool ClearCurves()
+    {
+        bool changed = false;
+        foreach (EditNote n in notes.Where(x => x.Selected && Points(x).Count > 0)) changed |= WritePoints(n, []);
+        if (changed)
+        {
+            RaiseChanged();
+            InvalidateVisual();
+        }
+
+        return changed;
+    }
+
+    /// <summary>Selects every note.</summary>
+    public void SelectAll()
+    {
+        foreach (EditNote n in notes) n.Selected = true;
+        InvalidateVisual();
+    }
+
+    private static string TabLabel(string id) => id switch
+    {
+        "mode:bars" => "Value",
+        "mode:curve" => "Curve",
+        "zoom" => "\u00B1200",
+        _ => NoteExpressionLane.Info(Enum.Parse<LaneField>(id[6..])).Short,
+    };
+
+    private bool TabIsOn(string id) => id switch
+    {
+        "mode:bars" => !CurveActive,
+        "mode:curve" => CurveActive,
+        "zoom" => pitchZoom,
+        _ => Enum.Parse<LaneField>(id[6..]) == laneField,
+    };
+
+    private bool TabIsUsable(string id) => id switch
+    {
+        "mode:curve" => NoteExpressionLane.CurveKey(laneField) is not null,
+        "mode:bars" => laneField != LaneField.Pitch,
+        "zoom" => laneField == LaneField.Pitch,
+        _ => true,
+    };
+
+    /// <summary>The tabs and buttons of the lane, in two rows: the fields, then Value and Curve (and the zoom of the pitch).</summary>
+    private List<(Rect Rect, string Id)> LaneTabs()
+    {
+        List<(Rect, string)> tabs = [];
+        double x = GridLeft + 4;
+        foreach (LaneField f in NoteExpressionLane.Fields)
+        {
+            double width = (NoteExpressionLane.Info(f).Short.Length * 6) + 8;
+            tabs.Add((new Rect(x, GridBottom + 2, width, 16), "field:" + f));
+            x += width + 3;
+        }
+
+        x = GridLeft + 4;
+        foreach (string id in SecondRow())
+        {
+            double width = (TabLabel(id).Length * 6) + 8;
+            tabs.Add((new Rect(x, GridBottom + 21, width, 16), id));
+            x += width + 3;
+        }
+
+        return tabs;
+    }
+
+    // the buttons of the second row that apply to the field (the others are not there): Value and Curve for a field with a curve, the zoom for the pitch
+    private string[] SecondRow() => laneField == LaneField.Pitch ? ["zoom"] : NoteExpressionLane.CurveKey(laneField) is not null ? ["mode:bars", "mode:curve"] : [];
+
+    private int LaneValue(EditNote n)
+    {
+        if (laneField == LaneField.Velocity) return n.Velocity;
+        (string key, string _, string _, int _, int _, int fallback) = NoteExpressionLane.Info(laneField);
+        return NoteExpressionLane.Get(n.Marks, key, fallback);
+    }
+
+    private void SetLaneValue(EditNote n, int value)
+    {
+        if (laneField == LaneField.Pitch) return;
+        (string key, string _, string _, int min, int max, int fallback) = NoteExpressionLane.Info(laneField);
+        int v = Math.Clamp(value, min, max);
+        if (laneField == LaneField.Velocity) n.Velocity = v;
+        else n.Marks = NoteExpressionLane.Set(n.Marks, key, v, fallback);
+    }
+
+    private int LaneReset => laneField == LaneField.Velocity ? DefaultVelocity : NoteExpressionLane.Info(laneField).Default;
+
+    // the first point of the curves of the notes under a point of the lane, within the grab distance: the note and the place of the point
+    private (EditNote Note, int Index)? HitCurvePoint(Point at)
+    {
+        (EditNote, int)? best = null;
+        double bestDistance = CurveGrab;
+        foreach (EditNote n in notes)
+        {
+            List<(long Micro, int Value)> points = Points(n);
+            for (int i = 0; i < points.Count; i++)
+            {
+                double d = Math.Abs(XOf(n.Start + (points[i].Micro / 1e6)) - at.X) + Math.Abs(ValueY(points[i].Value) - at.Y);
+                if (d < bestDistance || (d == bestDistance && n.Selected))
+                {
+                    bestDistance = d;
+                    best = (n, i);
+                }
+            }
+        }
+
+        return best;
+    }
+
+    // the note whose span holds the x of a point and whose line is nearest to its y
+    private EditNote? HitCurveNote(Point at)
+    {
+        EditNote? best = null;
+        double bestDistance = double.MaxValue;
+        foreach (EditNote n in notes)
+        {
+            if (at.X < XOf(n.Start) - 2 || at.X > XOf(n.Start + n.Length) + 2) continue;
+            double micro = (BeatAt(at.X) - n.Start) * 1e6;
+            List<(long Micro, int Value)> points = Points(n);
+            double value = points.Count == 0 ? LaneValue(n) : Ample.Language.NoteCurves.At(points, (long)Math.Round(micro));
+            double distance = Math.Abs(ValueY((int)Math.Round(value)) - at.Y) - (n.Selected ? 0.5 : 0);
+            if (distance < bestDistance)
+            {
+                bestDistance = distance;
+                best = n;
+            }
+        }
+
+        return best;
+    }
+
+    /// <summary>Presses in the lane (the mouse handler and the tests do this): a tab or button, a ramp, a reset, a bar, or in curve mode a point of a curve.</summary>
+    /// <param name="at">The place.</param>
+    /// <param name="modifiers">The keys held.</param>
+    /// <param name="clicks">The click count.</param>
+    internal void LaneDown(Point at, ModifierKeys modifiers, int clicks)
+    {
+        if (at.Y < GridBottom + 2)
+        {
+            mode = Mode.LaneSize;   // the top edge of the lane is dragged to give it more or less height
+            CaptureMouse();
+            return;
+        }
+
+        foreach ((Rect tab, string id) in LaneTabs())
+        {
+            if (!tab.Contains(at)) continue;
+            if (!TabIsUsable(id)) return;
+            switch (id)
+            {
+                case "mode:bars": CurveMode = false; break;
+                case "mode:curve": CurveMode = true; break;
+                case "zoom": PitchZoom = !pitchZoom; break;
+                default: Field = Enum.Parse<LaneField>(id[6..]); break;
+            }
+
+            return;
+        }
+
+        if (at.X < GridLeft || at.Y < GridBottom + LaneTabHeight) return;
+        if (CurveActive)
+        {
+            CurveDown(at, clicks);
+            return;
+        }
+
+        if ((modifiers & ModifierKeys.Shift) != 0 && notes.Count > 0)
+        {
+            // Shift+drag in the lane draws a ramp: the notes that start under it (of the selection, else all) get the values along the line
+            IEnumerable<EditNote> target = notes.Any(n => n.Selected) ? notes.Where(n => n.Selected) : notes;
+            velocityOrigin = target.ToDictionary(x => x, LaneValue);
+            rampFrom = (Math.Max(0, BeatAt(at.X)), VelocityAt(at.Y));
+            mode = Mode.Ramp;
+            CaptureMouse();
+            return;
+        }
+
+        if (clicks == 2 && HitVelocity(at) is { } reset)
+        {
+            // a double click on a bar puts the value back (of the selection when the bar's note is selected)
+            IEnumerable<EditNote> together = reset.Selected ? notes.Where(x => x.Selected) : new[] { reset };
+            bool changed = false;
+            foreach (EditNote n in together)
+            {
+                changed |= LaneValue(n) != LaneReset;
+                SetLaneValue(n, LaneReset);
+            }
+
+            if (changed) RaiseChanged();
+            return;
+        }
+
+        if (HitVelocity(at) is { } bar)
+        {
+            grabbed = bar;
+            IEnumerable<EditNote> together = bar.Selected ? notes.Where(x => x.Selected) : new[] { bar };
+            velocityOrigin = together.ToDictionary(x => x, LaneValue);
+            mode = Mode.Velocity;
+            VelocityTo(at);
+            CaptureMouse();
+            InvalidateVisual();
+        }
+    }
+
+    // curve mode: a press on a point grabs it (a double click takes it away), a press on a note adds a point there and grabs it
+    private void CurveDown(Point at, int clicks)
+    {
+        if (HitCurvePoint(at) is { } hit)
+        {
+            if (clicks == 2)
+            {
+                List<(long Micro, int Value)> points = Points(hit.Note);
+                points.RemoveAt(hit.Index);
+                if (points.Count == 1 && points[0].Micro == 0 && points[0].Value == LaneValue(hit.Note)) points = [];   // only the base is left: no curve
+                if (WritePoints(hit.Note, points)) RaiseChanged();
+                InvalidateVisual();
+                return;
+            }
+
+            markOrigin = new Dictionary<EditNote, string> { [hit.Note] = hit.Note.Marks };
+            curveGrab = hit;
+            mode = Mode.Curve;
+            CaptureMouse();
+            return;
+        }
+
+        if (clicks == 2 || HitCurveNote(at) is not { } note) return;
+        long micro = Math.Clamp((long)Math.Round((BeatAt(at.X) - note.Start) * 1e6 / 1000) * 1000, 0, (long)Math.Round(note.Length * 1e6));
+        List<(long Micro, int Value)> list = Points(note);
+        int value = VelocityAt(at.Y);
+        if (list.Count == 0 && micro > 0) list.Add((0, LaneValue(note)));
+        int index = list.FindIndex(p => p.Micro > micro);
+        if (index < 0) index = list.Count;
+        list.Insert(index, (micro, value));
+        markOrigin = new Dictionary<EditNote, string> { [note] = note.Marks };
+        if (!WritePoints(note, list))
+        {
+            EditRefused?.Invoke();
+            markOrigin = [];
+            return;
+        }
+
+        curveGrab = (note, index);
+        mode = Mode.Curve;
+        CaptureMouse();
+        InvalidateVisual();
+    }
+
+    // moves the grabbed point to the mouse: along the note between its neighbours, and to the value of the height
+    private void CurveTo(Point at)
+    {
+        if (curveGrab is not { } grab) return;
+        List<(long Micro, int Value)> points = Points(grab.Note);
+        if (grab.Index >= points.Count) return;
+        long low = grab.Index > 0 ? points[grab.Index - 1].Micro : 0;
+        long high = grab.Index + 1 < points.Count ? points[grab.Index + 1].Micro : (long)Math.Round(grab.Note.Length * 1e6);
+        long micro = Math.Clamp((long)Math.Round((BeatAt(at.X) - grab.Note.Start) * 1e6 / 1000) * 1000, low, Math.Max(low, high));
+        points[grab.Index] = (micro, VelocityAt(at.Y));
+        WritePoints(grab.Note, points);
+    }
+
+    /// <summary>The pixel of a beat (from bar 1) and a value in the lane (for the tests, which press and drag at places of the lane).</summary>
+    /// <param name="beat">The beat.</param>
+    /// <param name="value">The value.</param>
+    /// <returns>The place.</returns>
+    internal Point LaneSpot(double beat, int value) => new(XOf(beat), ValueY(value));
+
+    /// <summary>The middle of a tab or button of the lane, or null when there is none of that name.</summary>
+    /// <param name="id">The id: field:X, mode:bars, mode:curve, zoom.</param>
+    /// <returns>The place.</returns>
+    internal Point? TabCenter(string id) => LaneTabs().Where(t => t.Id == id).Select(t => (Point?)new Point(t.Rect.Left + (t.Rect.Width / 2), t.Rect.Top + (t.Rect.Height / 2))).FirstOrDefault();
+
+    /// <summary>The bar of the lane for the note at an index (for the tests).</summary>
+    /// <param name="index">The index.</param>
+    /// <returns>The rectangle.</returns>
+    internal Rect BarOf(int index) => VelocityRect(notes[index]);
+
+    /// <summary>Cancels the gesture that is going on, as the Escape key does.</summary>
+    internal void LaneCancel()
+    {
+        CancelGesture();
+        InvalidateVisual();
+    }
+
+    /// <summary>Drags the mouse to a place during a gesture (the mouse handler and the tests do this).</summary>
+    /// <param name="at">The place.</param>
+    internal void LaneDrag(Point at)
+    {
+        Drag(at);
+        InvalidateVisual();
+    }
+
+    /// <summary>Lets go of the mouse at a place (the mouse handler and the tests do this).</summary>
+    /// <param name="at">The place.</param>
+    internal void LaneUp(Point at)
+    {
+        if (mode == Mode.None) return;
+        if (mode is Mode.Move or Mode.Resize or Mode.Band or Mode.Velocity or Mode.Ruler or Mode.Ramp or Mode.Curve or Mode.LaneSize) Drag(at);
+        Finish(at);
+    }
 
     /// <summary>The note whose velocity bar is under a point of the lane (of several at one start: the one whose top is nearest), or null.</summary>
     private EditNote? HitVelocity(Point at)
@@ -586,47 +1189,9 @@ public sealed class PianoRollView : FrameworkElement
 
         if (e.ChangedButton != MouseButton.Left || at.Y < GridTop) return;
         downAt = mouseAt = at;
-        if (at.Y >= GridBottom)
+        if (at.Y >= GridBottom - 3)
         {
-            if (at.X >= GridLeft && (Keyboard.Modifiers & ModifierKeys.Shift) != 0 && notes.Count > 0)
-            {
-                // Shift+drag in the lane draws a ramp: the notes that start under it (of the selection, else all) get the velocities along the line
-                IEnumerable<EditNote> target = notes.Any(n => n.Selected) ? notes.Where(n => n.Selected) : notes;
-                velocityOrigin = target.ToDictionary(x => x, x => x.Velocity);
-                rampFrom = (Math.Max(0, BeatAt(at.X)), VelocityAt(at.Y));
-                mode = Mode.Ramp;
-                CaptureMouse();
-                e.Handled = true;
-                return;
-            }
-
-            if (at.X >= GridLeft && e.ClickCount == 2 && HitVelocity(at) is { } reset)
-            {
-                // a double click on a bar puts the velocity back (of the selection when the bar's note is selected)
-                IEnumerable<EditNote> together = reset.Selected ? notes.Where(x => x.Selected) : new[] { reset };
-                bool changed = false;
-                foreach (EditNote n in together)
-                {
-                    changed |= n.Velocity != DefaultVelocity;
-                    n.Velocity = DefaultVelocity;
-                }
-
-                if (changed) RaiseChanged();
-                e.Handled = true;
-                return;
-            }
-
-            if (at.X >= GridLeft && HitVelocity(at) is { } bar)
-            {
-                grabbed = bar;
-                IEnumerable<EditNote> together = bar.Selected ? notes.Where(x => x.Selected) : new[] { bar };
-                velocityOrigin = together.ToDictionary(x => x, x => x.Velocity);
-                mode = Mode.Velocity;
-                VelocityTo(at);
-                CaptureMouse();
-                InvalidateVisual();
-            }
-
+            LaneDown(at, Keyboard.Modifiers, e.ClickCount);
             e.Handled = true;
             return;
         }
@@ -675,6 +1240,16 @@ public sealed class PianoRollView : FrameworkElement
                 hit.Selected = true;
             }
 
+            if (ReadOnly)
+            {
+                // a read-only roll selects and starts no drag: the first move of a drag snaps the note to the grid, and that was taken back as an edit,
+                // which threw the selection away (seen on the test VM with a trace, 2026-12-01: the click selected, the snap "changed" the notes, Alt+A had nothing)
+                Preview(hit.Pitch);
+                InvalidateVisual();
+                e.Handled = true;
+                return;
+            }
+
             grabbed = hit;
             lastVelocity = hit.Velocity;
             Rect r = NoteRect(hit);
@@ -702,11 +1277,25 @@ public sealed class PianoRollView : FrameworkElement
     protected override void OnMouseMove(MouseEventArgs e)
     {
         Point at = e.GetPosition(this);
+        if (Steps is not null)
+        {
+            // NT18 (owner): "E3 · made by echo#1" on hover over a note of a pipeline
+            EditNote? over = mode == Mode.None ? HitNote(at) : null;
+            string? tip = over is null ? null : Ample.Language.NoteBake.WhyTip(Steps, notes.IndexOf(over), MidiEventsModel.NoteName(over.Pitch));
+            ShowWhyTip(tip);
+        }
+
         if (mode == Mode.None)
         {
-            if (at.Y >= GridBottom)
+            if (at.Y >= GridBottom - 3)
             {
-                Cursor = at.X >= GridLeft && HitVelocity(at) is not null ? Cursors.SizeNS : null;
+                if (at.Y < GridBottom + 2)
+                {
+                    Cursor = Cursors.SizeNS;
+                    return;
+                }
+
+                Cursor = at.X >= GridLeft && at.Y >= GridBottom + LaneTabHeight && (CurveActive ? HitCurveNote(at) is not null : HitVelocity(at) is not null) ? Cursors.SizeNS : null;
                 return;
             }
 
@@ -762,6 +1351,12 @@ public sealed class PianoRollView : FrameworkElement
             case Mode.Velocity:
                 VelocityTo(at);
                 break;
+            case Mode.Curve:
+                CurveTo(at);
+                break;
+            case Mode.LaneSize:
+                LaneHeight = ActualHeight - at.Y;
+                break;
             case Mode.Ruler:
                 rulerDraft = Math.Abs(at.X - downAt.X) > DragStart ? RollEdits.LoopBars(rulerFrom, Math.Max(0, BeatAt(at.X)), beatsPerBar) : null;
                 break;
@@ -777,9 +1372,9 @@ public sealed class PianoRollView : FrameworkElement
     private void RampTo(Point at)
     {
         List<EditNote> target = [.. velocityOrigin.Keys];
-        foreach ((EditNote n, int v) in velocityOrigin) n.Velocity = v;
+        foreach ((EditNote n, int v) in velocityOrigin) SetLaneValue(n, v);
         Dictionary<int, int> ramp = RollEdits.Ramp([.. target.Select(n => n.Start)], rampFrom.Beat, rampFrom.Velocity, Math.Max(0, BeatAt(at.X)), VelocityAt(at.Y));
-        foreach ((int i, int v) in ramp) target[i].Velocity = v;
+        foreach ((int i, int v) in ramp) SetLaneValue(target[i], v);
     }
 
     /// <inheritdoc/>
@@ -787,7 +1382,7 @@ public sealed class PianoRollView : FrameworkElement
     {
         if (mode == Mode.None || e.ChangedButton != (mode == Mode.Pan ? panButton : MouseButton.Left)) return;
         Point at = e.GetPosition(this);
-        if (mode is Mode.Move or Mode.Resize or Mode.Band or Mode.Velocity or Mode.Ruler or Mode.Ramp) Drag(at);
+        if (mode is Mode.Move or Mode.Resize or Mode.Band or Mode.Velocity or Mode.Ruler or Mode.Ramp or Mode.Curve or Mode.LaneSize) Drag(at);
         Finish(at);
         e.Handled = true;
     }
@@ -815,7 +1410,8 @@ public sealed class PianoRollView : FrameworkElement
         mode = Mode.None;   // first, so the capture release below does not finish twice
         litKey = null;
         if (IsMouseCaptured) ReleaseMouseCapture();
-        if (ended == Mode.Pending && at is { } spot) AddAt(spot);
+        if (ended == Mode.LaneSize) LaneHeightChanged?.Invoke(laneHeight);
+        else if (ended == Mode.Pending && at is { } spot) AddAt(spot);
         else if (ended is Mode.Move or Mode.Resize && origin.Any(o => o.Key.Start != o.Value.Start || o.Key.Length != o.Value.Length || o.Key.Pitch != o.Value.Pitch))
         {
             RaiseChanged();
@@ -826,17 +1422,23 @@ public sealed class PianoRollView : FrameworkElement
             else if (at is not null) SeekRequested?.Invoke(1 + (rulerFrom / beatsPerBar));   // a click on the ruler: the song plays from there
             rulerDraft = null;
         }
-        else if (ended == Mode.Ramp && velocityOrigin.Any(o => o.Key.Velocity != o.Value))
+        else if (ended == Mode.Ramp && velocityOrigin.Any(o => LaneValue(o.Key) != o.Value))
         {
             RaiseChanged();
         }
-        else if (ended == Mode.Velocity && velocityOrigin.Any(o => o.Key.Velocity != o.Value))
+        else if (ended == Mode.Curve && markOrigin.Any(o => o.Key.Marks != o.Value))
         {
-            if (grabbed is not null) lastVelocity = grabbed.Velocity;
+            RaiseChanged();   // one change for the whole gesture: one Undo step
+        }
+        else if (ended == Mode.Velocity && velocityOrigin.Any(o => LaneValue(o.Key) != o.Value))
+        {
+            if (grabbed is not null && laneField == LaneField.Velocity) lastVelocity = grabbed.Velocity;
             RaiseChanged();
         }
 
         grabbed = null;
+        curveGrab = null;
+        markOrigin = [];
         origin = [];
         velocityOrigin = [];
         bandBase = [];
@@ -853,7 +1455,10 @@ public sealed class PianoRollView : FrameworkElement
             n.Pitch = o.Pitch;
         }
 
-        foreach ((EditNote n, int v) in velocityOrigin) n.Velocity = v;
+        foreach ((EditNote n, int v) in velocityOrigin) SetLaneValue(n, v);
+        foreach ((EditNote n, string marks) in markOrigin) n.Marks = marks;
+        markOrigin = [];
+        curveGrab = null;
         velocityOrigin = [];
         rulerDraft = null;
         litKey = null;
@@ -877,9 +1482,24 @@ public sealed class PianoRollView : FrameworkElement
         RaiseChanged();
     }
 
+    private const double DragSlop = 3;   // pixels the mouse must go before a press on a note becomes a drag
+
     private void MoveTo(Point at)
     {
         if (grabbed is null || !origin.TryGetValue(grabbed, out var g)) return;
+        if (Math.Abs(at.X - downAt.X) < DragSlop && Math.Abs(at.Y - downAt.Y) < DragSlop)
+        {
+            // not yet a drag: a click on a note keeps it where it is (it used to snap a note that is off the grid, so a click changed the clip)
+            foreach ((EditNote n, var o) in origin)
+            {
+                n.Start = o.Start;
+                n.Length = o.Length;
+                n.Pitch = o.Pitch;
+            }
+
+            return;
+        }
+
         bool free = (Keyboard.Modifiers & ModifierKeys.Alt) != 0;
         double raw = g.Start + ((at.X - downAt.X) / pixelsPerBeat);
         double target = free ? raw : Math.Round(raw / gridBeats) * gridBeats;
@@ -923,7 +1543,7 @@ public sealed class PianoRollView : FrameworkElement
     {
         if (grabbed is null || !velocityOrigin.TryGetValue(grabbed, out int start)) return;
         int delta = VelocityAt(at.Y) - start;
-        foreach ((EditNote n, int v) in velocityOrigin) n.Velocity = Math.Clamp(v + delta, 1, 127);
+        foreach ((EditNote n, int v) in velocityOrigin) SetLaneValue(n, v + delta);
     }
 
     private void UpdateBand()
@@ -969,6 +1589,16 @@ public sealed class PianoRollView : FrameworkElement
             return;
         }
 
+        if (e.Key == Key.System && e.SystemKey == Key.A && notes.Any(n => n.Selected))
+        {
+            // NT19b: Alt+A selects the chords of the selected notes (the same chord mark, or the notes that start together)
+            ISet<int> chordNotes = NotesText.ChordOf([.. notes.Select(n => n.ToRoll(beatsPerBar))], SelectedIndexes);
+            for (int i = 0; i < notes.Count; i++) notes[i].Selected = chordNotes.Contains(i);
+            InvalidateVisual();
+            e.Handled = true;
+            return;
+        }
+
         switch (e.Key)
         {
             case Key.A when ctrl:
@@ -984,6 +1614,24 @@ public sealed class PianoRollView : FrameworkElement
             case Key.Delete or Key.Back when chosen.Count > 0:
                 foreach (EditNote n in chosen) notes.Remove(n);
                 RaiseChanged();
+                e.Handled = true;
+                break;
+            case Key.OemOpenBrackets or Key.OemCloseBrackets:
+                // [ and ] pick the field of the lane (the tabs of the lane do the same with the mouse)
+                CycleField(e.Key == Key.OemCloseBrackets ? 1 : -1);
+                e.Handled = true;
+                break;
+            case Key.Insert when chosen.Count > 0:
+                AddCurvePoint();
+                e.Handled = true;
+                break;
+            case Key.Back when ctrl && chosen.Count > 0:
+                ClearCurves();
+                e.Handled = true;
+                break;
+            case Key.Up or Key.Down when ctrl && chosen.Count > 0:
+                // Ctrl+Up and Ctrl+Down change the value of the lane for the selected notes by 1 (Shift: 10)
+                NudgeLane((e.Key == Key.Up ? 1 : -1) * (shift ? 10 : 1));
                 e.Handled = true;
                 break;
             case Key.Up or Key.Down when chosen.Count > 0:
@@ -1018,6 +1666,16 @@ public sealed class PianoRollView : FrameworkElement
     /// <returns>True when it was the roll's.</returns>
     public bool RunCommand(string id) => RunCommand(id, [.. notes.Where(n => n.Selected)]);
 
+    // NT19 part 2: a chord action on the chords of the selection (NotesText.Voiced, the rule of the note steps); one change of the clip text
+    private bool VoiceChords(string action)
+    {
+        int[] after = NotesText.Voiced([.. notes.Select(n => n.ToRoll(beatsPerBar))], SelectedIndexes, action, beatsPerBar);
+        if (after.Select((p, i) => p == notes[i].Pitch).All(same => same)) return true;
+        for (int i = 0; i < notes.Count; i++) notes[i].Pitch = after[i];
+        RaiseChanged();
+        return true;
+    }
+
     private bool RunCommand(string id, List<EditNote> chosen)
     {
         switch (id)
@@ -1043,6 +1701,8 @@ public sealed class PianoRollView : FrameworkElement
                 return QuantizeNotes(chosen.Count > 0 ? chosen : [.. notes]);
             case "roll-split":
                 return SplitAtPlay(chosen.Count > 0 ? chosen : [.. notes]);
+            case "roll-chord-inversion-up" or "roll-chord-inversion-down" or "roll-chord-drop2" or "roll-chord-open" or "roll-chord-close":
+                return chosen.Count > 0 && VoiceChords(id["roll-chord-".Length..]);
             default:
                 return false;
         }
@@ -1163,7 +1823,25 @@ public sealed class PianoRollView : FrameworkElement
     private void RaiseChanged()
     {
         string text = NotesText.Format(notes.Select(n => n.ToRoll(beatsPerBar)), unread);
+        // compared with the shown notes in the form this roll writes them: the text it was given may be written another way (a pipeline adds chord marks)
+        switch (RollWrite.Decide(ReadOnly, shownFormatted, text))
+        {
+            case RollWrite.Outcome.Nothing:
+                InvalidateVisual();
+                return;
+            case RollWrite.Outcome.Refuse:
+                {
+                    // a read-only roll (what a pipeline makes) takes the change back at once and says why (owner finding 2026-12-01: a note could be added and removed)
+                    string back = lastText ?? string.Empty;
+                    lastText = null;
+                    Show(back, beatsPerBar, bars);
+                    EditRefused?.Invoke();
+                    return;
+                }
+        }
+
         lastText = text;
+        shownFormatted = text;
         ClampScroll();
         InvalidateVisual();
         NotesChanged?.Invoke(text);
@@ -1196,6 +1874,7 @@ public sealed class PianoRollView : FrameworkElement
     {
         private readonly RollNote? original;
         private readonly (double Start, double Length, int Pitch, int Velocity) read;
+        private readonly string readMarks = string.Empty;
 
         public EditNote(RollNote note, double beatsPerBar)
         {
@@ -1204,6 +1883,8 @@ public sealed class PianoRollView : FrameworkElement
             Length = note.Length;
             Pitch = note.Pitch;
             Velocity = note.Velocity;
+            Marks = note.Marks;
+            readMarks = note.Marks;
             read = (Start, Length, Pitch, Velocity);
         }
 
@@ -1224,11 +1905,13 @@ public sealed class PianoRollView : FrameworkElement
 
         public int Velocity { get; set; }
 
+        public string Marks { get; set; } = string.Empty;
+
         public bool Selected { get; set; }
 
         public RollNote ToRoll(double beatsPerBar)
         {
-            if (original is not null && read == (Start, Length, Pitch, Velocity)) return original;
+            if (original is not null && read == (Start, Length, Pitch, Velocity) && Marks == readMarks) return original;
             double start = Math.Max(0, Math.Round(Start, 6));
             int barIndex = (int)Math.Floor((start + 1e-9) / beatsPerBar);
             double beat = Math.Round(start - (barIndex * beatsPerBar), 6);
@@ -1239,7 +1922,7 @@ public sealed class PianoRollView : FrameworkElement
                 beat = 0;
             }
 
-            return new RollNote(barIndex + 1, beat, Math.Round(Length, 6), Pitch, Velocity);
+            return new RollNote(barIndex + 1, beat, Math.Round(Length, 6), Pitch, Velocity, Marks);   // an edited note keeps its marks
         }
     }
 }

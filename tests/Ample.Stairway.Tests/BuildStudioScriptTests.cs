@@ -5,7 +5,7 @@ using System.IO;
 namespace Ample.Stairway.Tests;
 
 /// <summary>
-/// The script that stages Stairway for an installer never removes a folder that holds something it did not make. Only its checks run here (-CheckOnly, or a refusal): nothing is published.
+/// The script that stages the native Studio for the installer never removes a folder that holds something it did not make. Only its checks run here (-CheckOnly, or a refusal): nothing is published.
 /// </summary>
 public sealed class BuildStudioScriptTests : IDisposable
 {

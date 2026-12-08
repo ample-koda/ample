@@ -87,17 +87,17 @@ public static partial class BlockActivity
 
     private static readonly Dictionary<string, string[]> KindOf = new(StringComparer.Ordinal)
     {
-        ["pulse"] = ["drums", "sampler", "scratch", "click"],
+        ["pulse"] = ["drums", "drum-voice", "sampler", "scratch", "click"],
         ["low"] = ["bass"],
         ["note"] =
         [
-            "plugin-instrument", "midi-clip", "midi", "arpeggiator", "chord", "quantize", "transpose", "midi-humanize", "piano", "guitar", "gm", "synth", "delay-llama",
+            "midi-clip", "midi", "arpeggiator", "strum", "chord", "quantize", "transpose", "midi-humanize", "piano", "guitar", "gm", "synth", "delay-llama",
             "miauw", "midi-render", "fire",
         ],
         ["wave"] = ["ace-music", "ai-voice", "choir", "voice-clone", "speech", "import-audio", "ambience", "granular"],
         ["sweep"] =
         [
-            "trim", "follow", "curve", "map", "rewind", "filter", "eq", "peq", "deesser", "denoise", "gate", "tremolo", "phaser", "flanger", "chorus", "pitch", "autotune",
+            "trim", "follow", "curve", "map", "rewind", "filter", "eq", "peq", "deesser", "denoise", "gate", "tremolo", "ringmod", "phaser", "flanger", "chorus", "pitch", "autotune",
             "vocoder", "chop", "shift", "stretch", "reverse", "bitcrusher", "distortion", "normalize", "fade", "cut", "crossfade", "width", "pan", "volume", "meter",
         ],
         ["echo"] = ["delay", "reverb", "convolution"],
@@ -107,7 +107,17 @@ public static partial class BlockActivity
         ["quiet"] = ["group", "lyrics", "mood-scene", "scorer", "module", "silence"],
     };
 
-    private static readonly Dictionary<string, string> KindByType = KindOf.SelectMany(k => k.Value.Select(t => (Type: t, Kind: k.Key))).ToDictionary(p => p.Type, p => p.Kind, StringComparer.Ordinal);
+    private static readonly Dictionary<string, string> KindByType = MakeKindByType();
+
+    private static Dictionary<string, string> MakeKindByType()
+    {
+        Dictionary<string, string> kinds = KindOf.SelectMany(k => k.Value.Select(t => (Type: t, Kind: k.Key))).ToDictionary(p => p.Type, p => p.Kind, StringComparer.Ordinal);
+        ExtendKinds(kinds);
+        return kinds;
+    }
+
+    // the block types a build with plugins adds
+    static partial void ExtendKinds(Dictionary<string, string> kinds);
 
     /// <summary>Gets the visual character of a block type (a type the table does not know gets the plain waveform look).</summary>
     /// <param name="type">The block type.</param>

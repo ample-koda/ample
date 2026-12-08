@@ -82,7 +82,7 @@ public sealed class FuseRealSongBenchmarkTests(Xunit.Abstractions.ITestOutputHel
     private static string Line(string what, List<double> shares, long misses)
     {
         shares.Sort();
-        return $"FUSE-REAL {what}: buffers {shares.Count}, average {P(shares.Average())}, p95 {P(At(shares, 0.95))}, p99 {P(At(shares, 0.99))}, "
+        return $"FUSE-REAL {what}: buffers {shares.Count}, average {P(shares.Average())}, p50 {P(At(shares, 0.50))}, p95 {P(At(shares, 0.95))}, p99 {P(At(shares, 0.99))}, "
             + $"worst {P(shares[^1])}, misses {misses}";
     }
 

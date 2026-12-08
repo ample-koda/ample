@@ -14,8 +14,7 @@ public sealed class AssistantUsageTests
         string json = """
             {"primary":{"usedPercent":23,"windowDurationMins":300,"resetsAt":TODAY},"secondary":{"usedPercent":140,"windowDurationMins":10080,"resetsAt":LATER}}
             """;
-        JsonNode limits = JsonNode.Parse(json.Replace("TODAY", today.ToString(System.Globalization.CultureInfo.InvariantCulture), StringComparison.Ordinal)
-            .Replace("LATER", later.ToString(System.Globalization.CultureInfo.InvariantCulture), StringComparison.Ordinal))!;
+        JsonNode limits = JsonNode.Parse(json.Replace("TODAY", today.ToString(System.Globalization.CultureInfo.InvariantCulture), StringComparison.Ordinal).Replace("LATER", later.ToString(System.Globalization.CultureInfo.InvariantCulture), StringComparison.Ordinal))!;
         Assert.Equal(" · 5 h limit 23% used, resets 12:00 · week 100% used, resets Mon 10:00", CodexAssistantBackend.UsageText(limits, Now));
     }
 

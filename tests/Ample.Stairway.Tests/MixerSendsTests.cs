@@ -62,7 +62,7 @@ public sealed class MixerSendsTests
         string sent = Set(Song, 1, "reverb", -12);
         List<(string, int, string, int)> told = [];
         Exception? failure = null;
-        Thread thread = new(() =>
+        WpfThread.Run(() =>
         {
             try
             {
@@ -84,9 +84,6 @@ public sealed class MixerSendsTests
                 failure = exception;
             }
         });
-        thread.SetApartmentState(ApartmentState.STA);
-        thread.Start();
-        thread.Join();
         Assert.Null(failure);
     }
 

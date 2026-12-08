@@ -107,6 +107,7 @@ public static class StudioTheme
         resources["ToolbarBack"] = neon ? Down(0x26143F, 0, 0x1C1034, 1) : Solid(0x2D2D30);
         resources["StatusBack"] = neon ? Across(0x6A1FA0, 0, 0xC0218C, 0.5, 0xE84A5A, 0.85, 0xF5713C, 1) : Solid(0x007ACC);
         ThemedChrome.Register();
+        NativeTitleBar.Register();
     }
 
     /// <summary>The back of the block board: in AMPLE Neon a night sky with the glow of the sunrise at its horizon (the bottom).</summary>

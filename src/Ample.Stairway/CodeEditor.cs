@@ -106,9 +106,9 @@ public sealed partial class CodeEditor : ContentControl
         marker.Freeze();
         search.MarkerBrush = marker;
 
-        editor.Document.Changed += (_, _) =>
+        editor.Document.Changed += (_, change) =>
         {
-            if (commentStates.Recompute(editor.Document)) view.Redraw();
+            if (commentStates.Recompute(editor.Document, change)) view.Redraw();   // from the changed line until the old states come back, not the whole song
         };
         editor.TextChanged += (_, _) =>
         {
@@ -342,6 +342,15 @@ public sealed partial class CodeEditor : ContentControl
         }
     }
 
+    /// <summary>Changes the text by replacing only the part that differs, so the caret, the foldings and the colouring of the rest stay (a whole new text resets them).</summary>
+    /// <param name="next">The whole new text.</param>
+    public void ReplaceChanged(string next)
+    {
+        (int start, int length, string insert) = ChangedSpan.Of(editor.Text, next ?? string.Empty);
+        if (length == 0 && insert.Length == 0) return;
+        editor.Document.Replace(start, length, insert);
+    }
+
     /// <summary>Gets or sets the colouring of the text (V3): AMPLE, or the tags of a lyrics file. Setting it redraws the text.</summary>
     public TextLanguage Language
     {
@@ -502,15 +511,18 @@ public sealed partial class CodeEditor : ContentControl
     }
 
     /// <summary>Whether each line starts inside a block comment, kept for the whole document.</summary>
-    private sealed class CommentStates
+    internal sealed class CommentStates
     {
         private readonly List<AmpleToken> scratch = new();
         private bool[] starts = { false, false };
 
+        /// <summary>The lines tokenized so far (for the tests: an edit tokenizes from its line until the state is the old one again).</summary>
+        internal long LinesTokenized { get; private set; }
+
         /// <summary>Whether the 1-based line starts inside a block comment.</summary>
         public bool StartsInComment(int lineNumber) => lineNumber >= 1 && lineNumber < starts.Length && starts[lineNumber];
 
-        /// <summary>Recomputes the states; returns true when a line other than an edited one may need new colours.</summary>
+        /// <summary>Recomputes the states of the whole document; returns true when a line may need new colours.</summary>
         public bool Recompute(TextDocument document)
         {
             var next = new bool[document.LineCount + 1];
@@ -520,13 +532,73 @@ public sealed partial class CodeEditor : ContentControl
             {
                 next[line.LineNumber] = inComment;
                 any |= inComment;
-                inComment = AmpleSyntax.TokenizeLine(document.GetText(line), inComment, scratch);
+                inComment = Tokenize(document, line, inComment);
             }
 
             bool hadAny = starts.Any(s => s);
             bool changed = (any || hadAny) && !next.AsSpan().SequenceEqual(starts);
             starts = next;
             return changed;
+        }
+
+        /// <summary>
+        /// Recomputes the states after one change: the lines before it keep theirs (a state depends only on the text above), and the lines from the changed one on are
+        /// tokenized until a line after the change starts in the state it had before; the rest move with the line count. Returns true when a line outside the changed
+        /// ones starts in another state (it needs new colours).
+        /// </summary>
+        public bool Recompute(TextDocument document, DocumentChangeEventArgs change)
+        {
+            int inserted = Newlines(change.InsertedText), removed = Newlines(change.RemovedText), delta = inserted - removed;
+            if (starts.Length - 1 + delta != document.LineCount || change.Offset > document.TextLength) return Recompute(document);
+            int first = document.GetLineByOffset(change.Offset).LineNumber, lastChanged = first + inserted;
+            bool[] old = starts;
+            var next = new bool[document.LineCount + 1];
+            Array.Copy(old, next, first + 1);
+            bool changed = false;
+            DocumentLine? line = document.GetLineByNumber(first);
+            bool inComment = next[first];
+            while (line is not null)
+            {
+                inComment = Tokenize(document, line, inComment);
+                int below = line.LineNumber + 1;
+                if (below > document.LineCount) break;
+                next[below] = inComment;
+                if (below > lastChanged)
+                {
+                    bool before = old[below - delta];
+                    if (before == inComment)
+                    {
+                        Array.Copy(old, below - delta, next, below, old.Length - (below - delta));   // from here on every line is as before, moved by the change
+                        break;
+                    }
+
+                    changed = true;
+                }
+
+                line = line.NextLine;
+            }
+
+            starts = next;
+            return changed;
+        }
+
+        private bool Tokenize(TextDocument document, DocumentLine line, bool inComment)
+        {
+            LinesTokenized++;
+            return AmpleSyntax.TokenizeLine(document.GetText(line), inComment, scratch);
+        }
+
+        private static int Newlines(ITextSource? text)
+        {
+            if (text is null) return 0;
+            int count = 0;
+            string s = text.Text;
+            for (int i = 0; i < s.Length; i++)
+            {
+                if (s[i] == '\n' || (s[i] == '\r' && (i + 1 == s.Length || s[i + 1] != '\n'))) count++;
+            }
+
+            return count;
         }
     }
 

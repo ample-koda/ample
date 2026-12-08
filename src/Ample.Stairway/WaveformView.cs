@@ -2,6 +2,7 @@ using System.Globalization;
 using System.Windows;
 using System.Windows.Input;
 using System.Windows.Media;
+using System.Windows.Media.Animation;
 
 namespace Ample.Stairway;
 
@@ -44,6 +45,8 @@ public sealed class WaveformView : FrameworkElement
 
     private WavePeaks? peaks;
     private WavePyramid? pyramid;
+    private double solidPart = 1, readPart = 1;   // how far the take was read before the last part came, and now
+    private SolidColorBrush? freshWave, freshMap;
     private WaveZoom zoom;
     private (WaveZoom Zoom, double Width, double Top, double Height, int Level)? waveKey;
     private StreamGeometry? waveShape;   // the visible part, in pixels; made again only when the view or the size changes
@@ -96,6 +99,12 @@ public sealed class WaveformView : FrameworkElement
         bool sameLength = peaks is not null && waveform is not null && Math.Abs(peaks.Seconds - waveform.Seconds) < 0.01;
         peaks = waveform;
         pyramid = waveform is { Columns: >= 2 } ? new WavePyramid(waveform) : null;
+        // the part that is new since the last call fades in: a take that is still being read grows softly instead of in hard steps
+        double read = waveform?.ReadPart ?? 1;
+        solidPart = pyramid is null || !sameLength || read < readPart ? 0 : readPart;
+        readPart = pyramid is null ? 1 : read;
+        freshWave = readPart > solidPart ? Fading(Wave) : null;
+        freshMap = readPart > solidPart ? Fading(MapWave) : null;
         zoom = sameLength ? zoom.Clamp(Seconds) : WaveZoom.All(Seconds);
         waveKey = null;
         mapKey = null;
@@ -191,7 +200,7 @@ public sealed class WaveformView : FrameworkElement
 
         double playedX = X(position);
         if (playedX > 0) dc.DrawRectangle(Played, null, new Rect(0, RulerHeight, Math.Min(w, playedX), bottom - RulerHeight));
-        dc.DrawGeometry(Wave, null, WaveShape(w, RulerHeight + 2, bottom - RulerHeight - 4));
+        DrawRead(dc, WaveShape(w, RulerHeight + 2, bottom - RulerHeight - 4), Wave, freshWave, X(solidPart * Seconds), X(readPart * Seconds), RulerHeight, bottom);
         dc.DrawLine(HeadPen, new Point(playedX, 0), new Point(playedX, bottom));
         dc.Pop();
         if (caption is { Length: > 0 } text)
@@ -215,11 +224,36 @@ public sealed class WaveformView : FrameworkElement
             mapKey = (w, top, MapHeight);
         }
 
-        dc.DrawGeometry(MapWave, null, mapShape);
+        DrawRead(dc, mapShape, MapWave, freshMap, solidPart * w, readPart * w, top, top + MapHeight);
         double x1 = zoom.Start / total * w, x2 = zoom.End / total * w;
         dc.DrawRectangle(MapWindow, null, new Rect(x1, top, Math.Max(3, x2 - x1), MapHeight));
         double head = Math.Round(Math.Clamp(position / total, 0, 1) * w) + 0.5;
         dc.DrawLine(MapHeadPen, new Point(head, top), new Point(head, top + MapHeight));
+    }
+
+    private static SolidColorBrush Fading(Brush plain)
+    {
+        SolidColorBrush brush = ((SolidColorBrush)plain).Clone();
+        brush.BeginAnimation(Brush.OpacityProperty, new DoubleAnimation(0, 1, TimeSpan.FromMilliseconds(300)) { FillBehavior = FillBehavior.HoldEnd });
+        return brush;
+    }
+
+    // the part that was read before with the plain fill, the new part with the fill that fades in (a brush animation: no extra redraws)
+    private static void DrawRead(DrawingContext dc, Geometry shape, Brush plain, Brush? fresh, double solidX, double readX, double top, double bottom)
+    {
+        if (fresh is null)
+        {
+            dc.DrawGeometry(plain, null, shape);
+            return;
+        }
+
+        dc.PushClip(new RectangleGeometry(new Rect(-1e6, top, Math.Max(0, solidX + 1e6), bottom - top)));
+        dc.DrawGeometry(plain, null, shape);
+        dc.Pop();
+        if (readX <= solidX) return;
+        dc.PushClip(new RectangleGeometry(new Rect(solidX, top, readX - solidX, bottom - top)));
+        dc.DrawGeometry(fresh, null, shape);
+        dc.Pop();
     }
 
     private StreamGeometry WaveShape(double w, double top, double height)

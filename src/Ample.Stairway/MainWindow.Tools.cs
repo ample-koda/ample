@@ -90,7 +90,10 @@ public sealed partial class MainWindow
     private void ProjectSettingsClick(object sender, RoutedEventArgs e)
     {
         if (session is not { } current) { Status.Text = "Open a project first."; return; }
-        if (new ProjectSettingsWindow(current) { Owner = this }.ShowDialog() == true) Say("Saved the project settings.");
+        if (new ProjectSettingsWindow(current) { Owner = this }.ShowDialog() != true) return;
+        Say("Saved the project settings.");
+        ShowPulseModeSoon();
+        SampleSettingsChanged(current);
     }
 
     // M5: Tools > Project storage: what the takebank uses and a clean-up with a dry run first
@@ -117,6 +120,7 @@ public sealed partial class MainWindow
     private DoctorWindow ShowDoctor(Window? owner)
     {
         StudioSession? current = session;
+        SongDocument? song = ActiveSong;   // M1: the health of the open song too
         DoctorWindow window = new(async () =>
         {
             IReadOnlyList<DoctorCheck> machine = await Task.Run(() => DoctorChecks.Machine(
@@ -126,7 +130,12 @@ public sealed partial class MainWindow
                 [.. AudioDevices.List().Select(d => d.Name)]));
             if (current is null) return machine;
             IReadOnlyList<(string Code, string Severity, string Message, string? Repair)> findings = await current.HealthAsync();
-            return [.. machine, .. PackReport.Here(current.ProjectRoot), .. DoctorChecks.Project(findings), BackupRules.Age(current.LastBackup())];
+            IReadOnlyList<DoctorCheck> packs = await Task.Run(() => PackReport.Here(current.ProjectRoot, deep: true));   // opens files: off the window's thread
+            DoctorCheck storage = DoctorPacks.Storage((await current.StorageOverviewAsync(CancellationToken.None)).Overview);
+            IReadOnlyList<DoctorCheck> songChecks = song?.Parsed is { } parsed
+                ? await Task.Run(() => SongHealth.Checks(Path.GetFileName(song.Path), parsed, p => SongHealth.InProject(current.ProjectRoot, p)))
+                : [];
+            return [.. machine, .. packs, .. DoctorChecks.Project(findings), .. songChecks, storage, BackupRules.Age(current.LastBackup())];
         }) { Owner = owner };
         window.Show();
         return window;

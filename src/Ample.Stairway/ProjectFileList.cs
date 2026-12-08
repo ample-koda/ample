@@ -54,6 +54,7 @@ public static class ProjectFileList
     {
         string bare = (value ?? string.Empty).Trim().Trim('"').Trim();
         if (bare.Length == 0 || bare.Contains('(', StringComparison.Ordinal) || bare.Contains("://", StringComparison.Ordinal)) return false;
+        if (folder && Ample.Language.DrumKitCatalog.All.Any(k => k.Name == bare)) return false;   // a built-in kit is no folder
         try
         {
             string full = Ample.Audio.IO.ProjectPath.Resolve(new Ample.Audio.IO.PhysicalFileSystem(), projectRoot, bare);

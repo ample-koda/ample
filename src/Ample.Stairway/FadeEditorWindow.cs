@@ -155,10 +155,10 @@ public sealed class FadeEditorWindow : Window
     internal sealed class FadeCurve : FrameworkElement
     {
         private const double Left = 58, Bottom = 26, Top = 10, Right = 10;
-        private static readonly Brush Area = new SolidColorBrush(StudioTheme.Rgb(0x25, 0x25, 0x26));
-        private static readonly Brush Label = new SolidColorBrush(StudioTheme.Rgb(0x9D, 0x9D, 0x9D));
-        private static readonly Pen Grid = new(new SolidColorBrush(StudioTheme.Rgb(0x2D, 0x2D, 0x30)), 1);
-        private static readonly Pen Strong = new(new SolidColorBrush(StudioTheme.Rgb(0x3F, 0x3F, 0x46)), 1);
+        private static readonly Brush Area = StaticFrozen.Of(new SolidColorBrush(StudioTheme.Rgb(0x25, 0x25, 0x26)));
+        private static readonly Brush Label = StaticFrozen.Of(new SolidColorBrush(StudioTheme.Rgb(0x9D, 0x9D, 0x9D)));
+        private static readonly Pen Grid = StaticFrozen.Of(new Pen(new SolidColorBrush(StudioTheme.Rgb(0x2D, 0x2D, 0x30)), 1));
+        private static readonly Pen Strong = StaticFrozen.Of(new Pen(new SolidColorBrush(StudioTheme.Rgb(0x3F, 0x3F, 0x46)), 1));
         private static readonly Typeface Face = new(new FontFamily("Segoe UI"), FontStyles.Normal, FontWeights.Normal, FontStretches.Normal);
         private readonly int bars;
         private readonly double secondsPerBar;

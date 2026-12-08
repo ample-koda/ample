@@ -36,13 +36,11 @@ public sealed partial class AssistantTools
         return "Opened in the person's browser.";
     }
 
-    private static bool AskAboutUrl(string address) => MessageBox.Show(
-        "The assistant wants to open this page in your browser:\n\n" + address + "\n\nAn address can carry information out. Open it?",
+    private static bool AskAboutUrl(string address) => StudioMessage.Confirm(
+        null,
         "AMPLE: open a web page?",
-        MessageBoxButton.YesNo,
-        MessageBoxImage.Warning,
-        MessageBoxResult.No,
-        MessageBoxOptions.DefaultDesktopOnly) == MessageBoxResult.Yes;
+        "The assistant wants to open this page in your browser:\n\n" + address + "\n\nAn address can carry information out. Open it?",
+        defaultIsNo: true, kind: StudioMessageKind.Warning);
 
     private static void OpenInBrowser(Uri address)
     {

@@ -2,6 +2,7 @@ using System.Globalization;
 using System.Windows;
 using System.Windows.Input;
 using System.Windows.Media;
+using System.Windows.Threading;
 using Ample.Language;
 
 namespace Ample.Stairway;
@@ -92,13 +93,16 @@ public sealed class MixerView : FrameworkElement
     /// <summary>Shows the mixer and bus blocks of a song (or none when <paramref name="doc"/> is null).</summary>
     public void Show(AmpleDocument? doc)
     {
-        if (drag != Drag.None)
+        if (drag != Drag.None || wheelStrip is not null)
         {
             pending = doc;
             return;
         }
 
         pending = null;
+        string key = MixerShowKey.Of(doc);   // the same song as the last time shows the same strips: nothing to make again (Z125)
+        if (key.Length > 0 && key == showKey && strips.Count > 0) return;
+        showKey = key;
         strips.Clear();
         lists.Clear();
         tints.Clear();
@@ -133,6 +137,7 @@ public sealed class MixerView : FrameworkElement
     public SpecData? Spec { get; set; }
 
     private string columnsKey = string.Empty;
+    private string showKey = string.Empty;
     private int stripsStamp;
 
     /// <summary>Raised when the strips or their values changed (a new song, a finished change), for the accessible copy of the mixer.</summary>
@@ -153,33 +158,74 @@ public sealed class MixerView : FrameworkElement
         List<Strip> list = Controllable();
         if (stripIndex < 0 || stripIndex >= list.Count) return;
         Strip s = list[stripIndex];
+        if (!Change(s, what, value)) return;
+        Commit(s, what);
+    }
+
+    /// <summary>Turns the pan knob of a strip by a wheel notch: drawn at once, written to the song 400 ms after the last notch, so a turn is one change.</summary>
+    /// <param name="stripIndex">The index in <see cref="StripStates"/>.</param>
+    /// <param name="delta">The wheel delta (120 a notch).</param>
+    /// <param name="fine">True with Shift: one step a notch.</param>
+    internal void TurnPan(int stripIndex, int delta, bool fine)
+    {
+        List<Strip> list = Controllable();
+        if (stripIndex < 0 || stripIndex >= list.Count || list[stripIndex] is not { Kind: StripKind.Lane } s) return;
+        if (wheelStrip is not null && wheelStrip != s) FlushWheel();
+        if (!Change(s, "pan", WheelPan(s.Pan, delta, s.SnapPan, fine))) return;
+        wheelStrip = s;
+        if (wheelCommit is null)
+        {
+            wheelCommit = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(400) };
+            wheelCommit.Tick += (_, _) => FlushWheel();
+        }
+
+        wheelCommit.Stop();
+        wheelCommit.Start();
+    }
+
+    /// <summary>Writes a turn of the wheel that is still waiting to the song now.</summary>
+    internal void FlushWheel()
+    {
+        wheelCommit?.Stop();
+        if (wheelStrip is not { } s) return;
+        wheelStrip = null;
+        Commit(s, "pan");
+        if (drag == Drag.None) pending = null;   // a song that came during the turn is older than the turn; the check of the written text shows the next one
+    }
+
+    private DispatcherTimer? wheelCommit;
+    private Strip? wheelStrip;   // the strip whose wheel turn is not written yet
+
+    // sets a value of a strip and redraws; false when nothing changed
+    private bool Change(Strip s, string what, int value)
+    {
         switch (what)
         {
             case "gain":
                 double gain = Math.Clamp(value, MinDb, MaxDb);
-                if (s.Gain == gain) return;
+                if (s.Gain == gain) return false;
                 s.Gain = gain;
                 break;
             case "pan" when s.Kind == StripKind.Lane:
                 int pan = Math.Clamp(value, -32, 32);
                 if (s.SnapPan) pan = pan <= -16 ? -32 : pan >= 16 ? 32 : 0;
-                if (s.Pan == pan) return;
+                if (s.Pan == pan) return false;
                 s.Pan = pan;
                 break;
             case "mute":
-                if (s.Mute == (value != 0)) return;
+                if (s.Mute == (value != 0)) return false;
                 s.Mute = value != 0;
                 break;
             case "solo":
-                if (s.Solo == (value != 0)) return;
+                if (s.Solo == (value != 0)) return false;
                 s.Solo = value != 0;
                 break;
             default:
-                return;
+                return false;
         }
 
         InvalidateVisual();
-        Commit(s, what);
+        return true;
     }
 
     private Dictionary<(string Mixer, int Index), float[]> laneEnvelopes = [];
@@ -755,7 +801,7 @@ public sealed class MixerView : FrameworkElement
         if (drag == Drag.None && StripAt(over) is { } hit && hit.Strip.Kind == StripKind.Lane && hit.Strip.Index >= 0 && PanRect(hit.Left).Contains(over))
         {
             // the wheel over a knob turns it (a bus snaps to left, centre, right)
-            SetStripValue(Controllable().IndexOf(hit.Strip), "pan", WheelPan(hit.Strip.Pan, e.Delta, hit.Strip.SnapPan, Keyboard.Modifiers.HasFlag(ModifierKeys.Shift)));
+            TurnPan(Controllable().IndexOf(hit.Strip), e.Delta, Keyboard.Modifiers.HasFlag(ModifierKeys.Shift));
             e.Handled = true;
             return;
         }
@@ -771,6 +817,7 @@ public sealed class MixerView : FrameworkElement
     {
         Focus();
         keyboardUsed = false;
+        FlushWheel();   // a turn of the wheel is written before anything else changes
         if (e.ChangedButton != MouseButton.Left || drag != Drag.None) return;
         Point at = e.GetPosition(this);
         if (StripAt(at) is not { } hit) return;

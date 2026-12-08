@@ -42,9 +42,12 @@
   <ItemGroup>
     <InternalsVisibleTo Include="Ample.Stairway.Tests" />
     <Resource Include="../../install/msi/ample.ico" Link="ample.ico" />
-    <ProjectReference Include="../Ample.Engine/Ample.Engine.csproj" />
-    <ProjectReference Include="../Ample.Docs/Ample.Docs.csproj" />
-    <ProjectReference Include="../Ample.Plugins/Ample.Plugins.csproj" />
+    <EmbeddedResource Include="Plugins/Miauw/*.json" LogicalName="Ample.Stairway.Miauw.%(Filename)%(Extension)" />
+    <!-- Experimental is a switch of this project only: a test project that sets it on its reference to the Studio (AdditionalProperties)
+         would otherwise build the libraries a second time, at once and into the same obj folder as its other references (CS2012) -->
+    <ProjectReference Include="../Ample.Engine/Ample.Engine.csproj" GlobalPropertiesToRemove="Experimental" />
+    <ProjectReference Include="../Ample.Docs/Ample.Docs.csproj" GlobalPropertiesToRemove="Experimental" />
+    <ProjectReference Include="../Ample.Plugins/Ample.Plugins.csproj" GlobalPropertiesToRemove="Experimental" />
   </ItemGroup>
   <ItemGroup>
     <!-- W41: the signed-in client of a server's AMPLE, one copy with the Visual Studio extension (the https rule, the sign-in, the retries) -->
@@ -64,9 +67,19 @@
     <PackageReference Include="Dirkster.AvalonDock.Themes.VS2013" />
     <PackageReference Include="Dirkster.AvalonDock.Serializer.Xml" />
   </ItemGroup>
-  <!-- Perform (the decks, pads and stage) and Pulse are unfinished and left out of the first releases. Perform is not in this source tree; Pulse is compiled but cannot be reached
-       (Experimental.Enabled is false). The switch stays so a tree that has Perform builds the same way. -->
-  <Target Name="NoExperimentalHere" BeforeTargets="CoreCompile" Condition="'$(Experimental)' == 'true'">
-    <Error Text="Experimental=true needs the Perform sources, which are not part of this source tree." />
-  </Target>
+  <PropertyGroup Condition="'$(Experimental)' == 'true'">
+    <DefineConstants>$(DefineConstants);EXPERIMENTAL</DefineConstants>
+  </PropertyGroup>
+  <!-- The scripted demos (MainWindow.Demo*.cs) are not in every copy of the sources; the calls to them build only where they are. -->
+  <PropertyGroup Condition="'$(Experimental)' == 'true' And Exists('$(MSBuildThisFileDirectory)MainWindow.Demo.cs')">
+    <DefineConstants>$(DefineConstants);STUDIO_DEMOS</DefineConstants>
+  </PropertyGroup>
+  <ItemGroup Condition="'$(Experimental)' != 'true'">
+    <!-- Perform: the decks, pads, stage and the scripted demo -->
+    <Compile Remove="Performance/**" />
+    <Compile Remove="MainWindow.Performance.cs" />
+    <Compile Remove="MainWindow.Demo.cs" />
+    <Compile Remove="MainWindow.DemoDj.cs" />
+    <Compile Remove="MainWindow.DemoDjShort.cs" />
+  </ItemGroup>
 </Project>

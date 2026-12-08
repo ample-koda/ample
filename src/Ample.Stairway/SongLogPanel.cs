@@ -16,12 +16,12 @@ public sealed class SongLogPanel : DockPanel
     /// <summary>The most rows drawn.</summary>
     public const int MaxRows = 1000;
 
-    private static readonly Brush Back = new SolidColorBrush(StudioTheme.Rgb(0x25, 0x25, 0x26));
-    private static readonly Brush LineBrush = new SolidColorBrush(StudioTheme.Rgb(0x3F, 0x3F, 0x46));
-    private static readonly Brush TextBrush = new SolidColorBrush(StudioTheme.Rgb(0xF1, 0xF1, 0xF1));
-    private static readonly Brush Muted = new SolidColorBrush(StudioTheme.Rgb(0x9D, 0x9D, 0x9D));
-    private static readonly Brush OnBack = new SolidColorBrush(StudioTheme.Rgb(0x3F, 0x3F, 0x46));
-    private static readonly Brush HoverBack = new SolidColorBrush(StudioTheme.Rgb(0x3E, 0x3E, 0x40));
+    private static readonly Brush Back = StaticFrozen.Of(new SolidColorBrush(StudioTheme.Rgb(0x25, 0x25, 0x26)));
+    private static readonly Brush LineBrush = StaticFrozen.Of(new SolidColorBrush(StudioTheme.Rgb(0x3F, 0x3F, 0x46)));
+    private static readonly Brush TextBrush = StaticFrozen.Of(new SolidColorBrush(StudioTheme.Rgb(0xF1, 0xF1, 0xF1)));
+    private static readonly Brush Muted = StaticFrozen.Of(new SolidColorBrush(StudioTheme.Rgb(0x9D, 0x9D, 0x9D)));
+    private static readonly Brush OnBack = StaticFrozen.Of(new SolidColorBrush(StudioTheme.Rgb(0x3F, 0x3F, 0x46)));
+    private static readonly Brush HoverBack = StaticFrozen.Of(new SolidColorBrush(StudioTheme.Rgb(0x3E, 0x3E, 0x40)));
     private static readonly FontFamily UiFont = new("Segoe UI");
 
     private readonly HashSet<string> shown = new(["error", "warning", "info", "debug", "trace"], StringComparer.Ordinal);

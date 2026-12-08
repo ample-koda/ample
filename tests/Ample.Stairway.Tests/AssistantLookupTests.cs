@@ -17,9 +17,7 @@ public sealed class AssistantLookupTests : IDisposable
     private string Ask(string topic, string name, string? path = null)
     {
         Directory.CreateDirectory(temp);
-        File.WriteAllText(Path.Combine(temp, "s.amplet"), "composition \"s\" { ample 1  tempo 100  master-seed 1 }\n\n"
-            + "sequencer a at 1 for 1 {\n  lanes lane1=lead\n}\n\neq b {\n  from a.lane1 -> audio\n}\n"
-            + "\nmixer m {\n  from b.audio -> audio1\n}\n");
+        File.WriteAllText(Path.Combine(temp, "s.amplet"), "composition \"s\" { ample 1  tempo 100  master-seed 1 }\n\nsequencer a at 1 for 1 {\n  lanes lane1=lead\n}\n\neq b {\n  from a.lane1 -> audio\n}\n\nmixer m {\n  from b.audio -> audio1\n}\n");
         AssistantTools tools = new(temp, StudioSession.FindAmpleRoot());
         JsonObject arguments = new() { ["topic"] = topic, ["name"] = name, ["path"] = path };
         JsonObject request = new() { ["jsonrpc"] = "2.0", ["id"] = 1, ["method"] = "tools/call", ["params"] = new JsonObject { ["name"] = "ample_lookup", ["arguments"] = arguments } };

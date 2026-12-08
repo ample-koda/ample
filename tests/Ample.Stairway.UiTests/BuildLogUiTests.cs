@@ -20,8 +20,8 @@ public sealed class BuildLogUiTests
             TimeSpan.FromSeconds(60),
             TimeSpan.FromMilliseconds(250)).Result;
         Assert.NotNull(summary);
-        Assert.NotNull(studio.Main.FindAllDescendants().FirstOrDefault(e => e.Properties.Name.ValueOrDefault?.StartsWith("Build and play: song.amplet", StringComparison.Ordinal) == true));
+        studio.Need(studio.Main.FindAllDescendants().FirstOrDefault(e => e.Properties.Name.ValueOrDefault?.StartsWith("Build and play: song.amplet", StringComparison.Ordinal) == true));
         // the progress in the status bar is gone when no build runs
-        Assert.True(Retry.WhileFalse(() => studio.FindAnywhere("Build progress") is not { IsOffscreen: false }, TimeSpan.FromSeconds(5), TimeSpan.FromMilliseconds(200)).Result);
+        UiAssert.True(Retry.WhileFalse(() => studio.FindAnywhere("Build progress") is not { IsOffscreen: false }, TimeSpan.FromSeconds(5), TimeSpan.FromMilliseconds(200)).Result);
     }
 }

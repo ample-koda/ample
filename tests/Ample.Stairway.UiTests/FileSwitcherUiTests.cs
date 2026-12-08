@@ -15,10 +15,10 @@ public sealed class FileSwitcherUiTests
         AutomationElement box = Retry.WhileNull(() => studio.FindAnywhere("Open a file of the project"), TimeSpan.FromSeconds(10), TimeSpan.FromMilliseconds(200)).Result
             ?? throw new TimeoutException("the file switcher did not open");
         AutomationElement list = studio.FindAnywhere("Files of the project") ?? throw new InvalidOperationException("no list");
-        Assert.NotNull(Retry.WhileNull(() => list.FindFirstDescendant(studio.By.ByName("song.amplet")), TimeSpan.FromSeconds(10), TimeSpan.FromMilliseconds(200)).Result);
+        studio.Need(Retry.WhileNull(() => list.FindFirstDescendant(studio.By.ByName("song.amplet")), TimeSpan.FromSeconds(10), TimeSpan.FromMilliseconds(200)).Result);
         box.Patterns.Value.Pattern.SetValue("sng");   // letters in order: still the song
-        Assert.NotNull(Retry.WhileNull(() => list.FindFirstDescendant(studio.By.ByName("song.amplet")), TimeSpan.FromSeconds(5), TimeSpan.FromMilliseconds(200)).Result);
+        studio.Need(Retry.WhileNull(() => list.FindFirstDescendant(studio.By.ByName("song.amplet")), TimeSpan.FromSeconds(5), TimeSpan.FromMilliseconds(200)).Result);
         box.Patterns.Value.Pattern.SetValue("zzzz");   // nothing matches
-        Assert.True(Retry.WhileFalse(() => list.FindAllChildren().Length == 0, TimeSpan.FromSeconds(5), TimeSpan.FromMilliseconds(200)).Result);
+        UiAssert.True(Retry.WhileFalse(() => list.FindAllChildren().Length == 0, TimeSpan.FromSeconds(5), TimeSpan.FromMilliseconds(200)).Result);
     }
 }

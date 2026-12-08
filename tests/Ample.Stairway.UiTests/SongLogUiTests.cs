@@ -26,12 +26,12 @@ public sealed class SongLogUiTests
             TimeSpan.FromSeconds(10), TimeSpan.FromMilliseconds(200)).Result
             ?? throw new TimeoutException("View > Song Log did not show the panel");
         // in the window (a named UserControl is not in the UI Automation tree), and the combo box, not its label of the same name
-        Assert.NotNull(studio.Main.FindFirstDescendant(studio.By.ByName("Log level").And(studio.By.ByControlType(ControlType.ComboBox))));
-        Assert.NotNull(studio.Main.FindFirstDescendant(studio.By.ByName("CLI output")));
+        studio.Need(studio.Main.FindFirstDescendant(studio.By.ByName("Log level").And(studio.By.ByControlType(ControlType.ComboBox))));
+        studio.Need(studio.Main.FindFirstDescendant(studio.By.ByName("CLI output")));
         ComboBox assertions = studio.Main.FindFirstDescendant(studio.By.ByName("Assertions").And(studio.By.ByControlType(ControlType.ComboBox)))?.AsComboBox()
             ?? throw new InvalidOperationException("no Assertions switch");
         assertions.Select("on");   // ExpandCollapse and SelectionItem patterns
-        Assert.True(Retry.WhileFalse(() => studio.StatusText().Contains("Assertions: on, for this session only", StringComparison.Ordinal), TimeSpan.FromSeconds(10),
+        UiAssert.True(Retry.WhileFalse(() => studio.StatusText().Contains("Assertions: on, for this session only", StringComparison.Ordinal), TimeSpan.FromSeconds(10),
             TimeSpan.FromMilliseconds(200)).Result, studio.StatusText());
         AssertNoAsterisk(studio);   // the song is not changed by a session switch
     }

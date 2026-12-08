@@ -344,7 +344,18 @@ public sealed class FuseAheadTests
         took.Sort();
         // the shortest of them (the PC is shared and busy, so not every one): a timed WaitOne cannot end before a whole millisecond
         Assert.True(took[0] >= 0.25, "it sleeps: " + string.Join(", ", took));
-        Assert.True(took[0] < 0.9, "300 microseconds are not a millisecond or a timer tick: " + string.Join(", ", took));
+        // a machine whose timer cannot wake sooner than a tick (a VM: 3 ms) is held to what its own plain 1 ms wait takes, so the bound is "not slower than a timed WaitOne"
+        List<double> plain = [];
+        using ManualResetEventSlim never = new(false);
+        for (int i = 0; i < 20; i++)
+        {
+            Stopwatch clock = Stopwatch.StartNew();
+            Assert.False(never.Wait(1));
+            plain.Add(clock.Elapsed.TotalMilliseconds);
+        }
+
+        double bound = Math.Max(0.9, plain.Min());
+        Assert.True(took[0] < bound, $"300 microseconds are not a millisecond or a timer tick (bound {bound:0.00}): " + string.Join(", ", took));
         signal.Set();
         Stopwatch early = Stopwatch.StartNew();
         Assert.True(pause.Wait(1_000_000));

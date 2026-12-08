@@ -4,10 +4,7 @@ using Ample.Core.Abstractions;
 
 namespace Ample.Stairway;
 
-/// <summary>
-/// H5: Build &gt; Export the song audio (Ctrl+R): builds the song, writes the audio to the exports folder with
-/// a modal that shows progress and has a Stop that cancels, then shows the file in the Solution Explorer.
-/// </summary>
+/// <summary>H5: Build &gt; Export the song audio (Ctrl+R): builds the song, writes the audio to the exports folder with a modal that shows progress and has a Stop that cancels, then shows the file in the Solution Explorer.</summary>
 public partial class MainWindow
 {
     private void ExportSongClick(object sender, RoutedEventArgs e) => _ = ExportSongAsync(ActiveSong ?? lastSong);

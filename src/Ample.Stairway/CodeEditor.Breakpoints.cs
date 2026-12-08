@@ -58,7 +58,7 @@ public sealed partial class CodeEditor
         if (dialog.ShowDialog(Window.GetWindow(this)) != true) return;
         if (write(dialog.FileName) is not { Length: > 0 } text)
         {
-            MessageBox.Show(Window.GetWindow(this)!, "Only a file inside the project (not in its private folder) can be inserted.", "Insert File", MessageBoxButton.OK, MessageBoxImage.Information);
+            StudioMessage.Tell(Window.GetWindow(this), "Insert File", "Only a file inside the project (not in its private folder) can be inserted.");
             return;
         }
 
@@ -233,7 +233,7 @@ public sealed partial class CodeEditor
     {
         private static readonly Brush DotBrush = Frozen(0xE5, 0x14, 0x00);
         private static readonly Brush ArrowBrush = Frozen(0xFF, 0xCC, 0x00);
-        private static readonly Pen RingPen = new(Brushes.White, 1.2);
+        private static readonly Pen RingPen = StaticFrozen.Of(new Pen(Brushes.White, 1.2));
         private const double GutterWidth = 16;
 
         protected override Size MeasureOverride(Size availableSize) => new(GutterWidth, 0);

@@ -53,6 +53,30 @@ public sealed class PulseHooksTests
     }
 
     [Fact]
+    public void A_branch_set_again_on_the_frame_the_audio_thread_stands_on_still_comes_in()
+    {
+        // the DJ lap that did not go round: the next lap waited for frame 1000, the audio thread pulled up to 1000 (it stops there for the swap), and
+        // the lap was set again (a Pulse remake) while it sought. The frame was not pulled yet, but the swap took its own lap back: nothing waited,
+        // the old lap ran out and the lane stayed silent.
+        SwapInput swap = new(Constant(1));
+        Assert.True(swap.ComeIn(Constant(2), 1000));
+        int[] got = new int[1400 * 2];
+        Assert.Equal(900, swap.Pull(got, 900));
+        FuseChainVoice again = new(new Level(3, () => Assert.Equal(100, swap.Pull(got.AsSpan(900 * 2), 100))), []);
+        Assert.True(swap.ComeIn(again, 1000));
+        Assert.Equal(1000, swap.Frame);
+        Assert.Equal(200, swap.Pull(got.AsSpan(1000 * 2), 200));
+        Assert.Equal(1, got[999 * 2]);
+        Assert.Equal(3, got[1000 * 2]);   // the lap set again comes in on its frame
+
+        // a branch for the frame the audio thread stands on comes in from that very frame; one for a frame that went by does not
+        Assert.True(swap.ComeIn(Constant(4), 1200));
+        Assert.False(swap.ComeIn(Constant(5), 1199));
+        Assert.Equal(200, swap.Pull(got.AsSpan(1200 * 2), 200));
+        Assert.Equal(4, got[1200 * 2]);
+    }
+
+    [Fact]
     public void H5_a_project_for_clips_knows_its_rate_length_playhead_and_line()
     {
         PulseProject pulse = PulseProject.ForClips(new NoProject(), 48000, 1234, () => 77, () => 88);
@@ -192,9 +216,11 @@ public sealed class PulseHooksTests
         return dir ?? throw new DirectoryNotFoundException("spec");
     }
 
-    private sealed class Level(int value) : IFuseInput
+    // a constant level; onSeek runs on its first seek (the audio thread pulling while a branch is sought off it)
+    private sealed class Level(int value, Action? onSeek = null) : IFuseInput
     {
         private long frame;
+        private Action? seek = onSeek;
 
         public int Channels => 2;
 
@@ -221,7 +247,13 @@ public sealed class PulseHooksTests
         {
         }
 
-        public void SeekTo(long to) => frame = to;
+        public void SeekTo(long to)
+        {
+            frame = to;
+            Action? run = seek;
+            seek = null;
+            run?.Invoke();
+        }
     }
 
     // a project that has nothing (the hooks that do not build)

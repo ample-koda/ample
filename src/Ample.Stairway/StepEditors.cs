@@ -31,6 +31,12 @@ public sealed record StepEditorContext(
 
     /// <summary>Gets a value indicating whether the block plays in a loop now.</summary>
     public bool Looping { get; init; }
+
+    /// <summary>Gets the AMPLE version of the song: the grids are read and written in it (before ample 2, x7 is two steps).</summary>
+    public int Version { get; init; } = Ample.Language.AmpleVersions.Current;
+
+    /// <summary>Gets every parameter the block writes (name and value), for the voice lines of NT12; empty when the caller does not know them.</summary>
+    public IReadOnlyDictionary<string, string> Written { get; init; } = new Dictionary<string, string>();
 }
 
 /// <summary>
@@ -123,7 +129,7 @@ public static class StepEditors
 
         void WriteGrid(string grid) => context.Commit(ShownWrite(current, "pattern", grid, defined));
         void Write(IReadOnlyList<DrumVoice> next) =>
-            WriteGrid(current == DrumPatternSet.Main ? StepPatterns.NameOf(next, width) ?? StepPatterns.FormatDrums(next) : StepPatterns.FormatDrums(next));
+            WriteGrid(current == DrumPatternSet.Main ? StepPatterns.NameOf(next, width) ?? StepPatterns.FormatDrums(next, context.Version) : StepPatterns.FormatDrums(next, context.Version));
         void WriteSet(IReadOnlyList<NamedPattern> patterns, IReadOnlyList<PatternSection> song) =>
             context.Commit([("patterns", DrumPatternSet.FormatPatterns(patterns)), ("song", DrumPatternSet.FormatSong(song))]);
         void ShowPattern(string name)
@@ -135,7 +141,7 @@ public static class StepEditors
 
         string Shown() => StepPatterns.Named.TryGetValue(gridText.Trim(), out string? g) ? g : gridText;
         root.Children.Add(PatternBar(context, defined, sections, current, "kick:" + new string('.', width), Shown, WriteSet, ShowPattern, true));
-        (IReadOnlyList<DrumVoice> voices, string? named, string? error) = StepPatterns.ParseDrums(gridText, width);
+        (IReadOnlyList<DrumVoice> voices, string? named, string? error) = StepPatterns.ParseDrums(gridText, width, context.Version);
         if (error is not null)
         {
             root.Children.Add(Note($"The pattern cannot be shown: {error}."));
@@ -143,6 +149,35 @@ public static class StepEditors
             reset.Click += (_, _) => WriteGrid(current == DrumPatternSet.Main ? "beat-A" : StepPatterns.Named["beat-A"]);
             root.Children.Add(reset);
             return root;
+        }
+
+        // NT12: voice lines (hat = every(1/8) | chance(85%)) are programmed: shown read-only with the steps they make; "Bake to grid" writes them into the pattern
+        // as plain grids and removes the lines in one change (one undo step), the same text as the web (Ample.Language.DrumHelpers.Effective)
+        List<(string Voice, string Expression, int Line)> voiceLines = current != DrumPatternSet.Main ? [] : [.. context.Written
+            .Where(p => Ample.Language.DrumHelpers.IsVoiceLine(p.Value)).Select(p => (p.Key.ToLowerInvariant(), p.Value.TrimStart()[1..].Trim(), 0))];
+        if (voiceLines.Count > 0)
+        {
+            // the lines are evaluated together, as the build does: a line may follow another line's voice
+            string pattern = main.Trim().Length > 0 ? main : "beat-A";
+            IReadOnlyList<(string Voice, string? Grid, int Swing, string? Error)> shown =
+                Ample.Language.DrumHelpers.EvaluateLines(pattern, voiceLines, width, context.BeatsPerBar, context.Version);
+            for (int i = 0; i < voiceLines.Count; i++)
+            {
+                root.Children.Add(Note($"{voiceLines[i].Voice} = {voiceLines[i].Expression}  →  {shown[i].Error ?? shown[i].Grid} (generated)"));
+            }
+
+            Button bake = Small("Bake to grid", "Write the programmed voices into the pattern as plain steps and remove their lines");
+            bake.Click += (_, _) =>
+            {
+                string written = main.Trim().Length > 0 ? main : "beat-A";
+                string baked = Ample.Language.DrumHelpers.Effective(
+                    written, voiceLines, width, context.BeatsPerBar, out List<(string Voice, int Line, string Error)> bakeErrors, context.Version);
+                if (bakeErrors.Count > 0) return;
+                List<(string Name, string Value)> changes = [("pattern", baked)];
+                changes.AddRange(context.Written.Keys.Where(k => Ample.Language.DrumHelpers.IsVoiceLine(context.Written[k])).Select(k => (k, string.Empty)));
+                context.Commit(changes);
+            };
+            root.Children.Add(bake);
         }
 
         DrumKit kit = context.Kit ?? new DrumKit(CommonVoices, false, false);
@@ -461,8 +496,7 @@ public static class StepEditors
             if (DrumPatternSet.Rename(defined, sections, current, name) is not { } renamed)
             {
                 string refused = $"The name {name} is taken or not allowed.";
-                if (Owner() is { } window) MessageBox.Show(window, refused, "Rename pattern", MessageBoxButton.OK, MessageBoxImage.Information);
-                else MessageBox.Show(refused, "Rename pattern", MessageBoxButton.OK, MessageBoxImage.Information);
+                StudioMessage.Tell(Owner(), "Rename pattern", refused);
                 return;
             }
 

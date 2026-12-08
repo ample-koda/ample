@@ -147,7 +147,7 @@ public partial class MainWindow
         if ((ActiveSong ?? lastSong) is not { } song) { Status.Text = "Open a song to debug its build."; return; }
         if (breakpointBook is not { } book) return;
         song.FlushRedux();
-        BuildTicket? ticket = builds.Start(BuildKind.Manual, song);
+        BuildTicket? ticket = builds.Start(BuildKind.Debug, song);
         if (ticket is null) return;
         string text = song.Text, path = song.Path, name = Path.GetFileName(path);
         StopAudio(keepPosition: true);
@@ -169,6 +169,7 @@ public partial class MainWindow
             dbg.SetConditions(file, book.ConditionsOfFile(file));
         }
         debugger = dbg;
+        IReadOnlyList<int> songBreaks = book.LinesOf(Path.GetFullPath(path));
         CancellationTokenRegistration stopWithTicket = ticket.Token.Register(dbg.Abort);
         CancellationTokenSource both = CancellationTokenSource.CreateLinkedTokenSource(ticket.Token, dbg.Token);
         PlayButton.IsEnabled = !builds.ManualBusy;
@@ -184,6 +185,7 @@ public partial class MainWindow
                 outcome = await Task.Run(
                     () =>
                     {
+                        if (songBreaks.Count > 0) WatchBlockLines(current, text, songBreaks, run, dbg);
                         NotePipeline.AmbientDebug.Value = dbg.Hook;   // only the flow of this build sees the hook; the checks of the editors do not
                         return current.BuildAsync(path, text, both.Token, states, run);
                     },
@@ -238,6 +240,20 @@ public partial class MainWindow
             builds.Finish(ticket);
             if (!windowClosed) PlayButton.IsEnabled = !builds.ManualBusy;
         }
+    }
+
+    // the build's thread: a breakpoint on a line of a block makes the build wait when that block starts to render (block expressions are not helper code)
+    private static void WatchBlockLines(StudioSession current, string text, IReadOnlyList<int> lines, BuildRun run, BuildDebugger dbg)
+    {
+        AmpleDocument written = current.Parse(text);
+        BlockBreakpoints stops = new(written.Blocks.Select(b => (b.Name, b.Line, b.CloseLine)), lines);
+        if (stops.Count == 0) return;
+        run.Reported = (block, state) =>
+        {
+            if (stops.Starting(block, state) is not { } line) return;
+            NotePipeline.DebugVariable name = new("block", block, "Text");
+            dbg.Hook(new NotePipeline.DebugStop(0, 0, new SourceSite("song", line, 1, 1), []) { Variables = [name], FrameVariables = [[name]] });
+        };
     }
 
     // the window's thread: the build waits at a statement

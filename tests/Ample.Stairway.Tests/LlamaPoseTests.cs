@@ -13,7 +13,7 @@ public sealed class LlamaPoseTests
     {
         byte[][] pixels = [];
         Exception? failed = null;
-        Thread thread = new(() =>
+        WpfThread.Run(() =>
         {
             try
             {
@@ -24,9 +24,6 @@ public sealed class LlamaPoseTests
                 failed = exception;
             }
         });
-        thread.SetApartmentState(ApartmentState.STA);
-        thread.Start();
-        thread.Join();
         Assert.Null(failed);
         Assert.NotEqual(pixels[0], pixels[1]);
     }

@@ -57,6 +57,8 @@
           <MenuItem Header="Save a cop_y…" Click="SaveCopyClick" />
           <MenuItem Header="Save _all" Command="{x:Static local:MainWindow.SaveAllCommand}" Tag="keys:save-all" />
           <MenuItem Header="_Import MIDI…" Click="ImportMidiClick" AutomationProperties.AutomationId="ImportMidi" />
+          <MenuItem Header="Export as .ample_tx…" Click="ExportTxClick" AutomationProperties.AutomationId="ExportTx" />
+          <MenuItem Header="Import .amplet_x…" Click="ImportTxClick" AutomationProperties.AutomationId="ImportTx" />
           <MenuItem Header="_Close" Command="{x:Static ApplicationCommands.Close}" Tag="keys:close" />
           <Separator />
           <MenuItem Header="E_xit" Click="ExitClick" InputGestureText="Alt+F4" />
@@ -203,7 +205,8 @@
         <Button x:Name="PlayButton" DockPanel.Dock="Left" Style="{StaticResource ToolButton}" Click="BuildAndPlayClick" ToolTip="Build the song and play it (F5)">
           <StackPanel Orientation="Horizontal">
             <TextBlock Style="{StaticResource ToolIcon}" Text="&#xE768;" Foreground="#89D185" />
-            <TextBlock Text="Build and play" VerticalAlignment="Center" />
+            <!-- one width for the three names, so the buttons beside it stay where they are -->
+            <TextBlock x:Name="PlayLabel" Text="Build and play" MinWidth="88" TextAlignment="Center" VerticalAlignment="Center" />
           </StackPanel>
         </Button>
         <ToggleButton x:Name="FuseModeButton" DockPanel.Dock="Left" Style="{StaticResource ToolToggle}" Click="ModeClick"
@@ -315,6 +318,11 @@
           <Path Data="M 12,4 L 4,12 M 12,8 L 8,12" Stroke="#99FFFFFF" StrokeThickness="1.5" VerticalAlignment="Bottom" Margin="0,0,0,2"
                 HorizontalAlignment="Center" IsHitTestVisible="False" />
         </Grid>
+        <!-- the Pulse mode of the active song, as its icon (MainWindow.PulseMode.cs) -->
+        <Border x:Name="PulseModeBox" DockPanel.Dock="Right" Margin="12,0,0,0" />
+        <TextBlock x:Name="SeekNote" DockPanel.Dock="Right" Margin="12,0,0,0" Foreground="White" VerticalAlignment="Center" Visibility="Collapsed" />
+        <!-- shown when the sample check of the project checks less (MainWindow.SampleCheck.cs) -->
+        <Border x:Name="SampleCheckBox" DockPanel.Dock="Right" Margin="12,0,0,0" />
         <TextBlock x:Name="Status" Text="Starting…" Foreground="White" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" />
       </DockPanel>
     </Border>

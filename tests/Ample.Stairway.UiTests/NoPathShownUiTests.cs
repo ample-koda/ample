@@ -10,7 +10,7 @@ public sealed class NoPathShownUiTests
         studio.WaitForTab("song.amplet");
         string[] names = [.. studio.Main.FindAllDescendants().Select(e => e.Properties.Name.ValueOrDefault ?? string.Empty)];
         Assert.DoesNotContain(names, n => n.Contains(studio.ScratchFolder, StringComparison.OrdinalIgnoreCase));
-        Assert.DoesNotContain(names, n => n.Contains("\\Users\\",StringComparison.OrdinalIgnoreCase) || n.Contains("AppData", StringComparison.OrdinalIgnoreCase));
+        Assert.DoesNotContain(names, n => n.Contains("\\Users\\", StringComparison.OrdinalIgnoreCase) || n.Contains("AppData", StringComparison.OrdinalIgnoreCase));
         Assert.Contains(names, n => n == "song.amplet");   // the name of the file is shown instead
     }
 }

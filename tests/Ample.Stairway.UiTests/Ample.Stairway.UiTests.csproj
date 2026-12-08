@@ -13,6 +13,7 @@
     <PackageReference Include="xunit.runner.visualstudio" PrivateAssets="all" />
     <PackageReference Include="FlaUI.Core" />
     <PackageReference Include="FlaUI.UIA3" />
-    <ProjectReference Include="../../src/Ample.Stairway/Ample.Stairway.csproj" />
+    <!-- the tests cover Perform and Pulse too, so the Studio is built with them (src/Ample.Stairway/Experimental.cs) -->
+    <ProjectReference Include="../../src/Ample.Stairway/Ample.Stairway.csproj" AdditionalProperties="Experimental=true" />
   </ItemGroup>
 </Project>

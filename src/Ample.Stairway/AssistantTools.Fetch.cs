@@ -56,15 +56,16 @@ public sealed partial class AssistantTools
         http.DefaultRequestHeaders.UserAgent.ParseAdd("AMPLE/1.0");
         try
         {
-            string body = Encoding.UTF8.GetString(await ReadAsync(http, licence, MaxPageBytes).ConfigureAwait(false));
+            (byte[] pageBytes, Uri landed) = await ReadAsync(http, licence, MaxPageBytes).ConfigureAwait(false);
+            string body = Encoding.UTF8.GetString(pageBytes);
             (bool ok, string name, string evidence) = SampleLicence.Check(body);
             if (!ok) throw new ArgumentException($"Not fetched: {name} on that page. Only CC0 or public domain.");
             // the licence read on the page counts for the file only when the page offers that file (the rule of the server): a CC0 page of one sound must not release another
-            if (!SampleLicence.Links(body, file))
+            if (!SampleLicence.Links(body, landed, file))   // the page that was read, after redirects
             {
                 throw new ArgumentException("That page does not link this file, so its licence may be of another sound. Give the file that the page offers.");
             }
-            byte[] data = await ReadAsync(http, file, AssistantWorkspace.MaxFetchedBytes).ConfigureAwait(false);
+            (byte[] data, _) = await ReadAsync(http, file, AssistantWorkspace.MaxFetchedBytes).ConfigureAwait(false);
             if (data.Length < 512) throw new ArgumentException("The file is empty or not audio.");
 
             string saved = SampleLicence.FileName(title.Trim().Length > 0 ? title : Path.GetFileNameWithoutExtension(file.AbsolutePath), extension);
@@ -85,7 +86,7 @@ public sealed partial class AssistantTools
     }
 
     // at most `limit` bytes, and only when the answer still comes from one of the sample sites after its redirects
-    private static async Task<byte[]> ReadAsync(HttpClient http, Uri address, int limit)
+    private static async Task<(byte[] Data, Uri Landed)> ReadAsync(HttpClient http, Uri address, int limit)
     {
         using HttpResponseMessage response = await http.GetAsync(address, HttpCompletionOption.ResponseHeadersRead).ConfigureAwait(false);
         if (!response.IsSuccessStatusCode || response.RequestMessage?.RequestUri is not { } landed || !SampleLicence.AllowedHost(landed))
@@ -104,6 +105,6 @@ public sealed partial class AssistantTools
             if (bytes.Length > limit) throw new ArgumentException("It is larger than allowed.");
         }
 
-        return bytes.ToArray();
+        return (bytes.ToArray(), landed);
     }
 }

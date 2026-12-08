@@ -177,4 +177,13 @@ public sealed class SongLanguageTests
         Assert.Equal(names.OrderBy(n => n.At.Line).ThenBy(n => n.At.Col).Select(n => n.At), names.Select(n => n.At));
         Assert.Equal(names.Count, names.Select(n => (n.At.Line, n.At.Col)).Distinct().Count());
     }
+
+    [Fact]
+    public void The_Studio_quick_fix_writes_self_on_for_a_choke_without_a_value()
+    {
+        const string Text = "composition \"c\" { ample 1  tempo 120  master-seed 1 }\n\nsampler p at 1 for 1 {\n  zone 1 { file samples/a.wav }\n  choke { self }\n}\n";
+        using IDisposable gate = SyntaxGate.Use(SyntaxGate.Implemented);
+        CodeAction action = Assert.Single(Make().Actions(Text, 5, 5), a => a.Title == "Write \"self on\"");
+        Assert.Contains("  choke { self on }", action.NewText, StringComparison.Ordinal);
+    }
 }

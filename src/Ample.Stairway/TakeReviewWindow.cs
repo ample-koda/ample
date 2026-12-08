@@ -168,10 +168,10 @@ public sealed class TakeReviewWindow : Window
     // the strip: the bars, the chosen range, and every note as a short bar at its pitch
     private sealed class TakeStrip(TakeReviewWindow owner) : FrameworkElement
     {
-        private static readonly Brush Back = new SolidColorBrush(StudioTheme.Rgb(0x25, 0x25, 0x26));
-        private static readonly Brush Chosen = new SolidColorBrush(StudioTheme.Argb(0x2E, 0xFF, 0xFF, 0xFF));
-        private static readonly Brush NoteBrush = new SolidColorBrush(StudioTheme.Rgb(0x37, 0x94, 0xFF));
-        private static readonly Pen BarLine = new(new SolidColorBrush(StudioTheme.Argb(0x33, 0xFF, 0xFF, 0xFF)), 1);
+        private static readonly Brush Back = StaticFrozen.Of(new SolidColorBrush(StudioTheme.Rgb(0x25, 0x25, 0x26)));
+        private static readonly Brush Chosen = StaticFrozen.Of(new SolidColorBrush(StudioTheme.Argb(0x2E, 0xFF, 0xFF, 0xFF)));
+        private static readonly Brush NoteBrush = StaticFrozen.Of(new SolidColorBrush(StudioTheme.Rgb(0x37, 0x94, 0xFF)));
+        private static readonly Pen BarLine = StaticFrozen.Of(new Pen(new SolidColorBrush(StudioTheme.Argb(0x33, 0xFF, 0xFF, 0xFF)), 1));
         private int? dragStart;
         private bool moved;
 

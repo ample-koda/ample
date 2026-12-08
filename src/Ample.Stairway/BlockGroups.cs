@@ -7,7 +7,8 @@ namespace Ample.Stairway;
 /// <param name="Id">The id (group-N).</param>
 /// <param name="Title">The title.</param>
 /// <param name="Members">The blocks in it.</param>
-public sealed record BoardGroup(string Id, string Title, IReadOnlyList<string> Members);
+/// <param name="Collapsed">True when the board shows the group as one card (B4); a file from before this field reads as false.</param>
+public sealed record BoardGroup(string Id, string Title, IReadOnlyList<string> Members, bool Collapsed = false);
 
 /// <summary>The lines of a group to the blocks outside it: what comes in and what goes out (the ports of the group on the web).</summary>
 /// <param name="Ins">The links from outside to a member.</param>
@@ -55,6 +56,24 @@ public static class BlockGroups
         if (groups.All(g => g.Id != id)) return (null, "That group no longer exists.");
         if (groups.Any(g => g.Id != id && string.Equals(g.Title, clean, StringComparison.OrdinalIgnoreCase))) return (null, "Another group has that title.");
         return ([.. groups.Select(g => g.Id == id ? g with { Title = clean } : g)], null);
+    }
+
+    /// <summary>Collapses a group to one card on the board, or expands it again (B4).</summary>
+    /// <param name="groups">The groups now.</param>
+    /// <param name="id">The group.</param>
+    /// <param name="collapsed">True to collapse.</param>
+    /// <returns>The new groups (the same ones when the group is unknown).</returns>
+    public static IReadOnlyList<BoardGroup> SetCollapsed(IReadOnlyList<BoardGroup> groups, string id, bool collapsed) =>
+        [.. (groups ?? []).Select(g => g.Id == id ? g with { Collapsed = collapsed } : g)];
+
+    /// <summary>The board of a song with its collapsed groups drawn as one card each (B4).</summary>
+    /// <param name="graph">The whole graph.</param>
+    /// <param name="groups">The groups (pruned to the blocks of the song).</param>
+    /// <returns>The graph the board shows.</returns>
+    public static BlockGraph WithCards(BlockGraph graph, IReadOnlyList<BoardGroup> groups)
+    {
+        ArgumentNullException.ThrowIfNull(graph);
+        return graph.WithGroupCards([.. (groups ?? []).Where(g => g.Collapsed).Select(g => (g.Id, g.Title, g.Members))]);
     }
 
     /// <summary>Removes a group (its blocks stay where they are).</summary>

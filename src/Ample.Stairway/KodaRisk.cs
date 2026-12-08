@@ -182,9 +182,7 @@ public sealed class LiveChange
                 else
                 {
                     Directory.CreateDirectory(Path.GetDirectoryName(target)!);
-                    string temp = target + ".assistant-tmp";
-                    File.WriteAllBytes(temp, old);
-                    File.Move(temp, target, overwrite: true);
+                    AtomicFile.WriteNew(target, old, overwrite: true);   // never a fixed temporary name in the project (issue #1841)
                 }
 
                 restored.Add(relative);

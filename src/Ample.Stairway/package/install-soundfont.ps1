@@ -1,6 +1,6 @@
 # Installs the General MIDI SoundFont that AMPLE uses for gm blocks (MuseScore General, MIT licence, about 205 MB)
 # into %LOCALAPPDATA%\ample\audio-packs\licensed\musescore-general (or $env:AMPLE_HOME\audio-packs\...), where the engine looks for it.
-# The font is checked against the SHA-256 that AMPLE pins (src/Ample.Cli/PackInstall.cs); a file that does not match is never kept.
+# The font is checked against the SHA-256 that AMPLE pins (src/Ample.Engine/Library/PackInstall.cs); a file that does not match is never kept.
 # Run: pwsh -File install-soundfont.ps1   (Windows PowerShell 5.1 works too)
 [CmdletBinding()]
 param([switch]$Mirror)

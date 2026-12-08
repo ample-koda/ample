@@ -3,6 +3,7 @@ using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Input;
 using System.Windows.Media;
+using System.Windows.Media.Animation;
 using Ample.Language;
 
 namespace Ample.Stairway;
@@ -113,7 +114,10 @@ public sealed partial class PlaylistView : FrameworkElement
     private WavePyramid? masterWave;
     private double waveTempo = 120;
     private StreamGeometry? masterShape;
-    private (Rect Box, int Level, double Scroll, double Width) masterShapeKey;
+    private StreamGeometry? freshShape;
+    private double solidPart = 1, readPart = 1;   // how far the master was read before the last part came, and now
+    private SolidColorBrush? freshFill;
+    private (Rect Box, int Level, double Scroll, double Width, double Solid, double Read) masterShapeKey;
 
     private string? selectedLine;     // the key of the chosen line
     private (string Block, int Index)? selectedClip;
@@ -123,6 +127,7 @@ public sealed partial class PlaylistView : FrameworkElement
     /// <summary>Initializes a new instance of the <see cref="PlaylistView"/> class.</summary>
     public PlaylistView()
     {
+        AddVisualChild(head);
         Focusable = true;
         ClipToBounds = true;
         FocusVisualStyle = null;
@@ -158,6 +163,36 @@ public sealed partial class PlaylistView : FrameworkElement
 
     /// <summary>A block is shown in the source (double click on a block of an open chain, Shift+Enter).</summary>
     public event Action<string>? BlockOpened;
+
+    private (string State, IReadOnlyDictionary<string, double> Levels)? stateOverlay;
+
+    /// <summary>Shows a state of the game score on the lines (plan L2): a line whose layers are all silent in it is dimmed, the others show their level.</summary>
+    /// <param name="state">The state, or null to show none.</param>
+    /// <param name="levelsByBlock">The level of each layer's block in that state.</param>
+    public void SetStateOverlay(string? state, IReadOnlyDictionary<string, double>? levelsByBlock)
+    {
+        stateOverlay = state is not null && levelsByBlock is not null ? (state, levelsByBlock) : null;
+        InvalidateVisual();
+    }
+
+    // the level of a line in the shown state: the highest level of the layers whose block is on the line (null when no layer is)
+    private double? StateLevel(PlaylistLine line)
+    {
+        if (stateOverlay is not { } o) return null;
+        double? best = null;
+        foreach (string block in line.Blocks.Concat(line.Sources.SelectMany(s => s.Pre)))
+        {
+            if (o.Levels.TryGetValue(block, out double level)) best = Math.Max(best ?? 0, level);
+        }
+
+        return best;
+    }
+
+    /// <summary>Raised to open the States of the project's game score (plan L2).</summary>
+    public event Action? StatesRequested;
+
+    /// <summary>Gets or sets whether the project has a game score (the menu offers its States then).</summary>
+    public Func<bool>? HasGameScore { get; set; }
 
     /// <summary>The chosen block changed (the clip's block, or the block a line is named after).</summary>
     public event Action<string?>? SelectionChanged;
@@ -426,9 +461,48 @@ public sealed partial class PlaylistView : FrameworkElement
     {
         ArgumentNullException.ThrowIfNull(peaks);
         masterWave = peaks.TryGetValue(string.Empty, out WavePeaks? master) && master.Columns >= 2 ? new WavePyramid(master) : null;
+        // the part that is new since the last call fades in: a take that is still being read grows softly instead of in hard steps
+        double read = master?.ReadPart ?? 1;
+        solidPart = masterWave is null || read < readPart ? 0 : readPart;
+        readPart = masterWave is null ? 1 : read;
+        if (readPart > solidPart)
+        {
+            freshFill = ((SolidColorBrush)WaveFill).Clone();
+            freshFill.BeginAnimation(Brush.OpacityProperty, new DoubleAnimation(0, 1, TimeSpan.FromMilliseconds(300)) { FillBehavior = FillBehavior.HoldEnd });
+        }
+
         waveTempo = builtTempo > 0 && double.IsFinite(builtTempo) ? builtTempo : 120;
         masterShape = null;
         InvalidateVisual();
+    }
+
+    // the playhead on its own layer, drawn over the rows
+    private readonly DrawingVisual head = new();
+
+    /// <inheritdoc/>
+    protected override int VisualChildrenCount => 1;
+
+    /// <inheritdoc/>
+    protected override Visual GetVisualChild(int index) => index == 0 ? head : throw new ArgumentOutOfRangeException(nameof(index));
+
+    private void DrawHead()
+    {
+        using DrawingContext dc = head.RenderOpen();
+        double w = ActualWidth, h = ActualHeight;
+        if (playBar is not { } now || w <= 0 || h <= 0) return;
+        double x = BarX(now - 1);
+        if (x < HeaderWidth || x > w) return;
+        dc.DrawLine(PlayheadPen, new Point(x, RulerHeight), new Point(x, h));
+        StreamGeometry mark = new();
+        using (StreamGeometryContext g = mark.Open())
+        {
+            g.BeginFigure(new Point(x - 5, RulerHeight - 8), true, true);
+            g.LineTo(new Point(x + 5, RulerHeight - 8), true, false);
+            g.LineTo(new Point(x, RulerHeight), true, false);
+        }
+
+        mark.Freeze();
+        dc.DrawGeometry(TextBrush, null, mark);
     }
 
     /// <summary>Sets the bar that plays now (1-based, with a fraction), or null.</summary>
@@ -437,7 +511,7 @@ public sealed partial class PlaylistView : FrameworkElement
     {
         if (playBar is null && bar is null) return;
         playBar = bar;
-        InvalidateVisual();
+        DrawHead();   // only the playhead layer: a full render of every row and the waveform on each tick made the Studio lag
     }
 
     /// <summary>Sets or clears the loop range without raising <see cref="LoopChanged"/>.</summary>
@@ -613,6 +687,7 @@ public sealed partial class PlaylistView : FrameworkElement
     /// <inheritdoc/>
     protected override void OnRender(DrawingContext dc)
     {
+        DrawHead();
         double w = ActualWidth, h = ActualHeight;
         if (w <= 0 || h <= 0) return;
         double dpi = VisualTreeHelper.GetDpi(this).PixelsPerDip;
@@ -653,7 +728,14 @@ public sealed partial class PlaylistView : FrameworkElement
             {
                 case RowKind.Line when row.Line is { } line:
                     DrawClips(dc, row, line, w, dpi);
-                    if (!heard.Contains(line.Id)) dc.DrawRectangle(SilentVeil, null, new Rect(HeaderWidth, top, areaWidth, row.Height));   // a line the preview leaves out
+                    if (!heard.Contains(line.Id)) dc.DrawRectangle(SilentVeil, null, new Rect(HeaderWidth, top, areaWidth, row.Height));
+                    if (StateLevel(line) is { } level && stateOverlay is { } shownState)
+                    {
+                        if (level <= 0) dc.DrawRectangle(SilentVeil, null, new Rect(HeaderWidth, top, areaWidth, row.Height));   // silent in the state
+                        string mark = string.Create(CultureInfo.InvariantCulture, $"{shownState.State}: {level:0.##}");
+                        dc.DrawText(Text(mark, SmallFace, 10, level > 0 ? TextBrush : Muted, dpi, 160), new Point(HeaderWidth + 4, top + 2));
+                    }
+   // a line the preview leaves out
                     break;
                 case RowKind.Sub when row.Line is { } line && row.Block is { } block:
                     DrawSubBar(dc, row, line, block, w, dpi);
@@ -665,12 +747,6 @@ public sealed partial class PlaylistView : FrameworkElement
                     DrawMaster(dc, row, w, dpi);
                     break;
             }
-        }
-
-        if (playBar is { } now)
-        {
-            double x = BarX(now - 1);
-            if (x >= HeaderWidth && x <= w) dc.DrawLine(PlayheadPen, new Point(x, RulerHeight), new Point(x, h));
         }
 
         dc.Pop();
@@ -809,13 +885,17 @@ public sealed partial class PlaylistView : FrameworkElement
         double left = Math.Max(box.Left, HeaderWidth), right = Math.Min(box.Right, w);
         if (right - left < 2) return;
         int level = wave.LevelFor(seconds, box.Width);
-        if (masterShape is null || masterShapeKey != (box, level, scrollBars, w))
+        if (masterShape is null || masterShapeKey != (box, level, scrollBars, w, solidPart, readPart))
         {
-            masterShape = TimelineView.ClipShape(wave, level, 0, seconds, box, left, right);   // kept until the box, the zoom or the scroll changes
-            masterShapeKey = (box, level, scrollBars, w);
+            double solidX = box.Left + (solidPart * box.Width), readX = box.Left + (readPart * box.Width);
+            masterShape = TimelineView.ClipShape(wave, level, 0, seconds, box, left, Math.Max(left, Math.Min(right, solidX)));   // kept until the box, the zoom, the scroll or the read part changes
+            freshShape = readPart > solidPart && Math.Min(right, readX) > Math.Max(left, solidX)
+                ? TimelineView.ClipShape(wave, level, 0, seconds, box, Math.Max(left, solidX), Math.Min(right, readX)) : null;
+            masterShapeKey = (box, level, scrollBars, w, solidPart, readPart);
         }
 
         dc.DrawGeometry(WaveFill, null, masterShape);
+        if (freshShape is not null && freshFill is not null) dc.DrawGeometry(freshFill, null, freshShape);
     }
 
     private void DrawRuler(DrawingContext dc, double w, double dpi, int label, int firstBar, int lastBar)
@@ -849,19 +929,6 @@ public sealed partial class PlaylistView : FrameworkElement
             if (x2 > x1) dc.DrawRectangle(LoopBar, null, new Rect(x1, RulerHeight - 6, x2 - x1, 6));
         }
 
-        if (playBar is { } head && BarX(head - 1) is var hx && hx >= HeaderWidth && hx <= w)
-        {
-            StreamGeometry mark = new();
-            using (StreamGeometryContext g = mark.Open())
-            {
-                g.BeginFigure(new Point(hx - 5, RulerHeight - 8), true, true);
-                g.LineTo(new Point(hx + 5, RulerHeight - 8), true, false);
-                g.LineTo(new Point(hx, RulerHeight), true, false);
-            }
-
-            mark.Freeze();
-            dc.DrawGeometry(TextBrush, null, mark);
-        }
 
         dc.Pop();
         dc.DrawText(Text("Sections", SmallFace, 10, Muted, dpi, NameWidth - 12), new Point(8, 1));
@@ -1557,7 +1624,8 @@ public sealed partial class PlaylistView : FrameworkElement
             (soloed.Contains(key) ? "Take the solo away (preview)" : "Solo (preview)", Keys("pl-solo"), true, () => ToggleSolo(line.Id)),
             ("Hear the preview", Keys("pl-hear"), true, () => PreviewRequested?.Invoke(MutedLines, SoloedLines)),
             ("Play this line on its own", string.Empty, line.TakeBlock is not null, () => { if (line.TakeBlock is { } b) ClipPlayRequested?.Invoke(b); }),
-            ("Show in the source editor", string.Empty, line.NameBlock.Length > 0, () => BlockOpened?.Invoke(line.NameBlock)));
+            ("Show in the source editor", string.Empty, line.NameBlock.Length > 0, () => BlockOpened?.Invoke(line.NameBlock)),
+            ("Game score states...", string.Empty, HasGameScore?.Invoke() == true, () => StatesRequested?.Invoke()));
         if (line.TakeBlock is { } last && menuOpen is { } menu)
         {
             menu.Items.Insert(1, EffectsItem("Add an effect at the end of the chain", last));   // the effect goes before the bus

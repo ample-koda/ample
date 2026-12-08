@@ -13,6 +13,11 @@ public sealed class RollKeysTests
     [InlineData(Key.D, ModifierKeys.Control, "roll-duplicate")]
     [InlineData(Key.Q, ModifierKeys.Control, "roll-quantize")]
     [InlineData(Key.S, ModifierKeys.None, "roll-split")]
+    [InlineData(Key.Up, ModifierKeys.Alt, "roll-chord-inversion-up")]
+    [InlineData(Key.Down, ModifierKeys.Alt, "roll-chord-inversion-down")]
+    [InlineData(Key.D2, ModifierKeys.Alt, "roll-chord-drop2")]
+    [InlineData(Key.Up, ModifierKeys.Alt | ModifierKeys.Shift, "roll-chord-open")]
+    [InlineData(Key.Down, ModifierKeys.Alt | ModifierKeys.Shift, "roll-chord-close")]
     public void The_roll_finds_its_keys_and_the_window_never_runs_them(Key key, ModifierKeys modifiers, string id)
     {
         KeyChord chord = new(key, modifiers);

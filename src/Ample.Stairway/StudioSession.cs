@@ -249,11 +249,17 @@ public sealed partial class StudioSession : IDisposable, IFuseProject
     /// </summary>
     public IReadOnlyDictionary<string, string> ObservationSession { get; set; } = new Dictionary<string, string>(StringComparer.Ordinal);
 
+    // the plugins installed on this computer, known to the checks; a build without plugins has none
+    partial void ExtendModules(Ample.Engine.Modules.ModuleService modules);
+
+    partial void ExtendParse(Ample.Engine.Modules.ModuleService modules, ParseOptions options);
+
     // the module service of this project with the session layer of the observation options (every check and build reads them)
     private Ample.Engine.Modules.ModuleService Modules()
     {
         Ample.Engine.Modules.ModuleService modules = Ample.Engine.Modules.ModuleService.WithUserLibrary(ProjectRoot, Clock);
         modules.ObservationSession = ObservationSession;
+        ExtendModules(modules);
         return modules;
     }
 
@@ -261,7 +267,7 @@ public sealed partial class StudioSession : IDisposable, IFuseProject
     public AmpleDocument ParseForPlay(string text)
     {
         using Ample.Engine.Modules.ModuleService modules = Modules();
-        return modules.ParseExpanded(text, Spec);
+        return AmpleVersions.ForBuild(modules.ParseExpanded(text, Spec));   // an older song plays as the build reads it
     }
 
     /// <summary>The song as written (no component expansion): the board shows these blocks and a move edits this text.</summary>
@@ -273,8 +279,9 @@ public sealed partial class StudioSession : IDisposable, IFuseProject
         // instance know them
         using Ample.Engine.Modules.ModuleService modules = Modules();
         (IReadOnlyList<ComponentDefinition> components, _) = modules.ComponentsForEditors(text, Spec);
-        ParseOptions options = new();
+        ParseOptions options = new() { Experimental = modules.ProjectExperimental };   // the project setting experimental, as in the CLI and the server
         if (components.Count > 0) options.Components = components;
+        ExtendParse(modules, options);
         return Parser.Parse(text, Spec, options);
     }
 
@@ -308,6 +315,41 @@ public sealed partial class StudioSession : IDisposable, IFuseProject
         using Ample.Engine.Modules.ModuleService modules = Modules();
         (ComponentDefinition def, AudioGraph graph) = Ample.Engine.Modules.ComponentCatalog.GraphOf(modules, text, Spec, block);
         return ($"{def.Name} {def.Version}: {block}", ComponentMenus.GraphLines(graph, block));
+    }
+
+    /// <summary>What embedding the component of a block in the song would do; nothing is changed (B8).</summary>
+    /// <param name="text">The song text.</param>
+    /// <param name="block">The instance.</param>
+    /// <param name="whole">True for the whole source module.</param>
+    /// <returns>The preview.</returns>
+    public Ample.Language.EmbeddingPreview PreviewEmbed(string text, string block, bool whole)
+    {
+        using Ample.Engine.Modules.ModuleService modules = Modules();
+        return ComponentSourceActions.PreviewEmbed(modules, text, Spec, block, whole);
+    }
+
+    /// <summary>The song text with the component of a block embedded (B8).</summary>
+    /// <param name="text">The song text.</param>
+    /// <param name="block">The instance.</param>
+    /// <param name="whole">True for the whole source module.</param>
+    /// <returns>The edit.</returns>
+    public Ample.Language.ComponentEditResult EmbedComponent(string text, string block, bool whole)
+    {
+        using Ample.Engine.Modules.ModuleService modules = Modules();
+        return ComponentSourceActions.Embed(modules, text, Spec, block, whole);
+    }
+
+    /// <summary>The song text using the template source again for an embedded component (B8).</summary>
+    /// <param name="text">The song text.</param>
+    /// <param name="block">The instance.</param>
+    /// <returns>The edit.</returns>
+    public Ample.Language.ComponentEditResult UseTemplateSource(string text, string block)
+    {
+        using Ample.Engine.Modules.ModuleService modules = Modules();
+        ComponentFamilyOf? family = ComponentMenus.FamilyOf(modules, text, Spec, block);
+        return family is null
+            ? new Ample.Language.ComponentEditResult(false, text, $"{block} is not an instance of a component.")
+            : ComponentSourceActions.UseTemplate(modules, text, Spec, family);
     }
 
     private readonly Dictionary<string, (string Stamp, IReadOnlyList<ComponentEntry> Entries)> componentFiles = new(StringComparer.OrdinalIgnoreCase);
@@ -471,6 +513,7 @@ public sealed partial class StudioSession : IDisposable, IFuseProject
             string message = $"Built in {seconds} s ({report.Hits} from the cache, {report.Misses} rendered){note}.";
             Stream audio = bank.OpenDataSeekable(data.DataId, CreateScratch, cancellationToken);
             LastMasterTakeId = report.MasterTakeId;   // M10: what "Analyse the master" looks at
+            lastReductions = ReductionData(doc, report, bank);
             return new BuildOutcome(audio, message, LaneSources(doc, report, bank), WaveSources(report, bank, data.DataId), doc.ParsedAt, doc.Observations, report.MasterTakeId);
         }
         finally
@@ -565,6 +608,35 @@ public sealed partial class StudioSession : IDisposable, IFuseProject
         }
 
         return full;
+    }
+
+    private Dictionary<string, string> lastReductions = new(StringComparer.Ordinal);
+
+    // the data of the reduction output of each compressor with sections in a built song (compressor 2.0)
+    private static Dictionary<string, string> ReductionData(AmpleDocument doc, BuildReport report, Takebank bank)
+    {
+        Dictionary<string, string> found = new(StringComparer.Ordinal);
+        foreach (BlockNode block in doc.Blocks.Where(b => b.Type is "compressor" or "limiter" or "gate" && b.Sections.Count > 0))
+        {
+            if (report.Blocks.FirstOrDefault(b => b.Block == block.Name)?.TakeId is not { } takeId) continue;
+            if (bank.GetTake(takeId).Data.FirstOrDefault(d => d.Role == "reduction") is { } data) found[block.Name] = data.DataId;
+        }
+
+        return found;
+    }
+
+    /// <summary>Reads the <c>reduction</c> curves of the compressors with sections of the last build (the compressor panel draws the played reduction from them).</summary>
+    /// <returns>The curves by block name.</returns>
+    public Dictionary<string, ControlLine> ReductionCurves()
+    {
+        Takebank bank = Takebank.Open(Fs, Clock, ProjectRoot);
+        Dictionary<string, ControlLine> result = new(StringComparer.Ordinal);
+        foreach ((string block, string dataId) in lastReductions)
+        {
+            if (ReadControl(bank, dataId) is { } line) result[block] = line;
+        }
+
+        return result;
     }
 
     /// <summary>The take data behind each input lane of the mixers and buses of a built song: the data of the source block that has the lane's output as its role.</summary>
@@ -731,7 +803,7 @@ public sealed partial class StudioSession : IDisposable, IFuseProject
             if (doc.Diagnostics.Any(d => d.Severity == Severity.Error)) return null;
             Guid projectId = await ProjectIdForBuildAsync(cancellationToken).ConfigureAwait(false);
             Takebank bank = Takebank.Open(Fs, Clock, ProjectRoot);
-            BuildEngine engine = new(bank, Spec, projectId, ProjectRoot);
+            BuildEngine engine = new(bank, Spec, projectId, ProjectRoot) { ShowProjectPaths = true };
             System.Collections.Concurrent.ConcurrentDictionary<string, byte[]> data = new(StringComparer.Ordinal);
             string[] blocks = [.. notes.Select(n => n.Block).Distinct(StringComparer.Ordinal).Where(b => doc.Blocks.Any(x => x.Name == b && !x.Skipped))];
             ILookup<string, string> outputs = notes.ToLookup(n => n.Block, n => n.Output, StringComparer.Ordinal);
@@ -940,7 +1012,7 @@ public sealed partial class StudioSession : IDisposable, IFuseProject
 
     private readonly Dictionary<string, WavePeaks?> waveCache = new(StringComparer.Ordinal);   // by take data id: a take never changes, so its waveform is kept (null: not sound)
 
-    private readonly Dictionary<string, WavePeaks?> fineCache = new(StringComparer.Ordinal);   // fine waveforms of single blocks for the player strip
+    private readonly RecentCache<WavePeaks?> fineCache = new(8);   // fine waveforms of single blocks for the player strip
 
     /// <summary>
     /// Builds one block (from the cache when nothing changed) and gives the data of one of its outputs, with the song's length in bars: the musical data a live
@@ -964,7 +1036,7 @@ public sealed partial class StudioSession : IDisposable, IFuseProject
             if (doc.Diagnostics.FirstOrDefault(d => d.Severity == Severity.Error) is { } error) return (null, 0, $"Not built: {error.Code} line {error.Line}: {error.Message}");
             Guid projectId = await ProjectIdForBuildAsync(cancellationToken).ConfigureAwait(false);
             Takebank bank = Takebank.Open(Fs, Clock, ProjectRoot);
-            BuildEngine engine = new(bank, Spec, projectId, ProjectRoot);
+            BuildEngine engine = new(bank, Spec, projectId, ProjectRoot) { ShowProjectPaths = true };
             BuildReport report = await engine.BuildAsync(doc,
                 await WithPluginsAsync(doc, new BuildOptions("bake", null, block), cancellationToken).ConfigureAwait(false),
                 cancellationToken).ConfigureAwait(false);
@@ -1002,16 +1074,16 @@ public sealed partial class StudioSession : IDisposable, IFuseProject
         ArgumentNullException.ThrowIfNull(source);
         lock (fineCache)
         {
-            if (fineCache.TryGetValue(source.DataId, out WavePeaks? known)) return known;
+            if (fineCache.TryGet(source.DataId, out WavePeaks? known)) return known;
         }
 
+        cancellationToken.ThrowIfCancellationRequested();
         Takebank bank = Takebank.Open(Fs, Clock, ProjectRoot);
         using Stream data = bank.OpenDataSeekable(source.DataId, CreateScratch, cancellationToken);
         WavePeaks? peaks = WavePeaks.Compute(data, MasterColumns, cancellationToken, MasterColumns);
         lock (fineCache)
         {
-            if (fineCache.Count >= 8) fineCache.Clear();   // a few blocks are enough: clicking through a board reads each again later
-            fineCache[source.DataId] = peaks;
+            fineCache.Set(source.DataId, peaks);   // a few blocks are enough: the ones looked at last stay
         }
 
         return peaks;
@@ -1021,9 +1093,11 @@ public sealed partial class StudioSession : IDisposable, IFuseProject
     /// <param name="sources">The sources of <see cref="BuildOutcome.Waves"/>.</param>
     /// <param name="cancellationToken">Stops the read.</param>
     /// <returns>The waveforms by block name (the master has the empty name); blocks without sound are left out.</returns>
-    public Dictionary<string, WavePeaks> WavePeaksFor(IReadOnlyList<WaveSource> sources, CancellationToken cancellationToken)
+    /// <param name="masterProgress">Gets the master's peaks read so far now and then (the master is read first).</param>
+    public Dictionary<string, WavePeaks> WavePeaksFor(IReadOnlyList<WaveSource> sources, CancellationToken cancellationToken, Action<WavePeaks>? masterProgress = null)
     {
         ArgumentNullException.ThrowIfNull(sources);
+        sources = [.. sources.OrderBy(s => s.Block.Length == 0 ? 0 : 1)];   // the master first: it is the line that is drawn as it is read
         Takebank bank = Takebank.Open(Fs, Clock, ProjectRoot);
         Dictionary<string, WavePeaks> result = new(StringComparer.Ordinal);
         foreach (WaveSource source in sources)
@@ -1038,7 +1112,7 @@ public sealed partial class StudioSession : IDisposable, IFuseProject
                 using Stream data = bank.OpenDataSeekable(source.DataId, CreateScratch, cancellationToken);
                 // the master feeds the zoomable player strip: fine peaks (about 6 ms a column on a song of six minutes, half a megabyte); a card needs few
                 bool master = source.Block.Length == 0;
-                peaks = master ? WavePeaks.Compute(data, MasterColumns, cancellationToken, MasterColumns) : WavePeaks.Compute(data, BlockColumns, cancellationToken);
+                peaks = master ? WavePeaks.Compute(data, MasterColumns, cancellationToken, MasterColumns, masterProgress) : WavePeaks.Compute(data, BlockColumns, cancellationToken);
                 lock (waveCache)
                 {
                     if (master && ++mastersCached > 16)
@@ -1076,9 +1150,7 @@ public sealed partial class StudioSession : IDisposable, IFuseProject
 
         Takebank bank = Takebank.Open(Fs, Clock, ProjectRoot);
         using Stream data = bank.OpenDataSeekable(master.DataId, CreateScratch, cancellationToken);
-        using MemoryStream all = new();
-        data.CopyTo(all);
-        MasterMeasure measured = MasterMeasure.Measure(all.ToArray());
+        MasterMeasure measured = MasterMeasure.Measure(data, cancellationToken);
         lock (measureCache)
         {
             if (measureCache.Count > 16) measureCache.Clear();
@@ -1117,6 +1189,7 @@ public sealed partial class StudioSession : IDisposable, IFuseProject
     {
         _ = Redux.DisposeAsync();   // writes what is queued in the background; the window flushes first when it closes (FlushRedux)
         DisposePlugins();
+        DisposeFingerprints();
         buildLifetime.Dispose();
     }
 
@@ -1125,7 +1198,7 @@ public sealed partial class StudioSession : IDisposable, IFuseProject
     /// <returns>True when nothing is pending.</returns>
     public bool FlushRedux(TimeSpan timeout) => Task.Run(() => Redux.FlushAsync(timeout)).GetAwaiter().GetResult();
 
-    private const string StarterSong = "composition \"first\" { ample 1  tempo 100  master-seed 1 }\n\nsequencer sq at 1 for 4 {\n  lanes lane1=lead\n  sequence {\n"
+    private const string StarterSong = "composition \"first\" { ample 2  tempo 100  master-seed 1 }\n\nsequencer sq at 1 for 4 {\n  lanes lane1=lead\n  sequence {\n"
         + "    sequencer 1\n    channel lead notes wave=triangle vol=-8\n    pattern a bars=2\n      lead 1:0:1:60:96 1:1:1:64:96 1:2:2:67:96 2:0:2:72:96\n"
         + "    playlist\n      clip a track=1 at=1 for=4\n  }\n}\n\nmixer mix {\n  from sq.lane1 -> audio1\n}\n";
 }

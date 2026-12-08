@@ -49,25 +49,29 @@ public sealed class LiveMeterStrip : Border
     private static readonly Brush Track = EffectPlot.Paint(0x2D, 0x2D, 0x30);
     private readonly Func<BlockMeter?> meter;
     private readonly bool reduction;
+    private static readonly Dictionary<string, (bool On, DateTime Until)> Requested = new(StringComparer.Ordinal);
+    private DateTime holdUntil = DateTime.MinValue;
     private readonly DispatcherTimer timer = new() { Interval = TimeSpan.FromMilliseconds(50) };
-    private readonly TextBlock state = new() { Foreground = Muted, FontSize = 11, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 6, 0) };
+    private readonly TextBlock state = new() { Foreground = Muted, FontSize = 11, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 6, 0), TextWrapping = TextWrapping.Wrap };
     private readonly Bar inBar = new("in");
     private readonly Bar outBar = new("out");
     private readonly Bar reductionBar = new("reduction");
-    private readonly Button? live;
+    private readonly System.Windows.Controls.Primitives.ToggleButton? live;
     private readonly SpectrumBars spectrum = new();
 
     /// <summary>Initializes a new instance of the <see cref="LiveMeterStrip"/> class.</summary>
     /// <param name="meter">Gives the meter of the block while it runs live, else null.</param>
     /// <param name="goLive">Starts the live chain of the block, or null for no Live button.</param>
     /// <param name="reduction">Shows the reduction (a compressor, a duck).</param>
-    public LiveMeterStrip(Func<BlockMeter?> meter, Action? goLive, bool reduction)
+    /// <param name="cannotReason">Why the block cannot run live: the Live switch is then disabled and the reason is its tip.</param>
+    /// <param name="key">The block: a request for live is kept under it while the panel is made again (every check and selection makes it again).</param>
+    public LiveMeterStrip(Func<BlockMeter?> meter, Action? goLive, bool reduction, string? key = null, string? cannotReason = null)
     {
         this.meter = meter ?? throw new ArgumentNullException(nameof(meter));
         this.reduction = reduction;
         Margin = new Thickness(6, 4, 6, 0);
         AutomationProperties.SetName(this, "Live meter");
-        StackPanel row = new() { Orientation = Orientation.Horizontal };
+        WrapPanel row = new() { Orientation = Orientation.Horizontal };
         row.Children.Add(state);
         row.Children.Add(inBar);
         row.Children.Add(outBar);
@@ -75,9 +79,38 @@ public sealed class LiveMeterStrip : Border
         row.Children.Add(spectrum);
         if (goLive is not null)
         {
-            live = new Button { Content = "Live", Padding = new Thickness(6, 0, 6, 0), Margin = new Thickness(6, 0, 0, 0), ToolTip = "Play this block live: its knobs are heard while they turn" };
+            live = new System.Windows.Controls.Primitives.ToggleButton { Content = "Live", Template = Skin.Lit(), MinWidth = 56, Margin = new Thickness(6, 0, 0, 0), ToolTip = "Play in the chain" };
             AutomationProperties.SetName(live, "Live");
-            live.Click += (_, _) => goLive();
+            live.Visibility = Visibility.Collapsed;   // hidden: Pulse plays everything live, and this switch would replace Pulse by the Fuse chain (the code stays)
+            if (cannotReason is { Length: > 0 })
+            {
+                live.IsEnabled = false;
+                live.ToolTip = cannotReason;
+                AutomationProperties.SetHelpText(live, cannotReason);
+            }
+
+            if (key is not null && Requested.TryGetValue(key, out (bool On, DateTime Until) asked) && asked.Until > DateTime.UtcNow)
+            {
+                live.IsChecked = asked.On;   // before the handlers: a panel made again keeps the request while the chain starts
+                holdUntil = asked.Until;
+            }
+
+            // the light stays as set while the chain starts (1.5 s), then follows what the chain really does
+            void Switch()
+            {
+                if ((live.IsChecked == true) == IsLive)
+                {
+                    if (key is not null) Requested.Remove(key);   // the light agrees with the chain: nothing is asked
+                    return;
+                }
+                holdUntil = DateTime.UtcNow.AddMilliseconds(1500);
+                if (key is not null) Requested[key] = (live.IsChecked == true, holdUntil);
+                goLive();
+            }
+
+            // Checked and Unchecked also come from the Toggle pattern of UI Automation, which raises no Click
+            live.Checked += (_, _) => Switch();
+            live.Unchecked += (_, _) => Switch();
             row.Children.Add(live);
         }
 
@@ -92,11 +125,16 @@ public sealed class LiveMeterStrip : Border
         Update();
     }
 
+    internal System.Windows.Controls.Primitives.ToggleButton? LiveSwitch => live;
+
     /// <summary>Gets a value indicating whether the block ran live at the last reading.</summary>
     public bool IsLive { get; private set; }
 
     /// <summary>Gets or sets the hook for the true gain reduction in dB (null: in minus out).</summary>
     public Func<double?>? Reduction { get; set; }
+
+    /// <summary>Gets or sets the hook for the reduction of the built take at the play position (a block that does not run live, such as a compressor with sections), or null.</summary>
+    public Func<double?>? Played { get; set; }
 
     /// <summary>Gets or sets the hook for the live spectrum (bands in dB from 20 Hz to 20 kHz), or null for none.</summary>
     public Func<IReadOnlyList<double>?>? Spectrum { get; set; }
@@ -108,15 +146,26 @@ public sealed class LiveMeterStrip : Border
         IsLive = now is not null;
         inBar.Visibility = outBar.Visibility = IsLive ? Visibility.Visible : Visibility.Collapsed;
         reductionBar.Visibility = IsLive && reduction ? Visibility.Visible : Visibility.Collapsed;
-        if (live is not null) live.Visibility = IsLive ? Visibility.Collapsed : Visibility.Visible;
+        if (live is not null && live.IsChecked != IsLive && DateTime.UtcNow >= holdUntil) live.IsChecked = IsLive;
+        state.Visibility = Visibility.Collapsed;
+        if (now is null && reduction && Played is not null)
+        {
+            // no live chain: the reduction the build made, read at the play position
+            double? at = Played();
+            double shown = Math.Max(0, at ?? 0);
+            state.Text = at is null ? "Built" : "Played";
+            state.Visibility = Visibility.Visible;
+            reductionBar.Visibility = Visibility.Collapsed;   // the GR column of the panel shows it
+            AutomationProperties.SetItemStatus(this, $"{(at is null ? "built" : "played")}; reduction {shown.ToString("0.0", CultureInfo.InvariantCulture)} dB");
+            return;
+        }
+
         if (now is null)
         {
-            state.Text = "Not live: the panel shows the built sound; Live plays it in the chain.";
             AutomationProperties.SetItemStatus(this, "not live");
             return;
         }
 
-        state.Text = "Live";
         double i = LiveLevels.Db(now.PeakIn), o = LiveLevels.Db(now.PeakOut);
         inBar.Show(i, LiveLevels.Text(i));
         outBar.Show(o, LiveLevels.Text(o));

@@ -67,10 +67,10 @@ public sealed class AssistantUiTests
             studio.WaitFor("Send to assistant").Patterns.Invoke.Pattern.Invoke();
             AutomationElement accept = studio.WaitFor("Accept proposal", TimeSpan.FromSeconds(30));
             string[] changes = [.. studio.Main.FindAllDescendants().Select(e => e.Properties.Name.ValueOrDefault ?? string.Empty).Where(n => n.StartsWith("Change ", StringComparison.Ordinal))];
-            Assert.True(changes.Contains("Change song.amplet, +2 -0"), "the changes shown: " + string.Join(", ", changes));
+            UiAssert.True(changes.Contains("Change song.amplet, +2 -0"), "the changes shown: " + string.Join(", ", changes));
             Assert.Equal(before, File.ReadAllText(song));   // nothing changes before Accept
             accept.Patterns.Invoke.Pattern.Invoke();
-            Assert.True(Retry.WhileFalse(
+            UiAssert.True(Retry.WhileFalse(
                 () => File.ReadAllText(song).Contains("# a comment from the fake Codex", StringComparison.Ordinal),
                 TimeSpan.FromSeconds(10),
                 TimeSpan.FromMilliseconds(200)).Result);

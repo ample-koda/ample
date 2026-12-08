@@ -108,6 +108,9 @@ public sealed class TemplatesPanel : DockPanel
     /// among the listed templates (it is never used as a path itself).</summary>
     public const string DragPrefix = "project-template:";
 
+    /// <summary>What a drag of a built-in beat card carries in front of the beat id (a drop on the board opens the beat form).</summary>
+    public const string BeatDragPrefix = "beat-template:";
+
     /// <summary>Gets or sets what Listen does: builds one block of a template (its settings at their defaults) and plays it; nothing is added to the song.</summary>
     public Func<ProjectTemplate, string, Task>? Listen { get; set; }
 
@@ -206,11 +209,11 @@ public sealed class TemplatesPanel : DockPanel
         list.Items.Clear();
         if (ShowsProject)
         {
-            foreach (ProjectTemplate t in templates) list.Items.Add(Draggable(Item(t.Name, ProjectCard(t), t), t));
+            foreach (ProjectTemplate t in templates) list.Items.Add(Draggable(Item(t.Name, ProjectCard(t), t), DragPrefix + t.Path));
         }
         else
         {
-            foreach (BeatCard b in beats) list.Items.Add(Item(b.Name, BeatCardView(b), b));
+            foreach (BeatCard b in beats) list.Items.Add(Draggable(Item(b.Name, BeatCardView(b), b), BeatDragPrefix + b.Id));
         }
 
         if (list.Items.Count == 0)
@@ -286,8 +289,8 @@ public sealed class TemplatesPanel : DockPanel
         return item;
     }
 
-    // a press on a project card that moves further than the system drag distance drags it onto the board (as the web does)
-    private static ListBoxItem Draggable(ListBoxItem item, ProjectTemplate t)
+    // a press on a card (project or built-in beat) that moves further than the system drag distance drags it onto the board (as the web does)
+    private static ListBoxItem Draggable(ListBoxItem item, string key)
     {
         Point? pressed = null;
         item.PreviewMouseLeftButtonDown += (_, e) => pressed = e.OriginalSource is DependencyObject d && FindButton(d) is not null ? null : e.GetPosition(item);
@@ -297,7 +300,7 @@ public sealed class TemplatesPanel : DockPanel
             Point now = e.GetPosition(item);
             if (Math.Abs(now.X - from.X) < SystemParameters.MinimumHorizontalDragDistance && Math.Abs(now.Y - from.Y) < SystemParameters.MinimumVerticalDragDistance) return;
             pressed = null;
-            DragDrop.DoDragDrop(item, new DataObject(ToolboxPanel.DragFormat, DragPrefix + t.Path), DragDropEffects.Copy);
+            DragDrop.DoDragDrop(item, new DataObject(ToolboxPanel.DragFormat, key), DragDropEffects.Copy);
         };
         item.PreviewMouseLeftButtonUp += (_, _) => pressed = null;
         return item;
@@ -311,7 +314,14 @@ public sealed class TemplatesPanel : DockPanel
     public static bool Dropped(SongDocument doc, string key, Window owner)
     {
         ArgumentNullException.ThrowIfNull(doc);
-        if (key is null || !key.StartsWith(DragPrefix, StringComparison.Ordinal)) return false;
+        if (key is null) return false;
+        if (key.StartsWith(BeatDragPrefix, StringComparison.Ordinal))
+        {
+            new TemplatesWindow(doc, beatId: key[BeatDragPrefix.Length..]) { Owner = owner }.Show();
+            return true;
+        }
+
+        if (!key.StartsWith(DragPrefix, StringComparison.Ordinal)) return false;
         string path = key[DragPrefix.Length..];
         if (doc.ProjectTemplatesList().FirstOrDefault(t => t.Path == path) is { } template)
         {

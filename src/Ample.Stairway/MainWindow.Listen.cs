@@ -50,7 +50,16 @@ public partial class MainWindow
         if (FuseChainHost.Shared is null)
         {
             FuseChainHost.Shared = new FuseChainHost(FuseProject, () => StopAudio(keepPosition: true));   // J2: the live chain of the window
-            FuseChainHost.Shared.StatusChanged += line => Status.Text = line;
+            FuseChainHost.Shared.StatusChanged += line =>
+            {
+                Status.Text = line;
+                if (!FuseChainHost.Shared.SegmentMode || !FuseChainHost.Shared.Playing) return;
+                PauseButton.IsEnabled = true;   // the segment engine has no board states to start these by
+                ShowPauseLabel(true);
+                playTimer.Start();
+            };
+            FuseChainHost.Shared.SampleGate = SampleGate;
+            FuseChainHost.Shared.ExactWaitStarted += wait => _ = ShowExactWaitAsync(wait);
             // the takes Fuse builds show in the Build Log like any other build (they showed nothing)
             FuseChainHost.OpenLog = (block, kind) => Dispatcher.Invoke(() => ActiveSong is { } song ? BeginBuildLog(song, block, kind) : null);
             FuseChainHost.Shared.RecordingFinished += RecordingFinished;
@@ -80,7 +89,8 @@ public partial class MainWindow
         doc.Closed += () =>
         {
             // only the song that plays stops the chain when it closes (Z45: a recording of it ends with the song closing)
-            if (FuseChainHost.Shared.Plan is not null && ReferenceEquals(FuseChainHost.Shared.Song, doc)) FuseChainHost.Shared.Stop(songClosed: true);
+            FuseChainHost.Shared.CancelPendingPlay(doc);
+            if (FuseChainHost.Shared.Sounding && ReferenceEquals(FuseChainHost.Shared.PlayingSong, doc)) FuseChainHost.Shared.Stop(songClosed: true);
         };
         if (listenPause.Tag is null)
         {
@@ -114,6 +124,22 @@ public partial class MainWindow
     {
         // AMPLE_STUDIO_SHOT_PULSE=<seconds>: a measurement of the UI thread while the song plays in Pulse (silent), with AMPLE_STUDIO_TRACE_RENDER=<log>;
         // no input is sent to the desktop: the mode and Play are pressed in code. The totals go to the log at the end, then the picture as always.
+#if STUDIO_DEMOS
+        // the scripted demos are in MainWindow.Demo*.cs; a copy of the sources without them builds without these two calls
+        if (!listenShotTaken && Environment.GetEnvironmentVariable("AMPLE_STUDIO_DEMO_PULSE_LIVE") is { Length: > 0 } liveFolder)
+        {
+            listenShotTaken = true;
+            _ = RunPulseLiveDemoAsync(liveFolder);   // knobs and notes while Pulse plays (MainWindow.DemoPulse.cs)
+            return true;
+        }
+
+        if (!listenShotTaken && Environment.GetEnvironmentVariable("AMPLE_STUDIO_DEMO_PERFORM") is { Length: > 0 } demoFolder)
+        {
+            listenShotTaken = true;
+            _ = RunDemoAsync(demoFolder);   // the scripted demo of the Perform screen (MainWindow.Demo.cs); it ends the run itself
+            return true;
+        }
+#endif
 
         if (!listenShotTaken && double.TryParse(Environment.GetEnvironmentVariable("AMPLE_STUDIO_SHOT_PULSE"), System.Globalization.CultureInfo.InvariantCulture, out double pulseSeconds))
         {

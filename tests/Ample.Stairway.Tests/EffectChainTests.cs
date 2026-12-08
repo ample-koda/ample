@@ -62,7 +62,7 @@ public sealed class EffectChainTests
     {
         string one = Apply(Song, 1, ChainAction.Add, "compressor");
         Exception? failure = null;
-        Thread thread = new(() =>
+        WpfThread.Run(() =>
         {
             try
             {
@@ -76,9 +76,6 @@ public sealed class EffectChainTests
                 failure = exception;
             }
         });
-        thread.SetApartmentState(ApartmentState.STA);
-        thread.Start();
-        thread.Join();
         Assert.Null(failure);
     }
 

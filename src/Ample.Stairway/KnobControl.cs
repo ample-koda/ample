@@ -1,0 +1,176 @@
+using System.Windows;
+using System.Windows.Input;
+using System.Windows.Media;
+
+namespace Ample.Stairway;
+
+/// <summary>A rotary knob: radial gradient body with a highlight, tick marks and a value arc in the accent colour with a glow. Drag up or down (a finger too); Shift drags fine.</summary>
+public sealed class KnobControl : FrameworkElement
+{
+    private const double Sweep = 270, StartAngle = 135, DragRange = 160, FineRange = 1100;
+    private static readonly Brush Body = Radial(Color.FromRgb(0x6A, 0x66, 0x82), Color.FromRgb(0x24, 0x20, 0x38));
+    private static readonly Brush Highlight = new LinearGradientBrush(Color.FromArgb(0x90, 255, 255, 255), Color.FromArgb(0x00, 255, 255, 255), 90);
+    private static readonly Pen Rim = new(new LinearGradientBrush(Color.FromArgb(0x90, 255, 255, 255), Color.FromArgb(0xC0, 0, 0, 0), 90), 1.5);
+    private static readonly Pen Track = new(new SolidColorBrush(Color.FromArgb(0x70, 0, 0, 0)), 4) { StartLineCap = PenLineCap.Round, EndLineCap = PenLineCap.Round };
+    private static readonly Pen Tick = new(new SolidColorBrush(Color.FromArgb(0x60, 255, 255, 255)), 1);
+    private double position;
+    private double dragStartY, dragStartPosition;
+    private bool dragging;
+
+    static KnobControl()
+    {
+        Body.Freeze();
+        Highlight.Freeze();
+        // the pens too: the type can first be touched off the UI thread (a static helper), and a pen that is not frozen belongs to that thread
+        Rim.Freeze();
+        Track.Freeze();
+        Tick.Freeze();
+    }
+
+    /// <summary>Initializes a new instance of the <see cref="KnobControl"/> class.</summary>
+    public KnobControl()
+    {
+        Width = 64;
+        Height = 64;
+        Cursor = Cursors.SizeNS;
+        Focusable = true;
+        System.Windows.Automation.AutomationProperties.SetName(this, "Knob");
+    }
+
+    /// <summary>Raised while dragging with the new position (0 to 1).</summary>
+    public event Action<double>? Moving;
+
+    /// <summary>Raised on release or key with the final position (0 to 1).</summary>
+    public event Action<double>? Committed;
+
+    /// <summary>Gets or sets the accent colour of the value arc.</summary>
+    public Color Accent { get; set; } = Colors.DeepSkyBlue;
+
+    /// <summary>Gets or sets the position from 0 to 1.</summary>
+    public double Position
+    {
+        get => position;
+        set
+        {
+            if (dragging) return;
+            position = Math.Clamp(value, 0, 1);
+            InvalidateVisual();
+        }
+    }
+
+    /// <summary>The position after a drag of pixels (up is more).</summary>
+    /// <param name="start">The position at the start.</param>
+    /// <param name="pixels">The pixels moved up.</param>
+    /// <param name="fine">True when Shift is held.</param>
+    /// <returns>The new position from 0 to 1.</returns>
+    public static double Drag(double start, double pixels, bool fine) => Math.Clamp(start + (pixels / (fine ? FineRange : DragRange)), 0, 1);
+
+    /// <inheritdoc />
+    protected override void OnRender(DrawingContext dc)
+    {
+        double half = ActualWidth / 2;
+        DrawKnob(dc, new Point(half, half), half - 8, position, Accent, IsKeyboardFocused);
+    }
+
+    /// <summary>Draws a knob: tick marks, the value arc with a glow, the body with a highlight and the pointer.</summary>
+    /// <param name="dc">The drawing context.</param>
+    /// <param name="center">The centre.</param>
+    /// <param name="r">The radius of the value arc (the body is a little smaller, the ticks outside).</param>
+    /// <param name="position">0 to 1.</param>
+    /// <param name="accent">The colour of the arc.</param>
+    /// <param name="focused">True to draw the focus ring.</param>
+    public static void DrawKnob(DrawingContext dc, Point center, double r, double position, Color accent, bool focused)
+    {
+        double c = center.X, body = r - 4;
+        double cy = center.Y;
+        for (int i = 0; i <= 10; i++)
+        {
+            double a = (StartAngle + (Sweep * i / 10)) * Math.PI / 180;
+            dc.DrawLine(Tick, new Point(c + (Math.Cos(a) * (r + 3)), cy + (Math.Sin(a) * (r + 3))), new Point(c + (Math.Cos(a) * (r + 6)), cy + (Math.Sin(a) * (r + 6))));
+        }
+
+        dc.DrawGeometry(null, Track, Arc(center, r, 0, 1));
+        if (position > 0.001)
+        {
+            Brush accentBrush = new SolidColorBrush(accent);
+            Brush glow = new SolidColorBrush(Color.FromArgb(0x50, accent.R, accent.G, accent.B));
+            Geometry arc = Arc(center, r, 0, position);
+            dc.DrawGeometry(null, new Pen(glow, 8) { StartLineCap = PenLineCap.Round, EndLineCap = PenLineCap.Round }, arc);
+            dc.DrawGeometry(null, new Pen(accentBrush, 3.5) { StartLineCap = PenLineCap.Round, EndLineCap = PenLineCap.Round }, arc);
+        }
+
+        dc.DrawEllipse(new SolidColorBrush(Color.FromArgb(0x60, 0, 0, 0)), null, new Point(c, cy + 2), body + 1, body + 1);
+        dc.DrawEllipse(Body, Rim, center, body, body);
+        dc.DrawEllipse(Highlight, null, new Point(c, cy - (body * 0.35)), body * 0.62, body * 0.42);
+        double angle = (StartAngle + (Sweep * position)) * Math.PI / 180;
+        dc.DrawLine(new Pen(new SolidColorBrush(accent), 2.5) { StartLineCap = PenLineCap.Round, EndLineCap = PenLineCap.Round },
+            new Point(c + (Math.Cos(angle) * body * 0.35), cy + (Math.Sin(angle) * body * 0.35)),
+            new Point(c + (Math.Cos(angle) * body * 0.88), cy + (Math.Sin(angle) * body * 0.88)));
+        if (focused) dc.DrawEllipse(null, new Pen(Brushes.White, 1) { DashStyle = DashStyles.Dot }, center, r + 7, r + 7);
+    }
+
+    /// <inheritdoc />
+    protected override void OnMouseLeftButtonDown(MouseButtonEventArgs e)
+    {
+        base.OnMouseLeftButtonDown(e);
+        Focus();
+        dragging = true;
+        dragStartY = e.GetPosition(this).Y;
+        dragStartPosition = position;
+        CaptureMouse();
+        e.Handled = true;
+    }
+
+    /// <inheritdoc />
+    protected override void OnMouseMove(MouseEventArgs e)
+    {
+        base.OnMouseMove(e);
+        if (!dragging) return;
+        position = Drag(dragStartPosition, dragStartY - e.GetPosition(this).Y, (Keyboard.Modifiers & ModifierKeys.Shift) != 0);
+        InvalidateVisual();
+        Moving?.Invoke(position);
+    }
+
+    /// <inheritdoc />
+    protected override void OnMouseLeftButtonUp(MouseButtonEventArgs e)
+    {
+        base.OnMouseLeftButtonUp(e);
+        if (!dragging) return;
+        dragging = false;
+        ReleaseMouseCapture();
+        Committed?.Invoke(position);
+    }
+
+    /// <inheritdoc />
+    protected override void OnKeyDown(KeyEventArgs e)
+    {
+        base.OnKeyDown(e);
+        double step = e.Key is Key.Up or Key.Right ? 0.02 : e.Key is Key.Down or Key.Left ? -0.02 : 0;
+        if (step == 0) return;
+        position = Math.Clamp(position + step, 0, 1);
+        InvalidateVisual();
+        Moving?.Invoke(position);
+        Committed?.Invoke(position);
+        e.Handled = true;
+    }
+
+    private static Brush Radial(Color light, Color dark)
+    {
+        RadialGradientBrush b = new(light, dark) { GradientOrigin = new Point(0.35, 0.3), Center = new Point(0.5, 0.5), RadiusX = 0.75, RadiusY = 0.75 };
+        return b;
+    }
+
+    private static StreamGeometry Arc(Point center, double radius, double from, double to)
+    {
+        double a0 = (StartAngle + (Sweep * from)) * Math.PI / 180, a1 = (StartAngle + (Sweep * to)) * Math.PI / 180;
+        StreamGeometry g = new();
+        using (StreamGeometryContext ctx = g.Open())
+        {
+            ctx.BeginFigure(new Point(center.X + (Math.Cos(a0) * radius), center.Y + (Math.Sin(a0) * radius)), false, false);
+            ctx.ArcTo(new Point(center.X + (Math.Cos(a1) * radius), center.Y + (Math.Sin(a1) * radius)), new Size(radius, radius), 0, (to - from) * Sweep > 180, SweepDirection.Clockwise, true, false);
+        }
+
+        g.Freeze();
+        return g;
+    }
+}

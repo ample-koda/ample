@@ -1,5 +1,6 @@
 using System.IO;
 using System.Text;
+using Ample.Audio.IO;
 using Ample.Language;
 
 namespace Ample.Stairway;
@@ -32,9 +33,32 @@ public partial class MainWindow
                 return;
             }
 
-            string temp = full + ".lanes.tmp";
-            File.WriteAllText(temp, Edits.Apply(text, result.Edits), new UTF8Encoding(false));
-            SafeFile.MoveOver(temp, full);
+            // a new temporary file under a name nobody can know (a project file or link at a fixed name was overwritten or written through, issue #1841)
+            byte[] bytes = new UTF8Encoding(false).GetBytes(Edits.Apply(text, result.Edits));
+            string temp;
+            using (FileStream stream = AtomicFile.CreateTemp(full, out temp))
+            {
+                try
+                {
+                    stream.Write(bytes);
+                }
+                catch
+                {
+                    stream.Dispose();
+                    AtomicFile.TryDelete(temp);
+                    throw;
+                }
+            }
+
+            try
+            {
+                SafeFile.MoveOver(temp, full);
+            }
+            catch
+            {
+                AtomicFile.TryDelete(temp);
+                throw;
+            }
             Status.Text = $"{block}: lanes written to {Path.GetFileName(full)}.";
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)

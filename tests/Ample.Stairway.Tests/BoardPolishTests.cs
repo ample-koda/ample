@@ -61,7 +61,6 @@ public sealed class BoardPolishTests
         Assert.True(BlockGraphView.HasAvatar("delay-llama"));
         Assert.True(BlockGraphView.HasAvatar("miauw"));
         Assert.False(BlockGraphView.HasAvatar("synth"));
-        Assert.False(BlockGraphView.HasAvatar("plugin-instrument"));
     }
 
     [Fact]

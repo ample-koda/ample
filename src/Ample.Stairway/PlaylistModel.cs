@@ -160,7 +160,7 @@ public sealed record PlaylistLayout(
 public static class PlaylistModel
 {
     // the categories of the spec that the walk needs (spec/templates/*.json "category"; the C# template does not carry it): a test compares this table with the spec files
-    internal static readonly IReadOnlySet<string> MidiEffects = new HashSet<string>(StringComparer.Ordinal) { "arpeggiator", "chord", "midi-humanize", "quantize", "transpose" };
+    internal static readonly IReadOnlySet<string> MidiEffects = new HashSet<string>(StringComparer.Ordinal) { "arpeggiator", "strum", "chord", "midi-humanize", "quantize", "transpose" };
     internal static readonly IReadOnlySet<string> Controls = new HashSet<string>(StringComparer.Ordinal) { "curve", "fire", "follow", "group", "map", "scorer", "variants" };
     internal static readonly IReadOnlySet<string> DataTypes = new HashSet<string>(StringComparer.Ordinal) { "lyrics", "mood-scene" };
 
@@ -190,7 +190,7 @@ public static class PlaylistModel
         if (type is "midi" or "midi-clip") return PlaylistKind.NoteSource;
         if (DataTypes.Contains(type)) return PlaylistKind.Data;
         if (!audioOut) return outs.Any(p => p.Type is "text" or "data") ? PlaylistKind.Data : PlaylistKind.Unknown;
-        return ins.Any(p => p.Type == "audio") ? PlaylistKind.Chain : PlaylistKind.Source;   // an audio producer: an effect when audio comes in
+        return ins.Any(p => p.Type == "audio" && p.Name != "key") ? PlaylistKind.Chain : PlaylistKind.Source;   // an effect when audio comes in (a key does not count)
     }
 
     private static int PortNumber(string? name)

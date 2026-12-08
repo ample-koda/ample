@@ -20,6 +20,6 @@ public sealed class PlayLightsTests
             () => File.Exists(file) && System.Text.RegularExpressions.Regex.IsMatch(File.ReadAllText(file), "\"playLights\"\\s*:\\s*false", System.Text.RegularExpressions.RegexOptions.IgnoreCase),
             TimeSpan.FromSeconds(10),
             TimeSpan.FromMilliseconds(200)).Result;
-        Assert.True(kept, File.Exists(file) ? File.ReadAllText(file) : "no settings file");
+        UiAssert.True(kept, File.Exists(file) ? File.ReadAllText(file) : "no settings file");
     }
 }

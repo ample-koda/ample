@@ -8,6 +8,17 @@ using Ample.Language;
 
 namespace Ample.Stairway;
 
+/// <summary>An avatar a block brings itself (a plugin instrument), drawn in place of the llama.</summary>
+public interface ILlamaRig
+{
+    /// <summary>Draws the avatar.</summary>
+    /// <param name="dc">Where to draw.</param>
+    /// <param name="box">The box of the avatar.</param>
+    /// <param name="state">The vowel, mouth and vibrato it sings with.</param>
+    /// <param name="seconds">The time, for movement.</param>
+    void Draw(DrawingContext dc, Rect box, LlamaState state, double seconds);
+}
+
 /// <summary>
 /// The llama avatars of the Delay Llama blocks over the board (plan/native-studio-gaps.md S2, web llama-avatar.js): a llama that is called out from the menu of its
 /// block floats over the board, sings along when the song plays (the notes of its clip at the play position, with the vowel and the mouth of the block), can be
@@ -52,6 +63,9 @@ public sealed partial class LlamaLayer : FrameworkElement
 
     /// <summary>Raised with a line for the status bar.</summary>
     public event Action<string>? StatusChanged;
+
+    /// <summary>Gets or sets the avatar a block brings itself (a plugin instrument), or null for the llama.</summary>
+    public Func<BlockNode, ILlamaRig?>? AvatarOf { get; set; }
 
     /// <summary>Gets the blocks whose llama is out.</summary>
     public IReadOnlyCollection<string> Out => avatars.Keys;
@@ -98,12 +112,14 @@ public sealed partial class LlamaLayer : FrameworkElement
     {
         doc = song;
         text = songText ?? string.Empty;
-        foreach (string gone in avatars.Keys.Where(b => song is not null && song.Blocks.All(x => x.Name != b || (x.Type != "delay-llama"))).ToList()) avatars.Remove(gone);
+        foreach (string gone in avatars.Keys.Where(b => song is not null && song.Blocks.All(x => x.Name != b || (x.Type != "delay-llama"
+            && !StudioPlugins.IsPluginBlock(x.Type)))).ToList()) avatars.Remove(gone);
         foreach (Avatar a in avatars.Values)
         {
             a.Scale = ViewSizes.SnapLlama(ViewSizes.Read(text, ViewSizes.LlamaKey(a.Block)) ?? 1);
             a.Notes = LlamaSinger.Notes(song, a.Block);
             BlockNode? node = song?.Blocks.FirstOrDefault(b => b.Name == a.Block);
+            a.Rig = node is not null && StudioPlugins.IsPluginBlock(node.Type) ? AvatarOf?.Invoke(node) : null;
             a.Vowel = node?.Parameters.FirstOrDefault(p => p.Name == "vowel")?.Value;
             a.Mouth = node?.Parameters.FirstOrDefault(p => p.Name == "mouth")?.Value;
             a.Vibrato = LlamaPad.KnobValue(node?.Parameters.FirstOrDefault(p => p.Name == "vibrato")?.Value, 30) / 100;
@@ -164,7 +180,8 @@ public sealed partial class LlamaLayer : FrameworkElement
         {
             Rect box = a.Box;
             DrawRope(dc, a.Block, box, a.State.Singing);
-            LlamaArt.Draw(dc, box, a.State, Scheme, a.State.Singing ? t : 0.3);
+            if (a.Rig is { } rig) rig.Draw(dc, box, a.State, t);
+            else LlamaArt.Draw(dc, box, a.State, Scheme, a.State.Singing ? t : 0.3);
             FormattedText name = new(a.Block, CultureInfo.InvariantCulture, FlowDirection.LeftToRight, Face, 10, Label, dpi);
             Rect tag = new(box.X + ((box.Width - name.Width) / 2) - 5, box.Bottom - 2, name.Width + 10, name.Height + 2);
             dc.DrawRoundedRectangle(LabelBack, null, tag, 4, 4);
@@ -268,7 +285,7 @@ public sealed partial class LlamaLayer : FrameworkElement
             look.Items.Add(choice);
         }
 
-        menu.Items.Add(look);
+        if (a.Rig is null) menu.Items.Add(look);
         MenuItem posture = new() { Header = "Pose" };
         foreach ((string name, bool up) in new[] { ("Sitting (holy)", false), ("Standing", true) })
         {
@@ -277,7 +294,7 @@ public sealed partial class LlamaLayer : FrameworkElement
             posture.Items.Add(choice);
         }
 
-        menu.Items.Add(posture);
+        if (a.Rig is null) menu.Items.Add(posture);
         Item("Put it away", () => Toggle(a.Block));
         menu.IsOpen = true;
     }
@@ -337,5 +354,6 @@ public sealed partial class LlamaLayer : FrameworkElement
 
         public LlamaState State { get; set; } = new(null);
 
+        public ILlamaRig? Rig { get; set; }
     }
 }

@@ -20,7 +20,7 @@ public sealed class ArrangementClipTests
         Retry.WhileFalse(() => done(Status(view)), Patience, Poll).Success ? Status(view) : throw new TimeoutException("the view says: \"" + Status(view) + "\"");
 
     private static void WaitStatusBar(StudioApp studio, string part) =>
-        Assert.True(Retry.WhileFalse(() => studio.StatusText().Contains(part, StringComparison.Ordinal), Patience, Poll).Result, studio.StatusText());
+        UiAssert.True(Retry.WhileFalse(() => studio.StatusText().Contains(part, StringComparison.Ordinal), Patience, Poll).Result, studio.StatusText());
 
     private static void Press(VirtualKeyShort key, params VirtualKeyShort[] held)
     {

@@ -43,6 +43,7 @@ public sealed partial class LlamaWindow : Window
     private readonly DispatcherTimer timer = new() { Interval = TimeSpan.FromMilliseconds(30) };
     private Stream? stream;
     private CancellationTokenSource? cancel;
+    private readonly WaveformRead waveformRead = new();
     private DispatcherTimer? countIn;
     private bool recording;
     private DateTime recordStart;
@@ -125,6 +126,7 @@ public sealed partial class LlamaWindow : Window
                 Playback.RealtimeInstruments.Unregister(voice);
                 live = null;
             }
+            waveformRead.Cancel();
             Stop();
         };
         PreviewKeyDown += (_, e) =>
@@ -378,6 +380,7 @@ public sealed partial class LlamaWindow : Window
     private async Task SingAsync(bool record)
     {
         long mine = ++version;
+        waveformRead.Cancel();
         CancellationTokenSource token = new();
         cancel = token;
         sing.Content = "■ Stop";
@@ -393,16 +396,15 @@ public sealed partial class LlamaWindow : Window
             if (sound is null) { Say(message); Stopped(); return; }
             Stream opened = await Task.Run(() => session.OpenBlockSound(sound, token.Token), token.Token);
             if (mine != version) { opened.Dispose(); return; }
-            WaveSource shown = sound;
-            _ = Task.Run(() => session.FinePeaksFor(shown, CancellationToken.None)).ContinueWith(
-                read => { if (read.IsCompletedSuccessfully && read.Result is { } peaks) strip.Show(peaks); },
-                TaskScheduler.FromCurrentSynchronizationContext());
             stream?.Dispose();
             stream = opened;
             player.DeviceId = NotePreview.Shared.DeviceId;
             player.Play(opened, TimeSpan.FromSeconds(strip.From));
             strip.Length = player.Length.TotalSeconds;
             timer.Start();
+            WaveSource shown = sound;
+            // the waveform belongs to the block, not to the playing: Stop leaves it coming; a new Sing or closing the window gives it up
+            _ = waveformRead.ReadFineAsync(stop => session.FinePeaksFor(shown, stop), strip.Show);
             if (record) StartRecording();
             else Say("Singing " + block + ". Space or Stop ends it.");
         }
@@ -712,7 +714,8 @@ public sealed partial class LlamaWindow : Window
 
         private double Seconds => peaks?.Seconds is > 0 and var s ? s : Length > 0 ? Length : 8;
 
-        public void Show(WavePeaks shown)
+        /// <param name="shown">The waveform, or null when there is none to show (the read failed): an older one is not left standing.</param>
+        public void Show(WavePeaks? shown)
         {
             peaks = shown;
             InvalidateVisual();
@@ -734,7 +737,7 @@ public sealed partial class LlamaWindow : Window
             else
             {
                 double dpi = VisualTreeHelper.GetDpi(this).PixelsPerDip;
-                dc.DrawText(new FormattedText("Sing builds the block and shows it here", CultureInfo.InvariantCulture, FlowDirection.LeftToRight, Face, 12, Hint, dpi), new Point(10, mid - 8));
+                dc.DrawText(new FormattedText("No waveform", CultureInfo.InvariantCulture, FlowDirection.LeftToRight, Face, 12, Hint, dpi), new Point(10, mid - 8));
             }
 
             double x0 = From / Seconds * w, x1 = at / Seconds * w;

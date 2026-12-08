@@ -108,13 +108,7 @@ public static partial class StepPatterns
     public static IReadOnlyDictionary<string, IReadOnlyList<string>> ParseChoke(string? text)
     {
         Dictionary<string, IReadOnlyList<string>> rules = new(StringComparer.Ordinal);
-        foreach (string rule in (text ?? string.Empty).Trim().Trim('"').Split(';', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
-        {
-            int colon = rule.IndexOf(':', StringComparison.Ordinal);
-            string voice = (colon < 0 ? rule : rule[..colon]).Trim().ToLowerInvariant();
-            string closers = colon < 0 ? string.Empty : rule[(colon + 1)..];
-            rules[voice] = [.. closers.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries).Select(c => c.ToLowerInvariant())];
-        }
+        foreach (Ample.Language.DrumChoke.Rule rule in Ample.Language.DrumChoke.Rules(text)) rules[rule.Voice] = rule.Closers;
 
         return rules;
     }

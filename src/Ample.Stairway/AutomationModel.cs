@@ -3,10 +3,11 @@ using System.Text.RegularExpressions;
 
 namespace Ample.Stairway;
 
-/// <summary>A point of an automation curve: a bar (1 first, may have decimals) and a whole value.</summary>
+/// <summary>A point of an automation curve: a bar (1 first, may have decimals), a whole value and the way the curve goes from it to the next point.</summary>
 /// <param name="Bar">The bar.</param>
 /// <param name="Value">The value.</param>
-public sealed record AutoPoint(double Bar, int Value);
+/// <param name="Shape">The shape words after the value (<c>exp 40</c>, <c>sine 4</c>), empty for a straight line.</param>
+public sealed record AutoPoint(double Bar, int Value, string Shape = "");
 
 /// <summary>The range of an automatable parameter.</summary>
 /// <param name="Min">The lowest value.</param>
@@ -72,7 +73,9 @@ public static partial class AutomationModel
             if (!pm.Success) return null;
             if (!double.TryParse(pm.Groups[1].Value, NumberStyles.Float, CultureInfo.InvariantCulture, out double bar) || bar < 1) return null;
             if (!int.TryParse(pm.Groups[2].Value, NumberStyles.AllowLeadingSign, CultureInfo.InvariantCulture, out int value)) return null;
-            points.Add(new AutoPoint(bar, value));
+            string shape = string.Join(' ', pm.Groups[3].Value.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries));
+            if (shape.Length > 0 && !Ample.Audio.Engine.AutomationShapes.TryParse(shape, out _, out _)) return null;
+            points.Add(new AutoPoint(bar, value, shape == "linear" ? string.Empty : shape));
         }
 
         return points.Count == 0 ? null : [.. points.OrderBy(p => p.Bar)];
@@ -86,9 +89,10 @@ public static partial class AutomationModel
     /// <param name="points">The points.</param>
     public static string Format(IEnumerable<AutoPoint> points)
     {
-        SortedDictionary<double, int> byBar = [];
-        foreach (AutoPoint p in points ?? []) byBar[Math.Max(1, Math.Round(p.Bar * 10000) / 10000)] = p.Value;
-        return "auto(" + string.Join(", ", byBar.Select(kv => kv.Key.ToString("0.####", CultureInfo.InvariantCulture) + ":" + kv.Value.ToString(CultureInfo.InvariantCulture))) + ")";
+        SortedDictionary<double, AutoPoint> byBar = [];
+        foreach (AutoPoint p in points ?? []) byBar[Math.Max(1, Math.Round(p.Bar * 10000) / 10000)] = p;
+        return "auto(" + string.Join(", ", byBar.Select(kv => kv.Key.ToString("0.####", CultureInfo.InvariantCulture) + ":" + kv.Value.Value.ToString(CultureInfo.InvariantCulture)
+            + (kv.Value.Shape.Length > 0 ? " " + kv.Value.Shape : string.Empty))) + ")";
     }
 
     /// <summary>The starting points of a parameter that is a plain value: that value from bar 1 to the last shown bar.</summary>
@@ -116,6 +120,16 @@ public static partial class AutomationModel
         int i = 0;
         while (list[i + 1].Bar <= bar) i++;
         AutoPoint a = list[i], b = list[i + 1];
+        if (a.Shape.Length > 0)
+        {
+            // a shaped segment: straight lines between the points the shape is written out as (the engine joins them in the value, not in the log)
+            IReadOnlyList<(double Bar, double Value)> path = SegmentPath(list, i);
+            int k = 0;
+            while (k + 2 < path.Count && path[k + 1].Bar <= bar) k++;
+            double g = (bar - path[k].Bar) / Math.Max(1e-9, path[k + 1].Bar - path[k].Bar);
+            return path[k].Value + ((path[k + 1].Value - path[k].Value) * Math.Clamp(g, 0, 1));
+        }
+
         double f = (bar - a.Bar) / Math.Max(1e-9, b.Bar - a.Bar);
         if (log && a.Value > 0 && b.Value > 0) return Math.Exp(Math.Log(a.Value) + ((Math.Log(b.Value) - Math.Log(a.Value)) * f));
         return a.Value + ((b.Value - a.Value) * f);
@@ -152,9 +166,76 @@ public static partial class AutomationModel
     {
         ArgumentNullException.ThrowIfNull(points);
         ArgumentNullException.ThrowIfNull(moved);
+        if (moved.Shape.Length == 0 && index >= 0 && index < points.Count) moved = moved with { Shape = points[index].Shape };   // a move keeps the way to the next point
         List<AutoPoint> rest = [.. points.Where((p, i) => i != index && p.Bar != moved.Bar)];
         rest.Add(moved);
         return [.. rest.OrderBy(p => p.Bar)];
+    }
+
+    /// <summary>The points of one segment as the engine joins them: the two ends and, for a shaped segment, the points the shape is written out as (in thousandths of a bar).</summary>
+    /// <param name="points">The points in order of bar.</param>
+    /// <param name="index">The point the segment starts at.</param>
+    /// <returns>The bar and value of every point of the segment.</returns>
+    public static IReadOnlyList<(double Bar, double Value)> SegmentPath(IReadOnlyList<AutoPoint> points, int index)
+    {
+        ArgumentNullException.ThrowIfNull(points);
+        AutoPoint a = points[index], b = points[index + 1];
+        List<(double Bar, double Value)> path = [(a.Bar, a.Value)];
+        if (a.Shape.Length > 0 && Ample.Audio.Engine.AutomationShapes.TryParse(a.Shape, out Ample.Audio.Engine.SegmentShape shape, out _))
+        {
+            foreach ((long sample, int value) in Ample.Audio.Engine.AutomationShapes.Expand((long)Math.Round(a.Bar * 1000), a.Value, (long)Math.Round(b.Bar * 1000), b.Value, shape))
+            {
+                path.Add((sample / 1000.0, value));
+            }
+        }
+
+        path.Add((b.Bar, b.Value));
+        return path;
+    }
+
+    /// <summary>The whole curve as it is drawn: every point and, in a shaped segment, the points the shape is written out as (for the lanes that draw a curve).</summary>
+    /// <param name="points">The points in order of bar.</param>
+    /// <returns>The bar and value of every point to join with straight lines.</returns>
+    public static IReadOnlyList<(double Bar, double Value)> DrawnPath(IReadOnlyList<AutoPoint> points)
+    {
+        ArgumentNullException.ThrowIfNull(points);
+        if (points.Count == 0) return [];
+        List<(double Bar, double Value)> path = [(points[0].Bar, points[0].Value)];
+        for (int i = 0; i + 1 < points.Count; i++) path.AddRange(SegmentPath(points, i).Skip(1));
+        return path;
+    }
+
+    /// <summary>The points with the shape of one segment set (the words after the value, empty for a straight line).</summary>
+    /// <param name="points">The points.</param>
+    /// <param name="index">The point the segment starts at.</param>
+    /// <param name="shape">The shape words.</param>
+    /// <returns>The new points; the same list when the words are not a shape.</returns>
+    public static IReadOnlyList<AutoPoint> WithShape(IReadOnlyList<AutoPoint> points, int index, string shape)
+    {
+        ArgumentNullException.ThrowIfNull(points);
+        string words = string.Join(' ', (shape ?? string.Empty).Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries));
+        if (index < 0 || index >= points.Count || !Ample.Audio.Engine.AutomationShapes.TryParse(words, out Ample.Audio.Engine.SegmentShape parsed, out _)) return points;
+        return [.. points.Select((p, i) => i == index ? p with { Shape = parsed.IsLinear ? string.Empty : words } : p)];
+    }
+
+    /// <summary>The tension (-100 to 100) at which an exponential or S segment is at a share of the way at a fraction of its length: what a drag of the curve sets.</summary>
+    /// <param name="kind">exp or s.</param>
+    /// <param name="fraction">Where along the segment the curve is held, 0 to 1.</param>
+    /// <param name="share">How far between the two values the curve is there, 0 to 1.</param>
+    /// <returns>The tension.</returns>
+    public static int TensionFor(string kind, double fraction, double share)
+    {
+        int x = (int)Math.Round(Math.Clamp(fraction, 0.02, 0.98) * 65536), target = (int)Math.Round(Math.Clamp(share, 0, 1) * 65536);
+        int Share(int t) => kind == "s" ? Ample.Audio.Engine.AutomationShapes.SCurve(x, t) : Ample.Audio.Engine.AutomationShapes.Exp(x, t);
+        int best = 0;
+        long bestError = long.MaxValue;
+        for (int t = -100; t <= 100; t++)
+        {
+            long error = Math.Abs((long)Share(t) - target);
+            if (error < bestError) { bestError = error; best = t; }
+        }
+
+        return best;
     }
 
     /// <summary>The value on a range for a place from 0 (bottom) to 1 (top), as a whole number inside the range.</summary>
@@ -201,6 +282,6 @@ public static partial class AutomationModel
     [GeneratedRegex(@"^\s*auto\((.*)\)\s*\z", RegexOptions.Singleline, matchTimeoutMilliseconds: 1000)]
     private static partial Regex AutoText();
 
-    [GeneratedRegex(@"^(\d+(?:\.\d+)?)\s*:\s*([+-]?\d+)\s*(?:dB|Hz|%)?\z", RegexOptions.IgnoreCase, matchTimeoutMilliseconds: 1000)]
+    [GeneratedRegex(@"^(\d+(?:\.\d+)?)\s*:\s*([+-]?\d+)\s*(?:dB|Hz|%)?(?:\s+((?:linear|hold|exp|s|sine|square|saw|pulse|stairs)\b[^,]*))?\z", RegexOptions.IgnoreCase, matchTimeoutMilliseconds: 1000)]
     private static partial Regex PointText();
 }

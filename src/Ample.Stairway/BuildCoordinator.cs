@@ -1,7 +1,7 @@
 namespace Ample.Stairway;
 
 /// <summary>The source of a build request; separate kinds never cancel one another implicitly.</summary>
-internal enum BuildKind { Manual, Live }
+internal enum BuildKind { Manual, Live, Debug }
 
 /// <summary>A build's owner and cancellation lifetime. It is disposed only after its build has returned.</summary>
 internal sealed class BuildTicket(BuildKind kind, object owner, long sequence) : IDisposable
@@ -25,21 +25,26 @@ internal sealed class BuildCoordinator
 
     public bool ManualBusy => manual is not null;
 
+    /// <summary>True while a Debug build holds the manual slot: no other build may cancel it (Z122).</summary>
+    public bool DebugBusy => manual?.Kind == BuildKind.Debug;
+
     /// <summary>Starts the latest request of a kind; a live request waits for an active manual build.</summary>
     public BuildTicket? Start(BuildKind kind, object owner)
     {
         if (kind == BuildKind.Live && manual is not null) return null;
-        BuildTicket? previous = kind == BuildKind.Manual ? manual : live;
+        if (kind == BuildKind.Manual && DebugBusy) return null;   // a Debug build ends only by Stop, never by another build
+        if (kind == BuildKind.Debug && DebugBusy) return null;
+        BuildTicket? previous = kind == BuildKind.Live ? live : manual;
         previous?.Cancel();
         BuildTicket next = new(kind, owner, ++sequence);
-        if (kind == BuildKind.Manual) manual = next;
-        else live = next;
+        if (kind == BuildKind.Live) live = next;
+        else manual = next;
         return next;
     }
 
     /// <summary>True only for the latest uncancelled request whose result may own playback.</summary>
     public bool Owns(BuildTicket ticket) =>
-        ticket.Sequence == sequence && ReferenceEquals(ticket.Kind == BuildKind.Manual ? manual : live, ticket)
+        ticket.Sequence == sequence && ReferenceEquals(ticket.Kind == BuildKind.Live ? live : manual, ticket)
         && !ticket.Token.IsCancellationRequested;
 
     /// <summary>Cancels only requests belonging to a closing document.</summary>

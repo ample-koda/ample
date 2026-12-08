@@ -28,6 +28,8 @@ public partial class App : Application
             }
         }
 
+        InstallPlugins();
+
         // an error that nothing caught is written to a log next to the settings and shown in a short message, never lost (plan section 26)
         DispatcherUnhandledException += (_, ex) =>
         {
@@ -36,7 +38,8 @@ public partial class App : Application
             File.AppendAllText(Path.Combine(folder, "errors.log"), DateTime.Now.ToString("s") + " " + ex.Exception + Environment.NewLine + Environment.NewLine);
             ex.Handled = true;
             if (e.Args.Length >= 1 && e.Args[0] == "--shot") { Shutdown(3); return; }
-            MessageBox.Show(ex.Exception.Message, Product.Title + ": something went wrong (it is in errors.log)");
+            // the one allowed Windows message box: when the theme or the main window is what broke, a themed box could fail too
+            MessageBox.Show(ex.Exception.Message, Product.Title + ": something went wrong (it is in errors.log)");   // security-ok: crash fallback, the one Windows message box
         };
         // --selftest <project folder> <out.wav>: opens (or makes) the project, builds its song and writes the master, without a window (for a check by a script)
         if (e.Args.Length == 3 && e.Args[0] == "--selftest")
@@ -93,6 +96,7 @@ public partial class App : Application
         base.OnStartup(e);
         StudioTheme.Apply(Resources, StudioSettings.Load(StudioSettings.DefaultPath).Appearance.Theme);   // before any window or view: they read the colours once
         MainWindow window = new();
+        UiTestLayout.StartIfRequested(this);
         // --shot <png> [project folder]: draws the window into a picture once the board is shown, and ends (to look at a change without a person)
         if (e.Args.Length >= 2 && e.Args[0] == "--shot") window.ShotWhenReady(e.Args[1], e.Args.Length >= 3 ? e.Args[2] : null, e.Args.Length >= 4 ? e.Args[3] : null);
         if (e.Args.Length >= 2 && e.Args[0] == "--shot" && (Environment.GetEnvironmentVariable("AMPLE_STUDIO_SHOT_PULSE") is { Length: > 0 }
@@ -146,4 +150,7 @@ public partial class App : Application
             return code;
         }
     }
+
+    // the plugins this Studio runs; a build without plugins has none
+    static partial void InstallPlugins();
 }

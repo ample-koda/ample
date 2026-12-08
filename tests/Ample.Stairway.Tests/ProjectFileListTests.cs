@@ -61,4 +61,15 @@ public sealed class ProjectFileListTests : IDisposable
             Directory.Delete(outside, recursive: true);
         }
     }
+
+    [Theory]
+    [InlineData("ample-circuit")]
+    [InlineData("808")]
+    [InlineData("ample-legacy-v0.1.32")]
+    [InlineData("pack:big-rusty")]
+    public void A_built_in_drum_kit_is_not_a_missing_folder(string kit)
+    {
+        Assert.False(ProjectFileList.IsMissing(Path.GetTempPath(), kit, folder: true));
+        Assert.True(ProjectFileList.IsMissing(Path.GetTempPath(), "no-such-kit-folder", folder: true));
+    }
 }

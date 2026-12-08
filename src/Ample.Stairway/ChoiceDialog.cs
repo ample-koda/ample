@@ -12,7 +12,10 @@ public sealed class ChoiceDialog : Window
 {
     private int chosen = -1;
 
-    internal ChoiceDialog(string title, string message, IReadOnlyList<string> answers, (string Caption, string Text)? left, (string Caption, string Text)? right)
+    internal int Chosen => chosen;
+
+    internal ChoiceDialog(string title, string message, IReadOnlyList<string> answers, (string Caption, string Text)? left, (string Caption, string Text)? right,
+        StudioMessageKind? kind = null, int defaultIndex = 0)
     {
         Title = title;
         SizeToContent = left is null ? SizeToContent.WidthAndHeight : SizeToContent.Manual;
@@ -28,7 +31,9 @@ public sealed class ChoiceDialog : Window
         FontSize = 12;
 
         DockPanel root = new() { Margin = new Thickness(16) };
-        TextBlock text = new() { Text = message, TextWrapping = TextWrapping.Wrap, MaxWidth = 900, Margin = new Thickness(0, 0, 0, 12) };
+        FrameworkElement text;
+        if (kind is null) text = new TextBlock { Text = message, TextWrapping = TextWrapping.Wrap, MaxWidth = 900, Margin = new Thickness(0, 0, 0, 12) };
+        else text = MessageBody(message, kind.Value);
         DockPanel.SetDock(text, Dock.Top);
         root.Children.Add(text);
 
@@ -36,7 +41,7 @@ public sealed class ChoiceDialog : Window
         for (int i = 0; i < answers.Count; i++)
         {
             int index = i;
-            Button button = new() { Content = answers[i], Padding = new Thickness(14, 4, 14, 4), Margin = new Thickness(8, 0, 0, 0), IsDefault = i == 0, IsCancel = i == answers.Count - 1 };
+            Button button = new() { Content = answers[i], Padding = new Thickness(14, 4, 14, 4), Margin = new Thickness(8, 0, 0, 0), IsDefault = i == defaultIndex, IsCancel = i == answers.Count - 1 };
             System.Windows.Automation.AutomationProperties.SetName(button, answers[i]);
             button.Click += (_, _) =>
             {
@@ -52,6 +57,38 @@ public sealed class ChoiceDialog : Window
         if (left is { } l && right is { } r) root.Children.Add(new DiffView(l, r));   // syntax colours, marked lines, side by side or unified
 
         Content = root;
+    }
+
+    /// <summary>The text of a Studio message: a round themed icon, then the text, which can be selected and copied.</summary>
+    private static DockPanel MessageBody(string message, StudioMessageKind kind)
+    {
+        (string glyph, string brush) = kind switch
+        {
+            StudioMessageKind.Question => ("?", "Accent"),
+            StudioMessageKind.Warning => ("!", "Accent"),
+            StudioMessageKind.Error => ("×", "Error"),
+            _ => ("i", "Accent"),
+        };
+        Border icon = new() { Width = 32, Height = 32, CornerRadius = new CornerRadius(16), VerticalAlignment = VerticalAlignment.Top, Margin = new Thickness(0, 0, 12, 0) };
+        icon.SetResourceReference(Border.BackgroundProperty, brush);
+        icon.Child = new TextBlock
+        {
+            Text = glyph, FontSize = 18, FontWeight = FontWeights.Bold, Foreground = Brushes.White,
+            HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center,
+        };
+        System.Windows.Automation.AutomationProperties.SetName(icon, kind.ToString());
+        TextBox body = new()
+        {
+            Text = message, IsReadOnly = true, TextWrapping = TextWrapping.Wrap, MaxWidth = 700, BorderThickness = new Thickness(0),
+            Background = Brushes.Transparent, VerticalScrollBarVisibility = ScrollBarVisibility.Auto, MaxHeight = 500, Padding = new Thickness(0, 2, 0, 2),
+        };
+        body.SetResourceReference(Control.ForegroundProperty, "Text");
+        System.Windows.Automation.AutomationProperties.SetName(body, "Message");
+        DockPanel row = new() { Margin = new Thickness(0, 0, 0, 12), LastChildFill = true };
+        DockPanel.SetDock(icon, Dock.Left);
+        row.Children.Add(icon);
+        row.Children.Add(body);
+        return row;
     }
 
     /// <summary>Asks the question and gives the index of the answer; closing the window gives the last answer (the one that changes nothing).</summary>

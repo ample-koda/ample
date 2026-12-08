@@ -81,8 +81,100 @@ public sealed partial class StudioSession
         return $"Restored {id} into {folder}.";
     }
 
+    /// <summary>The dry run of removing old backups (M6): what goes, what stays, and the words that accept it. Nothing is changed.</summary>
+    /// <param name="target">The folder that holds the backups.</param>
+    /// <param name="rules">What to keep.</param>
+    /// <param name="cancellationToken">Stops the reading.</param>
+    /// <returns>The plan.</returns>
+    public Task<BackupDanger> PlanPruneAsync(string target, PruneRules rules, CancellationToken cancellationToken = default)
+    {
+        CheckBackupTarget(target);
+        return Task.Run(() => DangerAsync(new PruneBackupsAct(new BackupStore(target, Clock), rules), cancellationToken), cancellationToken);
+    }
+
+    /// <summary>The dry run of restoring a backup into this project (M6): which files are replaced, added and moved aside. Nothing is changed.</summary>
+    /// <param name="target">The folder that holds the backups.</param>
+    /// <param name="id">The backup.</param>
+    /// <param name="cancellationToken">Stops the reading.</param>
+    /// <returns>The plan.</returns>
+    public Task<BackupDanger> PlanRestoreInPlaceAsync(string target, string id, CancellationToken cancellationToken = default)
+    {
+        CheckBackupTarget(target);
+        return Task.Run(() => DangerAsync(new RestoreInPlaceAct(new BackupStore(target, Clock), id, ProjectRoot), cancellationToken), cancellationToken);
+    }
+
+    /// <summary>Removes old backups (a dangerous act, written to the black box). The last good backup always stays.</summary>
+    /// <param name="target">The folder that holds the backups.</param>
+    /// <param name="rules">What to keep.</param>
+    /// <param name="accepted">The acceptance of the plan the person saw; a plan that changed since is refused (AMP5232).</param>
+    /// <param name="cancellationToken">Stops it.</param>
+    /// <returns>What was done.</returns>
+    public async Task<string> PruneBackupsAsync(string target, PruneRules rules, string accepted, CancellationToken cancellationToken = default)
+    {
+        CheckBackupTarget(target);
+        await RunDangerAsync(new PruneBackupsAct(new BackupStore(target, Clock), rules), target, accepted, cancellationToken).ConfigureAwait(false);
+        return "Old backups removed.";
+    }
+
+    /// <summary>Restores a backup into this project (a dangerous act): files are replaced or added, files not in the backup go to .ample/tmp/restore-trash-*.</summary>
+    /// <param name="target">The folder that holds the backups.</param>
+    /// <param name="id">The backup.</param>
+    /// <param name="accepted">The acceptance of the plan the person saw.</param>
+    /// <param name="cancellationToken">Stops it.</param>
+    /// <returns>What was done.</returns>
+    public async Task<string> RestoreInPlaceAsync(string target, string id, string accepted, CancellationToken cancellationToken = default)
+    {
+        CheckBackupTarget(target);
+        await RunDangerAsync(new RestoreInPlaceAct(new BackupStore(target, Clock), id, ProjectRoot), target, accepted, cancellationToken).ConfigureAwait(false);
+        return $"Restored {id} into this project. Files that were not in the backup are in .ample/tmp/restore-trash-*.";
+    }
+
+    /// <summary>Turns the automatic backup into this folder before every dangerous act on or off.</summary>
+    /// <param name="target">The folder the window uses.</param>
+    /// <param name="on">On or off.</param>
+    public void SetAutoBackup(string target, bool on)
+    {
+        CheckBackupTarget(target);
+        ProjectPath.Resolve(Fs, ProjectRoot, ".ample/backups/last.json");   // the note is written inside the project: no link may lead it out
+        BackupPolicy.SetAuto(ProjectRoot, System.IO.Path.GetFullPath(target), on);
+    }
+
+    private static async Task<BackupDanger> DangerAsync(Ample.Storage.BlackBox.DangerousAct act, CancellationToken cancellationToken)
+    {
+        Ample.Storage.BlackBox.DryRunResult dry = await act.DryRunAsync(new Ample.Storage.BlackBox.CommandContext(Fs, string.Empty, Clock), cancellationToken).ConfigureAwait(false);
+        return new BackupDanger(act.Title, [.. dry.Impact, dry.BackupSuggestion], act.Acceptance);
+    }
+
+    private async Task RunDangerAsync(Ample.Storage.BlackBox.DangerousAct act, string target, string accepted, CancellationToken cancellationToken)
+    {
+        using IDisposable slot = await LockProjectAsync(cancellationToken).ConfigureAwait(false);
+        using OpenProject open = await ProjectStore.OpenAsync(Fs, Clock, ProjectRoot, readOnly: false, cancellationToken).ConfigureAwait(false);
+        using Ample.Storage.BlackBox.Journal journal = await Ample.Storage.BlackBox.Journal.OpenAsync(
+            Fs, Clock, ProjectRoot, open.Manifest.Id.ToString("D"), cancellationToken: cancellationToken).ConfigureAwait(false);
+        Ample.Storage.BlackBox.CommandContext context = new(Fs, ProjectRoot, Clock);
+        await Task.Run(
+            async () =>
+            {
+                // the automatic policy: a backup into the folder the person chose, before the act (never into a folder the project names by itself)
+                if (BackupRules.AutoTarget(BackupPolicy.Read(ProjectRoot, Clock), target) is { } auto)
+                {
+                    BackupReport before = new BackupStore(auto, Clock).Create(ProjectRoot, open.Manifest.Id, open.Manifest.Name, true, cancellationToken);
+                    BackupPolicy.Remember(ProjectRoot, auto, before.Id, Clock.UtcNow);
+                }
+
+                await act.ExecuteAsync(journal, context, "studio", accepted, "Tools > Backups in the Studio", cancellationToken).ConfigureAwait(false);
+            },
+            cancellationToken).ConfigureAwait(false);
+    }
+
     private void CheckBackupTarget(string target)
     {
         if (BackupRules.TargetError(ProjectRoot, target) is { } error) throw new InvalidOperationException(error);
     }
 }
+
+/// <summary>The dry run of a dangerous backup act, for the window to show before the person accepts it.</summary>
+/// <param name="Title">What the act is.</param>
+/// <param name="Lines">What it would change, and the backup advice.</param>
+/// <param name="Acceptance">The words that accept exactly this plan.</param>
+public sealed record BackupDanger(string Title, IReadOnlyList<string> Lines, string Acceptance);

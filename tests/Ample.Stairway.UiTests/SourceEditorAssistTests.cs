@@ -49,11 +49,11 @@ public sealed class SourceEditorAssistTests
         Keyboard.Type("reve");
         AutomationElement? list = Retry.WhileNull(() => studio.FindAnywhere("Suggestions list"), Wait, Poll).Result;
         Assert.NotNull(list);
-        Assert.NotNull(Retry.WhileNull(() => list!.FindFirstDescendant(studio.By.ByName("reverb")), Wait, Poll).Result);
+        studio.Need(Retry.WhileNull(() => list!.FindFirstDescendant(studio.By.ByName("reverb")), Wait, Poll).Result);
         Picture(studio, "intellisense-suggestions");
         Keyboard.Type(VirtualKeyShort.RETURN);
-        Assert.True(Retry.WhileFalse(() => studio.FindAnywhere("Suggestions list") is null, Wait, Poll).Result);
-        Assert.NotNull(Retry.WhileNull(() => studio.DocumentTab("song.amplet*"), Wait, Poll).Result);   // the block went into the song
+        UiAssert.True(Retry.WhileFalse(() => studio.FindAnywhere("Suggestions list") is null, Wait, Poll).Result);
+        studio.Need(Retry.WhileNull(() => studio.DocumentTab("song.amplet*"), Wait, Poll).Result);   // the block went into the song
     }
 
     [UiFact]
@@ -64,8 +64,8 @@ public sealed class SourceEditorAssistTests
         CaretOnSpace();
         Keyboard.TypeSimultaneously(VirtualKeyShort.SHIFT, VirtualKeyShort.F12);
         AutomationElement? refs = Retry.WhileNull(() => studio.FindAnywhere("References"), Wait, Poll).Result;
-        Assert.True(refs is not null, "status: " + studio.StatusText());
-        Assert.True(Retry.WhileFalse(() => refs!.FindAllChildren().Length >= 2, Wait, Poll).Result);   // the header and the link to the mixer
+        UiAssert.True(refs is not null, "status: " + studio.StatusText());
+        UiAssert.True(Retry.WhileFalse(() => refs!.FindAllChildren().Length >= 2, Wait, Poll).Result);   // the header and the link to the mixer
         Picture(studio, "intellisense-references");
         Keyboard.Type(VirtualKeyShort.ESCAPE);
         Keyboard.Type(VirtualKeyShort.F2);
@@ -75,8 +75,8 @@ public sealed class SourceEditorAssistTests
         Keyboard.Type("hall");
         Picture(studio, "intellisense-rename");
         Keyboard.Type(VirtualKeyShort.RETURN);
-        Assert.True(Retry.WhileFalse(() => studio.StatusText().Contains("Renamed space to hall", StringComparison.Ordinal), Wait, Poll).Result, studio.StatusText());
-        Assert.NotNull(Retry.WhileNull(() => studio.DocumentTab("song.amplet*"), Wait, Poll).Result);
+        UiAssert.True(Retry.WhileFalse(() => studio.StatusText().Contains("Renamed space to hall", StringComparison.Ordinal), Wait, Poll).Result, studio.StatusText());
+        studio.Need(Retry.WhileNull(() => studio.DocumentTab("song.amplet*"), Wait, Poll).Result);
     }
 
     [UiFact]
@@ -89,7 +89,7 @@ public sealed class SourceEditorAssistTests
         Assert.NotNull(item);
         foreach (string name in new[] { "Find All References", "Rename…", "Quick Actions…", "Show Suggestions", "Format Document", "Copy" })
         {
-            Assert.NotNull(studio.FindAnywhere(name));
+            studio.Need(studio.FindAnywhere(name));
         }
 
         Picture(studio, "intellisense-menu");
@@ -107,8 +107,8 @@ public sealed class SourceEditorAssistTests
         AutomationElement item = Retry.WhileNull(() => studio.FindAnywhere("Show Block on the Board"), Wait, Poll).Result
             ?? throw new TimeoutException("no menu item");
         item.Patterns.Invoke.Pattern.Invoke();
-        Assert.True(Retry.WhileFalse(() => studio.StatusText().Contains("Shown on the board: space", StringComparison.Ordinal), Wait, Poll).Result, studio.StatusText());
+        UiAssert.True(Retry.WhileFalse(() => studio.StatusText().Contains("Shown on the board: space", StringComparison.Ordinal), Wait, Poll).Result, studio.StatusText());
         AutomationElement board = studio.WaitFor("Block board");
-        Assert.True(Retry.WhileFalse(() => (board.Properties.ItemStatus.ValueOrDefault ?? string.Empty).Contains("space", StringComparison.Ordinal), Wait, Poll).Result);
+        UiAssert.True(Retry.WhileFalse(() => (board.Properties.ItemStatus.ValueOrDefault ?? string.Empty).Contains("space", StringComparison.Ordinal), Wait, Poll).Result);
     }
 }

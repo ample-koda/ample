@@ -13,13 +13,11 @@ public sealed partial class AssistantTools
     private readonly List<string> taskFolders = [];
 
     /// <summary>Asks the person about a folder for this task (the tests answer themselves).</summary>
-    public Func<string, bool> ConfirmFolder { get; set; } = question => MessageBox.Show(
-        question,
+    public Func<string, bool> ConfirmFolder { get; set; } = question => StudioMessage.Confirm(
+        null,
         "AMPLE: a folder outside the project?",
-        MessageBoxButton.YesNo,
-        MessageBoxImage.Warning,
-        MessageBoxResult.No,
-        MessageBoxOptions.DefaultDesktopOnly) == MessageBoxResult.Yes;
+        question,
+        defaultIsNo: true, kind: StudioMessageKind.Warning);
 
     /// <summary>The line the panel shows for a call of one of the talking tools, or null for another tool.</summary>
     /// <param name="tool">The tool's name, without a server prefix.</param>

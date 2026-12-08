@@ -82,7 +82,8 @@ public sealed class SongLanguage(
         }
 
         while (start > 0 && IsWordChar(raw[start - 1])) start--;
-        IReadOnlyList<CompletionItem> items = Queries.CompletionAt(doc, spec, line, col, null, projectFiles?.Invoke());
+        BlockNode? around = doc.Blocks.LastOrDefault(b => b.Line <= line - 1 && (b.CloseLine < 0 || b.CloseLine >= line - 1));
+        IReadOnlyList<CompletionItem> items = Queries.CompletionAt(doc, StudioPlugins.SpecFor(spec, around), line, col, null, projectFiles?.Invoke());
         List<CodeCompletion> result = [];
         HashSet<string> seen = new(StringComparer.Ordinal);
         foreach (CompletionItem item in items)

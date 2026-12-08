@@ -15,14 +15,18 @@ internal sealed class BoardPeer(BlockGraphView board) : FrameworkElementAutomati
     private readonly Dictionary<string, BlockCardPeer> cards = new(StringComparer.Ordinal);
 
     /// <inheritdoc/>
-    public bool CanSelectMultiple => false;
+    public bool CanSelectMultiple => true;   // as Ctrl+click and Ctrl+A on the board
 
     /// <inheritdoc/>
     public bool IsSelectionRequired => false;
 
     /// <inheritdoc/>
     public IRawElementProviderSimple[] GetSelection() =>
-        board.SelectedBlock is { } chosen && Card(chosen) is { } peer ? [ProviderFromPeer(peer)] : [];
+        [.. Chosen().Select(Card).OfType<BlockCardPeer>().Select(ProviderFromPeer)];
+
+    // the chosen blocks: the ones of a multiple choice, else the one block
+    private IEnumerable<string> Chosen() =>
+        board.SelectedBlocks.Count > 0 ? board.SelectedBlocks : board.SelectedBlock is { } one ? [one] : [];
 
     /// <summary>The provider of the board itself (the container of the cards).</summary>
     internal IRawElementProviderSimple Provider() => ProviderFromPeer(this);
@@ -73,7 +77,7 @@ internal sealed class BlockCardPeer(BlockGraphView board, BoardPeer container, s
     public string Block => name;
 
     /// <inheritdoc/>
-    public bool IsSelected => board.SelectedBlock == name;
+    public bool IsSelected => board.SelectedBlock == name || board.SelectedBlocks.Contains(name);
 
     /// <inheritdoc/>
     public IRawElementProviderSimple SelectionContainer => container.Provider();
@@ -82,12 +86,12 @@ internal sealed class BlockCardPeer(BlockGraphView board, BoardPeer container, s
     public void Select() => board.SelectBlock(name);
 
     /// <inheritdoc/>
-    public void AddToSelection() => Select();
+    public void AddToSelection() => board.AddToSelection(name);
 
     /// <inheritdoc/>
     public void RemoveFromSelection()
     {
-        if (IsSelected) board.SelectBlock(null);
+        if (IsSelected) board.RemoveFromSelection(name);
     }
 
     /// <inheritdoc/>

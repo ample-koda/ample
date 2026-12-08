@@ -37,6 +37,9 @@ public sealed class PanelLayout
     /// <summary>Gets or sets the layout of the panels as the docking library writes it, or null for the default layout.</summary>
     public string? DockXml { get; set; }
 
+    /// <summary>Gets or sets the height of the lower lane of the piano rolls (the user drags its top edge), or null for the default.</summary>
+    public double? RollLaneHeight { get; set; }
+
     /// <summary>Gets or sets the left edge of the window when it is not maximized, or null for the default place.</summary>
     public double? WindowLeft { get; set; }
 
@@ -86,6 +89,7 @@ public sealed class PanelLayout
     /// <param name="screenHeight">The height of the virtual screen.</param>
     public void Normalize(double screenLeft, double screenTop, double screenWidth, double screenHeight)
     {
+        if (RollLaneHeight is { } lane && (double.IsNaN(lane) || lane < 80 || lane > 2000)) RollLaneHeight = null;
         if (DockXml is { Length: > MaxDockXml }) DockXml = null;
         if (string.IsNullOrWhiteSpace(DockXml)) DockXml = null;
         if (WindowLeft is not { } left || WindowTop is not { } top || WindowWidth is not { } width || WindowHeight is not { } height

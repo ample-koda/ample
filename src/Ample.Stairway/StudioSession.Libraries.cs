@@ -96,7 +96,7 @@ public sealed partial class StudioSession
         using IDisposable slot = await LockProjectAsync(cancellationToken).ConfigureAwait(false);
         using OpenProject open = await ProjectStore.OpenAsync(Fs, Clock, ProjectRoot, readOnly: false, cancellationToken).ConfigureAwait(false);
         Takebank bank = Takebank.Open(Fs, Clock, ProjectRoot);
-        BuildEngine engine = new(bank, Spec, open.Manifest.Id, ProjectRoot);
+        BuildEngine engine = new(bank, Spec, open.Manifest.Id, ProjectRoot) { ShowProjectPaths = true };
         using Journal journal = await Journal.OpenAsync(Fs, Clock, ProjectRoot, open.Manifest.Id.ToString("D"), cancellationToken: cancellationToken).ConfigureAwait(false);
         CommandBus bus = new(journal, new CommandContext(Fs, ProjectRoot, Clock), "ui");
         ControlService control = new(Clock, ProjectRoot, bank, engine, bus, doc.Project?.MasterSeed ?? 0);
@@ -165,7 +165,7 @@ public sealed partial class StudioSession
         using IDisposable slot = await LockProjectAsync(cancellationToken).ConfigureAwait(false);
         using OpenProject open = await ProjectStore.OpenAsync(Fs, Clock, ProjectRoot, readOnly: false, cancellationToken).ConfigureAwait(false);
         Takebank bank = Takebank.Open(Fs, Clock, ProjectRoot);
-        BuildEngine engine = new(bank, Spec, open.Manifest.Id, ProjectRoot);
+        BuildEngine engine = new(bank, Spec, open.Manifest.Id, ProjectRoot) { ShowProjectPaths = true };
         using Journal journal = await Journal.OpenAsync(Fs, Clock, ProjectRoot, open.Manifest.Id.ToString("D"), cancellationToken: cancellationToken).ConfigureAwait(false);
         CommandBus bus = new(journal, new CommandContext(Fs, ProjectRoot, Clock), "ui");
         ControlService control = new(Clock, ProjectRoot, bank, engine, bus, doc.Project?.MasterSeed ?? 0);

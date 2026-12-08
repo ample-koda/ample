@@ -4,16 +4,12 @@ using System.Windows.Media;
 
 namespace Ample.Stairway;
 
-/// <summary>
-/// M10: the analysis of the master of the last build (tempo, key, loudness, spectrum, pitch, melody): choose an
-/// analyser, run it, read the result. Results are kept next to the project and reused for the same audio.
-/// </summary>
+/// <summary>M10: the analysis of the master of the last build (tempo, key, loudness, spectrum, pitch, melody): choose an analyser, run it, read the result. Results are kept next to the project and reused for the same audio.</summary>
 public sealed class AnalysisWindow : Window
 {
     private readonly ComboBox kinds = new() { MinWidth = 160, Margin = new Thickness(0, 0, 8, 0) };
     private readonly TextBlock about = new() { Margin = new Thickness(12, 6, 12, 0), TextWrapping = TextWrapping.Wrap, Opacity = 0.8 };
-    private readonly TextBox result = new() { IsReadOnly = true, FontFamily = new FontFamily("Consolas"), TextWrapping = TextWrapping.NoWrap,
-        HorizontalScrollBarVisibility = ScrollBarVisibility.Auto, VerticalScrollBarVisibility = ScrollBarVisibility.Auto, Margin = new Thickness(12) };
+    private readonly TextBox result = new() { IsReadOnly = true, FontFamily = new FontFamily("Consolas"), TextWrapping = TextWrapping.NoWrap, HorizontalScrollBarVisibility = ScrollBarVisibility.Auto, VerticalScrollBarVisibility = ScrollBarVisibility.Auto, Margin = new Thickness(12) };
     private readonly Func<string, Task<(string Json, bool FromCache)>> run;
     private readonly TextBlock status = new() { Margin = new Thickness(12, 0, 12, 8) };
 

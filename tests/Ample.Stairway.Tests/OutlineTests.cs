@@ -132,7 +132,7 @@ public sealed class OutlineTests
     public void The_panel_shows_a_history_and_says_so_when_there_is_no_song()
     {
         Exception? failure = null;
-        Thread thread = new(() =>
+        WpfThread.Run(() =>
         {
             try
             {
@@ -146,9 +146,6 @@ public sealed class OutlineTests
                 failure = exception;
             }
         });
-        thread.SetApartmentState(ApartmentState.STA);
-        thread.Start();
-        thread.Join();
         if (failure is not null) throw new InvalidOperationException("The check on the STA thread failed.", failure);
     }
 }

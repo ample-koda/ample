@@ -114,7 +114,7 @@ public sealed class ControlSeeds(string projectRoot, SpecData spec, ulong master
         using Journal journal = await Journal.OpenAsync(Fs, Clock, projectRoot, open.Manifest.Id.ToString("D")).ConfigureAwait(false);
         CommandBus bus = new(journal, new CommandContext(Fs, projectRoot, Clock), "ui");
         Takebank bank = Takebank.Open(Fs, Clock, projectRoot);
-        BuildEngine engine = new(bank, spec, open.Manifest.Id, projectRoot);
+        BuildEngine engine = new(bank, spec, open.Manifest.Id, projectRoot) { ShowProjectPaths = true };
         ControlService control = new(Clock, projectRoot, bank, engine, bus, masterSeed);
         return await work(control).ConfigureAwait(false);
     }

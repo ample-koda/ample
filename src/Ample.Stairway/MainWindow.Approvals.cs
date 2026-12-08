@@ -16,9 +16,9 @@ public partial class MainWindow
             foreach (MachineRequest request in opened.PendingPluginApprovals())
             {
                 string question = MachineSettings.Describe(request) + "\nOnly say yes when you know this project and these programs. Allow it on this computer?";
-                MessageBoxResult answer = MessageBox.Show(
-                    this, question, "This project wants to start programs", MessageBoxButton.YesNo, MessageBoxImage.Warning, MessageBoxResult.No);
-                if (answer == MessageBoxResult.Yes) MachineSettings.Approve(opened.ProjectRoot, request);
+                bool allow = StudioMessage.Confirm(
+                    this, "This project wants to start programs", question, kind: StudioMessageKind.Warning, defaultIsNo: true);
+                if (allow) MachineSettings.Approve(opened.ProjectRoot, request);
             }
         }, System.Windows.Threading.DispatcherPriority.ApplicationIdle);
     }

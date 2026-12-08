@@ -38,12 +38,29 @@ public sealed class PlaylistEditorsTests
 
     private static AmpleDocument Parse(string text) => Parser.Parse(text, Spec, new ParseOptions { RequireProjectLine = false });
 
+    private const string KeptSong = """
+        composition "t" { ample 1  tempo 120  master-seed 7 }
+
+        sequencer kit {
+          sequence {
+            sequencer 1
+          }
+        }
+        """;
+
+    [Fact]
+    public void A_sequencer_that_keeps_its_sequence_in_the_song_offers_extract_and_one_with_a_file_offers_embed()
+    {
+        Assert.Equal(["extract", "parameters"], PlaylistEditors.For(Parse(KeptSong), "kit").Select(e => e.Kind));
+        Assert.Contains("embed", PlaylistEditors.For(Parse(Song), "seq").Select(e => e.Kind));
+    }
+
     [Fact]
     public void A_block_opens_the_editors_the_board_has()
     {
         AmpleDocument doc = Parse(Song);
         Assert.Equal(["melody", "parameters"], PlaylistEditors.For(doc, "tune").Select(e => e.Kind));
-        Assert.Equal(["file", "parameters"], PlaylistEditors.For(doc, "seq").Select(e => e.Kind));
+        Assert.Equal(["file", "embed", "parameters"], PlaylistEditors.For(doc, "seq").Select(e => e.Kind));
         Assert.Equal(["parameters"], PlaylistEditors.For(doc, "hall").Select(e => e.Kind));
         Assert.Equal("pattern beat-B", PlaylistEditors.BarLabel(doc, "beat"));
         Assert.Equal("sequences/a.ampleseq", PlaylistEditors.BarLabel(doc, "seq"));

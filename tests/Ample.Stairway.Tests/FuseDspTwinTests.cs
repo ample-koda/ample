@@ -147,6 +147,20 @@ public sealed class FuseDspTwinTests(ITestOutputHelper output) : IAsyncLifetime
     }
 
     [Fact]
+    public async Task A_loudness_normalize_with_limit_on_has_no_live_twin_and_the_take_plays()
+    {
+        (short[][] input, int rate) = await TakeOf("lead");
+        AmpleDocument doc = Parse();
+        BlockNode loud = doc.Blocks.First(b => b.Name == "loud");
+        FusePlan plan = FusePlan.For(doc, session!.Spec, "loud")!;
+        Func<string, string> plain = FuseParameters.Of(loud, session.Spec);
+        Func<string, string> limited = name => name == "limit" ? "on" : plain(name);
+        Dictionary<string, NormalizeAnalysis> measured = new() { ["loud"] = StreamingEffects.Analyse(input, rate) };
+        Assert.NotNull(FuseChainHost.MakeEffect(loud, plain, rate, 2, false, FusePlan.TimingOf(doc, rate), false, plan, measured));
+        Assert.Null(FuseChainHost.MakeEffect(loud, limited, rate, 2, false, FusePlan.TimingOf(doc, rate), false, plan, measured));
+    }
+
+    [Fact]
     public async Task A_pitch_shift_runs_live_only_as_an_approximation_and_keeps_level_and_pitch()
     {
         (short[][] input, int rate) = await TakeOf("lead");
@@ -203,6 +217,33 @@ public sealed class FuseDspTwinTests(ITestOutputHelper output) : IAsyncLifetime
         FusePlan plan = FusePlan.For(session!.Parse(song), session.Spec, "odd")!;
         Assert.Equal("odd", plan.Source);
         Assert.Contains(reason, plan.Why, StringComparison.Ordinal);
+    }
+
+    [Theory]
+    [InlineData("gain -6", false)]
+    [InlineData("gain auto(1:-12, 2:0)", true)]
+    public void A_bus_whose_gain_follows_a_curve_plays_from_its_take(string line, bool take)
+    {
+        string song = $$"""
+            composition "why" { ample 1  tempo 120 }
+            midi-clip melody at 1 for 1 {
+              notes 1:0:1:60:110
+            }
+
+            synth lead {
+              from melody.notes -> notes
+            }
+
+            bus scene {
+              {{line}}
+              from lead.audio -> audio1
+            }
+            """;
+        FusePlan plan = FusePlan.For(session!.Parse(song), session.Spec, "scene")!;
+        string seen = $"source {plan.Source}, live [{string.Join(",", plan.Live)}], inputs {plan.Inputs?.Count}, why: {plan.Why}";
+        Assert.True(take == plan.Why.Contains("follows a curve", StringComparison.Ordinal), seen);
+        if (take) Assert.Equal("scene", plan.Source);
+        else Assert.Equal(1, plan.Inputs?.Count);   // a plain gain: the bus sums its input live
     }
 
     [Fact]

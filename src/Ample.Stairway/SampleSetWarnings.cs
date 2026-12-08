@@ -19,7 +19,7 @@ public static class SampleSetWarnings
     {
         ArgumentNullException.ThrowIfNull(doc);
         List<Diagnostic> found = [];
-        foreach (BlockNode block in doc.Blocks.Where(b => !b.Skipped && Types.Contains(b.Type)))
+        foreach (BlockNode block in doc.Blocks.Where(b => !b.Skipped && Types.Contains(b.Type) && b.Type != "drums"))   // a missing drum kit is AMP1129 (DrumPreflight)
         {
             Parameter? named = block.Parameters.FirstOrDefault(p => SampleSet.Parameters.Contains(p.Name) && IsFolder(p.Value));
             if (named is null || SampleSet.FolderOf(projectRoot, null, block) is not null) continue;

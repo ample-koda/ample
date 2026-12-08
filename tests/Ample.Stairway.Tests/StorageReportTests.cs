@@ -1,3 +1,4 @@
+using System.IO;
 using Ample.Storage.Takes;
 namespace Ample.Stairway.Tests;
 
@@ -28,5 +29,41 @@ public sealed class StorageReportTests
         Assert.Contains("A clean-up would remove nothing.", lines);
         Assert.Contains(lines, l => l.Contains("soft limit", StringComparison.Ordinal));
         Assert.Contains(lines, l => l.EndsWith("(low)", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public void The_table_per_block_sums_takes_and_puts_the_biggest_first()
+    {
+        DateTimeOffset t = DateTimeOffset.UnixEpoch;
+        StorageTake[] takes =
+        [
+            new("a", "kick", 100, true, "current", t),
+            new("b", "kick", 50, false, "superseded", t),
+            new("c", "pad", 400, false, "orphan", t),
+            new("d", "", 10, false, "orphan", t),
+            new("e", "bass", 150, false, "orphan", t),
+        ];
+        IReadOnlyList<StorageBlockRow> rows = StorageReport.ByBlock(takes);
+        Assert.Equal(["pad", "bass", "kick", "(no block)"], rows.Select(r => r.Block));
+        StorageBlockRow kick = rows.Single(r => r.Block == "kick");
+        Assert.Equal(2, kick.Takes);
+        Assert.Equal(150, kick.Bytes);
+        Assert.Equal(100, kick.ProtectedBytes);
+        Assert.Equal(50, kick.Reclaimable);
+        Assert.Empty(StorageReport.ByBlock([]));
+    }
+
+    [Fact]
+    public void Take_data_moves_only_to_a_whole_path_outside_the_project_or_back_into_it()
+    {
+        string root = Path.Combine(Path.GetTempPath(), "proj");
+        Assert.Null(StorageReport.MoveTargetError(root, null));
+        Assert.Null(StorageReport.MoveTargetError(root, ""));
+        Assert.Null(StorageReport.MoveTargetError(root, Path.Combine(Path.GetTempPath(), "elsewhere")));
+        Assert.Null(StorageReport.MoveTargetError(root, Path.Combine(Path.GetTempPath(), "proj-data")));
+        Assert.NotNull(StorageReport.MoveTargetError(root, "relative"));
+        Assert.NotNull(StorageReport.MoveTargetError(root, root));
+        Assert.NotNull(StorageReport.MoveTargetError(root, Path.Combine(root, "data")));
+        Assert.NotNull(StorageReport.MoveTargetError(root, Path.Combine(root, "x", "..", "data")));
     }
 }

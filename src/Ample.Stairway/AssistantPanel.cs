@@ -626,8 +626,7 @@ public sealed class AssistantPanel : DockPanel
         foreach (AssistantApproval ask in next.Approvals)
         {
             StackPanel box = new() { Margin = new Thickness(8, 4, 8, 4) };
-            box.Children.Add(new TextBlock { Text = ask.CanProject ? "The assistant asks to write outside its copy:" : $"The assistant asks to run a {ask.Kind}:",
-                Foreground = WarningBrush, FontFamily = UiFont, FontSize = 12 });
+            box.Children.Add(new TextBlock { Text = ask.CanProject ? "The assistant asks to write outside its copy:" : $"The assistant asks to run a {ask.Kind}:", Foreground = WarningBrush, FontFamily = UiFont, FontSize = 12 });
             box.Children.Add(new TextBlock { Text = ask.Summary, Foreground = TextBrush, FontFamily = CodeFont, FontSize = 12, TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 2, 0, 4) });
             StackPanel buttons = new() { Orientation = Orientation.Horizontal };
             string id = ask.Id;

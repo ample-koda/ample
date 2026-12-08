@@ -19,17 +19,17 @@ public sealed class BoardCopyTests
         studio.Main.SetForeground();   // the keys go to the window in front
         board.Focus();
         Keyboard.Type(VirtualKeyShort.TAB);
-        Assert.True(Retry.WhileFalse(() => Status(board).StartsWith("block ", StringComparison.Ordinal), TimeSpan.FromSeconds(5), TimeSpan.FromMilliseconds(100)).Result);
+        UiAssert.True(Retry.WhileFalse(() => Status(board).StartsWith("block ", StringComparison.Ordinal), TimeSpan.FromSeconds(5), TimeSpan.FromMilliseconds(100)).Result);
         string name = Status(board)["block ".Length..].Split(' ')[0];
         Keyboard.TypeSimultaneously(VirtualKeyShort.CONTROL, VirtualKeyShort.KEY_D);
-        Assert.True(Retry.WhileFalse(() => studio.StatusText().Contains("Duplicated " + name + "-copy", StringComparison.Ordinal), TimeSpan.FromSeconds(10),
+        UiAssert.True(Retry.WhileFalse(() => studio.StatusText().Contains("Duplicated " + name + "-copy", StringComparison.Ordinal), TimeSpan.FromSeconds(10),
             TimeSpan.FromMilliseconds(200)).Result, studio.StatusText());
         // the copy is chosen once the board shows it
-        Assert.True(Retry.WhileFalse(() => Status(board).Contains(name + "-copy", StringComparison.Ordinal), TimeSpan.FromSeconds(10), TimeSpan.FromMilliseconds(200)).Result,
+        UiAssert.True(Retry.WhileFalse(() => Status(board).Contains(name + "-copy", StringComparison.Ordinal), TimeSpan.FromSeconds(10), TimeSpan.FromMilliseconds(200)).Result,
             Status(board));
         board.Focus();
         Keyboard.TypeSimultaneously(VirtualKeyShort.CONTROL, VirtualKeyShort.DELETE);
-        Assert.True(Retry.WhileFalse(() => studio.StatusText().Contains("Deleted " + name + "-copy", StringComparison.Ordinal), TimeSpan.FromSeconds(10),
+        UiAssert.True(Retry.WhileFalse(() => studio.StatusText().Contains("Deleted " + name + "-copy", StringComparison.Ordinal), TimeSpan.FromSeconds(10),
             TimeSpan.FromMilliseconds(200)).Result, studio.StatusText());
     }
 }

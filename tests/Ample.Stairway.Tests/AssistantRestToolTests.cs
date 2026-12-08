@@ -16,7 +16,7 @@ public sealed class AssistantRestToolTests : IDisposable
     public AssistantRestToolTests()
     {
         copy = Path.Combine(temp, "task", "project");
-        // under the profile: the temp folder lies in AppData, which can never be written outside
+        // under the profile: an ordinary folder that can be given (the profile itself and AppData can never be)
         outside = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), "ample-test-outside-" + Guid.NewGuid().ToString("N")[..8]);
         Directory.CreateDirectory(copy);
         File.WriteAllText(Path.Combine(copy, "s.amplet"), "composition \"s\" { ample 1  tempo 100  master-seed 1 }\n\ndrums d at 1 for 1 {\n  bars 1\n}\n\nmixer m {\n  from d.audio -> audio1\n}\n");
@@ -81,7 +81,11 @@ public sealed class AssistantRestToolTests : IDisposable
         Assert.True(Call("ample_write_outside", To("a.txt")).Error);
         Assert.True(Call("ample_write_outside", To("run.bat")).Error);
         Assert.True(Call("ample_write_outside", To("CLAUDE.md")).Error);
-        Assert.True(Call("ample_write_outside", new() { ["path"] = Path.Combine(temp, "b.txt"), ["text"] = "x" }).Error);   // AppData
+        // a settings folder (AppData) is never given; named directly, as TEMP may point elsewhere (D:\Temp on the dev PC)
+        string local = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
+        string appData = Path.Combine(local, "ample-test-outside-" + Guid.NewGuid().ToString("N")[..8], "b.txt");
+        Assert.True(Call("ample_write_outside", new() { ["path"] = appData, ["text"] = "x" }).Error);
+        Assert.False(File.Exists(appData));
 
         settings.Risk = KodaRisk.Unsafe;
         Assert.Contains("Not allowed", Call("ample_write_outside", To("b.txt")).Text, StringComparison.Ordinal);

@@ -25,13 +25,14 @@ public sealed class BackgroundThreadsSettingTests
     }
 
     [Fact]
-    public void The_setting_is_not_in_the_catalogue_while_Pulse_is_off_and_the_value_survives_a_save()
+    public void The_setting_is_in_the_catalogue_and_survives_a_save()
     {
-        Assert.DoesNotContain(SettingsCatalog.Items, d => d.Title == "Background build threads");
+        SettingItem entry = SettingsCatalog.Items.Single(d => d.Title == "Background build threads");
+        Assert.Equal("Audio & playback", entry.Category);
         StudioSettings settings = new();
-        settings.Playback.BackgroundBuildThreads = 2;
+        entry.Set(settings, 2.0);
         string json = System.Text.Json.JsonSerializer.Serialize(settings);
-        Assert.Equal(2, System.Text.Json.JsonSerializer.Deserialize<StudioSettings>(json)!.Playback.BackgroundBuildThreads);
+        Assert.Equal(Math.Min(2, PlaybackSettings.MaxBackgroundThreads), System.Text.Json.JsonSerializer.Deserialize<StudioSettings>(json)!.Playback.BackgroundBuildThreads);
     }
 
     [Fact]

@@ -28,7 +28,15 @@ public sealed partial class PropertiesPanel
     }
 
     /// <summary>The window with the roll of one Notes property; every finished gesture is one change of the song.</summary>
-    internal Window JamWindow(SongDocument song, string name, string parameter)
+    internal Window JamWindow(SongDocument song, string name, string parameter) => JamWindowFor(song, name, parameter, Window.GetWindow(this));
+
+    /// <summary>The Jam window of a Notes property, also opened from the card of the component on the board (F5.1).</summary>
+    /// <param name="song">The song.</param>
+    /// <param name="name">The block.</param>
+    /// <param name="parameter">The Notes property.</param>
+    /// <param name="owner">The window it belongs to.</param>
+    /// <returns>The window (not shown yet).</returns>
+    internal static Window JamWindowFor(SongDocument song, string name, string parameter, Window? owner)
     {
         string value = song.Parsed?.Blocks.FirstOrDefault(b => b.Name == name)?.Parameters.LastOrDefault(p => p.Name == parameter)?.Value.Trim() ?? string.Empty;
         PianoRollView roll = new();
@@ -39,7 +47,7 @@ public sealed partial class PropertiesPanel
             Title = "AMPLE Jam · " + name + " · " + parameter,
             Width = 900,
             Height = 460,
-            Owner = Window.GetWindow(this),
+            Owner = owner,
             WindowStartupLocation = WindowStartupLocation.CenterOwner,
             Content = roll,
         };

@@ -28,7 +28,7 @@ internal static class AmpleSyntax
 {
     private static readonly HashSet<string> Keywords = new(StringComparer.Ordinal)
     {
-        "composition", "project", "ample", "tempo", "meter", "master-seed", "from", "at", "for",
+        "composition", "project", "ample", "takes", "tempo", "meter", "master-seed", "from", "at", "for",
         "layout", "features", "settings", "lint",
     };
 

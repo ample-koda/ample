@@ -12,7 +12,19 @@ namespace Ample.Stairway;
 /// <param name="Pan">Pan (-32 to 32).</param>
 /// <param name="Swing">Own swing in percent, or -1 for the block's.</param>
 /// <param name="Tune">Pitch in semitones (-24 to 24).</param>
-public sealed record DrumVoice(string Name, string Steps, int Length, bool Mute = false, int Level = 0, int Pan = 0, int Swing = -1, int Tune = 0);
+/// <param name="Tokens">The text of every step as the song writes it (NT11: x7, r3, x?30), widened like the cells; a cell that still shows the level of its step is written back as this text.</param>
+public sealed record DrumVoice(string Name, string Steps, int Length, bool Mute = false, int Level = 0, int Pan = 0, int Swing = -1, int Tune = 0, IReadOnlyList<string>? Tokens = null)
+{
+    /// <summary>Two voices are the same when every field is, the tokens compared by their texts.</summary>
+    /// <param name="other">The other voice.</param>
+    /// <returns>True when they are the same.</returns>
+    public bool Equals(DrumVoice? other) =>
+        other is not null && Name == other.Name && Steps == other.Steps && Length == other.Length && Mute == other.Mute && Level == other.Level && Pan == other.Pan
+        && Swing == other.Swing && Tune == other.Tune && (Tokens is null ? other.Tokens is null : other.Tokens is not null && Tokens.SequenceEqual(other.Tokens));
+
+    /// <inheritdoc />
+    public override int GetHashCode() => HashCode.Combine(Name, Steps, Length, Mute, Level, Pan, Swing, Tune);
+}
 
 /// <summary>
 /// The texts of the step editors of the sample instruments (plan/native-studio-gaps.md F7), the twin of the web's <c>web/lib/stepseq-model.js</c> and of the parsers
@@ -58,7 +70,10 @@ public static partial class StepPatterns
     }
 
     /// <summary>Reads a drum pattern (a name or voice grids); no voices and the reason when it cannot be read.</summary>
-    public static (IReadOnlyList<DrumVoice> Voices, string? Named, string? Error) ParseDrums(string? text, int width)
+    /// <param name="text">The value of the pattern.</param>
+    /// <param name="width">The steps of a bar.</param>
+    /// <param name="version">The AMPLE version of the song (before ample 2, x7 is two steps).</param>
+    public static (IReadOnlyList<DrumVoice> Voices, string? Named, string? Error) ParseDrums(string? text, int width, int version = Ample.Language.AmpleVersions.Current)
     {
         string value = (text ?? string.Empty).Trim().Trim('"');
         string? named = Named.ContainsKey(value) ? value : null;
@@ -88,8 +103,12 @@ public static partial class StepPatterns
                 steps = steps[..at];
             }
 
-            if (steps.Any(c => c is not ('x' or 'X' or 'o' or '.' or (>= '1' and <= '9')))) return ([], null, $"the grid of {name} may only hold x, X, o, the digits 1 to 9 and .");
-            voices.Add(new DrumVoice(name, Full(steps, width), Math.Min(width, Math.Max(1, steps.Length)), mute, level, pan, swing, tune));
+            // NT11: a step can be more than one character (x7, r3, x?30); the editor shows its level and keeps the text of every step it does not change
+            IReadOnlyList<Ample.Language.DrumStep>? cells = Ample.Language.DrumGrid.Parse(steps, out string? gridError, version);
+            if (cells is null) return ([], null, $"the grid of {name} may only hold {Ample.Language.DrumGrid.Allowed}: {gridError}");
+            string levels = string.Concat(cells.Select(c => c.Level));
+            string[] tokens = [.. Enumerable.Range(0, width).Select(i => cells.Count == 0 ? "." : cells[i % cells.Count].Text)];
+            voices.Add(new DrumVoice(name, Full(levels, width), Math.Min(width, Math.Max(1, cells.Count)), mute, level, pan, swing, tune, tokens));
         }
 
         return voices.Count == 0 ? ([], null, "the pattern is empty") : (voices, named, null);
@@ -111,10 +130,12 @@ public static partial class StepPatterns
     }
 
     /// <summary>Writes voices back as one line.</summary>
-    public static string FormatDrums(IEnumerable<DrumVoice> voices) => string.Join(' ', (voices ?? []).Select(v =>
+    /// <param name="voices">The voices.</param>
+    /// <param name="version">The AMPLE version of the song the line is written into.</param>
+    public static string FormatDrums(IEnumerable<DrumVoice> voices, int version = Ample.Language.AmpleVersions.Current) => string.Join(' ', (voices ?? []).Select(v =>
     {
         string options = OptionsOf(v);
-        return $"{v.Name}:{v.Steps[..Math.Min(v.Length, v.Steps.Length)]}" + (options.Length > 0 ? "@" + options : string.Empty);
+        return $"{v.Name}:{Ample.Language.DrumGrid.Merge(v.Steps[..Math.Min(v.Length, v.Steps.Length)], v.Tokens, version)}" + (options.Length > 0 ? "@" + options : string.Empty);
     }));
 
     /// <summary>A grid with one cell changed to the next value of a cycle.</summary>
