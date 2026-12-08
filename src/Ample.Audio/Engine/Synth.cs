@@ -1,5 +1,6 @@
 using System.Text.Json.Nodes;
 using Ample.Audio.Instruments;
+using Ample.Audio.Voice;
 using Ample.Language;
 
 namespace Ample.Audio.Engine;
@@ -8,7 +9,7 @@ namespace Ample.Audio.Engine;
 /// A small subtractive synthesizer: one oscillator per note (sine, triangle, saw, square or a chip-style noise channel), an ADSR envelope, an optional second detuned oscillator and a low-pass filter.
 /// Everything is integer arithmetic (a 32 bit phase accumulator, a table of the twelve semitone ratios, Q15 gains), so the same notes give the same bytes everywhere.
 /// </summary>
-internal sealed class SynthRenderer : IBlockRenderer
+internal sealed partial class SynthRenderer : IBlockRenderer
 {
     // 2^(k/12) in Q16 for k = 0 to 11
     private static readonly int[] SemitoneQ16 = [65536, 69433, 73562, 77936, 82570, 87480, 92682, 98193, 104032, 110218, 116772, 123715];
@@ -17,7 +18,7 @@ internal sealed class SynthRenderer : IBlockRenderer
 
     public string Id => "builtin.synth";
 
-    public string Version => "4";
+    public string Version => "8";   // 7: detune follows a curve
 
     public ValueTask<IReadOnlyList<RenderOutput>> RenderAsync(RenderRequest r, CancellationToken cancellationToken)
     {
@@ -29,6 +30,8 @@ internal sealed class SynthRenderer : IBlockRenderer
             return ValueTask.FromResult<IReadOnlyList<RenderOutput>>([new RenderOutput("audio", Wav.Encode(new short[length], rate, cancellationToken))]);
         }
 
+        if (r.Block.Sections.Count > 0) return ValueTask.FromResult(RenderTwo(r, Text, rate, length, cancellationToken));   // synth 2.0: the block has sections
+
         int[] mix = ScratchPool.Rent<int>(length, clear: true);   // scratch: the voices are added here, then it is turned into samples and gone (it may be longer than length)
         int[]? rightRented = null;
         int[]? mixRented = mix;
@@ -36,12 +39,18 @@ internal sealed class SynthRenderer : IBlockRenderer
         {
 
             SynthSettings settings = SettingsOf(Text, rate);
+            string gainText = Text("gain").Trim().Trim('"');
+            bool gainCurve = Automation.Is(gainText);
+            if (gainCurve) settings = settings with { Gain = 32768 };   // the voices play at 0 dB, the curve is applied to the sum
+            // a curve on the detune (cents, 0..50): the second oscillator takes its detune from the curve at every sample, in hundredths of a cent
+            double[]? detuneCents = CurveReader.PerSample(Text("detune"), r.SamplesPerBar, rate, r.FirstBar, length, 0, 50);
+            if (detuneCents is not null) settings = settings with { DetuneCurve = [.. detuneCents.Select(v => (int)Math.Round(v * 100, MidpointRounding.AwayFromZero))] };
             (List<SynthNote> voices, Dictionary<int, List<(int Start, int End, int Pitch)>> slidePaths) = VoicesOf(
-                r.Inputs.GetValueOrDefault("notes"), r.FirstBar, r.BarCount, r.SamplesPerBar, r.BeatsPerBarDecimal, rate);
+                r.Inputs.GetValueOrDefault("notes"), r.FirstBar, r.BarCount, r.SamplesPerBar, r.BeatsPerBarDecimal, rate, TieJoin.FramesOf(r));
             int[]? right = voices.Any(n => n.Pan != 0) ? (rightRented = ScratchPool.Rent<int>(length, clear: true)) : null;
             for (int i = 0; i < voices.Count; i++)
             {
-                SynthVoice voice = new(voices[i], slidePaths.GetValueOrDefault(i), settings, rate);
+                SynthVoice voice = new(voices[i], slidePaths.GetValueOrDefault(i), AtNote(settings, Text, ((long)(r.FirstBar - 1) * r.SamplesPerBar) + voices[i].Start, r.SamplesPerBar, rate), rate);
                 for (int step = 0; step < voice.Total; step++)
                 {
                     long sampleAt = voice.Start + step;
@@ -60,11 +69,29 @@ internal sealed class SynthRenderer : IBlockRenderer
                 }
             }
 
+            string cutoffText = Text("cutoff");
             int cutoff = settings.Cutoff;
-            if (cutoff < (rate / 2 - 1) * 100 && cutoff < 1900000)
+            if (Automation.Is(cutoffText.Trim().Trim('"')))
+            {
+                // a curve on the cutoff: the one-pole low pass takes its cutoff from the curve at every sample (hundredths of a hertz)
+                int[] curve = Automation.CurveCenti(cutoffText.Trim().Trim('"'), r.SamplesPerBar, rate, r.FirstBar, length, 40, 20000);
+                mix = AudioEffects.LowPassCurve(mix, length, curve, rate);
+                if (right is not null) right = AudioEffects.LowPassCurve(right, length, curve, rate);
+            }
+            else if (cutoff < (rate / 2 - 1) * 100 && cutoff < 1900000)
             {
                 mix = AudioEffects.LowPassFirst(mix, length, cutoff, rate);   // only the first length samples count; the result is exactly that long
                 if (right is not null) right = AudioEffects.LowPassFirst(right, length, cutoff, rate);
+            }
+
+            if (gainCurve)
+            {
+                int[] gains = Automation.CurveAt(Automation.ParseSamples(gainText, r.SamplesPerBar, rate, 100), r.FirstBar, r.SamplesPerBar, length, FixedAudio.GainFromCentiDb);
+                for (int i = 0; i < length; i++)
+                {
+                    mix[i] = (int)((long)mix[i] * gains[i] >> 15);
+                    if (right is not null) right[i] = (int)((long)right[i] * gains[i] >> 15);
+                }
             }
 
             short[] pcm = new short[length];
@@ -157,9 +184,33 @@ internal sealed class SynthRenderer : IBlockRenderer
         return new SynthSettings(wave, attack, decay, sustain, release, detuneCents, gain, Math.Clamp(Decibels.Hundredths(text("cutoff"), 800000), 4000, 2000000));   // hundredths of a hertz
     }
 
+    /// <summary>
+    /// The settings of one note: attack, decay, sustain and release written as a curve (auto, lfo or env) are read at the note's start, so they change
+    /// through the song and not inside a note (<c>"follows": "note"</c>); a plain number keeps the settings as they are. The units and clamps are those of
+    /// <see cref="SettingsOf"/>. Also for the streaming twin and the live planner.
+    /// </summary>
+    /// <param name="settings">The settings of the block.</param>
+    /// <param name="text">The text of a parameter.</param>
+    /// <param name="songSample">The note's start, in samples from bar 1.</param>
+    /// <param name="samplesPerBar">Samples in a bar.</param>
+    /// <param name="rate">The sample rate.</param>
+    /// <returns>The settings of the note.</returns>
+    internal static SynthSettings AtNote(SynthSettings settings, Func<string, string> text, long songSample, int samplesPerBar, int rate)
+    {
+        int? At(string name, double min, double max) =>
+            CurveReader.PerSampleFrom(text(name) ?? string.Empty, samplesPerBar, rate, Math.Max(0, songSample), 1, min, max) is { } c ? (int)Math.Round(c[0] * 100) : null;
+        SynthSettings s = settings;
+        if (At("attack", 1, 5000) is int a) s = s with { Attack = Math.Max(1, Fine.Samples(Math.Clamp(a, 100, 500000), rate)) };
+        if (At("decay", 1, 5000) is int d) s = s with { Decay = Math.Max(1, Fine.Samples(Math.Clamp(d, 100, 500000), rate)) };
+        if (At("sustain", 0, 100) is int u) s = s with { Sustain = (int)(Math.Clamp(u, 0, 10000) * 32768L / 10000) };
+        if (At("release", 1, 8000) is int l) s = s with { Release = Math.Max(1, Fine.Samples(Math.Clamp(l, 100, 800000), rate)) };
+        return s;
+    }
+
     /// <summary>The voices of the notes in the bars of a take (ties joined, slides and portamento as paths of the voice they glide from), as the renderer plays them.</summary>
     internal static (List<SynthNote> Voices, Dictionary<int, List<(int Start, int End, int Pitch)>> Paths) VoicesOf(
-        byte[]? bytes, int firstBar, int barCount, int samplesPerBar, decimal beatsPerBar, int rate)
+        byte[]? bytes, int firstBar, int barCount, int samplesPerBar, decimal beatsPerBar, int rate, int tieFrames, bool nearest = false, long offset = 0,
+        double exactSamplesPerBar = 0)
     {
         JsonObject root = bytes is not null && JsonNode.Parse(bytes) is JsonObject parsed ? parsed : [];
         List<SynthNote> notes = [];
@@ -175,11 +226,16 @@ internal sealed class SynthRenderer : IBlockRenderer
             int velocity = Math.Clamp(note["velocity"]?.GetValue<int>() ?? 96, 1, 127);
             decimal beat = note["beat"] is JsonValue b && b.TryGetValue(out decimal bd) ? bd : 0m;
             decimal beats = note["beats"] is JsonValue l && l.TryGetValue(out decimal ld) ? ld : 1m;
-            long start = ((long)(bar - firstBar) * samplesPerBar) + (long)(beat * samplesPerBar / beatsPerBar);
+            decimal within = beat * samplesPerBar / beatsPerBar;
+            // nearest with the exact bar length: the nearest frame of the note's time on the song clock (no rounding per bar), less where the take starts
+            long start = nearest && exactSamplesPerBar > 0
+                ? (long)Math.Round(((bar - 1) + ((double)beat / (double)beatsPerBar)) * exactSamplesPerBar, MidpointRounding.AwayFromZero) - ((long)(firstBar - 1) * samplesPerBar) + offset
+                : ((long)(bar - firstBar) * samplesPerBar) + (long)(nearest ? Math.Round(within, MidpointRounding.AwayFromZero) : within) + offset;
             int held = Math.Max(1, (int)(beats * samplesPerBar / beatsPerBar));
             int Int(string name, int fallback) => note[name]?.GetValue<int>() ?? fallback;
             bool Flag(string name) => note[name]?.GetValue<bool>() ?? false;
-            notes.Add(new SynthNote(start, held, pitch, velocity, Int("channel", 0), Int("pan", 0), Int("fine", 0), Int("rel", -1), Int("cut", 100), Flag("slide"), Flag("tie"), Int("port", 0)));
+            notes.Add(new SynthNote(start, held, pitch, velocity, Int("channel", 0), Int("pan", 0), Int("fine", 0), Int("rel", -1), Int("cut", 100), Flag("slide"), Flag("tie"), Int("port", 0),
+                Int("x", 0), Int("y", 0), Int("pressure", 0), Int("timbre", 50), Int("gain", 0), CurvesOf(note["curves"] as JsonObject)));
         }
 
         // a note that was cut at a bar line (a long note, or one made longer by stretch) comes as pieces;
@@ -187,7 +243,7 @@ internal sealed class SynthRenderer : IBlockRenderer
         List<SynthNote> voices = [];
         foreach (SynthNote piece in notes.Where(n => !n.Slide && n.Port == 0))
         {
-            int sounding = piece.Tied ? voices.FindLastIndex(v => v.Channel == piece.Channel && v.Pitch == piece.Pitch && v.Start + v.Held == piece.Start) : -1;
+            int sounding = piece.Tied ? voices.FindLastIndex(v => v.Channel == piece.Channel && v.Pitch == piece.Pitch && TieJoin.Continues(v.Start + v.Held, piece.Start, tieFrames)) : -1;
             if (sounding >= 0) voices[sounding] = voices[sounding] with { Held = voices[sounding].Held + piece.Held };
             else voices.Add(piece);
         }
@@ -195,12 +251,12 @@ internal sealed class SynthRenderer : IBlockRenderer
         Dictionary<int, List<(int Start, int End, int Pitch)>> slidePaths = [];
         foreach (SynthNote slide in notes.Where(n => n.Slide).OrderBy(n => n.Start))
         {
-            bool Sounds(int i) => voices[i].Channel == slide.Channel && voices[i].Start <= slide.Start && voices[i].Start + voices[i].Held >= slide.Start;
+            bool Sounds(int i) => voices[i].Channel == slide.Channel && voices[i].Start <= slide.Start && TieJoin.Reaches(voices[i].Start + voices[i].Held, slide.Start, slide.Tied, tieFrames);
             int previous = Enumerable.Range(0, voices.Count).Where(Sounds).OrderByDescending(i => voices[i].Start).DefaultIfEmpty(-1).First();
             if (previous < 0) continue;
             if (!slidePaths.TryGetValue(previous, out List<(int Start, int End, int Pitch)>? path)) slidePaths[previous] = path = [];
             int slideStart = checked((int)slide.Start), slideEnd = checked((int)(slide.Start + slide.Held));
-            if (slide.Tied && path.Count > 0 && path[^1].End == slideStart && path[^1].Pitch == slide.Pitch) path[^1] = (path[^1].Start, slideEnd, slide.Pitch);
+            if (slide.Tied && path.Count > 0 && TieJoin.Continues(path[^1].End, slideStart, tieFrames) && path[^1].Pitch == slide.Pitch) path[^1] = (path[^1].Start, slideEnd, slide.Pitch);
             else path.Add((slideStart, slideEnd, slide.Pitch));
             voices[previous] = voices[previous] with { Held = Math.Max(voices[previous].Held, slideEnd - checked((int)voices[previous].Start)) };
         }
@@ -219,10 +275,31 @@ internal sealed class SynthRenderer : IBlockRenderer
     }
 
     /// <summary>The settings of a synth (sample counts at its rate, Q15 levels).</summary>
-    internal sealed record SynthSettings(string Wave, int Attack, int Decay, int Sustain, int Release, int Detune, int Gain, int Cutoff);
+    internal sealed record SynthSettings(string Wave, int Attack, int Decay, int Sustain, int Release, int Detune, int Gain, int Cutoff)
+    {
+        /// <summary>Gets the detune per sample of the take in hundredths of a cent (a curve), or null for the fixed <see cref="Detune"/>.</summary>
+        public int[]? DetuneCurve { get; init; }
+    }
 
     /// <summary>A note as the synth voices it.</summary>
-    internal sealed record SynthNote(long Start, int Held, int Pitch, int Velocity, int Channel, int Pan, int Fine, int Release, int Cut, bool Slide, bool Tied, int Port);
+    internal sealed record SynthNote(long Start, int Held, int Pitch, int Velocity, int Channel, int Pan, int Fine, int Release, int Cut, bool Slide, bool Tied, int Port,
+        int X = 0, int Y = 0, int Pressure = 0, int Timbre = 50, int Gain = 0, ExpressionCurves? Curves = null);
+
+    /// <summary>Reads the curves inside a note from the "curves" object of the notes data (a lane that is not a curve of its range is left out).</summary>
+    /// <param name="node">The object, or null.</param>
+    /// <returns>The curves, or null when the note has none.</returns>
+    internal static ExpressionCurves? CurvesOf(JsonObject? node)
+    {
+        if (node is null) return null;
+        IReadOnlyList<(long Micro, int Value)>? Lane(string name)
+        {
+            (string Key, string Lane, int Min, int Max) lane = NoteCurves.Lanes.First(l => l.Lane == name);
+            return node[name]?.GetValue<string>() is { } text && NoteCurves.TryParse(text, lane.Min, lane.Max, out List<(long Micro, int Value)> points) ? points : null;
+        }
+
+        ExpressionCurves curves = new(Lane("pitch"), Lane("x"), Lane("y"), Lane("pressure"), Lane("timbre"));
+        return curves == new ExpressionCurves() ? null : curves;
+    }
 
     /// <summary>
     /// One sounding note, one sample at a time: the phase accumulators, the chip noise register, the glide and fine tune, the note's own low pass and the ADSR envelope,
@@ -244,7 +321,11 @@ internal sealed class SynthRenderer : IBlockRenderer
         private readonly long level;
         private readonly int filterAlpha;
         private readonly uint baseIncrement;
-        private readonly uint baseIncrement2;
+        private uint baseIncrement2;
+        private readonly uint firstIncrement2;
+        private readonly int[]? detuneCurve;
+        private readonly int rate;
+        private int appliedDetune;
         private uint increment;
         private uint increment2;
         private uint phase;
@@ -269,7 +350,10 @@ internal sealed class SynthRenderer : IBlockRenderer
             sustain = settings.Sustain;
             release = note.Release < 0 ? settings.Release : Math.Max(1, note.Release * rate / 1000);
             baseIncrement = Increment(pitch, 0, rate);
-            baseIncrement2 = settings.Detune > 0 ? DetunedIncrement(pitch, settings.Detune, rate) : 0;
+            baseIncrement2 = firstIncrement2 = settings.Detune > 0 ? DetunedIncrement(pitch, settings.Detune, rate) : 0;
+            detuneCurve = settings.DetuneCurve;
+            this.rate = rate;
+            appliedDetune = int.MinValue;
             increment = baseIncrement;
             increment2 = baseIncrement2;
             noise = wave == "noise";
@@ -303,6 +387,8 @@ internal sealed class SynthRenderer : IBlockRenderer
         /// <summary>Puts the voice back to before its first sample (a loop of the streaming twin).</summary>
         public void Reset()
         {
+            baseIncrement2 = firstIncrement2;
+            appliedDetune = int.MinValue;
             increment = baseIncrement;
             increment2 = baseIncrement2;
             phase = phase2 = previousPhase = 0;
@@ -318,6 +404,18 @@ internal sealed class SynthRenderer : IBlockRenderer
         {
             long at = Start + i;
             int cents = Math.Clamp(fine, -100, 100) + (slidePath is null ? 0 : NoteGlide.Cents(pitch, checked((int)at), slidePath));
+            if (detuneCurve is not null && detuneCurve.Length > 0)
+            {
+                // the detune of this sample of the take (before the take: its first value); 0 plays one oscillator, as a fixed detune of 0
+                int detune = Math.Clamp(detuneCurve[(int)Math.Clamp(at, 0, detuneCurve.Length - 1)], 0, 5000);
+                if (detune != appliedDetune)
+                {
+                    appliedDetune = detune;
+                    baseIncrement2 = detune > 0 ? DetunedIncrement(pitch, detune, rate) : 0;
+                    appliedCents = int.MinValue;   // the second increment is worked out again below
+                }
+            }
+
             if (cents != appliedCents)
             {
                 long ratio = InstrumentMath.CentsToRatioQ16(cents);

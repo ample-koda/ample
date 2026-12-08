@@ -19,7 +19,7 @@ public static class TrimBlock
 
         public string Id => "builtin.trim";
 
-        public string Version => "1";
+        public string Version => "2";
 
         public string Determinism => "machine-exact";
 
@@ -51,8 +51,21 @@ public static class TrimBlock
             int perMs = Math.Max(1, rate / 1000);
             int count = (left.Length + perMs - 1) / perMs;
             bool[] active = new bool[count];
+            // curves step 8: a threshold curve (dB) gives the level at every sample; the level is worked out again only when its hundredth of a dB changes
+            double[]? thresholdCurve = CurveReader.PerSample(ControlBlocks.Text(r, "threshold"), r.SamplesPerBar, rate, r.FirstBar, left.Length, -90, -6);
+            int lastCenti = int.MinValue;
             for (int i = 0; i < left.Length; i++)
             {
+                if (thresholdCurve is not null)
+                {
+                    int centi = (int)Math.Round(thresholdCurve[i] * 100);
+                    if (centi != lastCenti)
+                    {
+                        lastCenti = centi;
+                        amplitude = (int)Math.Clamp(32768 * Math.Pow(10, centi / 2000.0), 1, 32767);
+                    }
+                }
+
                 if (!active[i / perMs] && (Math.Abs((int)left[i]) > amplitude || Math.Abs((int)right[i]) > amplitude)) active[i / perMs] = true;
             }
 
@@ -77,7 +90,8 @@ public static class TrimBlock
             string Seconds(int ms) => (ms / 1000.0).ToString("0.00", CultureInfo.InvariantCulture);
             if (sections.Count == 0)
             {
-                string none = $"trim: no sound above {thresholdDb.ToString("0.#", CultureInfo.InvariantCulture)} dB in this recording, nothing was cut.";
+                string level = thresholdCurve is null ? thresholdDb.ToString("0.#", CultureInfo.InvariantCulture) + " dB" : "the threshold curve";
+                string none = $"trim: no sound above {level} in this recording, nothing was cut.";
                 return ValueTask.FromResult<IReadOnlyList<RenderOutput>>([new RenderOutput("out", input), new RenderOutput("audio", input), new RenderOutput("report", Encoding.UTF8.GetBytes(none))]);
             }
 

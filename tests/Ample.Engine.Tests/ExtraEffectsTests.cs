@@ -23,7 +23,7 @@ public sealed class ExtraEffectsTests : IDisposable
         }
     }
 
-    private async Task<IReadOnlyList<RenderOutput>> RenderAsync(string type, Dictionary<string, string> parameters, byte[]? input, ulong seed = 1, int bars = 1)
+    private async Task<IReadOnlyList<RenderOutput>> RenderAsync(string type, Dictionary<string, string> parameters, byte[]? input, ulong seed = 1, int bars = 1, int rate = Rate)
     {
         BlockNode block = new() { Type = type, Name = "fx" };
         foreach ((string name, string value) in parameters)
@@ -32,7 +32,7 @@ public sealed class ExtraEffectsTests : IDisposable
         }
 
         Dictionary<string, byte[]> inputs = input is null ? [] : new() { ["in"] = input };
-        RenderRequest request = new(block, EngineRig.Spec.Templates[type], Rate, Rate, 1, bars, new HashSet<int> { 1 }, inputs, seed, folder);
+        RenderRequest request = new(block, EngineRig.Spec.Templates[type], rate, rate, 1, bars, new HashSet<int> { 1 }, inputs, seed, folder);
         return await ExtraEffects.All.Single(r => r.BlockType == type).RenderAsync(request, CancellationToken.None);
     }
 
@@ -145,7 +145,7 @@ public sealed class ExtraEffectsTests : IDisposable
     }
 
     [Fact]
-    public async Task Denoise_lowers_steady_noise_and_granular_and_convolution_keep_the_length()
+    public async Task Denoise_lowers_steady_noise_and_granular_keeps_the_length()
     {
         short[] hiss = Noise(Rate * 2, 1000);
         short[] clean = Samples(await RenderAsync("denoise", new() { ["reduction"] = "20" }, Wav.Encode(hiss, Rate), bars: 2));
@@ -155,16 +155,51 @@ public sealed class ExtraEffectsTests : IDisposable
         short[] grains = Samples(await RenderAsync("granular", new() { ["grain"] = "50", ["density"] = "60" }, Wav.Encode(hiss, Rate), seed: 7, bars: 2));
         Assert.Equal(hiss.Length, grains.Length);
         Assert.Equal(grains, Samples(await RenderAsync("granular", new() { ["grain"] = "50", ["density"] = "60" }, Wav.Encode(hiss, Rate), seed: 7, bars: 2)));   // the same seed, the same grains
+    }
 
-        // an impulse response that is one tap, 100 samples late, gives the input 100 samples later
+    [Fact]
+    public async Task Convolution_at_the_build_rate_gives_a_one_tap_response_as_the_input_later()
+    {
+        // at 44100 the response is used as it is: one tap, 100 samples late, gives the input 100 samples later at the same level
+        const int build = 44100;
         short[] ir = new short[200];
         ir[100] = 32767;
-        File.WriteAllBytes(Path.Combine(folder, "ir.wav"), Wav.Encode(ir, Rate));
-        short[] tone = [.. Enumerable.Range(0, Rate).Select(i => (short)(8000 * Math.Sin(i / 15.0)))];
-        short[] wet = Samples(await RenderAsync("convolution", new() { ["file"] = "ir.wav", ["mix"] = "100" }, Wav.Encode(tone, Rate)));
+        File.WriteAllBytes(Path.Combine(folder, "ir.wav"), Wav.Encode(ir, build));
+        short[] tone = Tone(170, build);
+        short[] wet = Samples(await RenderAsync("convolution", new() { ["file"] = "ir.wav", ["mix"] = "100" }, Wav.Encode(tone, build), rate: build));
         Assert.Equal(tone.Length, wet.Length);
         Assert.InRange(Math.Abs(wet[1100] - tone[1000]), 0, 40);
     }
+
+    [Fact]
+    public async Task Convolution_at_another_rate_keeps_the_delay_and_the_wet_level_of_the_build()
+    {
+        // since #2048 a response is made unit energy at 44100 and then resampled, so a take at 16 kHz has the level the build gives
+        const int build = 44100;
+        short[] ir = new short[200];
+        ir[100] = 32767;
+        File.WriteAllBytes(Path.Combine(folder, "ir.wav"), Wav.Encode(ir, Rate));
+        Dictionary<string, string> parameters = new() { ["file"] = "ir.wav", ["mix"] = "100" };
+
+        // the delay: the peak of the cross-correlation of a noise and its wet take
+        short[] hiss = Noise(Rate, 3000);
+        short[] wetHiss = Samples(await RenderAsync("convolution", parameters, Wav.Encode(hiss, Rate)));
+        Assert.Equal(hiss.Length, wetHiss.Length);
+        int lag = Enumerable.Range(0, 200).MaxBy(d => Enumerable.Range(0, hiss.Length - 200).Sum(n => (double)hiss[n] * wetHiss[n + d]));
+        Assert.Equal(100, lag);
+
+        // the level: the same file and a 170 Hz tone, rendered by the build at 44100 and here at 16 kHz
+        double Gain(short[] dry, short[] wet) => Rms(wet) / Rms(dry);
+        static double Rms(short[] x) => Math.Sqrt(x.Skip(2000).Select(v => (double)v * v).Average());
+        short[] buildTone = Tone(170, build);
+        double buildGain = Gain(buildTone, Samples(await RenderAsync("convolution", parameters, Wav.Encode(buildTone, build), rate: build)));
+        short[] tone = Tone(170, Rate);
+        double gain = Gain(tone, Samples(await RenderAsync("convolution", parameters, Wav.Encode(tone, Rate))));
+        Assert.True(buildGain > 1.5, $"the build reads the one-tap response as a wider one, so its level is above 1: {buildGain}");
+        Assert.InRange(gain / buildGain, 0.98, 1.02);
+    }
+
+    private static short[] Tone(int hz, int rate) => [.. Enumerable.Range(0, rate).Select(i => (short)(5000 * Math.Sin(2 * Math.PI * hz * i / rate)))];
 
     [Fact]
     public async Task Ambience_fills_any_length_from_a_short_recording_and_is_deterministic()

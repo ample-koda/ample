@@ -9,6 +9,11 @@ public interface IGainReductionMeter
     int LastGainQ15 { get; }
 }
 
+/// <summary>The sections of a 2.0 effect and what its template says about them, for its live twin.</summary>
+/// <param name="Sections">The sections written in the block.</param>
+/// <param name="Specs">The sections of the template.</param>
+public sealed record EffectSections(IReadOnlyList<Ample.Language.SectionNode> Sections, IReadOnlyList<Ample.Language.SectionSpec> Specs);
+
 /// <summary>
 /// An effect that works buffer by buffer with its state kept between buffers (Fuse and later Pulse, plan/native-studio-fuse.md 3.4, plan/pulse W2). The samples are the
 /// integers of the engine (16-bit values in an int), interleaved; a twin that is marked <see cref="Exact"/> gives the same samples as the offline render of the block when
@@ -40,6 +45,37 @@ public interface IStreamingEffect
     void Reset();
 }
 
+/// <summary>
+/// A twin that takes new values while it keeps what rings (plan/pulse/segments-on-demand.md phase 2): a knob that turns does not cut the tail and does not
+/// make the twin again. The new values come from a twin that <see cref="StreamingEffects.Create"/> made from the new text, so the parameters are read in
+/// one place. Call it on the thread that calls Process, between two buffers: it copies a few fields and allocates nothing.
+/// </summary>
+public interface IRetunableEffect : IStreamingEffect
+{
+    /// <summary>Takes the values of <paramref name="fresh"/> and keeps the own state (filter memories, rings, envelopes, the position).</summary>
+    /// <param name="fresh">A twin of the same type made from the new values (it is not used afterwards).</param>
+    /// <returns>False, with nothing changed, when the new values need another shape of state (a delay length, the channels, on or off): the caller
+    /// then makes a whole twin again with <see cref="StreamingEffects.Create"/> (never installs <paramref name="fresh"/> when it was made with
+    /// <c>valuesOnly</c>: such a twin throws when it is processed). A twin behind another rate (<c>OffRateStream</c>, W62) is not retunable: it is
+    /// made again.</returns>
+    bool TryRetune(IStreamingEffect fresh);
+}
+
+/// <summary>A twin whose whole state can be saved and put back (plan/pulse/segments-on-demand.md phase 3, checkpoints): after RestoreState the next
+/// frames are exactly those the saved twin would have made. The state is everything that changes while it plays (rings, filter memories, envelopes,
+/// counters of frames, LFO positions, ramps); the values that do not change are not in it (a checkpoint is only used by a twin made from the same values).</summary>
+public interface IStatefulEffect : IStreamingEffect
+{
+    /// <summary>Saves the state.</summary>
+    /// <returns>A copy (not a view); call it off the audio thread or between buffers.</returns>
+    long[] SaveState();
+
+    /// <summary>Puts a saved state back.</summary>
+    /// <param name="state">What <see cref="SaveState"/> of a twin of the same shape gave.</param>
+    /// <exception cref="ArgumentException">The length does not fit this twin.</exception>
+    void RestoreState(long[] state);
+}
+
 /// <summary>An effect with a second sound input that only listens (a sidechain key, W52): the key's frames come with every buffer, at the same take frames.</summary>
 public interface IKeyedStreamingEffect : IStreamingEffect
 {
@@ -49,6 +85,15 @@ public interface IKeyedStreamingEffect : IStreamingEffect
     /// <param name="frames">How many frames.</param>
     /// <param name="takeFrame">The frame of the take the first one is.</param>
     void Process(Span<int> interleaved, ReadOnlySpan<int> key, int frames, long takeFrame);
+
+    /// <summary>Gets or sets the length of the key in frames (the take frame behind its last one), or -1 when it is not known or has no end.</summary>
+    /// <remarks>Build reads a key as long as the sound: a shorter key is 0 after its end and a key filter runs only over the key's own frames. A twin that
+    /// filters the key must stop at this frame and treat what follows as 0, or the filter would ring out into the silence.</remarks>
+    long KeyFrames
+    {
+        get => -1;
+        set { }
+    }
 }
 
 /// <summary>The streaming twins of the engine's effects that exist so far, and the rule that says when a block can use one.</summary>
@@ -91,8 +136,32 @@ public static partial class StreamingEffects
     /// <param name="monoInput">Whether the block's input is mono.</param>
     /// <param name="channelMode">The channel mode of the block (A01): mono or stereo decide the answer, auto leaves it to the block and its input.</param>
     /// <returns>True when its output, as read, is mono.</returns>
-    public static bool MonoAfter(string blockType, Func<string, string>? text, string? output, bool monoInput, string channelMode = "auto") =>
-        channelMode == "mono" || (channelMode != "stereo" && (NarrowsToMono(blockType, text, output) || (monoInput && !WidensMono(blockType, text))));
+    /// <param name="sections">The sections of a 2.0 block, or null (SectionsWidenMono).</param>
+    public static bool MonoAfter(string blockType, Func<string, string>? text, string? output, bool monoInput, string channelMode = "auto", EffectSections? sections = null) =>
+        channelMode == "mono" || (channelMode != "stereo" && (NarrowsToMono(blockType, text, output)
+            || (monoInput && !WidensMono(blockType, text) && !SectionsWidenMono(blockType, text, sections))));
+
+    /// <summary>
+    /// Whether a 2.0 block writes a mono input as stereo where its 1.x form does not (Effects.DelayWithSections): a delay with taps, a mode other than mono or a pan.
+    /// The reverb and chorus 2.0 widen as their 1.x forms do; the dynamics and the eqs keep the channels they get.
+    /// </summary>
+    /// <param name="blockType">The block type.</param>
+    /// <param name="text">The block's parameters.</param>
+    /// <param name="sections">The sections, or null for a 1.x block.</param>
+    /// <returns>True when the output is stereo whatever comes in.</returns>
+    public static bool SectionsWidenMono(string blockType, Func<string, string>? text, EffectSections? sections)
+    {
+        if (blockType != "delay" || sections is not { Sections.Count: > 0 } s || (text?.Invoke("enabled") ?? string.Empty).Trim().Trim('"') == "off") return false;
+        try
+        {
+            var patch = Ample.Audio.Voice.SynthPatchReader.ReadDelay("delay", s.Sections, s.Specs, 120);   // the tempo moves times only
+            return patch.Taps is not null || patch.Mode != "mono" || patch.Pan != 0;
+        }
+        catch (Ample.Core.Abstractions.AmpleException)
+        {
+            return false;   // the build refuses the block; nothing plays after it
+        }
+    }
 
     /// <summary>
     /// Makes the streaming twin of a block with its parameters, or null when there is none for these parameters (an automated value, a synced delay, another type):
@@ -108,18 +177,202 @@ public static partial class StreamingEffects
     /// <param name="approximate">Whether a twin that is not exact may be made where an exact one is too costly (W11: the pitch shift); it says so in
     /// <see cref="IStreamingEffect.Exact"/>.</param>
     /// <param name="output">The output of the block that the chain reads (Z87: a splitter's left or right), or null for its main sound.</param>
+    /// <param name="valuesOnly">Whether the twin is made only to hand its values to <see cref="IRetunableEffect.TryRetune"/>: the delay and the reverb then
+    /// skip their rings (large arrays that would be dropped at once) and must not be processed.</param>
+    /// <param name="sections">The sections of the block and what its template says about them (a 2.0 effect), or null.</param>
     /// <returns>The effect, or null.</returns>
     /// <remarks>At a device rate other than the song's (W62) every twin that changes the sound is marked not exact: it runs the engine's arithmetic on a
     /// resampled take, which is close to the resampled build but not equal to it.</remarks>
     public static IStreamingEffect? Create(
         string blockType, Func<string, string> text, int sampleRate, int channels, bool monoInput = false, StreamTiming? timing = null, bool keyed = false,
-        bool approximate = false, string? output = null)
+        bool approximate = false, string? output = null, bool valuesOnly = false, EffectSections? sections = null)
     {
-        IStreamingEffect? made = blockType == "splitter"
+        ArgumentNullException.ThrowIfNull(text);
+        IStreamingEffect? two = null;
+        if (sections is { Sections.Count: > 0 } && SectionEffects.Contains(blockType))
+        {
+            if (!SectionTwins.Contains(blockType)) return null;   // a 2.0 without a live form plays its take
+            two = Sectioned(blockType, text, sampleRate, channels, sections, timing, monoInput, keyed, output);
+            if (two is Refused) return null;
+        }
+
+        IStreamingEffect? made = two ?? (blockType == "splitter"
             ? Splitter(text, channels, monoInput, output)
-            : CreateAtSongRate(blockType, text, sampleRate, channels, monoInput, timing, keyed, approximate, output);
+            : CreateAtSongRate(blockType, text, sampleRate, channels, monoInput, timing, keyed, approximate, output, valuesOnly));
         bool offRate = timing is not null && timing.DeviceRate != timing.SongRate;
         return made is null or PassStream or ChannelStream || !offRate ? made : new OffRateStream(made);
+    }
+
+    /// <summary>The 2.0 effects (with sections) that have a live twin; the others play their take.</summary>
+    public static readonly IReadOnlySet<string> SectionTwins = new HashSet<string>(StringComparer.Ordinal) { "width", "chorus", "delay", "reverb", "compressor", "gate", "limiter", "peq", "eq" };
+
+    /// <summary>The 2.0 effects whose sections the flat twins cannot read: without a twin of their own they play their take.</summary>
+    public static readonly IReadOnlySet<string> SectionEffects = new HashSet<string>(StringComparer.Ordinal)
+    {
+        "delay", "reverb", "width", "compressor", "chorus", "peq", "eq", "limiter", "gate",
+    };
+
+    /// <summary>Why a 2.0 effect with these values has no live twin, or null when it has one (or is not a 2.0 effect).</summary>
+    /// <param name="blockType">The block type.</param>
+    /// <param name="text">The text of a parameter as the engine reads it.</param>
+    /// <param name="sampleRate">The rate of the samples.</param>
+    /// <param name="channels">The channels.</param>
+    /// <param name="sections">The sections of the block and its template.</param>
+    /// <param name="timing">Where the take sits in the song.</param>
+    /// <param name="keyed">Whether a key (sidechain) is connected.</param>
+    /// <param name="output">The output of the block the chain reads, or null for its main sound.</param>
+    /// <returns>The reason (it starts with a verb: "has", "uses", "plays"), or null.</returns>
+    public static string? SectionedReason(
+        string blockType, Func<string, string> text, int sampleRate, int channels, EffectSections? sections, StreamTiming? timing, bool keyed = false,
+        string? output = null)
+    {
+        ArgumentNullException.ThrowIfNull(text);
+        if (sections is not { Sections.Count: > 0 } || !SectionEffects.Contains(blockType)) return null;
+        if (SectionReason(blockType) is { } none) return "has " + none + ": it plays from its take.";
+        return Sectioned(blockType, text, sampleRate, channels, sections, timing, false, keyed, output) is Refused refused ? refused.Why : null;
+    }
+
+    /// <summary>Why a 2.0 effect plays its take live, or null when it has a twin.</summary>
+    /// <param name="blockType">The block type.</param>
+    /// <returns>The reason, or null.</returns>
+    public static string? SectionReason(string blockType) =>
+        SectionEffects.Contains(blockType) && !SectionTwins.Contains(blockType) ? $"no live form for {blockType} 2.0 yet" : null;
+
+    // the twin of a 2.0 effect, or null where its flat twin plays the same (off, or a mono chain); a value with a curve has no twin yet
+    private static IStreamingEffect? Sectioned(
+        string blockType, Func<string, string> text, int sampleRate, int channels, EffectSections s, StreamTiming? timing, bool monoInput, bool keyed, string? output)
+    {
+        string T(string name) => (text(name) ?? string.Empty).Trim().Trim('"');
+        if (T("enabled") == "off") return null;   // the build passes it through as 1.x does
+        if (channels < 2) return blockType == "width" ? null : Refused.Mono;
+        switch (blockType)
+        {
+            case "delay":
+                return timing is null ? Refused.NoTiming : DelayTwoTwin(T, sampleRate, s, timing);
+
+            case "peq":
+                {
+                    var patch = Ample.Audio.Voice.SynthPatchReader.ReadPeq("peq", s.Sections, s.Specs);
+                    if (patch.Linear) return Refused.Linear;
+                    bool moving = false;
+                    var bands = PeqRenderer.BandsOf("peq", patch, T, (value, _, _) => Moving(value, ref moving));
+                    if (moving) return Refused.Instance;
+                    bool stereo = !monoInput;
+                    return new PeqTwoStream("peq", () => new PeqRenderer.Live(bands, stereo, patch.OutputGainDb, sampleRate), stereo);
+                }
+
+            case "eq":
+                {
+                    var patch = Ample.Audio.Voice.SynthPatchReader.ReadEq("eq", s.Sections, s.Specs);
+                    bool moving = false;
+                    var bands = PeqRenderer.EqBands(patch, T, (value, _, _) => Moving(value, ref moving), 0);
+                    if (moving) return Refused.Instance;
+                    bool stereo = !monoInput;
+                    return new PeqTwoStream("eq", () => new PeqRenderer.Live(bands, stereo, patch.OutputGainDb, sampleRate), stereo);
+                }
+
+            case "limiter":
+                {
+                    if (output is not (null or "audio" or "out")) return Refused.Output;   // the model names the main output "out", a song "audio"
+                    var patch = Ample.Audio.Voice.SynthPatchReader.ReadLimiter("limiter", s.Sections, s.Specs);
+                    string[] lanesOf = ["ceiling", "release", "lookahead"];
+                    if (lanesOf.Any(n => Automation.Is(T(n))) || Automation.Is(patch.Gain.Trim().Trim('"')) || Automation.Is(patch.Mix.Trim().Trim('"')))
+                    {
+                        return Refused.Instance;
+                    }
+
+                    double gain = Math.Clamp(Ample.Language.Decibels.Hundredths(patch.Gain, 0) / 100.0, -12, 36);
+                    double mix = Math.Clamp(Ample.Language.Decibels.Hundredths(patch.Mix, 10000), 0, 10000) / 10000.0;
+                    double ceiling = Math.Clamp(Ample.Language.Decibels.Hundredths(T("ceiling"), -100) / 100.0, -24, 0);
+                    double release = Math.Clamp(Ample.Language.Decibels.Hundredths(T("release"), 10000) / 100.0, 1, 4000);
+                    double lookahead = Math.Clamp(Ample.Language.Decibels.Hundredths(T("lookahead"), 500) / 100.0, 0, 100);
+                    LimiterTwo.Lanes lanes = new(_ => gain, _ => mix);
+                    return new DynamicsTwoStream(
+                        "limiter", () => new LimiterTwo.Live(patch, monoInput ? 1 : 2, ceiling, release, lookahead, lanes, sampleRate), keyed);
+                }
+
+            case "gate":
+                {
+                    if (output is not (null or "audio" or "out")) return Refused.Output;   // the model names the main output "out", a song "audio"
+                    var patch = Ample.Audio.Voice.SynthPatchReader.ReadGate("gate", s.Sections, s.Specs);
+                    if (Automation.Is(T("threshold")) || Automation.Is(patch.Mix.Trim().Trim('"'))) return Refused.Instance;
+                    double threshold = Math.Clamp(Ample.Language.Decibels.Hundredths(T("threshold"), -5000) / 100.0, -80, 0);
+                    double mix = Math.Clamp(Ample.Language.Decibels.Hundredths(patch.Mix, 10000), 0, 10000) / 10000.0;
+                    double attack = Math.Clamp(Ample.Language.Decibels.Hundredths(T("attack"), 500) / 100.0, 0, 200);
+                    double hold = Math.Clamp(Ample.Language.Decibels.Hundredths(T("hold"), 8000) / 100.0, 0, 4000);
+                    double release = Math.Clamp(Ample.Language.Decibels.Hundredths(T("release"), 15000) / 100.0, 1, 4000);
+                    GateTwo.Lanes lanes = new(_ => threshold, _ => mix);
+                    return new DynamicsTwoStream("gate", () => new GateTwo.Live(patch, monoInput ? 1 : 2, attack, hold, release, lanes, sampleRate), keyed);
+                }
+
+            case "compressor":
+                {
+                    if (output is not (null or "audio" or "out")) return Refused.Output;   // the model names the main output "out", a song "audio"
+                    var patch = Ample.Audio.Voice.SynthPatchReader.ReadCompressor("compressor", s.Sections, s.Specs);
+                    if (T("mode") == "nectar") patch = patch with { Mode = "nectar" };
+                    string[] lanesOf = ["threshold", "ratio", "attack", "release", "makeup"];
+                    if (lanesOf.Any(n => Automation.Is(T(n))) || Automation.Is(patch.Mix.Trim().Trim('"'))) return Refused.Instance;
+                    double Lane(string name, double min, double max, int fallback) => Math.Clamp(Ample.Language.Decibels.Hundredths(T(name), fallback) / 100.0, min, max);
+                    double threshold = Lane("threshold", -60, 0, -1800), ratio = Lane("ratio", 0.4, 30, 400), attack = Lane("attack", 0, 500, 1000);
+                    double release = Lane("release", 1, 4000, 12000), makeup = Lane("makeup", -30, 30, 0);
+                    double mix = Math.Clamp(Ample.Language.Decibels.Hundredths(patch.Mix, 10000), 0, 10000) / 10000.0;
+                    CompressorTwo.Lanes lanes = new(_ => threshold, _ => ratio, _ => attack, _ => release, _ => makeup, _ => mix);
+                    double lowCut = keyed ? Math.Max(patch.KeyLowCutHz, Ample.Language.Decibels.Hundredths(T("keyFilter"), 0) / 100.0) : patch.KeyLowCutHz;
+                    return new DynamicsTwoStream("compressor", () => new CompressorTwo.Live(patch, monoInput ? 1 : 2, lowCut, lanes, sampleRate), keyed);
+                }
+
+            case "reverb":
+                {
+                    var patch = Ample.Audio.Voice.SynthPatchReader.ReadReverb("reverb", s.Sections, s.Specs);
+                    string f = patch.Freeze.Trim();
+                    // the measured room (model nectar) has no live form yet; a curve on size, mix or freeze plays the take
+                    if (patch.Nectar is not null) return Refused.Nectar;
+                    if (Automation.Is(T("size")) || Automation.Is(T("mix")) || Automation.Is(f)) return Refused.Instance;
+                    double size = Math.Clamp(Ample.Language.Decibels.Hundredths(T("size"), 5000), 100, 10000) / 100.0;
+                    double mix = Math.Clamp(Ample.Language.Decibels.Hundredths(T("mix"), 2500), 0, 10000) / 10000.0;
+                    double freeze = f.Length == 0 || f == "off" ? 0 : f == "on" ? 1 : Math.Clamp(Ample.Language.Decibels.Hundredths(f, 0), 0, 10000) / 10000.0;
+                    return new ReverbTwoStream(patch, size, mix, freeze, sampleRate);
+                }
+
+            case "chorus":
+                {
+                    // the build reads depth, period and mix of the block next to its sections; a curve on any of them plays the take
+                    string depth = T("depth");
+                    if (timing is null) return Refused.NoTiming;
+                    if (Automation.Is(depth) || Automation.Is(T("period")) || Automation.Is(T("mix"))) return Refused.Instance;
+                    double bpm = sampleRate * 60.0 * timing.BeatsPerBar / timing.SamplesPerBar;
+                    var patch = Ample.Audio.Voice.SynthPatchReader.ReadChorus("chorus", s.Sections, s.Specs, bpm);
+                    double fixedDepth = Math.Clamp(Ample.Language.Decibels.Hundredths(depth, 500) / 100.0, 0, 30);
+                    double fixedPeriod = Math.Clamp(Ample.Language.Decibels.Hundredths(T("period"), 150000) / 100.0, 100, 10000);
+                    double mix = Math.Clamp(Ample.Language.Decibels.Hundredths(T("mix"), 5000), 0, 10000) / 10000.0;
+                    ChorusTwo.Lanes lanes = new(_ => fixedDepth, _ => fixedPeriod, _ => mix, false);
+                    return new ChorusTwoStream(new ChorusTwo.Core(patch, lanes, sampleRate, (long)(timing.FirstBar - 1) * timing.SamplesPerBar));
+                }
+
+            case "width":
+                {
+                    // the build reads the width of the image section (0 to 1000 %); the flat width is not read
+                    string width = s.Sections.FirstOrDefault(x => x.Kind == "image")?.Parameters.LastOrDefault(p => p.Name == "width")?.Value.Trim().Trim('"') ?? "100";
+                    if (Automation.Is(width)) return Refused.Instance;
+                    if (!double.TryParse(width.TrimEnd('%').Trim(), System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out double fixedWidth)
+                        || fixedWidth is < 0 or > 1000)
+                    {
+                        return Refused.Instance;
+                    }
+
+                    return new WidthTwoStream(Ample.Audio.Voice.SynthPatchReader.ReadWidth("width", s.Sections, s.Specs), fixedWidth, sampleRate);
+                }
+
+            default:
+                return Refused.Instance;
+        }
+    }
+
+    // a value that follows a curve: the twin plays fixed values only
+    private static double[]? Moving(string value, ref bool moving)
+    {
+        if (Automation.Is(value.Trim().Trim('"'))) moving = true;
+        return null;
     }
 
     // rounding legacy is version 1.0 of eq, filter and reverb: no extra bits in the filter states
@@ -127,7 +380,7 @@ public static partial class StreamingEffects
 
     private static IStreamingEffect? CreateAtSongRate(
         string blockType, Func<string, string> text, int sampleRate, int channels, bool monoInput, StreamTiming? timing, bool keyed, bool approximate,
-        string? output = null)
+        string? output = null, bool valuesOnly = false)
     {
         ArgumentNullException.ThrowIfNull(text);
         string T(string name) => (text(name) ?? string.Empty).Trim().Trim('"');
@@ -157,6 +410,7 @@ public static partial class StreamingEffects
 
                     return new GainStream(off, curve is null ? Gain("gain") : 32768, Gain("left_gain"), Gain("right_gain"), c)
                     {
+                        Floats = timing is { } ample && FloatTake.Makes("volume", false, ample.FloatTakes),   // takes float: float in, float out, no clip
                         Curve = curve,
                         Timing = timing,
                         Mono = mono,
@@ -193,7 +447,11 @@ public static partial class StreamingEffects
                     }
 
                     if (!MixOf(T("mix"), 30, timing, out int mix, out LiveCurve? mixCurve)) return null;
-                    return new DelayStream(off, length, Math.Clamp(Ample.Language.Decibels.Hundredths(T("feedback"), 3500), 0, 9000), mix, c) { MixCurve = mixCurve, Timing = timing };
+                    return new DelayStream(off, length, Math.Clamp(Ample.Language.Decibels.Hundredths(T("feedback"), 3500), 0, 9000), mix, c, valuesOnly)
+                    {
+                        MixCurve = mixCurve,
+                        Timing = timing,
+                    };
                 }
 
             case "width":
@@ -230,6 +488,9 @@ public static partial class StreamingEffects
 
             case "filter":
                 {
+                    // a filter 2.0 (a written model: FilterVersions.IsTwo) builds through Effects.FilterTwo with its model, drive, gain, vowel and 2.0 types;
+                    // this twin is the 1.x filter and would play another sound, so it plays from its take (TakeReason)
+                    if (!off && T("model").Length > 0) return null;
                     // the plain filter keeps the two one-pole stages; an automated cutoff, the wobble, resonance, band pass, notch or a steeper slope take the
                     // engine's other path, a cutoff per sample and the two-pole filter with a peak (W50, W59)
                     bool cutoffAutomated = Automation.Is(T("cutoff")), resonanceAutomated = Automation.Is(T("resonance"));
@@ -299,7 +560,7 @@ public static partial class StreamingEffects
                     if (names.Any(n => Automation.Is(T(n)))) return null;
                     if (!MixOf(T("mix"), 25, timing, out int mix, out LiveCurve? mixCurve)) return null;
                     return new ReverbStream(off, Math.Clamp(Ample.Language.Decibels.Hundredths(T("size"), 5000), 100, 10000),
-                        Math.Clamp(Ample.Language.Decibels.Hundredths(T("decay"), 6000), 0, 9500), mix, sampleRate, c)
+                        Math.Clamp(Ample.Language.Decibels.Hundredths(T("decay"), 6000), 0, 9500), mix, sampleRate, c, valuesOnly)
                     {
                         Fine = Bits(T),
                         MixCurve = mixCurve,
@@ -310,8 +571,9 @@ public static partial class StreamingEffects
             case "compressor":
                 {
                     // a key input (sidechain) is fed by FuseChain as a second take (W52); an automated threshold follows the song per sample, as the engine's
-                    string[] names = ["ratio", "attack", "release", "makeup"];
+                    string[] names = ["ratio", "attack", "release", "makeup", "knee"];
                     if (names.Any(n => Automation.Is(T(n)))) return null;
+                    if (!off && CompressorLaw(T)) return null;   // mode nectar, reduction db or a knee: the law of the build has no live twin (TakeReason)
                     LiveCurve? thresholds = null;
                     if (!off && Automation.Is(T("threshold")))
                     {
@@ -403,18 +665,22 @@ public static partial class StreamingEffects
                 {
                     // the wave follows the song sample, so a tremolo needs to know where the take sits
                     if (timing is null) return null;
+                    // a curve on rate, depth, phase or width plays from its take (the build reads it per sample)
+                    string[] names = ["rate", "depth", "phase", "width"];
+                    if (names.Any(n => Automation.Is(T(n)))) return null;
                     double Num(string n, double fallback) => ExtraEffect.NumberOf(T(n), fallback);
                     double hz = Math.Clamp(Num("rate", 4), 0.05, 40);
-                    string sync = T("sync");
-                    int division = 0;
-                    bool synced = sync.Contains('/', StringComparison.Ordinal)
-                        && int.TryParse(sync.Split('/')[1], System.Globalization.NumberStyles.None, System.Globalization.CultureInfo.InvariantCulture, out division) && division > 0;
-                    if (synced && sync != "off") hz = timing.SongRate / (timing.SamplesPerBar * 4.0 / timing.BeatsPerBar / division);
+                    double? period = TremoloMath.SyncedPeriod(T("sync"), timing.SamplesPerBar * 4.0 / timing.BeatsPerBar);
+                    if (period is double samples) hz = timing.SongRate / samples;
                     string shape = T("shape");
-                    double stepLength = shape == "gate" && synced ? timing.SamplesPerBar * 4.0 / timing.BeatsPerBar / division : timing.SamplesPerBar / (4.0 * timing.BeatsPerBar);
+                    double stepLength = shape == "gate" && period is double step ? step : timing.SamplesPerBar / (4.0 * timing.BeatsPerBar);
                     return new TremoloStream(
                         off, T("mode") == "autopan", Math.Clamp(Num("depth", 50), 0, 100) / 100, hz, Num("phase", 0) / 360, shape, shape == "gate" ? T("pattern") : string.Empty,
-                        stepLength, c, timing);
+                        stepLength, c, timing)
+                    {
+                        EqualPower = T("law") == "equal-power",
+                        Width = Math.Clamp(Num("width", 100), 0, 100) / 100,
+                    };
                 }
 
             case "master":
@@ -424,7 +690,9 @@ public static partial class StreamingEffects
                     string ceilingText = T("limiter").Length > 0 ? T("limiter") : "-1 dB";
                     int ceilingDb = Math.Clamp(Ample.Language.Decibels.Hundredths(ceilingText, -100), -1200, 0);
                     long ceiling = (long)FixedAudio.GainFromCentiDb(ceilingDb) * 32767 >> 15;
-                    return new LimiterStream(false, ceiling, Math.Max(1, 5 * sampleRate / 1000), Math.Max(1, 100 * sampleRate / 1000), c);
+                    LimiterStream sixteen = new(false, ceiling, Math.Max(1, 5 * sampleRate / 1000), Math.Max(1, 100 * sampleRate / 1000), c);
+                    // takes float: a float mix is limited in float and rounded once with dither, as the build's master (FloatMaster)
+                    return timing is { FloatTakes: true } ? new FloatMasterTwin(sixteen, ceilingDb, sampleRate, c, timing) : sixteen;
                 }
 
             case "limiter":
@@ -443,6 +711,7 @@ public static partial class StreamingEffects
                 {
                     // the dips sit on the step grid from the start of the take; a song whose take does not start at bar 1 still lines up, the grid counts from the take
                     if (timing is null) return null;
+                    if (Automation.Is(T("depth")) || Automation.Is(T("release"))) return null;   // a depth or release curve plays from its take
                     int depth = Math.Clamp(Ample.Language.Decibels.Hundredths(T("depth"), 1000), 0, 4000);
                     int release = Math.Max(1, Ample.Language.Fine.Samples(Math.Clamp(Ample.Language.Decibels.Hundredths(T("release"), 16000), 1000, 200000), sampleRate));
                     string pattern = T("pattern").Replace("|", string.Empty, StringComparison.Ordinal).Replace(" ", string.Empty, StringComparison.Ordinal);
@@ -541,9 +810,16 @@ public static partial class StreamingEffects
             "convolution" => "has no impulse response that could be read: it plays from its take.",
             "vocoder" => "has no voice on its modulator, or its inputs could not be measured: it plays from its take.",
             "normalize" => "needs the level of its whole input, which could not be measured: it plays from its take.",
+            "compressor" when T("enabled") != "off" && CompressorLaw(T) =>
+                "uses mode nectar, reduction db or a knee, which the live compressor does not follow: it plays from its take.",
+            "filter" when T("model").Length > 0 => "is a filter 2.0 (it writes a model) and its live twin is the 1.x filter: it plays from its take.",
             _ => null,
         };
     }
+
+    // whether a compressor takes the law path of the build (AudioEffects.Compress: mode nectar, reduction db or a knee over 0)
+    private static bool CompressorLaw(Func<string, string> t) =>
+        t("mode") == "nectar" || t("reduction") == "db" || Ample.Language.Decibels.Hundredths(t("knee"), 0) > 0;
 
     /// <summary>
     /// How long a block of this type remembers its input, in frames: the pre-roll that warms its state up after a seek (W66), at most two seconds.
@@ -630,14 +906,15 @@ public static partial class StreamingEffects
     /// The chorus and the flanger as the engine's modulated delay: a triangle swings the delay around its base (the take frame drives it, so the swing is where the
     /// song is), the sound between two delayed samples is interpolated in 1/256, with feedback through the second ring; the chorus's right side is a quarter period ahead.
     /// </summary>
-    private sealed class ModDelayStream : IStreamingEffect
+    private sealed class ModDelayStream : IRetunableEffect, IStatefulEffect
     {
         private readonly bool off;
-        private readonly long baseSamples;
-        private readonly long depth;
-        private readonly int period;
-        private readonly int feedback;
-        private readonly int mix;
+        private long baseSamples;
+        private long depth;
+        private int period;
+        private int feedback;
+        private int mix;
+        private Ramp mixRamp;
         private readonly int channels;
         private readonly bool rightAhead;
         private readonly int size;
@@ -677,6 +954,15 @@ public static partial class StreamingEffects
 
         public string BlockType { get; }
 
+        public bool TryRetune(IStreamingEffect fresh)
+        {
+            if (fresh is not ModDelayStream o || o.BlockType != BlockType || o.off != off || o.channels != channels ||
+                o.rightAhead != rightAhead || o.size != size || o.MixCurve is not null || MixCurve is not null) return false;
+            mixRamp.Retune(mix, o.mix);
+            (baseSamples, depth, period, feedback, mix) = (o.baseSamples, o.depth, o.period, o.feedback, o.mix);
+            return true;
+        }
+
         public bool Exact => true;
 
         public int LatencyFrames => 0;
@@ -689,7 +975,7 @@ public static partial class StreamingEffects
             for (int f = 0; f < frames; f++)
             {
                 long i = first + f;
-                int p = MixAt(i), slot = (int)(i % size);
+                int p = MixAt(i), slot = (int)(i % size), mx = mixRamp.Next(mix);
                 for (int ch = 0; ch < channels; ch++)
                 {
                     int at = (f * channels) + ch, x = interleaved[at];
@@ -708,23 +994,39 @@ public static partial class StreamingEffects
                     }
 
                     ws[ch][slot] = (int)(x + (delayed * feedback / 10000));
-                    int y = (int)(((long)x * (10000 - mix) / 10000) + (delayed * mix / 10000));
+                    int y = (int)(((long)x * (10000 - mx) / 10000) + (delayed * mx / 10000));
                     interleaved[at] = p < 0 ? FixedAudio.Clip(y) : Blend(x, y, p);
                 }
             }
         }
 
+        public long[] SaveState() => StateIo.Save(Walk);
+
+        public void RestoreState(long[] state) => StateIo.Restore(state, Walk);
+
+        // every field that Process changes or TryRetune sets, in one order for saving and restoring
+        private void Walk(StateIo io)
+        {
+            io.Io(ref baseSamples); io.Io(ref depth); io.Io(ref period); io.Io(ref feedback); io.Io(ref mix); io.Io(ref mixRamp); io.Io(ref take); io.Io(xs); io.Io(ws);
+        }
+
         public void Reset()
         {
             take = 0;
+            mixRamp.Left = 0;
             foreach (int[] r in xs) Array.Clear(r);
             foreach (int[] r in ws) Array.Clear(r);
         }
     }
 
     /// <summary>The phaser: a chain of first-order all-passes whose coefficient a triangle swings (driven by the take frame), mixed with the dry sound; state per channel.</summary>
-    private sealed class PhaserStream(bool off, int stages, int period, int mix, int channels) : IStreamingEffect
+    private sealed class PhaserStream(bool off, int stages, int period, int mix, int channels) : IRetunableEffect, IStatefulEffect
     {
+        private readonly bool off = off;
+        private readonly int stages = stages;
+        private readonly int channels = channels;
+        private int period = period, mix = mix;
+        private Ramp mixRamp;
         private readonly long[][] x1 = [new long[stages], new long[stages]];
         private readonly long[][] y1 = [new long[stages], new long[stages]];
 
@@ -745,6 +1047,14 @@ public static partial class StreamingEffects
 
         public string BlockType => "phaser";
 
+        public bool TryRetune(IStreamingEffect fresh)
+        {
+            if (fresh is not PhaserStream o || o.off != off || o.stages != stages || o.channels != channels || o.MixCurve is not null || MixCurve is not null) return false;
+            mixRamp.Retune(mix, o.mix);
+            (period, mix) = (o.period, o.mix);
+            return true;
+        }
+
         public bool Exact => true;
 
         public int LatencyFrames => 0;
@@ -757,7 +1067,7 @@ public static partial class StreamingEffects
             for (int f = 0; f < frames; f++)
             {
                 long i = first + f;
-                int p = MixAt(i);
+                int p = MixAt(i), mx = mixRamp.Next(mix);
                 long a = 3277 + (AudioEffects.Triangle(i, period) * 26000L >> 15);
                 for (int ch = 0; ch < channels; ch++)
                 {
@@ -771,30 +1081,53 @@ public static partial class StreamingEffects
                         v = o;
                     }
 
-                    int y = (int)(((long)x * (10000 - mix) / 10000) + (v * mix / 10000));
+                    int y = (int)(((long)x * (10000 - mx) / 10000) + (v * mx / 10000));
                     interleaved[at] = p < 0 ? FixedAudio.Clip(y) : Blend(x, y, p);
                 }
             }
         }
 
+        public long[] SaveState() => StateIo.Save(Walk);
+
+        public void RestoreState(long[] state) => StateIo.Restore(state, Walk);
+
+        // every field that Process changes or TryRetune sets, in one order for saving and restoring
+        private void Walk(StateIo io)
+        {
+            io.Io(ref period); io.Io(ref mix); io.Io(ref mixRamp); io.Io(ref take); io.Io(x1); io.Io(y1);
+        }
+
         public void Reset()
         {
             take = 0;
+            mixRamp.Left = 0;
             foreach (long[] r in x1) Array.Clear(r);
             foreach (long[] r in y1) Array.Clear(r);
         }
     }
 
     /// <summary>
-    /// The tremolo (and auto-pan) as the engine computes it in doubles: the low-frequency wave at the song sample (a sine, triangle, square or a gate pattern),
-    /// one gain for both sides or opposite gains for the auto-pan, rounded and clipped per sample.
+    /// The tremolo (and auto-pan) as the engine computes it in doubles: the low-frequency wave at the song sample (a sine, triangle, square, saw or a gate
+    /// pattern), one gain for both sides or opposite gains for the auto-pan (linear or equal-power, a stereo input narrowed to its width first), rounded and
+    /// clipped per sample.
     /// </summary>
     private sealed class TremoloStream(bool off, bool pan, double depth, double hz, double phase0, string shape, string pattern, double stepLength, int channels, StreamTiming timing)
-        : IStreamingEffect
+        : IStatefulEffect
     {
         private long take;
 
+        /// <summary>Gets the equal-power pan law (law equal-power) instead of the linear one.</summary>
+        public bool EqualPower { get; init; }
+
+        /// <summary>Gets the width a stereo input is narrowed to before the autopan, 0..1.</summary>
+        public double Width { get; init; } = 1;
+
         public string BlockType => "tremolo";
+
+        // the wave is a function of the take frame, so the position is all there is
+        public long[] SaveState() => StateIo.Save(io => io.Io(ref take));
+
+        public void RestoreState(long[] state) => StateIo.Restore(state, io => io.Io(ref take));
 
         public bool Exact => true;
 
@@ -816,23 +1149,19 @@ public static partial class StreamingEffects
             {
                 long song = timing.SongSample(first + f);
                 double t = (song * hz / rate) + phase0;
-                double frac = t - Math.Floor(t);
-                double lfo = shape == "gate" ? TremoloRenderer.GateLevel(pattern, song, stepLength, rate) : shape switch
-                {
-                    "triangle" => (4 * Math.Abs(frac - 0.5)) - 1,
-                    "square" => frac < 0.5 ? 1 : -1,
-                    _ => EngineMath.Sin(2 * Math.PI * frac),
-                };
-                double up = 1 - (depth * (1 - lfo) / 2);
+                double lfo = shape == "gate" ? TremoloRenderer.GateLevel(pattern, song, stepLength, rate) : TremoloMath.Wave(shape, t - Math.Floor(t));
                 int i = f * channels;
                 if (pan && channels > 1)
                 {
-                    double right = 1 - (depth * (1 + lfo) / 2);
-                    interleaved[i] = FixedAudio.Clip((long)Math.Round(interleaved[i] * up));
-                    interleaved[i + 1] = FixedAudio.Clip((long)Math.Round(interleaved[i + 1] * right));
+                    (double gl, double gr) = TremoloMath.PanGains(depth, lfo, EqualPower);
+                    double a = interleaved[i], b = interleaved[i + 1];
+                    (a, b) = TremoloMath.Narrow(a, b, Width);   // a mono input has the same sample on both sides here, which narrowing leaves as it is
+                    interleaved[i] = FixedAudio.Clip((long)Math.Round(a * gl));
+                    interleaved[i + 1] = FixedAudio.Clip((long)Math.Round(b * gr));
                 }
                 else
                 {
+                    double up = 1 - (depth * (1 - lfo) / 2);
                     for (int ch = 0; ch < channels; ch++) interleaved[i + ch] = FixedAudio.Clip((long)Math.Round(interleaved[i + ch] * up));
                 }
             }
@@ -845,7 +1174,7 @@ public static partial class StreamingEffects
     /// The filter on the engine's other path: a cutoff per sample (a curve and/or the tempo-synced wobble, both at the song sample) through the two one-pole stages,
     /// or through the two-pole state-variable filter (resonance, band pass, notch) in one to four passes; state per channel and pass.
     /// </summary>
-    private sealed class FilterSweepStream : IStreamingEffect
+    private sealed class FilterSweepStream : IStatefulEffect
     {
         private readonly int hz;
         private readonly LiveCurve? cutoffs;
@@ -960,6 +1289,23 @@ public static partial class StreamingEffects
             }
         }
 
+        public long[] SaveState() => StateIo.Save(Walk);
+
+        public void RestoreState(long[] state)
+        {
+            StateIo.Restore(state, Walk);
+            // derived from the cutoff and the resonance of the next frame (a, k): asked for again, with the same result as a twin that ran on
+            last = -1;
+            lastResonance = -1;
+        }
+
+        // Changes while it plays: the position, the one-pole memories (first, second, inFirst, inSecond) and the two-pole memories (ic1, ic2).
+        // Derived caches, not state: last, a (from the cutoff) and lastResonance, k (from the resonance). Everything else is fixed by the values.
+        private void Walk(StateIo io)
+        {
+            io.Io(ref take); io.Io(ic1); io.Io(ic2); io.Io(first); io.Io(second); io.Io(inFirst); io.Io(inSecond);
+        }
+
         public void Reset()
         {
             take = 0;
@@ -1010,11 +1356,20 @@ public static partial class StreamingEffects
     }
 
     /// <summary>The parametric eq: its active bands as biquads in a row, in doubles as the engine, state per channel and band.</summary>
-    private sealed class PeqStream((double B0, double B1, double B2, double A1, double A2)[] bands, int channels) : IStreamingEffect
+    private sealed class PeqStream((double B0, double B1, double B2, double A1, double A2)[] bands, int channels) : IRetunableEffect, IStatefulEffect
     {
+        private readonly (double B0, double B1, double B2, double A1, double A2)[] bands = bands;
+        private readonly int channels = channels;
         private readonly double[][] state = [new double[bands.Length * 4], new double[bands.Length * 4]];
 
         public string BlockType => "peq";
+
+        public bool TryRetune(IStreamingEffect fresh)
+        {
+            if (fresh is not PeqStream o || o.channels != channels || o.bands.Length != bands.Length) return false;
+            Array.Copy(o.bands, bands, bands.Length);
+            return true;
+        }
 
         public bool Exact => true;
 
@@ -1047,6 +1402,16 @@ public static partial class StreamingEffects
             }
         }
 
+        public long[] SaveState() => StateIo.Save(Walk);
+
+        public void RestoreState(long[] state) => StateIo.Restore(state, Walk);
+
+        // every field that Process changes or TryRetune sets, in one order for saving and restoring
+        private void Walk(StateIo io)
+        {
+            io.Io(bands); io.Io(state);
+        }
+
         public void Reset()
         {
             foreach (double[] s in state) Array.Clear(s);
@@ -1058,12 +1423,12 @@ public static partial class StreamingEffects
     /// look-ahead + 1 samples (a monotonic queue) and the mean of the last look-ahead minima; the output is the input of look-ahead samples ago times that gain,
     /// so the twin has a latency of look-ahead frames (the chain runs the take that far ahead and drops its first frames).
     /// </summary>
-    private sealed class LimiterStream : IStreamingEffect
+    private sealed class LimiterStream : IRetunableEffect, IStatefulEffect
     {
         private readonly bool off;
-        private readonly long ceiling;
+        private long ceiling;
         private readonly int look;
-        private readonly int release;
+        private int release;
         private readonly int channels;
         private readonly long[] queueIndex;
         private readonly long[] queueNeed;
@@ -1089,6 +1454,13 @@ public static partial class StreamingEffects
         }
 
         public string BlockType => "limiter";
+
+        public bool TryRetune(IStreamingEffect fresh)
+        {
+            if (fresh is not LimiterStream o || o.off != off || o.look != look || o.channels != channels) return false;
+            (ceiling, release) = (o.ceiling, o.release);
+            return true;
+        }
 
         public bool Exact => true;
 
@@ -1124,6 +1496,17 @@ public static partial class StreamingEffects
                     interleaved[at + ch] = t >= look ? FixedAudio.Clip((int)((long)delayed[ch][read] * gain >> 15)) : 0;
                 }
             }
+        }
+
+        public long[] SaveState() => StateIo.Save(Walk);
+
+        public void RestoreState(long[] state) => StateIo.Restore(state, Walk);
+
+        // every field that Process changes or TryRetune sets, in one order for saving and restoring
+        private void Walk(StateIo io)
+        {
+            io.Io(ref ceiling); io.Io(ref release); io.Io(queueIndex); io.Io(queueNeed); io.Io(floors); io.Io(delayed);
+            io.Io(ref head); io.Io(ref tail); io.Io(ref previous); io.Io(ref sum); io.Io(ref t);
         }
 
         public void Reset()
@@ -1259,9 +1642,14 @@ public static partial class StreamingEffects
     }
 
     /// <summary>The fade block: the fade engine's amount (Q15) at the song sample, both sides, truncated as the engine divides.</summary>
-    private sealed class FadeStream(LiveCurve amount, StreamTiming timing, int channels) : IStreamingEffect
+    private sealed class FadeStream(LiveCurve amount, StreamTiming timing, int channels) : IStatefulEffect
     {
         private long take;
+
+        // the gain is a function of the take frame, so the position is all there is
+        public long[] SaveState() => StateIo.Save(io => io.Io(ref take));
+
+        public void RestoreState(long[] state) => StateIo.Restore(state, io => io.Io(ref take));
 
         public string BlockType => "fade";
 
@@ -1428,6 +1816,12 @@ public static partial class StreamingEffects
 
         public void Process(Span<int> interleaved, int frames, long takeFrame) => inner.Process(interleaved, frames, takeFrame);
 
+        public long KeyFrames
+        {
+            get => inner is IKeyedStreamingEffect keyed ? keyed.KeyFrames : -1;
+            set { if (inner is IKeyedStreamingEffect keyed) keyed.KeyFrames = value; }
+        }
+
         public void Process(Span<int> interleaved, ReadOnlySpan<int> key, int frames, long takeFrame)
         {
             if (inner is IKeyedStreamingEffect keyed) keyed.Process(interleaved, key, frames, takeFrame);
@@ -1437,12 +1831,162 @@ public static partial class StreamingEffects
         public void Reset() => inner.Reset();
     }
 
+    /// <summary>
+    /// A value that multiplies the sound directly and changes by a retune: it runs linearly from the old value to the new one over <see cref="Frames"/>
+    /// frames, so a knob that turns does not zipper (plan/pulse/segments-on-demand.md, 23). The target stays in the twin's own field; <c>Left</c> 0 is the
+    /// plain path (Build's exact one). No allocation.
+    /// </summary>
+    private struct Ramp
+    {
+        public const int Frames = 256;
+
+        public int From;
+        public int Left;
+
+        /// <summary>Gets the value of the frame that was handed out last (the target when no ramp runs).</summary>
+        public readonly int Now(int target) => Left == 0 ? target : From + (int)((long)(target - From) * (Frames - Left) / Frames);
+
+        /// <summary>Gets the value for the next frame and moves on by one frame.</summary>
+        public int Next(int target)
+        {
+            if (Left == 0) return target;
+            Left--;
+            return From + (int)((long)(target - From) * (Frames - Left) / Frames);
+        }
+
+        /// <summary>Starts a ramp from where the value is now to <paramref name="next"/> when it is another value than <paramref name="old"/>.</summary>
+        public void Retune(int old, int next)
+        {
+            if (old == next) return;
+            From = Now(old);
+            Left = Frames;
+        }
+    }
+
+    /// <summary>Walks the fields of a twin once for counting, saving or restoring, so the three can never disagree about the layout.</summary>
+    private sealed class StateIo
+    {
+        private readonly long[]? buf;
+        private readonly bool load;
+        private int pos;
+
+        private StateIo(long[]? buf, bool load) => (this.buf, this.load) = (buf, load);
+
+        public static long[] Save(Action<StateIo> walk)
+        {
+            StateIo count = new(null, false);
+            walk(count);
+            long[] result = new long[count.pos];
+            walk(new StateIo(result, false));
+            return result;
+        }
+
+        public static void Restore(long[] state, Action<StateIo> walk)
+        {
+            ArgumentNullException.ThrowIfNull(state);
+            StateIo count = new(null, false);
+            walk(count);
+            if (count.pos != state.Length) throw new ArgumentException($"the state has {state.Length} values, this twin needs {count.pos}", nameof(state));
+            walk(new StateIo(state, true));
+        }
+
+        /// <summary>Gets a value indicating whether this walk puts values back (so a twin that copies its state to a scratch array writes it back only then).</summary>
+        public bool Loading => load;
+
+        public void Io(ref long v)
+        {
+            if (buf is null) pos++;
+            else if (load) v = buf[pos++];
+            else buf[pos++] = v;
+        }
+
+        public void Io(ref int v)
+        {
+            long x = v;
+            Io(ref x);
+            if (load) v = (int)x;
+        }
+
+        public void Io(ref bool v)
+        {
+            long x = v ? 1 : 0;
+            Io(ref x);
+            if (load) v = x != 0;
+        }
+
+        public void Io(ref Ramp r)
+        {
+            Io(ref r.From);
+            Io(ref r.Left);
+        }
+
+        public void Io(ref double v)
+        {
+            long x = BitConverter.DoubleToInt64Bits(v);
+            Io(ref x);
+            if (load) v = BitConverter.Int64BitsToDouble(x);
+        }
+
+        public void Io(long[] a)
+        {
+            for (int i = 0; i < a.Length; i++) Io(ref a[i]);
+        }
+
+        public void Io(int[] a)
+        {
+            for (int i = 0; i < a.Length; i++) Io(ref a[i]);
+        }
+
+        public void Io(double[] a)
+        {
+            for (int i = 0; i < a.Length; i++) Io(ref a[i]);
+        }
+
+        public void Io(long[][] a)
+        {
+            foreach (long[] x in a) Io(x);
+        }
+
+        public void Io(int[][] a)
+        {
+            foreach (int[] x in a) Io(x);
+        }
+
+        public void Io(double[][] a)
+        {
+            foreach (double[] x in a) Io(x);
+        }
+
+        public void Io(long[][][] a)
+        {
+            foreach (long[][] x in a) Io(x);
+        }
+
+        public void Io((double B0, double B1, double B2, double A1, double A2)[] bands)
+        {
+            for (int i = 0; i < bands.Length; i++)
+            {
+                (double b0, double b1, double b2, double a1, double a2) = bands[i];
+                Io(ref b0);
+                Io(ref b1);
+                Io(ref b2);
+                Io(ref a1);
+                Io(ref a2);
+                if (load) bands[i] = (b0, b1, b2, a1, a2);
+            }
+        }
+    }
+
     // the engine's blend of an automated mix (Effect.Blend), clipped where the engine writes the take
     private static int Blend(int dry, int wet, int percent) => FixedAudio.Clip((int)((((long)dry * (10000 - percent)) + ((long)wet * percent)) / 10000));
 
     /// <summary>The pan: one gain per side (Q15), from the equal-power table for a mono input or as a balance for a stereo one.</summary>
-    private sealed class PanStream(bool off, int left, int right, int channels) : IStreamingEffect
+    private sealed class PanStream(bool off, int left, int right, int channels) : IRetunableEffect, IStatefulEffect
     {
+        private readonly bool off = off;
+        private readonly int channels = channels;
+        private int left = left, right = right;
+        private Ramp leftRamp, rightRamp;
         private long at;
 
         public (LiveCurve Left, LiveCurve Right)? Curves { get; init; }
@@ -1450,6 +1994,15 @@ public static partial class StreamingEffects
         public StreamTiming? Timing { get; init; }
 
         public string BlockType => "pan";
+
+        public bool TryRetune(IStreamingEffect fresh)
+        {
+            if (fresh is not PanStream o || o.off != off || o.channels != channels || o.Curves is not null || Curves is not null) return false;
+            leftRamp.Retune(left, o.left);
+            rightRamp.Retune(right, o.right);
+            (left, right) = (o.left, o.right);
+            return true;
+        }
 
         public bool Exact => true;
 
@@ -1468,7 +2021,7 @@ public static partial class StreamingEffects
             if (off || channels < 2) return;
             for (int f = 0; f < frames; f++)
             {
-                int i = f * 2, l = left, r = right;
+                int i = f * 2, l = leftRamp.Next(left), r = rightRamp.Next(right);
                 if (Curves is { } c && Timing is { } t)
                 {
                     long song = t.SongSample(start + f);
@@ -1481,12 +2034,33 @@ public static partial class StreamingEffects
             }
         }
 
-        public void Reset() => at = 0;
+        public long[] SaveState() => StateIo.Save(Walk);
+
+        public void RestoreState(long[] state) => StateIo.Restore(state, Walk);
+
+        // every field that Process changes or TryRetune sets, in one order for saving and restoring
+        private void Walk(StateIo io)
+        {
+            io.Io(ref left); io.Io(ref right); io.Io(ref leftRamp); io.Io(ref rightRamp); io.Io(ref at);
+        }
+
+        public void Reset()
+        {
+            at = 0;
+            leftRamp.Left = 0;
+            rightRamp.Left = 0;
+        }
     }
 
     /// <summary>The compressor linked over the channels (the louder one leads), as the engine runs it without a key: the envelope carries over between buffers.</summary>
-    private sealed class CompressorStream(bool off, long threshold, int ratio, int attack, int release, int makeup, int channels) : IKeyedStreamingEffect, IGainReductionMeter
+    private sealed class CompressorStream(bool off, long threshold, int ratio, int attack, int release, int makeup, int channels)
+        : IKeyedStreamingEffect, IRetunableEffect, IStatefulEffect, IGainReductionMeter
     {
+        private readonly bool off = off;
+        private readonly int channels = channels;
+        private long threshold = threshold;
+        private int ratio = ratio, attack = attack, release = release, makeup = makeup;
+        private Ramp makeupRamp;
         private readonly long[] keyLow = new long[2];
         private long follow;
         private long take;
@@ -1503,7 +2077,18 @@ public static partial class StreamingEffects
         // the one-pole low pass whose rest (the key above keyFilter Hz) drives the detector; 0: the whole key
         public long KeyFilter { get; init; }
 
+        public long KeyFrames { get; set; } = -1;
+
         public string BlockType => "compressor";
+
+        public bool TryRetune(IStreamingEffect fresh)
+        {
+            if (fresh is not CompressorStream o || o.off != off || o.channels != channels ||
+                o.Fine != Fine || o.KeyFilter != KeyFilter || o.Thresholds is not null || Thresholds is not null) return false;
+            makeupRamp.Retune(makeup, o.makeup);
+            (threshold, ratio, attack, release, makeup) = (o.threshold, o.ratio, o.attack, o.release, o.makeup);
+            return true;
+        }
 
         public bool Exact => true;
 
@@ -1523,10 +2108,22 @@ public static partial class StreamingEffects
             Run(interleaved, key, frames);
         }
 
+        public long[] SaveState() => StateIo.Save(Walk);
+
+        public void RestoreState(long[] state) => StateIo.Restore(state, Walk);
+
+        // every field that Process changes or TryRetune sets, in one order for saving and restoring
+        private void Walk(StateIo io)
+        {
+            io.Io(ref threshold); io.Io(ref ratio); io.Io(ref attack); io.Io(ref release); io.Io(ref makeup); io.Io(ref makeupRamp);
+            io.Io(keyLow); io.Io(ref follow); io.Io(ref take);   // lastGain is only the panel's meter of the last buffer
+        }
+
         public void Reset()
         {
             follow = 0;
             take = 0;
+            makeupRamp.Left = 0;
             Array.Clear(keyLow);
         }
 
@@ -1541,7 +2138,7 @@ public static partial class StreamingEffects
             {
                 int at = f * channels;
                 long level = 0;
-                if (keyed)
+                if (keyed && (KeyFrames < 0 || first + f < KeyFrames))
                 {
                     // the key's louder channel (after the key filter), as the engine's sidechain
                     for (int ch = 0; ch < channels; ch++)
@@ -1556,7 +2153,7 @@ public static partial class StreamingEffects
                         level = Math.Max(level, Math.Abs(k));
                     }
                 }
-                else
+                else if (!keyed)
                 {
                     for (int ch = 0; ch < channels; ch++) level = Math.Max(level, Math.Abs((long)interleaved[at + ch]));
                 }
@@ -1567,7 +2164,8 @@ public static partial class StreamingEffects
                 long limit = Thresholds is { } t && Timing is { } timing ? t.At(timing.SongSample(first + f)) : threshold;
                 if (env > limit && env > 0) gain = (limit + ((env - limit) * 100 / ratio)) * 32768 / env;
                 if (gain < lowest) lowest = gain;
-                for (int ch = 0; ch < channels; ch++) interleaved[at + ch] = FixedAudio.Clip((int)((((long)interleaved[at + ch] * gain) >> 15) * makeup >> 15));
+                int mk = makeupRamp.Next(makeup);
+                for (int ch = 0; ch < channels; ch++) interleaved[at + ch] = FixedAudio.Clip((int)((((long)interleaved[at + ch] * gain) >> 15) * mk >> 15));
             }
 
             Volatile.Write(ref lastGain, (int)Math.Max(0, lowest));   // the live meter of the panel: the true reduction, not in minus out
@@ -1575,8 +2173,12 @@ public static partial class StreamingEffects
     }
 
     /// <summary>The de-esser: the part above the frequency (the input minus a one-pole low pass) is compressed, linked, and added back; filter and envelope carry over.</summary>
-    private sealed class DeEssStream(bool off, long a, long threshold, int ratio, int attack, int release, int channels) : IStreamingEffect
+    private sealed class DeEssStream(bool off, long a, long threshold, int ratio, int attack, int release, int channels) : IRetunableEffect, IStatefulEffect
     {
+        private readonly bool off = off;
+        private readonly int channels = channels;
+        private long a = a, threshold = threshold;
+        private int ratio = ratio, attack = attack, release = release;
         private readonly long[] low = new long[2];
         private readonly int[] lows = new int[2];
         private long follow;
@@ -1584,6 +2186,13 @@ public static partial class StreamingEffects
         public int Fine { get; init; }
 
         public string BlockType => "deesser";
+
+        public bool TryRetune(IStreamingEffect fresh)
+        {
+            if (fresh is not DeEssStream o || o.off != off || o.channels != channels || o.Fine != Fine) return false;
+            (a, threshold, ratio, attack, release) = (o.a, o.threshold, o.ratio, o.attack, o.release);
+            return true;
+        }
 
         public bool Exact => true;
 
@@ -1616,6 +2225,16 @@ public static partial class StreamingEffects
             }
         }
 
+        public long[] SaveState() => StateIo.Save(Walk);
+
+        public void RestoreState(long[] state) => StateIo.Restore(state, Walk);
+
+        // every field that Process changes or TryRetune sets, in one order for saving and restoring
+        private void Walk(StateIo io)
+        {
+            io.Io(ref a); io.Io(ref threshold); io.Io(ref ratio); io.Io(ref attack); io.Io(ref release); io.Io(low); io.Io(lows); io.Io(ref follow);
+        }
+
         public void Reset()
         {
             follow = 0;
@@ -1628,26 +2247,32 @@ public static partial class StreamingEffects
     /// The room in the way of Freeverb as the engine builds it: the lows taken out (160 Hz), eight damped combs in parallel and four all-passes in a row, per channel;
     /// the right channel's rings are a little longer (also for a mono input: the engine gives a mono source a stereo tail).
     /// </summary>
-    private sealed class ReverbStream : IStreamingEffect
+    private sealed class ReverbStream : IRetunableEffect, IStatefulEffect
     {
+        // made only to hand its values to TryRetune (no rings): it refuses to play and to be retuned, so it can never be the twin that is installed
+        private bool ValuesOnly { get; }
+
         private static readonly int[] CombBase = [1116, 1188, 1277, 1356, 1422, 1491, 1557, 1617];
         private static readonly int[] AllPassBase = [556, 441, 341, 225];
         private const long Damping = 9830;
         private readonly bool off;
-        private readonly int mix;
+        private int mix;
+        private Ramp mixRamp;
         private readonly int channels;
-        private readonly long feedback;
-        private readonly long gain;
+        private long feedback;
+        private long gain;
         private readonly long lowCoefficient;
         private readonly long[][][] combs;
+        private readonly int[][] combLengths;
         private readonly long[][] stores;
         private readonly int[][] combAt;
         private readonly long[][][] passes;
         private readonly int[][] passAt;
         private readonly long[] low = new long[2];
 
-        public ReverbStream(bool off, int size, int decay, int mix, int rate, int channels)
+        public ReverbStream(bool off, int size, int decay, int mix, int rate, int channels, bool valuesOnly = false)
         {
+            ValuesOnly = valuesOnly;
             this.off = off;
             this.mix = mix;
             this.channels = channels;
@@ -1656,6 +2281,7 @@ public static partial class StreamingEffects
             gain = (long)Math.Round(32768 * Math.Sqrt(0.5 * (1 - (g * g)) / CombBase.Length));
             lowCoefficient = AudioEffects.CutoffCoefficient(160, rate);
             combs = new long[2][][];
+            combLengths = new int[2][];
             passes = new long[2][][];
             stores = [new long[CombBase.Length], new long[CombBase.Length]];
             combAt = [new int[CombBase.Length], new int[CombBase.Length]];
@@ -1663,7 +2289,8 @@ public static partial class StreamingEffects
             for (int side = 0; side < 2; side++)
             {
                 int spread = side == 1 ? 23 : 0;
-                combs[side] = [.. CombBase.Select(b => new long[(int)Math.Max(1, (long)(b + spread) * rate * (6000 + size) / (44100L * 11000))])];
+                combLengths[side] = [.. CombBase.Select(b => (int)Math.Max(1, (long)(b + spread) * rate * (6000 + size) / (44100L * 11000)))];
+                combs[side] = valuesOnly ? [] : [.. combLengths[side].Select(n => new long[n])];   // a values-only twin has no rings
                 passes[side] = [.. AllPassBase.Select(b => new long[(int)Math.Max(1, (long)(b + spread) * rate / 44100)])];
             }
         }
@@ -1685,6 +2312,22 @@ public static partial class StreamingEffects
 
         public string BlockType => "reverb";
 
+        public bool TryRetune(IStreamingEffect fresh)
+        {
+            if (ValuesOnly || fresh is not ReverbStream o || o.off != off || o.channels != channels || o.Fine != Fine || o.MixCurve is not null || MixCurve is not null) return false;
+            for (int side = 0; side < 2; side++)
+            {
+                for (int k = 0; k < combLengths[side].Length; k++)
+                {
+                    if (o.combLengths[side][k] != combLengths[side][k]) return false;
+                }
+            }
+
+            mixRamp.Retune(mix, o.mix);
+            (mix, feedback, gain) = (o.mix, o.feedback, o.gain);
+            return true;
+        }
+
         public int Fine { get; init; }
 
         public bool Exact => true;
@@ -1693,12 +2336,13 @@ public static partial class StreamingEffects
 
         public void Process(Span<int> interleaved, int frames)
         {
+            if (ValuesOnly) throw new InvalidOperationException("a values-only twin has no rings: it only hands its values to TryRetune");
             long first = take;
             take += frames;
             if (off) return;
             for (int f = 0; f < frames; f++)
             {
-                int p = MixAt(first + f);
+                int p = MixAt(first + f), mx = mixRamp.Next(mix);
                 for (int ch = 0; ch < channels; ch++)
                 {
                     int i = (f * channels) + ch, x = interleaved[i];
@@ -1731,14 +2375,27 @@ public static partial class StreamingEffects
                     }
 
                     wet = AudioEffects.Rounded(wet, Fine);
-                    interleaved[i] = p < 0 ? FixedAudio.Clip((int)Math.Clamp(x + (wet * mix / 10000), int.MinValue, int.MaxValue)) : Blend(x, (int)Math.Clamp(x + wet, int.MinValue, int.MaxValue), p);
+                    interleaved[i] = p < 0 ? FixedAudio.Clip((int)Math.Clamp(x + (wet * mx / 10000), int.MinValue, int.MaxValue)) : Blend(x, (int)Math.Clamp(x + wet, int.MinValue, int.MaxValue), p);
                 }
             }
+        }
+
+        public long[] SaveState() => StateIo.Save(Walk);
+
+        public void RestoreState(long[] state) => StateIo.Restore(state, Walk);
+
+        // every field that Process changes or TryRetune sets, in one order for saving and restoring
+        private void Walk(StateIo io)
+        {
+            if (ValuesOnly) throw new InvalidOperationException("a values-only twin has no state");
+            io.Io(ref mix); io.Io(ref mixRamp); io.Io(ref feedback); io.Io(ref gain); io.Io(ref take); io.Io(low); io.Io(combs); io.Io(stores);
+            io.Io(combAt); io.Io(passes); io.Io(passAt);
         }
 
         public void Reset()
         {
             take = 0;
+            mixRamp.Left = 0;
             Array.Clear(low);
             foreach (long[][] side in combs) foreach (long[] r in side) Array.Clear(r);
             foreach (long[][] side in passes) foreach (long[] r in side) Array.Clear(r);
@@ -1749,8 +2406,12 @@ public static partial class StreamingEffects
     }
 
     /// <summary>The noise gate, linked over the channels as the engine runs it: the envelope, the hold count and the gain carry over between buffers.</summary>
-    private sealed class GateStream(bool off, long threshold, int attack, int hold, int release, int channels) : IStreamingEffect
+    private sealed class GateStream(bool off, long threshold, int attack, int hold, int release, int channels) : IRetunableEffect, IStatefulEffect
     {
+        private readonly bool off = off;
+        private readonly int channels = channels;
+        private long threshold = threshold;
+        private int attack = attack, hold = hold, release = release;
         private long volume;
         private long follow;
         private int open;
@@ -1758,6 +2419,13 @@ public static partial class StreamingEffects
         public int Fine { get; init; }
 
         public string BlockType => "gate";
+
+        public bool TryRetune(IStreamingEffect fresh)
+        {
+            if (fresh is not GateStream o || o.off != off || o.channels != channels || o.Fine != Fine) return false;
+            (threshold, attack, hold, release) = (o.threshold, o.attack, o.hold, o.release);
+            return true;
+        }
 
         public bool Exact => true;
 
@@ -1784,6 +2452,16 @@ public static partial class StreamingEffects
             }
         }
 
+        public long[] SaveState() => StateIo.Save(Walk);
+
+        public void RestoreState(long[] state) => StateIo.Restore(state, Walk);
+
+        // every field that Process changes or TryRetune sets, in one order for saving and restoring
+        private void Walk(StateIo io)
+        {
+            io.Io(ref threshold); io.Io(ref attack); io.Io(ref hold); io.Io(ref release); io.Io(ref volume); io.Io(ref follow); io.Io(ref open);
+        }
+
         public void Reset()
         {
             volume = 0;
@@ -1793,14 +2471,25 @@ public static partial class StreamingEffects
     }
 
     /// <summary>The plain filter: two one-pole low passes in a row, or two one-pole high passes, with the engine's pair cutoffs; state per channel.</summary>
-    private sealed class FilterStream(bool off, bool high, long a, int channels) : IStreamingEffect
+    private sealed class FilterStream(bool off, bool high, long a, int channels) : IRetunableEffect, IStatefulEffect
     {
+        private readonly bool off = off;
+        private readonly bool high = high;
+        private readonly int channels = channels;
+        private long a = a;
         private readonly long[] first = new long[2];
         private readonly long[] second = new long[2];
         private readonly long[] inFirst = new long[2];
         private readonly long[] inSecond = new long[2];
 
         public string BlockType => "filter";
+
+        public bool TryRetune(IStreamingEffect fresh)
+        {
+            if (fresh is not FilterStream o || o.off != off || o.high != high || o.channels != channels || o.Fine != Fine) return false;
+            a = o.a;
+            return true;
+        }
 
         public int Fine { get; init; }
 
@@ -1831,6 +2520,16 @@ public static partial class StreamingEffects
             }
         }
 
+        public long[] SaveState() => StateIo.Save(Walk);
+
+        public void RestoreState(long[] state) => StateIo.Restore(state, Walk);
+
+        // every field that Process changes or TryRetune sets, in one order for saving and restoring
+        private void Walk(StateIo io)
+        {
+            io.Io(ref a); io.Io(first); io.Io(second); io.Io(inFirst); io.Io(inSecond);
+        }
+
         public void Reset()
         {
             Array.Clear(first);
@@ -1841,9 +2540,405 @@ public static partial class StreamingEffects
     }
 
     /// <summary>Mid/side width as the engine computes it: 100 percent leaves the image, 0 folds to mono, 200 doubles the side.</summary>
-    private sealed class WidthStream(bool off, int width, int channels) : IStreamingEffect
+    // a 2.0 effect whose values the twin cannot play (a curve): Create gives null for it
+    private sealed class Refused(string why) : IStreamingEffect
     {
+        public static readonly Refused Instance = new("uses a value that changes over time: it plays from its take.");
+
+        public static readonly Refused NoTiming = new("has no live form without the song's timing: it plays from its take.");
+
+        public static readonly Refused Mono = new("has no live form on a mono chain: it plays from its take.");
+
+        public static readonly Refused Output = new("has no live form for this output: it plays from its take.");
+
+        public static readonly Refused Linear = new("has no live form in linear phase: it plays from its take.");
+
+        public static readonly Refused Nectar = new("has no live form for the measured room (model nectar) yet: it plays from its take.");
+
+        public string Why => why;
+
+        public string BlockType => string.Empty;
+
+        public bool Exact => false;
+
+        public int LatencyFrames => 0;
+
+        public void Process(Span<int> interleaved, int frames) => throw new InvalidOperationException("not a twin");
+
+        public void Reset()
+        {
+        }
+    }
+
+    // width 2.0 (the image section): the frames of the build's WidthTwo, rounded as the build rounds its output
+    private sealed class WidthTwoStream(Ample.Audio.Voice.WidthPatch patch, double width, int rate) : IStatefulEffect
+    {
+        private readonly WidthTwo two = new(patch, rate);
+
         public string BlockType => "width";
+
+        public bool Exact => true;
+
+        public int LatencyFrames => 0;
+
+        public void Process(Span<int> interleaved, int frames)
+        {
+            for (int f = 0; f < frames; f++)
+            {
+                int i = f * 2;
+                double left = interleaved[i], right = interleaved[i + 1];
+                two.Next(ref left, ref right, width);
+                interleaved[i] = FixedAudio.Clip((long)Math.Round(left));
+                interleaved[i + 1] = FixedAudio.Clip((long)Math.Round(right));
+            }
+        }
+
+        public void Reset() => two.Reset();
+
+        public long[] SaveState() => StateIo.Save(Walk);
+
+        public void RestoreState(long[] state) => StateIo.Restore(state, Walk);
+
+        private void Walk(StateIo io)
+        {
+            (double low1, double low2) = two.State;
+            io.Io(ref low1); io.Io(ref low2);
+            two.State = (low1, low2);
+        }
+    }
+
+    // delay 2.0 with fixed values: the build's DelayTwo.Core (or its taps), read as Effects.DelayWithSections reads them
+    private static IStreamingEffect DelayTwoTwin(Func<string, string> T, int rate, EffectSections s, StreamTiming timing)
+    {
+        double bpm = rate * 60.0 * timing.BeatsPerBar / timing.SamplesPerBar;
+        var patch = Ample.Audio.Voice.SynthPatchReader.ReadDelay("delay", s.Sections, s.Specs, bpm);
+        if (Automation.Is(T("mix")) || Automation.Is(T("feedback")) || Automation.Is(patch.Freeze.Trim())) return Refused.Instance;
+        string sync = T("sync");
+        double shared;
+        if (sync.Length > 0 && sync != "off")
+        {
+            shared = Math.Round(Math.Min(Ample.Audio.Voice.SynthPatchReader.MaxEchoMs, Ample.Audio.Voice.Modulators.SyncedSeconds(sync, bpm) * 1000) * rate / 1000.0);
+        }
+        else
+        {
+            if (Automation.Is(T("time"))) return Refused.Instance;
+            shared = Math.Round(Math.Clamp(Ample.Language.Decibels.Hundredths(T("time"), 25000), 100, 200000) * rate / 100000.0);
+        }
+
+        long songStart = (long)(timing.FirstBar - 1) * timing.SamplesPerBar;
+        double mix = Math.Clamp(Ample.Language.Decibels.Hundredths(T("mix"), 3000), 0, 10000) / 10000.0;
+        if (patch.Taps is { } taps)
+        {
+            double every = taps.TimeMs > 0 ? Math.Round(taps.TimeMs * rate / 1000.0) : shared;
+            if (every * taps.Count * 1000.0 / rate > Ample.Audio.Voice.SynthPatchReader.MaxTapSpanMs) return Refused.Instance;   // the build refuses it
+            return new DelayTwoStream(() => new DelayTwo.TapsCore(taps, patch.Dry, _ => mix, rate, every, songStart));
+        }
+
+        double longest = Math.Max(shared, Math.Max(patch.LeftMs, patch.RightMs) * rate / 1000.0);
+        double Side(double ms) => ms > 0 ? Math.Round(ms * rate / 1000.0) : shared;
+        double left = Side(patch.LeftMs), right = Side(patch.RightMs);
+        double feedback = Math.Clamp(Ample.Language.Decibels.Hundredths(T("feedback"), 3500), 0, 9000) / 10000.0;
+        string f = patch.Freeze.Trim();
+        double freeze = f.Length == 0 || f == "off" ? 0 : f == "on" ? 1 : Math.Clamp(Ample.Language.Decibels.Hundredths(f, 0), 0, 10000) / 10000.0;
+        DelayTwo.Lanes lanes = new(_ => left, _ => right, _ => feedback, _ => mix, _ => freeze);
+        return new DelayTwoStream(() => new DelayTwo.Core(patch, lanes, rate, longest, songStart));
+    }
+
+    // delay 2.0: the frames of a core of the build at the frames of the take; a seek makes the core again (its lines and filters start empty)
+    private sealed class DelayTwoStream : IStatefulEffect
+    {
+        private readonly Func<object> make;
+        private DelayTwo.Core? core;
+        private DelayTwo.TapsCore? taps;
+        private long take;
+
+        public DelayTwoStream(Func<DelayTwo.Core> make)
+        {
+            this.make = make;
+            core = make();
+        }
+
+        public DelayTwoStream(Func<DelayTwo.TapsCore> make)
+        {
+            this.make = make;
+            taps = make();
+        }
+
+        public string BlockType => "delay";
+
+        public bool Exact => true;
+
+        public long[] SaveState() => StateWalk.Save(this);
+
+        public void RestoreState(long[] state) => StateWalk.Restore(this, state);
+
+        public int LatencyFrames => 0;
+
+        public void Process(Span<int> interleaved, int frames, long takeFrame)
+        {
+            take = takeFrame;
+            Process(interleaved, frames);
+        }
+
+        public void Process(Span<int> interleaved, int frames)
+        {
+            for (int f = 0; f < frames; f++)
+            {
+                int i = f * 2;
+                (double left, double right) = core is not null ? core.Next(take + f, interleaved[i], interleaved[i + 1]) : taps!.Next(take + f, interleaved[i], interleaved[i + 1]);
+                interleaved[i] = FixedAudio.Clip((long)Math.Round(left));
+                interleaved[i + 1] = FixedAudio.Clip((long)Math.Round(right));
+            }
+
+            take += frames;
+        }
+
+        public void Reset()
+        {
+            object fresh = make();
+            core = fresh as DelayTwo.Core;
+            taps = fresh as DelayTwo.TapsCore;
+            take = 0;
+        }
+    }
+
+    // compressor 2.0: the build's detector, curve and smoothing (CompressorTwo.Live), the sound held back by the look-ahead; a mono input is one channel
+    private sealed class DynamicsTwoStream : IKeyedStreamingEffect, IGainReductionMeter, IStatefulEffect
+    {
+        private readonly Func<ILiveDynamics> make;
+        private readonly bool keyed;
+        private readonly double[] x, key, output;
+        private ILiveDynamics core;
+        private long take;
+        private int lastGain = 32768;
+
+        public DynamicsTwoStream(string type, Func<ILiveDynamics> make, bool keyed)
+        {
+            BlockType = type;
+            this.make = make;
+            this.keyed = keyed;
+            core = make();
+            x = new double[2];
+            key = new double[2];
+            output = new double[2];
+        }
+
+        public string BlockType { get; }
+
+        public bool Exact => true;
+
+        public long[] SaveState() => StateWalk.Save(this);
+
+        public void RestoreState(long[] state) => StateWalk.Restore(this, state);
+
+        public int LatencyFrames => core.Latency;
+
+        public long KeyFrames { get; set; } = -1;
+
+        public int LastGainQ15 => Volatile.Read(ref lastGain);
+
+        public void Process(Span<int> interleaved, int frames, long takeFrame)
+        {
+            take = takeFrame;
+            Run(interleaved, default, frames, false);
+        }
+
+        public void Process(Span<int> interleaved, int frames) => Run(interleaved, default, frames, false);
+
+        public void Process(Span<int> interleaved, ReadOnlySpan<int> keyFrames, int frames, long takeFrame)
+        {
+            take = takeFrame;
+            Run(interleaved, keyFrames, frames, true);
+        }
+
+        private void Run(Span<int> interleaved, ReadOnlySpan<int> keyFrames, int frames, bool withKey)
+        {
+            double most = 0;
+            for (int f = 0; f < frames; f++)
+            {
+                int i = f * 2;
+                long t = take + f;
+                x[0] = interleaved[i];
+                x[1] = interleaved[i + 1];
+                double[]? heard = null;
+                if (keyed)
+                {
+                    // the build reads the key as long as it is and 0 after its end
+                    bool inside = withKey && (KeyFrames < 0 || t < KeyFrames);
+                    key[0] = inside ? keyFrames[i] : 0;
+                    key[1] = inside ? keyFrames[i + 1] : 0;
+                    heard = key;
+                }
+
+                core.Next(t, x, heard, output);
+                most = Math.Max(most, core.LastReductionDb);
+                interleaved[i] = FixedAudio.Clip((long)Math.Round(output[0]));
+                interleaved[i + 1] = FixedAudio.Clip((long)Math.Round(output[core.Channels > 1 ? 1 : 0]));
+            }
+
+            take += frames;
+            Volatile.Write(ref lastGain, (int)Math.Clamp(Math.Round(32768 * EngineMath.Exp10(-most / 20)), 0, 32768));
+        }
+
+        public void Reset()
+        {
+            core = make();
+            take = 0;
+        }
+    }
+
+    // reverb 2.0: a room per side as the build makes them, its width and its mix, rounded as the build rounds its output
+    private sealed class ReverbTwoStream(Ample.Audio.Voice.ReverbPatch patch, double size, double mix, double freeze, int rate) : IStatefulEffect
+    {
+        private readonly ReverbTwo.Room left = new(patch, rate, size, false, _ => freeze), right = new(patch, rate, size, true, _ => freeze);
+        private long take;
+
+        public string BlockType => "reverb";
+
+        public bool Exact => true;
+
+        public long[] SaveState() => StateWalk.Save(this);
+
+        public void RestoreState(long[] state) => StateWalk.Restore(this, state);
+
+        public int LatencyFrames => 0;
+
+        public void Process(Span<int> interleaved, int frames, long takeFrame)
+        {
+            take = takeFrame;
+            Process(interleaved, frames);
+        }
+
+        public void Process(Span<int> interleaved, int frames)
+        {
+            for (int f = 0; f < frames; f++)
+            {
+                int i = f * 2;
+                double dryL = interleaved[i], dryR = interleaved[i + 1];
+                double wetL = left.Next(take + f, dryL), wetR = right.Next(take + f, dryR);
+                if (patch.Width != 1)
+                {
+                    double mid = (wetL + wetR) / 2, side = (wetL - wetR) / 2 * patch.Width;
+                    wetL = mid + side;
+                    wetR = mid - side;
+                }
+
+                interleaved[i] = FixedAudio.Clip((long)Math.Round((dryL * patch.Dry) + (wetL * mix)));
+                interleaved[i + 1] = FixedAudio.Clip((long)Math.Round((dryR * patch.Dry) + (wetR * mix)));
+            }
+
+            take += frames;
+        }
+
+        public void Reset()
+        {
+            left.Reset();
+            right.Reset();
+            take = 0;
+        }
+    }
+
+    // chorus 2.0: the frames of the build's ChorusTwo.Core at the frames of the take, rounded as the build rounds its output
+    // peq and eq 2.0: the build's bands one frame at a time on the frames of the take; a jump makes the filters again (they start empty)
+    private sealed class PeqTwoStream(string type, Func<PeqRenderer.Live> make, bool stereo) : IStatefulEffect
+    {
+        private PeqRenderer.Live core = make();
+        private long take;
+
+        public string BlockType => type;
+
+        public bool Exact => true;
+
+        public long[] SaveState() => StateWalk.Save(this);
+
+        public void RestoreState(long[] state) => StateWalk.Restore(this, state);
+
+        public int LatencyFrames => 0;
+
+        public void Process(Span<int> interleaved, int frames, long takeFrame)
+        {
+            if (takeFrame != take) core = make();
+            take = takeFrame;
+            Process(interleaved, frames);
+        }
+
+        public void Process(Span<int> interleaved, int frames)
+        {
+            for (int f = 0; f < frames; f++)
+            {
+                int i = f * 2;
+                double left = interleaved[i], right = interleaved[i + 1];
+                core.Next(take + f, ref left, ref right);
+                int l = FixedAudio.Clip((long)Math.Round(left));
+                interleaved[i] = l;
+                interleaved[i + 1] = stereo ? FixedAudio.Clip((long)Math.Round(right)) : l;
+            }
+
+            take += frames;
+        }
+
+        public void Reset()
+        {
+            core = make();
+            take = 0;
+        }
+    }
+
+    private sealed class ChorusTwoStream(ChorusTwo.Core core) : IStatefulEffect
+    {
+        private long take;
+
+        public string BlockType => "chorus";
+
+        public bool Exact => true;
+
+        public long[] SaveState() => StateWalk.Save(this);
+
+        public void RestoreState(long[] state) => StateWalk.Restore(this, state);
+
+        public int LatencyFrames => 0;
+
+        public void Process(Span<int> interleaved, int frames, long takeFrame)
+        {
+            take = takeFrame;
+            Process(interleaved, frames);
+        }
+
+        public void Process(Span<int> interleaved, int frames)
+        {
+            for (int f = 0; f < frames; f++)
+            {
+                int i = f * 2;
+                (double left, double right) = core.Next(take + f, interleaved[i], interleaved[i + 1]);
+                interleaved[i] = FixedAudio.Clip((long)Math.Round(left));
+                interleaved[i + 1] = FixedAudio.Clip((long)Math.Round(right));
+            }
+
+            take += frames;
+        }
+
+        public void Reset()
+        {
+            core.Reset();
+            take = 0;
+        }
+    }
+
+    private sealed class WidthStream(bool off, int width, int channels) : IRetunableEffect, IStatefulEffect
+    {
+        private readonly bool off = off;
+        private readonly int channels = channels;
+        private int width = width;
+        private Ramp widthRamp;
+        public string BlockType => "width";
+
+        public bool TryRetune(IStreamingEffect fresh)
+        {
+            if (fresh is not WidthStream o || o.off != off || o.channels != channels) return false;
+            widthRamp.Retune(width, o.width);
+            width = o.width;
+            return true;
+        }
 
         public bool Exact => true;
 
@@ -1854,22 +2949,34 @@ public static partial class StreamingEffects
             if (off || channels < 2) return;
             for (int f = 0; f < frames; f++)
             {
-                int i = f * 2;
+                int i = f * 2, w = widthRamp.Next(width);
                 long mid = (interleaved[i] + (long)interleaved[i + 1]) >> 1;
-                long side = (interleaved[i] - (long)interleaved[i + 1]) * width / 20000;
+                long side = (interleaved[i] - (long)interleaved[i + 1]) * w / 20000;
                 interleaved[i] = FixedAudio.Clip(mid + side);
                 interleaved[i + 1] = FixedAudio.Clip(mid - side);
             }
         }
 
-        public void Reset()
+        public long[] SaveState() => StateIo.Save(Walk);
+
+        public void RestoreState(long[] state) => StateIo.Restore(state, Walk);
+
+        // every field that Process changes or TryRetune sets, in one order for saving and restoring
+        private void Walk(StateIo io)
         {
+            io.Io(ref width); io.Io(ref widthRamp);
         }
+
+        public void Reset() => widthRamp.Left = 0;
     }
 
     /// <summary>The bitcrusher: fewer bits and a held sample every <c>downsample</c> samples counted from the start of the take, blended by mix.</summary>
-    private sealed class CrushStream(bool off, int bits, int hold, int mix, int channels) : IStreamingEffect
+    private sealed class CrushStream(bool off, int bits, int hold, int mix, int channels) : IRetunableEffect, IStatefulEffect
     {
+        private readonly bool off = off;
+        private readonly int channels = channels;
+        private int bits = bits, hold = hold, mix = mix;
+        private Ramp mixRamp;
         private readonly int[] held = new int[2];
 
         private long take;
@@ -1889,6 +2996,14 @@ public static partial class StreamingEffects
 
         public string BlockType => "bitcrusher";
 
+        public bool TryRetune(IStreamingEffect fresh)
+        {
+            if (fresh is not CrushStream o || o.off != off || o.channels != channels || o.MixCurve is not null || MixCurve is not null) return false;
+            mixRamp.Retune(mix, o.mix);
+            (bits, hold, mix) = (o.bits, o.hold, o.mix);
+            return true;
+        }
+
         public bool Exact => true;
 
         public int LatencyFrames => 0;
@@ -1901,31 +3016,57 @@ public static partial class StreamingEffects
             int shift = 16 - bits;
             for (int f = 0; f < frames; f++)
             {
-                int p = MixAt(first + f);
+                int p = MixAt(first + f), mx = mixRamp.Next(mix);
                 for (int ch = 0; ch < channels; ch++)
                 {
                     int i = (f * channels) + ch, x = interleaved[i];
                     // the hold counts from the take's start (the take frame), so after a seek it holds on the same samples as the build (W66)
                     if ((first + f) % hold == 0) held[ch] = (x >> shift) << shift;
-                    interleaved[i] = p < 0 ? FixedAudio.Clip(((long)x * (10000 - mix) / 10000) + ((long)held[ch] * mix / 10000)) : Blend(x, held[ch], p);
+                    interleaved[i] = p < 0 ? FixedAudio.Clip(((long)x * (10000 - mx) / 10000) + ((long)held[ch] * mx / 10000)) : Blend(x, held[ch], p);
                 }
             }
+        }
+
+        public long[] SaveState() => StateIo.Save(Walk);
+
+        public void RestoreState(long[] state) => StateIo.Restore(state, Walk);
+
+        // every field that Process changes or TryRetune sets, in one order for saving and restoring
+        private void Walk(StateIo io)
+        {
+            io.Io(ref bits); io.Io(ref hold); io.Io(ref mix); io.Io(ref mixRamp); io.Io(held); io.Io(ref take);
         }
 
         public void Reset()
         {
             take = 0;
+            mixRamp.Left = 0;
             Array.Clear(held);
         }
     }
 
     /// <summary>The distortion: four shaped points per sample (less aliasing), the tone low-pass, the level, then the dry and wet blend; state per channel.</summary>
-    private sealed class DistortionStream(bool off, long gain, bool hard, int level, long tone, int mix, int channels) : IStreamingEffect
+    private sealed class DistortionStream(bool off, long gain, bool hard, int level, long tone, int mix, int channels) : IRetunableEffect, IStatefulEffect
     {
+        private readonly bool off = off;
+        private readonly int channels = channels;
+        private long gain = gain, tone = tone;
+        private bool hard = hard;
+        private int level = level, mix = mix;
+        private Ramp levelRamp, mixRamp;
         private readonly long[] previous = new long[2];
         private readonly long[] state = new long[2];
 
         public string BlockType => "distortion";
+
+        public bool TryRetune(IStreamingEffect fresh)
+        {
+            if (fresh is not DistortionStream o || o.off != off || o.channels != channels) return false;
+            levelRamp.Retune(level, o.level);
+            mixRamp.Retune(mix, o.mix);
+            (gain, hard, level, tone, mix) = (o.gain, o.hard, o.level, o.tone, o.mix);
+            return true;
+        }
 
         public bool Exact => true;
 
@@ -1936,6 +3077,7 @@ public static partial class StreamingEffects
             if (off) return;
             for (int f = 0; f < frames; f++)
             {
+                int lv = levelRamp.Next(level), mx = mixRamp.Next(mix);
                 for (int ch = 0; ch < channels; ch++)
                 {
                     int i = (f * channels) + ch, x = interleaved[i];
@@ -1949,23 +3091,51 @@ public static partial class StreamingEffects
                     previous[ch] = x;
                     int driven = (int)(sum >> 2);
                     state[ch] += tone * (driven - state[ch]) >> 15;
-                    int wet = (int)((long)(int)state[ch] * level >> 15);
-                    interleaved[i] = FixedAudio.Clip((((long)x * (10000 - mix)) + ((long)wet * mix)) / 10000);
+                    int wet = (int)((long)(int)state[ch] * lv >> 15);
+                    interleaved[i] = FixedAudio.Clip((((long)x * (10000 - mx)) + ((long)wet * mx)) / 10000);
                 }
             }
         }
 
+        public long[] SaveState() => StateIo.Save(Walk);
+
+        public void RestoreState(long[] state) => StateIo.Restore(state, Walk);
+
+        // every field that Process changes or TryRetune sets, in one order for saving and restoring
+        private void Walk(StateIo io)
+        {
+            io.Io(ref gain); io.Io(ref tone); io.Io(ref hard); io.Io(ref level); io.Io(ref mix); io.Io(ref levelRamp); io.Io(ref mixRamp);
+            io.Io(previous); io.Io(state);
+        }
+
         public void Reset()
         {
+            levelRamp.Left = 0;
+            mixRamp.Left = 0;
             Array.Clear(previous);
             Array.Clear(state);
         }
     }
 
     /// <summary>The volume block: the gain and the gain per side, as the engine multiplies them.</summary>
-    private sealed class GainStream(bool off, int gain, int leftBase, int rightBase, int channels) : IStreamingEffect
+    private sealed class GainStream(bool off, int gain, int leftBase, int rightBase, int channels) : IRetunableEffect, IStatefulEffect, IFloatStreamingEffect
     {
+        private readonly bool off = off;
+        private readonly int channels = channels;
+        private int gain = gain, leftBase = leftBase, rightBase = rightBase;
+        private Ramp gainRamp, leftRamp, rightRamp;
         public string BlockType => "volume";
+
+        public bool TryRetune(IStreamingEffect fresh)
+        {
+            if (fresh is not GainStream o || o.off != off || o.channels != channels || o.Mono != Mono || o.Floats != Floats ||
+                o.LeftOn != LeftOn || o.RightOn != RightOn || o.Pick != Pick || o.Curve is not null || Curve is not null) return false;
+            gainRamp.Retune(gain, o.gain);
+            leftRamp.Retune(leftBase, o.leftBase);
+            rightRamp.Retune(rightBase, o.rightBase);
+            (gain, leftBase, rightBase) = (o.gain, o.leftBase, o.rightBase);
+            return true;
+        }
 
         public bool Exact => true;
 
@@ -1981,6 +3151,58 @@ public static partial class StreamingEffects
         {
             at = takeFrame;
             Process(interleaved, frames);
+        }
+
+        /// <summary>Gets a value indicating whether the volume reads and gives floats (ample 2, <see cref="FloatTake.Makes"/>), as the build's volume.</summary>
+        public bool Floats { get; init; }
+
+        public bool GivesFloat => Floats;
+
+        public bool TakesFloat(bool inputFloat) => Floats;
+
+        public void ProcessFloat(Span<float> interleaved, int frames, long takeFrame)
+        {
+            long start = takeFrame >= 0 ? takeFrame : at;
+            at = start + frames;
+            if (off)
+            {
+                // the engine passes the float take on as it is; its left or right output is still one side of it
+                if (Pick >= 0 && channels > 1)
+                {
+                    for (int f = 0; f < frames; f++) interleaved[(2 * f) + 1 - Pick] = interleaved[(2 * f) + Pick];
+                }
+
+                return;
+            }
+
+            long left = (long)gain * leftBase, right = (long)gain * rightBase;
+            for (int f = 0; f < frames; f++)
+            {
+                int i = f * channels;
+                if (gainRamp.Left > 0 || leftRamp.Left > 0 || rightRamp.Left > 0)
+                {
+                    int rg = gainRamp.Next(gain);
+                    left = (long)rg * leftRamp.Next(leftBase);
+                    right = (long)rg * rightRamp.Next(rightBase);
+                }
+
+                if (Curve is { } curve && Timing is { } t)
+                {
+                    int g = curve.At(t.SongSample(start + f));
+                    left = (long)g * leftBase;
+                    right = (long)g * rightBase;
+                }
+
+                // the build's order (VolumeRenderer, floats): the mean of both sides, then one factor per side in double, no clip
+                double l = interleaved[i], r = channels > 1 ? interleaved[i + 1] : l;
+                if (Mono) l = r = (l + r) / 2;
+                float outLeft = LeftOn ? (float)(l * left / (32768.0 * 32768.0)) : 0f;
+                float outRight = RightOn ? (float)(r * right / (32768.0 * 32768.0)) : 0f;
+                if (Pick == 0) outRight = outLeft;
+                else if (Pick == 1) outLeft = outRight;
+                interleaved[i] = outLeft;
+                if (channels > 1) interleaved[i + 1] = outRight;
+            }
         }
 
         /// <summary>Gets a value indicating whether both sides become their mean before the gain (the engine's <c>mono on</c>).</summary>
@@ -2014,6 +3236,13 @@ public static partial class StreamingEffects
             for (int f = 0; f < frames; f++)
             {
                 int i = f * channels;
+                if (gainRamp.Left > 0 || leftRamp.Left > 0 || rightRamp.Left > 0)
+                {
+                    int rg = gainRamp.Next(gain);
+                    left = (long)rg * leftRamp.Next(leftBase);
+                    right = (long)rg * rightRamp.Next(rightBase);
+                }
+
                 if (Curve is { } curve && Timing is { } t)
                 {
                     int g = curve.At(t.SongSample(start + f));
@@ -2033,16 +3262,43 @@ public static partial class StreamingEffects
             }
         }
 
-        public void Reset() => at = 0;
+        public long[] SaveState() => StateIo.Save(Walk);
+
+        public void RestoreState(long[] state) => StateIo.Restore(state, Walk);
+
+        // every field that Process changes or TryRetune sets, in one order for saving and restoring
+        private void Walk(StateIo io)
+        {
+            io.Io(ref gain); io.Io(ref leftBase); io.Io(ref rightBase); io.Io(ref gainRamp); io.Io(ref leftRamp); io.Io(ref rightRamp); io.Io(ref at);
+        }
+
+        public void Reset()
+        {
+            at = 0;
+            gainRamp.Left = 0;
+            leftRamp.Left = 0;
+            rightRamp.Left = 0;
+        }
     }
 
     /// <summary>The three-band eq: two one-pole low passes split the sound, each band is scaled (Q15), the state of the poles is kept per channel.</summary>
-    private sealed class EqStream(bool off, int low, int mid, int high, long lowCoefficient, long highCoefficient, int channels) : IStreamingEffect
+    private sealed class EqStream(bool off, int low, int mid, int high, long lowCoefficient, long highCoefficient, int channels) : IRetunableEffect, IStatefulEffect
     {
         private readonly long[] a = new long[2];
         private readonly long[] b = new long[2];
+        private readonly bool off = off;
+        private readonly int channels = channels;
+        private int low = low, mid = mid, high = high;
+        private long lowCoefficient = lowCoefficient, highCoefficient = highCoefficient;
 
         public string BlockType => "eq";
+
+        public bool TryRetune(IStreamingEffect fresh)
+        {
+            if (fresh is not EqStream o || o.off != off || o.channels != channels || o.Fine != Fine) return false;
+            (low, mid, high, lowCoefficient, highCoefficient) = (o.low, o.mid, o.high, o.lowCoefficient, o.highCoefficient);
+            return true;
+        }
 
         public int Fine { get; init; }
 
@@ -2066,6 +3322,16 @@ public static partial class StreamingEffects
             }
         }
 
+        public long[] SaveState() => StateIo.Save(Walk);
+
+        public void RestoreState(long[] state) => StateIo.Restore(state, Walk);
+
+        // every field that Process changes or TryRetune sets, in one order for saving and restoring
+        private void Walk(StateIo io)
+        {
+            io.Io(ref low); io.Io(ref mid); io.Io(ref high); io.Io(ref lowCoefficient); io.Io(ref highCoefficient); io.Io(a); io.Io(b);
+        }
+
         public void Reset()
         {
             Array.Clear(a);
@@ -2074,26 +3340,31 @@ public static partial class StreamingEffects
     }
 
     /// <summary>The echo: the input and the echo of a delay length ago, with feedback, added to the dry sound by mix; two rings per channel hold the past.</summary>
-    private sealed class DelayStream : IStreamingEffect
+    private sealed class DelayStream : IRetunableEffect, IStatefulEffect
     {
+        // made only to hand its values to TryRetune (no rings): it refuses to play and to be retuned, so it can never be the twin that is installed
+        private bool ValuesOnly { get; }
+
         private readonly bool off;
         private readonly int length;
-        private readonly int feedback;
-        private readonly int mix;
+        private int feedback;
+        private int mix;
+        private Ramp mixRamp;
         private readonly int channels;
         private readonly int[][] input;
         private readonly int[][] echo;
         private long at;
 
-        public DelayStream(bool off, int length, int feedback, int mix, int channels)
+        public DelayStream(bool off, int length, int feedback, int mix, int channels, bool valuesOnly = false)
         {
+            ValuesOnly = valuesOnly;
             this.off = off;
             this.length = length;
             this.feedback = feedback;
             this.mix = mix;
             this.channels = channels;
-            input = [new int[length], new int[length]];
-            echo = [new int[length], new int[length]];
+            input = valuesOnly ? [] : [new int[length], new int[length]];   // a values-only twin has no rings: it only hands its values to TryRetune
+            echo = valuesOnly ? [] : [new int[length], new int[length]];
         }
 
         private long take;
@@ -2113,18 +3384,28 @@ public static partial class StreamingEffects
 
         public string BlockType => "delay";
 
+        // feedback and mix change at once; a new length would need another ring (the caller makes the twin again)
+        public bool TryRetune(IStreamingEffect fresh)
+        {
+            if (ValuesOnly || fresh is not DelayStream o || o.off != off || o.length != length || o.channels != channels || o.MixCurve is not null || MixCurve is not null) return false;
+            mixRamp.Retune(mix, o.mix);
+            (feedback, mix) = (o.feedback, o.mix);
+            return true;
+        }
+
         public bool Exact => true;
 
         public int LatencyFrames => 0;
 
         public void Process(Span<int> interleaved, int frames)
         {
+            if (ValuesOnly) throw new InvalidOperationException("a values-only twin has no rings: it only hands its values to TryRetune");
             long first = take;
             take += frames;
             if (off) return;
             for (int f = 0; f < frames; f++, at++)
             {
-                int p = MixAt(first + f);
+                int p = MixAt(first + f), mx = mixRamp.Next(mix);
                 int slot = (int)(at % length);
                 for (int ch = 0; ch < channels; ch++)
                 {
@@ -2132,15 +3413,27 @@ public static partial class StreamingEffects
                     int e = at >= length ? input[ch][slot] + (int)((long)echo[ch][slot] * feedback / 10000) : 0;   // the ring holds the input and the echo of one delay ago
                     input[ch][slot] = x;
                     echo[ch][slot] = e;
-                    interleaved[i] = p < 0 ? FixedAudio.Clip(x + ((long)e * mix / 10000)) : Blend(x, x + e, p);
+                    interleaved[i] = p < 0 ? FixedAudio.Clip(x + ((long)e * mx / 10000)) : Blend(x, x + e, p);
                 }
             }
+        }
+
+        public long[] SaveState() => StateIo.Save(Walk);
+
+        public void RestoreState(long[] state) => StateIo.Restore(state, Walk);
+
+        // every field that Process changes or TryRetune sets, in one order for saving and restoring
+        private void Walk(StateIo io)
+        {
+            if (ValuesOnly) throw new InvalidOperationException("a values-only twin has no state");
+            io.Io(ref feedback); io.Io(ref mix); io.Io(ref mixRamp); io.Io(ref at); io.Io(ref take); io.Io(input); io.Io(echo);
         }
 
         public void Reset()
         {
             take = 0;
             at = 0;
+            mixRamp.Left = 0;
             foreach (int[] r in input) Array.Clear(r);
             foreach (int[] r in echo) Array.Clear(r);
         }
