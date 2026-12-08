@@ -5,7 +5,7 @@ using Ample.Core.Abstractions;
 using Ample.Storage.Projects;
 
 
-namespace Ample.Server;
+namespace Ample.Plugins.Package;
 
 /// <summary>What the FLAC option of a Derived export found out about one rendered audio input.</summary>
 internal sealed class FlacStem
@@ -189,7 +189,7 @@ internal static class TxFlac
     /// Makes the listening test: every audio input goes through FLAC and back, and the final result is built with the originals ("before") and with what came back ("after").
     /// When every file came back byte for byte the same there is nothing to hear and "after" is "before".
     /// </summary>
-    public static async Task<FlacPreview> PreviewAsync(ProjectSession s, TxPrepared p, CancellationToken ct)
+    public static async Task<FlacPreview> PreviewAsync(ITxProject s, TxPrepared p, CancellationToken ct)
     {
         FlacPreview test = new() { Key = KeyOf(p) };
         test.Folder = Path.Combine(s.Root, ProjectLayout.AmpleFolder, "tmp", "flac-" + test.Id);
@@ -221,7 +221,7 @@ internal static class TxFlac
             test.Stems.Add(stem);
         }
 
-        test.Before = await AiService.BuildStagedMasterAsync(s, Path.Combine(test.Folder, "before"), p.Request.Path, p.SongText, original, Path.Combine(test.Folder, "before.wav"), ct).ConfigureAwait(false);
+        test.Before = await s.BuildStagedMasterAsync(Path.Combine(test.Folder, "before"), p.Request.Path, p.SongText, original, Path.Combine(test.Folder, "before.wav"), ct).ConfigureAwait(false);
         if (test.Stems.All(x => !x.Supported || x.IdenticalFile))
         {
             test.After = test.Before;
@@ -229,7 +229,7 @@ internal static class TxFlac
         }
         else
         {
-            test.After = await AiService.BuildStagedMasterAsync(s, Path.Combine(test.Folder, "after"), p.Request.Path, p.SongText, back, Path.Combine(test.Folder, "after.wav"), ct).ConfigureAwait(false);
+            test.After = await s.BuildStagedMasterAsync(Path.Combine(test.Folder, "after"), p.Request.Path, p.SongText, back, Path.Combine(test.Folder, "after.wav"), ct).ConfigureAwait(false);
             test.MastersIdentical = File.ReadAllBytes(test.Before).AsSpan().SequenceEqual(File.ReadAllBytes(test.After));
         }
 

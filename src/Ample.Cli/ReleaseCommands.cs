@@ -4,6 +4,7 @@ using System.Security.Cryptography;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using Ample.Audio.Random;
+using Ample.Engine.Library;
 
 namespace Ample.Cli;
 

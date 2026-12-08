@@ -50,7 +50,7 @@ internal sealed class ModuleDocState(DocSession document, string source)
 internal sealed record PendingAct(string Title, string Acceptance, DateTimeOffset Expires, Func<string, string, Task> Run);
 
 /// <summary>Everything the server holds for the one open project: the writer lock, journal, takebank, history, control, engine and document sessions.</summary>
-public sealed class ProjectSession : IAsyncDisposable
+public sealed partial class ProjectSession : IAsyncDisposable
 {
     private readonly ConcurrentDictionary<string, DocSession> docs = new(StringComparer.Ordinal);
     private WorkingTexts? texts;
@@ -171,11 +171,12 @@ public sealed class ProjectSession : IAsyncDisposable
             CommandBus bus = new(journal, context, "ui");
             Takebank bank = Takebank.Open(fs, clock, project.Root);
             HistoryService history = await HistoryService.OpenAsync(fs, clock, project.Root, bank, bus, cancellationToken).ConfigureAwait(false);
-            BuildEngine engine = new(bank, spec, project.Manifest.Id, project.Root, options.AmpleRoot);
+            BuildEngine engine = new(bank, spec, project.Manifest.Id, project.Root, options.AmpleRoot) { ShowProjectPaths = options.ShowProjectPaths };
             ControlService control = new(clock, project.Root, bank, engine, bus, project.Manifest.MasterSeed);
             ProjectSession session = new(project, journal, context, bus, bank, spec, history, engine, control, options.AmpleRoot, events, Ample.Storage.Library.Library.Open(options.LibraryHome ?? Ample.Storage.Library.Library.DefaultHome(), clock), VaultSecretProvider.FromEnvironment(options.LibraryHome ?? Ample.Storage.Library.Library.DefaultHome()));
             session.InstallBackupHook();
             session.AutoCheckpoint = new AutoCheckpoint(session);
+            session.ExperimentalAllowed = options.ExperimentalAllowed;
             return session;
         }
         catch
@@ -224,11 +225,24 @@ public sealed class ProjectSession : IAsyncDisposable
     /// <summary>A module service of this project that carries the session layer.</summary>
     internal Ample.Engine.Modules.ModuleService Modules() => Modules(Root);
 
+    /// <summary>Gets or sets whether the experimental list of the project settings counts (a hosted server ignores it unless it was started with --allow-experimental).</summary>
+    internal bool ExperimentalAllowed { get; set; } = true;
+
+    /// <summary>The experimental features the project switches on, as far as this server allows.</summary>
+    internal IReadOnlyList<string> Experimental() => ExperimentalAllowed ? LiveSettings().Experimental : [];
+
     /// <summary>A module service of this project over another folder (a stage of the assistant) that carries the session layer too.</summary>
     internal Ample.Engine.Modules.ModuleService Modules(string root)
     {
         ProjectSettings settings = LiveSettings();
-        return new(root, () => Library, Manifest.Id.ToString("D")) { ObservationSession = ObservationSession, ObservationProject = settings.Observation, ProjectCapabilities = settings.Capabilities };
+        return new(root, () => Library, Manifest.Id.ToString("D"))
+        {
+            ObservationSession = ObservationSession,
+            ObservationProject = settings.Observation,
+            ProjectCapabilities = settings.Capabilities,
+            ProjectLimits = settings.Limits,
+            ProjectExperimental = ExperimentalAllowed ? settings.Experimental : [],
+        };
     }
 
     private readonly Lock liveGate = new();
@@ -270,9 +284,11 @@ public sealed class ProjectSession : IAsyncDisposable
         ParseOptions options = ParseOptions.Editor;
         options.ObservationOverride = Modules().SessionLayerInput;
         options.ProjectCapabilities = LiveSettings().Capabilities;
+        options.ProjectLimits = LiveSettings().Limits;
+        options.Experimental = Experimental();
         if (Modules().ProjectLayerInput is { } projectLayer) options.ObservationDefaults = [projectLayer];
         options.ReadFile = ReadProjectText;
-        options.Preflight = (blocks, lines) => Ample.Audio.Engine.DrumPreflight.Check(Root, blocks, lines);
+        options.Preflight = (blocks, lines) => Ample.Audio.Engine.BlockPreflight.Check(Root, blocks, lines);
         // the components the song imports are block types of the editors too (their problems are shown at the import line)
         (IReadOnlyList<ComponentDefinition> components, IReadOnlyList<Diagnostic> extra) = Modules().ComponentsForEditors(session.Text, Spec);
         options.Components = components;
@@ -287,6 +303,8 @@ public sealed class ProjectSession : IAsyncDisposable
         ParseOptions options = ParseOptions.Editor;
         options.ReadFile = relative => files.TryGetValue(relative.Replace('\\', '/'), out string? text) ? text : null;
         options.ProjectCapabilities = LiveSettings().Capabilities;   // the policy of this project, as for every other parse of it
+        options.ProjectLimits = LiveSettings().Limits;
+        options.Experimental = Experimental();
         (IReadOnlyList<ComponentDefinition> components, IReadOnlyList<Diagnostic> extra) = Ample.Engine.Modules.ModuleService.ComponentsForEditors(
             session.Text,
             Spec,
@@ -596,6 +614,7 @@ public sealed class ProjectSession : IAsyncDisposable
             await ai.DisposeAsync().ConfigureAwait(false);
         }
 
+        Ample.Engine.Engine.BuildEngine.DropProjectInputs(project.Root);   // the build input cache keeps nothing of a closed project (it is shared by the whole process)
         pluginHost.Dispose();
         Library.Dispose();
         Journal.Dispose();

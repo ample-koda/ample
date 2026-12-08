@@ -94,7 +94,7 @@ internal static class BuildCommands
                 scratch = Path.Combine(Path.GetTempPath(), "ample-scratch-" + Guid.NewGuid().ToString("N"));
                 using (await ProjectStore.CreateAsync(Fs, Clock, new GuidV7Generator(), scratch, "scratch", null, token)) { }
                 projectRoot = scratch;
-                output.WriteLine("No project found: building in a scratch project (a song that reads project files needs a real one).");
+                output.WriteLine("No project: building in a scratch project. Files next to the song (samples, kits, SFZ) are not read; run \"ample new <folder>\" or add .ample/project.json.");
             }
 
             if (throughInstance && only is null && preview is null && !bakeFlag && await BuildThroughInstanceAsync(output, song,
@@ -146,7 +146,9 @@ internal static class BuildCommands
                 output.WriteLine($"Note: the plugins could not be started ({ex.DiagnosticCode}: {ex.Message}); blocks that need one are skipped.");
             }
 
-            BuildReport report = await new BuildEngine(bank, spec, open.Manifest.Id, projectRoot).BuildAsync(doc, new BuildOptions(intent, range, only, ExtraRenderers: renderers), token);
+            // the song folder lets AMP5350 say when a file is next to the song in a folder that is not the project
+            BuildOptions options = new(intent, range, only, ExtraRenderers: renderers) { SongFolder = Path.GetDirectoryName(song) };
+            BuildReport report = await new BuildEngine(bank, spec, open.Manifest.Id, projectRoot) { ShowProjectPaths = true }.BuildAsync(doc, options, token);
             foreach (BlockResult r in report.Blocks)
             {
                 output.WriteLine($"{r.Status,-9} {r.Block}{(r.Message is null ? string.Empty : "  " + r.Message)}");

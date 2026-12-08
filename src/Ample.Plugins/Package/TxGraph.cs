@@ -2,7 +2,7 @@ using System.Text;
 using System.Text.RegularExpressions;
 using Ample.Language;
 
-namespace Ample.Server;
+namespace Ample.Plugins.Package;
 
 /// <summary>An export marker kept in the song as a comment line: <c># export bake &lt;block&gt;</c> (use the rendered output of this block as the new source in a Derived export) or <c># export as-is &lt;block&gt;[.port]</c> (always include this source as it is).</summary>
 internal sealed partial class TxMarks
@@ -87,7 +87,13 @@ internal sealed class TxDerivedPlan
 internal sealed class TxGraph
 {
     private static readonly string[] MainOutputs = ["master", "mix", "mixed", "audio", "out"];
-    private static readonly HashSet<string> Effects = new(["reverb", "eq", "compressor", "delay", "chorus", "filter", "distortion", "bitcrusher", "flanger", "phaser", "gate", "limiter", "deesser", "width", "normalize", "reverse", "rewind", "tremolo", "peq", "denoise", "convolution", "granular", "ambience", "meter", "pitch", "stretch", "shift", "cut", "fade", "volume", "pan", "duck", "scratch", "autotune", "vocoder", "chop"], StringComparer.Ordinal);
+    private static readonly HashSet<string> Effects = new(
+    [
+        "reverb", "eq", "compressor", "delay", "chorus", "filter", "distortion", "bitcrusher", "flanger", "phaser", "gate",
+        "limiter", "deesser", "width", "normalize", "reverse", "rewind", "tremolo", "ringmod", "peq", "denoise", "convolution",
+        "granular", "ambience", "meter", "pitch", "stretch", "shift", "cut", "fade", "volume", "pan", "duck", "scratch",
+        "autotune", "vocoder", "chop"
+    ], StringComparer.Ordinal);
     private static readonly HashSet<string> Merges = new(["mixer", "bus", "master", "crossfade"], StringComparer.Ordinal);
 
     private readonly Dictionary<string, BlockNode> blocks;
@@ -168,7 +174,7 @@ internal sealed class TxGraph
     }
 
     /// <summary>The first audio input of the block (the one the sound passes through), or null.</summary>
-    public string? MainIn(BlockNode b) => Template(b)?.Inputs.FirstOrDefault(i => i.Type == "audio")?.Name;
+    public string? MainIn(BlockNode b) => Template(b)?.Inputs.FirstOrDefault(i => i.Type == "audio" && i.Name != "key")?.Name;
 
     /// <summary>The output ports of a block that carry audio.</summary>
     public IEnumerable<string> AudioOuts(BlockNode b) => Template(b)?.Outputs.Where(o => o.Type == "audio").Select(o => o.Name) ?? [];

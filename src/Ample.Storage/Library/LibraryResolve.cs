@@ -247,9 +247,8 @@ public sealed partial class Library
         async ValueTask CopyAsync()
         {
             Directory.CreateDirectory(Path.GetDirectoryName(destination)!);
-            string temp = destination + ".tmp";
-            File.Copy(source, temp, true);
-            File.Move(temp, destination);
+            // a new temporary file under a name nobody can know, and a move that never replaces (issue #1841)
+            await Ample.Audio.IO.RawFiles.CopyNewAsync(source, destination, cancellationToken).ConfigureAwait(false);
             string provenance = JsonSerializer.Serialize(new { importedFrom = new { assetUuid = asset.Uuid, mount = mount.Name, mountUuid = mount.Uuid, path = asset.RelPath }, hash = HashFile(destination), importedAt = clock.UtcNow }, Indented);
             await Ample.Audio.IO.RawFiles.WriteTextAsync(destination + ".provenance.json", provenance + "\n", cancellationToken).ConfigureAwait(false);
         }

@@ -1,3 +1,7 @@
+using Ample.Engine.Library;
+
+
+
 namespace Ample.Cli.Tests;
 
 public sealed class PackMirrorTests

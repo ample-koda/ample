@@ -257,6 +257,63 @@ public sealed class TakebankTests
         }
     }
 
+    /// <summary>A stream that cancels the token while the takebank reads it, as a build that is stopped in the middle of a commit does.</summary>
+    private sealed class CancelWhileRead(CancellationTokenSource source) : Stream
+    {
+        public override bool CanRead => true;
+
+        public override bool CanSeek => false;
+
+        public override bool CanWrite => false;
+
+        public override long Length => throw new NotSupportedException();
+
+        public override long Position { get => throw new NotSupportedException(); set => throw new NotSupportedException(); }
+
+        public override void Flush()
+        {
+        }
+
+        public override int Read(byte[] buffer, int offset, int count) => throw new NotSupportedException();
+
+        public override ValueTask<int> ReadAsync(Memory<byte> buffer, CancellationToken cancellationToken = default)
+        {
+            source.Cancel();
+            cancellationToken.ThrowIfCancellationRequested();
+            return ValueTask.FromResult(0);
+        }
+
+        public override long Seek(long offset, SeekOrigin origin) => throw new NotSupportedException();
+
+        public override void SetLength(long value) => throw new NotSupportedException();
+
+        public override void Write(byte[] buffer, int offset, int count) => throw new NotSupportedException();
+    }
+
+    [Fact]
+    public async Task A_commit_that_is_cancelled_in_the_middle_is_a_cancelled_attempt_and_leaves_nothing_behind()
+    {
+        (string root, Takebank bank) = await TakeFixtures.NewBankAsync();
+        try
+        {
+            using CancellationTokenSource source = new();
+            TakeTicket ticket = await bank.BeginAsync(TakeFixtures.Plan(seed: 5));
+            await Assert.ThrowsAnyAsync<OperationCanceledException>(async () => await ticket.CommitAsync([("audio", new CancelWhileRead(source))], "{}", source.Token));
+            await ticket.CancelAsync("the build was cancelled");   // what the build does next: it must stay a no-op, not throw "ticket already used"
+
+            AttemptRecord attempt = Assert.Single(bank.ListAttempts());
+            Assert.Equal("cancelled", attempt.Outcome);
+            Assert.Empty(bank.ListTakes());
+            Assert.Empty(Directory.GetFiles(Path.Combine(root, ".ample", "tmp")));
+            await ticket.FailAsync("later");   // a ticket whose commit ended stays quiet and keeps the first outcome
+            Assert.Equal("cancelled", Assert.Single(bank.ListAttempts()).Outcome);
+        }
+        finally
+        {
+            TakeFixtures.Cleanup(root);
+        }
+    }
+
     [Fact]
     public async Task Failed_and_cancelled_renders_keep_their_plan_and_the_reason_and_make_no_take()
     {

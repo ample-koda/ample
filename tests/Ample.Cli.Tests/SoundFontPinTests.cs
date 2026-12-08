@@ -1,4 +1,5 @@
 using System.Text.RegularExpressions;
+using Ample.Engine.Library;
 
 namespace Ample.Cli.Tests;
 

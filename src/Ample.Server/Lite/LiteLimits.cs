@@ -93,7 +93,7 @@ public sealed record LiteLimits(
     int BuildsPerFifteenMinutes = 0,
     int MaxSpeechOutputSeconds = 60,
     int MaxSpeechOutputSecondsPerBuild = 480,
-    long MaxSpeechPeakBytes = 288L * 1024 * 1024,
+    long MaxSpeechPeakBytes = 512L * 1024 * 1024,
     int MaxSpeechWorkingSamples = 1_200_000,
     int MaxSpeechInputCharacters = 4096,
     int MaxSpeechInputCharactersPerBuild = 16_384,

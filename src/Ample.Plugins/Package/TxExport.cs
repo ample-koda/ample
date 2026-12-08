@@ -11,7 +11,7 @@ using Ample.Storage.Package;
 using Ample.Storage.Projects;
 using Ample.Storage.Takes;
 
-namespace Ample.Server;
+namespace Ample.Plugins.Package;
 
 /// <summary>What the user asks for when exporting an <c>.ampletx</c> package.</summary>
 /// <param name="Path">The saved song to export.</param>
@@ -106,7 +106,7 @@ internal sealed class TxPrepared
 {
     public TxExportRequest Request { get; init; } = null!;
 
-    public DocSession Doc { get; init; } = null!;
+    public TxDoc Doc { get; init; } = null!;
 
     public AmpleDocument Parsed { get; init; } = null!;
 
@@ -145,14 +145,14 @@ internal static class TxExport
     private static readonly string[] TextExtensions = [".amplet", ".amplec", ".ampleseq", ".seq", ".lyr", ".module", ".json", ".txt", ".md", ".tsv", ".csv", ".settings"];
 
     /// <summary>Checks that the export is allowed and works out everything it will do. Nothing is written to the project.</summary>
-    public static async Task<TxPrepared> PrepareAsync(ProjectSession s, TxExportRequest request, CancellationToken ct)
+    public static async Task<TxPrepared> PrepareAsync(ITxProject s, TxExportRequest request, CancellationToken ct)
     {
         if (request.Mode is not ("full" or "derived"))
         {
             throw new AmpleException("AMP5285", "The export mode must be full or derived.");
         }
 
-        DocSession d = await s.DocAsync(request.Path, ct).ConfigureAwait(false);
+        TxDoc d = await s.TxDocAsync(request.Path, ct).ConfigureAwait(false);
         if (d.Text != d.Saved || s.IsDocDirty(request.Path))
         {
             throw new AmpleException("AMP5430", "The song has changes that are not saved. Save it first: a package is made from the saved song only.");
@@ -171,7 +171,7 @@ internal static class TxExport
             throw new AmpleException("AMP5430", "The file on disk is not the saved song of this session. Reload the song and save it first.");
         }
 
-        AmpleDocument parsed = s.ParseExpanded(d);
+        AmpleDocument parsed = s.ParseExpanded(d.Text);
         TxGraph graph = new(parsed, s.Spec);
         if (graph.Master is null)
         {
@@ -282,7 +282,7 @@ internal static class TxExport
         return p;
     }
 
-    private static string? AudioData(ProjectSession s, string takeId, string? role)
+    private static string? AudioData(ITxProject s, string takeId, string? role)
     {
         TakeRead take = s.Bank.ReadTake(s.Bank.ResolveTakeId(takeId));
         string[] preferred = ["master", "mix", "mixed", "audio", "out"];
@@ -300,9 +300,9 @@ internal static class TxExport
         return null;
     }
 
-    private static async Task PrepareDerivedAsync(ProjectSession s, TxPrepared p, CancellationToken ct)
+    private static async Task PrepareDerivedAsync(ITxProject s, TxPrepared p, CancellationToken ct)
     {
-        TxDerivedPlan plan = p.Graph.PlanDerived(p.Marks, b => BlockFiles.Of(s.Root, s.AmpleRoot, p.Parsed, b).Count > 0);
+        TxDerivedPlan plan = p.Graph.PlanDerived(p.Marks, b => BlockFiles.Of(s.Root, s.AmpleRoot, p.Parsed, b, null, s.Spec).Count > 0);
         p.Derived = plan;
         if (plan.Conflicts.Count > 0)
         {
@@ -377,7 +377,7 @@ internal static class TxExport
     private static readonly System.Collections.Concurrent.ConcurrentDictionary<string, UsageTrace> Traces = new(StringComparer.Ordinal);
 
     /// <summary>Runs the build once more with a recorder, so it is known which samples were played and which SoundFont presets were used (the result is kept for this saved state).</summary>
-    private static async Task<UsageTrace> TraceAsync(ProjectSession s, TxPrepared p, CancellationToken ct)
+    private static async Task<UsageTrace> TraceAsync(ITxProject s, TxPrepared p, CancellationToken ct)
     {
         string key = (p.MasterTakeId ?? string.Empty) + "|" + Sha(p.Doc.Saved);
         if (Traces.TryGetValue(key, out UsageTrace? known))
@@ -488,7 +488,7 @@ internal static class TxExport
     }
 
     /// <summary>Collects the files the package must hold: every file a block reads (Full: all blocks; Derived: the blocks that stay), the settings that influence the sound, and the derived audio.</summary>
-    private static void CollectAssets(ProjectSession s, TxPrepared p)
+    private static void CollectAssets(ITxProject s, TxPrepared p)
     {
         IEnumerable<BlockNode> blocks = p.Request.Mode == "derived" ? p.Graph.All.Where(b => p.Derived!.Live.Contains(b.Name)) : p.Graph.All;
         Dictionary<string, TxAsset> found = new(StringComparer.OrdinalIgnoreCase);
@@ -497,7 +497,7 @@ internal static class TxExport
         foreach (BlockNode b in blocks)
         {
             HashSet<string> setFiles = new(StringComparer.OrdinalIgnoreCase);
-            foreach (string full in BlockFiles.Of(s.Root, s.AmpleRoot, p.Parsed, b, setFiles))
+            foreach (string full in BlockFiles.Of(s.Root, s.AmpleRoot, p.Parsed, b, setFiles, s.Spec))
             {
                 string path = Path.GetFullPath(full);
                 if (!found.TryGetValue(path, out TxAsset? asset))
@@ -623,7 +623,7 @@ internal static class TxExport
     }
 
     /// <summary>The preview of the impact of an export, in the words of the user interface.</summary>
-    public static JsonObject Impact(ProjectSession s, TxPrepared p)
+    public static JsonObject Impact(ITxProject s, TxPrepared p)
     {
         JsonObject o = new()
         {
@@ -686,14 +686,14 @@ internal static class TxExport
         return o;
     }
 
-    private static long MasterSize(ProjectSession s, TxPrepared p)
+    private static long MasterSize(ITxProject s, TxPrepared p)
     {
         using Stream st = s.Bank.OpenData(p.MasterDataId!);
         return st.Length;
     }
 
     /// <summary>Writes the package.</summary>
-    public static async Task<JsonObject> WriteAsync(ProjectSession s, TxPrepared p, CancellationToken ct)
+    public static async Task<JsonObject> WriteAsync(ITxProject s, TxPrepared p, CancellationToken ct)
     {
         TxExportRequest r = p.Request;
         string folder = (r.Folder ?? "exports").Replace('\\', '/').Trim('/');
@@ -874,7 +874,7 @@ internal static class TxExport
         return Sha(text.ToString());
     }
 
-    private static JsonObject Manifest(ProjectSession s, TxPrepared p, JsonObject? master)
+    private static JsonObject Manifest(ITxProject s, TxPrepared p, JsonObject? master)
     {
         AmpleDocument doc = p.Parsed;
         ProjectManifest pm = ProjectFile.Parse(File.ReadAllText(System.IO.Path.Combine(s.Root, ProjectLayout.AmpleFolder, ProjectLayout.ProjectFile)));
@@ -945,7 +945,7 @@ internal static class TxExport
 
         JsonArray plugins = [];
         IEnumerable<string> usedPlugins = p.Graph.All.Where(b => p.Graph.Active.Contains(b.Name) && s.Spec.Templates.TryGetValue(b.Type, out TemplateSpec? t) && t.Plugin is not null).Select(b => s.Spec.Templates[b.Type].Plugin!).Distinct(StringComparer.Ordinal).Order(StringComparer.Ordinal);
-        (IReadOnlyList<Ample.Plugins.DiscoveredPlugin> found, _) = Ample.Plugins.PluginHost.Discover(Routes.InstalledPluginFolders(s.AmpleRoot));
+        (IReadOnlyList<Ample.Plugins.DiscoveredPlugin> found, _) = Ample.Plugins.PluginHost.Discover(Ample.Plugins.Analysis.AudioTranscriptionJob.InstalledPluginFolders(s.AmpleRoot));
         foreach (string id in usedPlugins)
         {
             Ample.Plugins.DiscoveredPlugin? plugin = found.FirstOrDefault(x => x.Manifest.Id == id);

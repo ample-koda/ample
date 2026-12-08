@@ -2107,7 +2107,7 @@ Answer in English, whatever language the question is in, unless the user asks fo
         {
             foreach (BlockNode b in parsed.Blocks.Where(b => !b.Skipped))
             {
-                foreach (string f in BlockFiles.Of(s.Root, s.AmpleRoot, parsed, b))
+                foreach (string f in BlockFiles.Of(s.Root, s.AmpleRoot, parsed, b, null, s.Spec))
                 {
                     if (f.StartsWith(s.Root, StringComparison.OrdinalIgnoreCase))
                     {
@@ -2273,12 +2273,17 @@ Answer in English, whatever language the question is in, unless the user asks fo
         return text.ToString();
     }
 
-    private static string TaskText(AiTask task, IReadOnlyDictionary<string, string> files)
+    internal static string TaskText(AiTask task, IReadOnlyDictionary<string, string> files)
     {
         AiTaskRequest r = task.Request;
         StringBuilder text = new();
         text.Append("# Task\n\n").Append(r.Prompt.Trim()).Append("\n\n");
         text.Append(CultureInfo.InvariantCulture, $"- kind: {r.Kind}\n- scope: {r.Scope}\n- main file: project/{r.Path}\n- song: project/{r.Song}\n");
+        // an older song reads some forms the old way: the assistant must not write ample 2 forms into it (review of #2021)
+        if (files.TryGetValue(r.Song, out string? songText) && AmpleVersions.WritingNote(songText.Replace("\r\n", "\n", StringComparison.Ordinal)) is { } note)
+        {
+            text.Append('\n').Append(note).Append('\n');
+        }
         if (r.Block is not null)
         {
             text.Append(CultureInfo.InvariantCulture, $"- block: {r.Block}\n");
@@ -2320,7 +2325,8 @@ Answer in English, whatever language the question is in, unless the user asks fo
         # AMPLE in short
 
         A song is a text file (.amplet) of blocks. A block looks like `type name [pinned@<version>] at <bar> for <bars> { parameter value ... from other.output -> input }` (no class and no number: only a pinned block states `pinned@<version>`).
-        The first line of a song is the project line: `composition "Name" { ample 1  tempo 92  master-seed 1 }`. A line that starts with # is a comment; comments directly above a block are that block's notes.
+        The first line of a song is the project line: `composition "Name" { ample 2  tempo 92  master-seed 1 }`.
+        A line that starts with # is a comment; comments directly above a block are that block's notes.
         If a request needs something the language cannot do (a loop, a variable number of blocks that the language has no word for), say so in your answer and propose what is possible; do not approximate it with something that only looks alike. In the process of an audio component, audio |> repeat(times=cars, delay=2bar, length=24bar) makes a number of copies (a property can give the number), spread over a time or at a distance (every=4bar), and mixes them.
         A control is a number over time that steers a parameter that can be automated: follow (from a sound), curve (written) and map (rescale, unit) make one (output level; follow also has gate), and a parameter reads it either as an expression, `cutoff 600 Hz + 3000 * traffic.level`, or by a connection, `from traffic.level -> cutoff`. A control with a unit (unit Hz on follow, curve or map) only steers a parameter in that unit; one without a unit is scaled to the range of the parameter.
         A connection is written in the block that receives: `from source.output -> input`. Everything that makes sound ends in the `master` block.
@@ -4204,7 +4210,7 @@ Answer in English, whatever language the question is in, unless the user asks fo
             Takebank bank = Takebank.Open(s.Fs, s.Clock, root);
             bool exposeCache = ProjectFile.Parse(await File.ReadAllTextAsync(Path.Combine(s.Root, ProjectLayout.AmpleFolder, ProjectLayout.ProjectFile), ct).ConfigureAwait(false)).Settings.Ai.ExposeTakebankCache;
             Takebank? sourceCache = exposeCache && File.Exists(Path.Combine(s.Root, ProjectLayout.AmpleFolder, "history.db")) ? Takebank.OpenReadOnly(s.Fs, s.Clock, s.Root) : null;
-            BuildEngine engine = new(bank, s.Spec, s.Manifest.Id, root, s.AmpleRoot, sourceCache);
+            BuildEngine engine = new(bank, s.Spec, s.Manifest.Id, root, s.AmpleRoot, sourceCache) { ShowProjectPaths = s.Engine.ShowProjectPaths };
             BuildReport report = await engine.BuildAsync(parsed, new BuildOptions("bake", null, target, 0, renderers, Override: forceRender ? new BlockOverride(target, null, null, true, null) : null), ct).ConfigureAwait(false);
             BlockResult? built = report.Blocks.FirstOrDefault(b => b.Block == target);
             if (built?.TakeId is null || built.Status is not ("rendered" or "cached"))
@@ -4351,7 +4357,7 @@ Answer in English, whatever language the question is in, unless the user asks fo
                 Takebank bank = Takebank.Open(s.Fs, s.Clock, root);
                 bool exposeCache = ProjectFile.Parse(await File.ReadAllTextAsync(Path.Combine(s.Root, ProjectLayout.AmpleFolder, ProjectLayout.ProjectFile), ct).ConfigureAwait(false)).Settings.Ai.ExposeTakebankCache;
                 Takebank? sourceCache = exposeCache && File.Exists(Path.Combine(s.Root, ProjectLayout.AmpleFolder, "history.db")) ? Takebank.OpenReadOnly(s.Fs, s.Clock, s.Root) : null;
-                BuildEngine engine = new(bank, s.Spec, s.Manifest.Id, root, s.AmpleRoot, sourceCache);
+                BuildEngine engine = new(bank, s.Spec, s.Manifest.Id, root, s.AmpleRoot, sourceCache) { ShowProjectPaths = s.Engine.ShowProjectPaths };
                 Ample.Engine.Control.ControlService sourceControl = s.NewControl(staged, renderers);
                 foreach (BlockNode pinned in staged.Blocks.Where(b => b.Freeze == "plan"))
                 {
@@ -4446,6 +4452,7 @@ Answer in English, whatever language the question is in, unless the user asks fo
     /// <summary>Cuts a piece out of a WAV: from and to in seconds (or bars, the last bar included), with a few milliseconds of fade at both ends so it does not click. Null when nothing is left.</summary>
     internal static (byte[] Wav, double From, double To, double Seconds)? Slice(byte[] wav, double from, double to, bool bars, double barSeconds)
     {
+        wav = Ample.Audio.Engine.FloatTake.AsPcm16(wav);   // a float take of an ample 2 block, as the 16-bit step
         Ample.Audio.Engine.StereoBuffer buffer;
         int rate;
         try
@@ -5187,7 +5194,7 @@ Answer in English, whatever language the question is in, unless the user asks fo
             Takebank bank = Takebank.Open(s.Fs, s.Clock, root);
             bool exposeCache = ProjectFile.Parse(await File.ReadAllTextAsync(Path.Combine(s.Root, ProjectLayout.AmpleFolder, ProjectLayout.ProjectFile), CancellationToken.None).ConfigureAwait(false)).Settings.Ai.ExposeTakebankCache;
             Takebank? sourceCache = exposeCache && File.Exists(Path.Combine(s.Root, ProjectLayout.AmpleFolder, "history.db")) ? Takebank.OpenReadOnly(s.Fs, s.Clock, s.Root) : null;
-            BuildEngine engine = new(bank, s.Spec, s.Manifest.Id, root, s.AmpleRoot, sourceCache);
+            BuildEngine engine = new(bank, s.Spec, s.Manifest.Id, root, s.AmpleRoot, sourceCache) { ShowProjectPaths = s.Engine.ShowProjectPaths };
             task.BuildDone = 0;
             task.BuildTotal = parsed.Blocks.Count(b => !b.Skipped);
             task.BuildLive.Clear();
@@ -5333,7 +5340,7 @@ Answer in English, whatever language the question is in, unless the user asks fo
 
         IReadOnlyList<IBlockRenderer> renderers = await s.RenderersAsync(ct).ConfigureAwait(false);
         Takebank bank = Takebank.Open(s.Fs, s.Clock, stage);
-        BuildEngine engine = new(bank, s.Spec, s.Manifest.Id, stage, s.AmpleRoot);
+        BuildEngine engine = new(bank, s.Spec, s.Manifest.Id, stage, s.AmpleRoot) { ShowProjectPaths = s.Engine.ShowProjectPaths };
         BuildReport report = await engine.BuildAsync(parsed, new BuildOptions("bake", null, null, 0, renderers, null, null, null, null), ct).ConfigureAwait(false);
         if (report.MasterTakeId is null || report.Blocks.Any(b => b.Status is "failed" or "skipped" or "cancelled"))
         {

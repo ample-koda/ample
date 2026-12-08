@@ -148,6 +148,19 @@ internal static class EngineMath
         if (b == 0) return 1;
         if (a == 0) return b > 0 ? 0 : double.PositiveInfinity;
         if (a < 0) return double.NaN;
-        return Exp(b * Log(a));
+        double log = a == 2 ? LogOf2 : a == 10 ? LogOf10 : Log(a);   // the same Log, computed once for the common bases
+        return Exp(b * log);
     }
+
+    /// <summary>Log(2), the value <see cref="Log"/> gives (not the constant ln 2: the bits are those of Log).</summary>
+    internal static readonly double LogOf2 = Log(2);
+
+    /// <summary>Log(10), the value <see cref="Log"/> gives.</summary>
+    internal static readonly double LogOf10 = Log(10);
+
+    /// <summary>Log(11), the value <see cref="Log"/> gives (the nectar volume curve).</summary>
+    internal static readonly double LogOf11 = Log(11);
+
+    /// <summary>Log(26), the value <see cref="Log"/> gives (the nectar knob).</summary>
+    internal static readonly double LogOf26 = Log(26);
 }

@@ -58,6 +58,12 @@ public static class Loudness
             energies.Add(sum);
         }
 
+        return Gated(energies);
+    }
+
+    // the two gates of BS.1770 over the block energies
+    internal static double? Gated(List<double> energies)
+    {
         double Lufs(double z) => -0.691 + (10 * Math.Log10(z));
         List<double> aboveAbsolute = [.. energies.Where(z => z > 0 && Lufs(z) > -70)];
         if (aboveAbsolute.Count == 0)
@@ -194,7 +200,7 @@ public static class Loudness
         0.7797851562500, -0.2003173828125, 0.1015625000000, -0.0582275390625, 0.0330810546875, -0.0189208984375,
     ];
 
-    private static readonly double[][] TruePeakPhases = [TruePeakPhase0, TruePeakPhase1, [.. TruePeakPhase1.Reverse()], [.. TruePeakPhase0.Reverse()]];
+    internal static readonly double[][] TruePeakPhases = [TruePeakPhase0, TruePeakPhase1, [.. TruePeakPhase1.Reverse()], [.. TruePeakPhase0.Reverse()]];
 
     private static double[] KWeight(short[] x, int rate) => KWeight([.. x.Select(v => v / 32768d)], rate);
 
@@ -227,7 +233,35 @@ public static class Loudness
     public static double[] KWeight(double[] x, int rate)
     {
         ArgumentNullException.ThrowIfNull(x);
-        // stage 1: the high shelf of the head, stage 2: a high-pass at 38 Hz (coefficients derived for the sample rate, as in libebur128)
+        (Filter shelf, Filter high) = KFilters(rate);
+        double[] y = new double[x.Length];
+        for (int i = 0; i < x.Length; i++)
+        {
+            y[i] = high.Next(shelf.Next(x[i]));
+        }
+
+        return y;
+    }
+
+    // one biquad with its state: the whole-array and the streaming measurement run the same one
+    internal struct Filter(double b0, double b1, double b2, double a1, double a2)
+    {
+        private double x1, x2, y1, y2;
+
+        public double Next(double x)
+        {
+            double v = (b0 * x) + (b1 * x1) + (b2 * x2) - (a1 * y1) - (a2 * y2);
+            x2 = x1;
+            x1 = x;
+            y2 = y1;
+            y1 = v;
+            return v;
+        }
+    }
+
+    // stage 1: the high shelf of the head, stage 2: a high-pass at 38 Hz (coefficients derived for the sample rate, as in libebur128)
+    internal static (Filter Shelf, Filter High) KFilters(int rate)
+    {
         double f0 = 1681.974450955533, g = 3.999843853973347, q = 0.7071752369554196;
         double k = Math.Tan(Math.PI * f0 / rate), vh = Math.Pow(10, g / 20), vb = Math.Pow(vh, 0.4996667741545416);
         double a0 = 1 + (k / q) + (k * k);
@@ -238,23 +272,6 @@ public static class Loudness
         double d = 1 + (k1 / q1) + (k1 * k1);
         double[] highB = [1, -2, 1];
         double[] highA = [1, 2 * ((k1 * k1) - 1) / d, (1 - (k1 / q1) + (k1 * k1)) / d];
-        return Biquad(Biquad(x, shelfB, shelfA), highB, highA);
-    }
-
-    private static double[] Biquad(double[] x, double[] b, double[] a)
-    {
-        double[] y = new double[x.Length];
-        double x1 = 0, x2 = 0, y1 = 0, y2 = 0;
-        for (int i = 0; i < x.Length; i++)
-        {
-            double v = (b[0] * x[i]) + (b[1] * x1) + (b[2] * x2) - (a[1] * y1) - (a[2] * y2);
-            x2 = x1;
-            x1 = x[i];
-            y2 = y1;
-            y1 = v;
-            y[i] = v;
-        }
-
-        return y;
+        return (new Filter(shelfB[0], shelfB[1], shelfB[2], shelfA[1], shelfA[2]), new Filter(highB[0], highB[1], highB[2], highA[1], highA[2]));
     }
 }

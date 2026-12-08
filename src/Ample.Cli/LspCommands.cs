@@ -24,7 +24,7 @@ internal static class LspCommands
             using ModuleService modules = ModuleService.WithUserLibrary(Path.GetFullPath(projectRoot), new SystemClock());
             LspServer server = new(specData, p.GetValue(helpBase) ?? "/help",
                 components: text => modules.ComponentsForEditors(text, specData), observationProject: () => modules.ProjectLayerInput,
-                projectCapabilities: () => modules.ProjectCapabilities,
+                projectCapabilities: () => modules.ProjectCapabilities, projectExperimental: () => modules.ProjectExperimental,
                 projectFiles: ProjectFiles.For(Path.GetFullPath(projectRoot)));
             return await server.RunAsync(channel, t);
         });

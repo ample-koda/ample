@@ -9,7 +9,7 @@ using Ample.Language;
 using Ample.Storage.Package;
 using Ample.Storage.Projects;
 
-namespace Ample.Server;
+namespace Ample.Plugins.Package;
 
 /// <summary>What the user chose for an import.</summary>
 /// <param name="Package">The package, in the project or at an absolute path.</param>
@@ -45,7 +45,7 @@ internal sealed class TxImportItem
 internal static class TxImport
 {
     /// <summary>Opens a package (a plain <c>.ampletx</c> or one in a zip) without changing it.</summary>
-    public static TxPackage Open(ProjectSession s, string path)
+    public static TxPackage Open(ITxProject s, string path)
     {
         string full = Path.IsPathRooted(path) ? Path.GetFullPath(path) : ProjectPath.Resolve(s.Fs, s.Root, path);
         if (!File.Exists(full))
@@ -88,7 +88,7 @@ internal static class TxImport
     }
 
     /// <summary>Takes the embedded master out of the package into a temporary file, so it can be played without building anything.</summary>
-    public static string MasterFile(ProjectSession s, TxPackage p)
+    public static string MasterFile(ITxProject s, TxPackage p)
     {
         TxEntry master = p.Entries.FirstOrDefault(e => e.Role == AmpleTx.Roles.Master) ?? throw new AmpleException("AMP5442", "This package has no master preview.");
         string folder = Path.Combine(s.Root, ProjectLayout.AmpleFolder, "tmp", "tx-master");
@@ -113,7 +113,7 @@ internal static class TxImport
     private static JsonObject Diff(string code, string severity, string category, string message, string impact) => new() { ["code"] = code, ["severity"] = severity, ["category"] = category, ["message"] = message, ["impact"] = impact };
 
     /// <summary>What differs between the package and this environment, in plain words, with what it can mean for the result.</summary>
-    public static JsonArray Compare(ProjectSession s, TxPackage p, string targetRoot)
+    public static JsonArray Compare(ITxProject s, TxPackage p, string targetRoot)
     {
         JsonArray list = [];
         JsonObject m = p.Manifest;
@@ -178,7 +178,7 @@ internal static class TxImport
 
         if (m["dependencies"]?["plugins"] is JsonArray plugins && plugins.Count > 0)
         {
-            (IReadOnlyList<Ample.Plugins.DiscoveredPlugin> found, _) = Ample.Plugins.PluginHost.Discover(Routes.InstalledPluginFolders(s.AmpleRoot));
+            (IReadOnlyList<Ample.Plugins.DiscoveredPlugin> found, _) = Ample.Plugins.PluginHost.Discover(Ample.Plugins.Analysis.AudioTranscriptionJob.InstalledPluginFolders(s.AmpleRoot));
             foreach (JsonNode? pl in plugins)
             {
                 string id = pl!["id"]!.GetValue<string>(), version = pl["version"]?.GetValue<string>() ?? string.Empty;
@@ -234,7 +234,7 @@ internal static class TxImport
         return list;
     }
 
-    private static string? FindPack(ProjectSession s, string targetRoot, string reference, string entryPath)
+    private static string? FindPack(ITxProject s, string targetRoot, string reference, string entryPath)
     {
         string rel = entryPath.StartsWith("packs/", StringComparison.Ordinal) ? entryPath["packs/".Length..] : reference;
         PackLookup lookup = AmpleHome.LookupPackFile(AmpleHome.DefaultPath(), s.AmpleRoot, targetRoot, rel);
@@ -250,7 +250,7 @@ internal static class TxImport
     // ---- matching the files ----
 
     /// <summary>Works out what to do with every file of the package: nothing (identical file in the same place), relink (identical file elsewhere or in an installed pack), or extract (to a place that is free).</summary>
-    public static List<TxImportItem> PlanItems(ProjectSession s, TxPackage p, string targetRoot, bool targetExists, TxImportRequest r)
+    public static List<TxImportItem> PlanItems(ITxProject s, TxPackage p, string targetRoot, bool targetExists, TxImportRequest r)
     {
         Dictionary<long, List<string>> bySize = [];
         if (targetExists)
@@ -394,7 +394,7 @@ internal static class TxImport
     // ---- the plan ----
 
     /// <summary>The impact of an import, before anything is written.</summary>
-    public static JsonObject Plan(ProjectSession s, TxPackage p, TxImportRequest r)
+    public static JsonObject Plan(ITxProject s, TxPackage p, TxImportRequest r)
     {
         (string targetRoot, bool exists) = Target(s, r);
         JsonArray differences = exists ? Compare(s, p, targetRoot) : Compare(s, p, s.Root);
@@ -461,7 +461,63 @@ internal static class TxImport
         return Path.GetRelativePath(Path.GetFullPath(targetRoot), full).Replace('\\', '/');
     }
 
-    private static (string Root, bool Exists) Target(ProjectSession s, TxImportRequest r)
+    /// <summary>
+    /// Writes one file of the package to <paramref name="target"/> through a temporary file next to it, made exclusively under a random name
+    /// (<see cref="AtomicFile.CreateTemp"/>: a file or link already there is never opened), then moved in without replacing anything. Whatever fails (a write, ffmpeg,
+    /// a cancellation, the move), the temporary files are removed (issue #1841).
+    /// </summary>
+    private static async Task WriteItemAsync(TxPackage p, TxImportItem item, string target, bool rewrite, List<(string Old, string New)> references, List<string> differing, CancellationToken ct)
+    {
+        FileStream stream = AtomicFile.CreateTemp(target, out string part);
+        string? flacTemp = null;
+        try
+        {
+            bool text = rewrite && references.Count > 0 && item.Entry.MediaType == "text/plain" && item.Entry.Encoding == "text";
+            if (text)
+            {
+                byte[] bytes = new UTF8Encoding(false).GetBytes(Rewrite(p.ReadText(item.Entry), references));
+                await stream.WriteAsync(bytes, ct).ConfigureAwait(false);
+                stream.Dispose();
+            }
+            else if (item.Entry.Info?["codec"]?.GetValue<string>() == "flac")
+            {
+                // FLAC audio input: decoded back to the WAV the song refers to; whether it equals the original is checked, not assumed. ffmpeg writes the temporary
+                // file that was made exclusively above, and reads a second one made the same way.
+                stream.Dispose();
+                using (FileStream flac = AtomicFile.CreateTemp(target, out string flacPath))
+                {
+                    flacTemp = flacPath;
+                    p.CopyTo(item.Entry, flac);
+                }
+
+                await TxFlac.DecodeAsync(flacTemp, part, item.Entry.Info?["bitDepth"]?.GetValue<int>() ?? 16, ct).ConfigureAwait(false);
+                if (Sha(part) != item.Entry.Info?["wavSha256"]?.GetValue<string>())
+                {
+                    differing.Add(item.Destination + (TxFlac.DataSha(part) == item.Entry.Info?["samplesSha256"]?.GetValue<string>() ? " (only the file header differs)" : string.Empty));
+                }
+            }
+            else
+            {
+                p.CopyTo(item.Entry, stream);
+                stream.Dispose();
+            }
+
+            AtomicFile.MoveOrDelete(part, target, overwrite: false);
+        }
+        catch
+        {
+            stream.Dispose();
+            AtomicFile.TryDelete(part);
+            throw;
+        }
+        finally
+        {
+            stream.Dispose();
+            if (flacTemp is not null) AtomicFile.TryDelete(flacTemp);
+        }
+    }
+
+    private static (string Root, bool Exists) Target(ITxProject s, TxImportRequest r)
     {
         if (r.Mode == "new-project")
         {
@@ -499,7 +555,7 @@ internal static class TxImport
     // ---- the import ----
 
     /// <summary>Does the import. The package is only read.</summary>
-    public static async Task<JsonObject> ApplyAsync(ProjectSession s, TxPackage p, TxImportRequest r, CancellationToken ct)
+    public static async Task<JsonObject> ApplyAsync(ITxProject s, TxPackage p, TxImportRequest r, CancellationToken ct)
     {
         if (r.Mode is not ("anyway" or "convert" or "new-project"))
         {
@@ -560,42 +616,7 @@ internal static class TxImport
             }
 
             Directory.CreateDirectory(Path.GetDirectoryName(target)!);
-            string part = target + ".part";
-            bool text = rewrite && references.Count > 0 && item.Entry.MediaType == "text/plain" && item.Entry.Encoding == "text";
-            if (text)
-            {
-                await File.WriteAllTextAsync(part, Rewrite(p.ReadText(item.Entry), references), new UTF8Encoding(false), ct).ConfigureAwait(false);
-            }
-            else if (item.Entry.Info?["codec"]?.GetValue<string>() == "flac")
-            {
-                // FLAC audio input: decoded back to the WAV the song refers to; whether it equals the original is checked, not assumed
-                string flacTemp = part + ".flac";
-                try
-                {
-                    using (FileStream stream = new(flacTemp, FileMode.Create, FileAccess.Write, FileShare.None, 1 << 20))
-                    {
-                        p.CopyTo(item.Entry, stream);
-                    }
-
-                    await TxFlac.DecodeAsync(flacTemp, part, item.Entry.Info?["bitDepth"]?.GetValue<int>() ?? 16, ct).ConfigureAwait(false);
-                }
-                finally
-                {
-                    File.Delete(flacTemp);
-                }
-
-                if (Sha(part) != item.Entry.Info?["wavSha256"]?.GetValue<string>())
-                {
-                    differing.Add(item.Destination + (TxFlac.DataSha(part) == item.Entry.Info?["samplesSha256"]?.GetValue<string>() ? " (only the file header differs)" : string.Empty));
-                }
-            }
-            else
-            {
-                using FileStream stream = new(part, FileMode.Create, FileAccess.Write, FileShare.None, 1 << 20);
-                p.CopyTo(item.Entry, stream);
-            }
-
-            File.Move(part, target, false);
+            await WriteItemAsync(p, item, target, rewrite, references, differing, ct).ConfigureAwait(false);
             written.Add(item.Destination);
         }
 
@@ -614,7 +635,15 @@ internal static class TxImport
         }
 
         Directory.CreateDirectory(Path.GetDirectoryName(songFile)!);
-        await File.WriteAllTextAsync(songFile, songText, new UTF8Encoding(false), ct).ConfigureAwait(false);
+        try
+        {
+            AtomicFile.WriteNew(songFile, new UTF8Encoding(false).GetBytes(songText), overwrite: false);   // a song that appeared meanwhile is never replaced
+        }
+        catch (IOException) when (File.Exists(songFile) || Directory.Exists(songFile))
+        {
+            throw new AmpleException("AMP5445", $"{songTarget} already exists; nothing was overwritten.");
+        }
+
         written.Add(songTarget);
         string stamp = s.Clock.UtcNow.UtcDateTime.ToString("yyyyMMdd-HHmmss", System.Globalization.CultureInfo.InvariantCulture);
         JsonObject record = new()

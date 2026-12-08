@@ -29,6 +29,80 @@ public static class AtomicFile
         fs.FlushDirectory(directory);
     }
 
+    /// <summary>
+    /// Makes a new temporary file next to <paramref name="path"/> under a name nobody can know beforehand, created exclusively: a file or a link that is already there is
+    /// never opened, so a project cannot plant one to be overwritten or written through. The caller writes it, moves it and deletes it on failure.
+    /// </summary>
+    /// <param name="path">The file the temporary file is for (its folder must exist).</param>
+    /// <param name="temp">The path of the temporary file.</param>
+    /// <returns>The open, empty file.</returns>
+    public static FileStream CreateTemp(string path, out string temp)
+    {
+        string full = Path.GetFullPath(path);
+        string directory = Path.GetDirectoryName(full) ?? throw new ArgumentException("The path has no directory.", nameof(path));
+        temp = Path.Combine(directory, Path.GetFileName(full) + "." + Guid.NewGuid().ToString("N")[..12] + TempSuffix);
+        return new FileStream(temp, FileMode.CreateNew, FileAccess.Write, FileShare.None);
+    }
+
+    /// <summary>
+    /// Writes <paramref name="data"/> to <paramref name="path"/> through a temporary file of <see cref="CreateTemp"/>. Without <paramref name="overwrite"/> an existing file is
+    /// never replaced (an <see cref="IOException"/>, also when it appears while this runs). The temporary file is removed on failure.
+    /// </summary>
+    /// <param name="path">The file.</param>
+    /// <param name="data">The bytes.</param>
+    /// <param name="overwrite">Whether an existing file is replaced.</param>
+    public static void WriteNew(string path, ReadOnlySpan<byte> data, bool overwrite)
+    {
+        string temp;
+        using (FileStream stream = CreateTemp(path, out temp))
+        {
+            try
+            {
+                stream.Write(data);
+                stream.Flush(flushToDisk: true);
+            }
+            catch
+            {
+                stream.Dispose();
+                TryDelete(temp);
+                throw;
+            }
+        }
+
+        MoveOrDelete(temp, path, overwrite);
+    }
+
+    /// <summary>Moves a temporary file to its place; when that fails the temporary file is removed and the error is thrown on.</summary>
+    /// <param name="temp">The temporary file.</param>
+    /// <param name="path">Its place.</param>
+    /// <param name="overwrite">Whether an existing file is replaced.</param>
+    public static void MoveOrDelete(string temp, string path, bool overwrite)
+    {
+        try
+        {
+            File.Move(temp, path, overwrite);
+        }
+        catch
+        {
+            TryDelete(temp);
+            throw;
+        }
+    }
+
+    /// <summary>Removes a temporary file, quietly.</summary>
+    /// <param name="temp">The file.</param>
+    public static void TryDelete(string temp)
+    {
+        try
+        {
+            File.Delete(temp);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            // a leftover temporary file is reported by the doctor
+        }
+    }
+
     private static void TryDelete(IFileSystem fs, string path)
     {
         try

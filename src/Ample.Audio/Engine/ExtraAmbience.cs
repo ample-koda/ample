@@ -81,7 +81,8 @@ internal sealed class AmbienceTake : IFrameSource
             return new SilenceTake(total);
         }
 
-        string path = ImportAudioRenderer.FileOf(r.ProjectRoot, r.Block, r.AmpleRoot) ?? throw new AmpleException("AMP5350", $"The audio file '{value}' is not in the project.");
+        string path = ImportAudioRenderer.FileOf(r.ProjectRoot, r.Block, r.AmpleRoot)
+            ?? throw ProjectFileMessages.NotInProject($"The audio file '{value}'", value, r.ProjectRoot, ProjectFileWhere.Of(r));
         byte[] bytes = AudioFile.ReadWav(path);
         short[] sl, sr;
         bool stereo = ChannelAudio.IsStereo(bytes) && BitConverter.ToInt32(bytes, 24) == r.SampleRate && BitConverter.ToInt16(bytes, 34) == 16;

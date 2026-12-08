@@ -33,6 +33,8 @@ public sealed partial class ModuleService(string projectRoot, Func<Ample.Storage
         self = new ModuleService(projectRoot, () => self!.opened ??= Ample.Storage.Library.Library.Open(Ample.Storage.Library.Library.DefaultHome(), clock))
         {
             ProjectCapabilities = project?.Capabilities,
+            ProjectLimits = project?.Limits,
+            ProjectExperimental = project?.Experimental,
             ObservationProject = project?.Observation ?? new Dictionary<string, string>(StringComparer.Ordinal),
         };
         return self;
@@ -215,6 +217,7 @@ public sealed partial class ModuleService(string projectRoot, Func<Ample.Storage
 
         ParseOptions buildOptions = BuildOptions();
         buildOptions.InstanceDirectives = expanded.Directives;
+        buildOptions.BlockVersions = expanded.BlockVersions;
         buildOptions.ObservationHelperSites = expanded.ObservationHelperSites;
         AmpleDocument x = Parser.Parse(expanded.Text, spec, buildOptions);
         List<Diagnostic> all = [];
@@ -381,6 +384,12 @@ public sealed partial class ModuleService(string projectRoot, Func<Ample.Storage
     /// <summary>Gets or sets the capabilities of the project (settings.capabilities of the project file), or null when this service has no project layer. They are passed to each parse of this service and never shared.</summary>
     public IReadOnlyDictionary<string, string>? ProjectCapabilities { get; init; }
 
+    /// <summary>Gets the <c>limits</c> of the project settings (plan instrument-depth D3), or null for the defaults.</summary>
+    public IReadOnlyDictionary<string, string>? ProjectLimits { get; init; }
+
+    /// <summary>Gets the experimental features the project switches on (project.json settings), or null.</summary>
+    public IReadOnlyList<string>? ProjectExperimental { get; init; }
+
     /// <summary>The project layer as the parser takes it, or null when the project sets nothing.</summary>
     public ConfigLayerInput? ProjectLayerInput => ProjectLayer();
 
@@ -405,7 +414,9 @@ public sealed partial class ModuleService(string projectRoot, Func<Ample.Storage
         ObservationOverride = SessionLayer(),
         ObservationDefaults = ProjectLayer() is { } projectLayer ? [projectLayer] : [],
         ProjectCapabilities = ProjectCapabilities,
-        Preflight = (blocks, lines) => Ample.Audio.Engine.DrumPreflight.Check(projectRoot, blocks, lines),
+        ProjectLimits = ProjectLimits,
+        Experimental = ProjectExperimental,
+        Preflight = (blocks, lines) => Ample.Audio.Engine.BlockPreflight.Check(projectRoot, blocks, lines),
         ApplyNoteFlow = true,
         NoteLimit = NotePipeline.DefaultBuildLimit,
         MidiSource = ReadMidiNotes,

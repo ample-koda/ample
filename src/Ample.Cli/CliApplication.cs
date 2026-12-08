@@ -55,6 +55,7 @@ public static class CliApplication
             .Concat(SecurityCommands.Create(output)).Concat(ModuleCommands.Create(output)).Concat(ComponentCommands.Create(output))
             .Append(MidiCommands.Create(output)).Concat(QualityCreditsCommands.Create(output)).Concat(AnalyzeCommands.Create(output))
             .Append(InstanceCommands.Create(output)).Append(StorageCommands.Create(output)).Concat(NoteBakeCommands.Create(output))
+            .Concat(DrumVoiceCommands.Create(output)).Concat(SynthCommands.Create(output))
             .Concat(ReleaseCommands.Create(output)))
         {
             rootCommand.Subcommands.Add(command);

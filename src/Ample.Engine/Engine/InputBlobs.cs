@@ -11,7 +11,20 @@ internal sealed class InputBlobs(long budgetBytes)
 {
     private readonly ConcurrentDictionary<string, Lazy<Task<byte[]>>> loads = new(StringComparer.Ordinal);
     private long held;
+    private long peakHeld;
     private readonly Queue<(string Id, long Length)> order = new();   // oldest first, under its own lock
+
+    /// <summary>Gets the bytes kept now (a measuring counter).</summary>
+    public long HeldBytes { get { lock (order) return held; } }
+
+    /// <summary>Gets the most bytes kept at one time since the last <see cref="ResetPeak"/> (a measuring counter; a blob over the budget is never kept and never counted).</summary>
+    public long PeakHeldBytes { get { lock (order) return peakHeld; } }
+
+    /// <summary>Starts the peak again from what is kept now.</summary>
+    public void ResetPeak()
+    {
+        lock (order) peakHeld = held;
+    }
 
     /// <summary>How many loads were really made (the rest were served from the bytes already read).</summary>
     public int LoadsMade { get; private set; }
@@ -56,6 +69,7 @@ internal sealed class InputBlobs(long budgetBytes)
             // the oldest bytes go first, so the cache of a long session keeps the takes the blocks read last
             order.Enqueue((dataId, bytes.Length));
             held += bytes.Length;
+            peakHeld = Math.Max(peakHeld, held);
             while (held > budgetBytes && order.Count > 1)
             {
                 (string oldId, long oldLength) = order.Dequeue();
@@ -65,6 +79,41 @@ internal sealed class InputBlobs(long budgetBytes)
         }
 
         return bytes;
+    }
+
+    /// <summary>
+    /// Lets go of the bytes of one project (its keys start with <c>root|</c>) when it is closed. Keys are content hashes, so dropping can only cost a reload; a
+    /// load that is still running finishes for its readers and is then kept or evicted like any other.
+    /// </summary>
+    /// <param name="root">The project folder as the build gives it.</param>
+    /// <returns>The bytes that were let go.</returns>
+    public long DropProject(string root)
+    {
+        ArgumentNullException.ThrowIfNull(root);
+        string prefix = root + "|";
+        long freed = 0;
+        lock (order)
+        {
+            Queue<(string Id, long Length)> keep = new();
+            foreach ((string id, long length) in order)
+            {
+                if (id.StartsWith(prefix, StringComparison.Ordinal))
+                {
+                    freed += length;
+                }
+                else
+                {
+                    keep.Enqueue((id, length));
+                }
+            }
+
+            order.Clear();
+            foreach ((string, long) entry in keep) order.Enqueue(entry);
+            held -= freed;
+            foreach (string key in loads.Keys.Where(k => k.StartsWith(prefix, StringComparison.Ordinal))) loads.TryRemove(key, out _);
+        }
+
+        return freed;
     }
 
     /// <summary>Lets go of everything (the build is over).</summary>

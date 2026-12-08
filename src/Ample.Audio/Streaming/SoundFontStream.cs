@@ -10,13 +10,19 @@ namespace Ample.Audio.Streaming;
 /// once, when it is made, by running its own voices through the take (a dry pass, a frame at a time, no take buffer), and plays from frame 0 with it. Exact
 /// against Build at the song's rate; an SF3 font (engine float) is machine-exact like its Build.
 /// </summary>
-internal sealed class SoundFontStream : IStreamingInstrument
+internal sealed class SoundFontStream : ISeekableInstrument, IMeasuredInstrument
 {
     // a let-go live note fades out over this many frames (no click)
     private const int Fade = 480;
 
     // the most live notes at once; one more takes the place of the oldest (voice stealing, W16)
     private const int MaxLive = 32;
+
+    /// <summary>Gets the frames of a block of the dry pass over several threads (0: one thread, as before). <c>AMPLE_PULSE_GMBLOCK</c> sets it.</summary>
+    internal static int DryBlock { get; } = int.TryParse(Environment.GetEnvironmentVariable("AMPLE_PULSE_GMBLOCK"), out int given) && given >= 0 ? given : 1 << 19;
+
+    /// <summary>Gets or sets a window for measuring only: the level pass stops this many frames after the first note (0: the whole take). For a quick start's guess.</summary>
+    internal static int EstimateFrames { get; set; }
 
     private readonly Part[] parts;
     private readonly bool summed;
@@ -173,6 +179,24 @@ internal sealed class SoundFontStream : IStreamingInstrument
         foreach (Part part in parts) part.Restart();
     }
 
+    // Every voice is a function of its note and its age alone (its phase, envelopes, LFOs and filters start at its own first frame), and what is shared by the
+    // voices is not state: the level and the end fade are measured before, the sum and the limiter hold nothing. So the voices that sound at the frame are
+    // stepped silently from their own start up to it and nothing is saved (a voice that began long ago costs its age in steps, as the synth's does).
+    public bool SkipTo(long frame)
+    {
+        Position = Math.Clamp(frame, 0, LengthFrames);
+        foreach (Part part in parts) part.SkipTo((int)Position);
+        return true;
+    }
+
+    public bool HasNoState => true;
+
+    public long[] SaveState() => [];
+
+    public void RestoreState(long[] values)
+    {
+    }
+
     // after a frame: a let-go note fades, a note that is done leaves its place
     private void EndLive()
     {
@@ -241,26 +265,31 @@ internal sealed class SoundFontStream : IStreamingInstrument
             long peak = 0;
             int watched = Math.Min(length, EndDeclick.Watched);
             long[] lastLeft = new long[watched], lastRight = new long[watched];
-            for (int at = 0; at < length; at++)
+            int end = EstimateFrames > 0 && voices.Length > 0 ? (int)Math.Min(length, Math.Max(0, voices[0].Start) + (long)EstimateFrames) : length;
+            if (DryBlock > 0 && end > DryBlock && voices.Length > 1 && Environment.ProcessorCount > 1) peak = DryPassInBlocks(lastLeft, lastRight, end);
+            else
             {
-                if (activeCount == 0)
+                for (int at = 0; at < end; at++)
                 {
-                    // no voice sounds: every frame up to the next voice is 0 (nothing to measure, the tail keeps its zeros), so the pass goes there at once
-                    if (next >= voices.Length) break;
-                    if (voices[next].Start > at)
+                    if (activeCount == 0)
                     {
-                        at = Math.Min(length, voices[next].Start) - 1;
-                        continue;
+                        // no voice sounds: every frame up to the next voice is 0 (nothing to measure, the tail keeps its zeros), so the pass goes there at once
+                        if (next >= voices.Length) break;
+                        if (voices[next].Start > at)
+                        {
+                            at = Math.Min(length, voices[next].Start) - 1;
+                            continue;
+                        }
                     }
-                }
 
-                (long l, long r, long refLeft, long refRight) = Sum(at);
-                peak = Math.Max(peak, Math.Max(Math.Abs(refLeft), Stereo ? Math.Abs(refRight) : 0));
-                int tail = at - (length - watched);
-                if (tail >= 0)
-                {
-                    lastLeft[tail] = l;
-                    lastRight[tail] = r;
+                    (long l, long r, long refLeft, long refRight) = Sum(at);
+                    peak = Math.Max(peak, Math.Max(Math.Abs(refLeft), Stereo ? Math.Abs(refRight) : 0));
+                    int tail = at - (length - watched);
+                    if (tail >= 0)
+                    {
+                        lastLeft[tail] = l;
+                        lastRight[tail] = r;
+                    }
                 }
             }
 
@@ -276,11 +305,111 @@ internal sealed class SoundFontStream : IStreamingInstrument
 
         public TwinMeasure Measured { get; }
 
+        // the dry pass over several threads: the take is taken a block at a time, the voices that sound in a block are shared out, each thread sums its voices into
+        // its own buffer and the buffers are added. A voice is a function of its note and its age alone and the sums are whole numbers, so the order changes nothing
+        private long DryPassInBlocks(long[] lastLeft, long[] lastRight, int end)
+        {
+            int block = DryBlock, watched = lastLeft.Length;
+            long peak = 0;
+            List<int> sounding = [];
+            List<long[]> buffers = [];
+            Stack<long[]> free = new();
+            for (int from = 0; from < end; from += block)
+            {
+                if (sounding.Count == 0)
+                {
+                    if (next >= voices.Length) break;
+                    if (voices[next].Start >= from + block) continue;   // nothing sounds in this block
+                }
+
+                int to = Math.Min(end, from + block), count = to - from, first = from;
+                while (next < voices.Length && voices[next].Start < to) sounding.Add(next++);
+                buffers.Clear();
+                Parallel.ForEach(
+                    sounding,
+                    () =>
+                    {
+                        long[] mine;
+                        lock (free)
+                        {
+                            if (!free.TryPop(out mine!)) mine = new long[4 * block];
+                            buffers.Add(mine);
+                        }
+
+                        Array.Clear(mine);
+                        return mine;
+                    },
+                    (index, _, mine) =>
+                    {
+                        Sf2Voice v = voices[index];
+                        Sf2Frame f = default;
+                        for (int at = Math.Max(first, v.Start); at < to; at++)
+                        {
+                            if (!v.Next(ref f)) break;   // done: it stays done
+                            if (!f.Heard) continue;
+                            int o = 4 * (at - first);
+                            mine[o] += f.Left;
+                            mine[o + 1] += f.Right;
+                            mine[o + 2] += f.ReferenceLeft;
+                            mine[o + 3] += f.ReferenceRight;
+                        }
+
+                        return mine;
+                    },
+                    _ => { });
+                for (int i = 0; i < count; i++)
+                {
+                    long l = 0, r = 0, refLeft = 0, refRight = 0;
+                    foreach (long[] one in buffers)
+                    {
+                        l += one[4 * i];
+                        r += one[(4 * i) + 1];
+                        refLeft += one[(4 * i) + 2];
+                        refRight += one[(4 * i) + 3];
+                    }
+
+                    peak = Math.Max(peak, Math.Max(Math.Abs(refLeft), Stereo ? Math.Abs(refRight) : 0));
+                    int tail = from + i - (length - watched);
+                    if (tail >= 0)
+                    {
+                        lastLeft[tail] = l;
+                        lastRight[tail] = r;
+                    }
+                }
+
+                lock (free)
+                {
+                    foreach (long[] one in buffers) free.Push(one);
+                }
+
+                // the voices that still sound at the end of the block go on into the next one
+                sounding.RemoveAll(index => voices[index].Done || Math.Max(0, voices[index].Start) + voices[index].Frames <= to);
+            }
+
+            return peak;
+        }
+
         public void Restart()
         {
             next = 0;
             activeCount = 0;
             foreach (Sf2Voice v in voices) v.Reset();
+        }
+
+        /// <summary>Puts the part where it stands before frame <paramref name="frame"/>: the voices that began earlier and still sound have run their age.</summary>
+        public void SkipTo(int frame)
+        {
+            Restart();
+            Sf2Frame skipped = default;
+            while (next < voices.Length && voices[next].Start < frame)
+            {
+                int index = next++;
+                Sf2Voice v = voices[index];
+                int steps = frame - Math.Max(0, v.Start);   // a voice joins at its start, or at frame 0 when it began before the take
+                if (steps >= v.Frames) continue;   // over before the frame: the sum would have dropped it
+                for (int i = 0; i < steps; i++) v.Next(ref skipped);
+                active[activeCount++] = index;
+            }
         }
 
         /// <summary>The take's samples at a frame, with the live notes added before the level (they sound at the take's level).</summary>

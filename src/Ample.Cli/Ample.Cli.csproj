@@ -26,4 +26,9 @@
     <ProjectReference Include="../Ample.Plugins/Ample.Plugins.csproj" />
     <ProjectReference Include="../Ample.Server/Ample.Server.csproj" />
   </ItemGroup>
+  <ItemGroup>
+    <!-- Builds of long songs peak at several GB of uncollected garbage; level 5 halved the peak at 128 bars at no
+         measurable cost (plan/pulse/resource-accounting.md 6). The Studio uses the same value. -->
+    <RuntimeHostConfigurationOption Include="System.GC.ConserveMemory" Value="5" />
+  </ItemGroup>
 </Project>

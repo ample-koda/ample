@@ -523,7 +523,10 @@ public sealed partial class Takebank
         List<Orphan> orphans = Run(c =>
         {
             using SqliteCommand cmd = c.CreateCommand();
-            cmd.CommandText = "SELECT d.data_id, d.quarantined FROM data d WHERE d.removed = 0 AND NOT EXISTS (SELECT 1 FROM take_data t WHERE t.data_id = d.data_id) ORDER BY d.data_id";
+            // a blob that a take or a Pulse segment owns is not an orphan
+            cmd.CommandText = "SELECT d.data_id, d.quarantined FROM data d WHERE d.removed = 0 "
+                + "AND NOT EXISTS (SELECT 1 FROM take_data t WHERE t.data_id = d.data_id) "
+                + "AND NOT EXISTS (SELECT 1 FROM segment_blobs g WHERE g.data_id = d.data_id) ORDER BY d.data_id";
             using SqliteDataReader r = cmd.ExecuteReader();
             List<Orphan> list = [];
             while (r.Read())
@@ -629,6 +632,11 @@ public sealed partial class Takebank
     public void RemoveData(string dataId)
     {
         EnsureWritable();
+        if (IsOwnedBySegment(dataId))
+        {
+            return;   // a Pulse segment of the cache owns this content too (dedup): the cache frees it when it evicts the segment
+        }
+
         if (IsUsedByTake(dataId))
         {
             throw new AmpleException("AMP5226", $"The data {dataId} belongs to a take and is not removed here.");
@@ -645,6 +653,11 @@ public sealed partial class Takebank
     public void RemoveDataOfDroppedTakes(string dataId, string? archiveFolder)
     {
         EnsureWritable();
+        if (IsOwnedBySegment(dataId))
+        {
+            return;   // a Pulse segment of the cache owns this content too (dedup): the cache frees it when it evicts the segment
+        }
+
         bool live = Run(c => Scalar(c, "SELECT 1 FROM take_data td JOIN takes t ON t.take_id = td.take_id WHERE td.data_id = $id AND t.tombstoned = 0", ("$id", dataId)) is not null);
         if (live)
         {
@@ -682,9 +695,27 @@ public sealed partial class Takebank
         return TakeDatabase.Open(databasePath);
     }
 
+    // between the write of a commit's data and its take_data rows no row names the file yet, and a write that finds the file there does not write it again:
+    // so while a commit runs, the segment clean-up removes no data file (what it leaves is an orphan for the bank's own clean-up)
+    private readonly object commitGate = new();
+    private int commitsRunning;
+
     internal async ValueTask<TakeRecord> CommitAsync(Guid attempt, string planId, IReadOnlyList<(string Role, Stream Data)> outputs, string metaJson, CancellationToken cancellationToken)
     {
         EnsureWritable();
+        lock (commitGate) commitsRunning++;
+        try
+        {
+            return await CommitDataAsync(attempt, planId, outputs, metaJson, cancellationToken).ConfigureAwait(false);
+        }
+        finally
+        {
+            lock (commitGate) commitsRunning--;
+        }
+    }
+
+    private async ValueTask<TakeRecord> CommitDataAsync(Guid attempt, string planId, IReadOnlyList<(string Role, Stream Data)> outputs, string metaJson, CancellationToken cancellationToken)
+    {
         List<TakeDataRef> refs = [];
         List<(byte[] Buffer, int Offset, int Count, string Id)> stored = [];
         foreach ((string role, Stream data) in outputs)
@@ -942,7 +973,9 @@ public sealed class TakeTicket
         catch (Exception ex)
         {
             commitFailed = true;
-            bank.Finish(AttemptId, "failed", "the commit did not complete");
+            // a stop during the commit is a cancelled attempt, as a stop during the render is; commitFailed keeps the build's own Cancel/Fail call after it a no-op
+            if (ex is OperationCanceledException) bank.Finish(AttemptId, "cancelled", "the commit was cancelled");
+            else bank.Finish(AttemptId, "failed", "the commit did not complete");
 
             // a full disk or an unwritable folder says so (AMP5600, AMP5601) instead of a bare IO error
             if (ex is IOException io && !(ex is FileNotFoundException))

@@ -1,5 +1,6 @@
 using System.CommandLine;
 using Ample.Audio.IO;
+using Ample.Engine.Library;
 
 namespace Ample.Cli;
 

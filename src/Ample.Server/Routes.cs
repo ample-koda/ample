@@ -15,6 +15,7 @@ using Ample.Engine.Projects;
 using Ample.Language;
 using Ample.Plugins;
 using Ample.Plugins.Analysis;
+using Ample.Plugins.Package;
 using Ample.Storage.BlackBox;
 using Ample.Storage.History;
 using Ample.Storage.Projects;
@@ -506,16 +507,19 @@ public static class Routes
             }
         }
 
-        if (dataStart < 0 || format != 1 || channels is < 1 or > 32 || bits != 16 || rate is < 8000 or > 192000)
+        // 16-bit PCM, or the 32-bit float take of an ample 2 block (read as the 16-bit step a block reads)
+        bool isFloat = format == 3 && bits == 32;
+        if (dataStart < 0 || !(isFloat || (format == 1 && bits == 16)) || channels is < 1 or > 32 || rate is < 8000 or > 192000)
         {
-            throw new AmpleException("AMP5285", "Only 16-bit WAV data can be shown as a waveform.");
+            throw new AmpleException("AMP5285", "Only 16-bit or 32-bit float WAV data can be shown as a waveform.");
         }
 
-        long frames = dataLength / (2 * channels);
+        int width = isFloat ? 4 : 2;
+        long frames = dataLength / (width * channels);
         int n = (int)Math.Clamp(points, 1, Math.Max(1, frames));
         double[] pairs = new double[n * 2];
         stream.Position = dataStart;
-        int frameBytes = 2 * channels;
+        int frameBytes = width * channels;
         byte[] buffer = new byte[frameBytes * 8192];
         long perBucket = Math.Max(1, frames / n);
         short min = short.MaxValue, max = short.MinValue;
@@ -535,7 +539,7 @@ public static class Routes
 
             for (int i = 0; i + frameBytes <= got; i += frameBytes)
             {
-                short v = (short)(buffer[i] | (buffer[i + 1] << 8));
+                short v = isFloat ? Ample.Audio.Engine.FloatTake.Round(BitConverter.ToSingle(buffer, i)) : (short)(buffer[i] | (buffer[i + 1] << 8));
                 min = Math.Min(min, v);
                 max = Math.Max(max, v);
                 double x = v / 32768.0;
@@ -641,6 +645,9 @@ public static class Routes
                 parts = b.Parts,
                 parameters = b.Parameters.Select(p => new { p.Name, p.Value, p.Line }),
                 froms = b.Froms.Select(f => new { f.Block, f.Output, f.Input, f.Disabled }),
+                // the browser reads a block with sections as the current version and plays it with the 2.0 twins (graph.js hasSections, blockVersion)
+                sections = b.Sections.Select(x => new { x.Kind, x.Label, x.Path }),
+                b.AmpleVersion,   // a block written in a module or component file: that file's version
                 controlRefs = b.ControlRefs.Select(c => new { c.Block, c.Output, c.Parameter }),
                 layout = parsed.Layout.TryGetValue(b.Name, out (int X, int Y) pos) ? new { x = pos.X, y = pos.Y } : null,
             }),
@@ -653,6 +660,7 @@ public static class Routes
                 parsed.Project.MeterNumerator,
                 parsed.Project.MeterDenominator,
                 parsed.Project.BeatsPerBar,
+                ample = AmpleVersions.Of(parsed.Project),   // the version the song is read as (1 when it states none): the browser reads its grids with it
             },
             settings = parsed.Settings,
             helpers = parsed.Helpers.Select(h => new { h.Name, h.Kind, h.Dynamic, h.Baked, h.Effect, h.Returns, h.Line, parameters = h.Params, dependencies = h.Dependencies }),
@@ -875,9 +883,32 @@ public static class Routes
             string relative = c.Request.Query["path"].ToString().Replace('\\', '/').Trim('/');
             string full = ProjectPath.Resolve(s.Fs, s.Root, relative);
             string extension = Path.GetExtension(relative).ToLowerInvariant();
-            string contentType = extension switch { ".wav" => "audio/wav", ".mp3" => "audio/mpeg", ".ogg" => "audio/ogg", ".m4a" => "audio/mp4", ".flac" => "audio/flac", ".aif" or ".aiff" => "audio/aiff", _ => string.Empty };
+            string contentType = extension switch
+            {
+                ".wav" => "audio/wav",
+                ".mp3" => "audio/mpeg",
+                ".ogg" => "audio/ogg",
+                ".m4a" => "audio/mp4",
+                ".flac" => "audio/flac",
+                ".aif" or ".aiff" => "audio/aiff",
+                ".sfz" => "text/plain",
+                _ => string.Empty
+            };
             if (relative.Split('/').Any(part => part.Equals(".ample", StringComparison.OrdinalIgnoreCase)) || contentType.Length == 0 || !s.Fs.FileExists(full) || HasProjectLink(s.Fs, s.Root, relative)) throw new AmpleException("AMP5243", "The project audio file does not exist or cannot be played.");
             return Results.File(s.Fs.OpenRead(full), contentType, enableRangeProcessing: true);
+        });
+        add("GET", "/api/sampleset/list", "project", "Lists a sample folder of the project or an installed pack (pack:...): its set.json and the names of its WAV files.", false,
+            s is null ? null : (HttpContext c) =>
+        {
+            Ample.Audio.Engine.SampleFolderFiles.Listing listing = Ample.Audio.Engine.SampleFolderFiles.List(s.Root, s.AmpleRoot, c.Request.Query["folder"].ToString());
+            return Ok(new { folder = listing.Folder, settings = listing.Settings, names = listing.Names, stamps = listing.Stamps });
+        });
+        add("GET", "/api/sampleset/voices", "project", "Reads a .ampledrum file of the project (the voices of a drum kit).", false, s is null ? null : (HttpContext c) =>
+            Ok(new { path = c.Request.Query["path"].ToString(), text = Ample.Audio.Engine.SampleFolderFiles.VoiceFile(s.Root, c.Request.Query["path"].ToString()) }));
+        add("GET", "/api/sampleset/file", "project", "Streams one WAV file of a sample folder, found by its name in the folder's own list.", false, s is null ? null : (HttpContext c) =>
+        {
+            string path = Ample.Audio.Engine.SampleFolderFiles.FileOf(s.Root, s.AmpleRoot, c.Request.Query["folder"].ToString(), c.Request.Query["name"].ToString());
+            return Results.File(File.OpenRead(path), "audio/wav");
         });
         add("GET", "/api/project/tree", "project", "Lists one project folder and its immediate contents without following links or entering .ample; names that start with a dot (such as .git) are left out unless hidden=1.", false, s is null ? null : (HttpContext c) =>
         {
@@ -1274,20 +1305,26 @@ public static class Routes
             int fromMs = body.TryGetProperty("fromMs", out JsonElement from) && from.TryGetInt32(out int fromValue) ? fromValue : 0;
             int toMs = body.TryGetProperty("toMs", out JsonElement to) && to.TryGetInt32(out int toValue) ? toValue : 30_000;
             if (fromMs < 0 || toMs <= fromMs || toMs - fromMs > 30_000) throw new AmpleException("AMP5530", "Effect previews must be a valid range of at most 30 seconds.");
-            AmpleDocument document = s.Parse(await s.DocAsync(songPath, c.RequestAborted).ConfigureAwait(false));
-            BlockNode block = document.Blocks.FirstOrDefault(candidate => candidate.Name == blockName) ?? throw new AmpleException("AMP5530", "The effect block is not in the selected song.");
-            IBlockRenderer renderer = AudioEffects.All.Concat(ExtraEffects.All).FirstOrDefault(candidate => candidate.BlockType == block.Type) ?? throw new AmpleException("AMP5530", "This block does not have a built-in audio effect preview.");
-            // the take the page shows for the input (the last build, a cache hit or the one chosen) is fine; it only has to exist
-            if (block.Froms.Count == 0) throw new AmpleException("AMP5530", "This effect block has no input to preview.");
-            takeId = s.Bank.ResolveTakeId(takeId);
+            // the panel sends the values as the song writes them, so they go on the written block first; then the block is read as the build reads it:
+            // an ample 1 or unversioned song gets the steps of its version (the same sound as its take)
+            AmpleDocument song = s.Parse(await s.DocAsync(songPath, c.RequestAborted).ConfigureAwait(false));
+            BlockNode written = song.Blocks.FirstOrDefault(candidate => candidate.Name == blockName) ?? throw new AmpleException("AMP5530", "The effect block is not in the selected song.");
             if (!body.TryGetProperty("params", out JsonElement parameters) || parameters.ValueKind != JsonValueKind.Object) throw new AmpleException("AMP5530", "Effect preview parameters must be an object.");
             foreach (JsonProperty parameter in parameters.EnumerateObject())
             {
-                if (!s.Spec.Templates[block.Type].Parameters.ContainsKey(parameter.Name)) throw new AmpleException("AMP5530", "An effect preview parameter is not supported by this block.");
+                if (!s.Spec.Templates[written.Type].Parameters.ContainsKey(parameter.Name)) throw new AmpleException("AMP5530", "An effect preview parameter is not supported by this block.");
                 string value = parameter.Value.ValueKind == JsonValueKind.String ? parameter.Value.GetString()! : parameter.Value.ToString();
-                block.Parameters.RemoveAll(existing => existing.Name == parameter.Name);
-                block.Parameters.Add(new Parameter(parameter.Name, value, block.Line));
+                written.Parameters.RemoveAll(existing => existing.Name == parameter.Name);
+                written.Parameters.Add(new Parameter(parameter.Name, value, written.Line));
             }
+
+            AmpleDocument document = AmpleVersions.ForBuild(song);
+            BlockNode block = document.Blocks.FirstOrDefault(candidate => candidate.Name == blockName) ?? throw new AmpleException("AMP5530", "The effect block is not in the selected song.");
+            IBlockRenderer renderer = AudioEffects.All.Concat(ExtraEffects.All).FirstOrDefault(candidate => candidate.BlockType == block.Type)
+                ?? throw new AmpleException("AMP5530", "This block does not have a built-in audio effect preview.");
+            // the take the page shows for the input (the last build, a cache hit or the one chosen) is fine; it only has to exist
+            if (block.Froms.Count == 0) throw new AmpleException("AMP5530", "This effect block has no input to preview.");
+            takeId = s.Bank.ResolveTakeId(takeId);
 
             Ample.Storage.Takes.TakeRecord takeRecord = s.Bank.GetTake(takeId);
             FromLine selectedInput = block.Froms.FirstOrDefault(input => !input.Disabled && input.Input is "in" or "render_in") ?? throw new AmpleException("AMP5530", "This effect block has no active audio or render input.");
@@ -1371,7 +1408,11 @@ public static class Routes
                             previewInputs["key"] = keyBytes;
                         }
 
-                        RenderRequest request = new(block, s.Spec.Templates[block.Type], sampleRate, samplesPerBar, 1, bars, Enumerable.Range(1, bars).ToHashSet(), previewInputs, 0, s.Root);
+                        RenderRequest request = new(block, s.Spec.Templates[block.Type], sampleRate, samplesPerBar, 1, bars, Enumerable.Range(1, bars).ToHashSet(), previewInputs, 0, s.Root)
+                        {
+                            AmpleVersion = AmpleVersions.Of(document.Project),
+                            FloatTakes = document.Project?.FloatTakes == true,
+                        };
                         IReadOnlyList<RenderOutput> outputs = await renderer.RenderAsync(request, c.RequestAborted).ConfigureAwait(false);
                         byte[] rendered = outputs.FirstOrDefault(output => output.Role == "out")?.Data ?? throw new AmpleException("AMP5530", "The effect renderer returned no audio preview.");
                         short[] renderedSamples;
@@ -1647,11 +1688,18 @@ public static class Routes
         {
             JsonElement body = await Body(c);
             DocSession session = await s.DocAsync(Str(body, "path"), c.RequestAborted).ConfigureAwait(false);
-            AmpleDocument document = s.ParseExpanded(session);
+            // the clip as the build reads it: an older song gets its steps (an ample 1 melody reads c4:1/8 as one beat), like the build, so the browser plays what the build plays
+            AmpleDocument document = AmpleVersions.ForBuild(s.ParseExpanded(session));
             BlockNode block = document.Blocks.FirstOrDefault(candidate => candidate.Name == Str(body, "block") && candidate.Type == "midi-clip") ?? throw new AmpleException("AMP5501", "The block is not a midi-clip of this song.");
             int bars = int.TryParse(UnitValues.Bare(block.Parameters.FirstOrDefault(p => p.Name == "bars")?.Value.Trim().Trim('"') ?? string.Empty, "bars"),
                 System.Globalization.NumberStyles.None, System.Globalization.CultureInfo.InvariantCulture, out int parsedBars) && parsedBars is > 0 and <= 512
                  ? parsedBars : 16;
+            // a looping clip plays for the length the build gives it (its placement), not for a fixed 16 bars
+            if (ClipLoop.TryParse(block.Parameters.FirstOrDefault(p => p.Name == "loop")?.Value, out ClipLoop? clipLoop) && clipLoop is { } looping && looping != new ClipLoop(1, int.MaxValue))
+            {
+                bars = Math.Clamp(BuildEngine.EffectiveBars(block, document, s.Root, s.Spec), 1, 512);
+            }
+
             long tempoMilli = (long)((document.Project?.Tempo ?? 120) * 1000 + 0.5);
             RenderRequest request = new(block, s.Spec.Templates["midi-clip"], 44_100, FixedAudio.SamplesPerBar(44_100, tempoMilli), 1, bars, new HashSet<int>(Enumerable.Range(1, bars)), new Dictionary<string, byte[]>(), 0, s.Root);
             IReadOnlyList<RenderOutput> rendered = await BuiltInRenderers.All.Single(renderer => renderer.BlockType == "midi-clip").RenderAsync(request, c.RequestAborted);
@@ -1665,8 +1713,11 @@ public static class Routes
 
             // origins: true also says, for a clip whose notes are a chain, which source note each note comes from (note-origin plan, step 3); the text stays as it was
             bool wantOrigins = body.TryGetProperty("origins", out JsonElement originsFlag) && originsFlag.ValueKind == JsonValueKind.True;
+            // steps: true (NT18) also gives what a pipeline makes in its own order (stepsText) and the step of every note of that text (steps), for the roll
+            bool wantSteps = body.TryGetProperty("steps", out JsonElement stepsFlag) && stepsFlag.ValueKind == JsonValueKind.True;
             object[] origins = [];
-            if (wantOrigins)
+            (string Text, IReadOnlyList<string> Steps)? made = null;
+            if (wantOrigins || wantSteps)
             {
                 Ample.Engine.Modules.ModuleService midi = new(s.Root, () => s.Library, s.Manifest.Id.ToString("D"));
                 string? ReadProjectFile(string relative)
@@ -1682,11 +1733,17 @@ public static class Routes
                     }
                 }
 
-                origins = [.. NoteBake.Origins(session.Text, s.Spec, Str(body, "block"), ReadProjectFile, NotePipeline.HardCap, midi.ReadMidiNotes, c.RequestAborted)
-                    .Select(n => (object)new { at = n.At, len = n.Len, pitch = n.Pitch, source = n.Origin?.Source, index = n.Origin?.Index, lap = n.Origin?.Lap })];
+                if (wantOrigins)
+                {
+                    origins = [.. NoteBake.Origins(session.Text, s.Spec, Str(body, "block"), ReadProjectFile, NotePipeline.HardCap, midi.ReadMidiNotes, c.RequestAborted)
+                        .Select(n => (object)new { at = n.At, len = n.Len, pitch = n.Pitch, source = n.Origin?.Source, index = n.Origin?.Index, lap = n.Origin?.Lap })];
+                }
+
+                if (wantSteps) made = NoteBake.Made(session.Text, s.Spec, Str(body, "block"), ReadProjectFile, NotePipeline.HardCap, midi.ReadMidiNotes, c.RequestAborted);
             }
 
             string joined = string.Join(' ', entries);
+            if (wantSteps) return Ok(new { text = joined, count = entries.Count, bars, origins = wantOrigins ? origins : null, stepsText = made?.Text, steps = made?.Steps });
             return Ok(wantOrigins ? new { text = joined, count = entries.Count, bars, origins = (object[]?)origins } : new { text = joined, count = entries.Count, bars, origins = (object[]?)null });
         });
         add("POST", "/api/notes/bake", "documents", "Bakes the note pipeline of a midi-clip up to a stage (or detaches it into plain notes) and returns the new text of the song and, for a bake into a file, that file; nothing is written.", false, s is null ? null : async (HttpContext c) =>
@@ -2378,6 +2435,8 @@ public static class Routes
         add("GET", "/api/templates", "documents", "The block templates, port types and classes of the language (the palette is generated from this).", false, s is null ? null : () =>
         {
             Dictionary<string, string> categories = [];
+            // the sections of a template as its file writes them: the web editors and the browser twins of synth 2.0, sampler 2.0 and the effects read them
+            Dictionary<string, JsonElement> sections = [];
             string dir = Path.Combine(s.AmpleRoot, "spec", "templates");
             if (Directory.Exists(dir))
             {
@@ -2388,13 +2447,52 @@ public static class Routes
                     {
                         categories[id.GetString()!] = cat.GetString()!;
                     }
+
+                    if (id.ValueKind == JsonValueKind.String && t.RootElement.TryGetProperty("sections", out JsonElement list) && list.ValueKind == JsonValueKind.Array)
+                    {
+                        sections[id.GetString()!] = list.Clone();
+                    }
                 }
             }
 
             return Ok(new
             {
                 version = s.Spec.Version,
-                templates = s.Spec.Templates.Values.OrderBy(t => t.Id, StringComparer.Ordinal).Select(t => new { t.Id, t.Title, category = categories.GetValueOrDefault(t.Id, "Other"), t.Class, t.Version, t.Dynamic, t.Plugin, t.Description, inputs = t.Inputs, controlInputs = t.ControlInputs, outputs = t.Outputs, parameters = t.ParameterSpecs.Values.OrderBy(p => p.Name, StringComparer.Ordinal).Select(p => new { p.Name, p.Label, p.Type, @default = p.Default, documentation = p.Documentation, p.ModalEditor, p.Multiline, p.Kind, p.Options, p.Min, p.Max, p.Step, p.Unit, p.Placeholder, p.Accept, p.Count, p.Automatable }) }),
+                templates = s.Spec.Templates.Values.OrderBy(t => t.Id, StringComparer.Ordinal).Select(t => new
+                {
+                    t.Id,
+                    t.Title,
+                    category = categories.GetValueOrDefault(t.Id, "Other"),
+                    t.Class,
+                    t.Version,
+                    t.Dynamic,
+                    t.Plugin,
+                    t.Description,
+                    inputs = t.Inputs,
+                    controlInputs = t.ControlInputs,
+                    outputs = t.Outputs,
+                    parameters = t.ParameterSpecs.Values.OrderBy(p => p.Name, StringComparer.Ordinal).Select(p => new
+                    {
+                        p.Name,
+                        p.Label,
+                        p.Type,
+                        @default = p.Default,
+                        documentation = p.Documentation,
+                        p.ModalEditor,
+                        p.Multiline,
+                        p.Kind,
+                        p.Options,
+                        p.Min,
+                        p.Max,
+                        p.Step,
+                        p.Unit,
+                        p.Placeholder,
+                        p.Accept,
+                        p.Count,
+                        p.Automatable,
+                    }),
+                    sections = sections.TryGetValue(t.Id, out JsonElement own) ? own : (JsonElement?)null,
+                }),
             });
         });
         add("POST", "/api/doc/parse", "documents", "Parses text that is not open (for example an older state read with peek) and returns the same view as a document, without opening or changing anything.", false, s is null ? null : async (HttpContext c) =>
@@ -3191,7 +3289,7 @@ public static class Routes
             Dictionary<string, string> blocks = new(StringComparer.Ordinal);
             foreach (BlockNode b in doc.Blocks.Where(b => !b.Skipped))
             {
-                IReadOnlyList<string> files = Ample.Audio.Engine.BlockFiles.Of(s.Root, null, doc, b);
+                IReadOnlyList<string> files = Ample.Audio.Engine.BlockFiles.Of(s.Root, null, doc, b, null, s.Spec);
                 if (files.Count > 0) blocks[b.Name] = Convert.ToHexStringLower(System.Security.Cryptography.SHA256.HashData(System.Text.Encoding.UTF8.GetBytes(Ample.Audio.Engine.BlockFiles.Stamp(files))));
             }
 
@@ -3298,6 +3396,7 @@ public static class Routes
             BuildOptions buildOptions = new(Opt(b, "intent") ?? "bake", range, Opt(b, "only"), 0, renderers, Progress, control, forced, BlockDetail)
             {
                 ModuleSources = s.ModuleSources(),
+                PreRollBars = range is not null && b.TryGetProperty("preRoll", out JsonElement roll) && roll.TryGetInt32(out int bars) ? Math.Clamp(bars, 0, 64) : 0,
             };
             BuildReport report = await s.Engine.BuildAsync(parsed, buildOptions, c.RequestAborted);
             StorageApi.ForgetEstimate(s);   // the takes changed: the next estimate looks again

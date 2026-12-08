@@ -45,7 +45,7 @@ internal static class SoundCheck
 
             using OpenProject open = await ProjectStore.OpenAsync(Fs, Clock, projectRoot, readOnly: false, token);
             Takebank bank = Takebank.Open(Fs, Clock, projectRoot);
-            BuildReport report = await new BuildEngine(bank, spec, open.Manifest.Id, projectRoot).BuildAsync(doc, new BuildOptions("bake", null, null), token);
+            BuildReport report = await new BuildEngine(bank, spec, open.Manifest.Id, projectRoot) { ShowProjectPaths = true }.BuildAsync(doc, new BuildOptions("bake", null, null), token);
             (IReadOnlyList<SoundFinding> findings, MasterLevels? master) = await SoundAnalysis.AnalyseAsync(doc, spec, bank, report, token);
             if (json)
             {
