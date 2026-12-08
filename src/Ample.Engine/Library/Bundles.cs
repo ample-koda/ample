@@ -164,7 +164,7 @@ public static class Bundles
                     if (kind is "file" or "sampleset") slots.Add(new BundleSlot(block.Name, p.Name, p.Value.Trim().Trim('"')));
                 }
 
-                foreach (string full in BlockFiles.Of(projectRoot, ampleRoot, doc, block))
+                foreach (string full in BlockFiles.Of(projectRoot, ampleRoot, doc, block, null, spec))
                 {
                     string relative = Path.GetRelativePath(projectRoot, full).Replace('\\', '/');
                     if (relative.StartsWith("..", StringComparison.Ordinal) || Path.IsPathRooted(relative)) continue;   // a pack or a library file stays a reference

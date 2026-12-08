@@ -43,8 +43,10 @@ internal static class ClipControls
         text = Plain(text);
         if (unit == "onoff" && text is "on" or "off") return [(0, text == "on" ? 127 : 0)];
         if (int.TryParse(text, NumberStyles.AllowLeadingSign, CultureInfo.InvariantCulture, out int constant)) return [(0, Raw(constant, unit))];
-        if (!Automation.Is(text) || length <= 0) return [];
-        int[] curve = Automation.CurveAt(Automation.ParseSamples(text, samplesPerBar, sampleRate), firstBar, samplesPerBar, length, value => Raw(value, unit));
+        bool random = RandomCurves.Is(text);
+        if (!(Automation.Is(text) || random) || length <= 0) return [];
+        IReadOnlyList<(long Sample, int Value)> points = random ? RandomCurves.Points(text, samplesPerBar, sampleRate) : Automation.ParseSamples(text, samplesPerBar, sampleRate);
+        int[] curve = Automation.CurveAt(points, firstBar, samplesPerBar, length, value => Raw(value, unit));
         List<(int Sample, int Value)> events = [(0, curve[0])];
         for (int i = 32; i < length; i += 32)
         {
@@ -68,13 +70,15 @@ internal static class ClipControls
         List<(string Value, string Unit)> gains = [];
         string? pan = null;
         List<int> ignored = [];
+        // a synth 2.0 or sampler 2.0 block reads the other controllers as modulation sources (cc0 to cc127), so they are not left out
+        bool followsControllers = r.Block.Type is "synth" or "sampler" && r.Block.Sections.Count > 0;
         foreach (JsonElement entry in controls.EnumerateArray())
         {
             int number = entry.GetProperty("cc").GetInt32();
             string value = entry.GetProperty("value").GetString() ?? string.Empty, unit = entry.GetProperty("unit").GetString() ?? "raw";
             if (unit == "db") gains.Add((value, unit));
             else if (unit == "pan") pan = value;
-            else ignored.Add(number);
+            else if (!followsControllers) ignored.Add(number);
         }
 
         HashSet<string> audioRoles = [.. r.Template.Outputs.Where(p => p.Type == "audio").Select(p => p.Name)];
@@ -113,6 +117,31 @@ internal static class ClipControls
             int[]? panCurve = pan is null ? null
                 : !Automation.Is(Plain(pan)) ? Enumerable.Repeat(Math.Clamp(Ample.Language.Decibels.Hundredths(Plain(pan), 0), -10000, 10000), length).ToArray()
                 : Automation.CurveAt(Automation.ParseSamples(Plain(pan), samplesPerBar, rate, 100), r.FirstBar, samplesPerBar, length, v => Math.Clamp(v, -10000, 10000));
+            if (FloatTake.Is(output.Data))
+            {
+                // a float take (ample 2) stays float: the same Q15 gain and pan tables as factors, no rounding
+                (float[] fl, float[] fr, _, int floatRate) = FloatTake.Decode(output.Data);
+                float[] ol = new float[length], or = new float[length];
+                for (int i = 0; i < length; i++)
+                {
+                    double gain = (db[i] <= -6000 ? 0 : FixedAudio.GainFromCentiDb(Math.Min(db[i], 1200))) / 32768.0;
+                    double l = fl[i] * gain, rr = (stereo ? fr[i] : fl[i]) * gain;
+                    if (panCurve is not null)
+                    {
+                        int position = panCurve[i] * PanTable.Range / 100;
+                        double mono = l;
+                        l = (stereo ? l : mono) * PanTable.LeftGainCenti(position) / 32768.0;
+                        rr = (stereo ? rr : mono) * PanTable.RightGainCenti(position) / 32768.0;
+                    }
+
+                    ol[i] = (float)l;
+                    or[i] = (float)rr;
+                }
+
+                result.Add(output with { Data = FloatTake.Encode(ol, stereo || panCurve is not null ? or : null, floatRate) });
+                continue;
+            }
+
             short[] left = new short[length], right = new short[length];
             for (int i = 0; i < length; i++)
             {

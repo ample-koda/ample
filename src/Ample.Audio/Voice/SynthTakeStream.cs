@@ -1,0 +1,380 @@
+using System.Collections.Concurrent;
+using Ample.Audio.Streaming;
+
+namespace Ample.Audio.Voice;
+
+public static partial class SynthEngine
+{
+    /// <summary>A chain of a take: its segments, its amplifier envelope, the frames of the take it sounds in and its fade at the end.</summary>
+    internal sealed record ChainPlan(List<int> Chain, EnvelopeSpec Amp, long From, long To, long LastEnd, long Declick);
+
+    /// <summary>A take of a synth 2.0 as the build plays it: what it was prepared from and its chains in the order the build adds them.</summary>
+    internal sealed record Take(Prepared? P, IReadOnlyList<ChainPlan> Chains, int Frames);
+
+    /// <summary>
+    /// The live twin of a synth 2.0 (plan instrument-depth ID15): the chains of the take play as voices that go on, added in the order the build adds them, and
+    /// each frame is rounded to 16 bits as the build writes its take, so at the song's rate it gives the samples of the take. A jump plays the chains that sound at
+    /// the new place from their start, without output, up to it. A live note (<see cref="NoteOn"/>) is a chain of its own, made on the calling thread and taken at the
+    /// next buffer; the oldest gives way past <see cref="MaxLive"/>. The voices of the chains that start in the next half second are made ahead on a thread of their own
+    /// (<see cref="ChainPreparer"/>), so the audio thread does not allocate when a chain starts; one that is not ready in time is made there (counted in
+    /// <see cref="LateVoices"/>). Limits: a live note
+    /// plays the written values of the curves of the song and the controllers (it has no frame of the take).
+    /// </summary>
+    internal sealed class TakeStream : ISeekableInstrument
+    {
+        private readonly Take take;
+        private readonly int[] byFrom;   // chain indexes by the frame they start at
+        private readonly ChainVoice?[] voices;
+        private readonly List<int> active;   // the chains that sound, in chain order
+        private readonly double[] left = new double[MaxPiece], right = new double[MaxPiece];
+        private readonly double[] skipLeft = new double[MaxPiece], skipRight = new double[MaxPiece];
+        private int next;
+        private long position;
+
+        // the chains made ahead: 0 none, 1 being made, 2 ready, 3 taken by the audio thread (or made there)
+        private const int None = 0, Making = 1, Ready = 2, Taken = 3;
+        private const int MostReady = 8;
+        private readonly int[] state;
+        private readonly ChainVoice?[] ready;
+        private long late;
+
+        // live notes: made off the audio thread, queued in the order the keys were pressed and let go, played beside the take
+        private readonly ConcurrentQueue<(ChainVoice? Voice, int Pitch, long ReleaseFrames)> events = new();
+        private readonly ChainVoice?[] live = new ChainVoice?[MaxLive];
+        private readonly int[] livePitch = new int[MaxLive];
+        private readonly long[] liveEnd = new long[MaxLive], liveRelease = new long[MaxLive], liveAge = new long[MaxLive];
+        private long liveCount, liveSeed;
+        private double bend;
+
+        /// <summary>Initializes a new instance of the <see cref="TakeStream"/> class.</summary>
+        /// <param name="take">The take.</param>
+        public TakeStream(Take take)
+        {
+            ArgumentNullException.ThrowIfNull(take);
+            this.take = take;
+            byFrom = [.. Enumerable.Range(0, take.Chains.Count).OrderBy(i => take.Chains[i].From).ThenBy(i => i)];
+            voices = new ChainVoice?[take.Chains.Count];
+            active = new List<int>(take.Chains.Count);
+            state = new int[take.Chains.Count];
+            ready = new ChainVoice?[take.Chains.Count];
+            if (take.Chains.Count > 0) ChainPreparer.Register(this);
+        }
+
+        /// <inheritdoc/>
+        public string BlockType => "synth";
+
+        /// <inheritdoc/>
+        public int Channels => 2;
+
+        /// <inheritdoc/>
+        public long LengthFrames => take.Frames;
+
+        /// <inheritdoc/>
+        public long Position
+        {
+            get => Volatile.Read(ref position);
+            private set => Volatile.Write(ref position, value);
+        }
+
+        /// <summary>Gets how many chains of the take were not made ahead in time and were made on the audio thread.</summary>
+        public long LateVoices => Interlocked.Read(ref late);
+
+        /// <summary>Makes the voices of the chains that start soon (from the thread of <see cref="ChainPreparer"/>, or a test).</summary>
+        public void PrepareAhead()
+        {
+            if (take.P is null) return;
+            long horizon = Position + (take.P.Rate / 2);
+            int made = 0;
+            for (int j = Volatile.Read(ref next); j < byFrom.Length && made < MostReady; j++)
+            {
+                int c = byFrom[j];
+                ChainPlan plan = take.Chains[c];
+                if (plan.From >= horizon) break;
+                if (Volatile.Read(ref state[c]) == Ready) made++;
+                if (Interlocked.CompareExchange(ref state[c], Making, None) != None) continue;
+                ChainVoice voice = new(take.P, plan.Chain, plan.Amp, plan.From, plan.To - plan.From, plan.LastEnd, plan.Declick, MaxPiece);
+                Volatile.Write(ref ready[c], voice);
+                if (Interlocked.CompareExchange(ref state[c], Ready, Making) != Making)
+                {
+                    voice.Dispose();   // taken or dropped by the audio thread meanwhile
+                    Volatile.Write(ref ready[c], null);
+                }
+                else
+                {
+                    made++;
+                }
+            }
+        }
+
+        /// <summary>The most live notes at once; one more takes the place of the oldest.</summary>
+        public const int MaxLive = 32;
+
+        /// <inheritdoc/>
+        public bool NoteOn(int pitch, int velocity)
+        {
+            if (take.P is not { } p) return false;
+            int key = Math.Clamp(pitch, 0, 127), vel = Math.Clamp(velocity, 1, 127);
+            // a held note of its own: one segment from frame 0 whose gate the key closes, the patch and files of the take, no curves of the song
+            VoiceSegment segment = new(0, 0, long.MaxValue, long.MaxValue, key, vel, false, -1, false);
+            SynthNoteIn note = new(0, long.MaxValue / 4, key, vel);
+            ulong seed = p.Seed ^ ((ulong)Interlocked.Increment(ref liveSeed) * 0xD1B54A32D192ED03UL);
+            Prepared one = new(p.Patch, p.Settings, [segment], [(0, long.MaxValue, 0)], [note], [0], p.Rate, seed, p.Bpm, p.BeatsPerBar, p.SongStart + Position, NoFollow,
+                p.Tables, p.Samples, p.OperatorSamples, null, null);
+            EnvelopeSpec amp = p.Patch.Amp;
+            long release = (long)Math.Ceiling(((Math.Max(0, amp.Release) * 4) + (amp.NoteEnd == "nectar" ? EnvelopeSpec.NectarTailLengthMs : 0)) * p.Rate / 1000.0);
+            events.Enqueue((new ChainVoice(one, [0], amp, 0, long.MaxValue, long.MaxValue, 0, MaxPiece), key, release));
+            return true;
+        }
+
+        /// <inheritdoc/>
+        public void NoteOff(int pitch) => events.Enqueue((null, Math.Clamp(pitch, 0, 127), 0));
+
+        /// <inheritdoc/>
+        public void Bend(double semitones) => Volatile.Write(ref bend, semitones);
+
+        /// <inheritdoc/>
+        public void Render(Span<int> interleaved, int frames, int channels)
+        {
+            TakeLive();
+            double wheel = Volatile.Read(ref bend);
+            for (int done = 0; done < frames;)
+            {
+                int n = Math.Min(frames - done, MaxPiece);
+                Piece(n);
+                Live(n, wheel);
+                for (int i = 0; i < n; i++)
+                {
+                    int at = (done + i) * channels;
+                    int l = Pcm(left[i]), r = Pcm(right[i]);
+                    interleaved[at] = l;
+                    for (int ch = 1; ch < channels; ch++) interleaved[at + ch] = ch == 1 ? r : l;
+                }
+
+                done += n;
+                Position += n;
+            }
+
+            ChainPreparer.Wake();
+        }
+
+        /// <inheritdoc/>
+        public void Restart() => SkipTo(0);
+
+        /// <inheritdoc/>
+        public bool SkipTo(long frame)
+        {
+            for (int k = 0; k < MaxLive; k++)
+            {
+                live[k]?.Dispose();
+                live[k] = null;
+            }
+
+            foreach (int c in active)
+            {
+                voices[c]?.Dispose();
+                voices[c] = null;
+            }
+
+            active.Clear();
+            Position = Math.Max(0, frame);
+            Volatile.Write(ref next, 0);
+            for (int c = 0; c < state.Length; c++)
+            {
+                if (Interlocked.Exchange(ref state[c], None) == Ready) Interlocked.Exchange(ref ready[c], null)?.Dispose();
+            }
+
+            while (next < byFrom.Length && take.Chains[byFrom[next]].From < Position)
+            {
+                int c = byFrom[next];
+                Volatile.Write(ref next, next + 1);
+                ChainPlan plan = take.Chains[c];
+                if (plan.To <= Position) continue;
+                Interlocked.Exchange(ref state[c], Taken);
+                ChainVoice voice = Make(c);
+                for (long at = plan.From; at < Position;)
+                {
+                    int n = (int)Math.Min(Position - at, MaxPiece);
+                    Array.Clear(skipLeft, 0, n);
+                    Array.Clear(skipRight, 0, n);
+                    voice.Next(n, skipLeft, skipRight, 0);
+                    at += n;
+                }
+
+                Insert(c);
+            }
+
+            return true;
+        }
+
+        /// <inheritdoc/>
+        public long[] SaveState() => [];
+
+        /// <inheritdoc/>
+        public void RestoreState(long[] values)
+        {
+        }
+
+        // the keys pressed and let go since the last buffer: a new note takes a free place or the oldest one's, a let-go key closes the gate of its newest note
+        private void TakeLive()
+        {
+            while (events.TryDequeue(out (ChainVoice? Voice, int Pitch, long ReleaseFrames) e))
+            {
+                if (e.Voice is { } voice)
+                {
+                    int slot = -1;
+                    for (int k = 0; k < MaxLive && slot < 0; k++) slot = live[k] is null ? k : -1;
+                    if (slot < 0)
+                    {
+                        slot = 0;
+                        for (int k = 1; k < MaxLive; k++) slot = liveAge[k] < liveAge[slot] ? k : slot;
+                        live[slot]!.Dispose();
+                    }
+
+                    live[slot] = voice;
+                    livePitch[slot] = e.Pitch;
+                    liveRelease[slot] = e.ReleaseFrames;
+                    liveEnd[slot] = long.MaxValue;
+                    liveAge[slot] = ++liveCount;
+                    continue;
+                }
+
+                int newest = -1;
+                for (int k = 0; k < MaxLive; k++)
+                {
+                    if (live[k] is not null && livePitch[k] == e.Pitch && liveEnd[k] == long.MaxValue && (newest < 0 || liveAge[k] > liveAge[newest])) newest = k;
+                }
+
+                if (newest >= 0) liveEnd[newest] = live[newest]!.Release() + liveRelease[newest];
+            }
+        }
+
+        // the live notes over the next n frames, added after the take's chains
+        private void Live(int n, double wheel)
+        {
+            for (int k = 0; k < MaxLive; k++)
+            {
+                if (live[k] is not { } voice) continue;
+                voice.Bend = wheel;
+                int count = (int)Math.Min(n, liveEnd[k] - voice.Played);
+                if (count > 0) voice.Next(count, left, right, 0);
+                if (voice.Played >= liveEnd[k])
+                {
+                    voice.Dispose();
+                    live[k] = null;
+                }
+            }
+        }
+
+        private static int Pcm(double x) => (short)Math.Clamp(Math.Round(x * 32768.0), short.MinValue, short.MaxValue);
+
+        private ChainVoice Voice(int c)
+        {
+            int was = Interlocked.Exchange(ref state[c], Taken);
+            if (was == Ready && Interlocked.Exchange(ref ready[c], null) is { } made) return voices[c] = made;
+            Interlocked.Increment(ref late);
+            return Make(c);
+        }
+
+        private ChainVoice Make(int c)
+        {
+            ChainPlan plan = take.Chains[c];
+            return voices[c] = new ChainVoice(take.P!, plan.Chain, plan.Amp, plan.From, plan.To - plan.From, plan.LastEnd, plan.Declick, MaxPiece);
+        }
+
+        // keeps the chains that sound in chain order: the build adds chain 3 before chain 5 at every frame
+        private void Insert(int c)
+        {
+            int at = active.Count;
+            while (at > 0 && active[at - 1] > c) at--;
+            active.Insert(at, c);
+        }
+
+        // the next n frames from Position into left and right
+        private void Piece(int n)
+        {
+            Array.Clear(left, 0, n);
+            Array.Clear(right, 0, n);
+            long end = Position + n;
+            while (next < byFrom.Length && take.Chains[byFrom[next]].From < end)
+            {
+                Insert(byFrom[next]);
+                Volatile.Write(ref next, next + 1);
+            }
+
+            for (int k = 0; k < active.Count; k++)
+            {
+                int c = active[k];
+                ChainPlan plan = take.Chains[c];
+                long from = Math.Max(plan.From, Position), to = Math.Min(plan.To, end);
+                if (to > from) (voices[c] ?? Voice(c)).Next((int)(to - from), left, right, (int)(from - Position));
+                if (plan.To <= end)
+                {
+                    voices[c]?.Dispose();
+                    voices[c] = null;
+                    active.RemoveAt(k--);
+                }
+            }
+        }
+    }
+}
+
+/// <summary>
+/// The thread that makes the voices of the synth 2.0 twins ahead of the audio thread (plan instrument-depth ID15): one for the process, woken after every buffer a twin
+/// gives and every 20 ms. It holds the twins weakly, so a twin nobody plays is let go.
+/// </summary>
+internal static class ChainPreparer
+{
+    private static readonly List<WeakReference<SynthEngine.TakeStream>> Streams = [];
+    private static readonly AutoResetEvent WakeUp = new(false);
+    private static readonly object Gate = new();
+    private static Thread? worker;
+
+    /// <summary>Adds a twin.</summary>
+    /// <param name="stream">The twin.</param>
+    public static void Register(SynthEngine.TakeStream stream)
+    {
+        lock (Gate)
+        {
+            Streams.Add(new WeakReference<SynthEngine.TakeStream>(stream));
+            if (worker is not null) return;
+            worker = new Thread(Run) { IsBackground = true, Name = "AMPLE synth 2.0 voices ahead", Priority = ThreadPriority.AboveNormal };
+            worker.Start();
+        }
+    }
+
+    /// <summary>Wakes the thread (no allocation: called by the audio thread).</summary>
+    public static void Wake() => WakeUp.Set();
+
+    private static void Run()
+    {
+        List<SynthEngine.TakeStream> alive = [];
+        while (true)
+        {
+            WakeUp.WaitOne(20);
+            alive.Clear();
+            lock (Gate)
+            {
+                for (int i = Streams.Count - 1; i >= 0; i--)
+                {
+                    if (Streams[i].TryGetTarget(out SynthEngine.TakeStream? s)) alive.Add(s);
+                    else Streams.RemoveAt(i);
+                }
+            }
+
+            foreach (SynthEngine.TakeStream s in alive)
+            {
+                try
+                {
+                    s.PrepareAhead();
+                }
+                catch (InvalidOperationException)
+                {
+                    // a twin that cannot make a voice ahead makes it on the audio thread, as before
+                }
+                catch (ArgumentException)
+                {
+                }
+            }
+        }
+    }
+}

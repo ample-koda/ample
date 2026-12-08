@@ -1,7 +1,7 @@
 namespace Ample.Audio.Engine;
 
 /// <summary>The parametric equaliser: up to six bands (peak, low shelf, high shelf, notch, low cut, high cut), each a biquad of the RBJ cookbook in double precision.</summary>
-internal sealed class PeqRenderer : ExtraEffect
+internal sealed partial class PeqRenderer : ExtraEffect
 {
     internal const int Bands = 6;
 
@@ -76,9 +76,67 @@ internal sealed class PeqRenderer : ExtraEffect
         return Dsp.ToShort(y);
     }
 
+    /// <summary>How many samples share one set of coefficients when a frequency or a gain follows a curve (curves step 5).</summary>
+    internal const int CurveBlock = 32;
+
+    /// <summary>One band whose frequency or gain follows a curve: its type and q, and per parameter the curve (null: the fixed value).</summary>
+    internal sealed record CurvedBand(string Type, double Q, double[]? Hz, double FixedHz, double[]? Gain, double FixedGain, double[]? QCurve = null);
+
+    /// <summary>
+    /// The bands with curves (curves step 5): the coefficients of every band are worked out again every <see cref="CurveBlock"/> samples from the curves at the
+    /// start of that block, and the state of each biquad is kept, so a sweep has no steps and no clicks. JavaScript twin: the curve path of web/lib/clientside-peq.mjs.
+    /// </summary>
+    internal static short[] RunCurved(short[] x, IReadOnlyList<CurvedBand> bands, int rate)
+    {
+        double[] y = new double[x.Length];
+        for (int i = 0; i < x.Length; i++) y[i] = x[i];
+        foreach (CurvedBand band in bands)
+        {
+            double x1 = 0, x2 = 0, y1 = 0, y2 = 0, b0 = 0, b1 = 0, b2 = 0, a1 = 0, a2 = 0;
+            for (int i = 0; i < y.Length; i++)
+            {
+                if (i % CurveBlock == 0)
+                {
+                    double hz = band.Hz is null ? band.FixedHz : band.Hz[Math.Min(i, band.Hz.Length - 1)];
+                    double gain = band.Gain is null ? band.FixedGain : band.Gain[Math.Min(i, band.Gain.Length - 1)];
+                    double q = band.QCurve is null ? band.Q : band.QCurve[Math.Min(i, band.QCurve.Length - 1)];
+                    (b0, b1, b2, a1, a2) = Coefficients(band.Type, Math.Clamp(hz, 20, 20000), Math.Clamp(gain, -24, 24), Math.Clamp(q, 0.1, 18), rate);
+                }
+
+                double input = y[i], o = (b0 * input) + (b1 * x1) + (b2 * x2) - (a1 * y1) - (a2 * y2);
+                x2 = x1; x1 = input; y2 = y1; y1 = o;
+                y[i] = o;
+            }
+        }
+
+        return Dsp.ToShort(y);
+    }
+
     protected override IReadOnlyList<RenderOutput> Process(RenderRequest r, CancellationToken cancellationToken)
     {
         (short[] left, short[] right, int rate, bool stereo) = Input(r);
+        if (r.Block.Sections.Count > 0) return ProcessTwo(r, left, right, rate, stereo, cancellationToken);
+        List<CurvedBand> curved = [];
+        bool anyCurve = false;
+        for (int n = 1; n <= Bands; n++)
+        {
+            if (Text(r, $"band{n}_enabled") == "off") continue;
+            double[]? hz = CurveReader.PerSample(Text(r, $"band{n}_hz"), r.SamplesPerBar, rate, r.FirstBar, left.Length, 20, 20000);
+            double[]? gainCurve = CurveReader.PerSample(Text(r, $"band{n}_gain"), r.SamplesPerBar, rate, r.FirstBar, left.Length, -24, 24);
+            double[]? qCurve = CurveReader.PerSample(Text(r, $"band{n}_q"), r.SamplesPerBar, rate, r.FirstBar, left.Length, 0.1, 18);
+            anyCurve |= hz is not null || gainCurve is not null || qCurve is not null;
+            string bandType = Text(r, $"band{n}_type");
+            double fixedGain = Math.Clamp(Num(r, $"band{n}_gain", 0), -24, 24);
+            if (bandType is not ("notch" or "lowcut" or "highcut") && gainCurve is null && fixedGain == 0) continue;
+            curved.Add(new CurvedBand(bandType, Math.Clamp(Num(r, $"band{n}_q", 1), 0.1, 18), hz, Math.Clamp(Num(r, $"band{n}_hz", 1000), 20, 20000), gainCurve, fixedGain, qCurve));
+        }
+
+        if (anyCurve)
+        {
+            short[] cl = RunCurved(left, curved, rate);
+            return Out(Encode(cl, stereo ? RunCurved(right, curved, rate) : cl, rate, stereo));
+        }
+
         List<(double, double, double, double, double)> active = [];
         for (int n = 1; n <= Bands; n++)
         {
