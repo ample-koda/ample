@@ -330,14 +330,41 @@ public sealed partial class CodeEditor
     // ---- parameter help of a helper call ----
 
     private int signatureLine;
+    private readonly VersionGate signatures = new();
 
-    private void ShowSignature()
+    /// <summary>Gets the parameter help that is open, or null (for tests).</summary>
+    internal Popup? SignatureShown => signaturePopup;
+
+    /// <summary>Gets or sets a step after the call is read and before it is shown (a test moves the caret there).</summary>
+    internal Action? AfterSignatureRead { get; set; }
+
+    private void ShowSignature() => _ = ShowSignatureAsync();
+
+    // the call is read from a parse of the whole song: on the thread pool, so "(" or "," in a big song does not stall typing
+    internal async Task ShowSignatureAsync()
     {
         if (Assist is not { } language) return;
-        TextLocation at = editor.Document.GetLocation(editor.CaretOffset);
-        if (language.Signature(editor.Text, at.Line, at.Column) is not { } call)
+        string source = editor.Text;
+        int from = editor.CaretOffset;
+        TextLocation at = editor.Document.GetLocation(from);
+        long mine = signatures.Next();
+        (string Label, IReadOnlyList<string> Parameters, int Active, string Documentation)? found;
+        try
         {
-            CloseSignature();
+            found = await Task.Run(() => language.Signature(source, at.Line, at.Column));
+        }
+        catch (Exception ex) when (ex is InvalidOperationException or ArgumentException or IndexOutOfRangeException)
+        {
+            found = null;
+        }
+
+        AfterSignatureRead?.Invoke();
+        int caret = editor.CaretOffset;
+        bool stale = !signatures.Owns(mine) || caret < from || editor.Document.GetLocation(caret).Line != at.Line;
+        if (stale) return;   // a newer "(", a ")" or Escape, or the caret left the call meanwhile
+        if (found is not { } call)
+        {
+            HideSignature();
             return;
         }
 
@@ -354,7 +381,7 @@ public sealed partial class CodeEditor
         }
 
         if (call.Documentation.Length > 0) text.Inlines.Add(new System.Windows.Documents.Run("\n" + SongLanguage.Plain(call.Documentation)) { Foreground = MutedText });
-        CloseSignature();
+        HideSignature();
         signatureLine = at.Line;
         signaturePopup = PopupAtCaret(text, "Parameter help");
     }
@@ -366,6 +393,12 @@ public sealed partial class CodeEditor
     }
 
     private void CloseSignature()
+    {
+        signatures.Next();   // a help still being read is not shown after this
+        HideSignature();
+    }
+
+    private void HideSignature()
     {
         if (signaturePopup is null) return;
         signaturePopup.IsOpen = false;
@@ -811,6 +844,17 @@ public sealed partial class CodeEditor
             Action(fix.Label, () =>
             {
                 if (SongLanguage.ApplyFix(editor.Text, fix) is { } fixedText) TextReplaced?.Invoke(fixedText, fix.Label + ".");
+                else AssistStatus?.Invoke("The fix no longer fits the text: the problem is checked again.");
+            });
+        }
+
+        foreach (Fix other in d.Alternatives ?? [])
+        {
+            if (IsReadOnly) break;
+            Fix alternative = other;
+            Action(alternative.Label, () =>
+            {
+                if (SongLanguage.ApplyFix(editor.Text, alternative) is { } fixedText) TextReplaced?.Invoke(fixedText, alternative.Label + ".");
                 else AssistStatus?.Invoke("The fix no longer fits the text: the problem is checked again.");
             });
         }

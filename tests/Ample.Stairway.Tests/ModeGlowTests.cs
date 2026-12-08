@@ -8,14 +8,11 @@ public sealed class ModeGlowTests
     private static void OnSta(Action work)
     {
         Exception? failed = null;
-        Thread thread = new(() =>
+        WpfThread.Run(() =>
         {
             try { work(); }
             catch (Exception ex) { failed = ex; }
         });
-        thread.SetApartmentState(ApartmentState.STA);
-        thread.Start();
-        thread.Join();
         if (failed is not null) throw new InvalidOperationException("the STA work failed", failed);
     }
 
@@ -29,7 +26,13 @@ public sealed class ModeGlowTests
         ModeGlow.Attach(button, kind);
         Assert.False(ModeGlow.IsGlowing(button));
         button.IsChecked = true;
-        Assert.True(ModeGlow.IsAnimating(button));
+        Assert.True(ModeGlow.IsGlowing(button));
+        Assert.False(ModeGlow.IsAnimating(button), "nothing plays: the glow stands still");
+        if (kind == GlowKind.Fuse) ModeGlow.SetLevel(button, 0.5);
+        else ModeGlow.OnBeat(button, onBar: true, TimeSpan.FromSeconds(0.5));
+        Assert.True(ModeGlow.IsAnimating(button), "the music moves it");
+        ModeGlow.Idle(button);
+        Assert.False(ModeGlow.IsAnimating(button), "and it stands still again when the music stops");
         Assert.NotNull(button.Background);
         button.IsChecked = false;
         Assert.False(ModeGlow.IsGlowing(button));
@@ -55,11 +58,4 @@ public sealed class ModeGlowTests
         Assert.False(ModeGlow.IsGlowing(button));
         ModeGlow.ReducedMotionOverride = null;
     });
-
-    [Fact]
-    public void The_periods_are_slow_enough_to_be_subtle()
-    {
-        Assert.InRange(ModeGlow.FusePeriod.TotalSeconds, 1.5, 2.5);
-        Assert.Equal(1.0, ModeGlow.PulsePeriod.TotalSeconds);
-    }
 }

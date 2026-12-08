@@ -19,17 +19,13 @@ public enum GlowKind
 
 /// <summary>
 /// The glow behind the Fuse and Pulse buttons while their mode is on. It is a WPF animation on the opacity and the gradient of a brush only (the composition thread runs it: no timer, no redraw
-/// of the window, nothing on the audio thread) and it stops when the mode goes off. With reduced motion in Windows (<see cref="SystemParameters.ClientAreaAnimation"/> off) the glow is a still
-/// picture. The colours are resources of the theme (<c>FuseGlowHot</c>, <c>FuseGlowWarm</c>, <c>PulseGlowTeal</c>, <c>PulseGlowGreen</c> in App.xaml), with the colours below as the fallback.
+/// of the window, nothing on the audio thread) and it stops when the mode goes off. While nothing plays the glow stands still (an endless idle loop made the window compose
+/// 30 times a second for nothing); the music moves it (a swell on each beat, the level of the fire).
+/// With reduced motion in Windows (<see cref="SystemParameters.ClientAreaAnimation"/> off) the glow is a still picture.
+/// The colours are resources of the theme (<c>FuseGlowHot</c>, <c>FuseGlowWarm</c>, <c>PulseGlowTeal</c>, <c>PulseGlowGreen</c> in App.xaml), with the colours below as the fallback.
 /// </summary>
 public static class ModeGlow
 {
-    /// <summary>The period of the Fuse flicker.</summary>
-    public static readonly TimeSpan FusePeriod = TimeSpan.FromSeconds(2.0);
-
-    /// <summary>The period of the Pulse heartbeat (one beat a second).</summary>
-    public static readonly TimeSpan PulsePeriod = TimeSpan.FromSeconds(1.0);
-
     private static readonly ConditionalWeakTable<ToggleButton, Running> State = [];
 
     /// <summary>Gets or sets whether motion is reduced (set by a test; null reads the setting of Windows).</summary>
@@ -91,18 +87,18 @@ public static class ModeGlow
         brush.BeginAnimation(Brush.OpacityProperty, to);
     }
 
-    /// <summary>Nothing plays: the glow goes back to its idle animation.</summary>
+    /// <summary>Nothing plays: the glow goes back to its still picture.</summary>
     /// <param name="button">The button.</param>
     public static void Idle(ToggleButton button)
     {
         if (!State.TryGetValue(button, out Running? r) || !r.Musical) return;
-        Start(button, r.Kind);   // a new brush with the idle loops
+        Start(button, r.Kind);   // a new brush, standing still
     }
 
-    /// <summary>Gets whether the glow of the button runs an animation now (false when it stands still, for reduced motion, or is off).</summary>
+    /// <summary>Gets whether the glow of the button moves now: only while the music drives it (false while nothing plays, for reduced motion, or when it is off).</summary>
     /// <param name="button">The button.</param>
     /// <returns>True when a brush is animated.</returns>
-    public static bool IsAnimating(ToggleButton button) => State.TryGetValue(button, out Running? r) && r.Animated;
+    public static bool IsAnimating(ToggleButton button) => State.TryGetValue(button, out Running? r) && r.Animated && r.Musical;
 
     /// <summary>Gets whether the button shows a glow at all (still or moving).</summary>
     /// <param name="button">The button.</param>
@@ -121,15 +117,7 @@ public static class ModeGlow
                 new GradientStop(Colour(button, "FuseGlowHot", Color.FromRgb(0xFF, 0x4A, 0x1C)), 0.0),
                 new GradientStop(Colour(button, "FuseGlowWarm", Color.FromRgb(0xFF, 0xB3, 0x2E)), 1.0),
             ];
-            LinearGradientBrush fire = new(stops, 0) { Opacity = 0.55 };
-            if (animated)
-            {
-                // a slow flicker: the opacity rises and falls, and the hot stop drifts a little, so the colour seems to lick upward
-                fire.BeginAnimation(Brush.OpacityProperty, Loop(0.45, 0.85, FusePeriod));
-                stops[0].BeginAnimation(GradientStop.OffsetProperty, Loop(0.0, 0.45, TimeSpan.FromSeconds(FusePeriod.TotalSeconds * 1.3)));
-            }
-
-            brush = fire;
+            brush = new LinearGradientBrush(stops, 0) { Opacity = 0.55 };
         }
         else
         {
@@ -143,18 +131,6 @@ public static class ModeGlow
                 ],
                 Opacity = 0.6,
             };
-            if (animated)
-            {
-                // a heartbeat: a quick swell in a quarter of the beat, then a slow fade
-                DoubleAnimationUsingKeyFrames beat = new() { Duration = PulsePeriod, RepeatBehavior = RepeatBehavior.Forever };
-                beat.KeyFrames.Add(new EasingDoubleKeyFrame(0.25, KeyTime.FromPercent(0.0)));
-                beat.KeyFrames.Add(new EasingDoubleKeyFrame(0.9, KeyTime.FromPercent(0.25), new SineEase { EasingMode = EasingMode.EaseOut }));
-                beat.KeyFrames.Add(new EasingDoubleKeyFrame(0.25, KeyTime.FromPercent(1.0), new SineEase { EasingMode = EasingMode.EaseIn }));
-                Timeline.SetDesiredFrameRate(beat, 30);
-                ping.BeginAnimation(Brush.OpacityProperty, beat);
-                ping.BeginAnimation(RadialGradientBrush.RadiusXProperty, Loop(0.5, 0.8, PulsePeriod));
-            }
-
             brush = ping;
         }
 
@@ -197,18 +173,6 @@ public static class ModeGlow
         else if (inner is not null) host.Children.Add(new ContentPresenter { Content = inner });
         button.Content = host;
         return glow;
-    }
-
-    private static DoubleAnimation Loop(double from, double to, TimeSpan period)
-    {
-        DoubleAnimation animation = new(from, to, TimeSpan.FromSeconds(period.TotalSeconds / 2))
-        {
-            AutoReverse = true,
-            RepeatBehavior = RepeatBehavior.Forever,
-            EasingFunction = new SineEase { EasingMode = EasingMode.EaseInOut },
-        };
-        Timeline.SetDesiredFrameRate(animation, 30);   // a glow needs no more than this
-        return animation;
     }
 
     private static Color Colour(FrameworkElement owner, string key, Color fallback) => owner.TryFindResource(key) is Color c ? c : fallback;

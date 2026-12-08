@@ -165,14 +165,18 @@ public sealed partial class KodaArtTests
     private static void OnSta(Action body)
     {
         Exception? failure = null;
-        Thread thread = new(() =>
+        WpfThread.Run(() =>
         {
             try { body(); }
             catch (Exception exception) { failure = exception; }
         });
-        thread.SetApartmentState(ApartmentState.STA);
-        thread.Start();
-        thread.Join();
         if (failure is not null) throw new InvalidOperationException("The check on the STA thread failed.", failure);
     }
+
+    [Theory]
+    [InlineData(1 / 60.0, false)]   // the next frame of a 60 Hz screen: skipped
+    [InlineData(2 / 60.0, true)]    // the one after: drawn, so a 60 Hz screen draws Koda 30 times a second
+    [InlineData(0.030, true)]       // a frame a little early still counts
+    [InlineData(0.020, false)]
+    public void Koda_is_drawn_at_most_30_times_a_second(double since, bool drawn) => Assert.Equal(drawn, KodaView.DrawDue(10 + since, 10));
 }

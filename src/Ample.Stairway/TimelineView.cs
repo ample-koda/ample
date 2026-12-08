@@ -85,6 +85,7 @@ public sealed partial class TimelineView : FrameworkElement
     /// <summary>Initializes a new instance of the <see cref="TimelineView"/> class.</summary>
     public TimelineView()
     {
+        AddVisualChild(head);
         Focusable = true;
         ClipToBounds = true;
         FocusVisualStyle = null;
@@ -256,7 +257,60 @@ public sealed partial class TimelineView : FrameworkElement
     {
         if (playBar is null && bar is null) return;
         playBar = bar;
-        InvalidateVisual();
+        DrawBand();   // only the two play layers: a full render of every lane, clip name and curve on each frame made playing lag (perf review #12)
+        DrawHead();
+    }
+
+    /// <summary>How often the whole view was drawn (OnRender), for the test that playing moves only the play layers.</summary>
+    internal int FullRenders { get; private set; }
+
+    // three layers over what OnRender draws itself (the backgrounds, the grid lines, the loop and the slice): the played band, the clips and everything over them,
+    // and the playhead. The band stays under the clips as it always was, and playing redraws only the band and the playhead.
+    private readonly DrawingVisual band = new();
+    private readonly DrawingVisual above = new();
+    private readonly DrawingVisual head = new();
+
+    /// <inheritdoc/>
+    protected override int VisualChildrenCount => 3;
+
+    /// <inheritdoc/>
+    protected override Visual GetVisualChild(int index) => index switch
+    {
+        0 => band,
+        1 => above,
+        2 => head,
+        _ => throw new ArgumentOutOfRangeException(nameof(index)),
+    };
+
+    /// <summary>The played part of the lanes, from the start to the playhead, under the clips.</summary>
+    private void DrawBand()
+    {
+        using DrawingContext dc = band.RenderOpen();
+        double w = ActualWidth, h = ActualHeight;
+        if (playBar is not { } now || now <= 1 || w <= 0 || h <= 0) return;
+        double end = Math.Min(w, BarX(now - 1));
+        if (end > HeaderWidth) dc.DrawRectangle(Played, null, new Rect(HeaderWidth, RulerHeight, end - HeaderWidth, Math.Max(0, h - RulerHeight)));
+    }
+
+    /// <summary>The playhead line over the lanes and its mark on the ruler, over everything.</summary>
+    private void DrawHead()
+    {
+        using DrawingContext dc = head.RenderOpen();
+        double w = ActualWidth, h = ActualHeight;
+        if (playBar is not { } now || w <= 0 || h <= 0) return;
+        double x = BarX(now - 1);
+        if (x < HeaderWidth || x > w) return;
+        dc.DrawLine(Playhead, new Point(x, RulerHeight), new Point(x, h));
+        StreamGeometry mark = new();
+        using (StreamGeometryContext g = mark.Open())
+        {
+            g.BeginFigure(new Point(x - 5, RulerHeight - 8), true, true);
+            g.LineTo(new Point(x + 5, RulerHeight - 8), true, false);
+            g.LineTo(new Point(x, RulerHeight), true, false);
+        }
+
+        mark.Freeze();
+        dc.DrawGeometry(TextBrush, null, mark);
     }
 
     /// <summary>Selects a block by name (null: none) without raising <see cref="SelectionChanged"/>.</summary>
@@ -271,8 +325,16 @@ public sealed partial class TimelineView : FrameworkElement
     /// <inheritdoc/>
     protected override void OnRender(DrawingContext dc)
     {
+        FullRenders++;
+        DrawBand();   // the scroll, zoom or size may have changed: the play layers follow
+        DrawHead();
         double w = ActualWidth, h = ActualHeight;
-        if (w <= 0 || h <= 0) return;
+        if (w <= 0 || h <= 0)
+        {
+            using DrawingContext none = above.RenderOpen();
+            return;
+        }
+
         double dpi = VisualTreeHelper.GetDpi(this).PixelsPerDip;
         dc.DrawRectangle(Back, null, new Rect(0, 0, w, h));
         double areaWidth = Math.Max(0, w - HeaderWidth);
@@ -322,12 +384,11 @@ public sealed partial class TimelineView : FrameworkElement
             if (x2 > x1) dc.DrawRectangle(SliceBand, null, new Rect(x1, RulerHeight, x2 - x1, areaHeight));
         }
 
-        if (playBar is { } played && played > 1)
-        {
-            double end = Math.Min(w, BarX(played - 1));
-            if (end > HeaderWidth) dc.DrawRectangle(Played, null, new Rect(HeaderWidth, RulerHeight, end - HeaderWidth, areaHeight));
-        }
-
+        // the played band (its own layer) goes here; the clips and everything after them are drawn into the layer above it
+        dc.Pop();
+        using DrawingContext over = above.RenderOpen();
+        dc = over;
+        dc.PushClip(new RectangleGeometry(new Rect(HeaderWidth, RulerHeight, areaWidth, areaHeight)));
         for (int i = 0; i < lanes.Count; i++)
         {
             Lane lane = lanes[i];
@@ -354,12 +415,6 @@ public sealed partial class TimelineView : FrameworkElement
         }
 
         DrawControlLanes(dc, w, h);
-        if (playBar is { } now)
-        {
-            double x = BarX(now - 1);
-            if (x >= HeaderWidth && x <= w) dc.DrawLine(Playhead, new Point(x, RulerHeight), new Point(x, h));
-        }
-
         dc.Pop();
 
         if (IsKeyboardFocused && keyboardUsed) dc.DrawRectangle(null, SelectedPen, new Rect(1, 1, Math.Max(0, w - 2), Math.Max(0, h - 2)));   // the keyboard focus
@@ -391,24 +446,6 @@ public sealed partial class TimelineView : FrameworkElement
             LoopRange r = looped;
             double x1 = Math.Max(HeaderWidth, BarX(r.Start - 1)), x2 = Math.Min(w, BarX(r.End));
             if (x2 > x1) dc.DrawRectangle(LoopBar, null, new Rect(x1, RulerHeight - 6, x2 - x1, 6));
-        }
-
-        if (playBar is { } head)
-        {
-            double x = BarX(head - 1);
-            if (x >= HeaderWidth && x <= w)
-            {
-                StreamGeometry mark = new();
-                using (StreamGeometryContext g = mark.Open())
-                {
-                    g.BeginFigure(new Point(x - 5, RulerHeight - 8), true, true);
-                    g.LineTo(new Point(x + 5, RulerHeight - 8), true, false);
-                    g.LineTo(new Point(x, RulerHeight), true, false);
-                }
-
-                mark.Freeze();
-                dc.DrawGeometry(TextBrush, null, mark);
-            }
         }
 
         dc.Pop();
@@ -944,7 +981,7 @@ public sealed partial class TimelineView : FrameworkElement
     }
 
     // x of the left edge of a 0-based bar position (bar 1 starts at 0)
-    private double BarX(double bar0) => HeaderWidth + ((bar0 - scrollBars) * barWidth);
+    internal double BarX(double bar0) => HeaderWidth + ((bar0 - scrollBars) * barWidth);
 
     // the 0-based bar position under an x
     private double BarAt(double x) => scrollBars + ((x - HeaderWidth) / barWidth);
@@ -986,6 +1023,13 @@ public sealed partial class TimelineView : FrameworkElement
 
         shape.Freeze();
         return shape;
+    }
+
+    /// <summary>The box of a clip (a part of a lane) on the view, for tests.</summary>
+    internal Rect ClipBox(int lane, int part)
+    {
+        (int at, int length) = Placement(lane, part);
+        return ClipRect(lane, at, length);
     }
 
     private Rect ClipRect(int lane, int at, int length)
