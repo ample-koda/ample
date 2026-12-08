@@ -2,9 +2,11 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readdirSync, readFileSync } from 'node:fs';
 import { LIVE_CLASS, liveClassOf, whyNotLive, hasLocalPreview } from '../live-class.mjs';
+import { shippedTemplateIds } from '../../../tools/shipped-templates.mjs';
 
 const dir = new URL('../../../spec/templates/', import.meta.url);
-const templates = readdirSync(dir).filter((f) => f.endsWith('.json')).map((f) => ({ id: f.slice(0, -5), json: JSON.parse(readFileSync(new URL(f, dir), 'utf8')) }));
+// the templates the tree ships: a block that stays private (release-paths.txt) is not in the tables of the public files
+const templates = shippedTemplateIds().map((id) => ({ id, json: JSON.parse(readFileSync(new URL(`${id}.json`, dir), 'utf8')) }));
 
 test('every template has a live class and no stale entries remain', () => {
   const ids = templates.map((t) => t.id);

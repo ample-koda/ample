@@ -29,11 +29,11 @@ export const LIVE_PARAMETERS = {
   mixer: only('gains', 'pan', 'mutes', 'solos'),
   send: only('levels'),
   bus: only('gains', 'pan', 'gain', 'mute', 'solo'),
-  // made again in the browser (live chain, live-local.js): every knob re-renders the block, a moment after you stop
+  // made again in the browser (Fuse chain, live-local.js): every knob re-renders the block, a moment after you stop
   drums: { rebuild: '*' }, sampler: { rebuild: '*' }, cut: { rebuild: '*' }, fade: { rebuild: '*' }, shift: { rebuild: '*' }, reverse: { rebuild: '*' }, chop: { rebuild: '*' }, rewind: { rebuild: '*' }, scratch: { rebuild: '*' },
   click: { rebuild: '*' }, 'import-audio': { rebuild: '*' }, ambience: { rebuild: '*' }, join: { rebuild: '*' }, crossfade: { rebuild: '*' }, splitter: { rebuild: '*' },
   normalize: { rebuild: '*' }, autotune: { rebuild: '*' }, midi: { rebuild: '*' }, pitch: { rebuild: '*' }, vocoder: { rebuild: '*' }, trim: { rebuild: '*' }, silence: { rebuild: '*' }, stretch: { rebuild: '*' }, granular: { rebuild: '*' }, denoise: { rebuild: '*' }, sequencer: { rebuild: '*' }, synth: { rebuild: '*' }, piano: { rebuild: '*' }, bass: { rebuild: '*' }, guitar: { rebuild: '*' },
-  transpose: { rebuild: '*' }, chord: { rebuild: '*' }, quantize: { rebuild: '*' }, 'midi-humanize': { rebuild: '*' }, arpeggiator: { rebuild: '*' },
+  transpose: { rebuild: '*' }, chord: { rebuild: '*' }, quantize: { rebuild: '*' }, 'midi-humanize': { rebuild: '*' }, arpeggiator: { rebuild: '*' }, strum: { rebuild: '*' },
 };
 
 /** 'param' | 'rebuild' | 'offline' for one parameter of a block type. */

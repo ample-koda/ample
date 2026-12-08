@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { masterAudioBuffer, mixAudioBuffers, sendAudioBuffers } from '../clientside-mix.mjs';
 import { limiterAudio } from '../clientside-limiter.mjs';
+import { sameSamples, sameChannels } from './sample-compare.mjs';
 
 const audio = (left, right, sampleRate) => ({ sampleRate, channels: [Float32Array.from(left), ...(right ? [Float32Array.from(right)] : [])] });
 const close = (actual, expected, tolerance) => assert.ok(Math.abs(actual - expected) <= tolerance, `${actual} is not within ${tolerance} of ${expected}`);
@@ -24,6 +25,21 @@ test('bus applies its final gain and mute without dropping the input', async () 
   const source = [{ audio: audio([0.5], null, 48000), index: 0 }];
   close((await mixAudioBuffers(source, { gains: '0', busGain: '-6', mute: false })).channels[0][0], 0.5 * 10 ** (-6 / 20), 0.002);
   assert.equal((await mixAudioBuffers(source, { gains: '0', busGain: '0', mute: true })).channels[0][0], 0);
+});
+
+test('bus gain follows a curve as the build reads it (Q15 gains joined in a straight line) and a flat curve is the fixed gain', async () => {
+  const flat = Array.from({ length: 2000 }, () => 8000 / 32768), timing = { samplesPerBar: 1000, firstBar: 1 };
+  const run = async (busGain, extra = {}) => (await mixAudioBuffers([{ audio: audio(flat, null, 1000), index: 0 }], { gains: '0', busGain, timing, ...extra })).channels[0];
+  const plain = await run(undefined);
+  assert.deepEqual(await run('0'), plain);
+  assert.deepEqual(await run('auto(1:0, 3:0)'), plain);
+  assert.deepEqual(await run('auto(1:-6, 3:-6)'), await run('-6'));
+  // a quarter of the way from 0 to -6 dB: 32768 + trunc((16423 - 32768) * 250 / 1000) = 28682, so 8000 * 28682 / 32768 = 7002.44 (the build truncates to 7002)
+  const moving = await run('auto(1:0, 2:-6)');
+  close(moving[250] * 32768, 8000 * 28682 / 32768, 0.01);
+  close(moving[1500] * 32768, 8000 * 16423 / 32768, 0.01);
+  close((await run('auto(1:0, 2:-6)', { timing: { samplesPerBar: 1000, firstBar: 2 } }))[0] * 32768, 8000 * 16423 / 32768, 0.01);
+  assert.ok((await run('auto(1:0, 2:-6)', { mute: true })).every((v) => v === 0));
 });
 
 test('send returns separate dry through and attenuated send outputs', async () => {
@@ -54,8 +70,8 @@ test('master limits the full mix before slicing and keeps target advisory', asyn
   const expected = await limiterAudio(source, { ceiling: -6, release: 100, lookahead: 5 });
   const options = { limiter: '-6 dB', slice_from: '2', slice_to: '2', target: '-14 LUFS' };
   const result = await masterAudioBuffer(source, options, 240);
-  assert.deepEqual(result.channels[0], expected.channels[0].slice(8000, 16000));
-  assert.deepEqual((await masterAudioBuffer(source, { ...options, target: '-23 LUFS' }, 240)).channels, result.channels);
+  sameSamples(result.channels[0], expected.channels[0].slice(8000, 16000));
+  sameChannels((await masterAudioBuffer(source, { ...options, target: '-23 LUFS' }, 240)).channels, result.channels);
   assert.equal(await masterAudioBuffer(source, { enabled: 'off' }, 240), source);
   const controller = new AbortController(); controller.abort();
   await assert.rejects(masterAudioBuffer(source, options, 240, controller.signal), { name: 'AbortError' });

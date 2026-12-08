@@ -1,3 +1,4 @@
+import { stretchChannel } from './stretch-core.mjs';
 import { pause } from './yield-slice.mjs';
 import { barBeats } from './meter.mjs';
 import { panPoints } from './live-pan-auto.mjs';
@@ -46,6 +47,20 @@ async function stretchCurved(inputChannels, sampleRate, params, signal, { tempo,
   return out;
 }
 
+/** A float channel as the 16-bit values the worker reads. */
+const pcm16 = (input) => {
+  const pcm = new Int16Array(input.length);
+  for (let i = 0; i < input.length; i++) pcm[i] = Math.round(Math.max(-1, Math.min(1, input[i])) * (input[i] < 0 ? 32768 : 32767));
+  return pcm;
+};
+
+/** The fixed speed without a worker (the conformance render): the same values and steps as the worker path of processStretchChannels. */
+export function stretchChannelsHere(inputChannels, sampleRate, params) {
+  const speed = Number(params.speed ?? '100');
+  if (!Number.isFinite(speed)) throw new Error('Automated or invalid stretch speed uses the server renderer.');
+  return inputChannels.map((input) => stretchChannel(pcm16(input), speed, sampleRate));
+}
+
 export async function processStretchChannels(inputChannels, sampleRate, params, signal, { tempo = 120, firstBar = 1 } = {}) {
   if (Array.isArray(params.speed) || /^\s*(auto|lfo|env)\(/.test(String(params.speed ?? ''))) return stretchCurved(inputChannels, sampleRate, params, signal, { tempo, firstBar });
   const speed = Number(params.speed ?? '100');
@@ -59,11 +74,7 @@ export async function processStretchChannels(inputChannels, sampleRate, params, 
       signal?.addEventListener('abort', abort, { once: true });
       worker.onmessage = ({ data }) => data.error ? reject(new Error(data.error)) : resolve(data.channels.map((channel) => new Float32Array(channel)));
       worker.onerror = (event) => reject(new Error(event.message || 'The local stretch preview failed.'));
-      const channels = inputChannels.map((input) => {
-        const pcm = new Int16Array(input.length);
-        for (let i = 0; i < input.length; i++) pcm[i] = Math.round(Math.max(-1, Math.min(1, input[i])) * (input[i] < 0 ? 32768 : 32767));
-        return pcm;
-      });
+      const channels = inputChannels.map(pcm16);
       const buffers = channels.map((channel) => channel.buffer);
       worker.postMessage({ channels: buffers, speed, sampleRate }, buffers);
     });

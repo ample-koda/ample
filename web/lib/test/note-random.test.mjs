@@ -4,7 +4,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { sha256 } from '../sha256.mjs';
-import { SCALES, below, drawBits, explicitKey, forkKey, hex, rootKey, stableKey, tryChord, tryRoot } from '../note-random.mjs';
+import { SCALES, below, chanceHit, drawBits, explicitKey, forkKey, hex, rootKey, stableKey, tryChord, tryRoot } from '../note-random.mjs';
 
 const dir = path.join(path.dirname(fileURLToPath(import.meta.url)), '../../../spec-tests/note-pipelines');
 const vectors = JSON.parse(fs.readFileSync(path.join(dir, 'seeds.json'), 'utf8'));
@@ -66,4 +66,12 @@ test('scales, roots and chord symbols', () => {
   assert.deepEqual(tryChord('Bbmaj7'), { root: 10, intervals: [0, 4, 7, 11] });
   assert.equal(tryChord('H'), null);
   assert.equal(tryChord('Amaj9x'), null);
+});
+
+test('chanceHit gives the golden pattern and the edges (the C# twin has the same test)', () => {
+  const key = explicitKey(7);
+  let half = '';
+  for (let i = 0; i < 16; i++) half += chanceHit(key, 'chance.note', `a${i}`, 1, 2) ? '1' : '0';
+  assert.equal(half, '1100110011000010');
+  for (let i = 0; i < 64; i++) { assert.ok(chanceHit(key, 'x', `a${i}`, 1, 1)); assert.ok(!chanceHit(key, 'x', `a${i}`, 0, 1)); }
 });

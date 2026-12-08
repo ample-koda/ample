@@ -12,7 +12,8 @@ const fallback = (reason) => ({ kind: 'fallback', local: false, reason });
 
 /**
  * Which renderer sounds `note` for the routed instrument `route` ({ node, chain } from resolveRollInstrument).
- * kind is 'synth' | 'piano' | 'bass' | 'sampler' | 'guitar' | 'pitched-set' | 'llama' (the Delay Llama voice) | 'gm' (server SoundFont) | 'fallback' (sketch voice, shown as approximate).
+ * kind is 'synth' | 'piano' | 'bass' | 'sampler' | 'sampler2' (a sampler with sections)
+ * | 'guitar' | 'pitched-set' | 'llama' (the Delay Llama voice) | 'gm' (server SoundFont) | 'fallback' (sketch voice, shown as approximate).
  * Keep in step with ample/docs/clientside-preview/inventory.md.
  */
 export function selectPreviewVoice(route, note = {}) {
@@ -24,7 +25,8 @@ export function selectPreviewVoice(route, note = {}) {
   const humanize = Number(params.humanize || 0) !== 0;
   if (tpl === 'gm') return { kind: 'gm', local: false, reason: 'server-soundfont' };
   if (tpl === 'synth') return { kind: 'synth', local: true };
-  if (tpl === 'sampler') return { kind: 'sampler', local: true };
+  // a sampler 2.0 plays the slice or zone of the key through the twin of the 2.0 engine, a plain sampler through the 1.x renderer
+  if (tpl === 'sampler') return { kind: route.node.hasSections ? 'sampler2' : 'sampler', local: true };
   if (tpl === 'piano' && (!params.set || params.set === 'felt-piano') && !humanize) return { kind: 'piano', local: true };
   if (tpl === 'bass' && (!params.set || params.set === 'analog-808') && !humanize && (!params.pattern || params.pattern === 'bass-A')) return { kind: 'bass', local: true };
   if (tpl === 'guitar' || tpl === 'piano' || tpl === 'bass') {
@@ -122,4 +124,11 @@ export function createLatencyProbe(keep = 200) {
       return { count: list.length, p50: at(0.5), p95: at(0.95), max: list[list.length - 1], withinBudget: at(0.95) <= latencyBudget(real) };
     },
   };
+}
+
+/** The `channels` parameter of an instrument applied to an audition, as the song preview does: mono averages left and right, stereo doubles a mono voice. */
+export function foldChannels(channels, mode) {
+  if (mode === 'mono' && channels.length > 1) return [Float32Array.from(channels[0], (v, i) => (v + channels[1][i]) * 0.5)];
+  if (mode === 'stereo' && channels.length === 1) return [channels[0], channels[0]];
+  return channels;
 }

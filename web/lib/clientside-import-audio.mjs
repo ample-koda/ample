@@ -1,16 +1,14 @@
-import { curveOf, placeLoop, samplesOf, splitSeam } from './loop-place.mjs';
+import { curveOf, placeLoop, samplesOf, secondsOf as seconds, splitSeam } from './loop-place.mjs';
+import { roundEven } from './fixed-math.mjs';
 
-const seconds = (text) => {
-  const value = Number.parseFloat(String(text ?? '').trim().replace(/s$/i, '').trim());
-  return Number.isFinite(value) && value >= 0 ? value : null;
-};
-
-const signedOffset = (text, samplesPerBar, sampleRate) => {
-  const value = String(text ?? '').trim().replace(/^([\d.+-]+).*$/, '$1');
-  const amount = Number.parseFloat(value);
-  if (!Number.isFinite(amount)) return 0;
-  return /beats?$/i.test(String(text ?? '').trim()) ? Math.round(amount * samplesPerBar / 4) : Math.round(amount * sampleRate);
-};
+/** The shift of `offset` in samples (twin of ImportAudio.TakeOf): seconds ("1.5", "1.5s") or beats ("2 beats"), quotes and all; not a number gives 0. */
+export function signedOffset(text, samplesPerBar, sampleRate, beatsPerBar = 4) {
+  const shift = String(text ?? '').trim().replace(/^"+|"+$/g, '');
+  const number = /^[\d.+-]*/.exec(shift)[0];
+  if (!/^[+-]?(\d+\.?\d*|\.\d+)$/.test(number)) return 0;
+  const amount = Number(number);
+  return /beats?$/i.test(shift) ? roundEven(amount * samplesPerBar / beatsPerBar) : roundEven(amount * sampleRate);
+}
 
 /**
  * Places decoded project audio on the song timeline the way ImportAudioRenderer does: crop, offset, and a loop with the crossfade, its curve and the intro and outro of loop_start and loop_end (issue 79).
@@ -20,18 +18,18 @@ export function placeImportedPorts(audio, params, samplesPerBar, totalBars, rang
   if (!audio.channels.length || audio.channels.some((channel) => channel.length !== audio.channels[0].length)) throw new Error('The imported audio channels are not aligned.');
   const firstBar = range?.firstBar || 1, bars = range?.bars || totalBars;
   const length = Math.max(0, samplesPerBar * bars), inputLength = audio.channels[0].length;
-  const from = Math.min(inputLength, Math.round((seconds(params.start) || 0) * sampleRate));
-  const requestedEnd = seconds(params.end), to = requestedEnd && requestedEnd > 0 ? Math.min(inputLength, Math.round(requestedEnd * sampleRate)) : inputLength;
+  const from = Math.min(inputLength, roundEven((seconds(params.start) || 0) * sampleRate));
+  const requestedEnd = seconds(params.end), to = requestedEnd && requestedEnd > 0 ? Math.min(inputLength, roundEven(requestedEnd * sampleRate)) : inputLength;
   const source = audio.channels.map((channel) => channel.subarray(from, Math.max(from, to)));
   const keptLength = source[0].length;
   const loop = params.loop === 'on';
   const crossfade = loop ? Math.min(samplesOf(params.crossfade, sampleRate, samplesPerBar, beatsPerBar) ?? 0, 10 * sampleRate) : 0;
   // loop_start and loop_end (seconds in the file): what lies before repeats never (an intro), what lies after plays once at the end of the block
   const loopStart = seconds(params.loop_start), loopEnd = seconds(params.loop_end);
-  const loopFrom = loopStart === null ? 0 : Math.min(keptLength, Math.max(0, Math.round(loopStart * sampleRate) - from));
-  const rawTo = loopEnd && loopEnd > 0 ? Math.min(keptLength, Math.max(0, Math.round(loopEnd * sampleRate) - from)) : -1;
+  const loopFrom = loopStart === null ? 0 : Math.min(keptLength, Math.max(0, roundEven(loopStart * sampleRate) - from));
+  const rawTo = loopEnd && loopEnd > 0 ? Math.min(keptLength, Math.max(0, roundEven(loopEnd * sampleRate) - from)) : -1;
   const loopTo = rawTo > loopFrom ? rawTo : -1;
-  const offset = (firstBar - partAt) * samplesPerBar - signedOffset(params.offset, samplesPerBar, sampleRate);
+  const offset = (firstBar - partAt) * samplesPerBar - signedOffset(params.offset, samplesPerBar, sampleRate, beatsPerBar);
   const seam = new Uint8Array(length), curve = curveOf(params.crossfade_curve);
   const channels = source.map((channel, index) => placeLoop(channel, { offset, length, loop, crossfade, curve, loopFrom, loopTo, seam: index === 0 ? seam : null }));
   return { audio: { sampleRate, channels }, seam };

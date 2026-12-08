@@ -1,10 +1,16 @@
 // Conformance of the browser implementations against the server's renders (local-preview chunk 6.5). Pure and node-safe: reads web/lib/dsp-vectors.json (made by tools/gen-dsp-vectors.mjs from the
 // real engine), renders the same input through the offline JS port, and measures the distance. The live graph is measured the same way in the browser (spec-tests/parity/dsp-conformance.spec.ts).
-import { readFileSync } from 'node:fs';
-import { PARITY_REFERENCES, testSignal, CONFORMANCE_SECONDS, blockOf } from './dsp-references.mjs';
+import { readFileSync, existsSync } from 'node:fs';
+import { PARITY_REFERENCES, OFFLINE_REFERENCES, testSignal, CONFORMANCE_SECONDS, CONFORMANCE_TEMPO, blockOf } from './dsp-references.mjs';
 
 /** The vectors file: { cases: { type: { params, tempo, sampleRate, frames, channels: [base64 Int16] } } }. */
 export function loadVectors(file = new URL('./dsp-vectors.json', import.meta.url)) { return JSON.parse(readFileSync(file, 'utf8')); }
+
+/** The sections of a template (spec/templates/<block>.json), for the twins of the 2.0 blocks that read sections; undefined when the block has none. */
+export function sectionSpecs(block) {
+  const file = new URL(`../../spec/templates/${block}.json`, import.meta.url);
+  return existsSync(file) ? JSON.parse(readFileSync(file, 'utf8')).sections : undefined;
+}
 
 /** The server's output of one case as Float32 channels (16-bit values / 32768). */
 export function serverChannels(entry) {
@@ -25,31 +31,99 @@ export function deviationDb(server, candidate, rate, skip = 0.05) {
     const a = candidate[Math.min(c, candidate.length - 1)], b = server[c];
     for (let i = first; i < b.length; i++) { const d = (a[i] ?? 0) - b[i]; difference += d * d; energy += b[i] * b[i]; }
   }
-  return energy > 0 ? 10 * Math.log10(Math.max(difference, 1e-20) / energy) : NaN;
+  if (energy > 0) return 10 * Math.log10(Math.max(difference, 1e-20) / energy);
+  return difference > 0 ? Infinity : -Infinity;   // a silent server: only silence matches it
+}
+
+/**
+ * The input of an effect case as the build hands it over: the vectors build `import-audio src at 1 for 1`, so the block gets the signal and silence to the
+ * end of the bar. A block that looks ahead (autotune, a frame of 2048) or measures the whole take treats the end of the signal by what follows, so every
+ * reference gets this take, never the bare signal; the result is cut back to the frames of the vector.
+ */
+export function buildTake(input, tempo) {
+  const bar = Math.floor(4 * 60 * input.sampleRate * 1000 / Math.round(tempo * 1000)), length = Math.max(bar, input.channels[0].length);
+  return { sampleRate: input.sampleRate, channels: input.channels.map((c) => { const take = new Float32Array(length); take.set(c); return take; }) };
 }
 
 /** Offline JS port against the server for every vector: { type: deviationDb }. */
 export async function offlineDeviations(vectors = loadVectors()) {
   const out = {};
   for (const [type, entry] of Object.entries(vectors.cases)) {
-    const reference = PARITY_REFERENCES[blockOf(type)];
+    const reference = PARITY_REFERENCES[blockOf(type)] ?? OFFLINE_REFERENCES[blockOf(type)];
     if (!reference) continue;
-    const input = quantizedInput();
-    const result = await reference({ sampleRate: input.sampleRate, channels: input.channels.map((c) => c.slice()) }, entry.params, entry.tempo);
-    out[type] = deviationDb(serverChannels(entry), result.channels, entry.sampleRate);
+    const audio = buildTake(quantizedInput(), entry.tempo ?? CONFORMANCE_TEMPO);
+    const result = await reference(audio, entry.params, entry.tempo, 1, { specs: sectionSpecs(blockOf(type)), seed: entry.seed });
+    const server = serverChannels(entry);
+    out[type] = deviationDb(server, result.channels.map((c) => c.subarray(0, server[0].length)), entry.sampleRate);
   }
   return out;
 }
 
 /**
  * How far each implementation may be from the server, in dB (the measured distance 2026-11-12 plus about 3 dB). A test fails when a port gets worse than this; when one gets better, lower the limit.
- * offline: the JS port of "Build and play preview"; live: the Web Audio graph or worklet of the live chain.
+ * offline: the JS port of "Build and play preview"; live: the Web Audio graph or worklet of the Fuse chain.
  */
 export const OFFLINE_LIMITS_DB = {
-  'reverb~decimals': -78, 'gate~decimals': -117, 'limiter~decimals': -78, 'deesser~decimals': -56, 'eq~decimals': -56,
-  'filter~decimals': -57, 'compressor~decimals': -72, 'delay~decimals': -82, 'distortion~decimals': -71, 'chorus~decimals': -73,
+  // the plain synth twin (synth-one.mjs) is exact: one bit of 16 is -96 dB
+  'synth~one-saw': -150, 'synth~one-sine-detune': -150, 'synth~one-square-release': -150, 'synth~one-triangle-cutoff': -150, 'synth~one-noise': -150,
+  'synth~one-cutoff-curve': -150, 'synth~one-cutoff-decimal-curve': -150, 'synth~one-gain-curve': -150, 'synth~one-gain-loud': -150, 'synth~one-off': -150,
+  'reverb~decimals': -78, 'reverb~curves': -78, 'delay~curves': -72, 'gate~decimals': -117, 'limiter~decimals': -78, 'deesser~decimals': -56, 'eq~decimals': -56,
+  'eq~curve': -56, 'peq~curve': -56, 'peq~q': -56, 'filter~curves': -50, 'filter~vowel': -56, 'filter~depth': -56, 'deesser~curve': -50,   // curves step 5
+  'filter~decimals': -57, 'compressor~decimals': -72, 'compressor~curves': -60, 'gate~curves': -60,
+  'duck': -78, 'duck~curves': -78, 'trim~curve': -200, 'granular': -80, 'granular~curves': -78, 'distortion~tone-curve': -72,   // curves step 8 (part 3)
+  convolution: -82, 'convolution~flat': -82, 'convolution~curves': -84, 'sampler~gain': -150, 'sampler~gain-flat': -150, 'sampler~gain-curve': -150,   // step 4d
+  // the felt piano twin is only close (its curve is checked against the build as a level ratio in curves-step4d.test.mjs); the sequencer twin plays the
+  // integer tones of the build (review 3 of #2023: before, it was about 41 dB quieter)
+  'piano~gain': -9, 'piano~gain-flat': -9, 'piano~gain-curve': -9, 'sequencer~gain': -200, 'sequencer~gain-flat': -200, 'sequencer~gain-curve': -200,
+  'delay~decimals': -82, 'distortion~decimals': -71, 'chorus~decimals': -73,
   'flanger~decimals': -71, 'phaser~decimals': -67, 'pan~decimals': -78, 'width~decimals': -79, 'volume~decimals': -76,
-  'pan~decimalcurve': -78, 'volume~decimalcurve': -74,
+  'pan~decimalcurve': -78, 'volume~decimalcurve': -74, 'width~curve': -80, 'volume~lrcurve': -72, 'distortion~curves': -40, 'tremolo~curves': -80,
+  'ringmod~curves': -80, scratch: -90, 'scratch~curves': -90, 'chorus~curves': -75, 'flanger~curves': -72, 'phaser~curves': -55,
   reverb: -70, gate: -60, limiter: -78, deesser: -50, eq: -55, peq: -80, filter: -55, compressor: -70, delay: -75, distortion: -70, chorus: -77, flanger: -70, phaser: -60, pan: -75, width: -75, volume: -70, tremolo: -75,
-  'chorus~deep': -74, 'volume~auto': -75, 'volume~fadeout': -75, 'volume~fadein': -75, 'volume~lfo': -70, 'volume~fractional': -68, 'delay~odd': -75, 'filter~highpass': -54, 'filter~sweep': -66, 'filter~resonant': -86, 'filter~slope24': -86, 'pan~lfo': -78, 'pan~auto': -78,
+  ringmod: -81, 'ringmod~alien': -83, 'ringmod~radio': -87,
+  // 2026-12-07 audit of the 1.x twins without vectors: the bitcrusher is integer for integer; the bass limit is set from the first measured run
+  bitcrusher: -150, 'bitcrusher~crushed': -150, bass: -237.1, 'bass~gain': -231.1,   // measured -240.1 and -234.1 dB, + 3 (batch 4, 2026-12-08)
+  guitar: -53.7, 'guitar~power': -49.5,   // measured -56.7 and -52.5 dB, + 3 (batch 3, 2026-12-08)
+  'guitar~gain-curve': -53.3,   // measured -56.3 dB, + 3 (batch 4, 2026-12-08)
+  autotune: -85.6, 'autotune~psola': -85.9, chop: -229.9, 'chop~pattern': -86, rewind: -91.2, 'rewind~back': -91.3,   // measured + 3 (batch 4, 2026-12-08)
+  pitch: -95.4, 'pitch~granular': -95.1, 'pitch~curve': -82.9, stretch: -95.6, 'stretch~slow': -90.7, 'stretch~curve': -92.8, vocoder: -84.8, 'vocoder~shift': -81.2,   // measured + 3 (batch 4, 2026-12-08)
+  click: -216.2, 'click~off-four': -223.2, 'import-audio': -232.2, 'import-audio~crop-offset': -229.7, 'import-audio~stereo-loop': -229.5, 'import-audio~resample': -207.8,
+  ambience: -232.2, 'ambience~short': -231.6, 'ambience~stereo': -229.2,   // measured + 3 (batch 6, 2026-12-08)
+  'width~image': -80,
+  normalize: -80, 'normalize~limit-on': -150, 'normalize~limit-max-gain': -150,
+  'gate~ratio-knee': -100, 'gate~hysteresis-ahead': -100, 'gate~rms-link-mix': -100, 'gate~key-curve': -100,
+  'limiter~gain-knee': -70, 'limiter~true-peak-clip': -70, 'limiter~auto-link-mix': -70, 'limiter~key-slow': -70,
+  'peq~slopes': -87, 'peq~bandpass-tilt': -74, 'peq~bands78-midside': -85, 'peq~dynamic': -85, 'peq~band-curve': -86,
+  'peq~linear': -80, 'peq~linear-midside': -80, 'peq~linear-curve': -80, 'peq~linear-dynamic': -80, 'eq~shapes': -80, 'eq~mid-curve': -70,
+  'compressor~knee': -79, 'compressor~mode-nectar': -200, 'compressor~reduction-db': -200, 'compressor~knee-db': -200, 'compressor~knee-linear': -200,
+  'compressor~mode-nectar-hard': -200, 'compressor~mode-nectar-hard-sections': -74,
+  'compressor~mode-nectar-sections': -74, 'compressor~rms-link': -74, 'compressor~ahead-hold': -68, 'compressor~midside-mix': -91, 'compressor~expand-range': -91,
+  'chorus~voices': -84, 'chorus~sine-feedback': -82, 'chorus~synced-saw': -82, 'chorus~random-rate': -83, 'chorus~square-negative': -82,
+  'reverb~spring': -84, 'reverb~hall-colour': -85, 'reverb~early-width': -86, 'reverb~modulation': -85, 'reverb~freeze': -85, 'reverb~tone': -85,
+  'reverb~chamber-mixcurve': -81, 'reverb~nectar': -90, 'reverb~nectar-large': -89, 'reverb~nectar-dark': -90,
+  'synth~tie-off-grid-legacy': -78, 'synth~tie-off-grid-join': -78,
+  'synth~fm-algorithm5': -86, 'synth~fm-algorithm4': -83, 'synth~fm-drawn': -86, 'synth~fm-high': -86, 'synth~fm-modulated': -80, 'synth~fm-coarse-fine': -86,
+  'synth~osc-wavetable-file': -80, 'synth~osc-sample-file': -76, 'synth~fm-files': -76,
+  'synth~osc-sample-file-48k': -76, 'synth~osc-sample-file-22k': -76, 'synth~fm-sample-file-48k': -76,
+  'synth~osc-sample-file-96k-high': -76, 'synth~fm-sample-file-22k-high': -76, 'synth~random-sources': -85,
+  'synth~fm-link-types': -78, 'synth~fm-waves-keys': -87, 'synth~fm-filters': -83, 'synth~fm-mod-targets': -78, 'synth~filter-curves': -82, 'synth~controllers': -85,
+  'sampler~sfz-rand': -150, 'sampler~sfz-stereo': -150, 'sampler~sfz-voice': -90, 'sampler~sfz-controllers': -150,
+  'sampler~shaper-soft': -150, 'sampler~shaper-mod': -150,
+  'sampler~shaper-fold': -150, 'sampler~shaper-bits': -150, 'sampler~shaper-after': -150, 'sampler~shaper-level': -150, 'sampler~sfz-controllers-shaper': -150,
+  'sampler~sfz': -150, 'sampler~sfz-groups': -150, 'sampler~zone-loop': -150, 'sampler~loop': -150, 'sampler~filter': -150, 'sampler~pan': -150, 'sampler~tracking': -150,
+  'sampler~formant-keep': -150, 'sampler~formant-keep-loop': -150,
+  'sampler~tune': -150, 'sampler~tune-slices': -150, 'sampler~slices-transients': -150, 'sampler~slices-transients-count': -150,
+  'synth~nectar-right-phase': -80, 'synth~nectar-right-detune': -80, 'synth~nectar-right-random': -80, 'synth~nectar-quality': -80, 'synth~nectar-am': -80,
+  'synth~nectar-dc-block': -80, 'synth~nectar-note-start': -80, 'synth~nectar-curves': -80,
+  'synth~nectar-svf': -80, 'synth~nectar-fast': -80,
+  'synth~nectar-note-end': -80, 'synth~nectar-env-law': -80,
+  'sampler~zones': -150, 'sampler~fit-resample': -150, 'sampler~fit-keep-pitch': -150, 'sampler~region-reverse': -150,
+  'sampler~loop-forward': -150, 'sampler~loop-backward': -150, 'sampler~slices': -150, 'sampler~slices-points': -150,
+  'sampler~release-sample': -150, 'sampler~choke-self': -150, 'sampler~amp-envelope': -150, 'sampler~mod-targets': -150,
+  'sampler~zone-groups': -150, 'sampler~zone-group-names': -150, 'sampler~choke-group-self': -150, 'sampler~nectar-env-law': -150,
+  'delay~freeze': -86, 'delay~modes': -84, 'delay~cross-count': -86, 'delay~inverted': -86, 'delay~alternate': -86, 'delay~mono': -87,
+  'delay~loop': -86, 'delay~wobble-duck': -85, 'delay~synced': -88, 'delay~taps': -85, 'delay~taps-pitch': -80,
+  'chorus~deep': -74, 'volume~auto': -75, 'volume~fadeout': -75, 'volume~fadein': -75,
+  'volume~lfo': -70, 'volume~fractional': -68, 'delay~odd': -75,
+  'filter~highpass': -54, 'filter~sweep': -66, 'filter~resonant': -86, 'filter~slope24': -86, 'pan~lfo': -78, 'pan~auto': -78,
 };

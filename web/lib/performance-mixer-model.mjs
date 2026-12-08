@@ -188,7 +188,7 @@ export function createSession() {
 
 /**
  * The performance mixer without DOM or store: deps = { nodes() -> [{ id, params }], preview(block, name, value)
- * (the live chain), revert(block, name) (optional: the song's value plays again),
+ * (the Fuse chain), revert(block, name) (optional: the song's value plays again),
  * edit(ops) -> Promise<boolean> }. performSet is heard through preview at once; the song is edited only by
  * performApply, as one edit() call.
  */
@@ -225,7 +225,7 @@ export function createPerformMixer({ session = createSession(), nodes, preview, 
       return true;
     },
     /**
-     * The sound follows the session again after the song changed under it (the live chain drops its preview of a block
+     * The sound follows the session again after the song changed under it (the Fuse chain drops its preview of a block
      * whose song values changed; pushed twice because the first push meets that).
      */
     resync() {

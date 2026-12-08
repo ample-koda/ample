@@ -29,7 +29,7 @@ export function kindOf(type, template) {
   if (cat === 'Lyrics' || cat === 'Direction') return 'data';
   if (!hasAudioOut) return outs.some((p) => p.type === 'text' || p.type === 'data') ? 'data' : 'unknown';
   // an audio producer: a source when nothing audio comes in, an effect when something does
-  return ins.some((p) => p.type === 'audio') ? 'chain' : 'source';
+  return ins.some((p) => p.type === 'audio' && p.name !== 'key') ? 'chain' : 'source';   // a key (sidechain) input does not make an effect
 }
 
 const portNumber = (name) => { const m = /(\d+)$/.exec(name || ''); return m ? Number(m[1]) : 0; };

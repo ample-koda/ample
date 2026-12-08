@@ -18,8 +18,10 @@ test('imported audio accepts beat offsets and extracts a selected arrangement ra
 
 test('loop crossfade blends the start of each repeat with the tail of the one before; the first pass plays plain, as the server does', () => {
   const result = placeImportedAudio(audio([0.1, 0.2, 0.3, 0.4], null, 1), { loop: 'on', crossfade: '2s' }, 4, 2, null, 1, 1);
-  const near = (got, want) => got.forEach((v, i) => assert.ok(Math.abs(v - want[i]) < 1e-6, `${i}: ${v} against ${want[i]}`));
+  // a blend is a 16-bit value, as AudioCut.Blend rounds it: within half a step of the exact mix and on the grid of 1/32768
+  const near = (got, want) => got.forEach((v, i) => assert.ok(Math.abs(v - want[i]) <= 0.5 / 32768 + 1e-9, `${i}: ${v} against ${want[i]}`));
   near(result.channels[0], [0.1, 0.2, 0.31543219, 0.33784927, 0.31543219, 0.33784927, 0.31543219, 0.33784927]);
+  result.channels[0].slice(2).forEach((v) => assert.ok(Number.isInteger(v * 32768), `${v} is a 16-bit value`));
 });
 
 test('the ports of a loop: body is the loop without its seam, region only the seam, and together they are the sound (issue 79)', () => {

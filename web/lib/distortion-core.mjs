@@ -28,6 +28,7 @@ export class DistortionCore {
     this.level = 10 ** (read(params.level, 0, -24, 12) / 20);
     this.mix = read(params.mix, 100, 0, 100) / 100;
     this.bypass = params.enabled === 'off';
+    this.curves = null;   // { drive (dB), level (dB), tone (Hz), mix (percent) } per sample of the render, set by the offline preview for a curve on them
   }
 
   /** Reads ins[channel][i] and writes outs[channel][i] for i in [from, to); channels are independent. */
@@ -36,8 +37,19 @@ export class DistortionCore {
       const x = ins[c], y = outs[c];
       if (this.bypass) { if (y !== x) for (let i = from; i < to; i++) y[i] = x[i]; continue; }
       let previous = this.previous[c], low = this.low[c];
-      const { gain, hard, alpha, level, mix } = this;
+      const { hard, curves } = this;
+      let { gain, level, mix, alpha } = this, lastDrive = NaN, lastTone = NaN;
       for (let i = from; i < to; i++) {
+        if (curves?.drive) {
+          const centi = clamp(Math.round(curves.drive[i] * 100), 0, 3600);
+          if (centi !== lastDrive) { lastDrive = centi; gain = 1; for (let left = centi / 100; left > 0; left -= 12) gain *= 10 ** (Math.min(left, 12) / 20); }
+        }
+        if (curves?.level) level = 10 ** (clamp(Math.round(curves.level[i] * 100), -2400, 1200) / 100 / 20);
+        if (curves?.mix) mix = curves.mix[i] / 100;
+        if (curves?.tone) {
+          const centi = clamp(Math.round(curves.tone[i] * 100), 50000, 1600000);
+          if (centi !== lastTone) { lastTone = centi; alpha = cutoffAlpha(centi / 100, this.rate); }
+        }
         const now = x[i];
         let shaped = 0;
         for (let k = 1; k <= 4; k++) shaped += shape((previous + (now - previous) * k / 4) * gain, hard);

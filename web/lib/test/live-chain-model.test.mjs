@@ -23,8 +23,27 @@ test('a mixer sums its lanes and a shared source appears once', () => {
   assert.deepEqual(plan.items[2].inputs, [{ from: 'piano', lane: 0 }, { from: 'bass', lane: 2 }]);
 });
 
+test('a bitcrusher with a curve on bits or downsample and a synth with a detune curve play their built takes', () => {
+  const crush = (params) => [node('piano', 'piano'), { id: 'c', tpl: 'bitcrusher', params }];
+  const takeWith = (id) => (id === 'c' ? 'tc' : takeOf(id));
+  assert.deepEqual(planChain({ nodes: crush({ bits: '6' }), links: [link('piano', 'c')], target: 'c', takeOf: takeWith }).items.map((i) => [i.id, i.kind]), [['piano', 'source'], ['c', 'effect']]);
+  assert.deepEqual(planChain({ nodes: crush({ downsample: 'lfo(2, 1, 8)' }), links: [link('piano', 'c')], target: 'c', takeOf: takeWith }).items.map((i) => [i.id, i.kind]), [['c', 'source']]);
+  const nodes = [{ id: 'clip', tpl: 'midi-clip', params: {} }, { id: 'lead', tpl: 'synth', params: { detune: 'auto(1:0, 3:20)' } }];
+  const plan = planChain({ nodes, links: [{ from: 'clip', to: 'lead', type: 'midi', inName: 'notes' }], target: 'lead', takeOf: (id) => (id === 'lead' ? 'tl' : undefined) });
+  assert.deepEqual(plan.items.map((i) => [i.id, i.kind]), [['lead', 'source']]);
+});
+
+test('a bus whose gain follows a curve plays its built take', () => {
+  const bus = (gain) => [node('piano', 'piano'), { id: 'b', tpl: 'bus', params: { gain } }, node('lim', 'compressor')];
+  const links = [link('piano', 'b', 'in1'), link('b', 'lim')];
+  assert.deepEqual(planChain({ nodes: bus('-6'), links, target: 'lim', takeOf }).items.map((i) => [i.id, i.kind]), [['piano', 'source'], ['b', 'sum'], ['lim', 'effect']]);
+  const curved = planChain({ nodes: bus('auto(1:-12, 3:0)'), links, target: 'lim', takeOf: (id) => (id === 'b' ? 'tb' : takeOf(id)) });
+  assert.deepEqual(curved.items.map((i) => [i.id, i.kind]), [['b', 'source'], ['lim', 'effect']]);
+});
+
 test('unbuilt sources, loops and unconnected effects say why', () => {
-  assert.match(planChain({ nodes: [node('drums', 'drums'), node('d', 'delay')], links: [link('drums', 'd')], target: 'd', takeOf }).reason, /Build drums first/);
+  // the short refusal, nothing after it (#2052)
+  assert.equal(planChain({ nodes: [node('drums', 'drums'), node('d', 'delay')], links: [link('drums', 'd')], target: 'd', takeOf }).reason, 'Build drums first.');
   assert.match(planChain({ nodes: [node('a', 'delay'), node('b', 'delay')], links: [link('a', 'b'), link('b', 'a')], target: 'a', takeOf }).reason, /loop/);
   assert.match(planChain({ nodes: [node('d', 'delay')], links: [], target: 'd', takeOf }).reason, /no sound coming in/);
 });
@@ -257,4 +276,91 @@ test('effects chained by their render ports work on one sound: eq -> pan -> bus 
   const order = plan.items.map((i) => i.id);
   assert.ok(order.indexOf('tone') < order.indexOf('seat') && order.indexOf('seat') < order.indexOf('ens'), order.join(' '));
   assert.deepEqual(plan.items.find((i) => i.id === 'seat').inputs, [{ from: 'tone', lane: 0 }]);
+});
+
+test('a compressor with mode nectar, reduction db or a knee plays its built take; a plain or switched-off one runs live', () => {
+  const chain = (params) => planChain({
+    nodes: [node('piano', 'piano'), { id: 'c', tpl: 'compressor', params }, node('rev', 'reverb')],
+    links: [link('piano', 'c'), link('c', 'rev')], target: 'rev', takeOf: (id) => (id === 'c' ? 'tc' : takes[id]),
+  }).items.map((i) => `${i.id}:${i.kind}`);
+  for (const law of [{ mode: 'nectar' }, { reduction: 'db' }, { knee: '6 dB' }, { mode: '"nectar"', knee: '0 dB' }]) {
+    assert.deepEqual(chain(law), ['c:source', 'rev:effect'], JSON.stringify(law));
+  }
+  for (const plain of [{}, { knee: '0 dB' }, { mode: 'standard' }, { mode: 'nectar', enabled: 'off' }]) {
+    assert.deepEqual(chain(plain), ['piano:source', 'c:effect', 'rev:effect'], JSON.stringify(plain));
+  }
+});
+
+test('a filter 2.0 (a written model) plays its built take in Fuse: the live graph is the 1.x filter, which reads no model, drive, gain or vowel', () => {
+  const nodes = [node('piano', 'piano'), { id: 'f', tpl: 'filter', params: { model: 'ladder', type: 'lowpass', cutoff: '700 Hz' } },
+    { id: 'q', tpl: 'filter', params: { model: '"clean"', type: 'formant', vowel: '2' } }, { id: 'old', tpl: 'filter', params: { type: 'lowpass', model: '' } }];
+  const take = (id) => ({ piano: 't1', f: 'tf', q: 'tq' })[id];
+  for (const id of ['f', 'q']) {
+    assert.deepEqual(planChain({ nodes, links: [link('piano', id)], target: id, takeOf: take }).items.map((i) => [i.id, i.kind, i.take]), [[id, 'source', take(id)]], id);
+    assert.match(planChain({ nodes, links: [link('piano', id)], target: id, takeOf: (x) => (x === id ? null : take(x)) }).reason, new RegExp(`Build ${id} first`));
+  }
+  assert.deepEqual(planChain({ nodes, links: [link('piano', 'old')], target: 'old', takeOf: take }).items.map((i) => i.kind), ['source', 'effect']);
+});
+
+test('a sampler 2.0 plays its built take in Fuse, a synth 2.0 its 2.0 twin, never the 1.x voice; without a take the sampler asks for a build', async () => {
+  const { chainNodes } = await import('../live-chain-model.mjs');
+  // the nodes as flat() gives them in the app (graph.js): the planner must see hasSections through chainNodes
+  const flatNodes = [
+    { id: 'clip', tpl: 'midi-clip', title: 'clip', params: {}, hasSections: false },
+    { id: 'lead', tpl: 'synth', title: 'lead', params: {}, hasSections: true },
+    { id: 'chop', tpl: 'sampler', title: 'chop', params: { file: 'a.wav' }, hasSections: true },
+    { id: 'old', tpl: 'synth', title: 'old', params: {}, hasSections: false },
+    { id: 'keys', tpl: 'sampler', title: 'keys', params: { file: 'a.wav' }, hasSections: false },
+    { id: 'echo', tpl: 'delay', title: 'echo', params: {}, hasSections: true },
+    { id: 'room', tpl: 'reverb', title: 'room', params: {}, hasSections: false },
+  ];
+  const nodes = chainNodes(flatNodes);
+  const notes = (to) => ({ from: 'clip', to, type: 'midi', inName: 'notes' });
+  const built = { lead: 'tl', chop: 'tc', echo: 'te' };
+  const plan = (id, take = (x) => built[x]) => planChain({ nodes, links: [notes(id), link(id, 'room')], target: 'room', takeOf: take });
+  // plan instrument-depth ID15: the synth 2.0 is made in the browser by the twin of the 2.0 engine (voice synth2), with or without a take
+  assert.deepEqual(plan('lead').items[0], { id: 'lead', kind: 'local', tpl: 'synth', inputs: [], midi: { clip: 'clip', transforms: [] }, voice: 'synth2' });
+  assert.equal(plan('lead', () => null).items[0].voice, 'synth2');
+  for (const id of ['chop']) {
+    assert.deepEqual(plan(id).items.map((i) => [i.id, i.kind, i.take || '', i.voice || '']), [[id, 'source', built[id], ''], ['room', 'effect', '', '']], id);
+    const unbuilt = plan(id, () => null);
+    assert.equal(unbuilt.ok, false); assert.match(unbuilt.reason, new RegExp(`Build ${id} first`));
+  }
+  // the 1.x blocks (no sections) are still made in the browser
+  assert.deepEqual(plan('old').items[0], { id: 'old', kind: 'local', tpl: 'synth', inputs: [], midi: { clip: 'clip', transforms: [] }, voice: 'synth' });
+  assert.equal(plan('keys').items[0].kind, 'local');
+  // an effect 2.0 from flat() also plays its take (its 1.x live graph is not its sound)
+  const echo = planChain({ nodes, links: [link('old', 'echo'), notes('old')], target: 'echo', takeOf: (x) => built[x] });
+  assert.deepEqual(echo.items.map((i) => [i.id, i.kind]), [['echo', 'source']]);
+});
+
+test('the app hands the planner the nodes through chainNodes, so hasSections reaches it', async () => {
+  const { readFileSync } = await import('node:fs');
+  const text = readFileSync(new URL('../../app/live-chain.js', import.meta.url), 'utf8');
+  const calls = text.match(/planChain\(\{ nodes: .*?, links:/g) || [];
+  assert.ok(calls.length >= 2);
+  for (const call of calls) assert.match(call, /nodes: chainNodes\(flat\(\)\.nodes, onlyVoiceSections\)/);
+});
+
+test('drums with a section other than voice play their built take in Fuse; voice sections stay local (reviewer P3)', async () => {
+  const { chainNodes } = await import('../live-chain-model.mjs');
+  const flatNodes = [
+    { id: 'kit', tpl: 'drums', title: 'kit', params: { kit: 'builtin' }, hasSections: true },
+    { id: 'voiced', tpl: 'drums', title: 'voiced', params: { kit: 'builtin' }, hasSections: true },
+    { id: 'room', tpl: 'reverb', title: 'room', params: {}, hasSections: false },
+  ];
+  // kit has a section other than voice (the app asks onlyVoiceSections); voiced has voice sections only
+  const nodes = chainNodes(flatNodes, (name) => name !== 'kit');
+  const plan = (id, take) => planChain({ nodes, links: [link(id, 'room')], target: 'room', takeOf: take });
+  assert.deepEqual(plan('kit', () => 'tk').items.map((i) => [i.id, i.kind, i.take || '']), [['kit', 'source', 'tk'], ['room', 'effect', '']]);
+  const unbuilt = plan('kit', () => null);
+  assert.equal(unbuilt.ok, false); assert.match(unbuilt.reason, /Build kit first/);
+  assert.equal(plan('voiced', () => null).items[0].kind, 'local');
+});
+
+test('the live chain makes a synth 2.0 with the twin of the 2.0 engine, the one of the "Build and play preview" (ID15)', async () => {
+  const { readFileSync } = await import('node:fs');
+  const text = readFileSync(new URL('../../app/live-local.js', import.meta.url), 'utf8');
+  assert.match(text, /if \(item\.voice === 'synth2'\) return synthTwoAudio\(/);
+  assert.match(text, /async function synthTwoAudio\([^)]*\) \{[\s\S]*?await previewSynth2\(\{/);
 });

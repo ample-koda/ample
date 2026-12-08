@@ -35,3 +35,12 @@ test('a ramp sets the notes between its two ends, whichever way it is dragged', 
   assert.deepEqual([...laneRamp(rows, 0, -100, 1000, 100, LANE_DEFS.pan)], [[0, -100], [1, 0], [2, 100]]);
   assert.deepEqual([...laneRamp(rows, 1000, 100, 0, -100, LANE_DEFS.pan)], [[0, -100], [1, 0], [2, 100]]);
 });
+
+test('the lanes of the expression marks of a note (ID07)', async () => {
+  const { LANE_DEFS, laneValueOf, laneClamp } = await import('../note-lanes.mjs');
+  for (const id of ['x', 'y', 'pressure', 'timbre', 'gain']) assert.ok(LANE_DEFS[id], id);
+  assert.equal(laneValueOf({}, LANE_DEFS.timbre), 50);
+  assert.equal(laneValueOf({ gain: -60 }, LANE_DEFS.gain), -60);
+  assert.equal(laneClamp(500, LANE_DEFS.gain), 120);
+  assert.equal(laneClamp(-500, LANE_DEFS.gain), -240);
+});

@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { crossfadeAudio, cutAudio, fadeAudio, joinAudio, reverseAudio, shiftAudio, splitAudio } from '../clientside-sample-ops.mjs';
+import { sameSamples } from './sample-compare.mjs';
 
 test('reverse preserves sample rate and reverses each channel independently', async () => {
   const result = await reverseAudio({ sampleRate: 48000, channels: [Float32Array.of(0.1, 0.2, 0.3), Float32Array.of(-0.4, 0.5, -0.6)] }, new AbortController().signal);
@@ -55,10 +56,10 @@ test('join follows input order and inserts the combined seconds and beat gap', a
 
 test('splitter exposes independent mono channels and duplicates mono input', () => {
   const audio = { sampleRate: 4, channels: [Float32Array.of(0.1, 0.2), Float32Array.of(0.7, 0.8)] }, result = splitAudio(audio);
-  assert.deepEqual([...result.left.channels[0]], [...audio.channels[0]]);
-  assert.deepEqual([...result.right.channels[0]], [...audio.channels[1]]);
+  sameSamples([...result.left.channels[0]], [...audio.channels[0]]);
+  sameSamples([...result.right.channels[0]], [...audio.channels[1]]);
   const mono = splitAudio({ sampleRate: 4, channels: [Float32Array.of(0.3, 0.4)] });
-  assert.deepEqual([...mono.left.channels[0]], [...mono.right.channels[0]]);
+  sameSamples([...mono.left.channels[0]], [...mono.right.channels[0]]);
 });
 
 test('shift beats is a plain number of beats (a quarter of a bar), as the server reads it: "38.5" is 38.5 beats, not seconds', async () => {

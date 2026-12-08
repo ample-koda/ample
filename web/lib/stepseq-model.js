@@ -3,6 +3,7 @@
 // @ample:samples
 
 import { barBeats, stepsPerBar } from './meter.mjs';
+import { ALLOWED, CURRENT_VERSION, levelOf, mergeGrid, parseGrid } from './drum-grid.mjs';
 
 /** The steps of a bar in 4/4; the grid of the open song is stepsPerBar() (12 in 3/4 and 6/8, 20 in 5/4), or the steps parameter of a drums block (1 to 64). */
 export const STEPS = 16;
@@ -43,7 +44,7 @@ export function full(steps, width = stepsPerBar()) {
  * Reads a drum pattern: a name or voice grids "kick:x... snare:..x." into { voices: [{ name, steps }], named, error }.
  * The grids are widened to 16 steps. An empty or unreadable text gives no voices and an error text.
  */
-export function parseDrums(text, width = stepsPerBar()) {
+export function parseDrums(text, width = stepsPerBar(), version = CURRENT_VERSION) {
   const value = String(text ?? '').trim().replace(/^"|"$/g, '');
   const named = Object.hasOwn(NAMED, value) ? value : null;
   const grid = named ? NAMED[named] : value;
@@ -65,15 +66,19 @@ export function parseDrums(text, width = stepsPerBar()) {
       }
       steps = steps.slice(0, at);
     }
-    if (/[^xXo.1-9]/.test(steps)) return { voices: [], named: null, error: `the grid of ${part.slice(0, colon)} may only hold x, X, o, the digits 1 to 9 and .` };
-    voices.push({ name: part.slice(0, colon).toLowerCase(), steps: full(steps, width), length: Math.min(width, Math.max(1, steps.length)), mute, level, pan, swing, tune });
+    // NT11: a step can be more than one character (x7, r3, x?30); the editor shows its level and keeps the text of every step it does not change (mergeGrid)
+    const grid = parseGrid(steps, version);   // before ample 2, x7 is two steps
+    if (grid.error) return { voices: [], named: null, error: `the grid of ${part.slice(0, colon)} may only hold ${ALLOWED}: ${grid.error}` };
+    const texts = grid.steps.map((s) => s.text), levels = grid.steps.map(levelOf).join('');
+    const tokens = Array.from({ length: width }, (_, i) => (texts.length ? texts[i % texts.length] : '.'));
+    voices.push({ name: part.slice(0, colon).toLowerCase(), steps: full(levels, width), tokens, length: Math.min(width, Math.max(1, texts.length)), mute, level, pan, swing, tune });
   }
   return { voices, named, error: voices.length ? null : 'the pattern is empty' };
 }
 
 /** Writes voices back as one text line. */
 export const optionsOf = (v) => [v.mute ? 'm' : '', v.level ? `l${v.level}` : '', v.pan ? `p${v.pan}` : '', v.swing >= 0 ? `s${v.swing}` : '', v.tune ? `t${v.tune}` : ''].filter(Boolean).join(',');
-export const formatDrums = (voices, width = stepsPerBar()) => voices.map((v) => `${v.name}:${v.steps.slice(0, v.length ?? width)}${optionsOf(v) ? `@${optionsOf(v)}` : ''}`).join(' ');
+export const formatDrums = (voices, width = stepsPerBar(), version = CURRENT_VERSION) => voices.map((v) => `${v.name}:${mergeGrid(v.steps.slice(0, v.length ?? width), v.tokens, version)}${optionsOf(v) ? `@${optionsOf(v)}` : ''}`).join(' ');
 
 /** Solo: every other voice is muted (written as text, so it is part of the source); soloing the only unmuted voice again unmutes all. */
 export function toggleSolo(voices, index) {

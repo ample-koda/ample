@@ -36,3 +36,13 @@ test('a speed per sample moves the grains along the output like TimeStretch.Spee
   assert.equal(curve[1000], 400);
   assert.equal(speedCurve('auto(1:10, 2:900)', 1000, 8000, 1, 2000)[1999], 400);   // held between 25 and 400
 });
+
+test('the conformance path is the worker: stretchChannelsHere gives the worker\'s samples for the same float input', async () => {
+  const { stretchChannelsHere } = await import('../clientside-stretch.mjs');
+  const rate = 8000, float = Float32Array.from({ length: rate }, (_, i) => 0.6 * Math.sin(2 * Math.PI * 330 * i / rate) + (i % 7 === 0 ? -0.2 : 0.1));
+  const pcm = Int16Array.from(float, (v) => Math.round(v * (v < 0 ? 32768 : 32767)));
+  self.onmessage({ data: { channels: [pcm.slice().buffer], speed: 60, sampleRate: rate } });
+  const worker = new Float32Array(self.message.channels[0]), [here] = stretchChannelsHere([float], rate, { speed: '60' });
+  assert.equal(here.length, worker.length);
+  assert.ok(here.every((v, i) => v === worker[i]));
+});

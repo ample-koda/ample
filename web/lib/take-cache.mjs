@@ -1,6 +1,6 @@
 // One memory budget for decoded takes (plan local-preview 1.3). Entries are AudioBuffer-like objects
 // ({ length, numberOfChannels }); the cache counts length * channels * 4 bytes, evicts the least recently
-// used unpinned entry when the budget is exceeded, and never evicts a pinned entry (a live chain uses it).
+// used unpinned entry when the budget is exceeded, and never evicts a pinned entry (a Fuse chain uses it).
 const MIB = 1024 * 1024;
 
 export function createTakeCache({ budgetMb = 512 } = {}) {

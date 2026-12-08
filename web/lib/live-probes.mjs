@@ -27,9 +27,11 @@ export const PROBE_OVERRIDES = {
   'delay.mix': { base: { sync: 'off' } },
   'delay.time': { a: '120 ms', b: '480 ms', base: { sync: 'off' } },
   'delay.sync': { a: 'off', b: '1/4', base: { time: '120 ms' } },
-  'gate.attack': { base: { threshold: '-15 dB', hold: '20 ms' } },
+  // gate 2.0 raised the release range to 4000 ms: a far release (about 2 s) keeps the gate open in the quiet half second,
+  // so attack and bypass would change nothing
+  'gate.attack': { base: { threshold: '-15 dB', hold: '20 ms', release: '150 ms' } },
   'gate.release': { base: { threshold: '-15 dB', hold: '20 ms' } },
-  'gate.enabled': { base: { threshold: '-15 dB', hold: '20 ms' } },
+  'gate.enabled': { base: { threshold: '-15 dB', hold: '20 ms', release: '150 ms' } },
   'gate.threshold': { a: '-50 dB', b: '-10 dB', base: { hold: '20 ms' } },
   ...Object.fromEntries([2, 3, 4, 5].map((k) => [`peq.band${k}_q`, { base: { [`band${k}_type`]: 'peak' } }])),   // a shelf has no Q
   'deesser.frequency': { a: '3100 Hz', b: '9000 Hz', base: { threshold: '-40 dB', ratio: '8' } },

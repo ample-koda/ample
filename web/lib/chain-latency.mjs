@@ -1,4 +1,4 @@
-// The latency of the live chain in one figure (local-preview chunk 5.1): what the audio context adds (processing and output device) plus the look-ahead of the blocks in the chain (a limiter).
+// The latency of the Fuse chain in one figure (local-preview chunk 5.1): what the audio context adds (processing and output device) plus the look-ahead of the blocks in the chain (a limiter).
 // Pure: the chain hands in the numbers (seconds), the badge shows the text and the tooltip names the contributors.
 
 const ms = (seconds) => Math.max(0, Number(seconds) || 0) * 1000;

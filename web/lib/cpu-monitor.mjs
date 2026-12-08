@@ -1,4 +1,5 @@
-// CPU load of the live chain and the safe mode (local-preview chunk 5.2). Pure: the chain feeds it the render load (0..1+, from AudioContext.renderCapacity where the browser has it) and acts on what it decides.
+// CPU load of the Fuse chain and the safe mode (local-preview chunk 5.2). Pure: the chain feeds it the render load (0..1+, from
+// AudioContext.renderCapacity where the browser has it) and acts on what it decides.
 // Worklets cannot read a clock, so the heaviest block is picked from a cost table (what a block costs per sample), not measured per block; native nodes cost little and are listed for completeness.
 
 /** Relative cost of a live block per sample (reverb is eight combs and four all-passes per channel; a plain gain is almost free). Unknown types count 1. */

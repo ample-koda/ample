@@ -118,9 +118,11 @@ export class PeqCore {
       for (let i = start; i < end; i++) {
         let value = source[i];
         for (let band = 0; band < 6; band++) {
-          const coefficients = this.bands[band];
-          if (!coefficients) continue;
-          const [b0, b1, b2, a1, a2] = coefficients, s = states[band], o = b0 * value + b1 * s[0] + b2 * s[1] - a1 * s[2] - a2 * s[3];
+          const coefficients = this.bands[band], s = states[band];
+          // a band that is off (or at 0 dB) passes the sound and keeps its history as a flat filter would, so switching it on
+          // live (a knob through 0 dB, the band switch) goes on from the sound of now, not from what it held when it went off
+          if (!coefficients) { s[1] = s[0]; s[0] = value; s[3] = s[2]; s[2] = value; continue; }
+          const [b0, b1, b2, a1, a2] = coefficients, o = b0 * value + b1 * s[0] + b2 * s[1] - a1 * s[2] - a2 * s[3];
           s[1] = s[0]; s[0] = value; s[3] = s[2]; s[2] = o; value = Math.fround(o);   // the state stays in doubles, the sound between two bands is a float, as offline
         }
         out[i] = value;

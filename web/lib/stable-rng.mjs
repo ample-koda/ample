@@ -90,3 +90,20 @@ export function deriveSeed(masterSeed, path) {
   for (const part of path) encodePart(bytes, part);
   return sipHash24(BigInt.asUintN(64, masterSeed), DOMAIN_KEY, Uint8Array.from(bytes));
 }
+
+/** The block types whose render seed is 0 whatever the master seed (the set SeedFree of BuildEngine.cs; a test reads that set). */
+export const SEED_FREE_TYPES = new Set([
+  'midi-clip', 'midi', 'midi-render', 'mixer', 'bus', 'master', 'group', 'lyrics', 'mood-scene', 'splitter', 'synth', 'click', 'import-audio', 'sampler', 'send', 'volume', 'duck',
+  'scratch', 'pan', 'fade', 'crossfade', 'sequencer',
+]);
+
+/**
+ * The seed a block renders with (twin of BuildEngine.SongSeed and the seed-free rule of BuildEngine): 0 for a block of a seed-free type, else the seed typed in the block
+ * (typedSeed, whole digits) or the one derived from the master seed and the name of the block. Control blocks and effects are seed-free too in the engine; give those type names
+ * through the set above when they are needed.
+ */
+export function renderSeed(blockType, masterSeed, blockName, typedSeed = null) {
+  if (SEED_FREE_TYPES.has(blockType)) return 0n;
+  if (typedSeed !== null && /^\d+$/.test(String(typedSeed))) return BigInt.asUintN(64, BigInt(typedSeed));
+  return deriveSeed(BigInt(masterSeed ?? 0), ['block', blockName, 'seed', 'seed']);
+}

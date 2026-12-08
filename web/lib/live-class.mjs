@@ -9,13 +9,13 @@ const T = {};
 for (const id of live) T[id] = ['live', ''];
 const add = (cls, reason, ids) => { for (const id of ids.split(' ')) T[id] = [cls, reason]; };
 
-add('offline', 'Previews from a browser render when you stop moving; a live version is planned.', 'pitch stretch granular denoise autotune chop vocoder');
+add('offline', 'Previews from a browser render when you stop moving; a live version is planned.', 'pitch stretch granular denoise autotune chop vocoder ringmod');
 T['delay-llama'] = ['live', ''];
 add('offline', 'Plays from a render of the built sources; live moves are planned.', 'meter normalize');
 add('buffer', 'An edit of the decoded take; heard after a short re-render, live moves are planned.', 'cut fade shift join crossfade reverse splitter trim silence rewind scratch');
-add('source', 'A source: it plays the take it makes, there is nothing to move live.', 'import-audio ambience click');
+add('source', 'A source: it plays the take it makes, there is nothing to move live.', 'import-audio ambience click drum-voice');
 add('offline', 'A voice that plays from a browser render; live notes are planned.', 'synth bass piano sampler drums guitar sequencer');
-add('midi', 'Changes notes; you hear it through the instrument after it.', 'transpose chord quantize midi-humanize arpeggiator midi-clip');
+add('midi', 'Changes notes; you hear it through the instrument after it.', 'transpose chord quantize midi-humanize arpeggiator strum midi-clip');
 add('server', 'The cat is made on the server; the browser plays the built take.', 'miauw');
 add('sampled', 'Needs the SoundFont render of the server; the browser plays the built take.', 'gm midi-render midi');
 add('server', 'Made by a model on the server; the browser plays the built take, the generation itself is never live.', 'ace-music ai-voice voice-clone choir');

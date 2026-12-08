@@ -1,4 +1,4 @@
-// Ordering rules of the live chain, kept free of the audio and DOM imports so they can be tested alone.
+// Ordering rules of the Fuse chain, kept free of the audio and DOM imports so they can be tested alone.
 
 /** Starts a new render of block `id`: every older result for it is void from now on (bumped when scheduled, not when the work starts). */
 export function bumpRevision(revs, id) {

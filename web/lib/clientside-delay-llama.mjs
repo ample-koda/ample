@@ -1,3 +1,6 @@
+import { unitNumber } from './unit-values.mjs';
+import { curvePerSample, curveValueAt } from './curve-reader.mjs';
+import { cutRange } from './pre-roll.mjs';
 // Delay Llama in the browser: the same FOF voice as the engine (src/Ample.Audio/Engine/DelayLlama.cs), step for step and number for number, for the live preview of the
 // block, the singing in its window and Jam. Notes in samples { start, length, pitch, velocity, fine }, settings as the engine reads them. @ample:delay-llama
 
@@ -18,7 +21,8 @@ export function formant(index, vowel) {
 /** The settings of a block from its parameters (the text values of the song); vowel, voice and mouth also give a curve maker when they are auto(...). */
 export function llamaSettings(params = {}) {
   const clean = (v) => String(v ?? '').replace(/^"|"$/g, '').trim();
-  const num = (name, fallback, min, max) => { const v = Number.parseFloat(clean(params[name])); return Number.isFinite(v) ? Math.min(max, Math.max(min, v)) : fallback; };
+  const UNITS = { glide: 'ms', attack: 'ms', decay: 'ms', release: 'ms', vibrato_rate: 'Hz' };
+  const num = (name, fallback, min, max) => { const v = unitNumber(clean(params[name]), UNITS[name] ?? '', Number.NaN); return Number.isFinite(v) ? Math.min(max, Math.max(min, v)) : fallback; };
   const shape = (name, fallback, vowel = false) => {
     const t = clean(params[name]);
     if (!t || /^\s*(auto|lfo|env)\(/.test(t)) return fallback;
@@ -38,18 +42,19 @@ export function llamaSettings(params = {}) {
 
 const soft = (x) => (Math.abs(x) < 0.8 ? x : Math.sign(x) * (0.8 + 0.2 * Math.tanh((Math.abs(x) - 0.8) / 0.2)));
 
-function echo(left, right, rate, amount) {
+function echo(left, right, rate, amount, amountCurve = null) {
   const tapLeft = Math.floor(rate * 0.3096), tapRight = Math.floor(rate * 0.3984), feedback = 0.45;
   const lineLeft = new Float64Array(left.length), lineRight = new Float64Array(right.length);
   for (let i = 0; i < left.length; i++) {
-    lineLeft[i] = left[i] * amount + (i >= tapLeft ? lineLeft[i - tapLeft] * feedback : 0);
-    lineRight[i] = right[i] * amount + (i >= tapRight ? lineRight[i - tapRight] * feedback : 0);
+    const now = amountCurve ? Math.min(1, Math.max(0, amountCurve[i])) : amount;
+    lineLeft[i] = left[i] * now + (i >= tapLeft ? lineLeft[i - tapLeft] * feedback : 0);
+    lineRight[i] = right[i] * now + (i >= tapRight ? lineRight[i - tapRight] * feedback : 0);
   }
   for (let i = 0; i < left.length; i++) { left[i] += i >= tapLeft ? lineLeft[i - tapLeft] : 0; right[i] += i >= tapRight ? lineRight[i - tapRight] : 0; }
 }
 
 // one voice: the same steps as DelayLlama.Voice of the engine; onTrace (optional) hears the pitch, vowel, mouth and level every 512 samples (for the llama)
-function voice(notes, s, rate, length, seed, cents, curves, onTrace) {
+function voice(notes, s, rate, length, seed, spreadPosition, curves, onTrace) {
   const output = new Float64Array(length);
   const grainLength = Math.max(16, Math.floor(rate * 0.02));
   const window = new Float64Array(grainLength), breath = new Float64Array(grainLength);
@@ -65,18 +70,25 @@ function voice(notes, s, rate, length, seed, cents, curves, onTrace) {
   let rng = (Number(BigInt.asUintN(32, BigInt(seed) ^ (BigInt(seed) >> 32n))) | 1) >>> 0;
   const random = () => { rng = (Math.imul(rng, 1103515245) + 12345) >>> 0; return ((rng >>> 16) & 0x7fff) / 32768; };
   let vibratoPhase = random() * 2 * Math.PI, jitter = 1, glideFrom = NaN, glideTo = NaN, pitch = 60, glideStart = 0;
-  const glideLength = Math.max(1, Math.floor(s.glideMs * rate / 1000));
+  let glideLength = Math.max(1, Math.floor(s.glideMs * rate / 1000));
   let jitterCounter = 0;
   const jitterPeriod = Math.max(1, Math.floor(rate * 0.104));
   let envelope = 0, level = 0, stage = 0, noteSince = 0, current = -1, sinceGrain = Number.MAX_VALUE;
-  const attackStep = 1 / Math.max(1, s.attackMs * rate / 1000), decayStep = 1 / Math.max(1, s.decayMs * rate / 1000), releaseStep = 1 / Math.max(1, s.releaseMs * rate / 1000);
+  let attackStep = 1 / Math.max(1, s.attackMs * rate / 1000), decayStep = 1 / Math.max(1, s.decayMs * rate / 1000), releaseStep = 1 / Math.max(1, s.releaseMs * rate / 1000);
+  let sustainNow = s.sustain;
   for (let i = 0; i < length; i++) {
     const now = owner[i];
     if (now !== current) {
       if (now >= 0) {
         const note = notes[now], target = note.pitch + (note.fine || 0) / 100;
+        // the times and the sustain are read at the start of each note: a curve changes them through the song, not inside one note
+        glideLength = Math.max(1, Math.floor(curveValueAt(curves.glideMs, i, s.glideMs) * rate / 1000));
+        attackStep = 1 / Math.max(1, curveValueAt(curves.attackMs, i, s.attackMs) * rate / 1000);
+        decayStep = 1 / Math.max(1, curveValueAt(curves.decayMs, i, s.decayMs) * rate / 1000);
+        releaseStep = 1 / Math.max(1, curveValueAt(curves.releaseMs, i, s.releaseMs) * rate / 1000);
+        sustainNow = Math.min(1, Math.max(0, curveValueAt(curves.sustain, i, s.sustain)));
         const legato = current >= 0 && (stage === 1 || stage === 2 || stage === 3);
-        if (legato && s.glideMs > 0) { glideFrom = pitch; glideTo = target; glideStart = i; }
+        if (legato && (curves.glideMs || s.glideMs > 0)) { glideFrom = pitch; glideTo = target; glideStart = i; }
         else { pitch = target; glideFrom = glideTo = NaN; stage = 1; noteSince = i; }
         if (!legato) noteSince = i;
         level = 0.35 + 0.65 * note.velocity / 127;
@@ -89,16 +101,16 @@ function voice(notes, s, rate, length, seed, cents, curves, onTrace) {
       if (t >= 1) glideFrom = glideTo = NaN;
     }
     if (stage === 1) { envelope += attackStep; if (envelope >= 1) { envelope = 1; stage = 2; } }
-    else if (stage === 2) { envelope -= decayStep * (1 - s.sustain); if (envelope <= s.sustain) { envelope = s.sustain; stage = 3; } }
+    else if (stage === 2) { envelope -= decayStep * (1 - sustainNow); if (envelope <= sustainNow) { envelope = sustainNow; stage = 3; } }
     else if (stage === 4) { envelope -= releaseStep; if (envelope <= 0) { envelope = 0; stage = 0; } }
     if (++jitterCounter >= jitterPeriod) { jitterCounter = 0; jitter = 0.9 + random() * 0.2; }
-    vibratoPhase += 2 * Math.PI * s.vibratoHz * jitter / rate;
+    vibratoPhase += 2 * Math.PI * curveValueAt(curves.vibratoHz, i, s.vibratoHz) * jitter / rate;
     const onset = Math.min(1, (i - noteSince) / (rate * 0.3));
-    const vibrato = (0.04 + s.vibrato * 0.6) * onset * Math.sin(vibratoPhase);
+    const vibrato = (0.04 + curveValueAt(curves.vibrato, i, s.vibrato) * 0.6) * onset * Math.sin(vibratoPhase);
     const vowel = curves.vowel?.[i] ?? s.vowel, size = curves.voice?.[i] ?? s.voice, open = Math.min(1, Math.max(0, curves.mouth?.[i] ?? s.mouth));
     if (onTrace && (i & 511) === 0) onTrace(i, stage === 0 ? null : pitch + vibrato + (curves.bend ? curves.bend[i] : 0), vowel, open, stage === 0 ? 0 : envelope * level, s.vibrato);
     if (stage === 0) { sinceGrain = Number.MAX_VALUE; continue; }
-    const sung = pitch + cents / 100 + vibrato + (curves.bend ? curves.bend[i] : 0);
+    const sung = pitch + spreadPosition * curveValueAt(curves.detuneCents, i, s.detuneCents) / 100 + vibrato + (curves.bend ? curves.bend[i] : 0);
     const quantised = Math.floor((sung - 12) * 32) / 32 + 12;
     const periodSamples = Math.max(1, rate / (440 * 2 ** ((quantised - 69) / 12)));
     sinceGrain++;
@@ -107,7 +119,7 @@ function voice(notes, s, rate, length, seed, cents, curves, onTrace) {
     sinceGrain = overshoot;
     const scale = size * 0.5 + 0.75;
     const f1 = formant(0, vowel) * scale * (0.75 + 0.45 * open), f2 = formant(1, vowel) * scale, f3 = formant(2, vowel) * scale;
-    const breathAmount = s.breath * (1.2 - 0.7 * open);
+    const breathAmount = curveValueAt(curves.breath, i, s.breath) * (1.2 - 0.7 * open);
     const compensate = Math.min(3, Math.max(0.1, (sung - 12) * (-1 / 72) + 2));
     const amplitude = 0.5 * compensate * envelope * level * (0.45 + 0.55 * open);
     for (let k = 0; k < grainLength && i + k < length; k++) {
@@ -128,18 +140,24 @@ export function renderLlama(notes, settings, rate, length, seed = 1, curves = {}
   const ordered = notes.filter((n) => n.length > 0).sort((a, b) => a.start - b.start);
   const left = new Float64Array(length), right = new Float64Array(length);
   for (let v = 0; v < voices; v++) {
-    const spread = voices === 1 ? 0 : (v / (voices - 1)) * 2 - 1, cents = spread * s.detuneCents, pan = spread * Math.min(1, Math.max(0, s.spread));
-    const one = voice(ordered, s, rate, length, BigInt(seed) + BigInt(v) * 7919n, cents, curves, v === 0 ? onTrace : null);
-    const gl = Math.cos((pan + 1) * Math.PI / 4), gr = Math.sin((pan + 1) * Math.PI / 4), share = 1 / Math.sqrt(voices);
-    for (let i = 0; i < length; i++) { left[i] += one[i] * gl * share * Math.SQRT2; right[i] += one[i] * gr * share * Math.SQRT2; }
+    const spread = voices === 1 ? 0 : (v / (voices - 1)) * 2 - 1, pan = spread * Math.min(1, Math.max(0, s.spread));
+    const one = voice(ordered, s, rate, length, BigInt(seed) + BigInt(v) * 7919n, spread, curves, v === 0 ? onTrace : null);
+    let gl = Math.cos((pan + 1) * Math.PI / 4), gr = Math.sin((pan + 1) * Math.PI / 4);
+    const share = 1 / Math.sqrt(voices);
+    for (let i = 0; i < length; i++) {
+      if (curves.spread) { const panNow = spread * Math.min(1, Math.max(0, curves.spread[i])); gl = Math.cos((panNow + 1) * Math.PI / 4); gr = Math.sin((panNow + 1) * Math.PI / 4); }
+      left[i] += one[i] * gl * share * Math.SQRT2; right[i] += one[i] * gr * share * Math.SQRT2;
+    }
   }
-  if (s.echo > 0) echo(left, right, rate, Math.min(1, s.echo));
-  const gain = 10 ** (Math.min(12, Math.max(-48, s.gainDb)) / 20);
+  if (s.echo > 0 || curves.echo) echo(left, right, rate, Math.min(1, s.echo), curves.echo);
+  let gain = 10 ** (Math.min(12, Math.max(-48, s.gainDb)) / 20);
   const outLeft = new Float32Array(length), outRight = new Float32Array(length);
   // the leveler of the engine: what gets louder than about -10 dBFS is pulled back slowly (10 ms up, 250 ms down); it only turns down
   let envelope = 0;
-  const attackCoefficient = 1 - Math.exp(-1 / (rate * 0.01)), releaseCoefficient = 1 - Math.exp(-1 / (rate * 0.25)), level = Math.min(1, Math.max(0, s.leveler));
+  const attackCoefficient = 1 - Math.exp(-1 / (rate * 0.01)), releaseCoefficient = 1 - Math.exp(-1 / (rate * 0.25)); let level = Math.min(1, Math.max(0, s.leveler));
   for (let i = 0; i < length; i++) {
+    if (curves.gainDb) gain = 10 ** (Math.min(12, Math.max(-48, curves.gainDb[i])) / 20);
+    if (curves.leveler) level = Math.min(1, Math.max(0, curves.leveler[i]));
     const l = left[i] * gain, r = right[i] * gain, peak = Math.max(Math.abs(l), Math.abs(r));
     envelope += (peak > envelope ? attackCoefficient : releaseCoefficient) * (peak - envelope);
     const g = 1 - level * (1 - (envelope > 0.3 ? 0.3 / envelope : 1));
@@ -169,4 +187,48 @@ export function llamaCurve(text, firstBar, samplesPerBar, length) {
     curve[i] = v / 100;
   }
   return curve;
+}
+
+/**
+ * The curves of the number parameters of a block (twin of the renderer of the build): vibrato, vibratoHz, breath, detuneCents, spread, echo, gainDb, leveler,
+ * glideMs, attackMs, decayMs, sustain, releaseMs, each a Float64Array per sample or absent.
+ */
+export function llamaNumberCurves(params, firstBar, samplesPerBar, rate, length) {
+  const get = (name, min, max, scale = 1) => {
+    const c = curvePerSample(params?.[name], samplesPerBar, rate, firstBar, length, min, max);
+    return c && scale !== 1 ? c.map((v) => v * scale) : c;
+  };
+  const out = {
+    vibrato: get('vibrato', 0, 100, 0.01), vibratoHz: get('vibrato_rate', 0.5, 12), breath: get('breath', 0, 100, 0.01), detuneCents: get('detune', 0, 100),
+    spread: get('spread', 0, 100, 0.01), echo: get('echo', 0, 100, 0.01), gainDb: get('gain', -48, 12), leveler: get('leveler', 0, 100, 0.01),
+    glideMs: get('glide', 0, 2000), attackMs: get('attack', 0, 5000), decayMs: get('decay', 0, 5000), sustain: get('sustain', 0, 100, 0.01), releaseMs: get('release', 0, 8000),
+  };
+  for (const key of Object.keys(out)) if (!out[key]) delete out[key];
+  return out;
+}
+
+export const llamaWorkingSetBytes = (frames, unison = 1) => frames * 8 * (6 + Math.max(1, unison));
+
+export const LLAMA_PRE_ROLL_BARS = 24;   // about 2 s of render on the owner's PC (82 ms a bar at 44.1 kHz, #2018 review)
+
+/**
+ * Sings the notes of a range of bars as the build hears them: the build makes the take from bar 1 and the range is cut from it (#1813). The voice is one line
+ * (glide, vibrato, breath noise and the leveler carry on from note to note), and its random numbers and vibrato run from the first frame of the take, also
+ * through silence: the range is always cut from a render from bar 1 (#2018 review: a range with no note before it differed too), at most maxPreRollBars before it.
+ */
+export function renderLlamaRange(notes, params, rate, firstBar, bars, samplesPerBar, seed = 1, maxPreRollBars = Infinity) {
+  if (firstBar - 1 > maxPreRollBars) throw new Error(`Llama preview: the range starts ${firstBar - 1} bars into the take (limit ${maxPreRollBars}).`);
+  const settings = llamaSettings(params);
+  const render = (first, count) => {
+    const length = count * samplesPerBar;
+    if (!Number.isSafeInteger(length) || llamaWorkingSetBytes(length, settings.unison) > 128 * 1024 * 1024) throw new Error('Llama preview exceeds its working-set limit.');
+    const curves = {
+      vowel: llamaCurve(params.vowel, first, samplesPerBar, length), voice: llamaCurve(params.voice, first, samplesPerBar, length),
+      mouth: llamaCurve(params.mouth, first, samplesPerBar, length), ...llamaNumberCurves(params, first, samplesPerBar, rate, length),
+    };
+    return renderLlama(llamaNotes(notes.filter((n) => n.bar >= first && n.bar < first + count), first, samplesPerBar), settings, rate, length, seed, curves);
+  };
+  // the working set of the render from bar 1 and the cut range, checked before the render (#2018 review)
+  const budget = { bytes: (frames) => llamaWorkingSetBytes(frames, settings.unison), limit: 128 * 1024 * 1024, name: 'Llama preview' };
+  return cutRange(1, { firstBar, bars, samplesPerBar, budget }, render);
 }

@@ -1,15 +1,19 @@
+import { roundEven } from './fixed-math.mjs';
+import { unitNumber } from './unit-values.mjs';
 // The chop block in the browser: the same steps as Chop in the engine (ExtraChop.cs): cut a recording into slices (found by the level or given as start times) and put them on the beat in the order of a
 // pattern. Float math, so an approximation of the engine. @ample:chop
 import { pause } from './yield-slice.mjs';
 
-const number = (value, fallback, min, max) => { const parsed = Number.parseFloat(String(value ?? '').replace(/[a-z %]/gi, '')); return Number.isFinite(parsed) ? Math.min(max, Math.max(min, parsed)) : fallback; };
+const number = (value, fallback, min, max, unit = '') => { const parsed = unitNumber(String(value ?? '').replace(/[a-z %]/gi, (c) => (unit && /[a-z]/i.test(c) ? c : '')).trim(), unit, Number.NaN); return Number.isFinite(parsed) ? Math.min(max, Math.max(min, parsed)) : fallback; };
 const clean = (value) => String(value ?? '').replace(/^"|"$/g, '').trim();
+// Math.Round of the engine: a half goes to the even neighbour (a step of 0.25 beat at 120 is 5512.5 samples: 5512, where Math.round gave 5513)
+export { roundEven };
 
 /** The settings of a chop block (the parameter texts of the song). */
 export function chopSettings(params) {
   return {
-    sensitivity: number(params.sensitivity, 50, 0, 100), gap: number(params.gap, 150, 20, 1000), step: number(params.step, 1, 0.0625, 16), gate: number(params.gate, 90, 5, 100) / 100,
-    fit: number(params.fit, 0, 0, 100) / 100, repeat: Math.round(number(params.repeat, 1, 1, 64)),
+    sensitivity: number(params.sensitivity, 50, 0, 100), gap: number(params.gap, 150, 20, 1000, 'ms'), step: number(params.step, 1, 0.0625, 16), gate: number(params.gate, 90, 5, 100) / 100,
+    fit: number(params.fit, 0, 0, 100) / 100, repeat: roundEven(number(params.repeat, 1, 1, 64)),
   };
 }
 
@@ -47,7 +51,7 @@ export function parseStarts(text, rate, length) {
   for (const word of clean(text).split(/[\s,;]+/).filter(Boolean)) {
     const seconds = Number.parseFloat(word.replace(/s$/, ''));
     if (!Number.isFinite(seconds) || seconds < 0) throw new Error(`The slice start '${word}' is not a time in seconds.`);
-    const at = Math.round(seconds * rate);
+    const at = roundEven(seconds * rate);
     if (at >= length || (starts.length && at <= starts.at(-1))) throw new Error(`The slice start '${word}' is past the end of the sound or not later than the one before it.`);
     starts.push(at);
   }
@@ -62,7 +66,7 @@ export function sliceStarts(mono, rate, params) {
 
 /** Builds the chopped sound of one channel. */
 export function chopChannel(source, starts, pattern, rate, samplesPerBeat, s) {
-  const stepLength = Math.max(1, Math.round(samplesPerBeat * Math.max(0.0625, s.step))), repeats = Math.min(64, Math.max(1, s.repeat));
+  const stepLength = Math.max(1, roundEven(samplesPerBeat * Math.max(0.0625, s.step))), repeats = Math.min(64, Math.max(1, s.repeat));
   const result = new Float32Array(stepLength * pattern.length * repeats), fade = Math.max(1, Math.floor(0.004 * rate));
   for (let round = 0; round < repeats; round++) {
     for (let step = 0; step < pattern.length; step++) {

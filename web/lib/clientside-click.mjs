@@ -17,8 +17,11 @@ const burst = (samples, start, sampleRate, accent, step) => {
 
 /** The clicks of a block over `bars` bars (what the server renders for one placement), as a mono Float32Array. */
 export function clickBars(params, bars, samplesPerBar, sampleRate) {
-  const accent = String(params.accent ?? 'on').trim().toLowerCase() !== 'off';
-  const requested = Number.parseInt(String(params.per_beat ?? '').trim(), 10), perBeat = [1, 2, 4].includes(requested) ? requested : 1;
+  // ControlBlocks.Text: trimmed, quotes off; per_beat is a whole number (int.TryParse), so "4x" is not 4
+  const text = (name) => String(params[name] ?? '').trim().replace(/^"+|"+$/g, '');
+  const accent = text('accent').toLowerCase() !== 'off';
+  const written = text('per_beat'), requested = /^\s*[+-]?\d+\s*$/.test(written) ? Number(written) : 1;
+  const perBeat = [1, 2, 4].includes(requested) ? requested : 1;
   const samples = new Float32Array(Math.max(0, bars * samplesPerBar));
   const perBar = barBeats() * perBeat, inBar = Math.ceil(perBar);   // clicks in a bar: 4 in 4/4, 3 in 3/4, 3.5 in 7/8
   const step = Math.max(1, Math.trunc(samplesPerBar / perBar));

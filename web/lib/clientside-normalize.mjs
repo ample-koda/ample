@@ -1,5 +1,7 @@
+import { roundEven } from './fixed-math.mjs';
 import { pause } from './yield-slice.mjs';
 import { LoudnessMeter } from './lufs-core.mjs';
+import { limiterAudio } from './clientside-limiter.mjs';
 const number = (value, fallback) => {
   const parsed = Number.parseFloat(String(value ?? '').replace(/dBFS|LUFS|dB/gi, '').trim());
   return Number.isFinite(parsed) ? parsed : fallback;
@@ -7,7 +9,8 @@ const number = (value, fallback) => {
 
 /**
  * The gain in dB that normalize applies to a sound, like the server (ExtraNormalize.cs): to a peak, or to an integrated loudness (BS.1770, lufs-core.mjs, never past -0.1 dBFS),
- * limited to -60 dB and `max_gain`. Returns { gainDb, peakDb, lufs } (lufs is null in peak mode or when the sound is too short or silent; gainDb is 0 for silence).
+ * limited to -60 dB and `max_gain`; with `limit on` (loudness mode) the peak does not stop the gain, a limiter follows it. Returns { gainDb, peakDb, lufs, stop }
+ * (lufs is null in peak mode or when the sound is too short or silent; gainDb is 0 for silence; stop is 'peak', 'max_gain' or null).
  */
 export async function normalizeGain(audio, params, signal) {
   let maxPeak = 0;
@@ -18,7 +21,7 @@ export async function normalizeGain(audio, params, signal) {
   }
   if (maxPeak === 0) return { gainDb: 0, peakDb: -Infinity, lufs: null };
   const peakDb = 20 * Math.log10(maxPeak);
-  let gainDb, lufs = null;
+  let gainDb, lufs = null, stop = null;
   if ((params.mode || 'peak') === 'loudness') {
     const channels = audio.channels.slice(0, 2), meter = new LoudnessMeter(audio.sampleRate, channels.length);
     // the server needs one block (400 ms) of sound to measure; a shorter sound is left at its level
@@ -28,16 +31,48 @@ export async function normalizeGain(audio, params, signal) {
       lufs = Number.isFinite(value) ? value : null;
     }
     gainDb = lufs === null ? 0 : number(params.loudness, -18) - lufs;
-    gainDb = Math.min(gainDb, -0.1 - peakDb);
+    if (params.limit !== 'on' && gainDb > -0.1 - peakDb) { gainDb = -0.1 - peakDb; stop = 'peak'; }
   } else gainDb = number(params.peak, -1) - peakDb;
-  return { gainDb: Math.max(-60, Math.min(number(params.max_gain, 48), gainDb)), peakDb, lufs };
+  const maxGain = number(params.max_gain, 48);
+  if (gainDb > maxGain) stop = 'max_gain';
+  return { gainDb: Math.max(-60, Math.min(maxGain, gainDb)), peakDb, lufs, stop };
+}
+
+/** The loudness of a sound in LUFS, or null when it is shorter than one block. */
+function loudnessOf(audio) {
+  const channels = audio.channels.slice(0, 2), meter = new LoudnessMeter(audio.sampleRate, channels.length);
+  if (channels[0].length < Math.floor(audio.sampleRate * 400 / 1000)) return null;
+  meter.process(channels, 0, channels[0].length);
+  const value = meter.integrated();
+  return Number.isFinite(value) ? value : null;
+}
+
+/**
+ * `limit on`, in the integers of the server (ExtraNormalize.Limited): the gain on the 16-bit values, the look-ahead limiter of the server (LimiterCore, ceiling -0.1 dBFS,
+ * 100 ms release, 5 ms look-ahead as the master; its output is floored to whole values as the server does) and a clip to 16 bit. The gain is corrected by what is still
+ * missing, up to four times, until the result is within 0.05 LU of the target or max_gain stops it.
+ */
+async function normalizeLimited(audio, params, gainDb, signal) {
+  const target = number(params.loudness, -18), maxGain = number(params.max_gain, 48), settings = { ceiling: '-0.1', release: '100', lookahead: '5' };
+  const ints = audio.channels.map((channel) => Float64Array.from(channel, (v) => Math.round(v * 32768)));
+  let out = audio;
+  for (let round = 0; round < 5; round++) {
+    const g = 10 ** (gainDb / 20), scaled = { sampleRate: audio.sampleRate, channels: ints.map((channel) => Float64Array.from(channel, (v) => roundEven(v * g) / 32768)) };
+    const limited = await limiterAudio(scaled, settings, signal, null, 120, 1, {}, true);
+    out = { sampleRate: audio.sampleRate, channels: limited.channels.map((channel) => Float32Array.from(channel, (v) => Math.max(-32768, Math.min(32767, Math.floor(v * 32768))) / 32768)) };
+    const now = loudnessOf(out), missing = now === null ? 0 : target - now;
+    if (round === 4 || Math.abs(missing) < 0.05 || (missing > 0 && gainDb >= maxGain)) break;
+    gainDb = Math.max(-60, Math.min(maxGain, gainDb + missing));
+  }
+  return out;
 }
 
 /** Applies AMPLE normalization locally: to a peak or to an integrated loudness (the same gain as the server's). */
 export async function normalizeAudio(audio, params, signal) {
   if (params.enabled === 'off') return audio;
-  const { gainDb, peakDb } = await normalizeGain(audio, params, signal);
+  const { gainDb, peakDb, lufs } = await normalizeGain(audio, params, signal);
   if (peakDb === -Infinity) return audio;
+  if ((params.mode || 'peak') === 'loudness' && params.limit === 'on' && lufs !== null) return normalizeLimited(audio, params, gainDb, signal);
   const gain = 10 ** (gainDb / 20), channels = [];
   for (const source of audio.channels) {
     const output = new Float32Array(source.length);

@@ -33,3 +33,15 @@ test('fillWave writes the wave', () => {
   const t = fillWave(new Float32Array(4), (i) => i * 2);
   assert.deepEqual([...t], [0, 2, 4, 6]);
 });
+
+test('the tremolo wave has the saw shapes, follows the song from the take origin, and the autopan sides follow the law', async () => {
+  const { autopanWave } = await import('../live-lfo.mjs');
+  assert.equal(tremoloWave('saw-up', 1, 4)(1), -0.5);
+  assert.equal(tremoloWave('saw-down', 1, 4)(1), 0.5);
+  assert.equal(tremoloWave('saw-up', 1, 4, 0, 5)(0), tremoloWave('saw-up', 1, 4)(5));   // a take that starts at song sample 5
+  const top = () => 1, middle = () => 0;
+  assert.equal(autopanWave(0, top, 1, false)(0), 1);
+  assert.equal(autopanWave(1, top, 1, false)(0), 0);
+  assert.equal(autopanWave(0, middle, 1, false)(0), 0.5);
+  assert.ok(Math.abs(autopanWave(1, middle, 1, true)(0) - Math.SQRT1_2) < 1e-12);
+});
