@@ -33,7 +33,7 @@ export function writeSounds(folder: string) {
   fs.writeFileSync(path.join(folder, 'samples/loops/pad.wav'), pad());
 }
 
-type Mark = { selector: string; n: number };
+type Mark = { selector: string; n: number; right?: boolean };   // right: the badge on the top right corner, off a heading that starts at the left
 
 /** Draws numbered red frames over elements; take the picture, then call unmark. */
 export async function annotate(page: Page, marks: Mark[]) {
@@ -41,15 +41,23 @@ export async function annotate(page: Page, marks: Mark[]) {
     const layer = document.createElement('div');
     layer.id = 'guide-marks';
     layer.style.cssText = 'position:fixed;inset:0;pointer-events:none;z-index:99999';
-    for (const { selector, n } of items) {
+    for (const { selector, n, right } of items) {
       const el = document.querySelector(selector);
       if (!el) continue;
-      const r = el.getBoundingClientRect();
+      // an element with display: contents (the sequencer's rack and patterns on a desktop) has no box of its own: frame its children
+      const own = el.getBoundingClientRect();
+      const kids = [...el.children].map((c) => c.getBoundingClientRect()).filter((k) => k.width > 0 && k.height > 0);
+      const r = own.width > 0 && own.height > 0 || !kids.length ? own : (() => {
+        const left = Math.min(...kids.map((k) => k.left)), top = Math.min(...kids.map((k) => k.top));
+        const right = Math.max(...kids.map((k) => k.right)), bottom = Math.max(...kids.map((k) => k.bottom));
+        return { left, top, width: right - left, height: bottom - top };
+      })();
       const box = document.createElement('div');
       box.style.cssText = `position:fixed;left:${r.left - 2}px;top:${r.top - 2}px;width:${r.width + 4}px;height:${r.height + 4}px;border:2px solid #ff4d4f;border-radius:6px;box-shadow:0 0 0 1px rgba(0,0,0,.4)`;
       const badge = document.createElement('div');
       badge.textContent = String(n);
-      badge.style.cssText = `position:absolute;left:${Math.max(2, r.left - 12) - (r.left - 2)}px;top:${Math.max(2, r.top - 12) - (r.top - 2)}px;`;
+      const x = right ? r.width - 6 : Math.max(2, r.left - 12) - (r.left - 2);
+      badge.style.cssText = `position:absolute;left:${x}px;top:${Math.max(2, r.top - 12) - (r.top - 2)}px;`;
       badge.style.cssText += 'width:22px;height:22px;border-radius:50%;background:#ff4d4f;color:#fff;font:700 13px/22px system-ui;text-align:center;box-shadow:0 1px 4px rgba(0,0,0,.5)';
       box.append(badge);
       layer.append(box);

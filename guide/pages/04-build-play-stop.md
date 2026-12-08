@@ -25,6 +25,8 @@ The small label next to it tells you what you are hearing: the song, a block, or
 
 While the song plays, the Blocks view lights up: the blocks you can hear glow in neon and the lines between them carry the signal, from output to input. The look of a block shows what it does: drums hit with the beat, a bass swells, notes flicker, a filter sweeps, a delay or a reverb sends out rings, a compressor squashes, a mixer merges and the master glows. A block that is quiet for a moment dims, and a louder block glows harder; the playhead in the waveform of each lit block runs along with the song at the place its own take holds. The lights show only while what you hear is the song as it is now: edit a block and they go out. The **Lights** button next to **Map** switches them off and on.
 
+There is also an experimental way to play without building the whole song first, described in [Pulse and its modes](pulse). A standard release does not have it.
+
 ## Stop
 
 There is one **Stop** button. While a build is running it says **Cancel build** and cancels it: the blocks that were already finished are kept. Otherwise it stops the sound.
@@ -54,4 +56,4 @@ Hover over the underlined line: a card shows the message in text that you can se
 
 Some blocks make small "random" choices, such as how hard each drum hit is. Those choices come from a **seed**. As long as the seed stays the same, a build gives exactly the same sound. The number on the project line, the **master seed**, gives every block its own seed unless the block has one of its own.
 
-Next: how to keep your work safe and try things out in Versions.
+Next: how to keep your work safe and try things out in [Versions](versions).

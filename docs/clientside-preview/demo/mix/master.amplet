@@ -13,7 +13,5 @@ synth part {
 
 master master {
   limiter -3 dB
-  # Loudness reference for comparison; does not automatically change gain.
-  target -14 LUFS
   from part.audio -> audio
 }

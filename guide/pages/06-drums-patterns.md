@@ -66,4 +66,4 @@ Build, and the whole sequence of sections plays in order.
 
 ![[shot:patterns-built|After the build the drums block has one take that holds all the sections in a row.]]
 
-Next: how files in your project fit together, in Files and the project panel.
+Next: how files in your project fit together, in [Files and the project panel](files).

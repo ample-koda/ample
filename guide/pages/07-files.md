@@ -37,4 +37,4 @@ Press **Move** and the folder and all the lines that name it change together, in
 
 > **Careful** A song with changes that are not saved yet stops the rename until you save or revert. That is on purpose, so that no line is changed twice.
 
-Next: changing the volume over time, in Fades.
+Next: changing the volume over time, in [Fades](fades).

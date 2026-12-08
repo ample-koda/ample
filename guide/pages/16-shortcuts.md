@@ -61,4 +61,4 @@ Ctrl+Enter is not Build: in the Source view it **applies** the text you typed.
 
 > **Tip** Hover over a button: most of them say in their tooltip what it does and which key goes with it.
 
-Next: what to do when something does not work, in When something goes wrong.
+Next: what to do when something does not work, in [When something goes wrong](troubleshooting).

@@ -25,7 +25,7 @@ A **module** is a file `modules/<name>.module` in the project (or in a linked fo
 module groove version 1.2
 param kit kit/tape        # a parameter with its default
 input chords              # a door the song connects
-output audio mix.mix      # what the song can read: <block>.<port> inside the module
+output audio mix.audio      # what the song can read: <block>.<port> inside the module
 
 bass bass {
   from in.chords -> notes # "in.<input>" reads the module's input
@@ -39,7 +39,7 @@ mixer mix {
 }
 ```
 
-The song uses it with `use groove@1.0 as intro { kit kit/808  from chords.notes -> chords }` and reads `from intro.audio -> mix`.
+The song uses it with `use groove@1.0 as intro { kit kit/808  from chords.notes -> chords }` and reads `from intro.audio -> audio`.
 
 - **Expansion.** Before a song is built each `use` becomes plain blocks named `<instance>/<block>` (nested instances: `outer/inner/block`). The tool expands in memory; the song file keeps the short `use`. `ample modules expand song.amplet` prints the result.
 - **Seeds.** A block's seed is derived from its name, so the seeds of an instance depend on the instance path: the same module used twice gives two different sets of seeds, each stable, and renaming an instance changes its seeds (like renaming a block).

@@ -39,4 +39,4 @@ Two buttons at the top of the tab bring sound in from outside:
 - **Record…** records from the microphone. You can listen to it first, and then add the take to the project as a file.
 - **Separate and transcribe audio…** takes a recording and tries to split it into parts and write down the notes in it. It uses a local analysis tool that has to be installed on your computer, and it stays on your machine.
 
-Next: the same song as lines with clips, chains and cables, in The Playlist.
+Next: the same song as lines with clips, chains and cables, in [The Playlist](playlist).

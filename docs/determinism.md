@@ -20,7 +20,7 @@
 | `pin vN` | choose an earlier recording | yes |
 | `refresh "reason"` / `allow nondeterministic "reason"` | every time again, the difference is accepted | no: explicit consent, shown in the report |
 
-## Retries and checks (see examples/05-lyrics)
+## Retries and checks (a design note: the first draft of examples/05-lyrics had them, the language does not have them yet)
 - A check has a severity: `warn` only reports, `error` fails the node.
 - A retry policy must be explicit and bounded: `retry up to N takes until checks pass`. Each attempt gets a fixed, derivable seed
   (`name + attempt number`), so the sequence of attempts is reproducible; the chosen take is frozen.
@@ -39,4 +39,4 @@ Seeds alone are insufficient. The CFG investigation exposed missing effective de
 
 ## Browser implementations
 
-The browser re-implementations of the effects are checked against renders of the real engine: see clientside-preview/conformance.md.
+The browser re-implementations of the effects are checked against renders of the real engine: see [clientside-preview/conformance.md](clientside-preview/conformance.md).

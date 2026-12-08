@@ -292,9 +292,9 @@ helper grow(Notes n) -> Notes {
 }
 
 # 9. recursion with a declared return type, guarded by stack-depth
-helper echo(Notes n, Int times) -> Notes {
+helper cascade(Notes n, Int times) -> Notes {
   if times == 0 { return n }
-  return n |> merge(echo(n |> shift(1beat) |> transpose(-12), times - 1))
+  return n |> merge(cascade(n |> shift(1beat) |> transpose(-12), times - 1))
 }
 
 # 10. pure versus dynamic

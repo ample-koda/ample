@@ -48,4 +48,4 @@ Opening such a package needs ffmpeg on the computer. AMPLE checks the audio afte
 
 Click a package in the file list to look inside without changing anything: what it is, which files it holds, and a preview of the finished song if it has one. Press **Import…** to make a project of it. AMPLE first shows what it would do: which files are already there, which can be reused, and what differs from your AMPLE. Nothing that exists is overwritten.
 
-Next: Ask the AI assistant.
+Next: [Ask the AI assistant](ai-assistant).
