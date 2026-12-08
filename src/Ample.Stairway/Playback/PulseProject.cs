@@ -291,6 +291,7 @@ public sealed class PulseProject : IFuseProject
             _ = Task.Run(async () =>
             {
                 for (int wait = 0; wait < 1200 && swap.Frame <= at; wait++) await Task.Delay(50).ConfigureAwait(false);
+                if (ReferenceEquals(swap.Current, made)) made.Heard?.Invoke();   // not when it was taken back (H7)
                 old.RetireAll();
             });
             try

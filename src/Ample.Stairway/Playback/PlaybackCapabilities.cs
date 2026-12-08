@@ -99,7 +99,7 @@ public static class PlaybackCapabilities
         Add(2, "synth bass piano guitar sampler drums sequencer", Stream(false, "Voices from compiled notes; samples preloaded."));
         Add(6, "gm midi-render midi", Stream(false, "SoundFont voices; needs a streaming SF2 player and preloading."));
         Add(2, "delay-llama", Stream(false, "The streaming FOF voice (S3, the twin of web/lib/llama-stream.mjs).", StrategyAccuracy.NearExact));
-        Add(1, "midi-clip transpose chord quantize midi-humanize arpeggiator fire curve map",
+        Add(1, "midi-clip transpose chord quantize midi-humanize arpeggiator strum fire curve map",
             new PlaybackStrategy(StrategyKind.CompiledData, StrategyAccuracy.Exact, 0, true, "Notes and curves are compiled, never rendered."));
         Add(3, "follow", new PlaybackStrategy(StrategyKind.StreamingWithLookahead, StrategyAccuracy.NearExact, 10, false, "An envelope over its window."));
         Add(2, "import-audio ambience click silence", new PlaybackStrategy(StrategyKind.IndexedRead, StrategyAccuracy.Exact, 0, false, "Random access to the file."));

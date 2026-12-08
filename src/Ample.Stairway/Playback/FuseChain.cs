@@ -36,6 +36,28 @@ public sealed record FusePlan(
     /// </summary>
     public int PlacedBar { get; init; }
 
+    /// <summary>Gets the sections of the live 2.0 effects of this chain (their twins read them), by block name.</summary>
+    public IReadOnlyDictionary<string, EffectSections>? Sections { get; init; }
+
+    /// <summary>The sections of a live block, or null.</summary>
+    /// <param name="block">The block.</param>
+    /// <returns>Its sections and template sections, or null.</returns>
+    public EffectSections? SectionsOf(string block) => Sections?.GetValueOrDefault(block);
+
+    /// <summary>The sections of a block and of its template, or null when it has none.</summary>
+    /// <param name="spec">The templates.</param>
+    /// <param name="node">The block.</param>
+    /// <returns>The sections, or null.</returns>
+    public static EffectSections? SectionsOf(SpecData spec, BlockNode node) =>
+        node.Sections.Count > 0 && spec.Templates.TryGetValue(node.Type, out TemplateSpec? t) ? new EffectSections(node.Sections, t.Sections) : null;
+
+    /// <summary>
+    /// Gets or sets whether Pulse plays a convolution with a long impulse response live, cut in pieces (an approximation), instead of from a take that is silent
+    /// until it is built. A Pulse start sets it from <c>pulse.reverb</c> (<c>direct</c> by default, or <c>delayed</c>: on a big song the first sound comes 2 to 3 s later with it,
+    /// and the reverb is there).
+    /// </summary>
+    public static bool LongConvolution { get; set; }
+
     /// <summary>The plan of a chain to a target block.</summary>
     /// <param name="doc">The parsed song.</param>
     /// <param name="spec">The templates.</param>
@@ -61,6 +83,7 @@ public sealed record FusePlan(
         Dictionary<string, FusePlan>? inputs = null;
         string? via = null;   // the output of the block below that the chain reads
         Dictionary<string, string> reads = new(StringComparer.Ordinal);   // Z87: the same for every live block
+        Dictionary<string, EffectSections> sections = new(StringComparer.Ordinal);   // the 2.0 effects: their twins read the sections
         (string Block, string Output)? notesFrom = null;
         bool playsOwn = false;
         while (seen.Add(at) && doc.Blocks.FirstOrDefault(b => b.Name == at && !b.Skipped) is { } node)
@@ -96,6 +119,15 @@ public sealed record FusePlan(
                 break;
             }
 
+            if (node.Sections.Count > 0 && StreamingEffects.SectionReason(node.Type) is { } noTwin)
+            {
+                why = $"Plays from its take: {noTwin}.";
+                break;
+            }
+
+            EffectSections? sectioned = SectionsOf(spec, node);
+            if (sectioned is not null) sections[at] = sectioned;
+
             if (node.Type is "mixer" or "bus" or "send")
             {
                 inputs = MixInputs(doc, spec, node, node.Type == "send" ? 4 : 16, draft, rate, policy, out why);
@@ -109,7 +141,7 @@ public sealed record FusePlan(
             // what the host measures or reads first: a normalize's one gain (W30), a denoise's noise floor (Z63), a vocoder's scales (W29), the impulse
             // response of a convolution (W28)
             bool analysed = StreamingEffects.Measured(node.Type);
-            if (analysed && StreamingEffects.MeasuredReason(node.Type, reader, key.Length == 1, timing.SongRate) is { } unmeasured)
+            if (analysed && StreamingEffects.MeasuredReason(node.Type, reader, key.Length == 1, timing.SongRate, partitioned: LongConvolution && policy.Pulse && policy.Allows(at)) is { } unmeasured)
             {
                 why = $"{at} {unmeasured}";
                 break;
@@ -121,14 +153,16 @@ public sealed record FusePlan(
                 break;
             }
 
-            if (!analysed && StreamingEffects.Create(node.Type, reader, rate, 2, timing: timing, keyed: key.Length == 1, output: via) is null)
+            if (!analysed && StreamingEffects.Create(node.Type, reader, rate, 2, timing: timing, keyed: key.Length == 1, output: via, sections: sectioned) is null)
             {
                 // W11: an approximate twin where an exact one is too costly, when the policy allows it for this block
-                IStreamingEffect? near = StreamingEffects.Create(node.Type, reader, rate, 2, timing: timing, keyed: key.Length == 1, approximate: true, output: via);
+                IStreamingEffect? near = StreamingEffects.Create(
+                    node.Type, reader, rate, 2, timing: timing, keyed: key.Length == 1, approximate: true, output: via, sections: sectioned);
                 near ??= policy.Pulse ? StreamingEffects.PulseApproximation(node.Type, reader, rate, 2, timing) : null;   // Pulse: a windowed real-time algorithm
                 if (near is null || !policy.Allows(at))
                 {
-                    why = WhyNot(at, node.Type, reader, near is not null);
+                    string? sectionedWhy = StreamingEffects.SectionedReason(node.Type, reader, rate, 2, sectioned, timing);
+                    why = sectionedWhy is not null ? $"{at} {sectionedWhy}" : WhyNot(at, node.Type, reader, near is not null);
                     break;
                 }
 
@@ -165,7 +199,10 @@ public sealed record FusePlan(
         string source = at;
         return new FusePlan(
             target, source, live, why, keys.Where(k => live.Contains(k.Key)).ToDictionary(k => k.Key, k => k.Value, StringComparer.Ordinal), inputs, via, notesFrom, playsOwn,
-            [.. approximate.Where(live.Contains)], Reads: reads.Count > 0 ? reads : null);
+            [.. approximate.Where(live.Contains)], Reads: reads.Count > 0 ? reads : null)
+        {
+            Sections = sections.Where(s => live.Contains(s.Key)).ToDictionary(s => s.Key, s => s.Value, StringComparer.Ordinal) is { Count: > 0 } kept ? kept : null,
+        };
     }
 
     /// <summary>Every block of the tree that runs as an approximation (W11), in this plan and in its keys and inputs.</summary>
@@ -255,6 +292,14 @@ public sealed record FusePlan(
         AmpleDocument doc, SpecData spec, BlockNode mixer, int most, (string Block, string Name, string Value)? draft, int rate, FusePolicy policy, out string why)
     {
         why = string.Empty;
+        // a bus whose gain follows a curve plays its take, whatever its inputs are
+        string busGain = draft is { } d && d.Block == mixer.Name && d.Name == "gain" ? d.Value : mixer.Parameters.FirstOrDefault(p => p.Name == "gain")?.Value ?? string.Empty;
+        if (mixer.Type == "bus" && Ample.Audio.Engine.Automation.Is(busGain.Trim().Trim('"')))
+        {
+            why = $"the gain of {mixer.Name} follows a curve: its take plays.";
+            return null;
+        }
+
         // the lane of an input through the one rule the Studio has for it (LaneLevels.LaneOf reads in3 and audio3 alike; the model carries in3)
         FromLine[] ins = [.. mixer.Froms.Where(f => !f.Disabled && SoundInput(spec, mixer.Type, f.Input) && LaneLevels.LaneOf(f.Input) >= 0)];
         if (ins.Length == 0 || mixer.Parts.Count > 0)
@@ -288,7 +333,7 @@ public sealed record FusePlan(
     public static StreamTiming TimingOf(AmpleDocument doc, int deviceRate)
     {
         (int rate, int samplesPerBar) = Ample.Engine.Engine.BuildEngine.Clock(doc);
-        return new StreamTiming(1, samplesPerBar, rate, deviceRate, doc.Project?.BeatsPerBar ?? 4.0);
+        return new StreamTiming(1, samplesPerBar, rate, deviceRate, doc.Project?.BeatsPerBar ?? 4.0, AmpleVersions.Of(doc.Project), doc.Project?.FloatTakes == true);
     }
 
     /// <summary>The parameter reader of a block in a plan, with the dragged value when it is this block's.</summary>

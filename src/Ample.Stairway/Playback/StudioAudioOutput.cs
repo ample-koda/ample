@@ -18,11 +18,17 @@ public sealed class StudioAudioOutput : IDisposable
 
     private static readonly Lazy<StudioAudioOutput> SharedInstance = new(Create);
 
+    // perf review (the audio thread and the UI never wait for each other): the gate guards opening, closing and the voice list; what is read every
+    // frame (the clock, the peak, the format, the device) is published in volatile fields and read without it
     private readonly object gate = new();
     private WasapiOut? output;
     private MMDevice? device;
-    private AudioMix? mix;
-    private float volume = 1f;
+    private volatile AudioMix? mix;
+    private volatile AudioMix? clockMix;   // the mix whose clock is the audio clock: the open one (none while closed: the clock stands at the carry)
+    private MixProvider? provider;   // what the open device reads
+    private MixProvider? retired;   // what the last closed device read: the next open waits until its thread is out of it
+    private volatile string openId = string.Empty;
+    private volatile float volume = 1f;
     private bool disposed;
 
     private StudioAudioOutput()
@@ -39,10 +45,10 @@ public sealed class StudioAudioOutput : IDisposable
     public int LatencyMs { get; set; } = DefaultLatencyMs;
 
     /// <summary>Gets the rate of the mix (0 while closed).</summary>
-    public int SampleRate { get { lock (gate) return mix?.SampleRate ?? 0; } }
+    public int SampleRate => mix?.SampleRate ?? 0;
 
     /// <summary>Gets the channels of the mix (0 while closed).</summary>
-    public int Channels { get { lock (gate) return mix?.Channels ?? 0; } }
+    public int Channels => mix?.Channels ?? 0;
 
     /// <summary>Gets the latency of the output as asked of the device.</summary>
     public TimeSpan OutputLatency => TimeSpan.FromMilliseconds(Math.Clamp(LatencyMs, 10, 500));
@@ -51,7 +57,7 @@ public sealed class StudioAudioOutput : IDisposable
     /// Gets the audio clock: the frames mixed, carried over a close and the next open (a deck that worked out its start frame while another voice held the
     /// output, which then closed, used to wait as long as that output had played: deck A of the DJ check stayed silent in 3 of 13 runs).
     /// </summary>
-    public long FramesPlayed { get { lock (gate) return mix?.FramesMixed ?? clockCarry; } }
+    public long FramesPlayed => clockMix is { } clock ? clock.FramesMixed : Interlocked.Read(ref clockCarry);
 
     private long clockCarry;   // the clock of the last mix, the start of the next one
 
@@ -59,10 +65,10 @@ public sealed class StudioAudioOutput : IDisposable
     public CueBus Cue { get; } = new();
 
     /// <summary>Gets the id of the device the output plays on now (empty while closed): the headphones must be another device.</summary>
-    public string OpenDeviceId { get { lock (gate) return device?.ID ?? string.Empty; } }
+    public string OpenDeviceId => openId;
 
     /// <summary>Gets the peak of the last buffer of the whole mix.</summary>
-    public float Peak { get { lock (gate) return mix?.Peak ?? 0f; } }
+    public float Peak => mix?.Peak ?? 0f;
 
     /// <summary>Gets or sets the listening volume of everything on this output (0 to 1).</summary>
     public float Volume
@@ -71,7 +77,7 @@ public sealed class StudioAudioOutput : IDisposable
         set
         {
             volume = float.IsFinite(value) ? Math.Clamp(value, 0f, 1f) : 1f;
-            lock (gate) if (mix is { } m) m.Volume = volume;
+            if (mix is { } m) m.Volume = volume;   // an output that opens meanwhile takes it again when it is published
         }
     }
 
@@ -91,7 +97,25 @@ public sealed class StudioAudioOutput : IDisposable
         }
     }
 
-    /// <summary>Takes a voice out; the output closes when no voice is left.</summary>
+    /// <summary>Opens the output off the calling thread when it is closed (opening a device takes long), then adds the voice.</summary>
+    /// <param name="voice">The voice.</param>
+    /// <returns>False when no device could be opened.</returns>
+    public async Task<bool> AddAsync(IAudioVoice voice)
+    {
+        ArgumentNullException.ThrowIfNull(voice);
+        if (mix is null)
+        {
+            bool open = await Task.Run(() =>
+            {
+                lock (gate) return !disposed && (mix is not null || Open());
+            }).ConfigureAwait(true);
+            if (!open) return false;
+        }
+
+        return Add(voice);   // the output is open: a moment under the gate (it opens again here only when it closed meanwhile)
+    }
+
+    /// <summary>Takes a voice out; the output closes when no voice is left (the device is let go off the calling thread).</summary>
     /// <param name="voice">The voice.</param>
     public void Remove(IAudioVoice voice)
     {
@@ -99,7 +123,7 @@ public sealed class StudioAudioOutput : IDisposable
         {
             if (mix is null) return;
             mix.Remove(voice);
-            if (mix.Count == 0) Close();
+            if (mix.Count == 0) Close(wait: false);
         }
     }
 
@@ -130,7 +154,7 @@ public sealed class StudioAudioOutput : IDisposable
         lock (gate)
         {
             disposed = true;
-            Close();
+            Close(wait: true);
         }
     }
 
@@ -153,6 +177,19 @@ public sealed class StudioAudioOutput : IDisposable
         Volatile.Write(ref scopeAt, at);
     }
 
+#if EXPERIMENTAL
+    // the scripted demos: the recording gets the mix, the device gets silence (nothing sounds in the person's earphones)
+    internal bool SilentDevice { get; set; }
+
+    private Ample.Stairway.Performance.MasterRecorder? tap;
+
+    /// <summary>Gets or sets the recorder that gets every buffer the output mixes (null: none).</summary>
+    public Ample.Stairway.Performance.MasterRecorder? Tap
+    {
+        get => Volatile.Read(ref tap);
+        set => Volatile.Write(ref tap, value);
+    }
+#endif
 
     private static StudioAudioOutput Create()
     {
@@ -168,50 +205,166 @@ public sealed class StudioAudioOutput : IDisposable
             device = AudioDevices.Open(DeviceId);
             WaveFormat format;
             using (AudioClient probe = device.AudioClient) format = probe.MixFormat;
-            mix = new AudioMix(format.SampleRate > 0 ? format.SampleRate : 48000, Math.Clamp(format.Channels, 1, 8), clockCarry) { Volume = volume };
-            Cue.Reset(mix.SampleRate);
+            long start = FramesPlayed;   // the clock stood still at the close: the next play was placed on it
+            AudioMix made = new(format.SampleRate > 0 ? format.SampleRate : 48000, Math.Clamp(format.Channels, 1, 8), start) { Volume = volume };
+            retired?.WaitIdle();   // the cue ring has one writer: the old device thread is out of its last buffer
+            Cue.Reset(made.SampleRate);
             output = new WasapiOut(device, AudioClientShareMode.Shared, true, Math.Clamp(LatencyMs, 10, 500));
-            output.Init(new MixProvider(mix, this));
+            output.Init(TakeProvider(made));
+            openId = device.ID;
+            clockMix = made;
+            mix = made;
+            made.Volume = volume;   // a volume set while it opened
             return true;
         }
         catch (Exception ex) when (ex is COMException or InvalidOperationException or ArgumentException or NAudio.MmException)
         {
-            Close();
+            Close(wait: true);
             return false;
         }
     }
 
-    private void Close()
+    // under the gate: the output is taken out at once; stopping the device and letting it go (tens to hundreds of ms) runs off the calling thread unless
+    // it must be done now (the application ends, an open failed)
+    private void Close(bool wait)
+    {
+        (WasapiOut? oldOutput, MMDevice? oldDevice, AudioMix? closing) = (output, device, mix);
+        output = null;
+        device = null;
+        mix = null;
+        openId = string.Empty;
+        if (provider is { } old)
+        {
+            old.Retire();   // the device's thread runs until it stopped: from now on it renders silence and writes nothing the next master owns
+            old.WaitIdle();   // a buffer it started before the retire ends first (a few ms), so the clock below counts it
+            retired = old;
+            provider = null;
+        }
+
+        if (closing is not null)
+        {
+            // review of #2084: the clock stands still at the stop, so a play placed on it now starts where the next mix starts (the old thread no longer counts)
+            Interlocked.Exchange(ref clockCarry, closing.FramesMixed);
+            clockMix = null;
+        }
+
+        if (oldOutput is null && oldDevice is null && closing is null) return;
+        if (wait) LetGo(oldOutput, oldDevice);
+        else _ = Task.Run(() => LetGo(oldOutput, oldDevice));
+    }
+
+    private void LetGo(WasapiOut? oldOutput, MMDevice? oldDevice)
     {
         try
         {
-            output?.Stop();
-            output?.Dispose();
+            BeforeLetGo?.Invoke();
+            oldOutput?.Stop();
+            oldOutput?.Dispose();
         }
         catch (Exception ex) when (ex is COMException or InvalidOperationException or NAudio.MmException)
         {
             // a device that went away: nothing left to close
         }
 
-        output = null;
-        if (mix is { } closing) clockCarry = closing.FramesMixed;   // the next mix goes on from here
-        mix = null;
-        device?.Dispose();
-        device = null;
+        try
+        {
+            oldDevice?.Dispose();
+        }
+        catch (Exception ex) when (ex is COMException or InvalidOperationException)
+        {
+            // gone already
+        }
     }
+
+    /// <summary>Runs a step while the gate of the output is held (for the tests: the per-frame reads must not wait for it).</summary>
+    /// <param name="step">The step.</param>
+    internal void WhileGateHeld(Action step)
+    {
+        lock (gate) step();
+    }
+
+    /// <summary>Makes an output of its own, not the shared one (for the tests).</summary>
+    /// <returns>The output.</returns>
+    internal static StudioAudioOutput ForTests() => new();
+
+    /// <summary>Makes a mix the open one without a device and gives its provider (for the tests: the provider stands for the device's audio thread).</summary>
+    /// <param name="made">The mix.</param>
+    /// <returns>What the device's audio thread reads.</returns>
+    internal IWaveProvider AttachForTests(AudioMix made)
+    {
+        lock (gate)
+        {
+            mix = made;
+            clockMix = made;
+            return TakeProvider(made);
+        }
+    }
+
+    /// <summary>Closes the output as a stop does (the device is let go off the calling thread; for the tests).</summary>
+    internal void CloseForTests()
+    {
+        lock (gate) Close(wait: false);
+    }
+
+    /// <summary>Gets or sets a step run before a closing device is stopped (for the tests: a device that is slow to stop).</summary>
+    internal Action? BeforeLetGo { get; set; }
+
+    private MixProvider TakeProvider(AudioMix made) => provider = new MixProvider(made, this);
 
     /// <summary>Hands the mix to WASAPI as 32-bit float samples.</summary>
     private sealed class MixProvider(AudioMix mix, StudioAudioOutput owner) : IWaveProvider
     {
         public WaveFormat WaveFormat { get; } = WaveFormat.CreateIeeeFloatWaveFormat(mix.SampleRate, mix.Channels);
 
+        private int reading;
+        private volatile bool retired;
+
+        // the output closed: the device's thread renders silence until it stopped (the clock, the scope, the recording and the cue belong to the next master)
+        public void Retire()
+        {
+            retired = true;
+            Interlocked.MemoryBarrier();
+        }
+
+        // waits until the device's thread is out of a buffer it started before the close (a buffer: a few ms)
+        public void WaitIdle()
+        {
+            SpinWait spin = default;
+            while (Volatile.Read(ref reading) != 0) spin.SpinOnce();
+        }
+
         public int Read(byte[] buffer, int offset, int count)
+        {
+            Interlocked.Increment(ref reading);
+            try
+            {
+                return Fill(buffer, offset, count);
+            }
+            finally
+            {
+                Interlocked.Decrement(ref reading);
+            }
+        }
+
+        private int Fill(byte[] buffer, int offset, int count)
         {
             int frames = count / (4 * mix.Channels);
             Span<float> samples = MemoryMarshal.Cast<byte, float>(buffer.AsSpan(offset, frames * 4 * mix.Channels));
+            if (retired)
+            {
+                samples.Clear();
+                return frames * 4 * mix.Channels;
+            }
+
             mix.Render(samples, frames);
             owner.Keep(samples, mix.Channels);   // R3: the equalizer behind Koda
+#if EXPERIMENTAL
+            owner.Tap?.Write(samples);   // PF14: the recording of a DJ set (nothing when no recording runs)
+#endif
             owner.Cue.Commit(samples, frames, mix.Channels);   // PF15: the headphones get the cued decks and the master (nothing while none listens)
+#if EXPERIMENTAL
+            if (owner.SilentDevice) samples.Clear();
+#endif
             return frames * 4 * mix.Channels;
         }
     }

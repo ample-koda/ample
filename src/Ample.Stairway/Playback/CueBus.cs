@@ -74,6 +74,9 @@ public sealed class CueBus
     /// <summary>Gets the frames between the reader and the writer, as last seen by the reader (a test and a diagnostic).</summary>
     public double Fill => Volatile.Read(ref averageFill);
 
+    /// <summary>Gets the frames the master wrote into the ring (for the tests).</summary>
+    internal long Written => Volatile.Read(ref written);
+
     /// <summary>Starts the ring again for a master that opened at a rate (the master's own thread is not running yet).</summary>
     /// <param name="rate">The master rate.</param>
     public void Reset(int rate)

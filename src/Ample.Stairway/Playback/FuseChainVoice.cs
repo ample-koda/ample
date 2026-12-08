@@ -79,13 +79,16 @@ public sealed class BlockMeter
 /// value dragged) is handed over as a whole array and taken at the next buffer; an effect of the same block keeps playing until then. Samples go through the engine's
 /// integers at the song's rate, so a twin marked exact gives Build's samples; at another device rate one resampler after the last block converts the result (W62).
 /// </summary>
-public sealed class FuseChainVoice : IAudioVoice
+public sealed partial class FuseChainVoice : IAudioVoice
 {
     private readonly IFuseInput input;
     private readonly int channels;
     private readonly int[] ints;
     private readonly int[] outInts;
     private readonly int[] keyInts;
+    private readonly bool inputFloat;   // ample 2: the input gives float bit patterns (a float take, a float sum, a chain that ends in a float block)
+    private readonly int[] meterInts;   // the 16-bit steps of a float run for the meters; empty when the chain never carries floats
+    private bool givesFloat;   // the reader above asked for floats (GiveFloat)
     private Stage[] stages;
     private int playing = 1;
     private double load;
@@ -132,6 +135,8 @@ public sealed class FuseChainVoice : IAudioVoice
         ints = new int[maxFrames * channels];
         outInts = new int[maxFrames * channels];
         keyInts = keys is { Count: > 0 } ? new int[maxFrames * channels] : [];
+        inputFloat = input.GiveFloat();
+        meterInts = inputFloat || stages.Any(s => s.Effect is IFloatStreamingEffect f && f.TakesFloat(true)) ? new int[maxFrames * channels] : [];
         this.stages = WithKeyDelays([.. stages.Select(s => keys?.GetValueOrDefault(s.Block) is { } k
             ? new Stage(s.Block, s.Effect, s.Meter, k, null, FuseBranch.For(k, workers))
             : new Stage(s.Block, s.Effect, s.Meter, null, null, null))], channels);
@@ -144,6 +149,12 @@ public sealed class FuseChainVoice : IAudioVoice
         int ahead = 0;
         for (int i = 0; i < stages.Length; i++)
         {
+            if (stages[i].Key is { } keyVoice && stages[i].Effect is IKeyedStreamingEffect keyed)
+            {
+                // Build reads the key as long as the sound: a shorter key is 0 after its end and its filter does not ring on (the twin must know where it ends)
+                keyed.KeyFrames = keyVoice.LoopFrames > 0 ? keyVoice.LoopFrames : -1;
+            }
+
             if (stages[i].Key is not null && (stages[i].KeyDelay is not { } line || line.Capacity < ahead))
             {
                 stages[i] = stages[i] with { KeyDelay = new FrameDelay(ahead, channels) };
@@ -161,6 +172,9 @@ public sealed class FuseChainVoice : IAudioVoice
     /// (close to it: the state before the warm-up is not there). 0: a jump only clears the state (a voice under another one, which warms it up).
     /// </summary>
     public int WarmUpFrames { get; init; }
+
+    /// <summary>Gets or sets what is done once this chain is heard in place of another one (Pulse: its meters go to the panels then); off the audio thread.</summary>
+    public Action? Heard { get; set; }
 
     /// <summary>Gets the block whose take or twin feeds this chain (its source), or null when it is not known; a ring marks itself hot for it too (Z111).</summary>
     public string? SourceBlock { get; init; }
@@ -374,6 +388,25 @@ public sealed class FuseChainVoice : IAudioVoice
     /// <summary>Gets the channels.</summary>
     public int Channels => channels;
 
+    /// <summary>
+    /// Gives a live block new values while it keeps what rings (a knob that turns, any thread): the audio thread retunes the twin at its next buffer, and
+    /// takes <paramref name="fresh"/> in its place when the twin cannot take the values (a delay length, on or off). Of several turns between two buffers the
+    /// newest counts.
+    /// </summary>
+    /// <param name="block">The block.</param>
+    /// <param name="fresh">A twin made from the new values.</param>
+    /// <returns>False when the block is not in this chain.</returns>
+    public bool Retune(string block, IStreamingEffect fresh)
+    {
+        ArgumentNullException.ThrowIfNull(fresh);
+        Stage[] now = Volatile.Read(ref stages);
+        int i = Array.FindIndex(now, s => s.Block == block);
+        if (i < 0) return false;
+        ForgetSeek();
+        Interlocked.Exchange(ref now[i].Turn.Next, fresh);
+        return true;
+    }
+
     /// <summary>Hands a new effect to a live block (any thread); the audio thread takes it at its next buffer.</summary>
     /// <param name="block">The block.</param>
     /// <param name="effect">Its new effect (its state starts empty).</param>
@@ -385,7 +418,7 @@ public sealed class FuseChainVoice : IAudioVoice
         int i = Array.FindIndex(now, s => s.Block == block);
         if (i < 0) return false;
         Stage[] next = [.. now];
-        next[i] = now[i] with { Effect = effect };
+        next[i] = now[i] with { Effect = effect, Turn = new() };
         Interlocked.Add(ref latencyChange, effect.LatencyFrames - now[i].Effect.LatencyFrames);   // W9: taken by the audio thread at its next buffer
         Volatile.Write(ref stages, WithKeyDelays(next, channels));
         return true;
@@ -531,33 +564,42 @@ public sealed class FuseChainVoice : IAudioVoice
             if (discard < 0) discard = Latency(now);
             Span<int> s = ints.AsSpan(0, got * channels);
             long ahead = 0;   // the latency of the stages before this one: their output is that much behind the take
-            foreach (Stage stage in now)
+            bool isFloat = inputFloat;   // ample 2: the run holds float bit patterns (FloatBits) until a block that reads 16 bits reads it
+            foreach (Stage held in now)
             {
-                float inPeak = Peak(s);
+                Stage stage = Turned(held);
+                float inPeak = Peak(Steps(s, isFloat));
                 long began = System.Diagnostics.Stopwatch.GetTimestamp();
-                if (stage.Key is { } keyVoice && stage.Effect is IKeyedStreamingEffect keyed)
+                if (stage.Effect is IFloatStreamingEffect floating && floating.TakesFloat(isFloat))
                 {
-                    // the key plays the same frames beside it; what it cannot give in time is silence
-                    Span<int> key = keyInts.AsSpan(0, got * channels);
-                    int heard = stage.KeyAhead is { } ring ? ring.Read(key, got) : keyVoice.Pull(key, got);
-                    key[(Math.Max(0, heard) * channels)..].Clear();
-                    stage.KeyDelay?.Process(key, got, (int)ahead);   // W33: the key at the take frame of the sound that reaches this stage
-                    keyed.Process(s, key, got, Math.Max(0, Own(takeFrame - ahead)));
-                }
-                else if (takeFrame >= 0)
-                {
-                    stage.Effect.Process(s, got, Own(takeFrame - ahead));
+                    // a block that reads floats in the build (a volume of ample 2, a master of a float mix): a 16-bit run becomes the floats the build decodes
+                    if (!isFloat) FloatBits.Widen(s);
+                    floating.ProcessFloat(FloatBits.As(s), got, takeFrame >= 0 ? Own(takeFrame - ahead) : -1);
+                    isFloat = floating.GivesFloat;
+                    if (!isFloat) FloatBits.Round(s);   // a master gives 16-bit steps: exact
                 }
                 else
                 {
-                    stage.Effect.Process(s, got);
+                    if (isFloat)
+                    {
+                        // a block that reads 16 bits reads a float take as its nearest step, as in the build
+                        FloatBits.Round(s);
+                        isFloat = false;
+                    }
+
+                    Run(stage, s, got, takeFrame, ahead);
                 }
 
                 ahead += stage.Effect.LatencyFrames;
                 stage.Meter.Spent(System.Diagnostics.Stopwatch.GetTimestamp() - began, got);
-                stage.Meter.Set(inPeak, Peak(s));
-                stage.Meter.Capture(s, got, Channels, Input.SampleRate, stage.Effect is IGainReductionMeter cut ? cut.LastGainQ15 : -1);   // the panel's live row (F4)
+                Span<int> heard = Steps(s, isFloat);
+                stage.Meter.Set(inPeak, Peak(heard));
+                stage.Meter.Capture(heard, got, Channels, Input.SampleRate, stage.Effect is IGainReductionMeter cut ? cut.LastGainQ15 : -1);   // the panel's live row (F4)
             }
+
+            // what the reader above asked for: float bit patterns, or 16-bit samples
+            if (givesFloat && !isFloat) FloatBits.Widen(s);
+            else if (!givesFloat && isFloat) FloatBits.Round(s);
 
             if (warmUntil >= 0)
             {
@@ -752,6 +794,51 @@ public sealed class FuseChainVoice : IAudioVoice
         return sum;
     }
 
+    // one block of the chain on 16-bit samples: a keyed block with its key beside it, or a block at its take frame
+    private void Run(Stage stage, Span<int> s, int got, long takeFrame, long ahead)
+    {
+        if (stage.Key is { } keyVoice && stage.Effect is IKeyedStreamingEffect keyed)
+        {
+            // the key plays the same frames beside it; what it cannot give in time is silence
+            Span<int> key = keyInts.AsSpan(0, got * channels);
+            int heard = stage.KeyAhead is { } ring ? ring.Read(key, got) : keyVoice.Pull(key, got);
+            key[(Math.Max(0, heard) * channels)..].Clear();
+            stage.KeyDelay?.Process(key, got, (int)ahead);   // W33: the key at the take frame of the sound that reaches this stage
+            keyed.Process(s, key, got, Math.Max(0, Own(takeFrame - ahead)));
+        }
+        else if (takeFrame >= 0)
+        {
+            stage.Effect.Process(s, got, Own(takeFrame - ahead));
+        }
+        else
+        {
+            stage.Effect.Process(s, got);
+        }
+    }
+
+    // the 16-bit steps of a run for the meters: the run itself, or for a float run a rounded copy
+    private Span<int> Steps(Span<int> s, bool isFloat)
+    {
+        if (!isFloat) return s;
+        if (meterInts.Length < s.Length) return [];
+        Span<int> copy = meterInts.AsSpan(0, s.Length);
+        s.CopyTo(copy);
+        FloatBits.Round(copy);
+        return copy;
+    }
+
+    /// <summary>
+    /// Asks for float samples (ample 2): when the chain ends in float (its input gives floats and its blocks keep them, or its last float block makes them),
+    /// <see cref="Pull"/> gives float bit patterns from now on (<see cref="FloatBits"/>). Ask before the first pull.
+    /// </summary>
+    /// <returns>Whether the chain gives floats.</returns>
+    public bool GiveFloat()
+    {
+        bool kind = inputFloat;
+        foreach (Stage stage in Volatile.Read(ref stages)) kind = stage.Effect is IFloatStreamingEffect f && f.TakesFloat(kind) && f.GivesFloat;
+        return givesFloat = kind;
+    }
+
     private static float Peak(Span<int> s)
     {
         int max = 0;
@@ -786,5 +873,32 @@ public sealed class FuseChainVoice : IAudioVoice
         }
     }
 
-    private sealed record Stage(string Block, IStreamingEffect Effect, BlockMeter Meter, FuseChainVoice? Key, FrameDelay? KeyDelay, FuseBranch? KeyAhead);
+    // the stage as it is heard now (the audio thread): a turn that waits is applied first; no allocation
+    private Stage Turned(Stage stage)
+    {
+        Knob knob = stage.Turn;
+        if (Volatile.Read(ref knob.Next) is not null && Interlocked.Exchange(ref knob.Next, null) is { } fresh)
+        {
+            if (stage.Effect is not IRetunableEffect twin || !twin.TryRetune(fresh))
+            {
+                Interlocked.Add(ref latencyChange, fresh.LatencyFrames - stage.Effect.LatencyFrames);
+                stage.Effect = fresh;
+            }
+        }
+
+        return stage;
+    }
+
+    // a turn of a knob that waits for the audio thread
+    private sealed class Knob
+    {
+        public IStreamingEffect? Next;
+    }
+
+    private sealed record Stage(string Block, IStreamingEffect Effect, BlockMeter Meter, FuseChainVoice? Key, FrameDelay? KeyDelay, FuseBranch? KeyAhead)
+    {
+        public IStreamingEffect Effect { get; set; } = Effect;
+
+        public Knob Turn { get; init; } = new();
+    }
 }

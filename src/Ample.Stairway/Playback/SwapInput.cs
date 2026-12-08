@@ -11,6 +11,8 @@ public sealed class SwapInput(FuseChainVoice first) : IFuseInput
 {
     private FuseChainVoice current = first;
     private Next? next;
+    private bool wantsFloat;   // the reader asked for floats: every branch that comes in is asked too, and a 16-bit one is widened
+    private volatile bool currentFloat;   // the branch that plays gives float bit patterns
     private long frame;
 
     /// <summary>Gets the song frame of the next pull.</summary>
@@ -46,7 +48,9 @@ public sealed class SwapInput(FuseChainVoice first) : IFuseInput
 
     /// <summary>
     /// Lets a branch come in at a song frame (any thread but the audio thread): it is moved there first, and heard from that frame on. False when the
-    /// frame has already been pulled (ask again with a later bar line).
+    /// frame has already been pulled (ask again with a later bar line). The frame the audio thread stands on (<see cref="Frame"/>) is not pulled yet: the
+    /// next pull takes the branch in from it. The audio thread stops on the frame of a branch that waits, so a lap that is set again there (a Pulse
+    /// remake) must not count it as gone by, or the lap it replaced is lost with it and the lane runs out silent (the DJ lap that did not go round).
     /// </summary>
     /// <param name="branch">The branch.</param>
     /// <param name="at">The song frame.</param>
@@ -54,11 +58,11 @@ public sealed class SwapInput(FuseChainVoice first) : IFuseInput
     public bool ComeIn(FuseChainVoice branch, long at)
     {
         ArgumentNullException.ThrowIfNull(branch);
-        if (at <= Frame) return false;
+        if (at < Frame) return false;
         branch.SeekTo(at);
-        Next set = new(branch, at);
+        Next set = new(branch, at, wantsFloat && branch.GiveFloat());
         Volatile.Write(ref next, set);
-        if (at > Frame) return true;
+        if (at >= Frame) return true;
         Interlocked.CompareExchange(ref next, null, set);   // the frame went by while it was set
         return false;
     }
@@ -80,10 +84,12 @@ public sealed class SwapInput(FuseChainVoice first) : IFuseInput
         if (Volatile.Read(ref next) is { } n && at >= n.At && ReferenceEquals(Interlocked.CompareExchange(ref next, null, n), n))
         {
             Volatile.Write(ref current, n.Branch);   // from this very frame on (the old one is retired by whoever set it); not when taken back (H7)
+            currentFloat = n.Float;
         }
 
         int want = Volatile.Read(ref next) is { } waiting ? (int)Math.Min(frames, waiting.At - at) : frames;
         int got = Current.Pull(into, Math.Max(1, want));
+        if (wantsFloat && !currentFloat && got > 0) FloatBits.Widen(into[..(got * Channels)]);
         if (got > 0) Interlocked.Add(ref frame, got);
         return got;
     }
@@ -106,11 +112,24 @@ public sealed class SwapInput(FuseChainVoice first) : IFuseInput
         if (Volatile.Read(ref next) is { } n && songFrame >= n.At && ReferenceEquals(Interlocked.CompareExchange(ref next, null, n), n))
         {
             Volatile.Write(ref current, n.Branch);
+            currentFloat = n.Float;
         }
 
         Interlocked.Exchange(ref frame, Math.Max(0, songFrame));
         Current.SeekTo(Frame);
     }
 
-    private sealed record Next(FuseChainVoice Branch, long At);
+    /// <summary>
+    /// Asks for float samples (ample 2): when the branch that plays gives floats, every branch that comes in later is asked too, and one that gives
+    /// 16-bit samples is widened to the floats the build decodes them to.
+    /// </summary>
+    /// <returns>Whether the branch that plays gives floats.</returns>
+    public bool GiveFloat()
+    {
+        currentFloat = Current.GiveFloat();
+        wantsFloat = currentFloat;
+        return wantsFloat;
+    }
+
+    private sealed record Next(FuseChainVoice Branch, long At, bool Float);
 }
