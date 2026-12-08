@@ -131,7 +131,7 @@ function denoisePanel(context) {
   const listen = el('button', { type: 'button', textContent: 'Listen to the noise', title: 'Play only the chosen stretch, to check that it holds nothing but noise' });
   listen.onclick = () => {
     if (playing) { playing.stop(); return; }
-    if (!sourceBuffer) { readout.textContent = 'Build the input first: there is no sound to listen to yet.'; return; }
+    if (!sourceBuffer) { readout.textContent = 'Build the input first.'; return; }
     if (!learnsFromStart()) { readout.textContent = 'Choose a stretch first (drag on the waveform or type its start and end).'; return; }
     const ctx = liveAudioContext(), source = ctx.createBufferSource();
     source.buffer = sourceBuffer;

@@ -20,7 +20,7 @@ import { freeName, isPipeline, openEditablePiece, openRoll, rememberedView, reme
 import { drawPianoRollNote, sizePianoRollCanvas } from './pianoroll-draw.js';
 import { pianoRollHit, pianoRollPoint } from './pianoroll-input.js';
 import { mergeTies } from '../lib/live-synth.mjs';
-import { absolute, format, parse, pasteNotes, removeNote, updateMany } from '../lib/notes-model.mjs';
+import { absolute, format, parse, pasteNotes, removeNote, updateMany, whyNoteText, whyNoteTip, chordIndexes, voicedPitches } from '../lib/notes-model.mjs';
 import { openJamForm } from './jam-forms.js';
 import { play as playSong } from './player.js';
 import { STRUM_CURVES, STRUM_DIRECTIONS, groupNotesByStart, strum } from '../lib/strum.mjs';
@@ -37,6 +37,8 @@ import { ROOTS, SCALE_DEGREES, detectKey, isRoot, nearestScaleTone, parseScale, 
 import { velocityColor, shadeHsl } from '../lib/pianoroll-theme.mjs';
 import { arpeggiate, flipPitch, legato, removeOverlaps, reverseTime, scaleTime, staccato } from '../lib/roll-tools.mjs';
 import { LANE_DEFS, laneFraction, laneFromY, laneRamp, laneValueOf } from '../lib/note-lanes.mjs';
+import { createLaneCurveGesture, readLaneCurve } from '../lib/lane-curve-gesture.mjs';
+import { curveAt } from '../lib/note-curves.mjs';
 import { knobFactor, rowVolume, scaleVelocity } from '../lib/lite-grid.mjs';
 import { createMetronomeCursor } from '../lib/metronome-cursor.mjs';
 import { SNAPS, TOOLS, autoScrollDelta, clipEndBars, createCommitQueue, dragLoop, gridLevels, hasHiddenData, hitLoop, litePlayRange, nearestStart, openCentre, scrollYForCentre, sliceNote, snapBeats, snapTick, toolForKey, typingPitch } from '../lib/lite-roll-model.mjs';
@@ -54,7 +56,10 @@ let RACK_W = 252, LED_X = 14, PAN_X = 40, KNOB_X = 67, NUM_X = 85, NAME_X = 113;
 /** The channel rack is narrower on a phone (no row number), so the cells keep most of the screen. */
 function setRackLayout(compact) { if (compact) { RACK_W = 124; LED_X = 11; PAN_X = 29; KNOB_X = 53; NUM_X = NAME_X = 70; } else { RACK_W = 252; LED_X = 14; PAN_X = 40; KNOB_X = 67; NUM_X = 85; NAME_X = 113; } }
 const GROUP_COLORS = ['#e0a030', '#30c0e0', '#c060e0', '#60e090', '#e05060', '#a0a030', '#3060e0', '#e0309a'];
-const KEY_W = 48, RULER_H = 26, VEL_H = 64, MIN_BEAT_PX = 6, MAX_BEAT_PX = 480;
+// the height of the lower lane: dragged at its top edge, kept in the browser (min 64, at most half of the roll)
+const LANE_H_KEY = 'ample.roll.laneHeight';
+let velH = (() => { try { const v = Number(localStorage.getItem(LANE_H_KEY)); return v >= 64 && v <= 2000 ? v : 64; } catch { return 64; } })();
+const KEY_W = 48, RULER_H = 26, MIN_VEL_H = 64, MIN_BEAT_PX = 6, MAX_BEAT_PX = 480;
 const BLACK = new Set([1, 3, 6, 8, 10]);
 const NAMES = ['C', 'C#', 'D', 'D#', 'E', 'F', 'F#', 'G', 'G#', 'A', 'A#', 'B'];
 const openPanels = new Map();   // block id -> panel, one Lite panel per clip
@@ -72,6 +77,7 @@ const SHORTCUT_GROUPS = [
   { title: 'Selecting', rows: [
     [['Ctrl', 'Drag'], 'Rubber-band selection (on the ruler: a time range)'],
     [['Ctrl', 'A'], 'Select everything; Ctrl+D deselects'],
+    [['Alt', 'A'], 'Select the chords of the selected notes (the same chord mark, or the notes that start together)'],
   ] },
   { title: 'Clipboard', rows: [
     [['Ctrl', 'C', 'X', 'V'], 'Copy, cut, paste (at the pointer, else the playhead); copy also puts the notes on the system clipboard as text'],
@@ -123,7 +129,7 @@ export function openPianoRollLite(blockId, options = {}) {
   let model = parse(paramText(), ppq);
   if (!model.representable && model.notes.length === 0 && model.items.length === 0 && model.reasons.length) { toast(`AMPLE Jam cannot show this block: ${model.reasons[0]}`); return null; }
   const bpm = () => Number(S.doc?.project?.tempo) || 120;
-  const state = { showGhosts: true, lane: 'velocity', pxBeat: 60, rowH: 14, scrollX: 0, scrollY: 0, snap: 'auto', snapBefore: 'auto', tool: 'draw', loopOn: false, bracket: null, playhead: 0, songHead: null, follow: true, metronome: false,
+  const state = { showGhosts: true, lane: 'velocity', curveMode: false, pitchZoom: false, pxBeat: 60, rowH: 14, scrollX: 0, scrollY: 0, snap: 'auto', snapBefore: 'auto', tool: 'draw', loopOn: false, bracket: null, playhead: 0, songHead: null, follow: true, metronome: false,
     typing: false, octave: 4, selected: new Set(), drag: null, extraBars: 0, litKey: new Set(), litTyped: new Map(), litMidi: new Map(), cursor: null, playOrigin: 0, player: null, altKey: false, lastLen: 0, pointer: null, litNotes: new Set(), litPitches: new Set(), followPaused: false, hintDismissed: false, overGrid: false, wheelTimer: 0, mode: 'roll', gridScrollY: 0, gridPins: [], laneNames: new Map(), laneDrum: new Set(), activeRow: null, stepVel: 96, gridRowH: LIMITS.gridRowH, muted: new Set() };
   function setAlt(on) { if (state.altKey === on) return; state.altKey = on; snapSelect.value = on ? 'free' : state.snap; }
   const calls = [];   // the last audition calls, for the DOM specs (panel.mlsDebug)
@@ -242,9 +248,10 @@ export function openPianoRollLite(blockId, options = {}) {
   const consumerTimer = setInterval(() => { if (!panel.isConnected) clearInterval(consumerTimer); else paintConsumers(); }, 1200);
   setTimeout(paintConsumers, 0);
   const badgeEl = el('span', { className: 'mls-badge', role: 'status', title: 'What you hear when you play a single note' });
-  // the quick audition is the instrument alone; the routed one plays the clip through the instrument, its effects and the mix, as the live chain, and says why when a block falls back to its built take (issue 249)
+  // the quick audition is the instrument alone; the routed one plays the clip through the instrument, its effects and the mix, as the
+  // Fuse chain, and says why when a block falls back to its built take (issue 249)
   const contextButton = el('button', {
-    type: 'button', className: 'mls-context', textContent: 'Hear in the song',
+    type: 'button', className: 'mls-context', 'aria-label': 'Hear in the song',
     title: 'Play this clip through its instrument, the effects after it and the mix of the song (through Fuse). '
       + 'A block that has to be built first is named; the quick audition leaves all of that out.',
     onclick: async () => {
@@ -258,6 +265,7 @@ export function openPianoRollLite(blockId, options = {}) {
   });
   const closeButton = el('button', { type: 'button', className: 'mls-close', textContent: '✕', title: 'Close', 'aria-label': 'Close AMPLE Jam', onclick: () => closeWindow() });
   const menuButton = el('button', { type: 'button', className: 'mls-wbtn mls-menu-btn', textContent: '☰', title: 'Menu', 'aria-label': 'Menu', 'aria-haspopup': 'menu', 'aria-expanded': 'false' });
+  contextButton.append(el('span', { className: 'mls-context-full', textContent: 'Hear in the song' }), el('span', { className: 'mls-context-short', textContent: 'Hear', 'aria-hidden': 'true' }));
   const title = el('div', { className: 'mls-title metal-title' }, [el('span', { className: 'mls-eqbg', 'aria-hidden': 'true' }, Array.from({ length: 46 }, (_, i) => { const bar = el('i'); bar.style.setProperty('--d', (0.7 + ((i * 37) % 11) / 10 * 1.5).toFixed(2)); bar.style.setProperty('--dl', (((i * 13) % 10) / 10).toFixed(2)); return bar; })), jamIcon(), el('strong', { textContent: 'AMPLE Jam' }), el('span', { className: 'mls-clip', textContent: node.title }), badgeEl, contextButton, menuButton, closeButton]);
   const toolsGroup = el('span', { className: 'mls-tools', role: 'group', 'aria-label': 'Tools' }, [...toolButtons.values()]);
   const toolbar = el('div', { className: 'mls-toolbar', role: 'toolbar', 'aria-label': 'AMPLE Jam tools' }, [el('span', { className: 'mls-tools mls-modes', role: 'group', 'aria-label': 'View' }, [...modeButtons.values()]), rowAdd, toolsGroup, typingButton, octaveDown, octaveLabel, octaveUp, ...(midiButton ? [midiButton] : []), touchButton, recordButton, playButton, selButton, stopButton, metroButton, loopButton, followButton, snapSelect, zoomOut, zoomIn, fitButton]);
@@ -267,8 +275,25 @@ export function openPianoRollLite(blockId, options = {}) {
   const keys = el('canvas', { className: 'mls-keys', 'aria-label': 'Piano keys. Press to hear a note.' });
   const grid = el('canvas', { className: 'mls-grid', tabIndex: 0, 'aria-label': 'Notes. Draw with the mouse, right-click deletes, Delete removes the selection, Space plays.' });
   const velocity = el('canvas', { className: 'mls-velocity', 'aria-label': 'Value of each note in the lower lane. Drag a bar to set it; Shift+drag draws a ramp; double-click resets it.' });
-  const laneSelect = el('select', { className: 'mls-lane-select', 'aria-label': 'Lower lane', title: 'What the lower lane shows and edits', onchange: () => { state.lane = laneSelect.value; velocity.setAttribute('aria-label', `${LANE_DEFS[state.lane].label} of each note. Drag a bar to set it; Shift+drag draws a ramp; double-click resets it.`); requestDraw(); } }, Object.entries(LANE_DEFS).map(([id, def]) => el('option', { value: id, textContent: def.short, title: def.label })));
-  const laneCorner = el('div', { className: 'mls-corner' }, [laneSelect]);
+  const laneSelect = el('select', { className: 'mls-lane-select', 'aria-label': 'Lower lane', title: 'What the lower lane shows and edits', onchange: () => { state.lane = laneSelect.value; if (state.lane === 'pitch') state.pitchZoom = rows().every((row) => readLaneCurve(row, LANE_DEFS.pitch).every((p) => Math.abs(p[1]) <= 200)); syncLaneButtons(); requestDraw(); } }, Object.entries(LANE_DEFS).map(([id, def]) => el('option', { value: id, textContent: def.short, title: def.label })));
+  // the lane in curve mode: the curve of each note across its length (a lane without a curve shows bars; the pitch has a curve only)
+  const laneDef = () => { const d = LANE_DEFS[state.lane]; return d.curveOnly && state.pitchZoom ? { ...d, min: -200, max: 200 } : d; };
+  const curveActive = () => Boolean(LANE_DEFS[state.lane].curve) && (state.curveMode || Boolean(LANE_DEFS[state.lane].curveOnly));
+  const curveToggle = el('button', {
+    type: 'button', className: 'mls-lane-curve', textContent: 'Curve', 'aria-pressed': 'false', title: 'Draw a curve inside each note instead of one value per note',
+    onclick: () => { state.curveMode = !state.curveMode; syncLaneButtons(); requestDraw(); } });
+  const zoomToggle = el('button', {
+    type: 'button', className: 'mls-lane-zoom', textContent: '±200', 'aria-pressed': 'false', title: 'The pitch lane shows 200 cents either way instead of 2400',
+    onclick: () => { state.pitchZoom = !state.pitchZoom; syncLaneButtons(); requestDraw(); } });
+  function syncLaneButtons() {
+    const d = LANE_DEFS[state.lane];
+    curveToggle.hidden = !d.curve || Boolean(d.curveOnly); curveToggle.setAttribute('aria-pressed', String(curveActive()));
+    zoomToggle.hidden = !d.curveOnly; zoomToggle.setAttribute('aria-pressed', String(Boolean(d.curveOnly) && state.pitchZoom));
+    const curveHelp = `${d.label}: the curve of each note. Click inside a note to add a point, drag a point to move it, double-click a point to remove it.`;
+    const barHelp = `${d.label} of each note. Drag a bar to set it; Shift+drag draws a ramp; double-click resets it.`;
+    velocity.setAttribute('aria-label', curveActive() ? curveHelp : barHelp);
+  }
+  const laneCorner = el('div', { className: 'mls-corner' }, [laneSelect, curveToggle, zoomToggle]);
   const status = el('div', { className: 'mls-status', role: 'status', 'aria-live': 'polite' });
   const hintClose = el('button', { type: 'button', className: 'mls-hint-x', textContent: '✕', title: 'Hide this hint', 'aria-label': 'Hide the hint', onclick: () => { state.hintDismissed = true; markView(true); requestDraw(); grid.focus(); } });
   const hint = el('div', { className: 'mls-hint', role: 'note' }, [el('span', { textContent: touchLayout ? 'Tap to draw · long press a note deletes it · two fingers zoom and scroll · ✋ scrolls with one finger' : 'Click to draw · right-click deletes · drag an edge to resize · ? for shortcuts' }), hintClose]);
@@ -298,10 +323,12 @@ export function openPianoRollLite(blockId, options = {}) {
   // ---- sizes and drawing ----
   const ratio = () => window.devicePixelRatio || 1;
   let keyW = KEY_W;   // 48 px of piano keys in the Roll, the 200 px channel rack in the Grid
+  const narrowLane = () => window.innerWidth <= 600;   // a narrow window: the lane gets at least 96 px so the bars and the scale stay readable
   function layout() {
-    const w = Math.max(200, body.clientWidth - keyW), h = Math.max(120, body.clientHeight - RULER_H - VEL_H);
+    if (narrowLane() && velH < 96) velH = Math.min(96, Math.max(MIN_VEL_H, Math.floor((body.clientHeight - RULER_H) / 2)));
+    const w = Math.max(200, body.clientWidth - keyW), h = Math.max(120, body.clientHeight - RULER_H - velH);
     sizePianoRollCanvas(ruler, w, RULER_H, ratio()); sizePianoRollCanvas(keys, keyW, h, ratio());
-    sizePianoRollCanvas(grid, w, h, ratio()); sizePianoRollCanvas(velocity, w, VEL_H, ratio());
+    sizePianoRollCanvas(grid, w, h, ratio()); sizePianoRollCanvas(velocity, w, velH, ratio());
     clampScroll(); lanesCtl.layout();
     // resizing a canvas clears it: draw in the same frame, not the next one, or a resize drag shows blank flashes
     if (frame) { cancelAnimationFrame(frame); frame = 0; }
@@ -331,7 +358,12 @@ export function openPianoRollLite(blockId, options = {}) {
     Object.assign(panel.dataset, { loop: state.bracket ? `${state.bracket.start}-${state.bracket.end}` : '', playhead: String(Math.round(state.playhead)), songhead: state.songHead == null ? '' : String(state.songHead), pxBeat: state.pxBeat.toFixed(2), ghosts: String(options.ghostRows?.length ?? ''), tool: state.tool, snapTicks: String(Math.round(beats() * ppq)), scrollX: String(Math.round(state.scrollX)), hidden: String(list.filter(hasHiddenData).length), mode: state.mode, gridRows: state.mode === 'grid' ? gridList().join(',') : '', gridRowH: String(state.gridRowH), muted: [...state.muted].sort((a, b) => a - b).join(','), gridScrollY: String(Math.round(state.gridScrollY)), stepTicks: String(stepLen()), scrollY: String(Math.round(state.scrollY)), rowH: state.rowH.toFixed(2), snap: state.snap, follow: state.followPaused ? 'paused' : state.follow ? 'on' : 'off', lit: [...state.litNotes].join(','), litKeys: [...litKeysNow()].sort((a, b) => a - b).join(','), selected: [...state.selected].sort((a, b) => a - b).join(',') });
     hint.hidden = !(model.notes.length === 0 && !state.hintDismissed) || state.mode === 'grid';
     markView(false);
-    status.textContent = `${model.notes.length} note${model.notes.length === 1 ? '' : 's'} · ${endBars()} bar${endBars() === 1 ? '' : 's'}${state.selected.size ? ` · ${state.selected.size} selected` : ''}${locked ? ' · read-only' : ''}`;
+    const counts = `${model.notes.length} note${model.notes.length === 1 ? '' : 's'} · ${endBars()} bar${endBars() === 1 ? '' : 's'}`;
+    status.textContent = `${counts}${state.selected.size ? ` · ${state.selected.size} selected` : ''}${locked ? ' · read-only' : ''}${whyNote()}`;
+  }
+  /** NT18: why the one selected note of a pipeline is here: the step that made or last moved it (options.steps, one per note of the text). */
+  function whyNote() {
+    return whyNoteText(options.steps, state.selected);
   }
   /** The piano keys that are lit: pressed with the mouse, typed, played on a MIDI keyboard or sounding in the playback. */
   const litKeysNow = () => new Set([...state.litKey, ...state.litTyped.values(), ...state.litMidi.values(), ...state.litPitches]);
@@ -377,7 +409,11 @@ export function openPianoRollLite(blockId, options = {}) {
       if (width > 10) { c.fillStyle = t.text; c.globalAlpha = 0.5; c.fillRect(x + width - 4, y + 3, 2, state.rowH - 6); c.globalAlpha = 1; }   // the resize tab
       if (hasHiddenData(note)) { c.fillStyle = t.text; c.beginPath(); c.arc(x + 4, y + 4, 2, 0, 6.3); c.fill(); }
       if (note.bend) drawBend(c, x, width, note);
-      if (width > 28 && state.rowH >= 12) { c.fillStyle = t.text; const fs = Math.max(10, Math.min(18, Math.round(state.rowH * 0.62))); c.font = `600 ${fs}px system-ui`; c.fillText(`${NAMES[note.pitch % 12]}${Math.floor(note.pitch / 12) - 1}`, x + 6, y + state.rowH / 2 + fs * 0.34); }
+      if (width > 28 && state.rowH >= 12) {   // the name only when it fits inside the note, so short notes stay clean and the roll is not crowded
+        const fs = Math.max(10, Math.min(18, Math.round(state.rowH * 0.62))), label = `${NAMES[note.pitch % 12]}${Math.floor(note.pitch / 12) - 1}`;
+        c.font = `600 ${fs}px system-ui`;
+        if (width >= c.measureText(label).width + 16) { c.fillStyle = t.text; c.fillText(label, x + 6, y + state.rowH / 2 + fs * 0.34); }
+      }
     }
     if (state.drag?.kind === 'zoom') { const d = state.drag; c.strokeStyle = t.ok; c.setLineDash([4, 3]); c.strokeRect(Math.min(d.x0, d.x1), Math.min(d.y0, d.y1), Math.abs(d.x1 - d.x0), Math.abs(d.y1 - d.y0)); c.setLineDash([]); }
     if (state.drag?.kind === 'rubber') { const d = state.drag; c.strokeStyle = t.acc; c.strokeRect(Math.min(d.x0, d.x1), Math.min(d.y0, d.y1), Math.abs(d.x1 - d.x0), Math.abs(d.y1 - d.y0)); }
@@ -531,28 +567,54 @@ export function openPianoRollLite(blockId, options = {}) {
     if (px >= 0 && px <= w) { c.fillStyle = t.ok; c.beginPath(); c.moveTo(px - 5, 0); c.lineTo(px + 5, 0); c.lineTo(px, 9); c.fill(); }
     if (state.songHead != null) { const sx = xOf(state.songHead); if (sx >= 0 && sx <= w) { c.fillStyle = t.acc; c.beginPath(); c.moveTo(sx - 6, 0); c.lineTo(sx + 6, 0); c.lineTo(sx, 12); c.fill(); } }
   }
+  const valueYOf = (value, def) => 3 + (velH - 6) * (1 - laneFraction(value, def));
+  function drawLaneCurves(c, t, list, w, def) {
+    for (const note of list) {
+      const x0 = xOf(note.at), x1 = xOf(note.at + note.length); if (x1 < -4 || x0 > w) continue;
+      const points = readLaneCurve(note, def), selected = state.selected.has(note.index);
+      c.fillStyle = t.ok; c.globalAlpha = 0.18; c.fillRect(Math.round(x0), 0, Math.max(1, Math.round(x1 - x0)), velH); c.globalAlpha = 1;
+      const base = LANE_DEFS[state.lane].key && note[LANE_DEFS[state.lane].key] !== undefined ? note[LANE_DEFS[state.lane].key] : (def.reset ?? 0);
+      const at = (p) => [xOf(note.at + (p[0] / 1e6) * ppq), valueYOf(p[1], def)];
+      const line = points.length ? [[x0, valueYOf(points[0][1], def)], ...points.map(at)] : [[x0, valueYOf(base, def)], [x1, valueYOf(base, def)]];
+      if (line[line.length - 1][0] < x1) line.push([x1, line[line.length - 1][1]]);
+      c.strokeStyle = t.ok; c.lineWidth = selected ? 2.5 : 1.5; c.beginPath(); line.forEach(([px, py], i) => (i ? c.lineTo(px, py) : c.moveTo(px, py))); c.stroke();
+      c.fillStyle = t.text || '#fff'; for (const p of points) c.fillRect(Math.round(xOf(note.at + (p[0] / 1e6) * ppq)) - 3, Math.round(valueYOf(p[1], def)) - 3, 6, 6);
+    }
+  }
   function drawVelocity(c, t, list, w) {
-    const def = LANE_DEFS[state.lane], inner = VEL_H - 6, mid = 3 + inner / 2;
-    c.clearRect(0, 0, w, VEL_H); c.fillStyle = t.panel3; c.fillRect(0, 0, w, VEL_H);
+    const def = laneDef(), inner = velH - 6, mid = 3 + inner * (1 - laneFraction(def.reset ?? 0, def));
+    c.clearRect(0, 0, w, velH); c.fillStyle = t.panel3; c.fillRect(0, 0, w, velH);
     if (def.mid) { c.fillStyle = t.line; c.fillRect(0, Math.round(mid), w, 1); }
+    if (def.range) { c.save(); c.font = '11px system-ui'; c.textAlign = 'right'; c.textBaseline = 'top'; c.fillStyle = t.dim || '#8a94a3'; c.fillText(def.range, w - 6, 3); c.restore(); }
+    if (def.mid && def.zeroLabel) { c.save(); c.font = '11px system-ui'; c.textBaseline = 'bottom'; c.fillStyle = t.dim || '#8a94a3'; c.fillText(def.zeroLabel, 56, Math.round(mid) - 1); c.restore(); }
     // the scale (laneScale): a faint line and its value at a quarter, half, three quarters and the top of the lane, so a bar can be read and dragged to a value
-    const marks = [0.25, 0.5, 0.75, 1].map((frac) => ({ frac, value: Math.round(def.min + frac * (def.max - def.min)) }));
+    const marks = (narrowLane() && inner < 100 ? [0.5, 1] : [0.25, 0.5, 0.75, 1]).map((frac) => ({ frac, value: Math.round(def.min + frac * (def.max - def.min)) }));
     velocity.dataset.laneScale = marks.map((m) => m.value).join(' ');
     c.save(); c.font = '700 12px ui-monospace,Consolas,monospace'; c.textBaseline = 'middle';
     for (const m of marks) {
-      const y = Math.round(VEL_H - 3 - inner * m.frac) + 0.5;
+      const y = Math.round(velH - 3 - inner * m.frac) + 0.5;
       c.strokeStyle = t.line; c.globalAlpha = 0.6; c.beginPath(); c.moveTo(0, y); c.lineTo(w, y); c.stroke();
-      c.globalAlpha = 1; c.fillStyle = t.dim || '#8a94a3'; c.fillText(String(m.value), 3, Math.max(5, y - (m.frac === 1 ? -4 : 0)));
     }
     c.restore();
+    if (curveActive()) { drawLaneCurves(c, t, list, w, def); return; }
     for (const note of list) {
       const x = xOf(note.at); if (x < -4 || x > w) continue;
       const value = laneValueOf(note, def), frac = laneFraction(value, def);
       c.fillStyle = state.lane === 'velocity' ? velocityColor(note.velocity) : t.ok; c.globalAlpha = state.selected.has(note.index) ? 1 : 0.75;
       if (def.mid) { const y = 3 + inner * (1 - frac), top = Math.min(y, mid), height = Math.max(2, Math.abs(y - mid)); c.fillRect(Math.round(x), Math.round(top), 4, Math.round(height)); }
-      else { const height = Math.max(2, inner * frac); c.fillRect(Math.round(x), Math.round(VEL_H - 3 - height), 4, Math.round(height)); }
+      else { const height = Math.max(2, inner * frac); c.fillRect(Math.round(x), Math.round(velH - 3 - height), 4, Math.round(height)); }
       c.globalAlpha = 1;
     }
+    // the numbers of the scale (after the bars): a number moves to the right of a bar it would sit on, and has a thin outline of the lane colour, so no bar is under the text
+    const barXs = list.map((note) => Math.round(xOf(note.at))).filter((x) => x >= -4 && x <= w).sort((p, q) => p - q);
+    c.save(); c.font = '700 11px ui-monospace,Consolas,monospace'; c.textBaseline = 'middle'; c.lineJoin = 'round'; c.lineWidth = 3; c.strokeStyle = t.panel3;
+    for (const m of marks) {
+      const y = Math.round(velH - 3 - inner * m.frac) + 0.5, text = String(m.value), size = c.measureText(text).width, at = Math.max(7, y - (m.frac === 1 ? -4 : 0));
+      let x = 3;
+      for (const bar of barXs) if (bar + 4 >= x - 2 && bar <= x + size + 2) x = bar + 8;
+      c.strokeText(text, x, at); c.fillStyle = t.dim || '#8a94a3'; c.fillText(text, x, at);
+    }
+    c.restore();
   }
 
   // ---- view actions ----
@@ -900,7 +962,16 @@ export function openPianoRollLite(blockId, options = {}) {
     if (event.button === 1) { event.preventDefault(); state.drag = { kind: 'pan', x0: x, y0: y, sx: state.scrollX, sy: state.scrollY }; grid.dataset.drag = 'pan'; pauseFollow(); grid.setPointerCapture(event.pointerId); return; }
     if (state.tool === 'playback') { if (event.button === 2) stopPlayback(false); else if (event.button === 0) playFrom(atOf(x)); return; }
     if (state.tool === 'zoom') { if (event.button === 2) zoomBy(1 / 1.6, x, 'both', y); else if (event.button === 0) { grid.setPointerCapture(event.pointerId); state.drag = { kind: 'zoom', x0: x, y0: y, x1: x, y1: y }; grid.dataset.drag = 'zoom'; } return; }
-    if (locked) return;
+    if (locked) {
+      // NT18/NT19b: a read-only roll (the result of a pipeline) still selects, so a note can say why it is here and a chord can be selected; nothing is edited
+      if (event.button !== 0) return;
+      const hitNote = noteAt(x, y);
+      if (hitNote && !event.shiftKey) { state.selected = new Set([hitNote.index]); requestDraw(); return; }
+      grid.setPointerCapture(event.pointerId);
+      state.drag = { kind: 'rubber', x0: x, y0: y, x1: x, y1: y, add: event.shiftKey, base: state.selected };
+      if (!event.shiftKey) state.selected = new Set();
+      return;
+    }
     grid.setPointerCapture(event.pointerId);
     if (event.button === 2) { state.drag = { kind: 'erase', base: model }; grid.dataset.drag = 'erase'; const n = noteAt(x, y); if (n) { model = removeRows(model, rowOf(n)); state.selected = new Set(); requestDraw(); } startAuto(); return; }
     if (event.button !== 0) return;
@@ -934,7 +1005,8 @@ export function openPianoRollLite(blockId, options = {}) {
     state.drag = { kind: 'step', action: event.button === 2 ? 'off' : event.altKey && !filled ? 'long' : event.shiftKey ? 'accent' : filled ? 'off' : 'on', base: model, seen: new Set() };
     grid.dataset.drag = 'step'; stepAt(x, y);
   }
-  const EXTRA_FIELDS = ['pan', 'fine', 'channel', 'bank', 'program', 'cut', 'rel', 'slide', 'port', 'grp'];
+  const EXTRA_FIELDS = ['pan', 'fine', 'channel', 'bank', 'program', 'cut', 'rel', 'slide', 'port', 'grp',
+    'x', 'y', 'pressure', 'timbre', 'gain', 'pitchcurve', 'xcurve', 'ycurve', 'pressurecurve', 'timbrecurve'];
   const extrasOf = (row) => { const out = {}; for (const key of EXTRA_FIELDS) if (row[key] !== undefined) out[key] = row[key]; return out; };
   /** Long notes become separate one-step notes (every field of the note goes along). Only notes longer than a step change. */
   function splitRows(group) {
@@ -1576,7 +1648,7 @@ export function openPianoRollLite(blockId, options = {}) {
     });
   }
   body.addEventListener('pointermove', (event) => {
-    const r = body.getBoundingClientRect(), x = event.clientX - r.left, y = event.clientY - r.top, bottom = r.height - VEL_H;
+    const r = body.getBoundingClientRect(), x = event.clientX - r.left, y = event.clientY - r.top, bottom = r.height - velH;
     sbH.classList.toggle('on', sbH.classList.contains('drag') || (x > keyW && y > bottom - 22 && y < bottom + 4));
     sbV.classList.toggle('on', sbV.classList.contains('drag') || (x > r.width - 24 && y > RULER_H && y < bottom));
   });
@@ -1743,9 +1815,9 @@ export function openPianoRollLite(blockId, options = {}) {
   let tipTimer = 0;
   const hideTip = () => { clearTimeout(tipTimer); tip.hidden = true; };
   const tipsOn = () => { try { return localStorage.getItem('ample.jamTips') === '1'; } catch { return false; } };   // the hover tips of the editor are off until the menu switches them on
-  function showTip(text, event) {
+  function showTip(text, event, force = false) {
     clearTimeout(tipTimer);
-    if (!text || !tipsOn()) { tip.hidden = true; return; }
+    if (!text || (!tipsOn() && !force)) { tip.hidden = true; return; }
     const cx = event.clientX, cy = event.clientY;
     tipTimer = setTimeout(() => {
       const pr = panel.getBoundingClientRect();
@@ -1766,13 +1838,25 @@ Click to add a step, drag to paint several; Alt+drag draws one long note.`;
   }
   function rollTip(x, y) {
     const h = hit(x, y);
+    const why = whyTipAt(x, y);
+    if (why) return why;
     if (h) return `${h.note.channel === 9 ? `${pitchLabel(h.note.pitch)} · drum kit` : noteLabel(h.note.pitch)} · velocity ${h.note.velocity} · ${barBeat(h.note.at)}
 ${h.edge ? 'Drag the edge to change the length.' : 'Drag to move, drag the right edge to resize, Shift+drag copies, right-click deletes.'}`;
     const pitch = pitchOf(y);
     return `${noteLabel(pitch)} · ${barBeat(Math.max(0, atOf(x)))}
 ${{ draw: 'Click to add a note, drag to stretch it.', paint: 'Drag to paint notes.', delete: 'Click or drag over notes to delete them.', slice: 'Click a note to cut it in two.', select: 'Drag a box to select notes (Ctrl+drag in any tool).', playback: 'Click to move the playhead here.', zoom: 'Drag to zoom into the area.' }[state.tool] || ''}`;
   }
-  grid.addEventListener('pointermove', (event) => { if (state.drag) { hideTip(); return; } const { x, y } = local(event, grid); showTip(state.mode === 'grid' ? gridTip(x, y) : rollTip(x, y), event); });
+  // NT18 (owner): a note of a pipeline says on hover which step made it, "E3 · made by echo#1"; shown even when the editor's tips are off
+  function whyTipAt(x, y) {
+    const h = options.steps ? hit(x, y) : null;
+    const why = h ? whyNoteTip(options.steps, h.note.index, noteLabel(h.note.pitch)) : null;
+    return why ? `${why} · ${barBeat(h.note.at)}\nRead-only: this is what the pipeline makes.` : null;
+  }
+  grid.addEventListener('pointermove', (event) => {
+    if (state.drag) { hideTip(); return; }
+    const { x, y } = local(event, grid), why = state.mode === 'grid' ? null : whyTipAt(x, y);
+    showTip(why ?? (state.mode === 'grid' ? gridTip(x, y) : rollTip(x, y)), event, Boolean(why));
+  });
   for (const e of ['pointerleave', 'pointerdown', 'wheel']) { grid.addEventListener(e, hideTip); keys.addEventListener(e, hideTip); ruler.addEventListener(e, hideTip); velocity.addEventListener(e, hideTip); }
   keys.addEventListener('pointermove', (event) => {
     if (state.drag) return; const { x: kx, y } = local(event, keys), pitch = keyPitch(y);
@@ -1793,6 +1877,8 @@ Press to hear this sound. Right-click a row's cells to delete.`, event);
     showTip('Ruler: click sets the playhead, drag makes a loop bracket, double-click selects the whole clip, right-click clears the bracket.', event);
   });
   velocity.addEventListener('pointermove', (event) => {
+    if (laneSizing) { setLaneHeight(velocity.getBoundingClientRect().bottom - event.clientY); return; }
+    if (!curveGesture && state.drag?.kind !== 'velocity') velocity.style.cursor = local(event, velocity).y < 5 ? 'ns-resize' : '';
     if (state.drag) return;
     // the bar under the mouse: say which note it belongs to (within a few pixels of its start)
     const { x } = local(event, velocity);
@@ -1830,9 +1916,36 @@ Press to hear this sound. Right-click a row's cells to delete.`, event);
   keys.addEventListener('wheel', (event) => { event.preventDefault(); if (state.mode === 'grid') state.gridScrollY += event.deltaY; else state.scrollY += event.deltaY; clampScroll(); requestDraw(); }, { passive: false });
 
   // ---- pointer: velocity strip ----
+  const laneCtx = () => { const def = laneDef(); return { xOf, atOf, ppq, valueY: (value) => valueYOf(value, def), valueAt: (y) => def.min + (1 - (y - 3) / (velH - 6)) * (def.max - def.min) }; };
+  // a pointerdown has no click count: two presses close in time and place are a double click
+  let lastPress = { time: -1e9, x: 0, y: 0 };
+  const clickCount = (event) => {
+    const double = event.timeStamp - lastPress.time < 400 && Math.hypot(event.clientX - lastPress.x, event.clientY - lastPress.y) < 6;
+    lastPress = double ? { time: -1e9, x: 0, y: 0 } : { time: event.timeStamp, x: event.clientX, y: event.clientY };
+    return double ? 2 : 1;
+  };
+  let curveGesture = null, curveBase = null;
+  const applyCurve = (updates) => { if (updates && updates.size) { model = updateMany(curveBase ?? model, updates); requestDraw(); } };
+  // the top edge of the lane is dragged to give it more or less height (at least 64, at most half of the roll), and the height is kept
+  let laneSizing = false;
+  const setLaneHeight = (height) => {
+    const max = Math.max(MIN_VEL_H, Math.floor((body.clientHeight - RULER_H) / 2));
+    velH = Math.max(MIN_VEL_H, Math.min(max, Math.round(height))); requestDraw();
+  };
   velocity.addEventListener('pointerdown', (event) => {
-    if (locked || event.button !== 0) return; velocity.setPointerCapture(event.pointerId);
-    const { x, y } = local(event, velocity), v = laneFromY(y - 3, VEL_H - 6, LANE_DEFS[state.lane]);
+    if (locked || event.button !== 0) return;
+    if (local(event, velocity).y < 5) { laneSizing = true; velocity.setPointerCapture(event.pointerId); return; }
+    if (curveActive()) {
+      velocity.setPointerCapture(event.pointerId);
+      const { x, y } = local(event, velocity); curveGesture = createLaneCurveGesture(laneDef(), laneCtx()); curveBase = model;
+      const result = curveGesture.down(rows(), x, y, clickCount(event));
+      if (result.refused) { status.textContent = 'A curve holds at most 16 points and 256 characters.'; curveGesture = null; return; }
+      applyCurve(result.updates);
+      if (result.final) { curveGesture = null; if (model !== curveBase) commit(model); curveBase = null; }
+      return;
+    }
+    velocity.setPointerCapture(event.pointerId);
+    const { x, y } = local(event, velocity), v = laneFromY(y - 3, velH - 6, LANE_DEFS[state.lane]);
     state.drag = { kind: 'velocity', base: model, ramp: event.shiftKey ? { tick: atOf(x), v } : null };
     setVelocityAt(x, v);
   });
@@ -1842,13 +1955,22 @@ Press to hear this sound. Right-click a row's cells to delete.`, event);
     else { const near = nearestStart(list, atOf(x), tol); if (near) { model = updateMany(model, new Map([[near.index, { [def.key]: v }]])); state.selected = new Set([near.index]); } }
     requestDraw();
   }
-  velocity.addEventListener('pointermove', (event) => { if (state.drag?.kind !== 'velocity') return; const { x, y } = local(event, velocity); setVelocityAt(x, laneFromY(y - 3, VEL_H - 6, LANE_DEFS[state.lane])); });
+  velocity.addEventListener('pointermove', (event) => {
+    if (curveGesture?.active) { const { x, y } = local(event, velocity); applyCurve(curveGesture.move(rows(), x, y)); return; }
+    if (state.drag?.kind !== 'velocity') return; const { x, y } = local(event, velocity); setVelocityAt(x, laneFromY(y - 3, velH - 6, LANE_DEFS[state.lane])); });
   velocity.addEventListener('dblclick', (event) => {
-    if (locked || state.lane === 'velocity') return;
+    if (locked || state.lane === 'velocity' || curveActive()) return;
     const near = nearestStart(rows(), atOf(local(event, velocity).x), (6 / state.pxBeat) * ppq); if (!near) return;
     const next = updateMany(model, new Map([[near.index, { [LANE_DEFS[state.lane].key]: undefined }]])); if (next !== model) { model = next; commit(next); requestDraw(); }
   });
-  const velocityUp = () => { const d = state.drag; if (d?.kind !== 'velocity') return; state.drag = null; if (model !== d.base) commit(model); };
+  const sizeUp = () => { laneSizing = false; try { localStorage.setItem(LANE_H_KEY, String(velH)); } catch { /* not kept */ } };
+  const curveUp = () => { curveGesture.up(); curveGesture = null; if (curveBase && model !== curveBase) commit(model); curveBase = null; };
+  const velocityUp = () => {
+    if (laneSizing) { sizeUp(); return; }
+    if (curveGesture) { curveUp(); return; }
+    const d = state.drag; if (d?.kind !== 'velocity') return;
+    state.drag = null; if (model !== d.base) commit(model);
+  };
   velocity.addEventListener('pointerup', velocityUp); velocity.addEventListener('pointercancel', velocityUp);
 
   // ---- keyboard: only while the panel has focus, so typing in Properties never reaches it ----
@@ -1864,6 +1986,18 @@ Press to hear this sound. Right-click a row's cells to delete.`, event);
     if (mod && key.toLowerCase() === 't') { event.preventDefault(); setTyping(!state.typing); return; }
     if (mod && key.toLowerCase() === 'z') { event.preventDefault(); if (options.pseudo) stepHistory(!event.shiftKey); else (event.shiftKey ? redo : undo)(); return; }
     if (mod && key.toLowerCase() === 'y') { event.preventDefault(); if (options.pseudo) stepHistory(false); else redo(); return; }
+    if (event.altKey && !mod && key.toLowerCase() === 'a' && state.selected.size) {   // NT19b: select the chords of the selected notes
+      event.preventDefault();
+      state.selected = chordIndexes(model, [...state.selected]);
+      requestDraw();
+      return;
+    }
+    if (event.altKey && !mod && (key === 'ArrowUp' || key === 'ArrowDown' || event.code === 'Digit2') && state.selected.size) {
+      // NT19 part 2: chord actions on the chords of the selection (Alt+Up/Down inversion, Alt+Shift+Up/Down open/close, Alt+2 drop 2), one edit each
+      event.preventDefault();
+      if (!locked) voiceSelection(event.code === 'Digit2' ? 'drop2' : event.shiftKey ? (key === 'ArrowUp' ? 'open' : 'close') : key === 'ArrowUp' ? 'inversion-up' : 'inversion-down');
+      return;
+    }
     if (mod && key.toLowerCase() === 'a') { event.preventDefault(); state.selected = new Set(rows().map((n) => n.index)); requestDraw(); return; }
     if (key === ' ') { event.preventDefault(); if (event.repeat) return; if (mod) togglePlay(false); else if (state.player) { stopPlayback(false); state.playhead = state.playOrigin; requestDraw(); } else togglePlay(false); return; }
     if (event.altKey && !mod && /^Numpad[2-6]$/.test(event.code)) { event.preventDefault(); setOctave(Number(event.code.slice(6))); return; }
@@ -1944,6 +2078,15 @@ Press to hear this sound. Right-click a row's cells to delete.`, event);
     const start = Math.max(0, Math.min(tick, Math.max(0, endTick() - (last - first)))), next = pasteRows(model, items, tick, endTick());
     if (next === model) return;
     model = next; selectKeys(new Set(items.map((i) => `${i.at - first + start}:${i.note.pitch}`))); commit(next); requestDraw();
+  }
+  /** NT19 part 2: a chord action on the chords of the selection (voicedPitches, the rule of the note steps); the moved notes stay selected. One edit. */
+  function voiceSelection(action) {
+    const pitches = voicedPitches(model, [...state.selected], action), changes = new Map();
+    pitches.forEach((pitch, i) => { if (pitch !== model.notes[i].note.pitch) changes.set(i, { pitch }); });
+    if (!changes.size) return;
+    const keep = new Set(rowsBySelection().map((row) => `${row.at}:${pitches[row.index]}`)), next = updateMany(model, changes);
+    if (next === model) return;
+    model = next; selectKeys(keep); commit(next); requestDraw();
   }
   /** Shift+arrows move the selection by a snap step or a semitone, Ctrl+Up/Down by an octave (decision 32); the new pitch is heard (throttled). One edit each. */
   function moveSelection(key, pitchStep = 1) {
@@ -2042,6 +2185,17 @@ Press to hear this sound. Right-click a row's cells to delete.`, event);
     const left = Math.max(0, Math.min((window.innerWidth - r.width) / 2 + k * step, window.innerWidth - r.width - 8)), top = Math.max(0, Math.min((window.innerHeight - r.height) / 2 + k * step, window.innerHeight - r.height - 8));
     Object.assign(panel.style, { left: `${Math.round(left)}px`, top: `${Math.round(top)}px` });
   }
+  // keep the window inside the viewport: when the browser window shrinks it would stick out past the right edge
+  const clampIntoViewport = () => {
+    if (!panel.isConnected || panel.dataset.window === 'max') return;
+    const r = panel.getBoundingClientRect();
+    const left = Math.max(0, Math.min(r.left, window.innerWidth - r.width)), top = Math.max(0, Math.min(r.top, window.innerHeight - Math.min(r.height, 80)));
+    if (Math.abs(left - r.left) > 0.5) panel.style.left = `${Math.round(left)}px`;
+    if (Math.abs(top - r.top) > 0.5) panel.style.top = `${Math.round(top)}px`;
+  };
+  window.addEventListener('resize', clampIntoViewport);
+  panel.addEventListener('close', () => window.removeEventListener('resize', clampIntoViewport));
+  clampIntoViewport();
   rememberRect();   // at once, so a window opened right after this one steps aside from it
   if (saved.snap) { state.snap = saved.snap; state.snapBefore = saved.snap === 'off' ? 'auto' : saved.snap; snapSelect.value = saved.snap; }
   if (saved.bracket) state.bracket = saved.bracket;

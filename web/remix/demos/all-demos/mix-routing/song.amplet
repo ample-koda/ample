@@ -61,9 +61,15 @@ synth pad at 9 for 16 {
   attack 600 ms
   release 900 ms
   detune 14
-  cutoff auto(9:900, 13:4200, 17:1200, 21:5200, 25:900)
   gain -17
   from padLoop.notes -> notes
+}
+
+# the pad opens and closes: the cutoff of a synth is fixed, so the sweep is a filter after it (bars count from 1 inside the block: 9 for 16)
+filter padSweep at 9 for 16 {
+  type lowpass
+  cutoff auto(1:900, 5:4200, 9:1200, 13:5200, 17:900)
+  from pad.audio -> audio
 }
 
 synth bass at 5 for 20 {
@@ -115,7 +121,7 @@ bus musicBus {
   inputs 4
   gains "-4 -7 -5 -2"
   from keys.audio -> audio1
-  from pad.audio -> audio2
+  from padSweep.audio -> audio2
   from bass.audio -> audio3
   from lead.audio -> audio4
 }

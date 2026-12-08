@@ -151,9 +151,15 @@ synth padBreak at 17 for 4 {
   attack 800 ms
   release 1200 ms
   detune 16
-  cutoff auto(17:500, 21:3000)
   gain -14
   from padLoop.notes -> notes
+}
+
+# the break opens up: the cutoff of a synth is fixed, so the sweep is a filter after it (bars count from 1 inside the block: 17 for 4)
+filter padSweep at 17 for 4 {
+  type lowpass
+  cutoff auto(1:500, 5:3000)
+  from padBreak.audio -> audio
 }
 
 granular clouds at 17 for 4 {
@@ -161,7 +167,7 @@ granular clouds at 17 for 4 {
   density 70
   scatter 85
   pitch 7
-  from padBreak.audio -> audio
+  from padSweep.audio -> audio
 }
 
 tremolo drift at 17 for 4 {

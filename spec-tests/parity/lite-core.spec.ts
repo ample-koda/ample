@@ -286,6 +286,7 @@ test('a build shows its log step by step with a progress bar, and it can be canc
 });
 
 test('the note about unsealed components is not listed, and the list says why', async ({ page }) => {
+  test.setTimeout(120000);   // the ambient build may take up to 90 s on a slow machine, more than the 45 s default of a test
   await fresh(page);
   await useDemo(page, 'ambient');
   await page.click('#lite-build');
@@ -605,6 +606,9 @@ test('the main button follows the sound: Play from start or Stop after a build, 
   await page.click('#lite-build');
   await expect(page.locator('#lite-output-info')).toContainText('seconds', { timeout: 60000 });
   await expect.poll(mode, { timeout: 10000 }).not.toBe('build');   // Stop while it plays, Play from start when the browser kept it from starting
+  // a pause at 0 s says nothing (the same as Stop): wait until the player has moved, a slow machine pauses before the first frame otherwise
+  const played = () => page.evaluate(() => (document.querySelector('#lite-output') as HTMLAudioElement).currentTime);
+  await expect.poll(played, { timeout: 10000 }).toBeGreaterThan(0);
   await page.evaluate(() => (document.querySelector('#lite-output') as HTMLAudioElement).pause());
   await expect(page.locator('#lite-build')).toContainText('Play from start');
   await expect(page.locator('#lite-status')).toHaveText('Paused');   // paused by the player itself: the line says so

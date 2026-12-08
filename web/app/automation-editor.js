@@ -2,7 +2,7 @@
 // double-click a point to remove it. It writes the same auto(bar:value, ...) text the source holds. @ample:automation
 
 import { el, ask, showMenu, toast } from './ui.js';
-import { AUTOMATABLE, automationRange, formatAuto, parseAuto, startingPoints, unreadableAuto } from '../lib/automation-model.mjs';
+import { AUTOMATABLE, automationRange, formatAuto, parseAuto, segmentPath, startingPoints, unreadableAuto } from '../lib/automation-model.mjs';
 import { flat } from './store.js';
 import { fadeable, isFade } from '../lib/fade-model.mjs';
 import { openFadeEditor } from './fade-editor.js';
@@ -70,7 +70,9 @@ export async function openAutomationEditor({ type, name, title, text, bars, temp
   let draw = () => {
     const focusedBar = dots.contains(document.activeElement) ? dots.querySelector(':focus')?.__point : null;
     points.sort((a, b) => a.bar - b.bar);
-    const d = [`M${left} ${toY(points[0].value)}`, ...points.map((p) => `L${toX(p.bar)} ${toY(p.value)}`), `L${W - 10} ${toY(points[points.length - 1].value)}`];
+    // a segment with a shape is drawn through the points the shape is written out as (plan ID13)
+    const through = points.flatMap((p, i) => (i === 0 ? [p] : segmentPath(points[i - 1], p).slice(1)));
+    const d = [`M${left} ${toY(points[0].value)}`, ...through.map((q) => `L${toX(q.bar)} ${toY(q.value)}`), `L${W - 10} ${toY(points[points.length - 1].value)}`];
     line.setAttribute('d', d.join(' '));
     area.setAttribute('d', `${d.join(' ')} L${W - 10} ${H - bottom} L${left} ${H - bottom} Z`);
     dots.replaceChildren(...points.map((p, index) => {

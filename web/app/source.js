@@ -22,7 +22,8 @@ import { LspClient } from './lsp.js';
 import { registerView, setView, V } from './views.js';
 import { focusNode, showConnectionContextMenu } from './canvas.js';
 import { linkAt, linksIn } from '../lib/source-links.js';
-import { hasValidInlineNotesAt, openMidiNotesAtLine } from './midi-editors.js';
+import { openMidiNotesAtLine } from './midi-editors.js';
+import { inlineNoteLines } from '../lib/inline-midi-notes.mjs';
 import { applyDrop, dropTargets, nearestTarget } from '../lib/drop-targets.mjs';
 import { formatValue, kindById, kindOf } from '../lib/file-kinds.mjs';
 import { UPLOAD_FOLDER, draggedFile, outsideDragKind } from './dragfile.js';
@@ -755,7 +756,7 @@ function gutter() {
   const n = lines(ta.value).length;
   const by = {};
   const noteLines = new Set();
-  if (SE.edit) for (let i = 0; i < n; i++) if (hasValidInlineNotesAt(ta.value, i)) noteLines.add(i);
+  if (SE.edit) for (const i of inlineNoteLines(ta.value)) noteLines.add(i);
   if (hasDiags()) SE.diags.forEach((d) => { const l = d.range.start.line + 1; const rank = { error: 3, warning: 2, info: 1 }; if (!by[l] || rank[sev(d)] > rank[by[l]]) by[l] = sev(d); });
   Object.keys(buildMarks()).forEach((i) => { by[Number(i) + 1] = 'error'; });
   let s = '';

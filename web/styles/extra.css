@@ -424,6 +424,7 @@ dialog.volume-dialog h3{margin:0 0 8px;font-size:13px}
 .ai-dialog select{min-width:260px}
 .ai-dialog .tx-opt.ai-model-choice{grid-template-columns:minmax(0,1fr);cursor:default}
 .ai-dialog .ai-model-choice>select{width:100%;min-width:0;box-sizing:border-box}
+.ai-model .tx-opt{grid-template-columns:minmax(0,1fr);cursor:default}.ai-model .tx-opt>select{width:100%;min-width:0;box-sizing:border-box}
 .ai-dialog small.tx-hint{display:block}
 .ai-dialog .hum-row{margin-top:12px}
 .ai-selection-preview{margin-top:10px;padding:8px;border:1px solid var(--line);border-radius:6px;background:var(--panel2)}
@@ -1449,3 +1450,6 @@ kbd{font:600 12px ui-monospace,Consolas,monospace;padding:1px 7px;border:1px sol
 
 /* the hidden status of the arrangement lies inside its row: without that it sat at its place in the page and a bottom panel dragged down made the page scroll */
 #arr-ctl{position:relative}
+.studio-winbar{position:fixed;left:50%;bottom:8px;transform:translateX(-50%);z-index:9000;
+  display:flex;gap:4px;padding:4px 6px;background:var(--panel,#1b1d22);border:1px solid var(--line,#333);border-radius:8px;max-width:90vw;overflow-x:auto}
+.studio-winbar button{font-size:12px;line-height:1.4;padding:2px 8px;white-space:nowrap}

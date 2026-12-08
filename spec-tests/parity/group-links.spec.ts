@@ -17,7 +17,7 @@ test('a connection at the port of a group can be taken away from outside, and ma
     (await import('/app/canvas.js')).groupSelected();
   });
   const reads = async () => (await api('/api/doc?path=song.amplet')).blocks.find((b: { name: string }) => b.name === 'outside').froms.length;
-  expect(await reads()).toBe(1);
+  await expect.poll(reads).toBe(1);
   // the link of the canvas starts at the group, not at a block; the line of the group is kept by hand so that it stays when the link is gone
   await page.evaluate(async () => {
     const store = await import('/app/store.js');

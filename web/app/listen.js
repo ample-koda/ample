@@ -177,7 +177,7 @@ ${plan.before} bar${plan.before === 1 ? '' : 's'} before the range make it take 
       : '';
     paint();
     let report;
-    try { report = await build(null, plan.build, job.quality, false, { separate: true }); } finally { L.buildingNote = ''; }
+    try { report = await build(null, plan.build, job.quality, false, { separate: true, preRoll: plan.preRoll }); } finally { L.buildingNote = ''; }
     if (!report) { if (S.build.error) throw new Error(S.build.error); return null; }
     const take = report.masterTakeId ?? report.MasterTakeId;
     if (!take) throw new Error(report.builtWithErrors ? 'The range was built with errors: see the build log.' : 'The range made no sound.');
@@ -185,6 +185,7 @@ ${plan.before} bar${plan.before === 1 ? '' : 's'} before the range make it take 
     return {
       take, role: '', loop: barsLoop(job.range, barSec, plan.takeFirstBar), takeFirstBar: plan.takeFirstBar, method: plan.method, before: plan.before, text, job, unpinned, slice: true,
       takes: reportTakes(report),
+      upgrade: plan.method === 'fast-draft' ? { ...job, fastDraft: false } : null,   // the exact take replaces the draft (listen-session.mjs)
     };
   }
   const report = await build(null, null, job.quality, false, { keepPlaying: true, separate: true });
@@ -318,7 +319,7 @@ export function listenBar() {
       ], settings.silence, setting('silence')),
       select('lp-quality', 'Quality', [['preview', 'Preview quality (fast)'], ['full', 'Full quality']], settings.quality, setting('quality')),
       select('lp-bars-method', 'Bars', [
-        ['from-start', 'Bars: as in the whole song (built from bar 1, longer)'], ['fast-draft', 'Bars: fast draft (the range alone, not exact)'],
+        ['from-start', 'Bars: as in the whole song (built from bar 1, longer)'], ['fast-draft', 'Bars: fast draft first (2 bars before), then exact'],
       ], settings.barsMethod, setting('barsMethod')),
       el('span', { className: 'note', textContent: 'Keys in the editor: Ctrl+Enter builds now, Ctrl+Shift+Enter runs the waiting build, Ctrl+Shift+Space listens or stops. Space types.' }),
     ])]);
@@ -334,7 +335,7 @@ const methodText = (r) => {
     if (r.before <= 0) return `${bars} as in the whole song`;
     return `${bars} as in the whole song: built from bar 1 (${r.before} bar${r.before === 1 ? '' : 's'} before the range rendered, not played)`;
   }
-  if (r?.method === 'fast-draft') return `FAST DRAFT: ${bars} built alone, not an exact preview of these bars in the whole song`;
+  if (r?.method === 'fast-draft') return `FAST DRAFT: ${bars} with 2 bars before, not exact; the exact take replaces it`;
   return '';
 };
 function targetText(job) {

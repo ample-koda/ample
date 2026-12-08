@@ -9,7 +9,8 @@ import { $, ask, el, showMenu, toast } from './ui.js';
 import { api } from './api.js';
 import { formatSeq, isolatePattern, parseSeq } from '../lib/seq-model.mjs';
 import { takeFromReport } from '../lib/build-report-take.mjs';
-import { S, build, editAll, flat, logProject, subscribeProgress } from './store.js';
+import { S, build, editAll, flat, logProject, openDoc, subscribeProgress } from './store.js';
+import { captureSongOps, freeSongName } from '../lib/performance-capture-song.mjs';
 import { getContext } from '../lib/audio-engine.mjs';
 import { takeCache } from '../lib/take-cache.mjs';
 import { barBeats } from '../lib/meter.mjs';
@@ -70,7 +71,7 @@ const bufferOfClip = (id) => {
   if (parsePatternClipId(id)) return patternBuffer(id);
   if (parseChainClipId(id)) return chainClipBuffer(parseChainClipId(id));
   const take = (S.build.takes || {})[id];
-  if (!take) return Promise.reject(new Error('Build the block first: it has no take yet.'));
+  if (!take) return Promise.reject(new Error('Build the block first.'));
   return bufferOfTake(take);
 };
 
@@ -769,11 +770,36 @@ async function toggleRecording() {
   const blocks = Object.keys(parts);
   if (!blocks.length) { toast('Nothing was launched while recording, so there is nothing to keep.'); return; }
   const text = blocks.map((block) => `${block}: ${parts[block].map((p) => `bar ${p.at}${p.length > 1 ? ` for ${p.length} bars` : ''}`).join(', ')}`).join('\n');
-  const keep = await ask('Keep the performed run?', `What actually played, as Playlist parts:\n${text}\n\nApplying replaces the parts of these blocks in the Playlist. A checkpoint of the project is made first and Undo takes the change back as one step, so the arrangement you had stays available.`, [{ label: 'Discard the run', value: false }, { label: 'Put it in the Playlist', value: true, primary: true }]);
+  const said = `What actually played, as the parts of a new song:
+${text}
+
+The run becomes a new song next to this one; this song is not changed.`;
+  const choices = [{ label: 'Discard the run', value: false }, { label: 'Keep as a new song', value: true, primary: true }];
+  const keep = await ask('Keep the performed run?', said, choices);
   if (!keep) return;
-  try { await api.post('/api/history/checkpoint', { message: 'Before the performed run' }); } catch { /* nothing changed since the last checkpoint */ }
-  await editAll(capturedOps(capture));
-  toast('The performed run is in the Playlist. Undo takes it back.');
+  await captureAsNewSong(parts);
+}
+
+// Z123: the run becomes a new song next to this one (as the native Studio does): a copy of the song where the played blocks get their parts and the
+// other placed blocks are disabled, except what feeds them or what they feed. The song it comes from is not changed.
+async function captureAsNewSong(parts) {
+  const graph = flat();
+  const { ops, emptied } = captureSongOps(parts, graph.nodes, graph.links);
+  const from = S.path, text = S.doc?.text;
+  if (typeof text !== 'string') { toast('The song is not loaded, so the run cannot be kept.'); return; }
+  try {
+    const files = new Set((await api.get('/api/project/files')).map((file) => file.path));
+    const name = freeSongName(from, (n) => files.has(`${n}.amplet`));
+    const path = (await api.post('/api/songs', { name })).path;
+    const doc = await api.get(`/api/doc?path=${encodeURIComponent(path)}`);
+    await api.put('/api/doc', { path, text, baseVersion: doc.version });
+    await openDoc(path);
+    if (S.path !== path) { toast(`${path} was made, but it could not be opened.`); return; }
+    await editAll(ops);
+    toast(`The performed run is the new song ${path}${emptied.length ? ` (${emptied.length} block${emptied.length === 1 ? '' : 's'} not played, disabled)` : ''}. ${from} is unchanged.`);
+  } catch (error) {
+    toast(`The run could not be kept as a new song: ${error.message || error}`);
+  }
 }
 
 function applyLayout(result) {

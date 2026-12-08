@@ -2,6 +2,7 @@ import { fieldFor } from '../fields.js';
 import { addWindowChrome, raiseWindow } from '../window-chrome.js';
 import { snapshotBar } from '../live-snapshots.js';
 import { el } from '../ui.js';
+import { LIVE_PARITY_TYPES as PARITY_TYPES } from '../../lib/dsp-references.mjs';
 import { whyNotLive, liveClassOf, hasLocalPreview } from '../../lib/live-class.mjs';
 import { S, subscribe } from '../store.js';
 import { foreignKeys, windowKey } from '../../lib/studio-window-key.mjs';
@@ -23,6 +24,8 @@ import './panels/speech.js';
 import './panels/chop.js';
 import './panels/delay-llama.js';
 import './panels/miauw.js';
+import './panels/drum-voice.js';
+import './panels/synth.js';
 import './panels/limiter-pan-width.js';
 import './panels/voice-effects.js';
 import './panels/master.js';
@@ -30,7 +33,6 @@ import { masterAudioBuffer } from '../../lib/clientside-mix.mjs';
 import { meterAudio } from '../../lib/clientside-meter.mjs';
 import { onPlayer, peaksOf, play, playTransient, playLivePreview, updateLivePreview, replaceLivePreviewImpulse, setAuditionBlock, playerState, seekFraction, setLoop, setLoopRegion, stop } from '../player.js';
 import { scrubBar } from './scrub.js';
-const PARITY_TYPES = new Set(['reverb', 'gate', 'limiter', 'deesser', 'eq', 'peq', 'filter', 'compressor', 'delay', 'distortion', 'chorus', 'flanger', 'phaser', 'pan', 'width', 'volume', 'tremolo']);   // the blocks live-parity.js can compare
 import { LIVE_BADGES, parameterLive } from '../../lib/live-parameters.mjs';
 import { badgeSummary } from '../../lib/live-badge-summary.mjs';
 import { infoToggle } from './panels/info.js';
@@ -209,7 +211,7 @@ function addLiveBadges(body, panel) {
   const byLabel = new Map(panel.definitions.flatMap((definition) => [[(definition.label || definition.name).toLowerCase(), definition.name], [definition.name.toLowerCase(), definition.name]]));
   const covered = new Set();
   body.querySelectorAll('.studio-panel-control').forEach((row) => {
-    const name = byLabel.get(String(row.querySelector('span')?.textContent || '').replace(/s*(automated)$/, '').trim().toLowerCase());
+    const name = byLabel.get(String(row.querySelector('span')?.textContent || '').replace(/\s*\(automated\)$/, '').trim().toLowerCase());
     if (name) covered.add(name);
     if (row.querySelector('.live-badge')) return;
     if (!name) return;
@@ -460,6 +462,42 @@ function renderTransport(state) {
 /** Brings a window to the front and makes it the one that Esc and the song redraw talk to. */
 function raise(state) { active = state; raiseWindow(state.dialog); }
 
+// The bar of open Advanced windows (proposal 5 of the clean-up, OF-R2): with two or more open, a small bar lists them (click: to the front and
+// unrolled), Arrange tiles them beside the block library, Collapse all rolls each up to its title bar.
+let windowBar = null;
+const isRolled = (dialog) => dialog.dataset.window === 'collapsed';
+const roll = (dialog, on) => { if (isRolled(dialog) !== on) dialog.querySelector('.mls-collapse')?.click(); };
+function arrangeWindows() {
+  const open = [...windows.values()].filter((w) => w.dialog.open);
+  const left = Math.max(8, (document.querySelector('#left')?.getBoundingClientRect().right || 0) + 8);
+  const width = Math.max(1, innerWidth - left - 8), top = 56, height = Math.max(1, innerHeight - top - 48);
+  const cols = Math.max(1, Math.min(open.length, Math.floor(width / 380))), rows = Math.ceil(open.length / cols);
+  const w = Math.floor(width / cols) - 8, h = Math.floor(height / rows) - 8;
+  open.forEach((state, i) => {
+    const d = state.dialog;
+    roll(d, false);
+    if (d.dataset.window === 'max') delete d.dataset.window;
+    d.classList.add('studio-sized');
+    d.style.width = `${Math.max(380, w)}px`; d.style.height = `${Math.max(260, h)}px`;
+    d.style.left = `${left + (i % cols) * (w + 8)}px`; d.style.top = `${top + Math.floor(i / cols) * (h + 8)}px`;
+  });
+}
+function renderWindowBar() {
+  const open = [...windows.values()].filter((w) => w.dialog.isConnected);
+  if (open.length < 2 || !matchMedia('(min-width:701px)').matches) { windowBar?.remove(); windowBar = null; return; }
+  windowBar ||= el('div', { className: 'studio-winbar', role: 'toolbar', 'aria-label': 'Open advanced windows' });
+  if (!windowBar.isConnected) document.body.append(windowBar);
+  windowBar.replaceChildren(
+    ...open.map((state) => {
+      const b = el('button', { type: 'button', textContent: state.block, title: `Bring ${state.block} to the front` });
+      b.onclick = () => { roll(state.dialog, false); raise(state); };
+      return b;
+    }),
+    el('button', { type: 'button', textContent: 'Arrange', title: 'Tile the open windows beside the block library', onclick: arrangeWindows }),
+    el('button', { type: 'button', textContent: 'Collapse all', title: 'Roll every open window up to its title bar', onclick: () => open.forEach((w) => roll(w.dialog, true)) }),
+  );
+}
+
 /** A panel is a floating window (not a modal dialog): placed next to the others, draggable by its header, and it remembers its place per block. */
 function floatWindow(state) {
   const dialog = state.dialog;
@@ -652,9 +690,10 @@ export function openStudioPanel(options) {
     if (owns && (state.auditioning || (state.startedPlayback && playerState().take === panel.takeId))) stop();
     if (current && state.loopChanged) { if (state.originalLoopRegion) setLoopRegion(state.originalLoopRegion); else setLoop(state.originalLoop); }
     state.chrome?.dispose(); dialog.remove(); windows.delete(key); if (active === state) active = [...windows.values()].pop() ?? null;
+    renderWindowBar();
   };
   dialog.show();
-  floatWindow(state); raise(state);
+  floatWindow(state); raise(state); renderWindowBar();
   loadSelectedInput(state).then(() => autoBuild(state));
   return dialog;
 }

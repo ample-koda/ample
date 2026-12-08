@@ -448,9 +448,8 @@ fade final-decay pinned@1.0 {
   shape exp
   from stage.audio -> audio
 }
-# The master sets the loudness (LUFS) and keeps the peaks under -1 dB.
+# The master keeps the peaks under -1 dB.
 master master pinned@1.0 {
-  target -18 LUFS
   limiter -1 dB
   slice_from 1
   slice_to 50

@@ -98,7 +98,7 @@ const ampleWordTag = Tag.define();
 const ampleMode = StreamLanguage.define({
   name: 'ample',
   tokenTable: { 'ample-word': ampleWordTag },
-  startState: () => ({ inComment: false, depth: 0, exprLine: false, prev: 'op', afterDot: false, afterPipe: false, pendingUnit: false, declName: false, inBlock: false, header: false, expectName: false, lineStart: true, lineHasToken: false, patternLine: false, expectValue: false, connectionStage: '' }),
+  startState: () => ({ inComment: false, depth: 0, exprLine: false, prev: 'op', afterDot: false, afterPipe: false, pendingUnit: false, declName: false, inBlock: false, blockDepth: 0, header: false, expectName: false, lineStart: true, lineHasToken: false, patternLine: false, expectValue: false, connectionStage: '' }),
   blankLine: (state) => { state.lineStart = true; state.lineHasToken = false; state.patternLine = false; state.expectValue = false; state.connectionStage = ''; },
   token(stream, state) {
     if (state.inComment) return blockComment(stream, state);
@@ -129,8 +129,9 @@ const ampleMode = StreamLanguage.define({
     if (stream.match('->')) { state.connectionStage = 'input'; state.lineStart = false; state.lineHasToken = true; return 'operator'; }
     if (stream.match(/[{}.,@]/)) {
       const punctuation = stream.current();
-      if (punctuation === '{') state.inBlock = true;
-      if (punctuation === '}') state.inBlock = false;
+      // a section inside a block (plan instrument-depth D1) has braces of its own: the block ends with the brace that closes it, not with the first }
+      if (punctuation === '{') { state.blockDepth = (state.blockDepth || 0) + 1; state.inBlock = true; }
+      if (punctuation === '}') { state.blockDepth = Math.max(0, (state.blockDepth || 0) - 1); state.inBlock = state.blockDepth > 0; }
       if (punctuation === '.' && state.connectionStage === 'source-dot') state.connectionStage = 'port';
       state.lineStart = false; state.lineHasToken = true;
       return 'punctuation';
@@ -144,7 +145,7 @@ const ampleMode = StreamLanguage.define({
       else if (state.lineStart && COMPONENT_WORDS.has(word) && COMPONENT_LINE.test(stream.string)) { style = 'keyword'; }
       else if (!state.lineStart && COMPONENT_WORDS.has(word) && /^\s*component\s/.test(stream.string)) style = 'keyword';   // version, current, deprecated after the name
       else if (state.lineStart) {
-        if (blockHeader.exec(stream.string)?.[1] === word) { style = 'typeName'; state.header = true; state.expectName = true; }
+        if (!state.blockDepth && blockHeader.exec(stream.string)?.[1] === word) { style = 'typeName'; state.header = true; state.expectName = true; }
         else if (keywordSet.has(word)) { style = 'keyword'; if (word === 'from') state.connectionStage = 'source'; }
         else if (state.inBlock) style = 'propertyName';
       } else if (state.connectionStage === 'source') { style = 'variableName'; state.connectionStage = 'source-dot'; }

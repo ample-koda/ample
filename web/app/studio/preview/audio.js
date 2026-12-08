@@ -11,7 +11,10 @@ import { createClockGate, duckStepEvents, gateStepEvents } from '../../../lib/li
 import { takeCache } from '../../../lib/take-cache.mjs';
 import { whyNot } from '../../../lib/caps.mjs';
 import { panGains, linearMix, additiveMix, softShape } from '../../../lib/mix-laws.mjs';
-import { triangleWave, phaserWave, filterWave, tremoloWave, fillWave } from '../../../lib/live-lfo.mjs';
+import { triangleWave, phaserWave, filterWave, tremoloWave, autopanWave, fillWave } from '../../../lib/live-lfo.mjs';
+import { syncedPeriod } from '../../../lib/clientside-tremolo.mjs';
+import { curvePerSample } from '../../../lib/curve-reader.mjs';
+import { BUILD_RATE, buildImpulseScale } from '../../../lib/clientside-convolution.mjs';
 
 const effectTypes = new Set(['eq', 'peq', 'filter', 'compressor', 'duck', 'distortion', 'delay', 'reverb', 'volume', 'chorus', 'tremolo']);   // the offline approximate render (effectGraph); the live graph below knows more types
 const FILTER_CYCLES = { '1/1': 1, '1/2': 2, '1/4': 4, '1/8': 8, '1/16': 16, '1/32': 32, '1/4t': 6, '1/8t': 12, '1/16t': 24 };   // oscillator cycles per bar of the filter LFO (as clientside-filter.mjs)
@@ -40,12 +43,15 @@ const peqBand = (params, n) => {
 
 // AudioWorklet blocks (the exact reverb): the module is loaded once per audio context; a graph built before it is ready falls back to the Web Audio nodes.
 const worklets = new WeakMap();
+const WORKLET_MODULES = ['reverb', 'dynamics', 'distortion', 'lufs', 'bitcrusher', 'filter-pair', 'fx'].map((name) => `/lib/${name}-worklet.mjs`);
 /** Loads the worklets of the live effects into an audio context (resolves true when they are ready; callers await it before building a chain). */
 export function prepareWorklets(context) {
   if (!context?.audioWorklet) return Promise.resolve(false);
   if (!worklets.has(context)) {
     const entry = { ready: false };
-    entry.promise = Promise.all(['/lib/reverb-worklet.mjs', '/lib/dynamics-worklet.mjs', '/lib/distortion-worklet.mjs', '/lib/lufs-worklet.mjs', '/lib/bitcrusher-worklet.mjs', '/lib/filter-pair-worklet.mjs', '/lib/fx-worklet.mjs'].map((url) => context.audioWorklet.addModule(url))).then(() => { entry.ready = true; return true; }).catch(() => false);
+    // a module that fails to load (an import that does not exist in the worklet scope) leaves its processor unregistered: say which one, once
+    const load = (url) => context.audioWorklet.addModule(url).catch((error) => { console.warn(`worklet module ${url} did not load:`, error?.message ?? error); throw error; });
+    entry.promise = Promise.all(WORKLET_MODULES.map(load)).then(() => { entry.ready = true; return true; }).catch(() => false);
     worklets.set(context, entry);
   }
   return worklets.get(context).promise;
@@ -200,10 +206,25 @@ export function liveEffectGraph(context, source, output, type, initial, tempo, i
     disposers.push(gate.dispose);
   } else if (type === 'tremolo') {
     // shape gate: the gain follows the step pattern from the playhead, queued on the audio clock; the other shapes are an LFO on the gain
+    // autopan: a gain per side, each the build's curve of that side (law, depth) from a looping buffer on the song's clock; a stereo input is narrowed first (width)
+    const pan = initial.mode === 'autopan';
     const gain = node(context.createGain()), lfo = lfoNode(context, clock), lfoGain = node(context.createGain());
     lfo.connect(lfoGain); lfoGain.connect(gain.gain); disposers.push(lfo.dispose);
     const gateGain = node(context.createGain());   // the gate has its own gain so the LFO and the step pattern never fight over one param
-    input.connect(gateGain).connect(gain).connect(wet);
+    input.connect(gateGain).connect(gain);
+    let sides = null, narrow = null;
+    if (pan) {
+      const splitter = node(context.createChannelSplitter(2)), merger = node(context.createChannelMerger(2));
+      gain.channelCount = 2; gain.channelCountMode = 'explicit'; gain.connect(splitter);
+      narrow = Array.from({ length: 4 }, () => node(context.createGain()));   // L' = aL + bR, R' = bL + aR with a = 1/2 + w/2, b = 1/2 - w/2
+      sides = [0, 1].map(() => ({ gain: node(context.createGain()), lfo: clock ? lfoNode(context, clock) : null, swing: node(context.createGain()) }));
+      narrow.forEach((g, k) => { splitter.connect(g, Math.floor(k / 2)); g.connect(sides[k % 2].gain); });
+      sides.forEach((side, k) => {
+        side.gain.connect(merger, 0, k);
+        if (side.lfo) { side.lfo.connect(side.gain.gain); disposers.push(side.lfo.dispose); } else { lfo.connect(side.swing); side.swing.connect(side.gain.gain); }
+      });
+      merger.connect(wet);
+    } else gain.connect(wet);
     let params = initial;
     const gate = createClockGate(context, gateGain.gain, {
       clock: () => (params.shape === 'gate' ? playerClock() : { playing: false }),
@@ -214,9 +235,23 @@ export function liveEffectGraph(context, source, output, type, initial, tempo, i
     updateEffect = (values) => {
       params = values;
       const isGate = values.shape === 'gate', depth = clamp(number(values, 'depth', 50), 0, 100) / 100, division = liveStepDivision(values);
-      const hz = values.sync && values.sync !== 'off' ? division * Math.max(1, Number(tempo) || 120) / (4 * 60) : clamp(number(values, 'rate', 4), .05, 40);
-      const shape = values.shape === 'square' ? 'square' : values.shape === 'triangle' ? 'triangle' : 'sine', phase = number(values, 'phase', 0);
-      lfo.set({ hz, type: shape, key: `trem:${shape}:${hz}:${phase}`, wave: () => tremoloWave(shape, hz, context.sampleRate, phase) });
+      const hz = syncedPeriod(values.sync, 1) !== null ? division * Math.max(1, Number(tempo) || 120) / (4 * 60) : clamp(number(values, 'rate', 4), .05, 40);
+      const shape = ['square', 'triangle', 'saw-up', 'saw-down'].includes(values.shape) ? values.shape : 'sine', phase = number(values, 'phase', 0);
+      const type = shape.startsWith('saw') ? 'sawtooth' : shape;   // without the clock: an oscillator (saw-down plays as a rising saw there)
+      const rate = context.sampleRate, samplesPerBar = Math.floor(barBeats() * 60 * rate / Math.max(1, Number(tempo) || 120));
+      const origin = ((clock?.firstBar?.() ?? 1) - 1) * samplesPerBar, wave = tremoloWave(shape, hz, rate, phase, origin);
+      if (pan) {
+        const equalPower = values.law === 'equal-power', width = clamp(number(values, 'width', 100), 0, 100) / 100;
+        narrow.forEach((g, k) => set(g.gain, Math.floor(k / 2) === k % 2 ? .5 + width / 2 : .5 - width / 2));
+        set(gain.gain, 1); set(lfoGain.gain, 0);
+        lfo.set({ hz, type, key: `trem:${shape}:${hz}:${phase}:${origin}`, wave: () => wave });
+        sides.forEach((side, k) => {
+          if (side.lfo) { set(side.gain.gain, 0); side.lfo.set({ key: `pan:${k}:${shape}:${hz}:${phase}:${origin}:${depth}:${equalPower}`, wave: () => autopanWave(k, wave, depth, equalPower) }); }
+          else { set(side.gain.gain, 1 - depth / 2); set(side.swing.gain, k === 0 ? depth / 2 : -depth / 2); }   // linear law only without the clock
+        });
+        return;
+      }
+      lfo.set({ hz, type, key: `trem:${shape}:${hz}:${phase}:${origin}`, wave: () => wave });
       set(lfoGain.gain, isGate ? 0 : depth / 2);
       set(gain.gain, isGate ? 1 : 1 - depth / 2);
       gate.reset(); if (isGate) gate.tick(); else { gateGain.gain.cancelScheduledValues(context.currentTime); gateGain.gain.setValueAtTime(1, context.currentTime); }
@@ -411,6 +446,15 @@ export function liveEffectGraph(context, source, output, type, initial, tempo, i
       clearTimeout(clearTimer); clearTimer = setTimeout(() => { if (active !== old) convolvers[old].buffer = null; }, 400);
     };
     disposers.push(() => { clearTimeout(clearTimer); clearTimeout(pending); });
+    // a curve on mix (percent) or level (dB) is the render's value per sample (ExtraConvolution.cs), played from looping buffers into the gains (as the volume)
+    const curves = clock ? { dry: lfoNode(context, clock), wet: lfoNode(context, clock), level: lfoNode(context, clock) } : null;
+    if (curves) { curves.dry.connect(dry.gain); curves.wet.connect(wet.gain); curves.level.connect(level.gain); disposers.push(...Object.values(curves).map((c) => c.dispose)); }
+    const curveOf = (text, min, max) => {
+      const rate = context.sampleRate, samplesPerBar = Math.floor(barBeats() * 60 * rate / Math.max(1, Number(tempo) || 120)), firstBar = clock?.firstBar?.() ?? 1;
+      const length = Math.max(2, Math.round(Math.max(.05, clock?.loop() || 1) * rate));
+      const values = curves && curvePerSample(text, samplesPerBar, rate, firstBar, length, min, max);
+      return values && { key: `${text}:${firstBar}:${samplesPerBar}:${rate}:${length}`, at: (i) => values[Math.min(i, values.length - 1)] };
+    };
     updateEffect = (params) => {
       const key = `${params.length}:${params.normalize}`;
       if (key !== impulseKey) {
@@ -421,10 +465,22 @@ export function liveEffectGraph(context, source, output, type, initial, tempo, i
         else swapImpulse(params);
       }
       set(predelay.delayTime, clamp(number(params, 'predelay', 0) / 1000, 0, .5));
-      set(level.gain, 10 ** (number(params, 'level', 0) / 20));
+      const levelCurve = curveOf(params.level, -24, 12);
+      if (levelCurve) { set(level.gain, 0); curves.level.set({ key: 'level:' + levelCurve.key, wave: () => (i) => 10 ** (levelCurve.at(i) / 20) }); }
+      else { curves?.level.clear(); set(level.gain, 10 ** (number(params, 'level', 0) / 20)); }
     };
     replaceImpulse = (next, params) => { currentImpulse = next; impulseKey = ''; updateEffect(params); };
-    updateMix = (params) => { const amount = clamp(number(params, 'mix', 30), 0, 100) / 100; set(dry.gain, 1 - amount); set(wet.gain, amount); };
+    updateMix = (params) => {
+      const mixCurve = params.enabled === 'off' ? null : curveOf(params.mix, 0, 100);
+      if (mixCurve) {
+        set(dry.gain, 0); set(wet.gain, 0);
+        curves.dry.set({ key: 'dry:' + mixCurve.key, wave: () => (i) => 1 - mixCurve.at(i) / 100 });
+        curves.wet.set({ key: 'wet:' + mixCurve.key, wave: () => (i) => mixCurve.at(i) / 100 });
+        return;
+      }
+      curves?.dry.clear(); curves?.wet.clear();
+      const amount = clamp(number(params, 'mix', 30), 0, 100) / 100; set(dry.gain, 1 - amount); set(wet.gain, amount);
+    };
   } else { input.connect(wet); updateEffect = () => {}; }
   const update = (params) => {
     updateEffect(params); set(dry.gain, 0); set(wet.gain, 1); updateMix(params);
@@ -443,10 +499,10 @@ export function liveEffectGraph(context, source, output, type, initial, tempo, i
   return { update, replaceImpulse, suspends: Boolean(suspendHook), keyInput, setKey, loudness, get latency() { return latency; }, dispose };
 }
 
-/** Steps (or cycles) per whole note (four beats) of the tremolo, in any meter: the sync value (1/8 is 8), 16 when sync is off (a gate step is a sixteenth then). */
+/** Steps (or cycles) per whole note (four beats) of the tremolo, in any meter: the sync value (1/8 is 8, 1/8d 16/3, 1/8t 12), 16 when sync is off (a gate step is a sixteenth then). */
 export function liveStepDivision(params) {
-  const division = Number.parseInt(String(params.sync || '').split('/')[1], 10);
-  return Number.isFinite(division) && division > 0 ? division : 16;
+  const wholeNotes = syncedPeriod(params.sync, 1);
+  return wholeNotes === null ? 16 : 1 / wholeNotes;
 }
 
 export function convolutionImpulse(context, input, params) {
@@ -460,7 +516,10 @@ export function convolutionImpulse(context, input, params) {
     for (const channel of data) samples[index] += (channel[first] * (1 - fraction) + channel[next] * fraction) / channels;
     energy += samples[index] * samples[index];
   }
-  if (params.normalize !== 'off' && energy > 0) {
+  // the impulse at the build's rate (decodeImpulseBlob) gives the build's wet level at the rate of this context; without it: unit energy here
+  const build = params.normalize !== 'off' && input.buildChannels ? buildImpulseScale(input.buildChannels, { length: String(number(params, 'length', 3)) }, context.sampleRate) : null;
+  if (build !== null) for (let index = 0; index < length; index++) samples[index] *= build;
+  else if (params.normalize !== 'off' && energy > 0) {
     const scale = 1 / Math.sqrt(energy);
     for (let index = 0; index < length; index++) samples[index] *= scale;
   }
@@ -640,6 +699,16 @@ async function loadInput(takeId, source) {
 }
 
 export const decodedInput = loadInput;
+
+/** An impulse response for the live graph: decoded at the rate of the page, with its channels at the build's rate as `buildChannels` (see convolutionImpulse). */
+export async function decodeImpulseBlob(blob) {
+  const buffer = await decodePreviewBlob(blob);
+  try {
+    const decoded = await new OfflineAudioContext(1, 1, BUILD_RATE).decodeAudioData(await blob.arrayBuffer());
+    buffer.buildChannels = Array.from({ length: decoded.numberOfChannels }, (_, c) => decoded.getChannelData(c));
+  } catch { /* no decoder at that rate: unit energy at the page's rate */ }
+  return buffer;
+}
 
 export async function decodePreviewBlob(blob) {
   if (!(blob instanceof Blob) || blob.size === 0) throw new Error('The renderer returned no preview audio.');
