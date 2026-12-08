@@ -116,3 +116,18 @@ test('dry run against a local git repository: counts, sizes, maxMB refusal, free
   assert.equal(fs.existsSync(path.join(tmp, 'out')), false);
   fs.rmSync(tmp, { recursive: true, force: true });
 });
+
+test('a gain of a set goes into its set.json numbers, and a set without one has none', () => {
+  const files = [{ from: 'a/kick\.flac', to: 'kick' }];
+  assert.equal(planSet(['a/kick.flac'], { files, gain: 10 }).meta.gain, 10);
+  assert.equal('gain' in planSet(['a/kick.flac'], { files }).meta, false);
+});
+
+test('the Big Rusty kit gets its gain when it plays, not in the pack set (its samples are recorded about 37 LUFS)', async () => {
+  // a gain in packs.json would go into set.json and override the 13 dB the engine gives the kit (DrumKits.RustyGainDb, drum-sample-set.mjs)
+  const manifest = JSON.parse(fs.readFileSync(path.join(path.dirname(tool), '..', 'audio-packs', 'packs.json'), 'utf8'));
+  const pack = manifest.packs.find((p) => p.id === 'big-rusty-drums');
+  assert.equal('gain' in pack.sets.find((s) => s.name === 'kit'), false);
+  const { RUSTY_GAIN_CENTI_DB } = await import('../web/lib/drum-sample-set.mjs');
+  assert.equal(RUSTY_GAIN_CENTI_DB, 1300);
+});

@@ -133,6 +133,13 @@ export const RULES = [
     only: /(^|\/)(src|editors)\//,
     use: 'also check id.Length != 32 on the same line (a "N" id has exactly 32 characters)',
   },
+  {
+    id: 'windows-message-box',
+    // plan/native-studio-dialogs.md SD3: the Windows message box is grey and unthemed; the Studio has one styled box
+    pattern: /\bMessageBox\.Show\(/,
+    only: /(^|\/)src\/Ample\.Stairway\//,
+    use: 'StudioMessage.Ask, Confirm or Tell (only the crash handler may keep the Windows box, with "// security-ok: <reason>")',
+  },
 ];
 
 function files() {

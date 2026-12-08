@@ -91,7 +91,7 @@ export function planSet(tree, set) {
       });
     }
   }
-  return { files, meta: { layersOffered: set.offers?.layers ?? layersOffered, layersTaken, roundRobinsTaken } };
+  return { files, meta: { layersOffered: set.offers?.layers ?? layersOffered, layersTaken, roundRobinsTaken, ...(set.gain == null ? {} : { gain: set.gain }) } };
 }
 
 /** The placeholders stand at the end of `to` (for example "$1{vl}{rr}"); {vl} and {rr} expand in the order they appear after the name. */

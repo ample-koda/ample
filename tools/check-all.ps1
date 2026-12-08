@@ -72,6 +72,14 @@ try {
     if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
   }
 
+  # a deepEqual of two takes prints a diff of the whole array when it fails (one run grew to 9 GB): web tests use sameSamples
+  if (Test-Path (Join-Path $repositoryRoot 'tools\check-sample-asserts.mjs')) {
+    node --test @nodeIsolation (Join-Path $repositoryRoot 'tools\check-sample-asserts.test.mjs')
+    if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+    node (Join-Path $repositoryRoot 'tools\check-sample-asserts.mjs')
+    if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+  }
+
   node (Join-Path $repositoryRoot 'tools\gen-prng-vectors.mjs') --check
   if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 

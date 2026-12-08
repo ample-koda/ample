@@ -115,3 +115,12 @@ test('every rule says what to do instead and where it applies', () => {
     assert.ok(r.id && r.pattern instanceof RegExp && r.only instanceof RegExp && r.use.length > 10, r.id);
   }
 });
+
+test('the Windows message box is caught in the Studio only (SD3)', () => {
+  const id = 'windows-message-box';
+  assert.ok(hit(id, 'if (MessageBox.Show(this, "x", "t", MessageBoxButton.YesNo) == MessageBoxResult.Yes) return;'));
+  assert.ok(hit(id, '    MessageBox.Show("x");'));
+  assert.ok(!hit(id, 'StudioMessage.Tell(this, "t", "x");'));
+  assert.ok(rule(id).only.test('src/Ample.Stairway/MainWindow.xaml.cs'));
+  assert.ok(!rule(id).only.test('src/Ample.Server/Routes.cs'));
+});

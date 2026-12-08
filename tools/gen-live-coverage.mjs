@@ -9,14 +9,23 @@ import { parameterLive } from '../web/lib/live-parameters.mjs';
 // Latency in the live chain (web/lib/chain-latency.mjs): only the limiter looks ahead.
 const LATENCY = { limiter: 'look-ahead (1 to 20 ms, default 5)' };
 // How close the live graph is to the browser render (spec-tests/parity/live-parity.spec.ts, measured 2026-11-12). exact: a shared core in a worklet or the same recurrence; the rest differ by the deviation shown there.
-const FIDELITY = { reverb: 'exact', gate: 'exact', limiter: 'exact', deesser: 'exact', distortion: 'exact', compressor: 'exact', delay: 'exact', tremolo: 'exact', pan: 'exact', width: 'exact', volume: 'close', eq: 'approximate', chorus: 'approximate', peq: 'differs', filter: 'differs', flanger: 'differs', phaser: 'differs' };
+const FIDELITY = {
+  reverb: 'exact', gate: 'exact', limiter: 'exact', deesser: 'exact', distortion: 'exact',
+  compressor: 'exact (mode nectar, reduction db and a knee play the built take)',
+  delay: 'exact', tremolo: 'exact', pan: 'exact', width: 'exact', volume: 'close', eq: 'approximate', chorus: 'approximate',
+  peq: 'differs', filter: 'differs', flanger: 'differs', phaser: 'differs',
+};
 const liveParams = (id, t) => { const c = { param: 0, rebuild: 0, offline: 0 }; for (const p of t.parameters || []) c[parameterLive(id, p.name)]++; return `${c.param} / ${c.rebuild} / ${c.offline}`; };
 
 const root = fileURLToPath(new URL('..', import.meta.url));
+// templates the tree marks as not shipped ('!' lines of release-paths.txt, when it has one) are left out, as in the help (src/Ample.Docs/ShippedFiles.cs)
+const releasePaths = existsSync(root + 'release-paths.txt') ? readFileSync(root + 'release-paths.txt', 'utf8').split(/\r?\n/) : [];
+const notShipped = releasePaths.map((l) => l.trim()).filter((l) => l.startsWith('!')).map((l) => l.slice(1));
+const shipped = (rel) => !notShipped.some((p) => (p.endsWith('/') ? rel.startsWith(p) : rel === p));
 const dir = root + 'spec/templates/', out = root + 'docs/clientside-preview/coverage.md';
-const rows = readdirSync(dir).filter((f) => f.endsWith('.json')).sort().map((f) => {
+const rows = readdirSync(dir).filter((f) => f.endsWith('.json') && shipped('spec/templates/' + f)).sort().map((f) => {
   const t = JSON.parse(readFileSync(dir + f, 'utf8')), id = f.slice(0, -5), [cls, reason] = LIVE_CLASS[id] || ['?', ''];
-  const audioIn = (t.inputs || []).some((p) => p.type === 'audio'), audioOut = (t.outputs || []).some((p) => p.type === 'audio');
+  const audioIn = (t.inputs || []).some((p) => p.type === 'audio' && p.name !== 'key'), audioOut = (t.outputs || []).some((p) => p.type === 'audio');
   return { id, split: liveParams(id, t), category: t.category, cls, kind: audioIn && audioOut ? 'audio effect' : audioOut ? 'audio source' : audioIn ? 'audio sink' : 'data', params: (t.parameters || []).length, flag: t.livePreview === true ? 'yes' : 'no', client: t.clientPreview === true ? 'yes' : 'no', reason };
 });
 const counts = {};

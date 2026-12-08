@@ -50,10 +50,17 @@ if [[ -f "$repository_root/tools/check-security-patterns.mjs" ]]; then
   node --test ${node_isolation[@]+"${node_isolation[@]}"} "$repository_root/tools/check-security-patterns.test.mjs"
   node "$repository_root/tools/check-security-patterns.mjs"
 fi
+# a deepEqual of two takes prints a diff of the whole array when it fails (one run grew to 9 GB): web tests use sameSamples
+if [[ -f "$repository_root/tools/check-sample-asserts.mjs" ]]; then
+  node --test ${node_isolation[@]+"${node_isolation[@]}"} "$repository_root/tools/check-sample-asserts.test.mjs"
+  node "$repository_root/tools/check-sample-asserts.mjs"
+fi
 node "$repository_root/tools/gen-prng-vectors.mjs" --check
+node "$repository_root/tools/gen-drum-kits.mjs" --check
 node --test ${node_isolation[@]+"${node_isolation[@]}"} "$repository_root/web/lib/test/stable-rng.test.mjs" "$repository_root/web/lib/test/geometry.test.mjs" "$repository_root/web/lib/test/history.test.mjs" "$repository_root/web/lib/test/lyrics.test.mjs" "$repository_root/web/lib/test/pluginui.test.mjs" "$repository_root/web/lib/test/stepseq.test.mjs" "$repository_root/web/lib/test/numfield.test.mjs"
 
 node "$repository_root/tools/gen-editor-assets.mjs" --check
+if [ -f "$repository_root/tools/guide/build.mjs" ]; then node "$repository_root/tools/guide/build.mjs" --check; fi
 if [[ -d "$repository_root/node_modules/vscode-textmate" ]]; then
   node --test ${node_isolation[@]+"${node_isolation[@]}"} "$repository_root/editors/vscode/test/grammar.test.mjs"
 elif [[ "$full" -eq 1 ]]; then
