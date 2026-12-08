@@ -66,6 +66,7 @@
       "  pattern ${4:up}",
       "  octaves ${5:1}",
       "  gate ${6:80}",
+      "  ties ${7:restrike}",
       "}",
       "$0"
     ]
@@ -100,7 +101,8 @@
       "  pattern ${3:bass-A}",
       "  gain ${4:0}",
       "  humanize ${5:0}",
-      "  channels ${6:auto}",
+      "  ties ${6:join}",
+      "  channels ${7:auto}",
       "}",
       "$0"
     ]
@@ -191,7 +193,7 @@
     "prefix": [
       "chorus"
     ],
-    "description": "Thickens the sound by mixing in a slightly delayed copy whose pitch moves slowly, so one voice sounds like several. Takes audio and gives audio.",
+    "description": "Thickens the sound by mixing in a slightly delayed copy whose pitch moves slowly, so one voice sounds like several. Takes audio and gives audio. 2.0 with sections (experimental: AMPLE_EXPERIMENTAL=sections).",
     "body": [
       "chorus ${1:chorus} {",
       "  enabled ${2:on}",
@@ -220,7 +222,7 @@
     "prefix": [
       "compressor"
     ],
-    "description": "Evens out loud and soft parts. Connect a sound to key to make it a sidechain compressor (the key drives the reduction).",
+    "description": "Evens out loud and soft parts. Connect a sound to key to make it a sidechain compressor (the key drives the reduction). 2.0 with sections (experimental: AMPLE_EXPERIMENTAL=sections).",
     "body": [
       "compressor ${1:compressor} {",
       "  envelope ${2:precise}",
@@ -230,8 +232,11 @@
       "  attack ${6:10 ms}",
       "  release ${7:120 ms}",
       "  makeup ${8:0 dB}",
-      "  keyFilter ${9:0 Hz}",
-      "  channels ${10:auto}",
+      "  reduction ${9:linear}",
+      "  knee ${10:0 dB}",
+      "  mode ${11:standard}",
+      "  keyFilter ${12:0 Hz}",
+      "  channels ${13:auto}",
       "}",
       "$0"
     ]
@@ -318,7 +323,7 @@
     "prefix": [
       "delay"
     ],
-    "description": "Repeats the sound after a time you choose (for example 250 ms), with feedback for several echoes and mix for how loud the echoes are. Takes audio and gives audio.",
+    "description": "Delay. Repeats the sound after a set time (for example 250 ms); feedback sets the echoes, mix their level. Audio in, audio out. 2.0 with sections (experimental: AMPLE_EXPERIMENTAL=sections).",
     "body": [
       "delay ${1:delay} {",
       "  enabled ${2:on}",
@@ -398,6 +403,24 @@
       "$0"
     ]
   },
+  "Drum voice": {
+    "prefix": [
+      "drum-voice"
+    ],
+    "description": "Drums made from oscillators and noise, no samples: 808 and 909 style kicks, snares, claps, hats, toms and cowbells, chiptune drums and odd drums. Each voice is a section that starts from a preset and changes what differs; the pattern is written as in drums. Behind the instrument-depth switch (AMPLE_EXPERIMENTAL=sections) until that track ships. It also plays incoming notes (the notes input): the General MIDI drum numbers, or the map, together with its pattern or instead of it (a block without a pattern line plays only its notes).",
+    "body": [
+      "drum-voice ${1:drum-voice} {",
+      "  pattern ${2:beat-A}",
+      "  bars ${3:16}",
+      "  steps ${4:16}",
+      "  swing ${5:0}",
+      "  humanize ${6:0}",
+      "  nudge ${7:10 %}",
+      "  channels ${8:auto}",
+      "}",
+      "$0"
+    ]
+  },
   "Drums": {
     "prefix": [
       "drums"
@@ -405,13 +428,14 @@
     "description": "Plays a drum pattern with the samples of a drum kit folder of the project, triggered by the pattern you write (and optionally by notes). It needs a kit (a sample set) and gives audio.",
     "body": [
       "drums ${1:drums} {",
-      "  kit ${2:kit/tape}",
+      "  kit ${2:ample-circuit}",
       "  pattern ${3:beat-A}",
       "  bars ${4:16}",
       "  steps ${5:16}",
       "  swing ${6:0}",
       "  humanize ${7:0}",
-      "  channels ${8:auto}",
+      "  nudge ${8:10 %}",
+      "  channels ${9:auto}",
       "}",
       "$0"
     ]
@@ -436,7 +460,7 @@
     "prefix": [
       "eq"
     ],
-    "description": "Boosts or cuts the low, middle and high parts of a sound, with the two crossover frequencies you choose. Takes audio and gives audio.",
+    "description": "Boosts or cuts the low, middle and high parts of a sound, with the two crossover frequencies you choose. In version 2.0 each band also has a Q, and the mid band a frequency of its own. Takes audio and gives audio. 2.0 with sections (experimental: AMPLE_EXPERIMENTAL=sections).",
     "body": [
       "eq ${1:eq} {",
       "  rounding ${2:precise}",
@@ -472,7 +496,7 @@
     "prefix": [
       "filter"
     ],
-    "description": "Removes the highs (lowpass), the lows (highpass), everything but a band (bandpass) or a narrow band (notch) of a sound around a cutoff frequency, with a gentle or steep slope, with optional resonance, and can move the cutoff with an LFO (free or tempo-synced) for a wobble. Takes audio and gives audio.",
+    "description": "Removes the highs (lowpass), the lows (highpass), everything but a band (bandpass) or a narrow band (notch) of a sound around a cutoff frequency, with a gentle or steep slope, with optional resonance, and can move the cutoff with an LFO (free or tempo-synced) for a wobble. Takes audio and gives audio. Version 2.0: with a model (clean, ladder or diode) it runs on the filters of the voice engine, with more types (peak, allpass, shelves, combs, formant), 6 and 18 dB slopes, drive, gain and vowel; a filter without a model sounds as before.",
     "body": [
       "filter ${1:filter} {",
       "  rounding ${2:precise}",
@@ -481,10 +505,13 @@
       "  slope ${5:12}",
       "  cutoff ${6:1000 Hz}",
       "  resonance ${7:0 %}",
-      "  lfo_rate ${8:off}",
-      "  lfo_depth ${9:0 oct}",
-      "  lfo_shape ${10:sine}",
-      "  channels ${11:auto}",
+      "  drive ${8:0 %}",
+      "  gain ${9:0 dB}",
+      "  vowel ${10:0}",
+      "  lfo_rate ${11:off}",
+      "  lfo_depth ${12:0 oct}",
+      "  lfo_shape ${13:sine}",
+      "  channels ${14:auto}",
       "}",
       "$0"
     ]
@@ -551,7 +578,7 @@
     "prefix": [
       "gate"
     ],
-    "description": "Silences the sound whenever it falls below a threshold, for example the noise between phrases. Takes audio and gives audio.",
+    "description": "Silences the sound whenever it falls below a threshold, for example the noise between phrases. Takes audio and gives audio. 2.0 with sections (experimental: AMPLE_EXPERIMENTAL=sections).",
     "body": [
       "gate ${1:gate} {",
       "  envelope ${2:precise}",
@@ -580,7 +607,8 @@
       "  limiter ${7:soft}",
       "  engine ${8:integer}",
       "  level ${9:auto}",
-      "  channels ${10:auto}",
+      "  ties ${10:join}",
+      "  channels ${11:auto}",
       "}",
       "$0"
     ]
@@ -665,7 +693,7 @@
     "prefix": [
       "limiter"
     ],
-    "description": "Keeps the sound under a ceiling (for example -1 dB) so that it can never clip. Takes audio and gives audio.",
+    "description": "Keeps the sound under a ceiling (for example -1 dB) so that it can never clip. Takes audio and gives audio. 2.0 with sections (experimental: AMPLE_EXPERIMENTAL=sections).",
     "body": [
       "limiter ${1:limiter} {",
       "  enabled ${2:on}",
@@ -715,7 +743,7 @@
     "prefix": [
       "master"
     ],
-    "description": "The end of the song: takes the final mix, applies a limiter and a loudness target, and gives the audio that is rendered. A slice can cut one part of the arrangement out (slice_from and slice_to, in bars; set it by dragging on the ruler of the Arrangement).",
+    "description": "The end of the song: takes the final mix, applies a limiter and gives the audio that is rendered. Its target is a loudness reference: a normalize block in loudness mode that feeds the master sets the level. A slice can cut one part of the arrangement out (slice_from and slice_to, in bars; set it by dragging on the ruler of the Arrangement).",
     "body": [
       "master ${1:master} {",
       "  limiter ${2:-1 dB}",
@@ -788,8 +816,10 @@
     "body": [
       "midi-clip ${1:midi-clip} {",
       "  ppq ${2:1000000}",
-      "  scale ${3:none}",
-      "  bars ${4:8}",
+      "  melody-lengths ${3:note-values}",
+      "  scale ${4:none}",
+      "  bars ${5:8}",
+      "  pressure_events ${6:channel}",
       "}",
       "$0"
     ]
@@ -804,6 +834,8 @@
       "  enabled ${2:on}",
       "  velocity ${3:10}",
       "  timing ${4:20}",
+      "  meter ${5:song}",
+      "  ties ${6:join}",
       "}",
       "$0"
     ]
@@ -822,7 +854,8 @@
       "  limiter ${6:soft}",
       "  engine ${7:integer}",
       "  track ${8:all}",
-      "  channels ${9:auto}",
+      "  ties ${9:join}",
+      "  channels ${10:auto}",
       "}",
       "$0"
     ]
@@ -866,8 +899,9 @@
       "  mode ${3:peak}",
       "  peak ${4:-1}",
       "  loudness ${5:-18}",
-      "  max_gain ${6:48}",
-      "  channels ${7:auto}",
+      "  limit ${6:off}",
+      "  max_gain ${7:48}",
+      "  channels ${8:auto}",
       "}",
       "$0"
     ]
@@ -890,7 +924,7 @@
     "prefix": [
       "peq"
     ],
-    "description": "A parametric equaliser with up to six free bands: each band is a peak, a low or high shelf, a notch, or a low cut or high cut (12 dB per octave) with its own frequency, gain and Q, and can be switched off. Takes audio and gives audio. The eq block stays the simple three-band tone control.",
+    "description": "Parametric equaliser: six bands, eight with sections. Band types peak, low/high shelf, notch, low/high cut, band-pass, tilt; per band frequency, gain, Q, on/off. With sections (version 2.0): slopes, mid/side, dynamic bands, curves, output gain, linear phase. Takes audio and gives audio. 2.0 with sections (experimental: AMPLE_EXPERIMENTAL=sections).",
     "body": [
       "peq ${1:peq} {",
       "  enabled ${2:on}",
@@ -956,7 +990,8 @@
       "  velocity ${3:natural}",
       "  gain ${4:0}",
       "  humanize ${5:0}",
-      "  channels ${6:auto}",
+      "  ties ${6:join}",
+      "  channels ${7:auto}",
       "}",
       "$0"
     ]
@@ -987,6 +1022,7 @@
       "  grid ${3:1/16}",
       "  strength ${4:100}",
       "  lengths ${5:off}",
+      "  meter ${6:song}",
       "}",
       "$0"
     ]
@@ -1006,7 +1042,7 @@
     "prefix": [
       "reverb"
     ],
-    "description": "Puts the sound in a room: size and decay set the space, mix sets how much of the room you hear. Takes audio and gives audio.",
+    "description": "Reverb. Size and decay set the room; mix sets the level. Audio in, audio out. 2.0 with sections (experimental: AMPLE_EXPERIMENTAL=sections).",
     "body": [
       "reverb ${1:reverb} {",
       "  rounding ${2:precise}",
@@ -1053,19 +1089,40 @@
       "$0"
     ]
   },
+  "Ring mod": {
+    "prefix": [
+      "ringmod"
+    ],
+    "description": "Multiplies the sound by a tone: metallic, bell-like, the classic robot voice. The tone has a fixed frequency, follows a curve or a control, or follows the pitch of incoming notes so it sounds tuned; presets robot, bell, alien and radio.",
+    "body": [
+      "ringmod ${1:ringmod} {",
+      "  enabled ${2:on}",
+      "  preset ${3:none}",
+      "  frequency ${4:440 Hz}",
+      "  follow ${5:off}",
+      "  ratio ${6:1}",
+      "  shape ${7:sine}",
+      "  mix ${8:100 %}",
+      "  wobble_rate ${9:0 Hz}",
+      "  wobble_depth ${10:0 %}",
+      "}",
+      "$0"
+    ]
+  },
   "Sampler": {
     "prefix": [
       "sampler"
     ],
-    "description": "Plays one sample (a WAV file of the project) on the notes it receives, moved in pitch from a root note. It needs a file and notes, and gives audio.",
+    "description": "Sampler. Plays a WAV file of the project on its notes, pitched from a root note. Needs a file and notes; gives audio. With sections (play, loop, tracking, velocity, slices, release-sample, zone, sfz, choke, amp, filter, env, lfo, mod): sampler 2.0. Without sections: sampler 1.x, unchanged. Experimental: AMPLE_EXPERIMENTAL=sections.",
     "body": [
       "sampler ${1:sampler} {",
       "  enabled ${2:on}",
       "  root ${3:60}",
       "  mode ${4:oneshot}",
-      "  release ${5:30 ms}",
-      "  gain ${6:0 dB}",
-      "  channels ${7:auto}",
+      "  ties ${5:join}",
+      "  release ${6:30 ms}",
+      "  gain ${7:0 dB}",
+      "  channels ${8:auto}",
       "}",
       "$0"
     ]
@@ -1204,11 +1261,27 @@
       "$0"
     ]
   },
+  "Strum": {
+    "prefix": [
+      "strum"
+    ],
+    "description": "Spreads the notes of every chord over a short time, like a strummed guitar or a harp: down starts with the lowest note, up with the highest. It takes notes between a clip and an instrument and gives notes back.",
+    "body": [
+      "strum ${1:strum} {",
+      "  enabled ${2:on}",
+      "  spread ${3:120}",
+      "  direction ${4:down}",
+      "  loose ${5:off}",
+      "  ties ${6:join}",
+      "}",
+      "$0"
+    ]
+  },
   "Synth": {
     "prefix": [
       "synth"
     ],
-    "description": "A small subtractive synth: oscillator, ADSR envelope, optional detune and a low-pass filter. Compact notes support per-note pan, fine pitch, release, cutoff and slide without a second attack.",
+    "description": "Synth. Oscillators with unison, filters, envelopes, LFOs, macros and a modulation matrix, as sections of the block (voice, accent, osc, op, link, filters, filter, shaper, amp, env, lfo, mod, macro). Without sections: synth 1.x (one oscillator, ADSR, detune, low-pass), unchanged. Experimental: AMPLE_EXPERIMENTAL=sections. Compact notes take per-note pan, fine pitch, release, cutoff and slide.",
     "body": [
       "synth ${1:synth} {",
       "  enabled ${2:on}",
@@ -1220,7 +1293,8 @@
       "  detune ${8:0}",
       "  cutoff ${9:8000 Hz}",
       "  gain ${10:-6 dB}",
-      "  channels ${11:auto}",
+      "  ties ${11:join}",
+      "  channels ${12:auto}",
       "}",
       "$0"
     ]
@@ -1253,7 +1327,9 @@
       "  shape ${7:sine}",
       "  pattern ${8:x.x.x.x.x.x.x.x.}",
       "  phase ${9:0}",
-      "  channels ${10:auto}",
+      "  law ${10:linear}",
+      "  width ${11:100}",
+      "  channels ${12:auto}",
       "}",
       "$0"
     ]
@@ -1350,7 +1426,7 @@
     "prefix": [
       "width"
     ],
-    "description": "Widens or narrows the stereo image: 0 is mono, 100 is unchanged, more is wider. Takes audio and gives audio.",
+    "description": "Stereo width. 0 mono, 100 unchanged, above 100 wider. Audio in, audio out. 2.0 with sections (experimental: AMPLE_EXPERIMENTAL=sections).",
     "body": [
       "width ${1:width} {",
       "  enabled ${2:on}",
