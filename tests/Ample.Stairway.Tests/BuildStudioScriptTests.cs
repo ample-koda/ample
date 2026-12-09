@@ -1,6 +1,7 @@
 using System.ComponentModel;
 using System.Diagnostics;
 using System.IO;
+using System.Text.RegularExpressions;
 
 namespace Ample.Stairway.Tests;
 
@@ -29,7 +30,9 @@ public sealed class BuildStudioScriptTests : IDisposable
             Task<string> error = process.StandardError.ReadToEndAsync();
             string output = process.StandardOutput.ReadToEnd();
             process.WaitForExit();
-            return (process.ExitCode, output + error.Result);
+            // a console colours an error and breaks its message over several lines, each after a "|": compare the plain words
+            string text = Regex.Replace(output + error.Result, "\u001b\\[[0-9;]*m", string.Empty);
+            return (process.ExitCode, Regex.Replace(text, @"[\s|]+", " "));
         }
         catch (Win32Exception)
         {
