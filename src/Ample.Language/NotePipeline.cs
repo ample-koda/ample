@@ -2454,6 +2454,12 @@ public static partial class NotePipeline
             List<PipeNote> events = [.. value.Events];
             int chordIndex = 0;
             HashSet<int> pieces = keep ? TiedPieces(events) : [];   // ties join: a tied piece is no new chord, it stays with its note
+            // the piece that goes on from each note: a tied chain is one note, the attack moves into the piece the delay lands in and keeps its end
+            Dictionary<(string, int, long), int> pieceAt = [];
+            foreach (int i in pieces.Order()) pieceAt.TryAdd((NoteMarks.Get(events[i].Ext, "tie")!, events[i].Pitch, events[i].At), i);
+            int? NextOf(int i) => pieces.Count > 0 && NoteMarks.Get(events[i].Ext, "tie") is { } id
+                && pieceAt.TryGetValue((id, events[i].Pitch, events[i].At + events[i].Len), out int p) ? p : null;
+            HashSet<int> dropped = [];
             IEnumerable<IGrouping<string, int>> chords = Enumerable.Range(0, events.Count).Where(i => !pieces.Contains(i))
                 .GroupBy(i => NoteMarks.GroupKey(events[i])).OrderBy(g => g.Min(i => events[i].At));
             foreach (IGrouping<string, int> chord in chords)
@@ -2464,14 +2470,24 @@ public static partial class NotePipeline
                 long[] delays = StrumDelays(ranked.Length, spread, lowFirst, use?.Key, "c:" + chord.Min(i => events[i].At).ToString(CultureInfo.InvariantCulture));
                 for (int r = 0; r < ranked.Length; r++)
                 {
-                    PipeNote e = events[ranked[r]];
+                    int index = ranked[r];
+                    long delay = delays[r];
+                    for (int? piece = NextOf(index); piece is int p && delay > 0 && delay >= events[index].Len; piece = NextOf(index))
+                    {
+                        delay -= events[index].Len;
+                        dropped.Add(index);
+                        index = p;
+                    }
+
+                    PipeNote e = events[index];
                     string? step = delays[r] > 0 ? "strum +" + delays[r].ToString(CultureInfo.InvariantCulture) + "µb" : e.Step;
-                    events[ranked[r]] = e with { At = e.At + delays[r], Len = Math.Max(1, e.Len - delays[r]), Step = step };
+                    events[index] = e with { At = e.At + delay, Len = Math.Max(1, e.Len - delay), Step = step };
                 }
 
                 if (ranked.Length > 1) chordIndex++;
             }
 
+            if (dropped.Count > 0) events = [.. events.Where((_, i) => !dropped.Contains(i))];
             return Grown(new PipeValue { Events = events, Span = value.Span });
         }
 

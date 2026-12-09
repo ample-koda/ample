@@ -17,6 +17,9 @@ export function strumMidiEvents(input, params, seed, beatsPerBar = 4) {
   const spread = Math.max(0, Math.min(4000, integer(params.spread, 120))) * 1000, direction = params.direction || 'down';
   const key = params.loose === 'on' ? BigInt.asUintN(64, BigInt(seed)) ^ 0x5354525553484C4Fn : null;
   const chords = new Map(), pieces = keepsTies(params) ? continuedPieces(root.notes || [], beatsPerBar) : new Map();
+  // the piece that goes on from each note (the first one in the order of the notes when two would): a tied chain is one note for the strum
+  const next = new Map(), dropped = new Set();
+  for (const note of root.notes || []) if (pieces.has(note) && !next.has(pieces.get(note))) next.set(pieces.get(note), note);
   for (const note of root.notes || []) {
     if (pieces.has(note)) continue;
     const id = `${note.bar ?? 1}:${micro(note.beat ?? 0)}`;
@@ -30,15 +33,24 @@ export function strumMidiEvents(input, params, seed, beatsPerBar = 4) {
     const delays = strumDelays(ranked.length, spread, lowFirst, key, `c:${chord.bar}:${chord.beat}`);
     ranked.forEach((note, i) => {
       if (delays[i] === 0) return;
-      const length = micro(note.beats ?? 1);
-      const at = chord.beat + delays[i];
-      if (at >= barMicro) note.bar = chord.bar + Math.floor(at / barMicro);
+      // ties join: a piece the delay passes completely is dropped, the piece it lands in is the attack (no longer a tie), so the note keeps its end
+      let delay = delays[i];
+      while (next.has(note) && delay >= micro(note.beats ?? 4)) {
+        delay -= micro(note.beats ?? 4);
+        dropped.add(note);
+        note = next.get(note);
+        delete note.tie;
+      }
+      const bar = note.bar ?? 1, length = micro(note.beats ?? 1);
+      const at = micro(note.beat ?? 0) + delay;
+      if (at >= barMicro) note.bar = bar + Math.floor(at / barMicro);
       note.beat = (at % barMicro) / 1_000_000;
-      note.beats = Math.max(1, length - delays[i]) / 1_000_000;
+      note.beats = Math.max(1, length - delay) / 1_000_000;
       delete note.tick;
       delete note.ticks;
     });
     if (ranked.length > 1) chordIndex++;
   }
+  if (dropped.size) root.notes = root.notes.filter((note) => !dropped.has(note));
   return root;
 }

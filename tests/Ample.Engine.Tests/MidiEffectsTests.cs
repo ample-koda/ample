@@ -129,6 +129,38 @@ public sealed class MidiEffectsTests : IDisposable
     }
 
     [Fact]
+    public async Task With_ties_join_a_tied_chain_is_one_note_for_the_strum_and_restrike_stays_as_it_was()
+    {
+        // spec-tests/strum/ties.json, the block cases (web/lib/test/clientside-midi-strum.test.mjs runs the same)
+        string? dir = AppContext.BaseDirectory;
+        while (dir is not null && !Directory.Exists(Path.Combine(dir, "spec-tests"))) dir = Path.GetDirectoryName(dir);
+        string file = Path.Combine(dir ?? throw new DirectoryNotFoundException("spec-tests"), "spec-tests", "strum", "ties.json");
+        JsonNode table = JsonNode.Parse(File.ReadAllText(file))!;
+        static bool Tied(JsonArray row) => row.Count > 4 && (int)row[4]! == 1;
+        static JsonNode ToNote(JsonArray n)
+        {
+            JsonObject note = Note((int)n[1]!, (decimal)n[2]!, (decimal)n[3]!, (int)n[0]!, 100);
+            if (Tied(n)) note["tie"] = true;
+            return note;
+        }
+
+        static string Row(int pitch, int bar, decimal beat, decimal beats, bool tie) => $"{pitch} {bar} {beat} {beats}{(tie ? " tie" : "")}";
+        foreach (JsonNode? c in table["block"]!.AsArray())
+        {
+            foreach (string ties in new[] { "join", "restrike" })
+            {
+                JsonArray notes = [.. c!["notes"]!.AsArray().Select(n => ToNote(n!.AsArray()))];
+                Dictionary<string, string> parameters = new() { ["spread"] = (string)c["spread"]!, ["direction"] = "down", ["ties"] = ties };
+                JsonObject output = (await RunAsync("strum", new JsonObject { ["notes"] = notes }, parameters, 1, (double)c["beatsPerBar"]!)).Result;
+                Assert.Equal(
+                    c[ties]!.AsArray().Select(e => Row((int)e![0]!, (int)e[1]!, (decimal)e[2]!, (decimal)e[3]!, Tied(e.AsArray()))),
+                    output["notes"]!.AsArray().Select(n => Row(
+                        (int)n!["pitch"]!, (int)n["bar"]!, (decimal)n["beat"]!, (decimal)n["beats"]!, n["tie"] is JsonValue t && (bool)t)));
+            }
+        }
+    }
+
+    [Fact]
     public async Task Strum_is_loose_only_when_asked_repeatable_for_a_seed_and_bypass_returns_the_original_bytes()
     {
         Dictionary<string, string> exact = new() { ["spread"] = "90" };

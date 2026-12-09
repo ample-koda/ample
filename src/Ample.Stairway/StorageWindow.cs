@@ -107,6 +107,22 @@ public static class StorageReport
         ];
     }
 
+    /// <summary>The choices of "Protect takes of the last": minutes, plus the value in the file when it is another one.</summary>
+    /// <param name="current">The KeepMinutes of the project.</param>
+    /// <returns>The choices, ascending.</returns>
+    public static IReadOnlyList<int> KeepChoices(int current) => [.. new[] { 0, 15, 60, 240, current }.Distinct().Order()];
+
+    /// <summary>The text of one choice.</summary>
+    /// <param name="minutes">The minutes.</param>
+    /// <returns>For example "15 min".</returns>
+    public static string KeepLabel(int minutes) => minutes.ToString(CultureInfo.InvariantCulture) + " min";
+
+    /// <summary>Saves the protection time in .ample/storage.json; the other options stay.</summary>
+    /// <param name="projectRoot">The project folder.</param>
+    /// <param name="minutes">The minutes.</param>
+    public static void SaveKeepMinutes(string projectRoot, int minutes) =>
+        (StorageSettings.Load(projectRoot) with { KeepMinutes = Math.Clamp(minutes, 0, 100_000) }).Save(projectRoot);
+
     /// <summary>Says why a folder cannot take the take data, or null when it can (an empty target moves the data back into the project).</summary>
     /// <param name="projectRoot">The project folder.</param>
     /// <param name="target">The folder the person chose, or null or empty for the project's own folder.</param>
@@ -138,6 +154,8 @@ public sealed class StorageWindow : Window
     private readonly Button compress = new() { Content = "Compress takes…", Padding = new Thickness(12, 3, 12, 3), Margin = new Thickness(8, 0, 0, 0), IsEnabled = false };
     private readonly Button move = new() { Content = "Move take data…", Padding = new Thickness(12, 3, 12, 3), Margin = new Thickness(8, 0, 0, 0) };
     private readonly ListView blocks = new() { Margin = new Thickness(12, 0, 12, 8) };
+    private readonly ComboBox keepBox = new() { MinWidth = 90, Padding = new Thickness(6, 2, 6, 2) };
+    private bool keepLoading;
     private StorageDetails? details;
     private StorageCleanPlan? plan;
     private CancellationTokenSource? running;
@@ -160,6 +178,11 @@ public sealed class StorageWindow : Window
         buttons.Children.Add(compress);
         buttons.Children.Add(move);
         buttons.Children.Add(stop);
+        StackPanel keep = new() { Orientation = Orientation.Horizontal, Margin = new Thickness(12, 0, 12, 4) };
+        keep.Children.Add(new TextBlock { Text = "Protect takes of the last", VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 8, 0) });
+        keep.Children.Add(keepBox);
+        System.Windows.Automation.AutomationProperties.SetName(keepBox, "Protect takes of the last");
+        keepBox.SelectionChanged += async (_, _) => await KeepChangedAsync();
         compress.Click += async (_, _) => await CompressAsync();
         move.Click += async (_, _) => await MoveAsync();
         GridView columns = new();
@@ -202,6 +225,8 @@ public sealed class StorageWindow : Window
         DockPanel.SetDock(bar, Dock.Bottom);
         DockPanel.SetDock(status, Dock.Bottom);
         root.Children.Add(buttons);
+        DockPanel.SetDock(keep, Dock.Top);
+        root.Children.Add(keep);
         root.Children.Add(status);
         root.Children.Add(bar);
         DockPanel.SetDock(list, Dock.Top);
@@ -254,8 +279,34 @@ public sealed class StorageWindow : Window
         }
     }
 
+    private void ShowKeep()
+    {
+        int current = StorageSettings.Load(session.ProjectRoot).KeepMinutes;
+        keepLoading = true;
+        keepBox.ItemsSource = StorageReport.KeepChoices(current).Select(StorageReport.KeepLabel).ToList();
+        keepBox.SelectedItem = StorageReport.KeepLabel(current);
+        keepLoading = false;
+    }
+
+    private async Task KeepChangedAsync()
+    {
+        if (keepLoading || keepBox.SelectedItem is not string text || !int.TryParse(text.Split(' ')[0], NumberStyles.None, CultureInfo.InvariantCulture, out int minutes)) return;
+        try
+        {
+            StorageReport.SaveKeepMinutes(session.ProjectRoot, minutes);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            status.Text = "The setting could not be saved: " + ex.Message;
+            return;
+        }
+
+        await ReadAsync();
+    }
+
     private async Task ReadAsync()
     {
+        ShowKeep();
         status.Text = "Reading the takebank…";
         try
         {

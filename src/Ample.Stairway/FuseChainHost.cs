@@ -244,7 +244,7 @@ public sealed partial class FuseChainHost
     /// <param name="block">The block.</param>
     /// <param name="startFrame">The take frame to start at.</param>
     /// <returns>The task.</returns>
-    public Task ListenAsync(SongDocument song, string block, long startFrame) => ListenAsync(song, block, null, startFrame);
+    public Task ListenAsync(SongDocument song, string block, long startFrame) => ListenAsync(song, block, null, startFrame, seek: true);
 
     // knobs turned while a chain is being made (after a jump it takes seconds): the last value of each is kept and given to the new chain
     private readonly Dictionary<(string Block, string Parameter), string> turnedMeanwhile = [];
@@ -259,6 +259,13 @@ public sealed partial class FuseChainHost
         foreach ((string name, List<(string, string)> turned) in kept) PreviewValues(name, turned);
     }
 
+    /// <summary>Gets whether a new chain is made beside the one that plays and takes over (Z44): a remake from the start or one that is due soon. A seek never does: it jumps at once, also to 0 (the seek flag of the pause rule stands for it too).</summary>
+    /// <param name="startFrame">The take frame to start at.</param>
+    /// <param name="seek">Whether the listener asked for a place (the position slider, a key).</param>
+    /// <param name="soon">Whether the new chain takes over as soon as it is ready.</param>
+    /// <returns>True when the old chain plays on until the new one is ready.</returns>
+    internal static bool HandsOver(long startFrame, bool seek, bool soon) => !seek && (startFrame == 0 || soon);
+
     private async Task ListenCoreAsync(SongDocument song, string block, string? limitReason, long startFrame = 0, int cut = 0, bool soon = false, bool seek = false)
     {
         if (Project() is not { } current) return;   // Pulse: the project that never renders in the caller's time (FuseChainHost.Pulse.cs)
@@ -270,7 +277,7 @@ public sealed partial class FuseChainHost
         // the voice goes (StopChain) while the new tree is made: the pause it had, or the one of a seek still on its way, is held here until the tree plays
         bool wasPaused = voice is { } pausedVoice ? !pausedVoice.Playing : pausedWhileMade == true;
         pausedWhileMade = seek ? wasPaused : null;
-        bool overlap = !seek && voice is not null && outputVoice is QuantizedStart && StudioTransport.Running && (startFrame == 0 || soon) && ReferenceEquals(song, doc);
+        bool overlap = voice is not null && outputVoice is QuantizedStart && StudioTransport.Running && HandsOver(startFrame, seek, soon) && ReferenceEquals(song, doc);
         bool switching = overlap && !soon;
         FuseChainVoice? oldVoice = overlap ? voice : null;
         QuantizedStart? oldOut = overlap ? outputVoice as QuantizedStart : null;
@@ -499,6 +506,7 @@ public sealed partial class FuseChainHost
                 made2.Playing = false;   // a seek while paused stays paused: the tree is made and warmed up at the place, and waits there
                 pausedAt = origin;
             }
+            seekTarget = null;   // the clock runs from the new place now
         }
 
         bool added = await StudioAudioOutput.Shared.AddAsync(heard);   // a closed device opens off the UI thread
@@ -806,6 +814,7 @@ public sealed partial class FuseChainHost
         }
 
         if (voice is not { } v || doc is not { } song || plan is not { } p) return;
+        if (pulse) seekTarget = seconds;   // the place holds until the new tree plays (PositionSeconds): the old voice is gone and the new one has no place yet
         // a seek keeps the pause: only the place moves
         _ = ListenAsync(song, p.Target, null, FrameOf(seconds, v.Input.SampleRate), seek: true);
     }
@@ -825,8 +834,20 @@ public sealed partial class FuseChainHost
     }
 
     /// <summary>Gets the place that is heard in the take of the chain that plays, in seconds (W13: the transport's slider), or 0.</summary>
-    public double PositionSeconds => segmentSession is { } open ? (double)open.Input.Position / open.SampleRate
+    public double PositionSeconds => HeldPosition(seekTarget, listening, LivePositionSeconds);
+
+    private double LivePositionSeconds => segmentSession is { } open ? (double)open.Input.Position / open.SampleRate
         : voice is { } v ? (pulse && PulseClockSeconds() is { } clock ? clock : SecondsOf(v.Position, v.Input.SampleRate)) : 0;
+
+    // after a Pulse seek (a key, a click, a drag release) the tree is made again; until it plays the position is the place that was asked for, never 0
+    private double? seekTarget;
+
+    /// <summary>Gets the position to show: the place of a seek while its new tree is being made, else the live one.</summary>
+    /// <param name="seekTarget">The place of the last seek in Pulse, or null.</param>
+    /// <param name="listening">How many trees are being made.</param>
+    /// <param name="live">The position the playing voice reports.</param>
+    /// <returns>The seconds.</returns>
+    internal static double HeldPosition(double? seekTarget, int listening, double live) => seekTarget is { } target && listening > 0 ? target : live;
 
     // a live Pulse tree has no take frame (its voice stands near the start), so its place is the time on the mix clock since bar 1, less the time it was paused
     private long pausedFrames;
@@ -847,7 +868,16 @@ public sealed partial class FuseChainHost
     }
 
     /// <summary>Gets the length of the loop the chain plays, in seconds (W13), or 0.</summary>
-    public double LengthSeconds => segmentSession is { } open ? (double)open.Length / open.SampleRate : voice is { } v ? SecondsOf(v.LoopFrames, v.Input.SampleRate) : 0;
+    public double LengthSeconds => segmentSession is { } open ? (double)open.Length / open.SampleRate
+        : voice is { } v ? PulseLength(SecondsOf(v.LoopFrames, v.Input.SampleRate), pulse && pulseProject is { } project ? project.SilentFrames : 0, pulse && pulseProject is { } rated ? rated.SilentRate : 0) : 0;
+
+    /// <summary>Gets the length to show: the tree's own loop, or in Pulse, while the tree has none (its takes are still built), the length of the song in bars.</summary>
+    /// <param name="loopSeconds">The loop length the tree reports (0 when it has none yet).</param>
+    /// <param name="songFrames">The song's length in frames of <paramref name="songRate"/> (Pulse).</param>
+    /// <param name="songRate">The rate of those frames.</param>
+    /// <returns>The seconds.</returns>
+    internal static double PulseLength(double loopSeconds, long songFrames, int songRate) =>
+        loopSeconds > 0 || songFrames <= 0 || songRate <= 0 ? loopSeconds : (double)songFrames / songRate;
 
     /// <summary>Frames of the device as seconds (W13).</summary>
     /// <param name="frames">The frames.</param>

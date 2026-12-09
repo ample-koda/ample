@@ -134,3 +134,14 @@ test('a bar is the beats of the song meter during an evaluation, and 4 beats aga
   assert.equal(at({ beatsPerBar: 5 }), 5 * BEAT);
   assert.equal(BAR, 4 * BEAT);   // the live binding is back to 4/4 after the call
 });
+
+test('strum() with ties join moves a tied chain as one note; restrike stays as it was (spec-tests/strum/ties.json)', () => {
+  const corpus = JSON.parse(fs.readFileSync(path.join(dir, '../strum/ties.json'), 'utf8'));
+  for (const c of corpus.steps) {
+    for (const ties of ['join', 'restrike']) {
+      const r = evaluate(`tied.notes |> strum(${c.spread}, ties=${ties})`, { sources: { tied: c.source }, beatsPerBar: c.beatsPerBar });
+      assert.deepEqual(r.errors, [], `${c.id}, ties ${ties}`);
+      assert.deepEqual({ notes: r.notes, span: r.span }, c[ties], `${c.id}, ties ${ties}`);
+    }
+  }
+});

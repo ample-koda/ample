@@ -19,8 +19,8 @@ public sealed record StorageSettings(double SoftLimitGb, int KeepSuperseded, int
 {
     private static readonly JsonSerializerOptions Indented = new() { WriteIndented = true };
 
-    /// <summary>Gets the defaults: a 10 GB soft limit, only the current takes kept, takes of the last hour protected, plain data folder, compressed intermediates with silence runs.</summary>
-    public static StorageSettings Default { get; } = new(10, 0, 60, null, null, "compressed", true);
+    /// <summary>Gets the defaults: a 10 GB soft limit, only the current takes kept, takes of the last 15 minutes protected, plain data folder, compressed intermediates with silence runs.</summary>
+    public static StorageSettings Default { get; } = new(10, 0, 15, null, null, "compressed", true);
 
     /// <summary>Reads the settings of a project (the defaults when there is no file or it cannot be read).</summary>
     public static StorageSettings Load(string projectRoot)

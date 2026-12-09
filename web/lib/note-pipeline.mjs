@@ -1332,6 +1332,10 @@ function evaluateCore(text, {
     if (m.seed) { use = seedArg(m, node, 'strum'); if (!use) return null; }
     const events = value.events.map((e) => ({ ...e }));
     const chords = new Map(), pieces = keep ? tiedPieces(events) : new Set();   // ties join: a tied piece is no new chord, it stays with its note
+    // the piece that goes on from each note: a tied chain is one note, the attack moves into the piece the delay lands in and keeps its end
+    const pieceAt = new Map(), dropped = new Set();
+    for (const i of pieces) { const k = `${tieOf(events[i])}|${events[i].pitch}|${events[i].at}`; if (!pieceAt.has(k)) pieceAt.set(k, i); }
+    const nextOf = (i) => (pieces.size ? pieceAt.get(`${tieOf(events[i])}|${events[i].pitch}|${events[i].at + events[i].len}`) : undefined);
     events.forEach((e, i) => { if (pieces.has(i)) return; if (!chords.has(groupKey(e))) chords.set(groupKey(e), []); chords.get(groupKey(e)).push(i); });
     const firstAt = (members) => Math.min(...members.map((i) => events[i].at));
     let chordIndex = 0;
@@ -1340,13 +1344,19 @@ function evaluateCore(text, {
       const lowFirst = direction === 'down' || (direction === 'alternate' && chordIndex % 2 === 0);
       if (use) use.draws += Math.max(0, ranked.length - 1);
       const delays = strumDelays(ranked.length, spread, lowFirst, use ? use.key : null, `c:${at}`);
-      ranked.forEach((index, r) => {
+      ranked.forEach((first, r) => {
+        let index = first, delay = delays[r];
+        for (let piece = nextOf(index); piece !== undefined && delay > 0 && delay >= events[index].len; piece = nextOf(index)) {
+          delay -= events[index].len;
+          dropped.add(index);
+          index = piece;
+        }
         const e = events[index];
-        events[index] = { ...e, at: e.at + delays[r], len: Math.max(1, e.len - delays[r]), step: delays[r] > 0 ? `strum +${delays[r]}µb` : e.step };
+        events[index] = { ...e, at: e.at + delay, len: Math.max(1, e.len - delay), step: delays[r] > 0 ? `strum +${delays[r]}µb` : e.step };
       });
       if (ranked.length > 1) chordIndex++;
     }
-    return grown({ events, span: value.span });
+    return grown({ events: dropped.size ? events.filter((_, i) => !dropped.has(i)) : events, span: value.span });
   };
   /** swing(amount, grid): a note on an odd step of the grid comes later by the amount (twin of SwingStep in NotePipeline.cs; the rule is swingOffset). */
   const swing = (value, node) => {

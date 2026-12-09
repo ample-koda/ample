@@ -6,7 +6,7 @@ namespace Ample.Stairway.Tests;
 
 /// <summary>
 /// The key of the piano roll sounds like the instrument that plays the roll's notes (owner 2026-12-07): its live twin plays one note, per instrument kind; an
-/// instrument without a twin (a sampler 2.0 with zones) gets the plain tone and says why. Before, every instrument but a General MIDI one was a plain tone.
+/// instrument without a twin (a sampler 2.0 that reads its choke input; one with zones alone has a twin since ID15) gets the plain tone and says why. Before, every instrument but a General MIDI one was a plain tone.
 /// </summary>
 public sealed class RollAuditionTests : IAsyncLifetime
 {
@@ -100,16 +100,16 @@ public sealed class RollAuditionTests : IAsyncLifetime
     }
 
     [Fact]
-    public void A_sampler_with_zones_has_no_twin_and_says_why()
+    public void A_sampler_2_that_reads_its_choke_input_has_no_twin_and_says_why()
     {
-        string song = Only("hit").Replace("  file hit.wav\n  root 60\n", "  zone 1 { file hit.wav  keys 0-127  root 60 }\n", StringComparison.Ordinal);
+        string song = Only("hit").Replace("  file hit.wav\n  root 60\n", "  zone 1 { file hit.wav  keys 0-127  root 60 }\n  from keys.notes -> choke\n  choke { }\n", StringComparison.Ordinal);
         AmpleDocument doc;
         using (SyntaxGate.Use(SyntaxGate.Implemented)) doc = session!.Parse(song);
         Assert.NotEmpty(doc.Blocks.Single(b => b.Name == "hit").Sections);
         RollAudition.Voice voice = RollAudition.For(session!.Spec, session.ProjectRoot, doc, "keys", 60, 100, 44100);
         Assert.Null(voice.Twin);
         Assert.Equal("hit", voice.Block?.Name);
-        Assert.Contains("2.0", voice.Why, StringComparison.Ordinal);
+        Assert.Contains("choke input", voice.Why, StringComparison.Ordinal);
     }
 
     [Fact]

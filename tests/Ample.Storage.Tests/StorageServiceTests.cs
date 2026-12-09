@@ -69,6 +69,47 @@ public sealed class StorageServiceTests
     }
 
     [Fact]
+    public void Takes_of_the_last_fifteen_minutes_are_protected_by_default_and_the_setting_round_trips()
+    {
+        Assert.Equal(15, StorageSettings.Default.KeepMinutes);
+        string root = Path.Combine(Path.GetTempPath(), "ample-keep-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(Path.Combine(root, ".ample"));
+        try
+        {
+            Assert.Equal(15, StorageSettings.Load(root).KeepMinutes);   // no file: the default
+            foreach (int minutes in new[] { 0, 15, 60, 240 })
+            {
+                (StorageSettings.Default with { KeepMinutes = minutes }).Save(root);
+                Assert.Equal(minutes, StorageSettings.Load(root).KeepMinutes);
+            }
+        }
+        finally
+        {
+            Directory.Delete(root, true);
+        }
+    }
+
+    [Fact]
+    public async Task A_take_twenty_minutes_old_is_reclaimable_and_one_of_ten_minutes_is_recent()
+    {
+        (string root, Takebank bank) = await TakeFixtures.NewBankAsync();   // the takes are made at 09:00 on 2026-10-02
+        try
+        {
+            await MakeAsync(bank, "block:melody", "{\"v\":1}", "sound one");
+            await MakeAsync(bank, "block:melody", "{\"v\":2}", "sound two");
+            IReadOnlyList<StorageTake> old = Service(root, bank, new DateTimeOffset(2026, 10, 2, 9, 20, 0, TimeSpan.Zero)).Classify();
+            Assert.Single(old, t => !t.Protected && t.Reason == "superseded");
+            IReadOnlyList<StorageTake> fresh = Service(root, bank, new DateTimeOffset(2026, 10, 2, 9, 10, 0, TimeSpan.Zero)).Classify();
+            Assert.All(fresh, t => Assert.True(t.Protected));
+            Assert.Contains(fresh, t => t.Reason == "recent");
+        }
+        finally
+        {
+            TakeFixtures.Cleanup(root);
+        }
+    }
+
+    [Fact]
     public void The_free_space_is_read_from_the_drive_of_the_data_folder_not_from_the_working_folder()
     {
         string root = Path.Combine(Path.GetTempPath(), "ample-drive-" + Guid.NewGuid().ToString("N"));

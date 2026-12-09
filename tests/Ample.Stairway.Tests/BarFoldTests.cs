@@ -412,6 +412,6 @@ public sealed partial class BarFoldTests
         return dir ?? throw new DirectoryNotFoundException("spec");
     }
 
-    [GeneratedRegex("\\s(Click|SubmenuOpened|PreviewMouseDown|PreviewMouseUp|ValueChanged|Checked|Unchecked)=\"[^\"]*\"")]
+    [GeneratedRegex("\\s(Click|SubmenuOpened|PreviewMouseDown|PreviewMouseUp|MouseMove|ValueChanged|Checked|Unchecked)=\"[^\"]*\"")]
     private static partial Regex Handler();
 }

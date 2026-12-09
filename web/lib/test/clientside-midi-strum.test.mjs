@@ -44,3 +44,16 @@ test('a strum leaves the pieces of a tied chord with their notes unless ties res
   const struck = strumMidiEvents({ notes: pieces }, { spread: '120', ties: 'restrike' }, '0').notes;
   assert.ok(struck.some((n) => n.bar === 2 && n.beat > 0));
 });
+
+test('with ties join a tied chain is one note for the strum: the attack moves into the piece the delay lands in; restrike stays as it was', async () => {
+  const fs = await import('node:fs');
+  const corpus = JSON.parse(fs.readFileSync(new URL('../../../spec-tests/strum/ties.json', import.meta.url), 'utf8'));
+  const toNote = ([pitch, bar, beat, beats, tie]) => ({ bar, beat, beats, pitch, velocity: 100, ...(tie ? { tie: true } : {}) });
+  const fromNote = (n) => [n.pitch, n.bar, n.beat, n.beats, ...(n.tie ? [1] : [])];
+  for (const c of corpus.block) {
+    for (const ties of ['join', 'restrike']) {
+      const out = strumMidiEvents({ notes: c.notes.map(toNote) }, { spread: c.spread, direction: 'down', ties }, '1', c.beatsPerBar).notes;
+      assert.deepEqual(out.map(fromNote), c[ties], `${c.id}, ties ${ties}`);
+    }
+  }
+});

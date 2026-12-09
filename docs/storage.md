@@ -30,7 +30,7 @@ Never touched: the `renders/` folder and every other file of yours.
 | --- | --- | --- |
 | `softLimitGb` | 10 | size above which a clean-up is suggested |
 | `keepSuperseded` | 0 | older takes of each block that stay besides the current one |
-| `keepMinutes` | 60 | takes younger than this are never cleaned up |
+| `keepMinutes` | 15 | takes younger than this are never cleaned up |
 | `archivePath` | none | a clean-up moves the data here instead of deleting it |
 | `dataPath` | none | the takebank on another drive |
 | `intermediates` | compressed | `compressed` or `wav`: how new WAV takes are stored |

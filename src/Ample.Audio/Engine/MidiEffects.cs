@@ -271,6 +271,14 @@ public static class MidiEffects
         // ties join (ample 2): a tied piece is no new chord, it stays with the note it continues (a delayed note keeps its end); restrike (an ample 1
         // block without the word, as 0.1.32) strums the pieces at the bar line again
         Dictionary<JsonObject, JsonObject> continued = KeepsTies(r) ? Continued(notes, r.BeatsPerBarDecimal) : new(ReferenceEqualityComparer.Instance);
+        // the piece that goes on from each note (the first one in the order of the notes when two would): a tied chain is one note for the strum
+        Dictionary<JsonObject, JsonObject> next = new(ReferenceEqualityComparer.Instance);
+        foreach (JsonObject n in notes)
+        {
+            if (continued.TryGetValue(n, out JsonObject? head)) next.TryAdd(head, n);
+        }
+
+        HashSet<JsonObject> dropped = new(ReferenceEqualityComparer.Instance);
         IEnumerable<IGrouping<(int Bar, long Beat), JsonObject>> chords = notes
             .Where(n => !continued.ContainsKey(n))
             .GroupBy(n => (Bar: n["bar"]?.GetValue<int>() ?? 1, Beat: Micro(Beat(n, "beat", 0))))
@@ -284,19 +292,31 @@ public static class MidiEffects
             for (int i = 0; i < ranked.Length; i++)
             {
                 if (delays[i] == 0) continue;
-                long length = Micro(Beat(ranked[i], "beats", 1));
-                long at = chord.Key.Beat + delays[i];
-                if (at >= barMicro) ranked[i]["bar"] = chord.Key.Bar + (int)(at / barMicro);
-                ranked[i]["beat"] = (at % barMicro) / 1_000_000m;
-                ranked[i]["beats"] = Math.Max(1, length - delays[i]) / 1_000_000m;
-                ranked[i].Remove("tick");
-                ranked[i].Remove("ticks");
+                // ties join: a piece the delay passes completely is dropped, the piece it lands in is the attack (no longer a tie), so the note keeps its end
+                JsonObject note = ranked[i];
+                long delay = delays[i];
+                while (next.TryGetValue(note, out JsonObject? piece) && delay >= Micro(Beat(note, "beats", 4)))
+                {
+                    delay -= Micro(Beat(note, "beats", 4));
+                    dropped.Add(note);
+                    note = piece;
+                    note.Remove("tie");
+                }
+
+                int bar = note["bar"]?.GetValue<int>() ?? 1;
+                long length = Micro(Beat(note, "beats", 1));
+                long at = Micro(Beat(note, "beat", 0)) + delay;
+                if (at >= barMicro) note["bar"] = bar + (int)(at / barMicro);
+                note["beat"] = (at % barMicro) / 1_000_000m;
+                note["beats"] = Math.Max(1, length - delay) / 1_000_000m;
+                note.Remove("tick");
+                note.Remove("ticks");
             }
 
             if (ranked.Length > 1) chordIndex++;
         }
 
-        return notes;
+        return dropped.Count == 0 ? notes : [.. notes.Where(n => !dropped.Contains(n))];
     }
 
     // chord: every note becomes a chord on that root note
