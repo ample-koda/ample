@@ -1,0 +1,477 @@
+{
+  "id": "drum-voice",
+  "title": "Drum voice",
+  "category": "Instruments",
+  "class": "stable",
+  "version": "1.0",
+  "dynamic": false,
+  "pulse": {
+    "realtimeClass": [
+      "history"
+    ],
+    "note": "uncertain: no twin listed in StreamingInstruments.Types; same state needs as the other instruments"
+  },
+  "strictChoices": true,
+  "experimental": "sections",
+  "plugin": null,
+  "description": "Drums made from oscillators and noise, no samples: 808 and 909 style kicks, snares, claps, hats, toms and cowbells, chiptune drums and odd drums. Each voice is a section that starts from a preset and changes what differs; the pattern is written as in drums. Behind the instrument-depth switch (AMPLE_EXPERIMENTAL=sections) until that track ships. It also plays incoming notes (the notes input): the General MIDI drum numbers, or the map, together with its pattern or instead of it (a block without a pattern line plays only its notes).",
+  "inputs": [
+    {
+      "name": "notes",
+      "type": "midi",
+      "required": false
+    }
+  ],
+  "outputs": [
+    {
+      "name": "audio",
+      "type": "audio"
+    },
+    {
+      "name": "warnings",
+      "type": "text"
+    },
+    {
+      "name": "render",
+      "type": "render"
+    }
+  ],
+  "parameters": [
+    {
+      "name": "file",
+      "type": "text",
+      "default": "",
+      "kind": "file",
+      "accept": [
+        ".ampledrum"
+      ],
+      "placeholder": "choose a drum voice file of the project",
+      "doc": "A drum voice file (drums/<name>.ampledrum) with voice sections, as the song writes them; a voice in the song wins over one of the same name in the file. Extract to a file and Embed in the song move the voices between the song and a file."
+    },
+    {
+      "name": "kit",
+      "type": "text",
+      "default": "",
+      "doc": "The voices this block starts from: a built-in kit (ample-circuit, 808, 909, chip), a .ampledrum file of the project, or synth:<name of another drum-voice block> (synth:<file.ampledrum> is a file too). A voice section of this block, or of its file, wins over a voice of the same name in the kit. Kits start from each other at most 8 deep and never in a loop (AMP1130, AMP1131). A kit that is not found leaves its voices out and gives the warning AMP1129."
+    },
+    {
+      "name": "pattern",
+      "type": "text",
+      "default": "beat-A",
+      "doc": "The pattern, written as in drums: a lane per voice, its name and its steps (kick:x...x... snare:....x...). A voice of the pattern must be a voice section of the block. A pattern name (beat-A, beat-B) or voice grids like kick:x...x... snare:....x...: one character per sixteenth note (x hit, X accent, o ghost, . rest). 16 steps fill a 4/4 bar, a shorter grid repeats inside the bar, a longer grid goes on over the next bars (32 steps are two bars). A step can say more (every addition is optional): a strength after the letter (x7, 0 silent to 9 full), < or << earlier and > or >> later (by the nudge parameter), f a flam (a soft grace hit just before), r3 a roll (3 even hits in the step, r2 to r32; r3-10 softer at every hit), ? or ?30% a chance in percent that it plays (the number always with its percent sign) (seeded, the same every build), _ per step the hit lasts longer (the built-in sound; a sample plays in full). Use the expanded editor for longer definitions.",
+      "modalEditor": true,
+      "multiline": true,
+      "kind": "pattern"
+    },
+    {
+      "name": "map",
+      "type": "text",
+      "default": "",
+      "doc": "Which voice a note of the notes input plays: note=voice entries separated by semicolons, for example 36=kick; 38=snare. A note without an entry plays the voice its General MIDI drum number names (35 and 36 kick, 38 and 40 snare, 37 rim, 39 clap, 42 and 44 hat, 46 open, 41 43 45 toms low, 47 and 48 tom, 50 tom-hi, 49 crash, 51 ride; anything else a hat). A voice the block does not have is silent."
+    },
+    {
+      "name": "bars",
+      "type": "number",
+      "default": 16,
+      "kind": "number",
+      "min": 1,
+      "max": 512,
+      "doc": "Length of the drum block in bars."
+    },
+    {
+      "name": "steps",
+      "type": "number",
+      "default": 16,
+      "kind": "number",
+      "min": 1,
+      "max": 64,
+      "doc": "Steps in a bar (1 to 64). Without it a bar has four steps for every beat: 16 in 4/4, 12 in 3/4. A step lasts a bar divided by this number, so steps 8 makes every step twice as long (the pattern plays at half speed whatever the tempo of the song is), steps 32 half as long. A pattern longer than the steps of a bar goes on over the next bars; a shorter one repeats inside the bar."
+    },
+    {
+      "name": "swing",
+      "type": "number",
+      "default": 0,
+      "kind": "number",
+      "unit": "%",
+      "min": 0,
+      "max": 60,
+      "doc": "Swing amount in percent; 0 keeps the grid straight."
+    },
+    {
+      "name": "choke",
+      "type": "text",
+      "default": "",
+      "kind": "text",
+      "placeholder": "open:hat,pedal",
+      "doc": "Choke rules, one per choke line (choke open: self, hat, pedal; several lines add up; self names the voice itself; several rules on one line go in quotes, separated by ;). The voice before the colon is cut (short fade) by a hit of any voice after it, for example open:hat,pedal cuts an open hat when a closed or pedal hat is struck; crash:crash cuts a crash with its own next hit."
+    },
+    {
+      "name": "choke-fade",
+      "type": "text",
+      "default": "",
+      "kind": "text",
+      "placeholder": "7 ms",
+      "doc": "How long a cut hit takes to fall silent: 0 to 1000 ms (0: a hard cut). Empty: the off_time of an SFZ kit, else 7 ms. Needs a kit (not ample-legacy-v0.1.32)."
+    },
+    {
+      "name": "humanize",
+      "type": "number",
+      "default": 0,
+      "kind": "number",
+      "unit": "%",
+      "min": 0,
+      "max": 100,
+      "doc": "Deterministic timing and velocity variation in percent."
+    },
+    {
+      "name": "nudge",
+      "type": "text",
+      "default": "10 %",
+      "kind": "number",
+      "unit": "%",
+      "min": 0,
+      "max": 50,
+      "doc": "How far a step marked < or > moves, in percent of a step (<< and >> move twice as far)."
+    },
+    {
+      "name": "seed",
+      "type": "text",
+      "default": "",
+      "kind": "text",
+      "placeholder": "7",
+      "doc": "A whole number for the chances of the steps marked ?: the same number gives the same hits, like seed=7 in a note pipeline. Empty: the seed of the block."
+    },
+    {
+      "name": "patterns",
+      "type": "text",
+      "default": "",
+      "kind": "text",
+      "doc": "Named patterns, separated by /: name=pattern, for example verse=D...D.u. / fill=DdDdDdDd. A song (the next parameter) puts them in order.",
+      "placeholder": "verse=... / fill=..."
+    },
+    {
+      "name": "song",
+      "type": "text",
+      "default": "",
+      "kind": "text",
+      "doc": "The sections in order: a pattern name with an optional number of bars, for example verse*4 fill chorus*8. The word pattern is the plain pattern of the block. The sequence repeats when the block is longer. Empty: the plain pattern plays on every bar.",
+      "placeholder": "verse*4 fill chorus*8"
+    },
+    {
+      "name": "channels",
+      "type": "text",
+      "default": "auto",
+      "options": [
+        "auto",
+        "mono",
+        "stereo"
+      ],
+      "doc": "auto: stereo when an input or the source is stereo, otherwise mono; mono: sum to mono; stereo: always two channels (a mono sound is copied to both)."
+    }
+  ],
+  "sections": [
+    {
+      "kind": "voice",
+      "label": "name",
+      "limit": "drum-voices",
+      "options": [
+        {
+          "name": "preset",
+          "doc": "The sound the voice starts from; the other options change what differs.",
+          "kind": "choice",
+          "options": [
+            "808-kick",
+            "808-snare",
+            "808-clap",
+            "808-hat",
+            "808-open-hat",
+            "808-tom",
+            "808-cowbell",
+            "808-rim",
+            "909-kick",
+            "909-snare",
+            "909-clap",
+            "909-hat",
+            "909-open-hat",
+            "chip-kick",
+            "chip-snare",
+            "chip-hat",
+            "long-kick",
+            "noise-snare",
+            "pedal-hat",
+            "china",
+            "rimshot",
+            "cross-stick",
+            "ride-bow",
+            "ride-bell",
+            "crash"
+          ]
+        },
+        {
+          "name": "wave",
+          "doc": "The wave of the tone.",
+          "kind": "choice",
+          "options": [
+            "sine",
+            "triangle",
+            "square"
+          ]
+        },
+        {
+          "name": "tone",
+          "doc": "The level of the tone, 0 to 100 % (0: no tone).",
+          "kind": "number",
+          "unit": "%"
+        },
+        {
+          "name": "pitch",
+          "doc": "The pitch of the tone: a start and an end (120Hz..48Hz) or one pitch (560Hz).",
+          "kind": "text"
+        },
+        {
+          "name": "pitch-decay",
+          "doc": "How fast the pitch falls.",
+          "kind": "number",
+          "unit": "ms"
+        },
+        {
+          "name": "tone-decay",
+          "doc": "How long the tone lasts.",
+          "kind": "number",
+          "unit": "ms"
+        },
+        {
+          "name": "noise",
+          "doc": "The level of the noise, 0 to 100 % (0: no noise).",
+          "kind": "number",
+          "unit": "%"
+        },
+        {
+          "name": "noise-color",
+          "doc": "The noise.",
+          "kind": "choice",
+          "options": [
+            "white",
+            "pink"
+          ]
+        },
+        {
+          "name": "noise-filter",
+          "doc": "The filter of the noise.",
+          "kind": "choice",
+          "options": [
+            "lowpass",
+            "highpass",
+            "bandpass"
+          ]
+        },
+        {
+          "name": "cutoff",
+          "doc": "The cutoff of the noise filter (Hz or kHz), or a start and an end (2200Hz..190Hz): the cutoff then moves from the start to the end, as the pitch of the tone.",
+          "kind": "number",
+          "unit": "Hz"
+        },
+        {
+          "name": "cutoff-decay",
+          "doc": "How fast the cutoff moves from its start to its end.",
+          "kind": "number",
+          "unit": "ms"
+        },
+        {
+          "name": "resonance",
+          "doc": "The resonance of the noise filter, 0 to 100 % (a band-pass of Q 20 is about 98.5 %).",
+          "kind": "number",
+          "unit": "%"
+        },
+        {
+          "name": "noise-decay",
+          "doc": "How long the noise lasts.",
+          "kind": "number",
+          "unit": "ms"
+        },
+        {
+          "name": "click",
+          "doc": "The level of the click, 0 to 100 % (0: no click).",
+          "kind": "number",
+          "unit": "%"
+        },
+        {
+          "name": "click-length",
+          "doc": "How long the click lasts.",
+          "kind": "number",
+          "unit": "ms"
+        },
+        {
+          "name": "attack",
+          "doc": "The attack of the whole sound.",
+          "kind": "number",
+          "unit": "ms"
+        },
+        {
+          "name": "decay",
+          "doc": "The decay of the whole sound.",
+          "kind": "number",
+          "unit": "ms"
+        },
+        {
+          "name": "drive",
+          "doc": "Saturation of the whole sound, 0 to 100 %.",
+          "kind": "number",
+          "unit": "%"
+        },
+        {
+          "name": "level",
+          "doc": "The level of the voice.",
+          "kind": "number",
+          "unit": "dB"
+        },
+        {
+          "name": "bursts",
+          "doc": "How often the noise starts again (a clap: 3 or 4), 1 to 8.",
+          "kind": "number"
+        },
+        {
+          "name": "spread",
+          "doc": "The time between the bursts.",
+          "kind": "number",
+          "unit": "ms"
+        }
+      ],
+      "sections": [
+        {
+          "kind": "mode",
+          "label": "number",
+          "options": [
+            {
+              "name": "ratio",
+              "doc": "The frequency of the tone as a multiple of the pitch of the voice (1.59), 0.1 to 16. It follows the pitch drop.",
+              "kind": "number"
+            },
+            {
+              "name": "level",
+              "doc": "The level of the mode, 0 to 100 %.",
+              "kind": "number",
+              "unit": "%"
+            },
+            {
+              "name": "decay",
+              "doc": "How long the mode lasts.",
+              "kind": "number",
+              "unit": "ms"
+            }
+          ],
+          "sections": []
+        },
+        {
+          "kind": "metal",
+          "label": "none",
+          "options": [
+            {
+              "name": "base",
+              "doc": "The frequency the ratios multiply, 20 to 20000 Hz.",
+              "kind": "number",
+              "unit": "Hz"
+            },
+            {
+              "name": "ratios",
+              "doc": "The frequencies of the squares as multiples of the base: 1 to 8 numbers in quotes (\"1 1.483 1.8 2.546 2.63 3.897\", the classic six, is the default).",
+              "kind": "text"
+            },
+            {
+              "name": "level",
+              "doc": "The level of the metal, 0 to 100 % (0: no metal).",
+              "kind": "number",
+              "unit": "%"
+            },
+            {
+              "name": "attack",
+              "doc": "The attack of the metal.",
+              "kind": "number",
+              "unit": "ms"
+            },
+            {
+              "name": "decay",
+              "doc": "How long the metal lasts.",
+              "kind": "number",
+              "unit": "ms"
+            },
+            {
+              "name": "highpass",
+              "doc": "The cutoff of the high-pass (0: none).",
+              "kind": "number",
+              "unit": "Hz"
+            },
+            {
+              "name": "highpass-resonance",
+              "doc": "The resonance of the high-pass, 0 to 100 %.",
+              "kind": "number",
+              "unit": "%"
+            },
+            {
+              "name": "bandpass",
+              "doc": "The centre of the band-pass (0: none).",
+              "kind": "number",
+              "unit": "Hz"
+            },
+            {
+              "name": "bandpass-resonance",
+              "doc": "The resonance of the band-pass, 0 to 100 % (a narrower band).",
+              "kind": "number",
+              "unit": "%"
+            },
+            {
+              "name": "punch",
+              "doc": "An extra level at the start, 0 to 500 % (100 %: twice as loud).",
+              "kind": "number",
+              "unit": "%"
+            },
+            {
+              "name": "punch-decay",
+              "doc": "How fast the extra level falls.",
+              "kind": "number",
+              "unit": "ms"
+            }
+          ],
+          "sections": []
+        },
+        {
+          "kind": "choke",
+          "label": "none",
+          "options": [
+            {
+              "name": "group",
+              "kind": "text",
+              "default": "",
+              "doc": "The choke group of this voice in the song: a number from 1 to 128 or a name (hats). A hit of a voice or a note of a sampler whose cuts names it cuts what this voice still plays."
+            },
+            {
+              "name": "cuts",
+              "kind": "text",
+              "default": "",
+              "doc": "The group whose sounding hits and notes a hit of this voice cuts: a number or a name."
+            },
+            {
+              "name": "self",
+              "kind": "choice",
+              "options": [
+                "on",
+                "off"
+              ],
+              "default": "off",
+              "doc": "A new hit of this voice cuts its own hits that still sound."
+            }
+          ]
+        }
+      ]
+    }
+  ],
+  "sectionsSince": "1.0",
+  "innerGraph": null,
+  "status": "provisional",
+  "since": "1.0",
+  "example": "composition \"Drum voice\" { ample 1  tempo 120  master-seed 7 }\n\ndrum-voice kit808 {\n  voice kick  { preset 808-kick  pitch 110Hz..45Hz  decay 700ms }\n  voice snare { preset 909-snare  noise-decay 160ms }\n  voice hat   { preset 808-hat }\n  pattern kick:x...x...x...x... snare:....x.......x... hat:x.x.x.x.x.x.x.x.\n}\n\nmaster master {\n  from kit808.audio -> audio\n}\n",
+  "needs": [
+    "Nothing: the sounds are made from oscillators and noise."
+  ],
+  "soundSource": true
+}

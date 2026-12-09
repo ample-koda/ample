@@ -5,6 +5,11 @@
   "class": "stable",
   "version": "1.0",
   "dynamic": false,
+  "pulse": {
+    "realtimeClass": [
+      "live"
+    ]
+  },
   "plugin": null,
   "description": "Sends a part of up to four sounds to a shared effect: through is the plain sum, send the sum with a send level per input.",
   "inputs": [
@@ -12,25 +17,45 @@
       "name": "audio1",
       "internalName": "in1",
       "type": "audio",
-      "required": false
+      "required": false,
+      "pulse": {
+        "role": "audio",
+        "range": "same",
+        "optional": true
+      }
     },
     {
       "name": "audio2",
       "internalName": "in2",
       "type": "audio",
-      "required": false
+      "required": false,
+      "pulse": {
+        "role": "audio",
+        "range": "same",
+        "optional": true
+      }
     },
     {
       "name": "audio3",
       "internalName": "in3",
       "type": "audio",
-      "required": false
+      "required": false,
+      "pulse": {
+        "role": "audio",
+        "range": "same",
+        "optional": true
+      }
     },
     {
       "name": "audio4",
       "internalName": "in4",
       "type": "audio",
-      "required": false
+      "required": false,
+      "pulse": {
+        "role": "audio",
+        "range": "same",
+        "optional": true
+      }
     }
   ],
   "outputs": [

@@ -29,6 +29,55 @@ public static class DelayLlama
         double Breath = 0.5, int Unison = 1, double DetuneCents = 12, double Spread = 0.6, double AttackMs = 20, double DecayMs = 200, double Sustain = 0.85,
         double ReleaseMs = 180, double GainDb = -6, double Echo = 0, double Leveler = 0.5);
 
+    /// <summary>
+    /// Curves per sample for the number parameters (units as in <see cref="Settings"/>: percent values 0..1, times in ms, gain in dB), or null for the setting.
+    /// Vibrato, rate, breath, detune, spread, echo, gain and leveler follow every sample; glide, attack, decay, sustain and release are read at each note start.
+    /// </summary>
+    public sealed class Curves
+    {
+        /// <summary>Gets the curve of Vibrato, or null.</summary>
+        public double[]? Vibrato { get; init; }
+
+        /// <summary>Gets the curve of VibratoHz, or null.</summary>
+        public double[]? VibratoHz { get; init; }
+
+        /// <summary>Gets the curve of Breath, or null.</summary>
+        public double[]? Breath { get; init; }
+
+        /// <summary>Gets the curve of DetuneCents, or null.</summary>
+        public double[]? DetuneCents { get; init; }
+
+        /// <summary>Gets the curve of Spread, or null.</summary>
+        public double[]? Spread { get; init; }
+
+        /// <summary>Gets the curve of Echo, or null.</summary>
+        public double[]? Echo { get; init; }
+
+        /// <summary>Gets the curve of GainDb, or null.</summary>
+        public double[]? GainDb { get; init; }
+
+        /// <summary>Gets the curve of Leveler, or null.</summary>
+        public double[]? Leveler { get; init; }
+
+        /// <summary>Gets the curve of GlideMs, or null.</summary>
+        public double[]? GlideMs { get; init; }
+
+        /// <summary>Gets the curve of AttackMs, or null.</summary>
+        public double[]? AttackMs { get; init; }
+
+        /// <summary>Gets the curve of DecayMs, or null.</summary>
+        public double[]? DecayMs { get; init; }
+
+        /// <summary>Gets the curve of Sustain, or null.</summary>
+        public double[]? Sustain { get; init; }
+
+        /// <summary>Gets the curve of ReleaseMs, or null.</summary>
+        public double[]? ReleaseMs { get; init; }
+
+        /// <summary>Gets whether a curve makes the sound stereo.</summary>
+        internal bool Stereo => Echo is not null;
+    }
+
     /// <summary>One note, in samples of the block.</summary>
     public sealed record Note(long Start, long Length, int Pitch, int Velocity, int Fine = 0);
 
@@ -49,7 +98,7 @@ public static class DelayLlama
     /// <paramref name="bend"/> is a pitch bend in semitones per sample (or null). Returns left and right (equal for one voice without echo).
     /// </summary>
     public static (double[] Left, double[] Right) Render(IReadOnlyList<Note> notes, Settings s, int rate, int length, ulong seed, double[]? vowel = null, double[]? voice = null,
-        double[]? mouth = null, double[]? bend = null, CancellationToken cancellationToken = default)
+        double[]? mouth = null, double[]? bend = null, Curves? curves = null, CancellationToken cancellationToken = default)
     {
         double[] left = new double[length], right = new double[length];
         int voices = Math.Clamp(s.Unison, 1, 7);
@@ -58,29 +107,46 @@ public static class DelayLlama
         {
             // unison: the voices spread evenly over the detune (cents) and over the stereo field; each its own vibrato phase and jitter
             double spread = voices == 1 ? 0 : (v / (double)(voices - 1) * 2) - 1;
-            double cents = spread * s.DetuneCents;
             double pan = spread * Math.Clamp(s.Spread, 0, 1);
-            double[] one = Voice(ordered, s, rate, length, seed + ((ulong)v * 7919), cents, vowel, voice, mouth, bend, cancellationToken);
+            double[] one = Voice(ordered, s, rate, length, seed + ((ulong)v * 7919), spread, vowel, voice, mouth, bend, curves, cancellationToken);
             double gl = EngineMath.Cos((pan + 1) * Math.PI / 4), gr = EngineMath.Sin((pan + 1) * Math.PI / 4);
             double share = 1 / Math.Sqrt(voices);
             for (int i = 0; i < length; i++)
             {
+                if (curves?.Spread is { } spreadCurve)
+                {
+                    double panNow = spread * Math.Clamp(spreadCurve[i], 0, 1);
+                    gl = EngineMath.Cos((panNow + 1) * Math.PI / 4);
+                    gr = EngineMath.Sin((panNow + 1) * Math.PI / 4);
+                }
+
                 left[i] += one[i] * gl * share * Math.Sqrt(2);
                 right[i] += one[i] * gr * share * Math.Sqrt(2);
             }
         }
 
-        if (s.Echo > 0)
+        if (s.Echo > 0 || curves?.Echo is not null)
         {
-            Echo(left, right, rate, Math.Clamp(s.Echo, 0, 1));
+            Echo(left, right, rate, Math.Clamp(s.Echo, 0, 1), curves?.Echo);
         }
 
         double gain = EngineMath.Pow(10, Math.Clamp(s.GainDb, -48, 12) / 20);
+        double[]? gainCurve = curves?.GainDb, levelerCurve = curves?.Leveler;
         // the leveler: what gets louder than about -10 dBFS is pulled back, slowly (it follows the loudness over 10 ms up and 250 ms down), so a low note, an open mouth
         // or three llamas in unison do not jump out; it only turns down, never up. leveler 0 is off, 1 holds everything to that level.
         double envelope = 0, attackCoefficient = 1 - EngineMath.Exp(-1 / (rate * 0.01)), releaseCoefficient = 1 - EngineMath.Exp(-1 / (rate * 0.25)), level = Math.Clamp(s.Leveler, 0, 1);
         for (int i = 0; i < length; i++)
         {
+            if (gainCurve is not null)
+            {
+                gain = EngineMath.Pow(10, Math.Clamp(gainCurve[i], -48, 12) / 20);
+            }
+
+            if (levelerCurve is not null)
+            {
+                level = Math.Clamp(levelerCurve[i], 0, 1);
+            }
+
             double l = left[i] * gain, r = right[i] * gain, peak = Math.Max(Math.Abs(l), Math.Abs(r));
             envelope += (peak > envelope ? attackCoefficient : releaseCoefficient) * (peak - envelope);
             double turn = envelope > 0.3 ? 0.3 / envelope : 1;
@@ -120,15 +186,16 @@ public static class DelayLlama
     private static double Soft(double x) => Math.Abs(x) < 0.8 ? x : Math.Sign(x) * (0.8 + (0.2 * EngineMath.Tanh((Math.Abs(x) - 0.8) / 0.2)));
 
     // the classic stereo echo: two taps (about 310 and 398 ms), each feeding back into itself, added to the dry sound
-    private static void Echo(double[] left, double[] right, int rate, double amount)
+    private static void Echo(double[] left, double[] right, int rate, double amount, double[]? amountCurve = null)
     {
         int tapLeft = (int)(rate * 0.3096), tapRight = (int)(rate * 0.3984);
         double feedback = 0.45;
         double[] lineLeft = new double[left.Length], lineRight = new double[right.Length];
         for (int i = 0; i < left.Length; i++)
         {
-            lineLeft[i] = (left[i] * amount) + (i >= tapLeft ? lineLeft[i - tapLeft] * feedback : 0);
-            lineRight[i] = (right[i] * amount) + (i >= tapRight ? lineRight[i - tapRight] * feedback : 0);
+            double now = amountCurve is null ? amount : Math.Clamp(amountCurve[i], 0, 1);
+            lineLeft[i] = (left[i] * now) + (i >= tapLeft ? lineLeft[i - tapLeft] * feedback : 0);
+            lineRight[i] = (right[i] * now) + (i >= tapRight ? lineRight[i - tapRight] * feedback : 0);
         }
 
         for (int i = 0; i < left.Length; i++)
@@ -138,8 +205,8 @@ public static class DelayLlama
         }
     }
 
-    private static double[] Voice(List<Note> notes, Settings s, int rate, int length, ulong seed, double cents, double[]? vowelCurve, double[]? voiceCurve, double[]? mouthCurve,
-        double[]? bend, CancellationToken cancellationToken)
+    private static double[] Voice(List<Note> notes, Settings s, int rate, int length, ulong seed, double spreadPosition, double[]? vowelCurve, double[]? voiceCurve, double[]? mouthCurve,
+        double[]? bend, Curves? curves, CancellationToken cancellationToken)
     {
         double[] output = new double[length];
         int grainLength = Math.Max(16, (int)(rate * 0.02));
@@ -179,6 +246,7 @@ public static class DelayLlama
         int current = -1;
         double sinceGrain = double.MaxValue;
         double attackStep = 1 / Math.Max(1, s.AttackMs * rate / 1000), decayStep = 1 / Math.Max(1, s.DecayMs * rate / 1000), releaseStep = 1 / Math.Max(1, s.ReleaseMs * rate / 1000);
+        double sustainNow = s.Sustain;
         double[] grain = new double[grainLength];
         for (int i = 0; i < length; i++)
         {
@@ -193,9 +261,19 @@ public static class DelayLlama
                 if (now >= 0)
                 {
                     Note note = notes[now];
+                    // the times and the sustain are read at the start of each note: a curve changes them through the song, not inside one note
+                    if (curves is not null)
+                    {
+                        glideLength = Math.Max(1, (int)(CurveReader.At(curves.GlideMs, i, s.GlideMs) * rate / 1000));
+                        attackStep = 1 / Math.Max(1, CurveReader.At(curves.AttackMs, i, s.AttackMs) * rate / 1000);
+                        decayStep = 1 / Math.Max(1, CurveReader.At(curves.DecayMs, i, s.DecayMs) * rate / 1000);
+                        releaseStep = 1 / Math.Max(1, CurveReader.At(curves.ReleaseMs, i, s.ReleaseMs) * rate / 1000);
+                        sustainNow = Math.Clamp(CurveReader.At(curves.Sustain, i, s.Sustain), 0, 1);
+                    }
+
                     double target = note.Pitch + (note.Fine / 100.0);
                     bool legato = current >= 0 && stage is 1 or 2 or 3;
-                    if (legato && s.GlideMs > 0)
+                    if (legato && (curves?.GlideMs is not null || s.GlideMs > 0))
                     {
                         // glide: from where the voice is to the new note in the glide time, without a new attack
                         glideFrom = pitch;
@@ -242,8 +320,8 @@ public static class DelayLlama
                     if (envelope >= 1) { envelope = 1; stage = 2; }
                     break;
                 case 2:
-                    envelope -= decayStep * (1 - s.Sustain);
-                    if (envelope <= s.Sustain) { envelope = s.Sustain; stage = 3; }
+                    envelope -= decayStep * (1 - sustainNow);
+                    if (envelope <= sustainNow) { envelope = sustainNow; stage = 3; }
                     break;
                 case 4:
                     envelope -= releaseStep;
@@ -258,16 +336,16 @@ public static class DelayLlama
                 jitter = 0.9 + (Random() * 0.2);
             }
 
-            vibratoPhase += 2 * Math.PI * s.VibratoHz * jitter / rate;
+            vibratoPhase += 2 * Math.PI * CurveReader.At(curves?.VibratoHz, i, s.VibratoHz) * jitter / rate;
             double onset = Math.Min(1, (i - noteSince) / (rate * 0.3));
-            double vibrato = ((0.04 + (s.Vibrato * 0.6)) * onset) * EngineMath.Sin(vibratoPhase);
+            double vibrato = ((0.04 + (CurveReader.At(curves?.Vibrato, i, s.Vibrato) * 0.6)) * onset) * EngineMath.Sin(vibratoPhase);
             if (stage == 0)
             {
                 sinceGrain = double.MaxValue;
                 continue;
             }
 
-            double sung = pitch + (cents / 100) + vibrato + (bend is null ? 0 : bend[i]);
+            double sung = pitch + (spreadPosition * CurveReader.At(curves?.DetuneCents, i, s.DetuneCents) / 100) + vibrato + (bend is null ? 0 : bend[i]);
             // the pitch in steps of 1/32 semitone, as the original: part of its character
             double quantised = Math.Floor((sung - 12) * 32) / 32 + 12;
             // the pitch moves in steps of 1/32 semitone: the frequency is worked out again only when the step changes
@@ -292,7 +370,7 @@ public static class DelayLlama
             double scale = (size * 0.5) + 0.75;
             // the mouth: open lifts F1 and the level and quiets the breath; closed is a hum
             double f1 = Formant(0, vowel) * scale * (0.75 + (0.45 * open)), f2 = Formant(1, vowel) * scale, f3 = Formant(2, vowel) * scale;
-            double breathAmount = s.Breath * (1.2 - (0.7 * open));
+            double breathAmount = CurveReader.At(curves?.Breath, i, s.Breath) * (1.2 - (0.7 * open));
             // fewer grains overlap at a high pitch: louder low, quieter high
             double compensate = Math.Clamp(((sung - 12) * (-1.0 / 72)) + 2, 0.1, 3);
             double amplitude = 0.5 * compensate * envelope * level * (0.45 + (0.55 * open));
@@ -402,7 +480,7 @@ internal sealed class DelayLlamaRenderer : IBlockRenderer
 
     public string Id => "builtin.delay-llama";
 
-    public string Version => "4";   // 2: the vowels follow the axis a e i o u; 3: the leveler; 4: EngineMath (the same bits on every machine)
+    public string Version => "5";   // 2: the vowels follow the axis a e i o u; 3: the leveler; 4: EngineMath (the same bits on every machine)
 
     public string Determinism => "machine-exact";
 
@@ -421,13 +499,36 @@ internal sealed class DelayLlamaRenderer : IBlockRenderer
         (double voice, double[]? voiceCurve) = DelayLlama.Shape(Text("voice"), defaults.Voice, r, length);
         (double mouth, double[]? mouthCurve) = DelayLlama.Shape(Text("mouth"), defaults.Mouth, r, length);
         settings = settings with { Vowel = vowel, Voice = voice, Mouth = mouth };
+        // a curve on a number parameter (auto, lfo or env), one reader for all of them
+        double[]? Follow(string name, double min, double max, double scale = 1)
+        {
+            double[]? curve = CurveReader.PerSample(Text(name), r.SamplesPerBar, r.SampleRate, r.FirstBar, length, min, max);
+            return curve is null || scale == 1 ? curve : [.. curve.Select(v => v * scale)];
+        }
+
+        DelayLlama.Curves curves = new()
+        {
+            Vibrato = Follow("vibrato", 0, 100, 0.01),
+            VibratoHz = Follow("vibrato_rate", 0.5, 12),
+            Breath = Follow("breath", 0, 100, 0.01),
+            DetuneCents = Follow("detune", 0, 100),
+            Spread = Follow("spread", 0, 100, 0.01),
+            Echo = Follow("echo", 0, 100, 0.01),
+            GainDb = Follow("gain", -48, 12),
+            Leveler = Follow("leveler", 0, 100, 0.01),
+            GlideMs = Follow("glide", 0, 2000),
+            AttackMs = Follow("attack", 0, 5000),
+            DecayMs = Follow("decay", 0, 5000),
+            Sustain = Follow("sustain", 0, 100, 0.01),
+            ReleaseMs = Follow("release", 0, 8000),
+        };
         byte[]? notes = r.Inputs.GetValueOrDefault("notes");
         // the bend of the notes (the curve of the clip, the bend of a note) is sung by the voice itself, so the vowels stay where they are
         double[]? bend = notes is null ? null : PitchBend.Curve(notes, r.FirstBar, r.SamplesPerBar, r.SampleRate, length, r.BeatsPerBarDecimal);
-        (double[] left, double[] right) = DelayLlama.Render(DelayLlama.NotesOf(notes, r), settings, r.SampleRate, length, r.Seed, vowelCurve, voiceCurve, mouthCurve, bend, cancellationToken);
+        (double[] left, double[] right) = DelayLlama.Render(DelayLlama.NotesOf(notes, r), settings, r.SampleRate, length, r.Seed, vowelCurve, voiceCurve, mouthCurve, bend, curves, cancellationToken);
         short[] l = [.. left.Select(v => (short)Math.Clamp(Math.Round(v * 32767), short.MinValue, short.MaxValue))];
         short[] rr = [.. right.Select(v => (short)Math.Clamp(Math.Round(v * 32767), short.MinValue, short.MaxValue))];
-        bool stereo = settings.Unison > 1 || settings.Echo > 0;
+        bool stereo = settings.Unison > 1 || settings.Echo > 0 || curves.Stereo;
         return ValueTask.FromResult<IReadOnlyList<RenderOutput>>([new RenderOutput("audio", stereo ? StereoWav.Encode(new StereoBuffer(l, rr), r.SampleRate) : Wav.Encode(l, r.SampleRate, cancellationToken))]);
     }
 }

@@ -3,16 +3,27 @@
   "title": "Sampler",
   "category": "Instruments",
   "class": "stable",
-  "version": "1.0",
+  "version": "2.0",
   "dynamic": false,
+  "pulse": {
+    "realtimeClass": [
+      "history"
+    ],
+    "note": "streaming twin (StreamingInstruments); needs its voice state at a bar (checkpoints)"
+  },
   "clientPreview": true,
   "plugin": null,
-  "description": "Plays one sample (a WAV file of the project) on the notes it receives, moved in pitch from a root note. It needs a file and notes, and gives audio.",
+  "description": "Sampler. Plays a WAV file of the project on its notes, pitched from a root note. Needs a file and notes; gives audio. With sections (play, loop, tracking, velocity, slices, release-sample, zone, sfz, choke, amp, filter, env, lfo, mod): sampler 2.0. Without sections: sampler 1.x, unchanged. Experimental: AMPLE_EXPERIMENTAL=sections.",
   "inputs": [
     {
       "name": "notes",
       "type": "midi",
       "required": true
+    },
+    {
+      "name": "choke",
+      "type": "midi",
+      "required": false
     }
   ],
   "outputs": [
@@ -70,10 +81,22 @@
       "doc": "oneshot plays the sample to its end; hold cuts it when the note ends."
     },
     {
+      "name": "ties",
+      "type": "text",
+      "default": "join",
+      "kind": "choice",
+      "options": [
+        "join",
+        "restrike"
+      ],
+      "doc": "What a note that is tied over a bar line does. join: the pieces are one note, struck once (a held sample goes on for all the pieces). restrike: every piece strikes the sample again, as the sampler did before 2026-12 (an effect, and the sound of an older song)."
+    },
+    {
       "name": "release",
       "type": "text",
       "default": "30 ms",
       "kind": "number",
+      "follows": "note",
       "unit": "ms",
       "min": 1,
       "max": 2000,
@@ -87,7 +110,8 @@
       "unit": "dB",
       "min": -36,
       "max": 48,
-      "doc": "Level of the sampler."
+      "doc": "Level of the sampler. Can be a curve (auto, lfo, env), followed at every sample.",
+      "follows": "sample"
     },
     {
       "name": "channels",
@@ -108,5 +132,1173 @@
   "needs": [
     "An audio (WAV) file of the project (parameter file)."
   ],
-  "soundSource": true
+  "soundSource": true,
+  "sectionsSince": "2.0",
+  "sections": [
+    {
+      "kind": "play",
+      "label": "none",
+      "options": [
+        {
+          "name": "start",
+          "kind": "number",
+          "unit": "ms",
+          "min": 0,
+          "max": 3600000,
+          "default": "0 ms",
+          "doc": "Where in the file a note starts, counted from the start of the file as recorded."
+        },
+        {
+          "name": "end",
+          "kind": "number",
+          "unit": "ms",
+          "min": 0,
+          "max": 3600000,
+          "default": "0 ms",
+          "doc": "Where in the file a note stops, counted from the start of the file as recorded (0 ms: the end of the file)."
+        },
+        {
+          "name": "reverse",
+          "kind": "choice",
+          "options": [
+            "on",
+            "off"
+          ],
+          "default": "off",
+          "doc": "Plays the part between start and end backwards."
+        },
+        {
+          "name": "fit",
+          "kind": "text",
+          "units": [
+            "ms",
+            "s",
+            "bars"
+          ],
+          "default": "",
+          "doc": "The length of the part at the root note: ms (500 ms), a note value (1/4) or bars (2 bars). Other notes move it as usual."
+        },
+        {
+          "name": "stretch",
+          "kind": "choice",
+          "options": [
+            "resample",
+            "keep-pitch"
+          ],
+          "default": "resample",
+          "doc": "With fit: resample moves the pitch with the length, keep-pitch stretches in time."
+        }
+      ]
+    },
+    {
+      "kind": "loop",
+      "label": "none",
+      "options": [
+        {
+          "name": "mode",
+          "kind": "choice",
+          "options": [
+            "off",
+            "forward",
+            "ping-pong",
+            "backward"
+          ],
+          "default": "off",
+          "doc": "How the part between start and end repeats while a note is held: forward, ping-pong (forward then back) or backward."
+        },
+        {
+          "name": "start",
+          "kind": "number",
+          "unit": "ms",
+          "min": 0,
+          "max": 3600000,
+          "default": "0 ms",
+          "doc": "Where the loop starts, counted from the start of the played part."
+        },
+        {
+          "name": "end",
+          "kind": "number",
+          "unit": "ms",
+          "min": 0,
+          "max": 3600000,
+          "default": "0 ms",
+          "doc": "Where the loop ends, counted from the start of the played part (0 ms: the end of the played part)."
+        },
+        {
+          "name": "crossfade",
+          "kind": "number",
+          "unit": "ms",
+          "min": 0,
+          "max": 10000,
+          "default": "0 ms",
+          "doc": "How long the end of the loop blends into its start (forward and backward)."
+        },
+        {
+          "name": "release",
+          "kind": "choice",
+          "options": [
+            "loop",
+            "play-on"
+          ],
+          "default": "loop",
+          "doc": "loop keeps looping while the release sounds; play-on leaves the loop at the end of the note and plays the rest of the part."
+        }
+      ]
+    },
+    {
+      "kind": "tracking",
+      "label": "none",
+      "options": [
+        {
+          "name": "pitch",
+          "kind": "number",
+          "unit": "%",
+          "min": -200,
+          "max": 200,
+          "default": "100 %",
+          "doc": "How far the pitch follows the key: 100 % is normal, 0 % plays every key at the recorded pitch, 50 % moves half as far, a negative value goes the other way."
+        },
+        {
+          "name": "tune",
+          "kind": "number",
+          "unit": "cents",
+          "min": -2400,
+          "max": 2400,
+          "default": "0 cents",
+          "doc": "Added to the pitch of every note, also of slices and zones (100 cents is a semitone)."
+        },
+        {
+          "name": "formant",
+          "kind": "choice",
+          "options": [
+            "move",
+            "keep"
+          ],
+          "default": "move",
+          "doc": "move: a note away from the recorded pitch is read faster or slower, so its formants move with the pitch and its length changes. keep: the pitch moves and the formants (the colour of a voice) and the length stay. Bends of the matrix and of a pitch curve still read faster or slower."
+        }
+      ]
+    },
+    {
+      "kind": "velocity",
+      "label": "none",
+      "options": [
+        {
+          "name": "pitch",
+          "kind": "number",
+          "unit": "cents",
+          "min": -2400,
+          "max": 2400,
+          "default": "0 cents",
+          "doc": "Cents added to the pitch at velocity 127; 0 at velocity 1, linear between."
+        },
+        {
+          "name": "start",
+          "kind": "number",
+          "unit": "ms",
+          "min": 0,
+          "max": 3600000,
+          "default": "0 ms",
+          "doc": "How far into the part a note starts at velocity 1; 0 at velocity 127, linear between (soft notes skip the attack)."
+        }
+      ]
+    },
+    {
+      "kind": "slices",
+      "label": "none",
+      "options": [
+        {
+          "name": "count",
+          "kind": "number",
+          "min": 0,
+          "max": 36,
+          "default": "0",
+          "doc": "Cuts the played part into this many equal parts, each played at its recorded pitch by its own key (0: no slices). With mode transients: the most parts (0: up to 36)."
+        },
+        {
+          "name": "mode",
+          "kind": "choice",
+          "options": [
+            "grid",
+            "transients"
+          ],
+          "default": "grid",
+          "doc": "grid: equal parts, or the points. transients: a part starts at each hit of the recording (a drum loop)."
+        },
+        {
+          "name": "sensitivity",
+          "kind": "number",
+          "unit": "%",
+          "min": 0,
+          "max": 100,
+          "default": "50 %",
+          "doc": "With mode transients: a higher value also finds softer hits."
+        },
+        {
+          "name": "gap",
+          "kind": "number",
+          "unit": "ms",
+          "min": 5,
+          "max": 2000,
+          "default": "50 ms",
+          "doc": "With mode transients: the shortest part."
+        },
+        {
+          "name": "first-key",
+          "kind": "number",
+          "min": 0,
+          "max": 127,
+          "default": "36",
+          "doc": "The key of the first part; the next parts go up the keys one by one. Notes outside the parts are silent."
+        },
+        {
+          "name": "points",
+          "kind": "text",
+          "default": "",
+          "doc": "Instead of equal parts: where each part after the first starts, in ms, ascending (points 250 600 1100)."
+        }
+      ]
+    },
+    {
+      "kind": "release-sample",
+      "label": "none",
+      "options": [
+        {
+          "name": "file",
+          "kind": "text",
+          "default": "",
+          "doc": "A WAV file of the project that sounds where a note ends (key noise, a damper), at its recorded pitch."
+        },
+        {
+          "name": "gain",
+          "kind": "number",
+          "unit": "dB",
+          "min": -60,
+          "max": 24,
+          "default": "0 dB",
+          "doc": "The level of the release sample."
+        },
+        {
+          "name": "velocity",
+          "kind": "number",
+          "unit": "%",
+          "min": 0,
+          "max": 100,
+          "default": "0 %",
+          "doc": "How much the velocity of the note scales the release sample (100: a soft note gives a soft release)."
+        }
+      ]
+    },
+    {
+      "kind": "zone",
+      "label": "number",
+      "options": [
+        {
+          "name": "file",
+          "kind": "text",
+          "default": "",
+          "doc": "A WAV file of the project. With zones the file of the block is not used."
+        },
+        {
+          "name": "keys",
+          "kind": "text",
+          "default": "0-127",
+          "doc": "The keys the zone answers: 36-48, or one key (36)."
+        },
+        {
+          "name": "velocity",
+          "kind": "text",
+          "default": "1-127",
+          "doc": "The velocities the zone answers: 1-90, or one velocity."
+        },
+        {
+          "name": "root",
+          "kind": "number",
+          "min": 0,
+          "max": 127,
+          "default": "60",
+          "doc": "The key at which the file sounds as recorded; other keys move it."
+        },
+        {
+          "name": "tune",
+          "kind": "number",
+          "unit": "cents",
+          "min": -2400,
+          "max": 2400,
+          "default": "0 cents",
+          "doc": "Added to the pitch of the zone."
+        },
+        {
+          "name": "gain",
+          "kind": "number",
+          "unit": "dB",
+          "min": -60,
+          "max": 24,
+          "default": "0 dB",
+          "doc": "The level of the zone."
+        },
+        {
+          "name": "group",
+          "kind": "text",
+          "default": "0",
+          "doc": "The choke group of the zone: a number from 1 to 128 or a name (hats); 0: none. Notes of a group cut the sounding notes of the group named by cuts."
+        },
+        {
+          "name": "cuts",
+          "kind": "text",
+          "default": "0",
+          "doc": "The group whose sounding notes a new note of this zone cuts: a number or a name (needs group)."
+        },
+        {
+          "name": "pan",
+          "kind": "number",
+          "unit": "%",
+          "min": -100,
+          "max": 100,
+          "default": "0 %",
+          "doc": "Where the notes of this zone sit in the stereo image, added to the pan of amp (-100 % left, 100 % right)."
+        }
+      ],
+      "sections": [
+        {
+          "kind": "loop",
+          "label": "none",
+          "options": [
+            {
+              "name": "mode",
+              "kind": "choice",
+              "options": [
+                "off",
+                "forward",
+                "ping-pong",
+                "backward"
+              ],
+              "default": "off",
+              "doc": "The loop of this zone (instead of the loop of the block): how the part between start and end repeats while a note is held: forward, ping-pong (forward then back) or backward."
+            },
+            {
+              "name": "start",
+              "kind": "number",
+              "unit": "ms",
+              "min": 0,
+              "max": 3600000,
+              "default": "0 ms",
+              "doc": "Where the loop starts, counted from the start of the played part."
+            },
+            {
+              "name": "end",
+              "kind": "number",
+              "unit": "ms",
+              "min": 0,
+              "max": 3600000,
+              "default": "0 ms",
+              "doc": "Where the loop ends, counted from the start of the played part (0 ms: the end of the played part)."
+            },
+            {
+              "name": "crossfade",
+              "kind": "number",
+              "unit": "ms",
+              "min": 0,
+              "max": 10000,
+              "default": "0 ms",
+              "doc": "How long the end of the loop blends into its start (forward and backward)."
+            },
+            {
+              "name": "release",
+              "kind": "choice",
+              "options": [
+                "loop",
+                "play-on"
+              ],
+              "default": "loop",
+              "doc": "loop keeps looping while the release sounds; play-on leaves the loop at the end of the note and plays the rest of the part."
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "kind": "sfz",
+      "label": "none",
+      "options": [
+        {
+          "name": "file",
+          "kind": "text",
+          "default": "",
+          "doc": "An SFZ file of the project; its regions (keys, velocity, root, tuning, level, pan, group, off_by, release, round robin, random, loop and trigger opcodes) are the zones."
+        }
+      ]
+    },
+    {
+      "kind": "choke",
+      "label": "none",
+      "options": [
+        {
+          "name": "self",
+          "kind": "choice",
+          "options": [
+            "on",
+            "off"
+          ],
+          "default": "off",
+          "doc": "A new note of this sampler cuts the notes that still sound."
+        },
+        {
+          "name": "fade",
+          "kind": "number",
+          "unit": "ms",
+          "min": 0,
+          "max": 1000,
+          "default": "5 ms",
+          "doc": "How long a cut note takes to fall silent."
+        },
+        {
+          "name": "group",
+          "kind": "text",
+          "default": "",
+          "doc": "The choke group of this sampler in the song: a number from 1 to 128 or a name (hats). A note of a sampler whose cuts names it cuts what this one still plays."
+        },
+        {
+          "name": "cuts",
+          "kind": "text",
+          "default": "",
+          "doc": "The group whose sounding notes a new note of this sampler cuts: a number or a name. group hats  cuts hats on two samplers: they cut each other."
+        }
+      ]
+    },
+    {
+      "kind": "amp",
+      "label": "none",
+      "options": [
+        {
+          "name": "delay",
+          "kind": "number",
+          "unit": "ms",
+          "min": 0,
+          "max": 60000,
+          "default": "0 ms",
+          "doc": "How long the envelope waits after the note starts."
+        },
+        {
+          "name": "attack",
+          "kind": "number",
+          "unit": "ms",
+          "min": 0,
+          "max": 60000,
+          "default": "0 ms",
+          "doc": "The time to rise to the top."
+        },
+        {
+          "name": "hold",
+          "kind": "number",
+          "unit": "ms",
+          "min": 0,
+          "max": 60000,
+          "default": "0 ms",
+          "doc": "How long it stays at the top before it falls."
+        },
+        {
+          "name": "decay",
+          "kind": "number",
+          "unit": "ms",
+          "min": 0,
+          "max": 60000,
+          "default": "0 ms",
+          "doc": "The time to fall to the sustain level."
+        },
+        {
+          "name": "sustain",
+          "kind": "number",
+          "unit": "%",
+          "min": 0,
+          "max": 100,
+          "default": "100 %",
+          "doc": "The level held while the key is down."
+        },
+        {
+          "name": "release",
+          "kind": "number",
+          "unit": "ms",
+          "min": 0,
+          "max": 60000,
+          "default": "30 ms",
+          "doc": "The time to fall to silence after the key is let go."
+        },
+        {
+          "name": "attack-curve",
+          "kind": "choice",
+          "options": [
+            "linear",
+            "exponential",
+            "logarithmic",
+            "s-curve"
+          ],
+          "default": "linear",
+          "doc": "The shape of the attack."
+        },
+        {
+          "name": "decay-curve",
+          "kind": "choice",
+          "options": [
+            "linear",
+            "exponential",
+            "logarithmic",
+            "s-curve"
+          ],
+          "default": "exponential",
+          "doc": "The shape of the decay."
+        },
+        {
+          "name": "release-curve",
+          "kind": "choice",
+          "options": [
+            "linear",
+            "exponential",
+            "logarithmic",
+            "s-curve"
+          ],
+          "default": "exponential",
+          "doc": "The shape of the release."
+        },
+        {
+          "name": "tension",
+          "kind": "number",
+          "unit": "%",
+          "min": 0,
+          "max": 100,
+          "default": "50 %",
+          "doc": "How strongly an exponential or logarithmic curve bends."
+        },
+        {
+          "name": "velocity",
+          "kind": "number",
+          "unit": "%",
+          "min": 0,
+          "max": 100,
+          "default": "0 %",
+          "doc": "How much a soft note lowers the top level (0: every note reaches the top)."
+        },
+        {
+          "name": "velocity-attack",
+          "kind": "number",
+          "unit": "%",
+          "min": 0,
+          "max": 100,
+          "default": "0 %",
+          "doc": "How much a hard note shortens the attack."
+        },
+        {
+          "name": "key-scaling",
+          "kind": "number",
+          "unit": "%",
+          "min": 0,
+          "max": 100,
+          "default": "0 %",
+          "doc": "How much the times shorten per octave above middle C (and lengthen below)."
+        },
+        {
+          "name": "pan",
+          "kind": "number",
+          "unit": "%",
+          "min": -100,
+          "max": 100,
+          "default": "0 %",
+          "doc": "Where the sampler sits in the stereo image (-100 % left, 100 % right). Any value other than 0 or an amp.pan route makes the output stereo; a mono file pans with equal power, a stereo file as a balance."
+        }
+      ]
+    },
+    {
+      "kind": "filter",
+      "label": "number",
+      "options": [
+        {
+          "name": "type",
+          "kind": "choice",
+          "options": [
+            "lowpass",
+            "highpass",
+            "bandpass",
+            "notch",
+            "peak",
+            "allpass",
+            "lowshelf",
+            "highshelf",
+            "comb+",
+            "comb-",
+            "formant"
+          ],
+          "default": "lowpass",
+          "doc": "The type of the filter."
+        },
+        {
+          "name": "model",
+          "kind": "choice",
+          "options": [
+            "clean",
+            "ladder",
+            "diode",
+            "nectar-svf",
+            "nectar-fast"
+          ],
+          "default": "clean",
+          "doc": "clean takes every type, ladder (Moog-like) low-pass, high-pass and band-pass, diode (303-like) low-pass and band-pass, nectar-svf (nectar's SVF LP) and nectar-fast (nectar's Fast LP) low-pass."
+        },
+        {
+          "name": "slope",
+          "kind": "choice",
+          "options": [
+            "6",
+            "12",
+            "18",
+            "24",
+            "36",
+            "48"
+          ],
+          "default": "12",
+          "doc": "The slope in dB per octave, for the types that have one."
+        },
+        {
+          "name": "cutoff",
+          "kind": "number",
+          "unit": "Hz",
+          "min": 20,
+          "max": 20000,
+          "default": "1000 Hz",
+          "doc": "The frequency the filter works at. Takes a curve: auto(1:200, 5:4000), lfo or env."
+        },
+        {
+          "name": "resonance",
+          "kind": "number",
+          "unit": "%",
+          "min": 0,
+          "max": 100,
+          "default": "0 %",
+          "doc": "How much the filter rings at its cutoff (near 100 % it sings by itself). Takes a curve."
+        },
+        {
+          "name": "drive",
+          "kind": "number",
+          "unit": "%",
+          "min": 0,
+          "max": 100,
+          "default": "0 %",
+          "doc": "Saturation before the filter."
+        },
+        {
+          "name": "gain",
+          "kind": "number",
+          "unit": "dB",
+          "min": -24,
+          "max": 24,
+          "default": "0 dB",
+          "doc": "The boost or cut of a peak or a shelf."
+        },
+        {
+          "name": "key-tracking",
+          "kind": "number",
+          "unit": "%",
+          "min": 0,
+          "max": 100,
+          "default": "0 %",
+          "doc": "How much the cutoff follows the key (100: an octave per octave from middle C)."
+        },
+        {
+          "name": "velocity",
+          "kind": "number",
+          "unit": "%",
+          "min": 0,
+          "max": 100,
+          "default": "0 %",
+          "doc": "How much the velocity opens the cutoff (100: four octaves at full velocity)."
+        },
+        {
+          "name": "env-amount",
+          "kind": "number",
+          "unit": "%",
+          "min": -100,
+          "max": 100,
+          "default": "0 %",
+          "doc": "How far the envelope moves the cutoff (100: four octaves at the top of the envelope)."
+        },
+        {
+          "name": "env-law",
+          "kind": "choice",
+          "options": [
+            "octaves",
+            "nectar"
+          ],
+          "default": "octaves",
+          "doc": "octaves moves the cutoff in octaves; nectar as the nectar channel filter: knob value + 2 x 128 x amount x envelope (knob 0..256)."
+        },
+        {
+          "name": "env",
+          "kind": "number",
+          "min": 1,
+          "max": 8,
+          "default": "1",
+          "doc": "The routed envelope (env 1 to 8) that moves this filter; the default is the envelope with the number of the filter."
+        },
+        {
+          "name": "vowel",
+          "kind": "number",
+          "min": 0,
+          "max": 4,
+          "default": "0",
+          "doc": "formant: the vowel, 0 a, 1 e, 2 i, 3 o, 4 u, with the places between them."
+        }
+      ]
+    },
+    {
+      "kind": "shaper",
+      "label": "none",
+      "options": [
+        {
+          "name": "type",
+          "kind": "choice",
+          "options": [
+            "soft",
+            "hard",
+            "fold",
+            "tube",
+            "asym",
+            "bits",
+            "rate",
+            "quantise"
+          ],
+          "default": "soft",
+          "doc": "soft: cubic clip; hard: flat clip; fold: the wave folds back at the limit; tube: soft clip with the negative side limited earlier; asym: flat clip above, soft clip below; bits: fewer bit levels; rate: the input is held, so the sample rate drops; quantise: a number of steps."
+        },
+        {
+          "name": "drive",
+          "kind": "number",
+          "unit": "dB",
+          "min": 0,
+          "max": 48,
+          "default": "6 dB",
+          "doc": "The gain before the curve."
+        },
+        {
+          "name": "bias",
+          "kind": "number",
+          "unit": "%",
+          "min": -100,
+          "max": 100,
+          "default": "0 %",
+          "doc": "An offset before the curve; it makes the clip uneven (even harmonics). The offset it leaves at silence is taken away."
+        },
+        {
+          "name": "mix",
+          "kind": "number",
+          "unit": "%",
+          "min": 0,
+          "max": 100,
+          "default": "100 %",
+          "doc": "The shaped part against the unshaped sound. 0 % leaves the sound as it is."
+        },
+        {
+          "name": "place",
+          "kind": "choice",
+          "options": [
+            "before",
+            "after"
+          ],
+          "default": "before",
+          "doc": "Before or after the filters."
+        },
+        {
+          "name": "bits",
+          "kind": "number",
+          "min": 1,
+          "max": 16,
+          "default": "8",
+          "doc": "The bits of the type bits."
+        },
+        {
+          "name": "downsample",
+          "kind": "number",
+          "min": 1,
+          "max": 64,
+          "default": "4",
+          "doc": "The type rate holds the input for this many samples."
+        },
+        {
+          "name": "steps",
+          "kind": "number",
+          "min": 2,
+          "max": 256,
+          "default": "16",
+          "doc": "The levels of the type quantise."
+        },
+        {
+          "name": "quality",
+          "kind": "choice",
+          "options": [
+            "draft",
+            "normal"
+          ],
+          "default": "normal",
+          "doc": "draft is the curve as it is (it aliases); normal removes the aliasing of the curve types (soft, hard, fold, tube, asym) with first-order antiderivative anti-aliasing. bits, rate and quantise are made to alias."
+        }
+      ]
+    },
+    {
+      "kind": "env",
+      "label": "number",
+      "limit": "envelopes",
+      "options": [
+        {
+          "name": "delay",
+          "kind": "number",
+          "unit": "ms",
+          "min": 0,
+          "max": 60000,
+          "default": "0 ms",
+          "doc": "How long the envelope waits after the note starts."
+        },
+        {
+          "name": "attack",
+          "kind": "number",
+          "unit": "ms",
+          "min": 0,
+          "max": 60000,
+          "default": "2 ms",
+          "doc": "The time to rise to the top."
+        },
+        {
+          "name": "hold",
+          "kind": "number",
+          "unit": "ms",
+          "min": 0,
+          "max": 60000,
+          "default": "0 ms",
+          "doc": "How long it stays at the top before it falls."
+        },
+        {
+          "name": "decay",
+          "kind": "number",
+          "unit": "ms",
+          "min": 0,
+          "max": 60000,
+          "default": "200 ms",
+          "doc": "The time to fall to the sustain level."
+        },
+        {
+          "name": "sustain",
+          "kind": "number",
+          "unit": "%",
+          "min": 0,
+          "max": 100,
+          "default": "0 %",
+          "doc": "The level held while the key is down."
+        },
+        {
+          "name": "release",
+          "kind": "number",
+          "unit": "ms",
+          "min": 0,
+          "max": 60000,
+          "default": "50 ms",
+          "doc": "The time to fall to silence after the key is let go."
+        },
+        {
+          "name": "attack-curve",
+          "kind": "choice",
+          "options": [
+            "linear",
+            "exponential",
+            "logarithmic",
+            "s-curve"
+          ],
+          "default": "linear",
+          "doc": "The shape of the attack."
+        },
+        {
+          "name": "decay-curve",
+          "kind": "choice",
+          "options": [
+            "linear",
+            "exponential",
+            "logarithmic",
+            "s-curve"
+          ],
+          "default": "exponential",
+          "doc": "The shape of the decay."
+        },
+        {
+          "name": "release-curve",
+          "kind": "choice",
+          "options": [
+            "linear",
+            "exponential",
+            "logarithmic",
+            "s-curve"
+          ],
+          "default": "exponential",
+          "doc": "The shape of the release."
+        },
+        {
+          "name": "tension",
+          "kind": "number",
+          "unit": "%",
+          "min": 0,
+          "max": 100,
+          "default": "50 %",
+          "doc": "How strongly an exponential or logarithmic curve bends."
+        },
+        {
+          "name": "retrigger",
+          "kind": "choice",
+          "options": [
+            "zero",
+            "current",
+            "legato"
+          ],
+          "default": "zero",
+          "doc": "A new note starts from zero, from the level the envelope has, or (legato) does not start it again."
+        },
+        {
+          "name": "velocity",
+          "kind": "number",
+          "unit": "%",
+          "min": 0,
+          "max": 100,
+          "default": "0 %",
+          "doc": "How much a soft note lowers the top level (0: every note reaches the top)."
+        },
+        {
+          "name": "velocity-attack",
+          "kind": "number",
+          "unit": "%",
+          "min": 0,
+          "max": 100,
+          "default": "0 %",
+          "doc": "How much a hard note shortens the attack."
+        },
+        {
+          "name": "key-scaling",
+          "kind": "number",
+          "unit": "%",
+          "min": 0,
+          "max": 100,
+          "default": "0 %",
+          "doc": "How much the times shorten per octave above middle C (and lengthen below)."
+        },
+        {
+          "name": "points",
+          "kind": "text",
+          "default": "",
+          "doc": "A multi-point envelope instead of the stages: up to 32 points like 0:0 20ms:1 200ms:0.5:exp, each time:level with an optional curve (lin, exp, log, s) and tension."
+        },
+        {
+          "name": "loop-start",
+          "kind": "number",
+          "min": 1,
+          "max": 32,
+          "default": "1",
+          "doc": "The point a multi-point envelope goes back to while the key is down (0: no loop)."
+        },
+        {
+          "name": "loop-end",
+          "kind": "number",
+          "min": 0,
+          "max": 32,
+          "default": "0",
+          "doc": "The point where the loop turns (0: no loop)."
+        },
+        {
+          "name": "sustain-point",
+          "kind": "number",
+          "min": 0,
+          "max": 32,
+          "default": "0",
+          "doc": "The point a multi-point envelope holds while the key is down (0: none)."
+        },
+        {
+          "name": "output",
+          "kind": "choice",
+          "options": [
+            "unipolar",
+            "bipolar"
+          ],
+          "default": "unipolar",
+          "doc": "The envelope as a source runs 0 to 1 or -1 to 1."
+        },
+        {
+          "name": "invert",
+          "kind": "choice",
+          "options": [
+            "on",
+            "off"
+          ],
+          "default": "off",
+          "doc": "Turns the output upside down."
+        }
+      ]
+    },
+    {
+      "kind": "lfo",
+      "label": "number",
+      "limit": "lfos",
+      "options": [
+        {
+          "name": "shape",
+          "kind": "choice",
+          "options": [
+            "sine",
+            "triangle",
+            "saw-up",
+            "saw-down",
+            "square",
+            "pulse",
+            "sample-hold",
+            "smooth-random",
+            "custom"
+          ],
+          "default": "sine",
+          "doc": "The shape of the wave."
+        },
+        {
+          "name": "rate",
+          "kind": "number",
+          "unit": "Hz",
+          "min": 0.001,
+          "max": 200,
+          "default": "1 Hz",
+          "doc": "The speed in cycles per second."
+        },
+        {
+          "name": "sync",
+          "kind": "text",
+          "default": "",
+          "doc": "A speed tied to the tempo instead of the rate: a note value from 1/64 to 32/1 (1/8d dotted, 1/4t triplet) or 1 to 32 bars."
+        },
+        {
+          "name": "width",
+          "kind": "number",
+          "unit": "%",
+          "min": 0,
+          "max": 100,
+          "default": "50 %",
+          "doc": "The width of a pulse."
+        },
+        {
+          "name": "phase",
+          "kind": "number",
+          "unit": "deg",
+          "min": 0,
+          "max": 360,
+          "default": "0 deg",
+          "doc": "Where in the cycle it starts."
+        },
+        {
+          "name": "delay",
+          "kind": "number",
+          "unit": "ms",
+          "min": 0,
+          "max": 60000,
+          "default": "0 ms",
+          "doc": "How long it waits after the note starts."
+        },
+        {
+          "name": "fade",
+          "kind": "number",
+          "unit": "ms",
+          "min": 0,
+          "max": 60000,
+          "default": "0 ms",
+          "doc": "How long it takes after the delay to reach its full depth."
+        },
+        {
+          "name": "retrigger",
+          "kind": "choice",
+          "options": [
+            "note",
+            "free"
+          ],
+          "default": "note",
+          "doc": "note starts it again at every note, free runs it on the song clock."
+        },
+        {
+          "name": "output",
+          "kind": "choice",
+          "options": [
+            "bipolar",
+            "unipolar",
+            "one-shot"
+          ],
+          "default": "bipolar",
+          "doc": "bipolar runs -1 to 1, unipolar 0 to 1, one-shot runs one cycle and stays (an envelope)."
+        },
+        {
+          "name": "points",
+          "kind": "text",
+          "default": "",
+          "doc": "The points of a custom shape: x:y pairs with x from 0 to 1 and y from -1 to 1, like 0:0 0.5:1 1:0."
+        },
+        {
+          "name": "seed",
+          "kind": "number",
+          "min": 0,
+          "max": 999999999,
+          "default": "0",
+          "doc": "The seed of the random shapes."
+        }
+      ]
+    },
+    {
+      "kind": "mod",
+      "label": "number",
+      "limit": "mod-slots",
+      "options": [
+        {
+          "name": "from",
+          "kind": "text",
+          "default": "",
+          "doc": "The source: env1-8, lfo1-8, macro1-8, velocity, release-velocity, key, aftertouch, poly-aftertouch, modwheel, pitchbend, cc0-127, x, y, pressure, timbre, age, random, follow, constant or accent."
+        },
+        {
+          "name": "to",
+          "kind": "text",
+          "default": "",
+          "doc": "The destination: filterN.cutoff, filterN.resonance, lfoN.depth, amp.level, amp.pan, amp.pitch (semitones); shaper.drive, shaper.bias, shaper.mix (with a shaper section)."
+        },
+        {
+          "name": "amount",
+          "kind": "number",
+          "unit": "%",
+          "min": -100,
+          "max": 100,
+          "default": "100 %",
+          "doc": "How far the source moves the destination (100 %: its full range; negative turns it round)."
+        },
+        {
+          "name": "curve",
+          "kind": "choice",
+          "options": [
+            "linear",
+            "exponential",
+            "logarithmic",
+            "s-curve"
+          ],
+          "default": "linear",
+          "doc": "The shape of the source before the amount."
+        },
+        {
+          "name": "via",
+          "kind": "text",
+          "default": "",
+          "doc": "A second source that scales this slot (a mod wheel that scales an LFO)."
+        },
+        {
+          "name": "smooth",
+          "kind": "number",
+          "unit": "ms",
+          "min": 0,
+          "max": 10000,
+          "default": "0 ms",
+          "doc": "How slowly the destination follows the source."
+        }
+      ]
+    }
+  ]
 }

@@ -3,18 +3,40 @@
   "title": "Gate",
   "category": "Effects",
   "class": "stable",
-  "version": "1.1",
+  "version": "2.0",
   "dynamic": false,
+  "pulse": {
+    "realtimeClass": [
+      "history"
+    ]
+  },
   "livePreview": true,
   "clientPreview": true,
   "plugin": null,
-  "description": "Silences the sound whenever it falls below a threshold, for example the noise between phrases. Takes audio and gives audio.",
+  "description": "Silences the sound whenever it falls below a threshold, for example the noise between phrases. Takes audio and gives audio. 2.0 with sections (experimental: AMPLE_EXPERIMENTAL=sections).",
   "inputs": [
     {
       "name": "audio",
       "internalName": "in",
       "type": "audio",
-      "required": false
+      "required": false,
+      "pulse": {
+        "role": "audio",
+        "range": "same",
+        "optional": true
+      }
+    },
+    {
+      "name": "key",
+      "type": "audio",
+      "required": false,
+      "title": "Key",
+      "description": "The sound that opens the gate instead of the sound itself (a sidechain).",
+      "pulse": {
+        "role": "key",
+        "range": "same",
+        "optional": true
+      }
     },
     {
       "name": "render",
@@ -36,6 +58,12 @@
       "name": "audio",
       "internalName": "out",
       "type": "audio"
+    },
+    {
+      "name": "reduction",
+      "type": "control<dB>",
+      "title": "Reduction",
+      "description": "How far the sound is turned down, in dB, 1000 values per second. Needs sections. It can drive a parameter or a meter."
     },
     {
       "name": "render",
@@ -79,7 +107,8 @@
       "unit": "dB",
       "min": -80,
       "max": 0,
-      "doc": "Below this level the gate closes."
+      "doc": "Below this level the gate closes. Can be a curve (auto, lfo, env), followed at every sample.",
+      "follows": "sample"
     },
     {
       "name": "attack",
@@ -87,9 +116,10 @@
       "default": "5 ms",
       "kind": "number",
       "unit": "ms",
-      "min": 1,
+      "min": 0,
       "max": 200,
-      "doc": "How fast it opens."
+      "doc": "How fast it opens. Can be a curve (auto, lfo, env), followed at every sample. 0 to 200 ms; below 1 ms needs sections.",
+      "follows": "sample"
     },
     {
       "name": "hold",
@@ -98,8 +128,9 @@
       "kind": "number",
       "unit": "ms",
       "min": 0,
-      "max": 1000,
-      "doc": "How long it stays open after the sound drops below the threshold."
+      "max": 4000,
+      "doc": "How long it stays open after the sound drops below the threshold. Can be a curve (auto, lfo, env), followed at every sample. 0 to 4000 ms; above 1000 ms needs sections.",
+      "follows": "sample"
     },
     {
       "name": "release",
@@ -107,9 +138,10 @@
       "default": "150 ms",
       "kind": "number",
       "unit": "ms",
-      "min": 5,
-      "max": 2000,
-      "doc": "How fast it closes."
+      "min": 1,
+      "max": 4000,
+      "doc": "How fast it closes. Can be a curve (auto, lfo, env), followed at every sample. 1 to 4000 ms; below 5 ms or above 2000 ms needs sections.",
+      "follows": "sample"
     },
     {
       "name": "channels",
@@ -126,5 +158,138 @@
   "innerGraph": null,
   "status": "provisional",
   "since": "1.0",
-  "example": "composition \"Gate preview\" { ample 1  tempo 96  master-seed 17 }\n\nmidi-clip phrase {\n  chords C Am F G\n  bars 4\n}\n\nsynth source {\n  wave saw\n  gain -12 dB\n  from phrase.notes -> notes\n}\n\ngate quiet {\n  threshold -30 dB\n  attack 5 ms\n  hold 80 ms\n  release 150 ms\n  from source.audio -> audio\n}\n\nmaster master {\n  from quiet.audio -> audio\n}\n"
+  "example": "composition \"Gate preview\" { ample 1  tempo 96  master-seed 17 }\n\nmidi-clip phrase {\n  chords C Am F G\n  bars 4\n}\n\nsynth source {\n  wave saw\n  gain -12 dB\n  from phrase.notes -> notes\n}\n\ngate quiet {\n  threshold -30 dB\n  attack 5 ms\n  hold 80 ms\n  release 150 ms\n  from source.audio -> audio\n}\n\nmaster master {\n  from quiet.audio -> audio\n}\n",
+  "sectionsSince": "2.0",
+  "sections": [
+    {
+      "kind": "curve",
+      "label": "none",
+      "options": [
+        {
+          "name": "ratio",
+          "kind": "number",
+          "min": 1,
+          "max": 20,
+          "default": "20",
+          "doc": "How much further the sound is turned down for every dB under the threshold: 1 leaves it alone, 20 is nearly a hard gate. Under the threshold the reduction is (ratio - 1) dB per dB, up to range."
+        },
+        {
+          "name": "knee",
+          "kind": "number",
+          "unit": "dB",
+          "min": 0,
+          "max": 24,
+          "default": "0 dB",
+          "doc": "The width of the soft approach to the threshold (0 dB: a sharp edge)."
+        },
+        {
+          "name": "range",
+          "kind": "number",
+          "unit": "dB",
+          "min": 0,
+          "max": 80,
+          "default": "80 dB",
+          "doc": "The most the sound is turned down when the gate is closed. 80 dB is fully closed (silence), 0 dB lets everything through."
+        },
+        {
+          "name": "hysteresis",
+          "kind": "number",
+          "unit": "dB",
+          "min": 0,
+          "max": 30,
+          "default": "0 dB",
+          "doc": "The gate opens at the threshold and closes only below threshold minus this value, so a sound that hovers around the threshold does not flutter."
+        }
+      ]
+    },
+    {
+      "kind": "detector",
+      "label": "none",
+      "options": [
+        {
+          "name": "mode",
+          "kind": "choice",
+          "options": [
+            "peak",
+            "rms"
+          ],
+          "default": "peak",
+          "doc": "peak: the loudest sample, falling back over window. rms: the average power over window."
+        },
+        {
+          "name": "window",
+          "kind": "number",
+          "unit": "ms",
+          "min": 1,
+          "max": 500,
+          "default": "10 ms",
+          "doc": "The averaging time of rms, or how long a peak takes to fall back."
+        },
+        {
+          "name": "link",
+          "kind": "number",
+          "unit": "%",
+          "min": 0,
+          "max": 100,
+          "default": "100 %",
+          "doc": "How much of the loudest channel both channels follow: 100 is one gate for both, 0 two separate gates."
+        },
+        {
+          "name": "lookahead",
+          "kind": "number",
+          "unit": "ms",
+          "min": 0,
+          "max": 50,
+          "default": "0 ms",
+          "doc": "How far ahead of the sound the detector looks, so the gate is open before a transient arrives. Closing is not earlier and no delay is added."
+        }
+      ]
+    },
+    {
+      "kind": "key",
+      "label": "none",
+      "options": [
+        {
+          "name": "low-cut",
+          "kind": "number",
+          "unit": "Hz",
+          "min": 0,
+          "max": 8000,
+          "default": "0 Hz",
+          "doc": "Only sound above this frequency opens the gate (0 Hz: off). Also works without a key input."
+        },
+        {
+          "name": "high-cut",
+          "kind": "number",
+          "unit": "Hz",
+          "min": 0,
+          "max": 20000,
+          "default": "0 Hz",
+          "doc": "Only sound below this frequency opens the gate (0 Hz: off)."
+        },
+        {
+          "name": "listen",
+          "kind": "choice",
+          "options": [
+            "off",
+            "on"
+          ],
+          "default": "off",
+          "doc": "on: the output is the filtered sound the detector sees."
+        }
+      ]
+    },
+    {
+      "kind": "output",
+      "label": "none",
+      "options": [
+        {
+          "name": "mix",
+          "kind": "text",
+          "default": "100",
+          "doc": "The level of the gated sound in percent, the rest is the sound itself (parallel). Takes a curve (auto, lfo, env)."
+        }
+      ]
+    }
+  ]
 }

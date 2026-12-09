@@ -5,6 +5,11 @@
   "class": "stable",
   "version": "1.0",
   "dynamic": false,
+  "pulse": {
+    "realtimeClass": [
+      "live"
+    ]
+  },
   "clientPreview": true,
   "plugin": null,
   "description": "A metronome: one short click on every beat for as long as the block lasts, louder and higher on the first beat of each bar. Use it as a count-in or to check that other blocks sit on the grid. It makes no use of any file and gives audio.",

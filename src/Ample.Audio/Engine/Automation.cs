@@ -22,38 +22,59 @@ public static class Automation
         if (ControlBinding.Is(t)) return [.. ControlBinding.Points(t).Select(p => (p.Sample, p.Value * scale))];   // a control: the points were worked out from the song by the engine
         if (t.StartsWith("auto(", StringComparison.Ordinal) && t.EndsWith(')') && !Fades.Is(t))
         {
-            List<(long Sample, int Value)> timed = [];
-            foreach (string part in t[5..^1].Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
+            List<(long Sample, int Value, SegmentShape Shape)> timed = [];
+            if (!Ample.Language.AutoPoints.TrySplit(t, true, out List<(string Position, string Value)> parts)) throw Bad(text);
+            foreach ((string rawPosition, string rawValue) in parts)
             {
-                int colon = part.IndexOf(':', StringComparison.Ordinal);
-                if (colon <= 0) throw Bad(text);
-                string position = part[..colon].Trim();
+                AutomationShapes.Split(rawValue, out string valueText, out string shapeWords);
+                if (!AutomationShapes.TryParse(shapeWords, out SegmentShape shape, out string shapeError))
+                {
+                    throw new Ample.Core.Abstractions.AmpleException("AMP5371", $"The automation '{text}': {shapeError}");
+                }
+                string position = rawPosition.Trim();
                 bool seconds = position.EndsWith('s') || position.EndsWith('S');
                 if (seconds) position = position[..^1].Trim();
                 if (!double.TryParse(position, NumberStyles.Float, CultureInfo.InvariantCulture, out double at) || at < 0 || (!seconds && at < 1)
-                    || !Point(part[(colon + 1)..], scale, out int value))
+                    || !Point(valueText, scale, out int value))
                 {
                     throw Bad(text);
                 }
 
-                timed.Add((seconds ? (long)Math.Round(at * sampleRate) : (long)Math.Round((at - 1) * samplesPerBar), value));
+                timed.Add((seconds ? (long)Math.Round(at * sampleRate) : (long)Math.Round((at - 1) * samplesPerBar), value, shape));
             }
 
-            return timed.Count == 0 ? throw Bad(text) : [.. timed.OrderBy(p => p.Sample)];
+            if (timed.Count == 0) throw Bad(text);
+            List<(long Sample, int Value, SegmentShape Shape)> sorted = [.. timed.OrderBy(p => p.Sample)];
+            List<(long Sample, int Value)> result = [];
+            for (int i = 0; i < sorted.Count; i++)
+            {
+                result.Add((sorted[i].Sample, sorted[i].Value));
+                // the shape of a point is the way to the next one: extra points between them, none for a straight line (the text as before)
+                if (i + 1 < sorted.Count && !sorted[i].Shape.IsLinear)
+                {
+                    result.AddRange(AutomationShapes.Expand(sorted[i].Sample, sorted[i].Value, sorted[i + 1].Sample, sorted[i + 1].Value, sorted[i].Shape));
+                }
+            }
+
+            return result;
         }
 
         return [.. Parse(text, scale).Select(p => ((long)(p.Bar - 1) * samplesPerBar, p.Value))];
     }
 
     /// <summary>A gain per sample from points at sample positions (see <see cref="ParseSamples"/>): the values are joined by straight lines.</summary>
-    public static int[] CurveAt(IReadOnlyList<(long Sample, int Value)> points, int firstBar, int samplesPerBar, int length, Func<int, int> gainOf)
+    public static int[] CurveAt(IReadOnlyList<(long Sample, int Value)> points, int firstBar, int samplesPerBar, int length, Func<int, int> gainOf) =>
+        CurveFrom(points, (long)(firstBar - 1) * samplesPerBar, length, gainOf);
+
+    /// <summary>The same curve read from the sample <paramref name="start"/> on (counted from bar 1): the values of those samples of the whole curve.</summary>
+    public static int[] CurveFrom(IReadOnlyList<(long Sample, int Value)> points, long start, int length, Func<int, int> gainOf)
     {
         int[] gains = [.. points.Select(p => gainOf(p.Value))];
         int[] curve = new int[length];
         int segment = 0;
         for (int i = 0; i < length; i++)
         {
-            long absolute = ((long)(firstBar - 1) * samplesPerBar) + i;
+            long absolute = start + i;
             while (segment + 1 < points.Count && absolute >= points[segment + 1].Sample)
             {
                 segment++;
@@ -70,6 +91,27 @@ public static class Automation
         }
 
         return curve;
+    }
+
+    /// <summary>
+    /// Gets a value indicating whether the text is an <c>auto(...)</c> with a segment shape (<see cref="AutomationShapes"/>): the readers that join whole bars
+    /// must use <see cref="ParseSamples"/> for it.
+    /// </summary>
+    /// <param name="text">The text.</param>
+    /// <returns>True when a point has a shape other than a straight line.</returns>
+    public static bool HasShapes(string text)
+    {
+        string t = text.Trim();
+        if (!t.StartsWith("auto(", StringComparison.Ordinal) || !t.EndsWith(')')) return false;
+        foreach (string part in t[5..^1].Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
+        {
+            int colon = part.IndexOf(':', StringComparison.Ordinal);
+            if (colon <= 0) continue;
+            AutomationShapes.Split(part[(colon + 1)..], out _, out string words);
+            if (words.Length > 0 && !(AutomationShapes.TryParse(words, out SegmentShape shape, out _) && shape.IsLinear)) return true;
+        }
+
+        return false;
     }
 
     /// <summary>Reads the points (bar, value) of an expression, in order of bar.</summary>
@@ -95,10 +137,11 @@ public static class Automation
         }
 
         List<(int Bar, int Value)> points = [];
-        foreach (string part in t[5..^1].Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
+        if (!Ample.Language.AutoPoints.TrySplit(t, true, out List<(string Position, string Value)> parts)) throw Bad(text);
+        foreach ((string barText, string valueText) in parts)
         {
-            int colon = part.IndexOf(':', StringComparison.Ordinal);
-            if (colon <= 0 || !int.TryParse(part[..colon], NumberStyles.None, CultureInfo.InvariantCulture, out int bar) || bar < 1 || !Point(part[(colon + 1)..], scale, out int value))
+            AutomationShapes.Split(valueText, out string pointValue, out _);   // a shape is read by ParseSamples; the whole-bar reader takes the points
+            if (!int.TryParse(barText, NumberStyles.None, CultureInfo.InvariantCulture, out int bar) || bar < 1 || !Point(pointValue, scale, out int value))
             {
                 throw Bad(text);
             }

@@ -1,5 +1,13 @@
 [
   {
+    "code": "AMP1133",
+    "severity": "info",
+    "line": 1,
+    "col": 22,
+    "endCol": 27,
+    "message": "This song is written for AMPLE 1; some of its blocks read differently in AMPLE 2."
+  },
+  {
     "code": "AMP1103",
     "severity": "error",
     "line": 2,

@@ -81,7 +81,7 @@ public static class NotePatterns
             while (end < count && byWindow[end].Count > 0 && Signature(end) == signature) end++;
             List<SemNote> template = [.. byWindow[at].Select(n => n with { Start = n.Start - (at * window) })];
             Dictionary<string, List<long>> lists = [];
-            foreach (string field in new[] { "pitch", "velocity", "channel", "bank", "program", "pan", "fine", "rel", "cut", "slide", "port", "bend" })
+            foreach (string field in new[] { "pitch", "velocity", "channel", "bank", "program", "pan", "fine", "rel", "cut", "slide", "port", "bend", "x", "y", "pressure", "timbre", "gain" })
             {
                 List<long> values = [.. Enumerable.Range(at, end - at).SelectMany(w => byWindow[w].Select(n => Value(n, field)))];
                 List<long> own = [.. template.Select(n => Value(n, field))];
@@ -109,7 +109,12 @@ public static class NotePatterns
         "cut" => n.Cut,
         "slide" => n.Slide,
         "port" => n.Port,
-        _ => n.Bend,
+        "bend" => n.Bend,
+        "x" => n.X,
+        "y" => n.Y,
+        "pressure" => n.Pressure,
+        "timbre" => n.Timbre,
+        _ => n.Gain,
     };
 
     private static int Period(List<long> values)
@@ -137,6 +142,12 @@ public static class NotePatterns
             if (n.Slide != 0) ext.Append(";slide=1");
             if (n.Port != 0) ext.Append(CultureInfo.InvariantCulture, $";port={n.Port}");
             if (n.Bend != 0) ext.Append(CultureInfo.InvariantCulture, $";bend={n.Bend}");
+            if (n.X != 0) ext.Append(CultureInfo.InvariantCulture, $";x={n.X}");
+            if (n.Y != 0) ext.Append(CultureInfo.InvariantCulture, $";y={n.Y}");
+            if (n.Pressure != 0) ext.Append(CultureInfo.InvariantCulture, $";pressure={n.Pressure}");
+            if (n.Timbre != 50) ext.Append(CultureInfo.InvariantCulture, $";timbre={n.Timbre}");
+            if (n.Gain != 0) ext.Append(CultureInfo.InvariantCulture, $";gain={n.Gain}");
+            ext.Append(n.Curves);
             return new PipeNote(n.Start, n.Length, n.Pitch, n.Velocity, tail, ext.ToString());
         })];
         return NotePipeline.WriteNotes(events);

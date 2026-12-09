@@ -412,6 +412,58 @@ public sealed class SfzReaderTests : IDisposable
         Assert.Equal("AMP5395", Assert.Throws<AmpleException>(() => SfzReader.Read(Path.Combine(dir, "kit.sfz"), 44100)).DiagnosticCode);
     }
 
+    // the folders an SFZ file may write in sample=, default_path= and #include: the table that web/lib/test/sfz-paths.test.mjs reads too
+    private static (string[] Allowed, string[] Refused) PathTable()
+    {
+        for (DirectoryInfo? up = new(AppContext.BaseDirectory); up is not null; up = up.Parent)
+        {
+            string file = Path.Combine(up.FullName, "spec-tests", "sfz-paths", "cases.json");
+            if (!File.Exists(file)) continue;
+            using System.Text.Json.JsonDocument doc = System.Text.Json.JsonDocument.Parse(File.ReadAllText(file));
+            string[] Read(string name) => [.. doc.RootElement.GetProperty(name).EnumerateArray().Select(e => e.GetString()!)];
+            return (Read("allowed"), Read("refused"));
+        }
+
+        throw new DirectoryNotFoundException("spec-tests/sfz-paths/cases.json not found");
+    }
+
+    private static string Joined(string folder, string name) => (folder.EndsWith('/') || folder.EndsWith('\\') ? folder : folder + "/") + name;
+
+    [Fact]
+    public void The_folders_an_sfz_file_writes_stay_inside_the_project_or_are_refused_in_sample_default_path_and_include()
+    {
+        Directory.CreateDirectory(Path.Combine(dir, "sub"));
+        foreach (string where in new[] { "", "sub" })
+        {
+            WriteWav(Path.Combine(dir, where, "t.wav"));
+            File.WriteAllText(Path.Combine(dir, where, "i.sfz"), "<region> sample=t.wav lokey=0");
+        }
+
+        (string[] allowed, string[] refused) = PathTable();
+        Func<string, string>[] uses =
+        [
+            d => $"<region> sample={Joined(d, "t.wav")} lokey=0",
+            d => $"<region> default_path={d} sample=t.wav lokey=0",
+            d => $"#include \"{Joined(d, "i.sfz")}\"",
+        ];
+        foreach (Func<string, string> write in uses)
+        {
+            foreach (string folder in allowed)
+            {
+                File.WriteAllText(Path.Combine(dir, "kit.sfz"), write(folder));
+                SfzReader.Result ok = SfzReader.Read(Path.Combine(dir, "kit.sfz"), 44100, jailRoot: dir);
+                Assert.NotEmpty(ok.Instrument.Regions);
+            }
+
+            foreach (string folder in refused)
+            {
+                File.WriteAllText(Path.Combine(dir, "kit.sfz"), write(folder));
+                AmpleException ex = Assert.Throws<AmpleException>(() => SfzReader.Read(Path.Combine(dir, "kit.sfz"), 44100, jailRoot: dir));
+                Assert.Equal("AMP5395", ex.DiagnosticCode);
+            }
+        }
+    }
+
     [Fact]
     public void A_missing_sfz_file_fails_with_AMP5395()
     {
@@ -513,6 +565,17 @@ public sealed class SfzReaderTests : IDisposable
         Assert.True(instrument.Regions[0].IsRelease);
         Assert.Null(RegionResolver.Pick(instrument, 60, 32768, 0));
         Assert.NotNull(RegionResolver.PickRelease(instrument, 60, 32768, 0));
+    }
+
+    [Fact]
+    public void A_release_region_with_opcodes_the_release_path_ignores_warns_and_names_them()
+    {
+        WriteWav(Path.Combine(dir, "a.wav"));
+        File.WriteAllText(Path.Combine(dir, "kit.sfz"), "<region> sample=a.wav key=60 trigger=release seq_length=2 seq_position=1 pan=30 ampeg_release=0.2 cutoff=800 amplfo_depth=1\n<region> sample=a.wav key=62 trigger=release\n<region> sample=a.wav key=64 seq_length=2 pan=10");
+        SfzReader.Result result = SfzReader.Read(Path.Combine(dir, "kit.sfz"), 44100);
+        string warning = Assert.Single(result.Warnings, w => w.Contains("release region", StringComparison.Ordinal));
+        Assert.Contains("AMP5394", warning, StringComparison.Ordinal);
+        Assert.Contains("ampeg_release, amplfo_depth, cutoff, pan, seq_length, seq_position", warning, StringComparison.Ordinal);
     }
 
     [Fact]

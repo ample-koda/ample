@@ -58,6 +58,25 @@ public static class Comments
 {
     private static bool Word(char c) => char.IsLetterOrDigit(c);
 
+    /// <summary>
+    /// The text without the comment at its end: a <c>#</c> outside a string that does not follow a letter or a digit starts it (<c>C#4</c> and
+    /// <c>5dB#x</c> are no comments), and the spaces before it go too. The text as it is when there is none.
+    /// </summary>
+    /// <param name="text">The text of one line, or a value read from it.</param>
+    /// <returns>The text without the comment.</returns>
+    public static string WithoutTrailing(string text)
+    {
+        ArgumentNullException.ThrowIfNull(text);
+        bool inString = false;
+        for (int k = 0; k < text.Length; k++)
+        {
+            if (text[k] == '"') inString = !inString;
+            else if (!inString && text[k] == '#' && !(k > 0 && Word(text[k - 1]))) return text[..k].TrimEnd();
+        }
+
+        return text;
+    }
+
     /// <summary>Replaces every block comment with spaces (new lines stay), so that lines, columns and offsets stay the same and the parser sees a blank where the comment was. A <c>/*</c> inside a string, after a <c>#</c> or right after a letter or digit (a division) starts nothing.</summary>
     /// <param name="text">The text, with LF line ends.</param>
     /// <param name="unterminated">The 0-based line of a comment that is never closed (it runs to the end of the text), or -1.</param>

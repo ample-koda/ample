@@ -1,0 +1,33 @@
+{
+  "$comment": "The curves inside a note (ID07). Read by tests/Ample.Language.Tests (NoteCurvesTests) and web/lib/test/note-curves.test.mjs. micro is micro-beats (1 beat = 1000000).",
+  "parse": [
+    { "text": "auto(0:0,1:100)", "min": 0, "max": 100, "points": [[0, 0], [1000000, 100]] },
+    { "text": "auto(0.5:50)", "min": 0, "max": 100, "points": [[500000, 50]] },
+    { "text": "auto(0:-2400,0.123456:2400,2:0)", "min": -2400, "max": 2400, "points": [[0, -2400], [123456, 2400], [2000000, 0]] },
+    { "text": "auto(1:10,1:90)", "min": 0, "max": 100, "points": [[1000000, 10], [1000000, 90]] },
+    { "text": "auto(0:101)", "min": 0, "max": 100, "points": null },
+    { "text": "auto(0:-1)", "min": 0, "max": 100, "points": null },
+    { "text": "auto(1:10,0.5:20)", "min": 0, "max": 100, "points": null },
+    { "text": "auto(0.1234567:10)", "min": 0, "max": 100, "points": null },
+    { "text": "auto(0.:10)", "min": 0, "max": 100, "points": null },
+    { "text": "auto(:10)", "min": 0, "max": 100, "points": null },
+    { "text": "auto(10000:10)", "min": 0, "max": 100, "points": null },
+    { "text": "auto(0:10 ,1:20)", "min": 0, "max": 100, "points": null },
+    { "text": "auto()", "min": 0, "max": 100, "points": null },
+    { "text": "auto(0:5", "min": 0, "max": 100, "points": null },
+    { "text": "lfo(0:5)", "min": 0, "max": 100, "points": null },
+    { "text": "auto(0:1.5)", "min": 0, "max": 100, "points": null },
+    { "text": "auto(0:+5)", "min": 0, "max": 100, "points": null },
+    { "text": "auto(0:0,0:1,0:2,0:3,0:4,0:5,0:6,0:7,0:8,0:9,0:10,0:11,0:12,0:13,0:14,0:15)", "min": 0, "max": 100, "points": [[0,0],[0,1],[0,2],[0,3],[0,4],[0,5],[0,6],[0,7],[0,8],[0,9],[0,10],[0,11],[0,12],[0,13],[0,14],[0,15]] },
+    { "text": "auto(0:0,0:1,0:2,0:3,0:4,0:5,0:6,0:7,0:8,0:9,0:10,0:11,0:12,0:13,0:14,0:15,0:16)", "min": 0, "max": 100, "points": null }
+  ],
+  "at": [
+    { "text": "auto(0:0,1:100)", "min": 0, "max": 100, "micro": 0, "value": 0 },
+    { "text": "auto(0:0,1:100)", "min": 0, "max": 100, "micro": 250000, "value": 25 },
+    { "text": "auto(0:0,1:100)", "min": 0, "max": 100, "micro": 5000000, "value": 100 },
+    { "text": "auto(1:40,2:80)", "min": 0, "max": 100, "micro": 0, "value": 40 },
+    { "text": "auto(0:-2400,2:2400)", "min": -2400, "max": 2400, "micro": 1000000, "value": 0 },
+    { "text": "auto(1:10,1:90)", "min": 0, "max": 100, "micro": 1000000, "value": 10 },
+    { "text": "auto(1:10,1:90)", "min": 0, "max": 100, "micro": 1000001, "value": 90 }
+  ]
+}

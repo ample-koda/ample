@@ -5,6 +5,11 @@
   "class": "stable",
   "version": "1.0",
   "dynamic": false,
+  "pulse": {
+    "realtimeClass": [
+      "live"
+    ]
+  },
   "clientPreview": true,
   "plugin": null,
   "description": "Input a fades out while input b fades in over the same stretch, in bars or seconds. Equal power by default.",
@@ -12,12 +17,22 @@
     {
       "name": "a",
       "type": "audio",
-      "required": false
+      "required": false,
+      "pulse": {
+        "role": "audio",
+        "range": "same",
+        "optional": true
+      }
     },
     {
       "name": "b",
       "type": "audio",
-      "required": false
+      "required": false,
+      "pulse": {
+        "role": "audio",
+        "range": "same",
+        "optional": true
+      }
     }
   ],
   "outputs": [
@@ -33,16 +48,24 @@
       "type": "text",
       "default": "1",
       "kind": "text",
-      "doc": "Where the crossfade starts: a bar position (1 is the first bar, 5.5 is half way through bar 5) or seconds from the beginning of the song (12s).",
-      "placeholder": "5 or 12s"
+      "units": [
+        "bars",
+        "s"
+      ],
+      "doc": "Where the crossfade starts: a bar position (1 bar is the first bar, 5.5 bars is half way through bar 5) or seconds from the beginning of the song (12s).",
+      "placeholder": "5 bars or 12s"
     },
     {
       "name": "length",
       "type": "text",
       "default": "2",
       "kind": "text",
-      "doc": "How long it takes: bars (2, 0.5) or seconds (1.5s).",
-      "placeholder": "2 or 1.5s"
+      "units": [
+        "bars",
+        "s"
+      ],
+      "doc": "How long it takes: bars (2 bars, 0.5 bars) or seconds (1.5s).",
+      "placeholder": "2 bars or 1.5s"
     },
     {
       "name": "shape",
@@ -71,5 +94,5 @@
   "innerGraph": null,
   "status": "provisional",
   "since": "1.0",
-  "example": "composition \"Crossfade preview\" { ample 1  tempo 96  master-seed 17 }\n\nmidi-clip phrase {\n  chords C Am F G\n  bars 4\n}\n\nsynth first {\n  wave triangle\n  gain -9 dB\n  from phrase.notes -> notes\n}\n\nsynth second {\n  wave saw\n  gain -12 dB\n  from phrase.notes -> notes\n}\n\ncrossfade transition {\n  start 1\n  length 2\n  shape equal\n  from first.audio -> a\n  from second.audio -> b\n}\n\nmaster master {\n  from transition.audio -> audio\n}\n"
+  "example": "composition \"Crossfade preview\" { ample 1  tempo 96  master-seed 17 }\n\nmidi-clip phrase {\n  chords C Am F G\n  bars 4\n}\n\nsynth first {\n  wave triangle\n  gain -9 dB\n  from phrase.notes -> notes\n}\n\nsynth second {\n  wave saw\n  gain -12 dB\n  from phrase.notes -> notes\n}\n\ncrossfade transition {\n  start 1 bar\n  length 2 bars\n  shape equal\n  from first.audio -> a\n  from second.audio -> b\n}\n\nmaster master {\n  from transition.audio -> audio\n}\n"
 }

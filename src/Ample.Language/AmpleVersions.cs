@@ -1,26 +1,404 @@
+using System.Globalization;
+using System.Text;
+using System.Text.RegularExpressions;
+
 namespace Ample.Language;
 
 /// <summary>
-/// The version of the language and of the built-in blocks ("AMPLE 1"): a whole number that only goes up when a change could alter how an existing song sounds or reads.
-/// A file states the one it was written for (<c>ample N</c> in the composition line, a pin on a single block); a file that says nothing is read as the current one.
-/// A song is never upgraded behind its author's back: older versions are carried to the current one in memory by <see cref="UpgradeStep"/>s, and the text only changes when its author migrates it.
+/// The version of the language and of the built-in blocks ("AMPLE 2"): a whole number that only goes up when a change could alter how an existing song sounds or reads.
+/// A file states the one it was written for (<c>ample N</c> in the composition line); a song that says nothing is read as <see cref="Unstated"/>.
+/// A song is never upgraded behind its author's back: an older song is carried to the current version in memory, block by block, by its <see cref="UpgradeStep"/>s
+/// (<see cref="ForBuild"/>, used by everything that plays or builds), and its text only changes when its author migrates it (<see cref="AmpleMigration"/>, the same steps).
 /// </summary>
 public static class AmpleVersions
 {
     /// <summary>Gets the version this AMPLE writes and builds.</summary>
-    public const int Current = 1;
-
-    /// <summary>Gets the steps from one version to the next (none yet: version 1 is the first). Each step must keep the sound of the song: where a default or a name changed, it writes the old one explicitly.</summary>
-    public static IReadOnlyList<UpgradeStep> Steps { get; } = [];
+    public const int Current = 2;
 
     /// <summary>The oldest version this AMPLE still reads.</summary>
     public const int Oldest = 1;
+
+    /// <summary>The version a song that does not say <c>ample N</c> is read as (owner, 2026-12-07: such songs were written before version 2, and keep playing as they did).</summary>
+    public const int Unstated = 1;
+
+    /// <summary>The block types whose drum grids changed in version 2.</summary>
+    private static readonly HashSet<string> GridTypes = new(StringComparer.Ordinal) { "drums", "drum-voice" };
+    private static readonly HashSet<string> DrumsType = new(StringComparer.Ordinal) { "drums" };
+    private static readonly HashSet<string> ClipType = new(StringComparer.Ordinal) { "midi-clip" };
+    private static readonly HashSet<string> TieTypes = new(StringComparer.Ordinal) { "sampler", "piano", "bass", "synth", "gm", "midi-render", "arpeggiator", "strum", "midi-humanize" };
+    private static readonly HashSet<string> LegacyTieTypes = new(StringComparer.Ordinal) { "synth", "gm", "midi-render" };
+    private static readonly HashSet<string> MeterTypes = new(StringComparer.Ordinal) { "midi-humanize", "quantize" };
+
+    /// <summary>
+    /// Gets the steps from one version to the next. Each step keeps the sound of the song: where a reading, a default or a name changed, it writes the old one explicitly.
+    /// A step only changes the values of parameters or adds parameters; it never moves a line, so a song built in memory keeps the lines of its text.
+    /// </summary>
+    public static IReadOnlyList<UpgradeStep> Steps { get; } =
+    [
+        new UpgradeStep(
+            1,
+            "A digit right after x, X, o or f in a drum grid is the strength of that step: x7 becomes xx7 (the same two steps)",
+            GridTypes,
+            b => GridTypes.Contains(b.Type) ? WithValues(b, p => p.Name is "pattern" or "patterns" ? DrumGrid.UpgradeGrids(p.Value)
+                : DrumHelpers.IsVoiceLine(p.Value) ? DrumGrid.UpgradeVoiceLine(p.Value) : p.Value) : b),
+        new UpgradeStep(
+            1,
+            "A drums block without kit plays ample-circuit; ample 1 played the sound of 0.1.32: the step writes kit " + DrumKitCatalog.Legacy,
+            DrumsType,
+            KeepOldDrumKit),
+        new UpgradeStep(
+            1,
+            "A fraction after a melody note is a note value (c4:1/8 is half a beat); ample 1 read it as one beat: the step writes melody-lengths " + ClipShorthand.LegacyLengths,
+            ClipType,
+            KeepOldMelodyLengths),
+        new UpgradeStep(
+            1,
+            "A 1.x compressor, chorus, gate or limiter refuses a value outside its range; ample 1 cut it to the nearest limit: the step writes that limit",
+            OldRanges.Types,
+            KeepOldRangeCut),
+        new UpgradeStep(
+            1,
+            "A sampler, a piano or a sample-set bass with slides joins the pieces of a note tied over a bar line, a synth (and a tied slide of gm and midi-render) "
+            + "also a piece a frame or two away, and an arpeggiator takes a tied note as one held note; ample 1 struck them again and gave every step of a tied piece "
+            + "the tie; a strum and a humanize leave a tied piece with its note, ample 1 moved it: the step writes ties restrike (synth, gm, midi-render: "
+            + "ties ample-legacy-v0.1.32; arpeggiator: ties join)",
+            TieTypes,
+            KeepTieRestrike) { Song = KeepTieRestrike },
+        new UpgradeStep(
+            1,
+            "Every template refuses a word that a choice does not take; ample 1 read it as 0.1.32 did: the step writes that choice",
+            OldChoices.Types,
+            KeepOldChoiceWords),
+        new UpgradeStep(
+            1,
+            "humanize and quantize keep a moved note inside the song's bar; ample 1 kept it inside four beats: the step writes meter ample-legacy-v0.1.32",
+            MeterTypes,
+            KeepFourBeatMeter) { Song = KeepFourBeatMeter },
+        new UpgradeStep(
+            1,
+            "strum and humanize in a note pipeline leave the piece of a tied note (;tie=) with its note; ample 1 moved it: the step writes ties=restrike into those steps",
+            ClipType,
+            KeepStepRestrike) { Song = KeepStepRestrike },
+        new UpgradeStep(
+            1,
+            "A drum voice that names itself in choke (crash:crash) cuts its own sound; ample 1 ignored that name in a kit: the step leaves it out",
+            DrumsType,
+            KeepKitWithoutSelfChoke),
+        new UpgradeStep(
+            1,
+            "The kits ample-circuit, 808 and 909 play their modern crash and ride in ample 2; ample 1 played the classic ones: the step writes the name "
+            + "classic after the kit (kit, fallback and the folders of map)",
+            GridTypes,
+            KeepClassicKitNames),
+    ];
+
+    // spec/drum-kits.json: a kit line without a name plays the name of the song's ample N; a block of an ample 1 song writes the name (and version) it played,
+    // wherever it names a table kit: kit (drums and drum-voice), fallback and the folders of map (drums; a drum-voice map is a note map)
+    private static BlockNode KeepClassicKitNames(BlockNode b)
+    {
+        if (!GridTypes.Contains(b.Type)) return b;
+        return WithValues(b, p => p.Name switch
+        {
+            "kit" => DrumKitCatalog.Explicit(p.Value, 1),
+            "fallback" when b.Type == "drums" => DrumKitCatalog.Explicit(p.Value, 1),
+            "map" when b.Type == "drums" => ClassicMap(p.Value),
+            _ => p.Value,
+        });
+    }
+
+    // kick:808/kick; crash:909/crash: the folder before the last slash of each rule
+    private static string ClassicMap(string value) =>
+        string.Join(';', value.Split(';').Select(rule =>
+        {
+            int colon = rule.IndexOf(':', StringComparison.Ordinal), slash = rule.LastIndexOf('/');
+            return colon <= 0 || slash <= colon ? rule : rule[..(colon + 1)] + DrumKitCatalog.Explicit(rule[(colon + 1)..slash], 1) + rule[slash..];
+        }));
+
+    // 0.1.32 moved the piece of a tied note like any other note in the strum and humanize steps of a note pipeline (ample 2 leaves it with its note); with the
+    // song known, only where a pipeline can read such a piece (SongFacts.MayHaveTiedPieces)
+    // a helper of the song with the name of a step is the helper's call: the step leaves it as it is
+    private static BlockNode KeepStepRestrike(BlockNode b, SongFacts song) => song.MayHaveTiedPieces ? KeepStepRestrike(b, song.Helpers) : b;
+
+    private static BlockNode KeepStepRestrike(BlockNode b) => KeepStepRestrike(b, new HashSet<string>());
+
+    private static BlockNode KeepStepRestrike(BlockNode b, IReadOnlySet<string> helpers) => b.Type != "midi-clip" ? b : WithValues(b, p =>
+    {
+        if (p.Name != "notes" || !NotePipeline.IsExpression(p.Value)) return p.Value;
+        string value = p.Value.Trim();
+        bool quoted = value.Length > 1 && value[0] == '"' && value[^1] == '"';
+        string written = NotePipeline.WithStepArgument(quoted ? p.Value.Trim()[1..^1] : p.Value, [.. StepTieTypes.Where(s => !helpers.Contains(s))], "ties", "restrike");
+        return quoted ? "\"" + written + "\"" : written;
+    });
+
+    private static readonly HashSet<string> StepTieTypes = new(StringComparer.Ordinal) { "strum", "humanize" };
+
+
+    // a kit (a folder, a set, a kit of voices) skipped a voice that names itself in choke before ample 2; the built-in sound of 0.1.32 always cut it,
+    // so a block that plays that sound keeps the name (this step runs after KeepOldDrumKit, which names the old sound where nothing else is written)
+    private static BlockNode KeepKitWithoutSelfChoke(BlockNode b)
+    {
+        if (b.Type != "drums") return b;
+        string kit = b.Parameters.LastOrDefault(p => p.Name == "kit")?.Value.Trim().Trim('"').Trim() ?? string.Empty;
+        bool set = b.Parameters.Any(p => p.Name == "set");
+        bool oldSound = !set && (kit.Length == 0 || kit == DrumKitCatalog.Legacy || DrumKitCatalog.LegacySpellings.Contains(kit, StringComparer.Ordinal));
+        return oldSound ? b : WithValues(b, p => p.Name == "choke" ? DrumChoke.WithoutSelf(p.Value) : p.Value);
+    }
+
+    // 0.1.32 held a humanized or quantized start below 4 beats whatever the meter (MidiEffects.LastBeat); the step keeps that for an ample 1 song
+    // with the song known, only where the song's bar is not four beats (in 4/4 both readings are the same, and the renderer reads ample 1 from the song)
+    private static BlockNode KeepFourBeatMeter(BlockNode b, SongFacts song) => song.FourBeats ? b : KeepFourBeatMeter(b);
+
+    private static BlockNode KeepFourBeatMeter(BlockNode b) =>
+        b.Parameters.Any(p => p.Name == "meter") ? b : WithParameters(b, [.. b.Parameters, new Parameter("meter", "ample-legacy-v0.1.32", b.Line)]);
+
+    // 0.1.32 had no strict choices: an unknown word was read as one of the choices (spec/old-choices.json); ample 2 refuses it (AMP2104)
+    // A comment at the end of the line is not part of the word and stays as written (shape linear  # c becomes shape lin  # c).
+    private static BlockNode KeepOldChoiceWords(BlockNode b) => WithValues(b, p =>
+    {
+        string code = Comments.WithoutTrailing(p.Value);
+        string word = code.Trim().Trim('"');
+        if (word.Length == 0 || word.Contains('(', StringComparison.Ordinal) || word.StartsWith("ctl:", StringComparison.Ordinal)) return p.Value;
+        bool quoted = code.TrimStart().StartsWith('"');
+        return OldChoices.ReadAs(b.Type, p.Name, word, b, quoted) is { } read && read != word ? read + p.Value[code.Length..] : p.Value;
+    });
+
+    // 0.1.32 struck every piece of a tied note again in a sampler and a piano (ample 2 joins them, default ties join), and a synth joined a piece only on the
+    // exact frame (ample 2 allows TieJoin.Frames, so a tie whose first piece starts off the grid sustains); a block that says nothing keeps the old reading.
+    // With the song known, only a block that a note tied over a bar line can reach (without ties both readings are the same); for the exact-frame word only
+    // a tie whose first piece starts after beat 1 of its bar (one that starts on beat 1 ends exactly on the bar line at any tempo and sample rate)
+    private static BlockNode KeepTieRestrike(BlockNode b, SongFacts song) =>
+        (LegacyTieTypes.Contains(b.Type) ? song.MayTieOffBeat(b) : song.MayTie(b)) ? KeepTieRestrike(b) : b;
+
+    private static BlockNode KeepTieRestrike(BlockNode b) =>
+        !TieTypes.Contains(b.Type) || b.Parameters.Any(p => p.Name == "ties")
+            ? b
+            : WithParameters(b, [.. b.Parameters, new Parameter("ties", TieWord(b.Type), b.Line)]);
+
+    // the word that keeps 0.1.32: the exact frame for a synth, gm or midi-render, the tie mark on every step for an arpeggiator, else a strike per piece
+    private static string TieWord(string type) => LegacyTieTypes.Contains(type) ? LegacyTies : type == "arpeggiator" ? "join" : "restrike";
+
+    /// <summary>The ties word of a synth that joins tied pieces only on the exact frame, as 0.1.32 (Ample.Audio TieJoin.Legacy).</summary>
+    public const string LegacyTies = "ample-legacy-v0.1.32";
+
+    // 0.1.32 cut a value of a 1.x dynamics block to its range (3f2c80f40, 199dc54c9, 77663b2ce made it the error AMP5351); the step writes the limit it played
+    private static BlockNode KeepOldRangeCut(BlockNode b)
+    {
+        if (!OldRanges.Apply(b)) return b;
+        IReadOnlyList<(string Name, double Min, double Max)> ranges = OldRanges.Of(b.Type);
+        return WithValues(b, p => ranges.FirstOrDefault(x => x.Name == p.Name) is { Name: not null } range ? OldRanges.Cut(p.Value, range.Min, range.Max) ?? p.Value : p.Value);
+    }
+
+    // a melody of a midi-clip with a fraction length (c4:1/8) read one beat in ample 1 (427ef966e); a fraction that is one beat either way (1/4) changes nothing
+    private static BlockNode KeepOldMelodyLengths(BlockNode b) =>
+        b.Type != "midi-clip"
+        || b.Parameters.Any(p => p.Name == "melody-lengths")
+        || !ClipShorthand.HasFractionLengths(b.Parameters.FirstOrDefault(p => p.Name == "melody")?.Value)
+            ? b
+            : WithParameters(b, [.. b.Parameters, new Parameter("melody-lengths", ClipShorthand.LegacyLengths, b.Line)]);
+
+    // a drums block that names no kit and no sample set played the built-in sound of 0.1.32 in ample 1 (ample 2: ample-circuit, AMP1127)
+    private static BlockNode KeepOldDrumKit(BlockNode b) =>
+        b.Type != "drums" || b.Parameters.Any(p => p.Name is "kit" or "set")
+            ? b
+            : WithParameters(b, [.. b.Parameters, new Parameter("kit", DrumKitCatalog.Legacy, b.Line)]);
 
     /// <summary>Whether <paramref name="version"/> is one this AMPLE knows.</summary>
     public static bool IsKnown(int version) => version >= Oldest && version <= Current;
 
     /// <summary>
-    /// The block types that changed after a song written for <paramref name="from"/>: the definition says so (<see cref="TemplateSpec.StableSince"/>), a step may add more. Blocks of those types are shown read-only (with their migrated values) until the song is migrated.
+    /// The version the blocks of <paramref name="doc"/> are in: the stated one (<see cref="Unstated"/> when the song says nothing),
+    /// or <see cref="Current"/> after <see cref="ForBuild"/>.
+    /// </summary>
+    public static int Of(AmpleDocument doc)
+    {
+        ArgumentNullException.ThrowIfNull(doc);
+        return doc.BlocksVersion ?? doc.Project?.Ample ?? Unstated;
+    }
+
+    /// <summary>The version the composition line of a song text states (<see cref="Unstated"/> when it states none or the text has no composition line).</summary>
+    /// <param name="songText">The text of the song.</param>
+    public static int OfText(string songText)
+    {
+        ArgumentNullException.ThrowIfNull(songText);
+        foreach (string raw in songText.Split('\n'))
+        {
+            string line = raw.Trim();
+            if (line.Length == 0 || line[0] == '#') continue;
+            return CompositionLine.Read(line)?.Ample is { } stated && int.TryParse(stated, NumberStyles.None, CultureInfo.InvariantCulture, out int n) ? n : Unstated;
+        }
+
+        return Unstated;
+    }
+
+    /// <summary>
+    /// What a writer of new text (the assistant) must know about a song of an older version: which forms read differently there, one line per step, and how to move
+    /// the song on first. Null for a song of the current version (review of #2021).
+    /// </summary>
+    /// <param name="songText">The text of the song.</param>
+    public static string? WritingNote(string songText)
+    {
+        int version = OfText(songText);
+        if (version >= Current) return null;
+        StringBuilder text = new();
+        text.Append(CultureInfo.InvariantCulture, $"The song is ample {version}; the current version is {Current}. These read differently in it:\n");
+        foreach (UpgradeStep step in Steps.Where(s => s.From >= version)) text.Append("- ").Append(step.Title).Append('\n');
+        foreach (string reading in TextReadings(version)) text.Append("- ").Append(reading).Append('\n');
+        text.Append(CultureInfo.InvariantCulture, $"Write new text as ample {version} reads it, or migrate the song first ");
+        text.Append(CultureInfo.InvariantCulture, $"(`ample migrate <file> --write`, the quick fix \"Migrate to ample {Current}\") and then write ample {Current}.\n");
+        return text.ToString();
+    }
+
+    // the readings of the text itself that changed with a version (not block steps: the migration writes them as text, AmpleMigration.Statements)
+    private static IEnumerable<string> TextReadings(int version)
+    {
+        if (version < Statements.BraceEndsFrom)
+        {
+            yield return "A } that closes a section ends the statement, so text after it on the line is read; ample 1 ignores that text";
+            yield return "Quotes around a value only group it and are taken off; ample 1 keeps them in a value a block hands on as written "
+                + "(mood-scene direction, plugin blocks)";
+            yield return "A free-text value (a text, a file path, a pattern) ends at a ; outside quotes; ample 1 reads the ; as part of the text";
+        }
+
+        if (version < DefaultKeyword.From)
+        {
+            yield return "name default is the template's default value, and default names no block or section; ample 1 reads default as a plain word";
+        }
+    }
+
+    /// <summary>The number of an <c>ample N</c> line of a module or component file (the line trimmed), or null when the line is not one.</summary>
+    /// <param name="line">The line, trimmed.</param>
+    public static int? FileLine(string line)
+    {
+        ArgumentNullException.ThrowIfNull(line);
+        Match m = FileLinePattern.Match(line);
+        return m.Success && int.TryParse(m.Groups[1].Value, NumberStyles.None, CultureInfo.InvariantCulture, out int n) ? n : null;
+    }
+
+    /// <summary>The version a module or component file states on its own <c>ample N</c> line (at the start of a line); a file without one is ample 1 (owner, V3 of #2021).</summary>
+    /// <param name="text">The text of the file.</param>
+    public static int OfFile(string text)
+    {
+        ArgumentNullException.ThrowIfNull(text);
+        foreach (string line in text.Split('\n'))
+            if (line.Length > 0 && line[0] == 'a' && FileLine(line.Trim()) is { } n) return n;
+        return Unstated;
+    }
+
+    private static readonly Regex FileLinePattern = new(@"^ample[ \t]+([0-9]{1,3})$", RegexOptions.None, TimeSpan.FromSeconds(1));
+
+    /// <summary>The version a song states, or <see cref="Unstated"/>.</summary>
+    public static int Of(ProjectInfo? project) => project?.Ample ?? Unstated;
+
+    /// <summary>
+    /// Whether the steps of ample 1 apply to a block: in 0.1.32 only trim had sections, so a block with sections (sampler 2.0, synth 2.0, drum voices,
+    /// effects with sections) was written after it and already means what ample 2 means. Its renderer reads it as ample 2 too (one rule for the steps,
+    /// the renderers and the check).
+    /// </summary>
+    /// <param name="block">The block.</param>
+    public static bool HasOldShape(BlockNode block) => block is not null && (block.Sections.Count == 0 || block.Type == "trim");
+
+    /// <summary>
+    /// The version a block is read as: the version of the module or component file it was written in (<see cref="BlockNode.AmpleVersion"/>), else the song's;
+    /// the current one for a block with sections (<see cref="HasOldShape"/>).
+    /// </summary>
+    /// <param name="block">The block.</param>
+    /// <param name="songVersion">The song's version.</param>
+    public static int OfBlock(BlockNode block, int songVersion) => HasOldShape(block) ? block.AmpleVersion ?? songVersion : Current;
+
+    /// <summary>
+    /// The song as the build and the players read it: an older song with its blocks carried to the current version (the text, the lines and the diagnostics stay as written).
+    /// A song that already is current comes back as it is; so does a document this already carried.
+    /// </summary>
+    /// <param name="doc">The parsed song.</param>
+    /// <param name="steps">The steps to use (the registered ones when null).</param>
+    public static AmpleDocument ForBuild(AmpleDocument doc, IReadOnlyList<UpgradeStep>? steps = null)
+    {
+        ArgumentNullException.ThrowIfNull(doc);
+        if (doc.BlocksVersion is not null) return doc;   // carried already
+        int from = Of(doc);
+        // a block from a module or component file follows that file's version, not the song's (owner, V3 of #2021)
+        if (from >= Current && doc.Blocks.All(b => OfBlock(b, from) >= Current)) return doc;
+        Dictionary<int, List<UpgradeStep>> runs = [];
+        List<UpgradeStep> RunFrom(int version) =>
+            runs.TryGetValue(version, out List<UpgradeStep>? run) ? run : runs[version] = [.. (steps ?? Steps).Where(s => s.From >= version).OrderBy(s => s.From)];
+        SongFacts facts = SongFacts.Of(doc.Project, doc.Blocks, doc.Helpers);
+        bool changed = false;
+        List<BlockNode> blocks = new(doc.Blocks.Count);
+        foreach (BlockNode block in doc.Blocks)
+        {
+            int version = OfBlock(block, from);
+            BlockNode upgraded = version >= Current ? block : UpgradeBlock(block, RunFrom(version), facts);
+            if (upgraded.AmpleVersion is not null and not Current)
+            {
+                // carried: the renderers read it as the current version (OfBlock), also in an older song whose blocks a request still reads as that song's
+                // version; null would make a module block of ample 2 in an ample 1 song read as ample 1 (review of #2031)
+                upgraded = WithParameters(upgraded, upgraded.Parameters);
+                upgraded.AmpleVersion = Current;
+            }
+
+            changed |= !ReferenceEquals(upgraded, block);
+            blocks.Add(upgraded);
+        }
+
+        return doc.WithBlocks(changed ? blocks : doc.Blocks, Current);
+    }
+
+    /// <summary>One block carried from <paramref name="from"/> to the current version.</summary>
+    /// <param name="block">The block.</param>
+    /// <param name="from">The version the song is written for.</param>
+    /// <param name="steps">The steps to use (the registered ones when null).</param>
+    /// <param name="song">The facts of the whole song; without them a step that depends on the song writes its word (the old sound in any song).</param>
+    public static BlockNode UpgradeBlock(BlockNode block, int from, IReadOnlyList<UpgradeStep>? steps = null, SongFacts? song = null) =>
+        UpgradeBlock(block, [.. (steps ?? Steps).Where(s => s.From >= from).OrderBy(s => s.From)], song);
+
+    private static BlockNode UpgradeBlock(BlockNode block, IReadOnlyList<UpgradeStep> run, SongFacts? song)
+    {
+        BlockNode result = block;
+        if (!HasOldShape(block)) return block;
+        foreach (UpgradeStep step in run)
+        {
+            if (!step.TouchedTypes.Contains(result.Type)) continue;
+            result = song is not null && step.Song is { } withSong ? withSong(result, song) : step.Block(result);
+        }
+
+        return result;
+    }
+
+    /// <summary>The block with the values <paramref name="value"/> gives; the same object when no value changes.</summary>
+    public static BlockNode WithValues(BlockNode block, Func<Parameter, string> value)
+    {
+        ArgumentNullException.ThrowIfNull(block);
+        ArgumentNullException.ThrowIfNull(value);
+        List<Parameter>? changed = null;
+        for (int i = 0; i < block.Parameters.Count; i++)
+        {
+            Parameter p = block.Parameters[i];
+            string next = value(p);
+            if (string.Equals(next, p.Value, StringComparison.Ordinal)) continue;
+            changed ??= [.. block.Parameters];
+            changed[i] = p with { Value = next };
+        }
+
+        return changed is null ? block : WithParameters(block, changed);
+    }
+
+    /// <summary>A copy of the block with other parameters (every other list and the header as they are): what a step returns when it adds a parameter.</summary>
+    public static BlockNode WithParameters(BlockNode block, IEnumerable<Parameter> parameters)
+    {
+        ArgumentNullException.ThrowIfNull(block);
+        ArgumentNullException.ThrowIfNull(parameters);
+        BlockNode copy = block.CopyHeader();
+        copy.Parts.AddRange(block.Parts);
+        copy.Flags.AddRange(block.Flags);
+        copy.Directives.AddRange(block.Directives);
+        copy.Froms.AddRange(block.Froms);
+        copy.ControlRefs.AddRange(block.ControlRefs);
+        copy.Parameters.AddRange(parameters);
+        return copy;
+    }
+
+    /// <summary>
+    /// The block types that changed after a song written for <paramref name="from"/>: the definition says so (<see cref="TemplateSpec.StableSince"/>), a step may add more.
     /// </summary>
     /// <param name="spec">The language data (the definitions of the built-in blocks).</param>
     /// <param name="from">The version the song was written for.</param>
@@ -46,27 +424,19 @@ public static class AmpleVersions
 
         return types;
     }
-
-    /// <summary>
-    /// Carries song text written for <paramref name="from"/> to the current version, step by step, and says which steps ran. The input is never changed; the caller decides whether the result is only built or also written (a migration).
-    /// </summary>
-    public static (string Text, IReadOnlyList<UpgradeStep> Applied) Upgrade(string text, int from, IReadOnlyList<UpgradeStep>? steps = null)
-    {
-        ArgumentNullException.ThrowIfNull(text);
-        List<UpgradeStep> applied = [];
-        foreach (UpgradeStep step in (steps ?? Steps).Where(s => s.From >= from).OrderBy(s => s.From))
-        {
-            text = step.Rewrite(text);
-            applied.Add(step);
-        }
-
-        return (text, applied);
-    }
 }
 
 /// <summary>One step from version <see cref="From"/> to <see cref="From"/> + 1.</summary>
 /// <param name="From">The version the step starts at.</param>
 /// <param name="Title">What the step changes, in a sentence (shown before a migration is done).</param>
-/// <param name="TouchedTypes">The block types the step changes.</param>
-/// <param name="Rewrite">The text transformation: pure, and the same sound before and after.</param>
-public sealed record UpgradeStep(int From, string Title, IReadOnlySet<string> TouchedTypes, Func<string, string> Rewrite);
+/// <param name="TouchedTypes">The block types the step changes (only blocks of these types are given to <paramref name="Block"/>).</param>
+/// <param name="Block">The change of one block: pure, the same sound before and after. It may change values and add parameters, not remove them;
+/// it returns the same object when nothing changes. The migration writes the changed values on their own lines and adds a line per added parameter.</param>
+public sealed record UpgradeStep(int From, string Title, IReadOnlySet<string> TouchedTypes, Func<BlockNode, BlockNode> Block)
+{
+    /// <summary>
+    /// The change of one block when the whole song is known (a migration, a build): it writes the old word only where the migrated song would otherwise sound
+    /// different (owner, 2026-12-07). Null when the step does not depend on the song.
+    /// </summary>
+    public Func<BlockNode, SongFacts, BlockNode>? Song { get; init; }
+}

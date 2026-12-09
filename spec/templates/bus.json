@@ -5,6 +5,11 @@
   "class": "stable",
   "version": "1.0",
   "dynamic": false,
+  "pulse": {
+    "realtimeClass": [
+      "live"
+    ]
+  },
   "plugin": null,
   "description": "A group fader: sums the tracks that connect to it (like a mixer) and has one gain and one mute for the whole scene. Put the rain, the pub and the music on their own bus.",
   "inputs": [
@@ -12,97 +17,177 @@
       "name": "audio1",
       "internalName": "in1",
       "type": "audio",
-      "required": false
+      "required": false,
+      "pulse": {
+        "role": "audio",
+        "range": "same",
+        "optional": true
+      }
     },
     {
       "name": "audio2",
       "internalName": "in2",
       "type": "audio",
-      "required": false
+      "required": false,
+      "pulse": {
+        "role": "audio",
+        "range": "same",
+        "optional": true
+      }
     },
     {
       "name": "audio3",
       "internalName": "in3",
       "type": "audio",
-      "required": false
+      "required": false,
+      "pulse": {
+        "role": "audio",
+        "range": "same",
+        "optional": true
+      }
     },
     {
       "name": "audio4",
       "internalName": "in4",
       "type": "audio",
-      "required": false
+      "required": false,
+      "pulse": {
+        "role": "audio",
+        "range": "same",
+        "optional": true
+      }
     },
     {
       "name": "audio5",
       "internalName": "in5",
       "type": "audio",
-      "required": false
+      "required": false,
+      "pulse": {
+        "role": "audio",
+        "range": "same",
+        "optional": true
+      }
     },
     {
       "name": "audio6",
       "internalName": "in6",
       "type": "audio",
-      "required": false
+      "required": false,
+      "pulse": {
+        "role": "audio",
+        "range": "same",
+        "optional": true
+      }
     },
     {
       "name": "audio7",
       "internalName": "in7",
       "type": "audio",
-      "required": false
+      "required": false,
+      "pulse": {
+        "role": "audio",
+        "range": "same",
+        "optional": true
+      }
     },
     {
       "name": "audio8",
       "internalName": "in8",
       "type": "audio",
-      "required": false
+      "required": false,
+      "pulse": {
+        "role": "audio",
+        "range": "same",
+        "optional": true
+      }
     },
     {
       "name": "audio9",
       "internalName": "in9",
       "type": "audio",
-      "required": false
+      "required": false,
+      "pulse": {
+        "role": "audio",
+        "range": "same",
+        "optional": true
+      }
     },
     {
       "name": "audio10",
       "internalName": "in10",
       "type": "audio",
-      "required": false
+      "required": false,
+      "pulse": {
+        "role": "audio",
+        "range": "same",
+        "optional": true
+      }
     },
     {
       "name": "audio11",
       "internalName": "in11",
       "type": "audio",
-      "required": false
+      "required": false,
+      "pulse": {
+        "role": "audio",
+        "range": "same",
+        "optional": true
+      }
     },
     {
       "name": "audio12",
       "internalName": "in12",
       "type": "audio",
-      "required": false
+      "required": false,
+      "pulse": {
+        "role": "audio",
+        "range": "same",
+        "optional": true
+      }
     },
     {
       "name": "audio13",
       "internalName": "in13",
       "type": "audio",
-      "required": false
+      "required": false,
+      "pulse": {
+        "role": "audio",
+        "range": "same",
+        "optional": true
+      }
     },
     {
       "name": "audio14",
       "internalName": "in14",
       "type": "audio",
-      "required": false
+      "required": false,
+      "pulse": {
+        "role": "audio",
+        "range": "same",
+        "optional": true
+      }
     },
     {
       "name": "audio15",
       "internalName": "in15",
       "type": "audio",
-      "required": false
+      "required": false,
+      "pulse": {
+        "role": "audio",
+        "range": "same",
+        "optional": true
+      }
     },
     {
       "name": "audio16",
       "internalName": "in16",
       "type": "audio",
-      "required": false
+      "required": false,
+      "pulse": {
+        "role": "audio",
+        "range": "same",
+        "optional": true
+      }
     }
   ],
   "outputs": [
@@ -178,7 +263,31 @@
       "unit": "dB",
       "min": -60,
       "max": 48,
+      "follows": "sample",
       "doc": "The level of the whole bus in decibels, after the sum of the inputs."
+    },
+    {
+      "name": "fader",
+      "automatable": true,
+      "type": "text",
+      "default": "100 %",
+      "kind": "number",
+      "unit": "%",
+      "min": 0,
+      "max": 100,
+      "doc": "A fader knob from 0 to 100 %, times gain. fader-curve says how the knob becomes a level. Can be a curve (auto, lfo, env) or a control: it moves in a straight line in knob space, at every sample. No fades.",
+      "follows": "sample"
+    },
+    {
+      "name": "fader-curve",
+      "type": "text",
+      "default": "linear",
+      "kind": "choice",
+      "options": [
+        "linear",
+        "nectar"
+      ],
+      "doc": "linear: the knob is the amplitude (50 % is -6 dB). nectar: (11^x - 1) / 10 with x the knob 0..1 (100 % is 0 dB, 42.2 % is -15.14 dB)."
     },
     {
       "name": "mute",

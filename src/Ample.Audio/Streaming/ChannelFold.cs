@@ -39,11 +39,28 @@ public static class ChannelFold
     public static IStreamingInstrument Wrap(IStreamingInstrument instrument, string mode)
     {
         ArgumentNullException.ThrowIfNull(instrument);
-        return mode == "mono" && instrument.Channels == 2 ? new MonoInstrument(instrument) : instrument;
+        if (mode != "mono" || instrument.Channels != 2) return instrument;
+        // a seekable twin stays seekable (the segment planner starts it inside its take): the fold has no state, so every call goes to the twin
+        return instrument is ISeekableInstrument seekable ? new MonoSeekableInstrument(seekable) : new MonoInstrument(instrument);
     }
 
-    private sealed class MonoInstrument(IStreamingInstrument inner) : IStreamingInstrument
+    private sealed class MonoSeekableInstrument(ISeekableInstrument inner) : MonoInstrument(inner), ISeekableInstrument
     {
+        public bool SkipTo(long frame) => inner.SkipTo(frame);
+
+        public bool HasNoState => inner.HasNoState;
+
+        public long[] SaveState() => inner.SaveState();
+
+        public void RestoreState(long[] values) => inner.RestoreState(values);
+
+        public long LongestHitFrames => inner.LongestHitFrames;
+    }
+
+    private class MonoInstrument(IStreamingInstrument inner) : IStreamingInstrument, IMeasuredInstrument
+    {
+        public IReadOnlyList<TwinMeasure> Measured => (inner as IMeasuredInstrument)?.Measured ?? [];
+
         public string BlockType => inner.BlockType;
 
         public int Channels => 1;
@@ -89,6 +106,12 @@ public static class ChannelFold
         {
             inner.Process(interleaved, frames, takeFrame);
             Fold(interleaved, frames);
+        }
+
+        public long KeyFrames
+        {
+            get => inner is IKeyedStreamingEffect keyed ? keyed.KeyFrames : -1;
+            set { if (inner is IKeyedStreamingEffect keyed) keyed.KeyFrames = value; }
         }
 
         public void Process(Span<int> interleaved, ReadOnlySpan<int> key, int frames, long takeFrame)

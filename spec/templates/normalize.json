@@ -5,6 +5,11 @@
   "class": "stable",
   "version": "1.0",
   "dynamic": false,
+  "pulse": {
+    "realtimeClass": [
+      "analysis"
+    ]
+  },
   "clientPreview": true,
   "plugin": null,
   "description": "Scales the sound to a target peak or a target integrated loudness (never past -0.1 dBFS): a very quiet recording needs no hand-found gain.",
@@ -65,6 +70,17 @@
       "max": 0,
       "doc": "The integrated loudness the sound is brought to in loudness mode.",
       "unit": "LUFS"
+    },
+    {
+      "name": "limit",
+      "type": "text",
+      "default": "off",
+      "kind": "choice",
+      "options": [
+        "off",
+        "on"
+      ],
+      "doc": "Loudness mode only. off: the peak (-0.1 dBFS) stops the gain, so a mix with high peaks stays below the target. on: a limiter (ceiling -0.1 dBFS) follows the gain and the gain is corrected until the target is reached or max_gain stops it."
     },
     {
       "name": "max_gain",

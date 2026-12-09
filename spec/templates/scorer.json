@@ -5,6 +5,11 @@
   "class": "stable",
   "version": "1.0",
   "dynamic": false,
+  "pulse": {
+    "realtimeClass": [
+      "analysis"
+    ]
+  },
   "plugin": "timing",
   "description": "Checks the timing of a recording with its own model (an opt-in plugin) and gives a score as data. It needs the timing plugin and takes audio.",
   "inputs": [

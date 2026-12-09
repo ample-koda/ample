@@ -1,0 +1,670 @@
+{
+  "doc": "The sound of an SFZ region on the sampler 2.0 (ID11): opcodes in, a flat list of what the voice has out. expect is null when the region has none of the voice (no filter, no pitch envelope, no LFO, no amplifier envelope, no velocity response); otherwise every key is checked (numbers within 1e-9): filter.<field> of the first filter, amp.<field> of the amplifier envelope, env1/env2.<field> of the adsr, lfo1/lfo2/lfo3.<field>, filters and mods counts, modN as source>destination:amount, velGain.<velocity> in Q15. Read by web/lib/test/sfz-voice.test.mjs and tests/Ample.Audio.Tests/SfzVoiceTests.cs.",
+  "cases": [
+    {
+      "name": "nothing written",
+      "opcodes": {},
+      "expect": null
+    },
+    {
+      "name": "a cutoff alone is a 12 dB low-pass",
+      "opcodes": {
+        "cutoff": 900
+      },
+      "expect": {
+        "filter.type": "lowpass",
+        "filter.slope": 12,
+        "filter.cutoff": 900,
+        "filter.env": 0,
+        "filters": 1,
+        "mods": 0
+      }
+    },
+    {
+      "name": "resonance, key and velocity tracking",
+      "opcodes": {
+        "cutoff": 1000,
+        "fil_type": "hpf_4p",
+        "resonance": 6,
+        "fil_keytrack": 50,
+        "fil_keycenter": 72,
+        "fil_veltrack": 2400,
+        "fil_gain": 30
+      },
+      "expect": {
+        "filter.type": "highpass",
+        "filter.slope": 24,
+        "filter.cutoff": 707.1067811865476,
+        "filter.resonance": 75.69761446326908,
+        "filter.keyTracking": 50,
+        "filter.velocity": 50,
+        "filter.gainDb": 24
+      }
+    },
+    {
+      "name": "a filter envelope fills env1 and the depth is a share of four octaves",
+      "opcodes": {
+        "cutoff": 500,
+        "fileg_attack": 0.05,
+        "fileg_sustain": 30,
+        "fileg_depth": 2400,
+        "fileg_release": 0.2
+      },
+      "expect": {
+        "filter.env": 1,
+        "filter.envelopeAmount": 50,
+        "env1.attack": 50,
+        "env1.sustain": 0.3,
+        "env1.decay": 0,
+        "env1.release": 200,
+        "env1.decayCurve": "linear"
+      }
+    },
+    {
+      "name": "an unknown filter type is no filter",
+      "opcodes": {
+        "cutoff": 500,
+        "fil_type": "xyz"
+      },
+      "expect": null
+    },
+    {
+      "name": "an amplifier envelope alone",
+      "opcodes": {
+        "ampeg_attack": 0.02,
+        "ampeg_hold": 0.1,
+        "ampeg_sustain": 40
+      },
+      "expect": {
+        "amp.attack": 20,
+        "amp.hold": 100,
+        "amp.sustain": 0.4,
+        "amp.release": 1,
+        "filters": 0
+      }
+    },
+    {
+      "name": "a pitch envelope routes env2 to the pitch in 48 semitones",
+      "opcodes": {
+        "pitcheg_depth": 300,
+        "pitcheg_decay": 0.3,
+        "pitcheg_sustain": 0
+      },
+      "expect": {
+        "env2.decay": 300,
+        "env2.sustain": 0,
+        "mods": 1,
+        "mod0": "env2>amp.pitch:0.0625"
+      }
+    },
+    {
+      "name": "the three LFOs",
+      "opcodes": {
+        "pitchlfo_freq": 5,
+        "pitchlfo_depth": 24,
+        "amplfo_freq": 4,
+        "amplfo_depth": 12,
+        "cutoff": 800,
+        "fillfo_freq": 3,
+        "fillfo_depth": 1200,
+        "fillfo_delay": 0.05,
+        "fillfo_fade": 0.1
+      },
+      "expect": {
+        "lfo1.rateHz": 5,
+        "lfo2.rateHz": 4,
+        "lfo3.rateHz": 3,
+        "lfo3.delayMs": 50,
+        "lfo3.fadeInMs": 100,
+        "lfo1.shape": "triangle",
+        "mods": 3,
+        "mod0": "lfo1>amp.pitch:0.005",
+        "mod1": "lfo2>amp.level:0.25",
+        "mod2": "lfo3>filter1.cutoff:0.125"
+      }
+    },
+    {
+      "name": "a filter LFO without a filter is left out",
+      "opcodes": {
+        "fillfo_freq": 3,
+        "fillfo_depth": 1200
+      },
+      "expect": null
+    },
+    {
+      "name": "amp_veltrack 0 is the same level for every velocity",
+      "opcodes": {
+        "amp_veltrack": 0
+      },
+      "expect": {
+        "velGain.1": 32768,
+        "velGain.127": 32768,
+        "velGain.64": 32768
+      }
+    },
+    {
+      "name": "amp_veltrack 50 is half way",
+      "opcodes": {
+        "amp_veltrack": 50
+      },
+      "expect": {
+        "velGain.0": 16384,
+        "velGain.127": 32768,
+        "velGain.64": 24641
+      }
+    },
+    {
+      "name": "amp_veltrack -100 turns the response over",
+      "opcodes": {
+        "amp_veltrack": -100
+      },
+      "expect": {
+        "velGain.0": 32768,
+        "velGain.127": 0
+      }
+    },
+    {
+      "name": "amp_velcurve points are interpolated",
+      "opcodes": {
+        "amp_velcurve_1": 0.2,
+        "amp_velcurve_127": 1
+      },
+      "expect": {
+        "velGain.1": 6554,
+        "velGain.127": 32768,
+        "velGain.64": 19661,
+        "velGain.0": 6554
+      }
+    },
+    {
+      "name": "an SFZ 2 LFO takes the next free slot and has pitch and volume targets",
+      "opcodes": {
+        "lfo01_freq": 5,
+        "lfo01_wave": 1,
+        "lfo01_pitch": 1200,
+        "lfo01_volume": -6,
+        "lfo01_delay": 0.1,
+        "lfo01_phase": 0.25
+      },
+      "expect": {
+        "lfo4.shape": "sine",
+        "lfo4.rateHz": 5,
+        "lfo4.delayMs": 100,
+        "lfo4.phase": 0.25,
+        "mods": 2,
+        "mod0": "lfo4>amp.pitch:0.25",
+        "mod1": "lfo4>sfz.amp.volume:-0.0416666666667"
+      }
+    },
+    {
+      "name": "SFZ 2 LFO waves 2 and 5 are pulses, 6 and 7 saws; the cutoff target needs a filter",
+      "opcodes": {
+        "cutoff": 800,
+        "lfo01_freq": 1,
+        "lfo01_wave": 2,
+        "lfo01_cutoff": 1200,
+        "lfo02_freq": 2,
+        "lfo02_wave": 5,
+        "lfo02_pitch": 100,
+        "lfo03_freq": 3,
+        "lfo03_wave": 7,
+        "lfo03_pitch": 100
+      },
+      "expect": {
+        "lfo4.shape": "pulse",
+        "lfo4.width": 0.75,
+        "lfo5.width": 0.125,
+        "lfo6.shape": "saw-down",
+        "mod0": "lfo4>filter1.cutoff:0.125",
+        "mods": 3
+      }
+    },
+    {
+      "name": "an SFZ 2 LFO with only a cutoff target and no filter is left out",
+      "opcodes": {
+        "lfo01_freq": 3,
+        "lfo01_cutoff": 600
+      },
+      "expect": null
+    },
+    {
+      "name": "an SFZ 2 envelope: points, a sustain point and a pitch and cutoff target",
+      "opcodes": {
+        "cutoff": 800,
+        "eg01_time1": 0.1,
+        "eg01_level1": 1,
+        "eg01_time2": 0.2,
+        "eg01_level2": 0.5,
+        "eg01_time3": 0.3,
+        "eg01_level3": 0,
+        "eg01_sustain": 2,
+        "eg01_pitch": 1200,
+        "eg01_cutoff": 2400
+      },
+      "expect": {
+        "env3.points": 4,
+        "env3.sustain": 2,
+        "env3.bipolar": "unipolar",
+        "env3.point0": "0:0",
+        "env3.point1": "100:1",
+        "env3.point2": "200:0.5",
+        "env3.point3": "300:0",
+        "mods": 2,
+        "mod0": "env3>amp.pitch:0.25",
+        "mod1": "env3>filter1.cutoff:0.25"
+      }
+    },
+    {
+      "name": "a negative level of an envelope makes it bipolar; a volume and pan target",
+      "opcodes": {
+        "eg02_time0": 0,
+        "eg02_level0": -1,
+        "eg02_time1": 1,
+        "eg02_level1": 1,
+        "eg02_volume": -12,
+        "eg02_pan": 50
+      },
+      "expect": {
+        "env3.bipolar": "bipolar",
+        "env3.point0": "0:0",
+        "env3.point1": "1000:1",
+        "mods": 2,
+        "mod0": "env3>sfz.amp.volume:-0.0833333333333",
+        "mod1": "env3>amp.pan:0.5"
+      }
+    },
+    {
+      "name": "a second filter and the bands eq1 and eq3 follow the first; cutoff2 is a target of an LFO",
+      "opcodes": {
+        "cutoff": 2000,
+        "cutoff2": 500,
+        "fil2_type": "hpf_2p",
+        "resonance2": 6,
+        "eq1_gain": 6,
+        "eq1_freq": 100,
+        "eq1_bw": 1,
+        "eq3_gain": -3,
+        "eq3_type": "hshelf",
+        "lfo01_freq": 2,
+        "lfo01_cutoff2": 1200
+      },
+      "expect": {
+        "filters": 4,
+        "filter2.type": "highpass",
+        "filter2.cutoff": 500,
+        "filter3.type": "peak",
+        "filter3.cutoff": 100,
+        "filter3.gainDb": 6,
+        "filter4.type": "highshelf",
+        "filter4.cutoff": 5000,
+        "filter4.gainDb": -3,
+        "mod0": "lfo4>filter2.cutoff:0.125"
+      }
+    },
+    {
+      "name": "an eq band without a gain and an envelope with only a cutoff2 target and no second filter add nothing",
+      "opcodes": {
+        "cutoff": 900,
+        "eq2_freq": 300,
+        "eg01_time1": 1,
+        "eg01_level1": 1,
+        "eg01_cutoff2": 600
+      },
+      "expect": {
+        "filters": 1,
+        "mods": 0
+      }
+    },
+    {
+      "name": "an envelope loops between egNN_loop and its sustain point, loop_count times in all",
+      "opcodes": {
+        "eg01_time1": 0.1,
+        "eg01_level1": 1,
+        "eg01_time2": 0.1,
+        "eg01_level2": 0.3,
+        "eg01_time3": 0.5,
+        "eg01_level3": 0,
+        "eg01_sustain": 2,
+        "eg01_loop": 1,
+        "eg01_loop_count": 3,
+        "eg01_pitch": 100
+      },
+      "expect": {
+        "env3.loop": "1:2",
+        "env3.sustain": 2,
+        "mod0": "env3>amp.pitch:0.0208333333333",
+        "env3.loopCount": 3
+      }
+    },
+    {
+      "name": "a loop without a sustain point after it is left out",
+      "opcodes": {
+        "eg01_time1": 0.1,
+        "eg01_level1": 1,
+        "eg01_time2": 0.1,
+        "eg01_level2": 0.3,
+        "eg01_loop": 1,
+        "eg01_pitch": 100
+      },
+      "expect": {
+        "env3.loop": "-1:-1"
+      }
+    },
+    {
+      "name": "resonance and resonance2 are targets of an LFO and an envelope",
+      "opcodes": {
+        "cutoff": 1000,
+        "resonance": 6,
+        "cutoff2": 2000,
+        "lfo01_freq": 2,
+        "lfo01_resonance": 6,
+        "eg01_time1": 1,
+        "eg01_level1": 1,
+        "eg01_resonance2": 10
+      },
+      "expect": {
+        "mods": 2,
+        "mod0": "lfo4>sfz.filter1.resonance:0.15",
+        "mod1": "env3>sfz.filter2.resonance:0.25"
+      }
+    },
+    {
+      "name": "amplitude is a target in percent",
+      "opcodes": {
+        "eg01_time1": 1,
+        "eg01_level1": 1,
+        "eg01_amplitude": 100
+      },
+      "expect": {
+        "mod0": "env3>sfz.amp.amplitude:1"
+      }
+    },
+    {
+      "name": "a band that is moved exists at a gain of 0 and takes gain, freq and bw targets",
+      "opcodes": {
+        "eq1_freq": 500,
+        "eq1_bw": 1,
+        "lfo01_freq": 2,
+        "lfo01_eq1gain": 6,
+        "lfo01_eq1freq": 500,
+        "lfo01_eq1bw": 1
+      },
+      "expect": {
+        "filters": 1,
+        "filter.gainDb": 0,
+        "filter.cutoff": 500,
+        "mods": 3,
+        "mod0": "lfo4>sfz.filter1.freq:0.05",
+        "mod1": "lfo4>sfz.filter1.bw:0.25",
+        "mod2": "lfo4>filter1.gain:0.25"
+      }
+    },
+    {
+      "name": "eqN_vel2gain and eqN_vel2freq move the band with the velocity",
+      "opcodes": {
+        "eq1_gain": 3,
+        "eq1_freq": 500,
+        "eq1_vel2gain": 6,
+        "eq1_vel2freq": 500
+      },
+      "expect": {
+        "mods": 2,
+        "mod0": "velocity>filter1.gain:0.25",
+        "mod1": "velocity>sfz.filter1.freq:0.05"
+      }
+    },
+    {
+      "name": "a band that only an LFO moves gets a flat band",
+      "opcodes": {
+        "cutoff": 900,
+        "lfo01_freq": 2,
+        "lfo01_eq2gain": 6
+      },
+      "expect": {
+        "filters": 2,
+        "filter2.type": "peak",
+        "filter2.gainDb": 0,
+        "mods": 1,
+        "mod0": "lfo4>filter2.gain:0.25"
+      }
+    },
+    {
+      "name": "cutoff moved by a controller",
+      "opcodes": {
+        "cutoff": 1000,
+        "cutoff_oncc74": 2400
+      },
+      "warnings": 0,
+      "expect": {
+        "mods": 1,
+        "mod0": "cc74>filter1.cutoff:0.25"
+      }
+    },
+    {
+      "name": "pitch, volume and pan moved by controllers",
+      "opcodes": {
+        "cutoff": 1000,
+        "pitch_oncc1": 100,
+        "tune_oncc2": 50,
+        "volume_oncc7": -12,
+        "gain_oncc11": 6,
+        "pan_oncc10": 50
+      },
+      "expect": {
+        "mods": 5,
+        "mod0": "cc1>amp.pitch:0.0208333333333",
+        "mod1": "cc7>sfz.amp.volume:-0.0833333333333",
+        "mod2": "cc10>amp.pan:0.5",
+        "mod3": "cc2>amp.pitch:0.0104166666667",
+        "mod4": "cc11>sfz.amp.volume:0.0416666666667"
+      }
+    },
+    {
+      "name": "smoothing, step and a built-in curve of a controller",
+      "opcodes": {
+        "cutoff": 1000,
+        "cutoff_oncc74": 1200,
+        "cutoff_smoothcc74": 20,
+        "cutoff_stepcc74": 8,
+        "cutoff_curvecc74": 2
+      },
+      "expect": {
+        "mods": 1,
+        "mod0": "cc74>filter1.cutoff:0.125 smooth=20 step=8 table=1,0.496063,0"
+      }
+    },
+    {
+      "name": "a curve block of the file",
+      "opcodes": {
+        "cutoff": 1000,
+        "cutoff_oncc74": 1200,
+        "cutoff_curvecc74": 7
+      },
+      "curveText": "<curve> curve_index=7 v000=0 v064=0.25 v127=1",
+      "warnings": 0,
+      "expect": {
+        "mods": 1,
+        "mod0": "cc74>filter1.cutoff:0.125 table=0,0.25,1"
+      }
+    },
+    {
+      "name": "the built-in curves 4, 5 and 6",
+      "opcodes": {
+        "cutoff": 1000,
+        "cutoff_oncc74": 1200,
+        "cutoff_curvecc74": 6,
+        "resonance_oncc1": 6,
+        "resonance_curvecc1": 5,
+        "pan_oncc10": 50,
+        "pan_curvecc10": 4
+      },
+      "expect": {
+        "mods": 3,
+        "mod0": "cc74>filter1.cutoff:0.125 table=1,0.704317,0",
+        "mod1": "cc1>sfz.filter1.resonance:0.15 table=0,0.709885,1",
+        "mod2": "cc10>amp.pan:0.5 table=0,0.253953,1"
+      }
+    },
+    {
+      "name": "controllers that move the times and the sustain of the envelopes",
+      "opcodes": {
+        "ampeg_attack": 0.01,
+        "ampeg_attack_oncc5": 0.5,
+        "ampeg_release_oncc5": 1,
+        "ampeg_sustain_oncc11": -50,
+        "ampeg_sustain_stepcc11": 8,
+        "fil_type": "lpf_2p",
+        "cutoff": 1000,
+        "fileg_depth": 1200,
+        "fileg_decay_oncc1": 2,
+        "fileg_decay_curvecc1": 2,
+        "pitcheg_depth": 100,
+        "pitcheg_attack_oncc1": 0.25
+      },
+      "expect": {
+        "moves": 5,
+        "move0": "0.attack<cc5:500",
+        "move1": "0.sustain<cc11:-0.5 step=8",
+        "move2": "0.release<cc5:1000",
+        "move3": "1.decay<cc1:2000 table=1,0.496063,0",
+        "move4": "2.attack<cc1:250"
+      }
+    },
+    {
+      "name": "controllers that move the times and the levels of an eg envelope",
+      "opcodes": {
+        "eg01_time1": 0.1,
+        "eg01_level1": 1,
+        "eg01_time2": 0.2,
+        "eg01_level2": 0,
+        "eg01_time1_oncc1": 0.5,
+        "eg01_level2_oncc2": 0.5,
+        "eg01_pitch": 100,
+        "eg01_sustain": 1
+      },
+      "expect": {
+        "moves": 2,
+        "move0": "3.time1<cc1:500",
+        "move1": "3.level2<cc2:0.5"
+      }
+    },
+    {
+      "name": "a curve that is neither built in nor in the file",
+      "opcodes": {
+        "cutoff": 1000,
+        "cutoff_oncc74": 1200,
+        "cutoff_curvecc74": 9
+      },
+      "warnings": 1,
+      "expect": {
+        "mods": 1,
+        "mod0": "cc74>filter1.cutoff:0.125"
+      }
+    },
+    {
+      "name": "values of a controller the clip does not write",
+      "opcodes": {
+        "cutoff": 1000,
+        "cutoff_oncc74": 1200,
+        "set_cc74": 64,
+        "set_hdcc1": 0.25
+      },
+      "expect": {
+        "mods": 1,
+        "cc.default.74": 0.5039370078740157,
+        "cc.default.1": 0.25
+      }
+    },
+    {
+      "name": "a band that only a controller moves",
+      "opcodes": {
+        "eq1_freq": 800,
+        "eq1gain_oncc74": 6,
+        "eq1freq_oncc1": 2000
+      },
+      "expect": {
+        "filters": 1,
+        "mods": 2,
+        "mod0": "cc1>sfz.filter1.freq:0.2",
+        "mod1": "cc74>filter1.gain:0.25"
+      }
+    },
+    {
+      "name": "resonance and amplitude moved by controllers",
+      "opcodes": {
+        "cutoff": 1000,
+        "resonance_oncc1": 12,
+        "amplitude_oncc7": -50
+      },
+      "expect": {
+        "mods": 2,
+        "mod0": "cc1>sfz.filter1.resonance:0.3",
+        "mod1": "cc7>sfz.amp.amplitude:-0.5"
+      }
+    },
+    {
+      "name": "the depth of an LFO moved by a controller",
+      "opcodes": {
+        "pitchlfo_freq": 5,
+        "pitchlfo_depth_oncc1": 100,
+        "amplfo_freq": 4,
+        "amplfo_depth": 2,
+        "amplfo_depthcc2": 3
+      },
+      "expect": {
+        "mods": 3,
+        "mod0": "lfo1>amp.pitch:0.0208333333333 via=cc1",
+        "mod1": "lfo2>amp.level:0.0416666666667",
+        "mod2": "lfo2>amp.level:0.0625 via=cc2"
+      }
+    },
+    {
+      "name": "a target of an LFO moved by a controller",
+      "opcodes": {
+        "lfo01_freq": 3,
+        "lfo01_pitch_oncc1": 50,
+        "lfo01_cutoff": 100,
+        "cutoff": 800
+      },
+      "expect": {
+        "mods": 2,
+        "mod0": "lfo4>filter1.cutoff:0.0104166666667",
+        "mod1": "lfo4>amp.pitch:0.0104166666667 via=cc1"
+      }
+    },
+    {
+      "name": "the depth of the filter and pitch envelopes moved by controllers",
+      "opcodes": {
+        "cutoff": 800,
+        "fileg_attack": 0.1,
+        "fileg_depth_oncc1": 2400,
+        "pitcheg_attack": 0.1,
+        "pitcheg_depth_oncc2": 1200
+      },
+      "expect": {
+        "mods": 2,
+        "mod0": "env2>amp.pitch:0.25 via=cc2",
+        "mod1": "env1>filter1.cutoff:0.25 via=cc1"
+      }
+    },
+    {
+      "name": "a controller on the cutoff of a region without a filter",
+      "opcodes": {
+        "cutoff_oncc74": 1200
+      },
+      "warnings": 1,
+      "expect": null
+    },
+    {
+      "name": "the older name of a controller opcode",
+      "opcodes": {
+        "cutoff": 900,
+        "cutoff_cc5": 1200
+      },
+      "expect": {
+        "mods": 1,
+        "mod0": "cc5>filter1.cutoff:0.125"
+      }
+    }
+  ]
+}

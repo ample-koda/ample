@@ -1,28 +1,54 @@
 namespace Ample.Language.Tests;
 
-/// <summary>The AMPLE version a song (or a block) says it was written for, and the registry of upgrade steps.</summary>
+/// <summary>The AMPLE version a song says it was written for, the registry of upgrade steps, the in-memory upgrade and the migration (issue 1837: ample 2).</summary>
 public sealed class AmpleVersionTests
 {
+    private const string Drums1 = "composition \"x\" { ample 1  tempo 100  master-seed 1 }\n\ndrums d at 1 for 1 {\n  kit ample-legacy-v0.1.32\n  pattern \"kick:x7..X9..o3.. snare:....x...\"\n}\n";
+
     private static AmpleDocument Parse(string text) => Parser.Parse(text, Corpus.Spec);
 
+    private static HashSet<string> Types(params string[] names) => new(names, StringComparer.Ordinal);
+
+    // a step that writes a kit into a drums block without one (the shape of a future step)
+    private static BlockNode WithKit(BlockNode b, string kit) =>
+        b.Parameters.Any(p => p.Name == "kit") ? b : AmpleVersions.WithParameters(b, [.. b.Parameters, new Parameter("kit", kit, b.Line)]);
+
     [Fact]
-    public void A_song_without_a_version_is_read_as_the_current_one_and_gets_an_info_with_a_quick_fix()
+    public void A_song_without_a_version_is_read_as_ample_1_and_gets_an_info_that_migrates_it()
     {
         AmpleDocument doc = Parse("composition \"x\" { tempo 100  master-seed 1 }\n");
         Assert.Null(doc.Project!.Ample);
+        Assert.Equal(1, AmpleVersions.Of(doc));
         Diagnostic hint = Assert.Single(doc.Diagnostics, d => d.Code == "AMP1118");
         Assert.Equal(Severity.Info, hint.Severity);
-        Assert.NotNull(hint.Fix);
+        Assert.Contains("read as AMPLE 1", hint.Message, StringComparison.Ordinal);
+        Assert.Equal("Migrate to ample 2", hint.Fix!.Label);
+        Assert.Equal("composition \"x\" { ample 2  tempo 100  master-seed 1 }", hint.Fix.Text);
+        Assert.Equal("Add ample 1", Assert.Single(hint.Alternatives!).Label);
         Assert.DoesNotContain(doc.Diagnostics, d => d.Severity == Severity.Error);
     }
 
     [Fact]
-    public void A_song_that_states_the_current_version_has_no_hint()
+    public void A_song_that_states_a_version_that_reads_the_same_has_no_hint()
     {
-        AmpleDocument doc = Parse("composition \"x\" { ample 1  tempo 100  master-seed 1 }\n");
-        Assert.Equal(1, doc.Project!.Ample);
-        Assert.Equal(100, doc.Project.Tempo);
-        Assert.DoesNotContain(doc.Diagnostics, d => d.Code is "AMP1118" or "AMP1119");
+        Assert.DoesNotContain(Parse("composition \"x\" { ample 2  tempo 100  master-seed 1 }\n").Diagnostics, d => d.Code is "AMP1118" or "AMP1119" or "AMP1133");
+        AmpleDocument one = Parse("composition \"x\" { ample 1  tempo 100  master-seed 1 }\n\ndrums d at 1 for 1 {\n  kit ample-circuit classic\n  pattern \"kick:x...x...\"\n}\n");
+        Assert.Equal(1, one.Project!.Ample);
+        Assert.DoesNotContain(one.Diagnostics, d => d.Code is "AMP1118" or "AMP1119" or "AMP1133");
+    }
+
+    [Fact]
+    public void An_ample_1_song_whose_grid_reads_differently_now_is_offered_the_migration()
+    {
+        AmpleDocument doc = Parse(Drums1);
+        Diagnostic offer = Assert.Single(doc.Diagnostics, d => d.Code == "AMP1133");
+        Assert.Equal(Severity.Info, offer.Severity);
+        Assert.Equal(1, offer.Line);
+        Assert.Equal("Migrate to ample 2", offer.Fix!.Label);
+        Assert.True(offer.Fix.Risky);   // it spans the song, so "Fix all" leaves it out
+        Assert.Equal(7, offer.Fix.EndLine);   // to the end of the text: line 7 is the empty line after the last newline
+        Assert.Contains("pattern \"kick:xx7..Xx9..ox3.. snare:....x...\"", offer.Fix.Text, StringComparison.Ordinal);
+        Assert.StartsWith("composition \"x\" { ample 2  tempo 100", offer.Fix.Text, StringComparison.Ordinal);
     }
 
     [Theory]
@@ -58,9 +84,10 @@ public sealed class AmpleVersionTests
         Assert.All(Corpus.Spec.Templates.Values, t => Assert.True(t.StableSince is >= 1 and <= AmpleVersions.Current, t.Id));
         Assert.Empty(AmpleVersions.StaleTypes(Corpus.Spec, AmpleVersions.Current));
         // a definition that changed after a song's version makes its blocks stale
-        UpgradeStep step = new(1, "x", new HashSet<string>(StringComparer.Ordinal) { "synth" }, t => t);
+        UpgradeStep step = new(1, "x", Types("synth"), b => b);
         Assert.Contains("synth", AmpleVersions.StaleTypes(Corpus.Spec, 1, [step]));
         Assert.DoesNotContain("synth", AmpleVersions.StaleTypes(Corpus.Spec, 2, [step]));
+        Assert.Contains("drums", AmpleVersions.StaleTypes(Corpus.Spec, 1));   // the drum grid step of ample 2
     }
 
     [Fact]
@@ -74,33 +101,35 @@ public sealed class AmpleVersionTests
     }
 
     [Fact]
-    public void The_registry_carries_a_song_through_its_steps_in_order_and_names_the_block_types_they_touch()
+    public void The_build_reads_the_blocks_of_an_ample_1_song_carried_to_ample_2_and_the_text_stays()
     {
-        HashSet<string> synth = new(StringComparer.Ordinal) { "synth" };
-        HashSet<string> delay = new(StringComparer.Ordinal) { "delay" };
-        UpgradeStep one = new(1, "synth gain was renamed", synth, t => t.Replace("level", "gain", StringComparison.Ordinal));
-        UpgradeStep two = new(2, "delay keeps its old feedback", delay, t => t + "# step two\n");
-        UpgradeStep[] steps = [two, one];
-
-        (string text, IReadOnlyList<UpgradeStep> applied) = AmpleVersions.Upgrade("level 3\n", 1, steps);
-        Assert.Equal("gain 3\n# step two\n", text);
-        Assert.Equal([1, 2], applied.Select(s => s.From));
-
-        (string fromTwo, IReadOnlyList<UpgradeStep> onlyTwo) = AmpleVersions.Upgrade("level 3\n", 2, steps);
-        Assert.Equal("level 3\n# step two\n", fromTwo);
-        Assert.Single(onlyTwo);
-
-        Assert.Equal(["delay", "synth"], AmpleVersions.TouchedTypes(1, steps).Order());
-        Assert.Equal(["delay"], AmpleVersions.TouchedTypes(2, steps).Order());
-        Assert.Empty(AmpleVersions.TouchedTypes(3, steps));
+        AmpleDocument doc = Parse(Drums1);
+        Assert.Equal("\"kick:x7..X9..o3.. snare:....x...\"", doc.Blocks.Single().Parameters.Single(p => p.Name == "pattern").Value);
+        AmpleDocument built = AmpleVersions.ForBuild(doc);
+        Assert.Equal("\"kick:xx7..Xx9..ox3.. snare:....x...\"", built.Blocks.Single().Parameters.Single(p => p.Name == "pattern").Value);
+        Assert.Equal(2, AmpleVersions.Of(built));
+        Assert.Same(built, AmpleVersions.ForBuild(built));   // never twice: x7 would become xxx7
+        Assert.Equal(doc.Text, built.Text);
+        Assert.Equal(doc.Diagnostics, built.Diagnostics);
+        AmpleDocument current = Parse(Drums1.Replace("ample 1", "ample 2", StringComparison.Ordinal));
+        Assert.Same(current, AmpleVersions.ForBuild(current));
     }
 
     [Fact]
-    public void Nothing_is_upgraded_for_a_song_that_already_is_current()
+    public void The_steps_run_in_order_on_the_block_types_they_name()
     {
-        (string text, IReadOnlyList<UpgradeStep> applied) = AmpleVersions.Upgrade("anything\n", AmpleVersions.Current);
-        Assert.Equal("anything\n", text);
-        Assert.Empty(applied);
+        UpgradeStep one = new(1, "level is gain", Types("synth"), b => AmpleVersions.WithValues(b, p => p.Name == "level" ? p.Value + "dB" : p.Value));
+        UpgradeStep two = new(2, "drums keep their kit", Types("drums"), b => WithKit(b, "old"));
+        UpgradeStep[] steps = [two, one];
+        BlockNode synth = new() { Type = "synth", Name = "s", Line = 2 };
+        synth.Parameters.Add(new Parameter("level", "3", 3));
+        BlockNode drums = new() { Type = "drums", Name = "d", Line = 5 };
+        Assert.Equal("3dB", AmpleVersions.UpgradeBlock(synth, 1, steps).Parameters.Single().Value);
+        Assert.Same(synth, AmpleVersions.UpgradeBlock(synth, 2, steps));
+        Assert.Equal("old", AmpleVersions.UpgradeBlock(drums, 1, steps).Parameters.Single(p => p.Name == "kit").Value);
+        Assert.Equal(["drums", "synth"], AmpleVersions.TouchedTypes(1, steps).Order());
+        Assert.Equal(["drums"], AmpleVersions.TouchedTypes(2, steps).Order());
+        Assert.Empty(AmpleVersions.TouchedTypes(3, steps));
     }
 
     [Fact]
@@ -108,24 +137,39 @@ public sealed class AmpleVersionTests
     {
         const string old = "composition \"x\" { tempo 100  master-seed 1 }\n# keep me\n";
         SongMigrationPlan plan = AmpleMigration.Plan(old, Corpus.Spec);
+        Assert.Equal(1, plan.From);
         Assert.Equal(AmpleVersions.Current, plan.To);
-        Assert.Equal("composition \"x\" { ample 1  tempo 100  master-seed 1 }\n# keep me\n", plan.Text);
+        Assert.Equal("composition \"x\" { ample 2  tempo 100  master-seed 1 }\n# keep me\n", plan.Text);
         LineChange change = Assert.Single(plan.Changes);
         Assert.Equal(1, change.Line);
-        Assert.Contains("# keep me", plan.Text, StringComparison.Ordinal);
 
         SongMigrationPlan again = AmpleMigration.Plan(plan.Text, Corpus.Spec);
         Assert.False(again.Changed);
     }
 
     [Fact]
-    public void A_migration_runs_the_steps_from_the_version_of_the_song()
+    public void A_migration_writes_the_drum_grids_of_an_ample_1_song_for_ample_2_and_reads_the_same()
     {
-        UpgradeStep step = new(1, "level is called gain now", new HashSet<string>(StringComparer.Ordinal) { "synth" }, t => t.Replace("level", "gain", StringComparison.Ordinal));
-        const string old = "composition \"x\" { ample 1  tempo 100  master-seed 1 }\n# level\n";
-        SongMigrationPlan plan = AmpleMigration.Plan(old, Corpus.Spec, [step]);
-        Assert.Equal([1], plan.Steps.Select(s => s.From));
-        Assert.Contains("# gain", plan.Text, StringComparison.Ordinal);
-        Assert.Single(plan.Changes);
+        SongMigrationPlan plan = AmpleMigration.Plan(Drums1, Corpus.Spec);
+        Assert.Equal([1], plan.Steps.Select(s => s.From).Distinct());
+        Assert.Equal(Drums1.Replace("ample 1", "ample 2", StringComparison.Ordinal).Replace("kick:x7..X9..o3..", "kick:xx7..Xx9..ox3..", StringComparison.Ordinal), plan.Text);
+        Assert.Equal(2, plan.Changes.Count);
+        // the migrated song is read by the build exactly as the old one
+        Parameter Built(string text) => AmpleVersions.ForBuild(Parse(text)).Blocks.Single().Parameters.Single(p => p.Name == "pattern");
+        // ample 2 takes the quotes off a value (ample 1 keeps them, and the grid reader trims them)
+        Assert.Equal(Built(Drums1).Value.Trim('"'), Built(plan.Text).Value);
+        Assert.DoesNotContain(Parse(plan.Text).Diagnostics, d => d.Code is "AMP1118" or "AMP1133");
+        // the quick fix writes the same text as `ample migrate`
+        Fix fix = Parse(Drums1).Diagnostics.Single(d => d.Code == "AMP1133").Fix!;
+        Assert.Equal(plan.Text, fix.Text);
+    }
+
+    [Fact]
+    public void A_migration_adds_a_parameter_on_a_line_of_its_own_after_the_header()
+    {
+        UpgradeStep kit = new(1, "drums keep their kit", Types("drums"), b => WithKit(b, "ample-legacy-v0.1.32"));
+        const string old = "composition \"x\" { ample 1  tempo 100  master-seed 1 }\n\ndrums d at 1 for 1 {\n    pattern \"kick:x...\"\n}\n";
+        SongMigrationPlan plan = AmpleMigration.Plan(old, Corpus.Spec, [kit]);
+        Assert.Equal("composition \"x\" { ample 2  tempo 100  master-seed 1 }\n\ndrums d at 1 for 1 {\n    kit ample-legacy-v0.1.32\n    pattern \"kick:x...\"\n}\n", plan.Text);
     }
 }

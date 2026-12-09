@@ -19,7 +19,14 @@ namespace Ample.Language;
 /// <param name="Slide">Slide flag.</param>
 /// <param name="Port">Portamento in ms.</param>
 /// <param name="Bend">Bend in cents.</param>
-public sealed record SemNote(long Start, long Length, int Pitch, int Velocity, int Channel, int Bank, int Program, int Pan, int Fine, int Rel, int Cut, int Slide, int Port, int Bend)
+/// <param name="X">Expression X in percent.</param>
+/// <param name="Y">Expression Y in percent.</param>
+/// <param name="Pressure">Pressure in percent.</param>
+/// <param name="Timbre">Timbre in percent (50 is the middle).</param>
+/// <param name="Gain">Level in tenths of a dB.</param>
+/// <param name="Curves">The curve marks as written (see <see cref="NoteCurves"/>), or empty.</param>
+public sealed record SemNote(long Start, long Length, int Pitch, int Velocity, int Channel, int Bank, int Program, int Pan, int Fine, int Rel, int Cut, int Slide, int Port, int Bend,
+    int X = 0, int Y = 0, int Pressure = 0, int Timbre = 50, int Gain = 0, string Curves = "")
 {
     /// <summary>Gets the compact text of the note (bar:beat:length:pitch:velocity and the settings that are not the default).</summary>
     public string Text()
@@ -35,10 +42,16 @@ public sealed record SemNote(long Start, long Length, int Pitch, int Velocity, i
         if (Slide != 0) sb.Append(";slide=1");
         if (Port != 0) sb.Append(CultureInfo.InvariantCulture, $";port={Port}");
         if (Bend != 0) sb.Append(CultureInfo.InvariantCulture, $";bend={Bend}");
+        if (X != 0) sb.Append(CultureInfo.InvariantCulture, $";x={X}");
+        if (Y != 0) sb.Append(CultureInfo.InvariantCulture, $";y={Y}");
+        if (Pressure != 0) sb.Append(CultureInfo.InvariantCulture, $";pressure={Pressure}");
+        if (Timbre != 50) sb.Append(CultureInfo.InvariantCulture, $";timbre={Timbre}");
+        if (Gain != 0) sb.Append(CultureInfo.InvariantCulture, $";gain={Gain}");
+        sb.Append(Curves);
         return sb.ToString();
     }
 
-    private string Key => FormattableString.Invariant($"{Pitch}|{Velocity}|{Channel}|{Bank}|{Program}|{Pan}|{Fine}|{Rel}|{Cut}|{Slide}|{Port}|{Bend}");
+    private string Key => FormattableString.Invariant($"{Pitch}|{Velocity}|{Channel}|{Bank}|{Program}|{Pan}|{Fine}|{Rel}|{Cut}|{Slide}|{Port}|{Bend}|{X}|{Y}|{Pressure}|{Timbre}|{Gain}|{Curves}");
 
     internal string GroupKey() => Key;
 }
@@ -83,7 +96,8 @@ public static class NoteSemantics
         foreach ((StructuredMidiNote n, int offset) in pieces.OrderBy(x => x.Note.Bar + x.BarOffset).ThenBy(x => x.Note.BeatTicks * 1_000_000L / x.Note.TicksPerQuarter).ThenBy(x => x.Note.Pitch))
         {
             long start = (((long)n.Bar + offset - 1) * 4_000_000L) + Round(n.BeatTicks, n.TicksPerQuarter), length = Math.Max(1, Round(n.LengthTicks, n.TicksPerQuarter));
-            SemNote note = new(start, length, n.Pitch, n.Velocity, n.Channel, n.Bank, n.Program, n.Pan, n.Fine, n.Rel, n.Cut, n.Slide, n.Port, n.Bend);
+            SemNote note = new(start, length, n.Pitch, n.Velocity, n.Channel, n.Bank, n.Program, n.Pan, n.Fine, n.Rel, n.Cut, n.Slide, n.Port, n.Bend,
+                n.X, n.Y, n.Pressure, n.Timbre, n.Gain, n.Curves);
             if (n.TieId >= 0 && open.TryGetValue((n.TieId, n.Pitch, n.Channel), out int at) && Math.Abs(result[at].Start + result[at].Length - start) <= Tolerance)
             {
                 result[at] = result[at] with { Length = (start + length) - result[at].Start };

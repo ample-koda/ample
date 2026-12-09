@@ -8,7 +8,16 @@ namespace Ample.Audio.Streaming;
 /// <param name="SongRate">The rate the build renders at.</param>
 /// <param name="DeviceRate">The rate the take is played at (frames handed to the twin count at this rate).</param>
 /// <param name="BeatsPerBar">The beats of a bar (a note value of a synced delay is a part of a whole note of four beats).</param>
-public sealed record StreamTiming(int FirstBar, int SamplesPerBar, int SongRate, int DeviceRate, double BeatsPerBar = 4)
+/// <param name="AmpleVersion">The AMPLE version of the song (an ample 1 song keeps the readings of 0.1.32; issue 1837).</param>
+/// <param name="FloatTakes">The song asks for float takes (<c>takes float</c>): the live chain carries floats where the build keeps a float take.</param>
+public sealed record StreamTiming(
+    int FirstBar,
+    int SamplesPerBar,
+    int SongRate,
+    int DeviceRate,
+    double BeatsPerBar = 4,
+    int AmpleVersion = Ample.Language.AmpleVersions.Current,
+    bool FloatTakes = false)
 {
     /// <summary>The song sample of a frame of the take.</summary>
     /// <param name="takeFrame">The frame of the take at the device rate.</param>
@@ -108,7 +117,8 @@ internal sealed class LiveCurve
     public static LiveCurve? OfMix(string text, StreamTiming? timing)
     {
         if (timing is null) return null;
-        if (Fades.Is(text) || ControlBinding.Is(text.Trim())) return Of(text, timing, v => Math.Clamp(v, 0, 10000), fades: true, fadeScale: 10000, scale: 100);   // hundredths of a percent
+        bool shaped = Automation.HasShapes(text);   // a segment shape (plan ID13) is points between the points: read per sample like a control
+        if (Fades.Is(text) || ControlBinding.Is(text.Trim()) || shaped) return Of(text, timing, v => Math.Clamp(v, 0, 10000), fades: true, fadeScale: 10000, scale: 100);   // hundredths of a percent
         try
         {
             IReadOnlyList<(int Bar, int Value)> points = Automation.Parse(text, 100);

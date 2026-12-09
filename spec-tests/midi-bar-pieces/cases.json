@@ -1,0 +1,21 @@
+{
+  "comment": "The notes a midi block gives for the notes of a MIDI file (4/4): each note cut at the bar lines, the pieces after the first marked tie, the list in order of bar, beat and pitch. notes: [startTick, endTick, pitch, velocity] on channel 0 of one track; pieces: [bar, beat, beats, pitch, tie]. Read by MidiBarPiecesCorpusTests (the engine's midi block) and web/lib/test/midi-bar-pieces.test.mjs (midiSourceEvents and splitAtBars of the browser).",
+  "cases": [
+    { "id": "inside-a-bar", "ppq": 96, "bars": 4, "notes": [[0, 96, 60, 100], [96, 384, 64, 90]],
+      "pieces": [[1, 0, 1, 60, false], [1, 1, 3, 64, false]] },
+    { "id": "on-the-bar-lines", "ppq": 96, "bars": 4, "notes": [[0, 384, 60, 100], [384, 768, 60, 100]],
+      "pieces": [[1, 0, 4, 60, false], [2, 0, 4, 60, false]] },
+    { "id": "over-two-bar-lines", "ppq": 96, "bars": 4, "notes": [[192, 864, 60, 100]],
+      "pieces": [[1, 2, 2, 60, false], [2, 0, 4, 60, true], [3, 0, 1, 60, true]] },
+    { "id": "notes-start-between-the-pieces", "ppq": 96, "bars": 4, "notes": [[192, 864, 60, 100], [288, 384, 64, 90], [384, 480, 67, 80], [480, 576, 59, 70]],
+      "pieces": [[1, 2, 2, 60, false], [1, 3, 1, 64, false], [2, 0, 4, 60, true], [2, 0, 1, 67, false], [2, 1, 1, 59, false], [3, 0, 1, 60, true]] },
+    { "id": "a-chord-held-over-a-bar-line", "ppq": 480, "bars": 4, "notes": [[1440, 2400, 67, 100], [1440, 2400, 60, 100], [1440, 2400, 64, 100]],
+      "pieces": [[1, 3, 1, 60, false], [1, 3, 1, 64, false], [1, 3, 1, 67, false], [2, 0, 1, 60, true], [2, 0, 1, 64, true], [2, 0, 1, 67, true]] },
+    { "id": "the-same-pitch-again-after-a-held-note", "ppq": 96, "bars": 4, "notes": [[192, 576, 60, 100], [576, 672, 60, 90]],
+      "pieces": [[1, 2, 2, 60, false], [2, 0, 2, 60, true], [2, 2, 1, 60, false]] },
+    { "id": "half-beats", "ppq": 96, "bars": 4, "notes": [[336, 432, 62, 100]],
+      "pieces": [[1, 3.5, 0.5, 62, false], [2, 0, 0.5, 62, true]] },
+    { "id": "cut-at-the-end-of-the-block", "ppq": 96, "bars": 2, "notes": [[576, 1152, 60, 100]],
+      "pieces": [[2, 2, 2, 60, false]] }
+  ]
+}

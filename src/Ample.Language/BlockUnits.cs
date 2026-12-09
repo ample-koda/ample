@@ -13,18 +13,22 @@ public static class BlockUnits
             ["ambience"] = Of(
             ("start", "s"), ("end", "s"), ("segment", "s"), ("crossfade", "s"),
             ("variation", "%")),
+            ["arpeggiator"] = Of(
+            ("gate", "%")),
             ["autotune"] = Of(
             ("speed", "ms"), ("amount", "%"), ("humanize", "%")),
             ["bass"] = Of(
             ("gain", "dB"), ("humanize", "%")),
+            ["bitcrusher"] = Of(
+            ("mix", "%")),
             ["bus"] = Of(
-            ("gains", "dB"), ("gain", "dB")),
+            ("gains", "dB"), ("gain", "dB"), ("fader", "%")),
             ["chop"] = Of(
             ("sensitivity", "%"), ("gap", "ms"), ("gate", "%"), ("fit", "%")),
             ["chorus"] = Of(
-            ("depth", "ms"), ("period", "ms")),
+            ("depth", "ms"), ("period", "ms"), ("mix", "%")),
             ["compressor"] = Of(
-            ("threshold", "dB"), ("attack", "ms"), ("release", "ms"), ("makeup", "dB"),
+            ("threshold", "dB"), ("attack", "ms"), ("release", "ms"), ("makeup", "dB"), ("knee", "dB"),
             ("keyFilter", "Hz")),
             ["convolution"] = Of(
             ("mix", "%"), ("predelay", "ms"), ("length", "s"), ("level", "dB")),
@@ -49,16 +53,20 @@ public static class BlockUnits
             ("low", "dB"), ("mid", "dB"), ("high", "dB"), ("low_hz", "Hz"),
             ("high_hz", "Hz")),
             ["filter"] = Of(
-            ("cutoff", "Hz"), ("resonance", "%"), ("lfo_depth", "oct")),
+            ("cutoff", "Hz"), ("resonance", "%"), ("lfo_depth", "oct"), ("drive", "%"), ("gain", "dB")),
             ["fire"] = Of(
             ("length", "ms"), ("gap", "ms")),
             ["flanger"] = Of(
-            ("depth", "ms"), ("period", "ms")),
+            ("depth", "ms"), ("period", "ms"), ("feedback", "%"), ("mix", "%")),
             ["follow"] = Of(
             ("baseline_window", "s"), ("attack", "ms"), ("release", "ms"), ("threshold", "%"),
             ("hold", "ms")),
             ["gate"] = Of(
             ("threshold", "dB"), ("attack", "ms"), ("hold", "ms"), ("release", "ms")),
+            ["drums"] = Of(
+            ("nudge", "%"), ("swing", "%"), ("humanize", "%")),
+            ["drum-voice"] = Of(
+            ("nudge", "%"), ("swing", "%"), ("humanize", "%")),
             ["gm"] = Of(
             ("bank", "bank"), ("program", "GM program"), ("channel", "MIDI channel"), ("gain", "dB")),
             ["granular"] = Of(
@@ -81,7 +89,7 @@ public static class BlockUnits
             ["midi"] = Of(
             ("bars", "bars")),
             ["mixer"] = Of(
-            ("gains", "dB")),
+            ("gains", "dB"), ("fader", "%")),
             ["normalize"] = Of(
             ("peak", "dBFS"), ("loudness", "LUFS"), ("max_gain", "dB")),
             ["peq"] = Of(
@@ -89,14 +97,18 @@ public static class BlockUnits
             ("band3_hz", "Hz"), ("band3_gain", "dB"), ("band4_hz", "Hz"), ("band4_gain", "dB"),
             ("band5_hz", "Hz"), ("band5_gain", "dB"), ("band6_hz", "Hz"), ("band6_gain", "dB")),
             ["phaser"] = Of(
-            ("period", "ms")),
+            ("period", "ms"), ("mix", "%")),
             ["piano"] = Of(
             ("gain", "dB"), ("humanize", "%")),
+            ["quantize"] = Of(
+            ("strength", "%")),
             ["reverb"] = Of(
             ("size", "%"), ("decay", "%"), ("mix", "%")),
             ["rewind"] = Of(
             ("fade", "ms"), ("hardness", "%"), ("blend", "ms"), ("smear", "ms"),
             ("brake", "ms")),
+            ["ringmod"] = Of(
+            ("frequency", "Hz"), ("mix", "%"), ("wobble_rate", "Hz"), ("wobble_depth", "%")),
             ["sampler"] = Of(
             ("release", "ms"), ("gain", "dB")),
             ["scratch"] = Of(
@@ -112,9 +124,9 @@ public static class BlockUnits
             ("reference_hz", "Hz")),
             ["synth"] = Of(
             ("attack", "ms"), ("decay", "ms"), ("release", "ms"), ("cutoff", "Hz"),
-            ("gain", "dB")),
+            ("gain", "dB"), ("sustain", "%")),
             ["tremolo"] = Of(
-            ("rate", "Hz"), ("depth", "%"), ("phase", "deg")),
+            ("rate", "Hz"), ("depth", "%"), ("phase", "deg"), ("width", "%")),
             ["trim"] = Of(
             ("threshold", "dB"), ("gap", "ms"), ("padding", "ms")),
             ["vocoder"] = Of(
@@ -122,7 +134,7 @@ public static class BlockUnits
             ("width", "%"), ("sibilance", "%"), ("shift", "st"), ("mix", "%"),
             ("gain", "dB")),
             ["volume"] = Of(
-            ("gain", "dB"), ("left_gain", "dB"), ("right_gain", "dB")),
+            ("gain", "dB"), ("left_gain", "dB"), ("right_gain", "dB"), ("fader", "%")),
         };
 
     private static Dictionary<string, string> Of(params (string Name, string Unit)[] items) =>

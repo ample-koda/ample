@@ -104,8 +104,9 @@ public sealed class SampleSet
     /// <summary>
     /// The version of how an SFZ file is read, part of the plan of every block that reads one: the file can be the same and mean something else.
     /// 2: tune and transpose are cents with their decimals and volume keeps its decimals (#1467, #1485; 607-A, 2026-11-28).
+    /// 3: a set with a stereo sample plays stereo for a block of ample 2 (ample 1 plays the left channel of such a sample, as before).
     /// </summary>
-    public const string SfzReading = "2";
+    public const string SfzReading = "3";
 
     /// <summary>Build warnings from reading the set (today: only an <c>.sfz</c> set has any — unread opcodes, AMP5394); empty for a plain WAV folder.</summary>
     public IReadOnlyList<string> Warnings { get; } = [];
@@ -134,6 +135,19 @@ public sealed class SampleSet
     /// <summary>Gets the folder as the block names it.</summary>
     public string Folder { get; }
 
+    /// <summary>A set made in memory from one sound per voice (the voices of drum-voice, NT9): one layer and one round robin each, unity gain, no envelope.</summary>
+    /// <param name="name">The name it is known by (in warnings and as the folder).</param>
+    /// <param name="sounds">The sound of each voice.</param>
+    /// <param name="gainDb">The gain of the whole set in dB.</param>
+    /// <returns>The set.</returns>
+    internal static SampleSet FromSounds(string name, IReadOnlyDictionary<string, short[]> sounds, double gainDb = 0) => new(
+        name,
+        sounds.ToDictionary(s => s.Key, s => new SampleFile(s.Key, "memory:" + name + "/" + s.Key, s.Value), StringComparer.Ordinal),
+        sounds.Keys.ToDictionary(k => k, _ => (IReadOnlyList<(int Layer, int RoundRobin)>)[(1, 1)], StringComparer.Ordinal),
+        gainDb == 0 ? 32768 : FixedAudio.GainFromCentiDb((int)Math.Round(gainDb * 100, MidpointRounding.AwayFromZero)),
+        0,
+        false);
+
     /// <summary>Gets the instrument (regions) built from the files.</summary>
     public Instrument Instrument { get; }
 
@@ -150,14 +164,18 @@ public sealed class SampleSet
     public static string? FolderOf(string? projectRoot, string? ampleRoot, BlockNode block)
     {
         ArgumentNullException.ThrowIfNull(block);
-        if (projectRoot is null)
-        {
-            return null;
-        }
-
+        bool hasProject = projectRoot is not null;   // without a project only an installed pack can be found
         foreach (string name in Parameters)
         {
             string? value = block.Parameters.FirstOrDefault(p => p.Name == name)?.Value.Trim().Trim('"');
+            if (hasProject && name == "kit" && value is not null && value.EndsWith(".ampledrum", StringComparison.OrdinalIgnoreCase))
+            {
+                return value;   // a .ampledrum file is a kit made of voices (NT9); a path the project refuses is reported by the renderer, never played as the built-in kit
+            }
+
+            if (name == "kit" && value == DrumKits.Rusty) value = DrumKits.RustyFolder;   // the Big Rusty kit is a folder of the installed packs
+            if (!hasProject && value?.StartsWith("pack:", StringComparison.Ordinal) != true) continue;
+
             if (string.IsNullOrEmpty(value) || !value.Contains('/', StringComparison.Ordinal))
             {
                 continue;
@@ -178,6 +196,29 @@ public sealed class SampleSet
         }
 
         return null;
+    }
+
+    /// <summary>Whether a folder named in a block (a project folder, a pack folder, an .sfz or .ampledrum file, a built-in kit) exists and can be loaded, without throwing.</summary>
+    /// <param name="projectRoot">The project folder, or null when there is none.</param>
+    /// <param name="ampleRoot">The AMPLE folder.</param>
+    /// <param name="folder">The folder as written.</param>
+    /// <param name="blocks">The drum-voice blocks of the song (for synth: sources), or null.</param>
+    /// <returns>True when it is there.</returns>
+    public static bool IsFound(string? projectRoot, string? ampleRoot, string folder, IReadOnlyDictionary<string, BlockNode>? blocks = null)
+    {
+        if (DrumKitSources.IsSynth(folder)) return DrumKitSources.Exists(folder, projectRoot, blocks);
+        if (DrumKits.IsVoiceKit(folder)) return true;
+        if (folder == DrumKits.Rusty) folder = DrumKits.RustyFolder;
+        if (projectRoot is null && !folder.StartsWith("pack:", StringComparison.Ordinal)) return false;
+        try
+        {
+            string full = ResolveFolder(projectRoot, ampleRoot, folder);
+            return IsSfz(folder) || DrumVoiceFile.IsPath(folder) ? File.Exists(full) : Directory.Exists(full) && EngineFiles.FilesIn(full, "*.wav").Any();
+        }
+        catch (AmpleException)
+        {
+            return false;
+        }
     }
 
     /// <summary>The name of the optional settings file of a set: <c>{ "gain": -3, "tune": 0 }</c> (gain in dB, tune in semitones the recordings are sharp).</summary>
@@ -204,19 +245,21 @@ public sealed class SampleSet
     /// <c>{ "attack": 5, "decay": 50, "sustain": 80, "release": 200 }</c>, one envelope for the whole set). Neither key
     /// changes a set without it: <c>Load</c> only ever builds "sustain"/non-null fields when the JSON actually has them.
     /// </summary>
+    private static int DefaultGainQ15(string folder) => DrumKits.PackGainCentiDb(folder) is var centi and not 0 ? FixedAudio.GainFromCentiDb(centi) : 32768;
+
     private static (int GainQ15, int Tune, IReadOnlyDictionary<string, (int Start, int End, int Crossfade)> Loops, IntegerEnvelope? Envelope) ReadSettings(string full, string folder, int sampleRate)
     {
         string path = Path.Combine(full, SettingsFile);
         if (!File.Exists(path))
         {
-            return (32768, 0, EmptyLoops, null);
+            return (DefaultGainQ15(folder), 0, EmptyLoops, null);
         }
 
         try
         {
             using System.Text.Json.JsonDocument doc = System.Text.Json.JsonDocument.Parse(File.ReadAllBytes(path));
             int gain = doc.RootElement.TryGetProperty("gain", out System.Text.Json.JsonElement g)
-                ? (int)Math.Round(Math.Clamp(g.GetDecimal(), -1000m, 1000m) * 100m, MidpointRounding.AwayFromZero) : 0;   // hundredths of a dB
+                ? (int)Math.Round(Math.Clamp(g.GetDecimal(), -1000m, 1000m) * 100m, MidpointRounding.AwayFromZero) : DrumKits.PackGainCentiDb(folder);   // hundredths of a dB
             int tune = doc.RootElement.TryGetProperty("tune", out System.Text.Json.JsonElement t)
                 ? (int)Math.Round(Math.Clamp(t.GetDecimal(), -1000m, 1000m) * 100m, MidpointRounding.AwayFromZero) : 0;   // cents
             Dictionary<string, (int, int, int)> loops = new(StringComparer.Ordinal);
@@ -267,7 +310,7 @@ public sealed class SampleSet
         string full = ResolveFolder(projectRoot, ampleRoot, folder);
         if (IsSfz(folder))
         {
-            return [.. Sfz.SfzReader.Read(full, 44100).UsedFiles.Select(f => (f.RelativePath, f.Hash))];
+            return [.. Sfz.SfzReader.UsedFiles(full).Select(f => (f.RelativePath, f.Hash))];
         }
 
         return [.. EngineFiles.FilesIn(full, "*.wav").Order(StringComparer.Ordinal).Select(f => (Path.GetFileNameWithoutExtension(f).ToLowerInvariant(), "sha256:" + FileHashCache.Sha256Hex(f)))];
@@ -280,14 +323,14 @@ public sealed class SampleSet
     /// <summary>Loads a project-relative or installed-pack sample folder, or an <c>.sfz</c> file, at a sample rate. <paramref name="asDrumKit"/>
     /// is true for a <c>drums</c> block's <c>kit</c> (an <c>.sfz</c> region then becomes an unpitched, voice-named region via the General MIDI
     /// drum map instead of a pitched one) and false for a <c>set</c> (guitar/bass/piano); it is ignored for a plain WAV folder.</summary>
-    public static SampleSet Load(string projectRoot, string? ampleRoot, string folder, int sampleRate, int channel = 0, bool asDrumKit = false)
+    public static SampleSet Load(string projectRoot, string? ampleRoot, string folder, int sampleRate, int channel = 0, bool asDrumKit = false, bool sfzStereo = false, ProjectFileWhere? where = null)
     {
         string full = ResolveFolder(projectRoot, ampleRoot, folder);
         if (IsSfz(folder))
         {
             if (!File.Exists(full))
             {
-                throw new AmpleException("AMP5350", $"The sample file '{folder}' is not in the project.");
+                throw ProjectFileMessages.NotInProject($"The sample file '{folder}'", folder, projectRoot, where);
             }
 
             Sfz.SfzReader.Result sfz;
@@ -300,14 +343,14 @@ public sealed class SampleSet
                 throw new AmpleException("AMP5350", $"The SFZ sample set '{folder}' cannot be used: {ex.Message}");
             }
 
-            // Stereo detection needs the raw WAV bytes, which SfzReader does not keep after decoding; an SFZ set is
-            // mixed to mono for now (same as a plain folder set until this is revisited), see docs/samples.md.
-            return new SampleSet(folder, sfz.Instrument, false, sfz.Warnings, sfz.ChokeRules, sfz.ChokeFadeMs);
+            // sfzStereo (a block of ample 2): a set with a stereo sample is stereo, so the renderer plays it once per side (SampledInstruments.Stereo).
+            // A block of ample 1 never counts an SFZ set as stereo: its first pass reads channel 1, so a stereo sample plays its left channel only.
+            return new SampleSet(folder, sfz.Instrument, sfzStereo && sfz.Stereo, sfz.Warnings, sfz.ChokeRules, sfz.ChokeFadeMs);
         }
 
         if (!Directory.Exists(full))
         {
-            throw new AmpleException("AMP5350", $"The sample folder '{folder}' is not in the project.");
+            throw ProjectFileMessages.NotInProject($"The sample folder '{folder}'", folder, projectRoot, where);
         }
 
         string key = FolderKey(full, folder, sampleRate, channel);
@@ -389,9 +432,14 @@ public sealed class SampleSet
         return files.Count == 0 ? throw new AmpleException("AMP5350", $"The sample folder '{folder}' holds no WAV files.") : new SampleSet(folder, files, variants.ToDictionary(kv => kv.Key, kv => (IReadOnlyList<(int Layer, int RoundRobin)>)[.. kv.Value.Order()], StringComparer.Ordinal), gainQ15, tune, anyStereo, loops, envelope);
     }
 
-    internal static string ResolveFolder(string projectRoot, string? ampleRoot, string folder)
+    internal static string ResolveFolder(string? projectRoot, string? ampleRoot, string folder)
     {
-        if (!folder.StartsWith("pack:", StringComparison.Ordinal)) return EngineFiles.Resolve(projectRoot, folder);
+        if (!folder.StartsWith("pack:", StringComparison.Ordinal))
+        {
+            string project = projectRoot ?? throw new AmpleException("AMP5350", $"The sample folder '{folder}' needs a project.");
+            return EngineFiles.Resolve(project, folder);
+        }
+
         string relative = folder["pack:".Length..];
         if (relative.Length == 0 || Path.IsPathRooted(relative) || relative.Split('/', '\\').Any(part => part == "..")) throw new AmpleException("AMP5311", "The installed-pack sample path must be relative to a pack folder.");
         IReadOnlyList<string> searched = [.. AmpleHome.PackFolders(AmpleHome.DefaultPath(), ampleRoot, projectRoot).Select(root => Path.Combine(root, relative.Replace('/', Path.DirectorySeparatorChar)))];

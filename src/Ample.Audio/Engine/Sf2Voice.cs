@@ -128,6 +128,9 @@ internal static partial class SampledInstruments
         /// <summary>Gets the frame of the take the voice starts at.</summary>
         public int Start => start;
 
+        /// <summary>Gets how many frames the voice gives in all (its note, its release and the end of the take, as <see cref="Reset"/> worked it out).</summary>
+        public int Frames => frames;
+
         /// <summary>Gets how many frames the voice has given.</summary>
         public int Frame { get; private set; }
 

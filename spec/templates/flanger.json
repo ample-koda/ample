@@ -5,6 +5,11 @@
   "class": "stable",
   "version": "1.0",
   "dynamic": false,
+  "pulse": {
+    "realtimeClass": [
+      "history"
+    ]
+  },
   "livePreview": true,
   "clientPreview": true,
   "plugin": null,
@@ -68,7 +73,8 @@
       "unit": "ms",
       "min": 1,
       "max": 3,
-      "doc": "How far the delay moves."
+      "doc": "How far the delay moves. Can be a curve (auto, lfo, env), followed at every sample.",
+      "follows": "sample"
     },
     {
       "name": "period",
@@ -78,20 +84,23 @@
       "unit": "ms",
       "min": 100,
       "max": 10000,
-      "doc": "Time of one movement, in milliseconds. You can also write it as a speed: \"rate 0.5\" (Hz, cycles per second) is the same as \"period 2000 ms\".",
+      "doc": "Time of one movement, in milliseconds. You can also write it as a speed: \"rate 0.5\" (Hz, cycles per second) is the same as \"period 2000 ms\". Can be a curve (auto, lfo, env), followed at every sample: the sweep adds up its rate from the start of the render, so the sweep speeds up and slows down without a jump.",
       "label": "Period",
       "aliases": [
         {
           "name": "rate",
           "convert": "hz-to-period-ms"
         }
-      ]
+      ],
+      "follows": "sample"
     },
     {
       "name": "feedback",
       "type": "text",
       "default": "50",
       "kind": "number",
+      "unit": "%",
+      "follows": "sample",
       "min": 0,
       "max": 90,
       "doc": "Percent fed back into the delay."
@@ -102,6 +111,7 @@
       "type": "text",
       "default": "50",
       "kind": "number",
+      "unit": "%",
       "min": 0,
       "max": 100,
       "doc": "Percent of the delayed sound."

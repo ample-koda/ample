@@ -46,7 +46,22 @@ namespace Ample.Audio.Engine;
 /// region precision by the drums renderer's choke-and-fade pass (which region actually sounded, not just which voice name it came from),
 /// alongside the coarser voice-name <c>choke</c> rules <see cref="Sfz.SfzReader"/> also derives from the same opcode for the block's own
 /// <c>choke</c> parameter text form.</param>
-public sealed record Region(string Name, int Root, int KeyLo, int KeyHi, int VelLo, int VelHi, int Tune, int GainQ15, string LoopMode, int LoopStart, int LoopEnd, int Group, int Sequence, SampleFile Sample, int[]? VelCurve = null, int FilterCutoffHz = 0, int FilterPoles = 1, int LoopCrossfade = 0, IntegerEnvelope? Envelope = null, int FilterVelTrackCents = 0, int LfoFreqMilliHz = 0, int LfoDepthCents = 0, int LfoDelaySamples = 0, IntegerEnvelope? FilterEnvelope = null, int FilterEnvelopeDepthCents = 0, bool IsRelease = false, int XfinLoVel = -1, int XfinHiVel = -1, int XfoutLoVel = -1, int XfoutHiVel = -1, string Trigger = "attack", int ResonanceDb = 0, int Polyphony = 0, int OffBy = 0);
+/// <param name="SeqLength">SFZ <c>seq_length</c>: how many regions take turns (round robin) with <see cref="Sequence"/> as the place of this one; 1 for none.</param>
+/// <param name="RandLo">SFZ <c>lorand</c>: the lowest random value (0..1) that picks this region.</param>
+/// <param name="RandHi">SFZ <c>hirand</c>: the random value (0..1) below which this region is picked.</param>
+/// <param name="RawOffBy">SFZ <c>off_by</c> as written, also outside drum kits (the sampler 2.0 zones use it); <see cref="OffBy"/> stays what the drums renderer reads.</param>
+/// <param name="OneShot">SFZ <c>loop_mode=one_shot</c>: the sample plays to its end whatever the note length.</param>
+/// <param name="LoopContinuous">SFZ <c>loop_mode=loop_continuous</c>: the loop goes on through the release (loop_sustain leaves it at note off).</param>
+/// <param name="Pan">SFZ <c>pan</c>: the place of the region in the stereo image, -1 left to 1 right.</param>
+/// <param name="Two">The filter, envelopes, LFOs and velocity response of the region on the sampler 2.0 (ID11); the 1.x renderers do not read it.</param>
+public sealed record Region(string Name, int Root, int KeyLo, int KeyHi, int VelLo, int VelHi, int Tune, int GainQ15,
+    string LoopMode, int LoopStart, int LoopEnd, int Group, int Sequence, SampleFile Sample, int[]? VelCurve = null,
+    int FilterCutoffHz = 0, int FilterPoles = 1, int LoopCrossfade = 0, IntegerEnvelope? Envelope = null, int FilterVelTrackCents = 0,
+    int LfoFreqMilliHz = 0, int LfoDepthCents = 0, int LfoDelaySamples = 0, IntegerEnvelope? FilterEnvelope = null,
+    int FilterEnvelopeDepthCents = 0, bool IsRelease = false, int XfinLoVel = -1, int XfinHiVel = -1, int XfoutLoVel = -1,
+    int XfoutHiVel = -1, string Trigger = "attack", int ResonanceDb = 0, int Polyphony = 0, int OffBy = 0,
+    int SeqLength = 1, double RandLo = 0, double RandHi = 1, int RawOffBy = 0, bool OneShot = false, bool LoopContinuous = false,
+    double Pan = 0, Sfz.SfzVoice? Two = null);
 
 /// <summary>An immutable set of regions.</summary>
 /// <param name="Regions">The regions in file-name order.</param>

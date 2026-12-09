@@ -3,9 +3,9 @@ using System.Text.RegularExpressions;
 namespace Ample.Language;
 
 /// <summary>
-/// Reads the first line of a song: <c>composition "name" { ample 1  tempo 120  meter 3/4  master-seed 7 }</c>. The settings in the braces may come in any order
+/// Reads the first line of a song: <c>composition "name" { ample 2  takes float  tempo 120  meter 3/4  master-seed 7 }</c>. The settings in the braces may come in any order
 /// (owner, 2026-11-24: "meter 3/4" written after the master-seed made the whole line unreadable, and the song fell back to the default tempo); each may appear once,
-/// tempo and master-seed are required, ample and meter are optional. The parser and the formatter both read the line here (the formatter writes the usual order).
+/// tempo and master-seed are required, ample, takes and meter are optional. The parser and the formatter both read the line here (the formatter writes the usual order).
 /// </summary>
 public static partial class CompositionLine
 {
@@ -18,14 +18,20 @@ public static partial class CompositionLine
     /// <param name="AmpleIndex">The column of the AMPLE version, or -1.</param>
     /// <param name="MeterTop">The top number of the meter as written, or null.</param>
     /// <param name="MeterBottom">The bottom number of the meter as written, or null.</param>
-    public sealed record Parts(string Word, string Name, string Tempo, string Seed, string? Ample, int AmpleIndex, string? MeterTop, string? MeterBottom);
+    /// <param name="Takes">The take format as written (<c>takes float</c>), or null: 16-bit takes.</param>
+    /// <param name="TakesIndex">The column of the take format, or -1.</param>
+    /// <param name="Strict">strict as written (<c>strict on</c>, <c>strict off</c>), or null: the project decides.</param>
+    /// <param name="StrictIndex">The column of the strict value, or -1.</param>
+    public sealed record Parts(string Word, string Name, string Tempo, string Seed, string? Ample, int AmpleIndex, string? MeterTop, string? MeterBottom, string? Takes = null, int TakesIndex = -1,
+        string? Strict = null, int StrictIndex = -1);
 
     [GeneratedRegex("^(project|composition)\\s*(\"(?:[^\"\\\\]|\\\\.)*\")\\s*\\{(?<body>.*)\\}\\s*$", RegexOptions.None, matchTimeoutMilliseconds: 2000)]
     private static partial Regex Shape();
 
     [GeneratedRegex(
-        "\\G\\s*(?:(?<key>ample)\\s+(?<value>\\d+)|(?<key>tempo)\\s+(?<value>\\d+(?:\\.\\d+)?)|(?<key>meter)\\s+(?<value>\\d+/\\d+)|(?<key>master-seed)\\s+(?<value>\\d+))"
-            + "(?=\\s|$)",
+        "\\G[\\s;]*(?:(?<key>ample)\\s+(?<value>\\d+)|(?<key>tempo)\\s+(?<value>\\d+(?:\\.\\d+)?)|(?<key>meter)\\s+(?<value>\\d+/\\d+)|(?<key>master-seed)\\s+(?<value>\\d+)"
+            + "|(?<key>takes|strict)\\s+(?<value>[A-Za-z0-9-]+))"
+            + "(?=[\\s;]|$)",
         RegexOptions.None,
         matchTimeoutMilliseconds: 2000)]
     private static partial Regex Setting();
@@ -51,9 +57,11 @@ public static partial class CompositionLine
             at = setting.Index + setting.Length;
         }
 
-        if (text[at..].Trim().Length > 0 || !found.TryGetValue("tempo", out (string Value, int Index) tempo) || !found.TryGetValue("master-seed", out (string Value, int Index) seed)) return null;
+        if (text[at..].Trim(' ', '\t', ';').Length > 0 || !found.TryGetValue("tempo", out (string Value, int Index) tempo) || !found.TryGetValue("master-seed", out (string Value, int Index) seed)) return null;
         string? meter = found.TryGetValue("meter", out (string Value, int Index) m) ? m.Value : null;
         (string Value, int Index)? ample = found.TryGetValue("ample", out (string Value, int Index) a) ? a : null;
+        (string Value, int Index)? takes = found.TryGetValue("takes", out (string Value, int Index) k) ? k : null;
+        (string Value, int Index)? strict = found.TryGetValue("strict", out (string Value, int Index) s) ? s : null;
         return new Parts(
             shape.Groups[1].Value,
             shape.Groups[2].Value,
@@ -62,15 +70,21 @@ public static partial class CompositionLine
             ample?.Value,
             ample?.Index ?? -1,
             meter?.Split('/')[0],
-            meter?.Split('/')[1]);
+            meter?.Split('/')[1],
+            takes?.Value,
+            takes?.Index ?? -1,
+            strict?.Value,
+            strict?.Index ?? -1);
     }
 
-    /// <summary>Writes the line in the usual order: ample, tempo, meter, master-seed.</summary>
+    /// <summary>Writes the line in the usual order: ample, takes, strict, tempo, meter, master-seed.</summary>
     /// <param name="parts">What the line says.</param>
     public static string Format(Parts parts)
     {
         string ample = parts.Ample is null ? string.Empty : "ample " + parts.Ample + "  ";
         string meter = parts.MeterTop is null ? string.Empty : "meter " + parts.MeterTop + "/" + parts.MeterBottom + "  ";
-        return $"{parts.Word} {parts.Name} {{ {ample}tempo {parts.Tempo}  {meter}master-seed {parts.Seed} }}";
+        string takes = parts.Takes is null ? string.Empty : "takes " + parts.Takes + "  ";
+        string strict = parts.Strict is null ? string.Empty : "strict " + parts.Strict + "  ";
+        return $"{parts.Word} {parts.Name} {{ {ample}{takes}{strict}tempo {parts.Tempo}  {meter}master-seed {parts.Seed} }}";
     }
 }

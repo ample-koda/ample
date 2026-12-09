@@ -5,6 +5,11 @@
   "class": "stable",
   "version": "1.0",
   "dynamic": false,
+  "pulse": {
+    "realtimeClass": [
+      "live"
+    ]
+  },
   "plugin": null,
   "description": "Turns chords into runs of single notes, one after the other, at a rate you choose (for example 1/16). It takes notes between a clip and an instrument and gives notes back.",
   "inputs": [
@@ -77,9 +82,21 @@
       "type": "text",
       "default": "80",
       "kind": "number",
+      "unit": "%",
       "min": 10,
       "max": 100,
       "doc": "How much of each step the note sounds, in percent."
+    },
+    {
+      "name": "ties",
+      "type": "text",
+      "default": "restrike",
+      "kind": "choice",
+      "options": [
+        "restrike",
+        "join"
+      ],
+      "doc": "A note tied over a bar line. restrike: one held note, the run goes on over the bar line and every step is struck. join: the steps of the tied piece carry the tie and sound as one note (AMPLE 1)."
     }
   ],
   "innerGraph": null,

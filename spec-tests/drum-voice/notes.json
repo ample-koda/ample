@@ -1,0 +1,88 @@
+{
+ "$comment": "The voice a note plays in a drum-voice block: the General MIDI number by default, or the map (note=voice; note=voice; ...), voices in lower case. Read by tests/Ample.Language.Tests/DrumNoteMapTests.cs and web/lib/test/drum-notes.test.mjs.",
+ "gm": {
+  "0": "hat",
+  "35": "kick",
+  "36": "kick",
+  "37": "rim",
+  "38": "snare",
+  "39": "clap",
+  "40": "snare",
+  "41": "tom-low",
+  "42": "hat",
+  "43": "tom-low",
+  "44": "hat",
+  "45": "tom-low",
+  "46": "open",
+  "47": "tom",
+  "48": "tom",
+  "49": "crash",
+  "50": "tom-hi",
+  "51": "ride",
+  "52": "crash",
+  "53": "ride",
+  "55": "crash",
+  "57": "crash",
+  "59": "ride",
+  "60": "hat",
+  "127": "hat"
+ },
+ "maps": [
+  {
+   "text": "36=kick; 38=snare",
+   "entries": {
+    "36": "kick",
+    "38": "snare"
+   }
+  },
+  {
+   "text": "60=kick;62=snare;64=hat",
+   "entries": {
+    "60": "kick",
+    "62": "snare",
+    "64": "hat"
+   }
+  },
+  {
+   "text": " 36 = Kick ,  38=SNARE ",
+   "entries": {
+    "36": "kick",
+    "38": "snare"
+   }
+  },
+  {
+   "text": "\"40=clap\"",
+   "entries": {
+    "40": "clap"
+   }
+  },
+  {
+   "text": "",
+   "entries": {}
+  },
+  {
+   "text": "36=kick; 36=snare",
+   "error": true
+  },
+  {
+   "text": "128=kick",
+   "error": true
+  },
+  {
+   "text": "-1=kick",
+   "error": true
+  },
+  {
+   "text": "kick=36",
+   "error": true
+  },
+  {
+   "text": "36=",
+   "error": true
+  },
+  {
+   "text": "36=ki ck",
+   "error": true
+  }
+ ]
+}

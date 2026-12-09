@@ -9,6 +9,9 @@ public sealed class SettingsCompletionTests
         new("acestep.endpoint", "The server address.", [], "http://127.0.0.1:8085"),
     ];
 
+    // the language's own settings of live play come after the plugins'
+    private static readonly string[] Pulse = ["pulse.mode", "pulse.reverb", "pulse.lead", "pulse.tail", "pulse.buffer", "pulse.parallel", "pulse.keep"];
+
     private static string[] Labels(string line)
     {
         string text = "composition \"demo\" { ample 1  tempo 120 }\n" + line;
@@ -18,8 +21,8 @@ public sealed class SettingsCompletionTests
     [Fact]
     public void A_settings_line_proposes_the_names_that_are_not_stated_yet()
     {
-        Assert.Equal(["acestep.backend", "acestep.synthModel", "acestep.endpoint"], Labels("settings { "));
-        Assert.Equal(["acestep.synthModel", "acestep.endpoint"], Labels("settings { acestep.backend server "));
+        Assert.Equal(["acestep.backend", "acestep.synthModel", "acestep.endpoint", .. Pulse], Labels("settings { "));
+        Assert.Equal(["acestep.synthModel", "acestep.endpoint", .. Pulse], Labels("settings { acestep.backend server "));
     }
 
     [Fact]
@@ -41,7 +44,7 @@ public sealed class SettingsCompletionTests
     [Fact]
     public void A_quoted_value_with_a_space_keeps_the_name_and_value_pairs_in_step()
     {
-        Assert.Equal(["acestep.synthModel", "acestep.endpoint"], Labels("settings { acestep.backend \"my file.gguf\" "));
+        Assert.Equal(["acestep.synthModel", "acestep.endpoint", .. Pulse], Labels("settings { acestep.backend \"my file.gguf\" "));
         Assert.Equal(["turbo", "sft"], Labels("settings { acestep.endpoint \"a b\" acestep.synthModel "));
     }
 
@@ -51,5 +54,15 @@ public sealed class SettingsCompletionTests
         Assert.Empty(Labels("settings { acestep.endpoint \"a b"));
         Assert.Empty(Labels("settings { acestep.backend cli } "));
         Assert.Empty(Labels("settings { acestep.backend cli }"));
+    }
+
+    [Fact]
+    public void The_words_of_a_pulse_setting_say_which_modes_use_it()
+    {
+        Assert.Contains("Used in jam mode.", PulseOptions.Help("reverb"), StringComparison.Ordinal);
+        Assert.Contains("Used in dynamic and quick mode.", PulseOptions.Help("lead"), StringComparison.Ordinal);
+        Assert.Contains("Used in exact, dynamic and quick mode.", PulseOptions.Help("keep"), StringComparison.Ordinal);
+        Assert.DoesNotContain("Used in", PulseOptions.Help("mode"), StringComparison.Ordinal);
+        Assert.All(PulseOptions.Settings.SelectMany(s => s.Modes), m => Assert.Null(PulseOptions.Problem("mode", m)));
     }
 }

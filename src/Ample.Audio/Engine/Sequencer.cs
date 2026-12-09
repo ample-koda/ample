@@ -194,7 +194,7 @@ internal sealed class SequencerRenderer : IBlockRenderer
         if ((pitchedNotes && channel.Get("set").Contains('/', StringComparison.Ordinal)) || channel.Type == "guitar")
         {
             if (!channel.Get("set").Contains('/', StringComparison.Ordinal)) throw new AmpleException("AMP5350", $"The guitar channel '{channel.Name}' needs a sample folder: set=samples/<folder> (WAV files named by note: e2.wav, a2.wav, c3.wav...).");
-            set = SampleSet.Load(r.ProjectRoot, r.AmpleRoot, channel.Get("set"), r.SampleRate, r.SampleChannel);
+            set = SampleSet.Load(r.ProjectRoot, r.AmpleRoot, channel.Get("set"), r.SampleRate, r.SampleChannel, sfzStereo: SampledInstruments.SfzStereo(r), where: ProjectFileWhere.Of(r));
             if (set.Stereo && r.Probe is { } setProbe) setProbe.Seen = true;
             instrument = SampledInstruments.Pitched(set, channel.Get("set"));
         }
@@ -275,7 +275,10 @@ internal sealed class SequencerRenderer : IBlockRenderer
                     string key = pattern.Name + "/" + channel.Name + "/" + row;
                     if (!parsed.TryGetValue(key, out IReadOnlyList<StructuredMidiNote>? notes))
                     {
-                        if (!SequenceRows.TryRead(row, rowPpq, tempoText, out notes, out string readError)) throw new AmpleException("AMP5380", $"The notes of '{channel.Name}' in the pattern '{pattern.Name}': {readError}.");
+                        if (!SequenceRows.TryRead(row, rowPpq, tempoText, out notes, out string readError, AmpleVersions.OfBlock(r.Block, r.AmpleVersion)))
+                        {
+                            throw new AmpleException("AMP5380", $"The notes of '{channel.Name}' in the pattern '{pattern.Name}': {readError}.");
+                        }
                         parsed[key] = notes;
                     }
 

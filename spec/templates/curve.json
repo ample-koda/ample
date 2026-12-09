@@ -5,6 +5,11 @@
   "class": "stable",
   "version": "1.0",
   "dynamic": false,
+  "pulse": {
+    "realtimeClass": [
+      "live"
+    ]
+  },
   "clientPreview": true,
   "plugin": null,
   "description": "A control that you write as a curve over the song (auto, lfo or env, like a parameter) so that one curve can steer several parameters.",
@@ -23,7 +28,7 @@
       "type": "text",
       "default": "auto(1:0, 5:1000)",
       "kind": "text",
-      "doc": "The curve: auto(bar:value, ...), lfo(period, low, high) or env(...). Values are in the unit of the control; without a unit the control is a level from 0 to 1000 (per mille)."
+      "doc": "The curve: auto(bar:value, ...), lfo(period, low, high), env(...), random(rate, low, high, seed=7) (a new random value every rate bars or seconds, held until the next) or walk(rate, low, high, step, seed=7) (a wandering value that moves by at most step every rate; low, high and step are whole numbers). Values are in the unit of the control; without a unit the control is a level from 0 to 1000 (per mille)."
     },
     {
       "name": "unit",

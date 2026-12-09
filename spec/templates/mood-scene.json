@@ -5,6 +5,11 @@
   "class": "stable",
   "version": "1.0",
   "dynamic": false,
+  "pulse": {
+    "realtimeClass": [
+      "live"
+    ]
+  },
   "plugin": null,
   "description": "Describes in words the scene and the emotion that the music should have, and gives that as style data to blocks that accept it (such as ace-music). It makes no sound itself.",
   "inputs": [],

@@ -5,6 +5,13 @@
   "class": "stable",
   "version": "1.0",
   "dynamic": false,
+  "pulse": {
+    "realtimeClass": [
+      "history",
+      "not-yet"
+    ],
+    "note": "partitioned convolution; long IR"
+  },
   "livePreview": true,
   "clientPreview": true,
   "plugin": null,
@@ -79,8 +86,9 @@
       "kind": "number",
       "min": 0,
       "max": 100,
-      "doc": "How much of the convolved sound is mixed with the dry sound.",
-      "unit": "%"
+      "doc": "How much of the convolved sound is mixed with the dry sound. Can be a curve (auto, lfo, env), followed at every sample.",
+      "unit": "%",
+      "follows": "sample"
     },
     {
       "name": "predelay",
@@ -110,8 +118,9 @@
       "kind": "number",
       "min": -24,
       "max": 12,
-      "doc": "Level of the convolved sound before mixing.",
-      "unit": "dB"
+      "doc": "Level of the convolved sound before mixing. Can be a curve (auto, lfo, env), followed at every sample.",
+      "unit": "dB",
+      "follows": "sample"
     },
     {
       "name": "normalize",

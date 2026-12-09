@@ -101,7 +101,7 @@ internal sealed class ImportAudioRenderer : IBlockRenderer
             throw new AmpleException("AMP5350", "The import-audio block has no file: choose a WAV file of the project.");
         }
 
-        string? path = FileOf(r.ProjectRoot, r.Block) ?? throw new AmpleException("AMP5350", $"The audio file '{value}' is not in the project.");
+        string? path = FileOf(r.ProjectRoot, r.Block) ?? throw ProjectFileMessages.NotInProject($"The audio file '{value}'", value, r.ProjectRoot, ProjectFileWhere.Of(r));
         // only a stretch of the file can be used (start and end in seconds), and it can repeat to fill the block
         string Param(string name) => r.Block.Parameters.FirstOrDefault(p => p.Name == name)?.Value ?? string.Empty;
         // a short excerpt of a long WAV file reads only its own frames; what is measured from the start of the file (the loop points) is moved by where the excerpt begins (issue 293)

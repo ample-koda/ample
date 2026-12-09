@@ -39,10 +39,315 @@ public static partial class AmpleMigration
         ArgumentNullException.ThrowIfNull(spec);
         string normal = text.Replace("\r\n", "\n", StringComparison.Ordinal);
         AmpleDocument doc = Parser.Parse(normal, spec, new ParseOptions { RequireProjectLine = false });
-        int from = doc.Project?.Ample ?? AmpleVersions.Current;
-        (string upgraded, IReadOnlyList<UpgradeStep> applied) = AmpleVersions.Upgrade(ConvertPreRelease(normal, spec, components), from, steps);
-        string stamped = Stamp(upgraded);
+        RefuseUnknownVersion(doc);
+        int from = AmpleVersions.Of(doc.Project);
+        string converted = ConvertPreRelease(normal, spec, components), v1 = converted;   // the v1 form: its own conversion renames, the sound stays
+        List<UpgradeStep> applied = [.. (steps ?? AmpleVersions.Steps).Where(s => s.From >= from).OrderBy(s => s.From)];
+        if (applied.Count > 0 || from < Statements.BraceEndsFrom)
+        {
+            AmpleDocument read = ReferenceEquals(converted, normal) || converted == normal ? doc : Parser.Parse(converted, spec, new ParseOptions { RequireProjectLine = false });
+            converted = Write(converted, read.Blocks, from, applied, SongFacts.Of(read.Project, read.Blocks, read.Helpers), spec);
+            converted = RenameReserved(converted, spec, from);   // last: it parses the text again
+        }
+
+        string stamped = Stamp(converted);
+        if (applied.Count > 0)
+        {
+            ParseOptions options = components is null ? new() { RequireProjectLine = false } : new() { RequireProjectLine = false, Components = components };
+            AmpleDocument baseline = v1 == normal && components is null ? doc : Parser.Parse(v1, spec, options);
+            Verify(Renamed(baseline, v1, spec, from), stamped, spec, components);
+        }
         return new SongMigrationPlan(from, AmpleVersions.Current, applied, stamped, Diff(normal, stamped));
+    }
+
+    // the old song with a block or section named default renamed as the migration renames it (a name changes no sound), so the two read alike
+    private static AmpleDocument Renamed(AmpleDocument doc, string text, SpecData spec, int from)
+    {
+        string renamed = RenameReserved(text, spec, from);
+        return renamed == text ? doc : Parser.Parse(renamed, spec, new ParseOptions { RequireProjectLine = false });
+    }
+
+    // a version this AMPLE does not know (AMP1119) is never moved: a newer song would be stamped down to the current version
+    private static void RefuseUnknownVersion(AmpleDocument doc)
+    {
+        if (doc.Diagnostics.FirstOrDefault(d => d.Code == "AMP1119") is { } unknown)
+        {
+            throw new InvalidOperationException($"Not migrated: {unknown.Message}");
+        }
+    }
+
+    // the migrated text must parse without a new error and read as the build reads the old song (AmpleVersions.ForBuild): the song line, settings and uses,
+    // every block in the same order with its flags, parts, parameters, links and sections; anything else is refused
+    private static void Verify(AmpleDocument before, string migrated, SpecData spec, IReadOnlyList<ComponentDefinition>? components)
+    {
+        ParseOptions options = components is null ? new() { RequireProjectLine = false } : new() { RequireProjectLine = false, Components = components };
+        AmpleDocument after = Parser.Parse(migrated, spec, options);
+        List<string> old = [.. before.Diagnostics.Where(d => d.Severity == Severity.Error).Select(d => d.Code)];
+        foreach (Diagnostic added in after.Diagnostics.Where(d => d.Severity == Severity.Error))
+        {
+            if (old.Remove(added.Code)) continue;
+            throw new InvalidOperationException($"Not migrated: the migrated song would have the error {added.Code} on line {added.Line}: {added.Message}");
+        }
+
+        List<(string Where, string Line)> want = Reading(AmpleVersions.ForBuild(before), spec), got = Reading(after);
+        for (int i = 0; i < Math.Max(want.Count, got.Count); i++)
+        {
+            if (i < want.Count && i < got.Count && want[i] == got[i]) continue;
+            string where = i < got.Count ? got[i].Where : want[i].Where;   // the place in the migrated song
+            string was = i < want.Count ? want[i].Line : "nothing", now = i < got.Count ? got[i].Line : "nothing";
+            throw new InvalidOperationException($"Not migrated: {where} reads {now} instead of {was} after the migration; the song is left as it is.");
+        }
+    }
+
+    // what the build reads from a song, one line per item, with the place it belongs to (the song or a block); with spec, a number with a unit its
+    // parameter does not take reads as the number the build plays (UnitValues.Played: the old song of a migration)
+    private static List<(string Where, string Line)> Reading(AmpleDocument d, SpecData? spec = null)
+    {
+        List<(string, string)> lines = [];
+        ProjectInfo? p = d.Project;
+        lines.Add(("the song", $"tempo {p?.Tempo}, seed {p?.MasterSeed}, meter {p?.MeterNumerator}/{p?.MeterDenominator}"));
+        foreach (KeyValuePair<string, bool> f in d.Features.OrderBy(k => k.Key, StringComparer.Ordinal)) lines.Add(("the song", $"feature {f.Key} {f.Value}"));
+        foreach (KeyValuePair<string, string> s in d.Settings.OrderBy(k => k.Key, StringComparer.Ordinal)) lines.Add(("the song", $"setting {s.Key} {s.Value.Trim()}"));
+        foreach (UseNode u in d.Uses)
+        {
+            string where = $"use \"{u.Instance}\"";
+            lines.Add((where, $"use {u.Module} {u.Version}"));
+            foreach (Parameter x in Named(u.Parameters)) lines.Add((where, $"{x.Name} {Value(x)}"));
+            foreach (FromLine f in u.Froms) lines.Add((where, From(f)));
+        }
+
+        foreach (BlockNode b in d.Blocks)
+        {
+            string where = $"block \"{b.Name}\"";
+            lines.Add((where, $"{b.Type} {b.Name} {b.Version}{(b.Skipped ? " skipped" : string.Empty)} {string.Join(' ', b.Flags)} {b.Freeze}".TrimEnd()));
+            foreach (Part part in b.Parts) lines.Add((where, $"part at {part.At} for {part.Length} {part.Name} {part.Auto}".TrimEnd()));
+            TemplateSpec? template = null;
+            spec?.Templates.TryGetValue(b.Type, out template);
+            foreach (Parameter x in Named(b.Parameters))
+            {
+                string? played = template is null ? null : PlayedNumber(template, x);
+                lines.Add((where, $"{x.Name} {played ?? Value(x)}"));
+            }
+
+            foreach (FromLine f in b.Froms) lines.Add((where, From(f)));
+            foreach (SectionNode s in b.Sections.SelectMany(s => s.All().Prepend(s)))
+            {
+                lines.Add((where, $"section {s.Path} {s.Kind} {s.Label}".TrimEnd()));
+                foreach (Parameter x in Named(s.Parameters)) lines.Add((where, $"{s.Path}.{x.Name} {Value(x)}"));
+            }
+        }
+
+        return lines;
+    }
+
+    // the number the build played for a flat parameter written with a unit it does not take or with text after the number (UnitValues.Played);
+    // null for anything else, also for a value that goes on with another setting (AMP2110 says that). An option of a section is not rewritten: the
+    // readers of sections differ (drum-voice refuses such a value at build), so the migration stops at AMP2113 or AMP2114 and names the line
+    // A comment at the end of the line is no text after the number: the number is read before it and the comment stays as written.
+    private static string? PlayedNumber(TemplateSpec template, Parameter p)
+    {
+        string code = Comments.WithoutTrailing(p.Value);
+        if (!template.ParameterSpecs.TryGetValue(p.Name, out TemplateParameterSpec? spec) || OneSettingRule.Split(code.Trim(), template.Parameters.Keys.ToList()) is not null)
+        {
+            return null;
+        }
+
+        return UnitValues.Played(code, spec) is { } played ? played + p.Value[code.Length..] : null;
+    }
+
+    // the parameters by name: where a line stands changes nothing the build reads (a step adds its line after the header)
+    private static IEnumerable<Parameter> Named(IEnumerable<Parameter> ps) => ps.OrderBy(p => p.Name, StringComparer.Ordinal);
+
+    // a value as the build reads it: an ample 1 block keeps the quotes that only group words, and the build takes them off (Statements.Unquoted)
+    private static string Value(Parameter x) => Statements.Unquoted(x with { Value = x.Value.Trim() }).Value;
+
+    private static string From(FromLine f) => $"from {f.Block}.{f.Output} -> {f.Input}{(f.Disabled ? " off" : string.Empty)}";
+
+    /// <summary>
+    /// Writes what the upgrade steps change in the blocks into the text: a changed value replaces the old one on its own line, an added parameter gets a line of its own
+    /// right after the header of its block. Lines are only added, never moved or removed, and the composition line is left as it is (<see cref="Stamp"/> writes the version).
+    /// </summary>
+    /// <param name="text">The song, with LF line ends.</param>
+    /// <param name="blocks">The blocks of <paramref name="text"/> as the parser read them.</param>
+    /// <param name="from">The version the song is written for.</param>
+    /// <param name="steps">The steps to run (the registered ones from <paramref name="from"/> when null).</param>
+    /// <returns>The text; the same text when no block changes.</returns>
+    /// <param name="song">The facts of the song (a step then writes its word only where the sound would differ); the facts of <paramref name="blocks"/> in 4/4 when null.</param>
+    public static string WriteSteps(string text, IReadOnlyList<BlockNode> blocks, int from, IReadOnlyList<UpgradeStep>? steps = null, SongFacts? song = null)
+    {
+        ArgumentNullException.ThrowIfNull(text);
+        ArgumentNullException.ThrowIfNull(blocks);
+        return Write(text, blocks, from, steps ?? [.. AmpleVersions.Steps.Where(s => s.From >= from).OrderBy(s => s.From)], song, null);
+    }
+
+    // the one writer of a migration: the block steps and, with spec for a song before ample 2, the text changes of WriteStatements, in one pass over the lines the
+    // parser read, so a value that both change (a pattern with a ";" whose grid the drum step rewrites) is written once, in its ample 2 form
+    private static string Write(string text, IReadOnlyList<BlockNode> blocks, int from, IReadOnlyList<UpgradeStep> run, SongFacts? song, SpecData? spec)
+    {
+        bool statements = spec is not null && from < Statements.BraceEndsFrom;
+        if (run.Count == 0 && !statements) return text;
+        List<string> lines = [.. text.Split('\n')];
+        List<(int After, string Line)> added = [];
+        bool changed = false;
+        SongFacts facts = song ?? SongFacts.Of(null, blocks);
+        foreach (BlockNode block in blocks)
+        {
+            if (block.Line < 0 || block.Line >= lines.Count) continue;
+            TemplateSpec? template = null;
+            spec?.Templates.TryGetValue(block.Type, out template);
+            if (statements)
+            {
+                foreach (SectionNode section in block.Sections) changed |= CommentAfter(lines, section, from, name => Statements.IsProse(template, name));
+            }
+
+            BlockNode next = run.Count > 0 ? AmpleVersions.UpgradeBlock(block, from, run, facts) : block;
+            if (block.Parameters.Any(o => next.Parameters.All(p => p.Name != o.Name))) throw new InvalidOperationException("An upgrade step may not remove a parameter.");
+            foreach (Parameter p in next.Parameters)
+            {
+                Parameter? old = block.Parameters.FirstOrDefault(o => o.Name == p.Name);
+                // a unit the parameter does not take (AMP2113 in ample 2) or text after the number (AMP2114): the number the build played,
+                // without the unit and cut to the range
+                string value = statements && template is not null && PlayedNumber(template, p) is { } played ? played : p.Value;
+                string? quoted = statements ? Ample2Form(template, p.Name, value) : null;
+                if (old is null)
+                {
+                    // a header must end with "{" in every version (AMP1100), so the parser makes no block that closes on its own line; this guard only
+                    // keeps a new line from landing after a closing brace. A block left open at the end of the song (CloseLine -1, AMP1101) takes it
+                    if (block.CloseLine >= 0 && block.CloseLine <= block.Line)
+                    {
+                        throw new InvalidOperationException($"\"{block.Name}\" is written on one line; write its parameters on lines of their own first.");
+                    }
+
+                    added.Add((block.Line, IndentOf(block, lines) + p.Name + " " + (quoted ?? value)));
+                    continue;
+                }
+
+                bool stepped = !string.Equals(old.Value, value, StringComparison.Ordinal);
+                if (!stepped && quoted is null) continue;
+                if (old.Line < 0 || old.Line >= lines.Count || old.EndLine != old.Line)
+                {
+                    if (stepped) throw new InvalidOperationException($"The value of {p.Name} in \"{block.Name}\" spans lines; an upgrade step cannot rewrite it.");
+                    continue;
+                }
+
+                // the name as written: the parameter's own, or another name for it that reads the value as written (sync for rate); a changed value is written under its own name
+                string line = lines[old.Line];
+                (int Start, int End)? name = NameAt(line, p.Name, template);
+                int at = name is null ? -1 : line.IndexOf(old.Value, name.Value.End, StringComparison.Ordinal);
+                if (name is null || at < 0)
+                {
+                    if (!stepped) continue;
+                    throw new InvalidOperationException(name is null
+                        ? $"{p.Name} of \"{block.Name}\" is written under another name; write it as {p.Name} first."
+                        : $"The value of {p.Name} in \"{block.Name}\" was not found on its line.");
+                }
+
+                string written = stepped ? p.Name : line[name.Value.Start..name.Value.End];
+                lines[old.Line] = line[..name.Value.Start] + written + line[name.Value.End..at] + (quoted ?? value) + line[(at + old.Value.Length)..];
+                changed = true;
+            }
+        }
+
+        foreach ((int after, string line) in added.OrderByDescending(a => a.After))
+        {
+            lines.Insert(after + 1, line);
+            changed = true;
+        }
+
+        return changed ? string.Join('\n', lines) : text;
+    }
+
+    // where a parameter's name stands on its line: the first whole word that is the name, or another name for it that keeps the value as written
+    private static (int Start, int End)? NameAt(string line, string name, TemplateSpec? template)
+    {
+        IEnumerable<string> names = template?.ParameterSpecs.GetValueOrDefault(name)?.Aliases is { } aliases
+            ? [name, .. aliases.Where(a => a.Convert is null).Select(a => a.Name)]
+            : [name];
+        foreach (string n in names)
+        {
+            for (int i = line.IndexOf(n, StringComparison.Ordinal); i >= 0; i = line.IndexOf(n, i + n.Length, StringComparison.Ordinal))
+            {
+                int end = i + n.Length;
+                bool before = i == 0 || char.IsWhiteSpace(line[i - 1]) || line[i - 1] is '{' or ';';
+                if (before && end < line.Length && char.IsWhiteSpace(line[end])) return (i, end);
+            }
+        }
+
+        return null;
+    }
+
+    /// <summary>
+    /// The offer to migrate a song that is older than the current version, as a quick fix: the steps written into the text and the version stamped, from the blocks the parser
+    /// already read. Null when the song is current, and when the migrated song would not read as the build reads the old one (the check of `ample migrate`, one more parse).
+    /// The fix is marked risky when it spans more than the composition line, so "Fix all" leaves it out (it would overlap the other fixes); it does not change the sound.
+    /// </summary>
+    /// <param name="lines">The lines of the song as written.</param>
+    /// <param name="project">The composition line.</param>
+    /// <param name="blocks">The blocks the parser read.</param>
+    /// <param name="spec">The language data, for the text changes of <see cref="WriteStatements"/> and the check (null: only the block steps, not checked).</param>
+    /// <param name="read">The song as the parser read it (its blocks, settings and errors), so the check does not parse it again (null: parsed here).</param>
+    public static Fix? MigrateFix(IReadOnlyList<string> lines, ProjectInfo project, IReadOnlyList<BlockNode> blocks, SpecData? spec = null, AmpleDocument? read = null)
+    {
+        ArgumentNullException.ThrowIfNull(lines);
+        ArgumentNullException.ThrowIfNull(project);
+        ArgumentNullException.ThrowIfNull(blocks);
+        int from = AmpleVersions.Of(project);
+        if (from >= AmpleVersions.Current) return null;
+        string text = string.Join('\n', lines);
+        string migrated;
+        try
+        {
+            migrated = Write(text, blocks, from, [.. AmpleVersions.Steps.Where(s => s.From >= from).OrderBy(s => s.From)], SongFacts.Of(project, blocks, read?.Helpers ?? []), spec);
+            migrated = Stamp(spec is null ? migrated : RenameReserved(migrated, spec, from));
+        }
+        catch (InvalidOperationException)
+        {
+            return null;   // a value the steps cannot write back (it spans lines): `ample migrate` says why
+        }
+
+        // the same contract as `ample migrate`: the quick fix is offered only when the migrated song reads as the build reads the old one
+        if (spec is not null && !verifying)
+        {
+            verifying = true;   // the parses below offer a migration of their own, which is not checked again
+            try
+            {
+                Verify(Renamed(read ?? Parser.Parse(text, spec, new ParseOptions { RequireProjectLine = false }), text, spec, from), migrated, spec, null);
+            }
+            catch (InvalidOperationException)
+            {
+                return null;
+            }
+            finally
+            {
+                verifying = false;
+            }
+        }
+
+        string[] after = migrated.Split('\n');
+        string label = $"Migrate to ample {AmpleVersions.Current}";
+        if (after.Length == lines.Count && Enumerable.Range(0, lines.Count).All(i => i == project.Line || after[i] == lines[i]))
+        {
+            string line = lines[project.Line];
+            return new Fix(label, "replace", after[project.Line], project.Line + 1, 1, CodePoints(line) + 1, false);
+        }
+
+        // from the composition line to the end: one replacement that the editors apply as it is
+        int last = lines.Count - 1;
+        string tail = string.Join('\n', after.Skip(project.Line));
+        return new Fix(label, "replace", tail, project.Line + 1, 1, CodePoints(lines[last]) + 1, true, last + 1);
+    }
+
+    [ThreadStatic]
+    private static bool verifying;
+
+    private static int CodePoints(string s) => s.EnumerateRunes().Count();
+
+    private static string IndentOf(BlockNode block, List<string> lines)
+    {
+        int first = block.Parameters.Where(p => p.Line > block.Line && p.Line < lines.Count).Select(p => p.Line).DefaultIfEmpty(-1).Min();
+        string sample = first > 0 ? lines[first] : lines[block.Line];
+        string indent = sample[..(sample.Length - sample.TrimStart().Length)];
+        return first > 0 ? indent : indent + "  ";
     }
 
     /// <summary>Writes the current version into the composition line (adds it, or replaces an older number); text without such a line is returned as it is.</summary>

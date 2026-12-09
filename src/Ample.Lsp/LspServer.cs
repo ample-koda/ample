@@ -18,7 +18,7 @@ public sealed class LspServer(SpecData spec, string helpBase = "/help",
     Func<string, (IReadOnlyList<ComponentDefinition> Components,
     IReadOnlyList<Ample.Language.Diagnostic> Issues)>? components = null, Func<ConfigLayerInput?>? observationSession = null,
     Func<ConfigLayerInput?>? observationProject = null, Func<IReadOnlyDictionary<string, string>?>? projectCapabilities = null,
-    Func<IReadOnlyList<string>>? projectFiles = null)
+    Func<IReadOnlyList<string>>? projectFiles = null, Func<IReadOnlyList<string>?>? projectExperimental = null, Func<bool>? projectStrict = null)
 {
     private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web) { DefaultIgnoreCondition = JsonIgnoreCondition.WhenWritingNull };
     private readonly Dictionary<string, Doc> docs = [];
@@ -186,7 +186,17 @@ public sealed class LspServer(SpecData spec, string helpBase = "/help",
                 {
                     string uri = Uri(p);
                     JsonNode item = p!["textDocument"]!;
-                    docs[uri] = new Doc((string?)item["text"] ?? string.Empty, (int?)item["version"] ?? 0) { ReadFile = readFile, Preflight = preflight, Components = components, ObservationSession = observationSession, ObservationProject = observationProject, ProjectCapabilities = projectCapabilities };
+                    docs[uri] = new Doc((string?)item["text"] ?? string.Empty, (int?)item["version"] ?? 0)
+                    {
+                        ReadFile = readFile,
+                        Preflight = preflight,
+                        Components = components,
+                        ObservationSession = observationSession,
+                        ObservationProject = observationProject,
+                        ProjectCapabilities = projectCapabilities,
+                        ProjectExperimental = projectExperimental,
+                        ProjectStrict = projectStrict,
+                    };
                     await PublishAsync(uri, ct).ConfigureAwait(false);
                     break;
                 }
@@ -363,8 +373,13 @@ public sealed class LspServer(SpecData spec, string helpBase = "/help",
         }
 
         (int line, int col) = Pos(p);
-        string? text = Queries.HoverAt(d.Parse(spec), spec, line, col);
-        return text is null ? null : new { contents = new { kind = "markdown", value = text } };
+        AmpleDocument parsed = d.Parse(spec);
+        string? text = Queries.HoverAt(parsed, spec, line, col);
+        if (text is null) return null;
+        // the details of a value for the editors of AMPLE (web, Remix): an extra field that other clients ignore
+        ValueDetail? detail = Queries.ValueDetailAt(parsed, spec, line, col);
+        object? ample = detail is null || detail.Text != text ? null : new { title = detail.Title, rows = detail.Rows.Select(r => new[] { r.Label, r.Value }), play = detail.Play };
+        return new { contents = new { kind = "markdown", value = text }, ample };
     }
 
     private object? Definition(JsonNode? p)
@@ -427,9 +442,18 @@ public sealed class LspServer(SpecData spec, string helpBase = "/help",
         .. docs.SelectMany(kv => Queries.DocumentSymbols(kv.Value.Parse(spec)).Where(s => query.Length == 0 || s.Name.Contains(query, StringComparison.OrdinalIgnoreCase)).Select(s => (object)new { name = s.Name, kind = 19, containerName = s.Type, location = new { uri = kv.Key, range = Positions.Range(s.Header) } })),
     ];
 
-    private object[] Folding(JsonNode? p) => DocOf(p) is Doc d
-        ? [.. Queries.DocumentSymbols(d.Parse(spec)).Where(s => s.LastLine - 2 >= s.Header.Line - 1).Select(s => (object)new { startLine = s.Header.Line - 1, endLine = s.LastLine - 2, kind = "region" })]
-        : [];
+    // the blocks, and the expanded pattern { } of a drums block (its body up to the line before its })
+    private object[] Folding(JsonNode? p)
+    {
+        if (DocOf(p) is not Doc d) return [];
+        AmpleDocument doc = d.Parse(spec);
+        IEnumerable<object> blocks = Queries.DocumentSymbols(doc).Where(s => s.LastLine - 2 >= s.Header.Line - 1)
+            .Select(s => (object)new { startLine = s.Header.Line - 1, endLine = s.LastLine - 2, kind = "region" });
+        IEnumerable<object> patterns = doc.Blocks.Where(b => b.Type == "drums")
+            .SelectMany(b => b.Parameters.Where(x => x.Name == "pattern" && x.EndLine > x.Line + 1))
+            .Select(x => (object)new { startLine = x.Line, endLine = x.EndLine - 1, kind = "region" });
+        return [.. blocks, .. patterns];
+    }
 
     private object Completion(JsonNode? p)
     {
@@ -593,6 +617,21 @@ public sealed class LspServer(SpecData spec, string helpBase = "/help",
         foreach (Ample.Language.Diagnostic x in fixable.Where(x => x.Line >= startLine && x.Line <= endLine))
         {
             actions.Add(new { title = x.Fix!.Label, kind = "quickfix", isPreferred = !x.Fix.Risky, diagnostics = new[] { new { code = x.Code, message = x.Message, range = Positions.RangeOf(x.Line - 1, 0, x.Line - 1, 0) } }, edit = new { changes = new Dictionary<string, object[]> { [uri] = [FixEdit(x.Fix)] } } });
+            foreach (Fix other in x.Alternatives ?? [])
+            {
+                var about = new[] { new { code = x.Code, message = x.Message, range = Positions.RangeOf(x.Line - 1, 0, x.Line - 1, 0) } };
+                var edit = new { changes = new Dictionary<string, object[]> { [uri] = [FixEdit(other)] } };
+                actions.Add(new { title = other.Label, kind = "quickfix", isPreferred = false, diagnostics = about, edit });
+            }
+        }
+
+        // the line actions of the caret's line (expand or collapse notes, split a line): the same list as the native Studio (LineActions)
+        foreach (LineAction a in LineActions.At(d.Text, startLine - 1))
+        {
+            int lastLength = a.LastLine < lines.Length ? lines[a.LastLine].TrimEnd('\r').Length : 0;
+            var replace = new { range = Positions.RangeOf(a.FirstLine, 0, a.LastLine, lastLength), newText = string.Join('\n', a.NewLines) };
+            var data = new { id = a.Id, items = a.Items, question = a.Question };
+            actions.Add(new { title = a.Title, kind = "refactor.rewrite", data, edit = new { changes = new Dictionary<string, object[]> { [uri] = [replace] } } });
         }
 
         List<Fix> safe = [.. fixable.Where(x => !x.Fix!.Risky).Select(x => x.Fix!).OrderBy(f => f.Line).ThenBy(f => f.Col)];
@@ -751,6 +790,12 @@ public sealed class LspServer(SpecData spec, string helpBase = "/help",
         /// <summary>Gets what reads the capabilities of the project of this editor (its project layer), or null for none.</summary>
         public Func<IReadOnlyDictionary<string, string>?>? ProjectCapabilities { get; init; }
 
+        /// <summary>Gets what reads the experimental features the project switches on (project.json), or null for none.</summary>
+        public Func<IReadOnlyList<string>?>? ProjectExperimental { get; init; }
+
+        /// <summary>Gets what reads whether the project asks for strict checks (project.json), or null for no.</summary>
+        public Func<bool>? ProjectStrict { get; init; }
+
         public AmpleDocument Parse(SpecData spec)
         {
             if (parsed is not null) return parsed;
@@ -758,6 +803,8 @@ public sealed class LspServer(SpecData spec, string helpBase = "/help",
             options.ObservationOverride = ObservationSession?.Invoke();
             if (ObservationProject?.Invoke() is { } projectLayer) options.ObservationDefaults = [projectLayer];
             options.ProjectCapabilities = ProjectCapabilities?.Invoke();
+            options.Experimental = ProjectExperimental?.Invoke();
+            options.ProjectStrict = ProjectStrict?.Invoke() ?? false;
             options.ReadFile = ReadFile;
             options.Preflight = Preflight;
             if (Components is not null)

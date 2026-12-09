@@ -5,6 +5,11 @@
   "class": "stable",
   "version": "1.0",
   "dynamic": false,
+  "pulse": {
+    "realtimeClass": [
+      "live"
+    ]
+  },
   "plugin": null,
   "description": "Plays an audio (WAV) file of the project as a sound source, optionally only a part of it, offset in time or looped. The file is identified by its content, so the song keeps working if the file is renamed. It needs a file and gives audio.",
   "inputs": [],
@@ -71,6 +76,10 @@
       "default": "",
       "kind": "number",
       "unit": "s",
+      "units": [
+        "s",
+        "beats"
+      ],
       "doc": "Where in the block the sound starts: seconds (\"1.5\", \"1.5s\") or beats (\"2 beats\"). Negative cuts the start off. Empty: at the start of the block."
     },
     {
@@ -108,6 +117,11 @@
       "default": "",
       "kind": "number",
       "unit": "s",
+      "units": [
+        "s",
+        "beats",
+        "bars"
+      ],
       "min": 0,
       "max": 10,
       "doc": "With loop on: how long the end of a pass is blended into the start of the next one at every repeat, so a short recording repeats without a click (empty or 0: a plain repeat). Seconds (\"3\", \"3s\"), beats (\"2 beats\") or bars (\"1 bar\"). The looped stretch must be at least twice as long. The first pass plays plain; the blend starts at the second pass."

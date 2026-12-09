@@ -5,7 +5,14 @@
   "class": "stable",
   "version": "1.0",
   "dynamic": false,
+  "pulse": {
+    "realtimeClass": [
+      "history"
+    ],
+    "note": "streaming twin (StreamingInstruments); needs its voice state at a bar (checkpoints)"
+  },
   "plugin": null,
+  "strictChoices": true,
   "description": "Reads a Standard MIDI File of the project and gives its notes, so that an instrument block can play them. It needs a .mid file; it can also give the audio of a built-in rendering.",
   "inputs": [],
   "outputs": [
@@ -97,7 +104,8 @@
         "soft",
         "off"
       ],
-      "doc": "Integer soft limiter for MIDI audio; off keeps hard clipping."
+      "doc": "Integer soft limiter for MIDI audio; off keeps hard clipping.",
+      "kind": "choice"
     },
     {
       "name": "channels",

@@ -45,7 +45,7 @@ public sealed partial class DrumSong
             {
                 int eq = part.IndexOf('=', StringComparison.Ordinal);
                 string name = eq > 0 ? part[..eq].Trim() : string.Empty;
-                string grid = eq > 0 ? part[(eq + 1)..].Trim() : string.Empty;
+                string grid = eq > 0 ? Unquote(part[(eq + 1)..]) : string.Empty;   // end = "kick:x... snare:..x." is the same as end=kick:x... snare:..x.
                 if (!NamePattern().IsMatch(name) || grid.Length == 0)
                 {
                     throw new AmpleException("AMP5351", $"The patterns '{patternsText}' must look like verse=kick:x...x... snare:....x... / fill=kick:xxxxxxxx: a name of letters, digits, - and _, an =, then the voice grids, and patterns separated by /.");

@@ -15,7 +15,8 @@ public static class BlockFiles
     public static string? ConvolutionImpulse(string projectRoot, string? ampleRoot, BlockNode block) => block.Type == "convolution" ? ImportAudioRenderer.FileOf(projectRoot, block, ampleRoot) : null;
 
     /// <summary>Gets the existing files a block reads, as full paths in a stable order.</summary>
-    public static IReadOnlyList<string> Of(string projectRoot, string? ampleRoot, AmpleDocument doc, BlockNode block, ISet<string>? setFiles = null)
+    public static IReadOnlyList<string> Of(string projectRoot, string? ampleRoot, AmpleDocument doc, BlockNode block,
+        ISet<string>? setFiles = null, SpecData? spec = null)
     {
         ArgumentNullException.ThrowIfNull(projectRoot);
         ArgumentNullException.ThrowIfNull(doc);
@@ -39,7 +40,7 @@ public static class BlockFiles
 
         if (block.Type == "sequencer") foreach (string sequenceFile in SequencerFiles.Of(projectRoot, ampleRoot, block, setFiles)) files.Add(sequenceFile);
 
-        if (SampleSet.FolderOf(projectRoot, ampleRoot, block) is { } sampleFolder)
+        if (SampleSet.FolderOf(projectRoot, ampleRoot, block) is { } sampleFolder && !sampleFolder.EndsWith(".ampledrum", StringComparison.OrdinalIgnoreCase))
         {
             Folder(sampleFolder);
             foreach (string extra in SampledInstruments.ExtraKitFolders(block)) Folder(extra);
@@ -50,7 +51,12 @@ public static class BlockFiles
         {
             Add(BuiltInRenderers.LyricsFile(projectRoot, block));
             if (block.Type is "import-audio" or "sampler" or "convolution" or "ambience") Add(ImportAudioRenderer.FileOf(projectRoot, block));
+            foreach (string name in Ample.Audio.Voice.SynthFiles.Of(block)) Add(EngineFiles.Resolve(projectRoot, name));
+            if (block.Type == "sampler" && block.Sections.Count > 0 && spec is not null && spec.Templates.TryGetValue("sampler", out TemplateSpec? samplerTemplate))
+                foreach ((string samplerPath, _) in Ample.Audio.Voice.SamplerFiles.Of(projectRoot, block, samplerTemplate.Sections)) Add(EngineFiles.Resolve(projectRoot, samplerPath));
             if (block.Type == "voice-clone") Add(EngineFiles.Resolve(projectRoot, Value("file")));
+            if (block.Type == "drum-voice" && Value("file").Length > 0) Add(EngineFiles.Resolve(projectRoot, Value("file")));   // its .ampledrum voices (NT9)
+            if (block.Type == "drums" && DrumVoiceFile.IsPath(Value("kit"))) Add(EngineFiles.Resolve(projectRoot, Value("kit")));   // a .ampledrum file as the kit
             if (block.Type == "midi") Add(BuiltInRenderers.MidiFile(projectRoot, block));
             if (block.Type is "gm" or "midi-render" or "midi")
             {

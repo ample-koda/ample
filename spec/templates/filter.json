@@ -3,12 +3,17 @@
   "title": "Filter",
   "category": "Effects",
   "class": "stable",
-  "version": "1.1",
+  "version": "2.0",
   "dynamic": false,
+  "pulse": {
+    "realtimeClass": [
+      "history"
+    ]
+  },
   "livePreview": true,
   "clientPreview": true,
   "plugin": null,
-  "description": "Removes the highs (lowpass), the lows (highpass), everything but a band (bandpass) or a narrow band (notch) of a sound around a cutoff frequency, with a gentle or steep slope, with optional resonance, and can move the cutoff with an LFO (free or tempo-synced) for a wobble. Takes audio and gives audio.",
+  "description": "Removes the highs (lowpass), the lows (highpass), everything but a band (bandpass) or a narrow band (notch) of a sound around a cutoff frequency, with a gentle or steep slope, with optional resonance, and can move the cutoff with an LFO (free or tempo-synced) for a wobble. Takes audio and gives audio. Version 2.0: with a model (clean, ladder or diode) it runs on the filters of the voice engine, with more types (peak, allpass, shelves, combs, formant), 6 and 18 dB slopes, drive, gain and vowel; a filter without a model sounds as before.",
   "inputs": [
     {
       "name": "audio",
@@ -72,6 +77,18 @@
       "doc": "Off passes the sound through untouched (bypass)."
     },
     {
+      "name": "model",
+      "type": "text",
+      "default": "",
+      "kind": "choice",
+      "options": [
+        "clean",
+        "ladder",
+        "diode"
+      ],
+      "doc": "Filter 2.0: the filters of the voice engine. clean is a clear state-variable filter with every type, ladder a Moog-like four-pole filter that rings by itself at full resonance, diode a 303-like filter that squelches. Left out, the block is the 1.x filter and sounds as before."
+    },
+    {
       "name": "type",
       "type": "text",
       "default": "lowpass",
@@ -80,9 +97,16 @@
         "lowpass",
         "highpass",
         "bandpass",
-        "notch"
+        "notch",
+        "peak",
+        "allpass",
+        "lowshelf",
+        "highshelf",
+        "comb+",
+        "comb-",
+        "formant"
       ],
-      "doc": "lowpass removes the highs, highpass the lows, bandpass keeps only a band around the cutoff, notch removes a narrow band around the cutoff. Resonance narrows the band of bandpass and notch (a notch at 0 is wide)."
+      "doc": "lowpass removes the highs, highpass the lows, bandpass keeps only a band around the cutoff, notch removes a narrow band around the cutoff. Resonance narrows the band of bandpass and notch (a notch at 0 is wide). With a model (filter 2.0) also: peak and the shelves (gain sets how much), allpass (changes only the phase), comb+ and comb- (a short echo at the cutoff, resonance sets the feedback) and formant (a vowel, see vowel). ladder takes lowpass, highpass and bandpass, diode lowpass and bandpass."
     },
     {
       "name": "slope",
@@ -90,12 +114,14 @@
       "default": "12",
       "kind": "choice",
       "options": [
+        "6",
         "12",
+        "18",
         "24",
         "36",
         "48"
       ],
-      "doc": "How steeply the filter cuts, in dB per octave: 12 is gentle, 24 is two filters in a row, 36 three and 48 four (steeper, no more than that). 12 keeps older songs unchanged."
+      "doc": "How steeply the filter cuts, in dB per octave: 12 is gentle, 24 is two filters in a row, 36 three and 48 four (steeper, no more than that). 12 keeps older songs unchanged. With a model (filter 2.0) also 6 and 18; a peak, notch, allpass or shelf is one stage whatever the slope."
     },
     {
       "name": "cutoff",
@@ -118,6 +144,38 @@
       "min": 0,
       "max": 100,
       "doc": "A peak at the cutoff that makes the filter ring and sing (0 is none, 100 is about +18 dB; high values on a sweep give the classic acid sound). Above 0 the filter has two poles; at 0 it is the plain two-stage filter of older songs. Can be automated like the cutoff: auto(1:0, 9:90) or a control."
+    },
+    {
+      "name": "drive",
+      "type": "text",
+      "default": "0 %",
+      "kind": "number",
+      "unit": "%",
+      "min": 0,
+      "max": 100,
+      "doc": "Filter 2.0: saturation before the filter, 0 to 100 %. Can be a curve (auto, lfo, env): the drive follows it, set every 32 samples.",
+      "follows": "block"
+    },
+    {
+      "name": "gain",
+      "type": "text",
+      "default": "0 dB",
+      "kind": "number",
+      "unit": "dB",
+      "min": -24,
+      "max": 24,
+      "doc": "Filter 2.0: how much a peak or a shelf lifts (or lowers) its band, in dB. Can be a curve (auto, lfo, env): the gain follows it, set every 32 samples.",
+      "follows": "block"
+    },
+    {
+      "name": "vowel",
+      "type": "text",
+      "default": "0",
+      "kind": "number",
+      "min": 0,
+      "max": 4,
+      "doc": "Filter 2.0, type formant: the vowel, 0 a, 1 e, 2 i, 3 o, 4 u; values between morph from one to the next. Can be a curve (auto, lfo, env): the vowel morphs along it, set every 32 samples.",
+      "follows": "block"
     },
     {
       "name": "lfo_rate",
@@ -152,7 +210,8 @@
       "unit": "oct",
       "min": 0,
       "max": 8,
-      "doc": "How far the oscillator lifts the cutoff above its lowest point, in octaves (0 is no swing)."
+      "doc": "How far the oscillator lifts the cutoff above its lowest point, in octaves (0 is no swing). Can be a curve (auto, lfo, env): the depth of the wobble follows it sample by sample.",
+      "follows": "sample"
     },
     {
       "name": "lfo_shape",

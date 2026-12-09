@@ -1,0 +1,118 @@
+{
+ "$comment": "Where a note starts in a take (start-offset, start-rounding nearest, the exact song clock): web/lib/clientside-synth2.mjs noteStart and SynthRenderer.VoicesOf (tests/Ample.Engine.Tests/SynthStartTests.cs) must give the same frame.",
+ "rate": 44100,
+ "cases": [
+  {
+   "name": "down, no offset",
+   "note": {
+    "bar": 1,
+    "beat": 0.75
+   },
+   "take": {
+    "firstBar": 1,
+    "samplesPerBar": 1001,
+    "beatsPerBar": 4
+   },
+   "nearest": false,
+   "offset": 0,
+   "exact": 0,
+   "start": 187
+  },
+  {
+   "name": "nearest and offset 64",
+   "note": {
+    "bar": 1,
+    "beat": 0.75
+   },
+   "take": {
+    "firstBar": 1,
+    "samplesPerBar": 1001,
+    "beatsPerBar": 4
+   },
+   "nearest": true,
+   "offset": 64,
+   "exact": 0,
+   "start": 252
+  },
+  {
+   "name": "exact bar length, take from bar 1",
+   "note": {
+    "bar": 2,
+    "beat": 0
+   },
+   "take": {
+    "firstBar": 1,
+    "samplesPerBar": 77823,
+    "beatsPerBar": 4
+   },
+   "nearest": true,
+   "offset": 64,
+   "exact": 77823.5294117647,
+   "start": 77888
+  },
+  {
+   "name": "exact bar length, take from bar 2",
+   "note": {
+    "bar": 2,
+    "beat": 0
+   },
+   "take": {
+    "firstBar": 2,
+    "samplesPerBar": 77823,
+    "beatsPerBar": 4
+   },
+   "nearest": true,
+   "offset": 64,
+   "exact": 77823.5294117647,
+   "start": 65
+  },
+  {
+   "name": "down ignores the exact bar length",
+   "note": {
+    "bar": 2,
+    "beat": 0
+   },
+   "take": {
+    "firstBar": 1,
+    "samplesPerBar": 77823,
+    "beatsPerBar": 4
+   },
+   "nearest": false,
+   "offset": 0,
+   "exact": 77823.5294117647,
+   "start": 77823
+  },
+  {
+   "name": "exact bar length inside a bar",
+   "note": {
+    "bar": 3,
+    "beat": 2.5
+   },
+   "take": {
+    "firstBar": 2,
+    "samplesPerBar": 77823,
+    "beatsPerBar": 4
+   },
+   "nearest": true,
+   "offset": 0,
+   "exact": 77823.5294117647,
+   "start": 126464
+  },
+  {
+   "name": "three beats a bar",
+   "note": {
+    "bar": 2,
+    "beat": 1.5
+   },
+   "take": {
+    "firstBar": 1,
+    "samplesPerBar": 88200,
+    "beatsPerBar": 3
+   },
+   "nearest": true,
+   "offset": 64,
+   "exact": 88200,
+   "start": 132364
+  }
+ ]
+}

@@ -5,6 +5,12 @@
   "class": "stable",
   "version": "1.0",
   "dynamic": false,
+  "pulse": {
+    "realtimeClass": [
+      "analysis"
+    ],
+    "note": "uncertain: needs the whole signal to find the ends"
+  },
   "clientPreview": true,
   "plugin": null,
   "description": "Finds where the sound of a recording really is and cuts the silence before and after it, so a car that passes in a long recording starts at its first sound. When the recording holds several stretches of sound it says so and uses the first, the last, or everything from the start of the first to the end of the last.",
@@ -47,7 +53,8 @@
       "unit": "dB",
       "min": -90,
       "max": -6,
-      "doc": "The level above which something is sound. Lower finds quieter sounds, higher ignores noise."
+      "doc": "The level above which something is sound. Lower finds quieter sounds, higher ignores noise. Can be a curve (auto, lfo, env), followed at every sample.",
+      "follows": "sample"
     },
     {
       "name": "gap",
@@ -87,6 +94,11 @@
       "type": "text",
       "default": "0 ms",
       "kind": "text",
+      "units": [
+        "ms",
+        "s",
+        "%"
+      ],
       "doc": "A fade at the start of what is kept: a time (150 ms) or a share of what is kept (33%). With a car: fadein 33% and fadeout 20% build the volume up over the first third and bring it down over the last fifth."
     },
     {
@@ -94,6 +106,11 @@
       "type": "text",
       "default": "0 ms",
       "kind": "text",
+      "units": [
+        "ms",
+        "s",
+        "%"
+      ],
       "doc": "A fade at the end of what is kept: a time (400 ms) or a share of what is kept (20%)."
     }
   ],

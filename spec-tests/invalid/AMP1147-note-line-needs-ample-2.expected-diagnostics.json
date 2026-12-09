@@ -1,0 +1,18 @@
+[
+  {
+    "code": "L001",
+    "severity": "info",
+    "line": 2,
+    "col": 11,
+    "endCol": 15,
+    "message": "The output of \"lead\" is not used by any block.  [unused-output]"
+  },
+  {
+    "code": "AMP1147",
+    "severity": "error",
+    "line": 4,
+    "col": 5,
+    "endCol": 9,
+    "message": "A note on its own line needs ample 2 or later."
+  }
+]

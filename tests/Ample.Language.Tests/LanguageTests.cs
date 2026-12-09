@@ -308,11 +308,14 @@ public sealed class RobustnessTests
         }
     }
 
-    [Fact]
-    public void A_five_thousand_line_song_parses_quickly()
+    // an ample 1 song is parsed twice: the quick fix "Migrate to ample 2" parses the migrated song to check that it reads as the old one
+    [Theory]
+    [InlineData(2, 1000)]
+    [InlineData(1, 2000)]
+    public void A_five_thousand_line_song_parses_quickly(int ample, int limitMs)
     {
         string unit = File.ReadAllText(Path.Combine(Corpus.Root, "spec-tests", "valid", "15-full-song.amplet"));
-        List<string> parts = [unit.Split('\n', 2)[0], "composition \"big\" { ample 1  tempo 100  master-seed 1 }"];
+        List<string> parts = [unit.Split('\n', 2)[0], "composition \"big\" { ample " + ample + "  tempo 100  master-seed 1 }"];
         for (int i = 0; i < 400; i++)
         {
             parts.Add($"drums d{i} at 1 for 16 {{\n  kit kit/tape\n  pattern beat-A\n  bars 16\n  from p{i}.audio -> trigger\n}}\npiano p{i} pinned@2.0 {{\n  set felt-piano\n  velocity natural\n}}\nmidi-clip c{i} {{\n  chords Am F C G\n}}\nbass b{i} {{\n  from c{i}.notes -> notes\n}}\n");
@@ -325,7 +328,7 @@ public sealed class RobustnessTests
         AmpleDocument doc = Parser.Parse(text, Corpus.Spec);
         sw.Stop();
         Assert.NotEmpty(doc.Blocks);
-        Assert.True(sw.ElapsedMilliseconds < 1000, $"parse took {sw.ElapsedMilliseconds} ms");
+        Assert.True(sw.ElapsedMilliseconds < limitMs, $"parse took {sw.ElapsedMilliseconds} ms");
         Console.WriteLine($"parse+analyse of {doc.Lines.Count} lines / {doc.Blocks.Count} blocks: {sw.ElapsedMilliseconds} ms");
     }
 

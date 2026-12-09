@@ -5,6 +5,12 @@
   "class": "live",
   "version": "1.0",
   "dynamic": true,
+  "pulse": {
+    "realtimeClass": [
+      "cannot"
+    ],
+    "note": "external AI: not a function of the song in a time budget; the newest compatible take plays"
+  },
   "plugin": "acestep",
   "description": "Creates intended backing music or a full song. Lyrics are optional: without them it makes instrumental music.",
   "inputs": [

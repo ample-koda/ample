@@ -1,0 +1,273 @@
+{
+ "about": "What a sample folder route accepts. folders: the folder value as asked; names: the file name as asked of a folder that lists kick and snare_v1_r1 (a secret.wav lies next to the folder, and link is not a file of it). voiceFiles: the project path of a .ampledrum file as asked of the voices route.",
+ "folders": [
+  {
+   "value": "pack:free/kit",
+   "ok": true
+  },
+  {
+   "value": "samples/kit",
+   "ok": true
+  },
+  {
+   "value": "",
+   "ok": false
+  },
+  {
+   "value": "pack:",
+   "ok": false
+  },
+  {
+   "value": "pack:../kit",
+   "ok": false
+  },
+  {
+   "value": "pack:free/../../kit",
+   "ok": false
+  },
+  {
+   "value": "../kit",
+   "ok": false
+  },
+  {
+   "value": "samples/../../kit",
+   "ok": false
+  },
+  {
+   "value": "./kit",
+   "ok": false
+  },
+  {
+   "value": "samples/./kit",
+   "ok": false
+  },
+  {
+   "value": "/etc",
+   "ok": false
+  },
+  {
+   "value": "C:/Windows",
+   "ok": false
+  },
+  {
+   "value": "C:\\Windows",
+   "ok": false
+  },
+  {
+   "value": "pack:C:/x",
+   "ok": false
+  },
+  {
+   "value": "\\\\server\\share\\kit",
+   "ok": false
+  },
+  {
+   "value": "samples\\kit",
+   "ok": false
+  },
+  {
+   "value": "pack:free\\kit",
+   "ok": false
+  },
+  {
+   "value": "pack:free\\..\\kit",
+   "ok": false
+  },
+  {
+   "value": "samples/%2e%2e/kit",
+   "ok": false
+  },
+  {
+   "value": "%2e%2e/kit",
+   "ok": false
+  },
+  {
+   "value": "samples//kit",
+   "ok": false
+  },
+  {
+   "value": "samples/kit/",
+   "ok": false
+  },
+  {
+   "value": "samples/kit.",
+   "ok": false
+  },
+  {
+   "value": " samples/kit",
+   "ok": false
+  },
+  {
+   "value": "samples/ kit",
+   "ok": false
+  },
+  {
+   "value": "samples/kit\u0000",
+   "ok": false
+  },
+  {
+   "value": "samples/kit\n",
+   "ok": false
+  },
+  {
+   "value": "samples/kit.sfz",
+   "ok": false
+  }
+ ],
+ "names": [
+  {
+   "value": "kick",
+   "ok": true
+  },
+  {
+   "value": "snare_v1_r1",
+   "ok": true
+  },
+  {
+   "value": "KICK",
+   "ok": false
+  },
+  {
+   "value": "kick.wav",
+   "ok": false
+  },
+  {
+   "value": "missing",
+   "ok": false
+  },
+  {
+   "value": "",
+   "ok": false
+  },
+  {
+   "value": "../secret",
+   "ok": false
+  },
+  {
+   "value": "..\\secret",
+   "ok": false
+  },
+  {
+   "value": "../kit/kick",
+   "ok": false
+  },
+  {
+   "value": "./kick",
+   "ok": false
+  },
+  {
+   "value": "sub/kick",
+   "ok": false
+  },
+  {
+   "value": "/kick",
+   "ok": false
+  },
+  {
+   "value": "C:/kick",
+   "ok": false
+  },
+  {
+   "value": "C:\\kick",
+   "ok": false
+  },
+  {
+   "value": "%2e%2e/secret",
+   "ok": false
+  },
+  {
+   "value": "%6bick",
+   "ok": false
+  },
+  {
+   "value": "kick\u0000",
+   "ok": false
+  },
+  {
+   "value": "kick ",
+   "ok": false
+  },
+  {
+   "value": "secret",
+   "ok": false
+  },
+  {
+   "value": "link",
+   "ok": false
+  }
+ ],
+ "voiceFiles": [
+  {
+   "value": "drums/mine.ampledrum",
+   "ok": true
+  },
+  {
+   "value": "kit/voices.ampledrum",
+   "ok": true
+  },
+  {
+   "value": "",
+   "ok": false
+  },
+  {
+   "value": "mine.txt",
+   "ok": false
+  },
+  {
+   "value": "drums/mine.wav",
+   "ok": false
+  },
+  {
+   "value": "../mine.ampledrum",
+   "ok": false
+  },
+  {
+   "value": "drums/../../mine.ampledrum",
+   "ok": false
+  },
+  {
+   "value": "./drums/mine.ampledrum",
+   "ok": false
+  },
+  {
+   "value": "/drums/mine.ampledrum",
+   "ok": false
+  },
+  {
+   "value": "C:/drums/mine.ampledrum",
+   "ok": false
+  },
+  {
+   "value": "drums\\mine.ampledrum",
+   "ok": false
+  },
+  {
+   "value": "drums/mine.ampledrum%00",
+   "ok": false
+  },
+  {
+   "value": "drums/mine.ampledrum\n",
+   "ok": false
+  },
+  {
+   "value": "drums/missing.ampledrum",
+   "ok": false
+  },
+  {
+   "value": "drums/big.ampledrum",
+   "ok": false
+  },
+  {
+   "value": "pack:free/mine.ampledrum",
+   "ok": false
+  },
+  {
+   "value": ".ample/mine.ampledrum",
+   "ok": false
+  },
+  {
+   "value": "drums//mine.ampledrum",
+   "ok": false
+  }
+ ]
+}

@@ -224,7 +224,7 @@ public static partial class NotePipeline
         Node ast;
         try
         {
-            ast = Typed(new ExprParser(clean, Tokenize(clean)).Parse());
+            ast = Typed(new ExprParser(clean, Tokenize(clean)).Parse(), context.Helpers);
         }
         catch (SyntaxError e)
         {
@@ -288,7 +288,7 @@ public static partial class NotePipeline
             Interp lang = new(context, tempo, errors, warnings, text);
             try
             {
-                string? value = lang.EvalText(Typed(new ExprParser(text, Tokenize(text)).Parse()));
+                string? value = lang.EvalText(Typed(new ExprParser(text, Tokenize(text)).Parse(), context.Helpers));
                 if (value is not null && errors.Count == 0) values.Add((label, value));
             }
             catch (SyntaxError)
@@ -319,7 +319,7 @@ public static partial class NotePipeline
         Node ast;
         try
         {
-            ast = Typed(new ExprParser(clean, Tokenize(clean)).Parse());
+            ast = Typed(new ExprParser(clean, Tokenize(clean)).Parse(), context.Helpers);
         }
         catch (SyntaxError)
         {
@@ -391,6 +391,20 @@ public static partial class NotePipeline
         + "a statement written with it will not call this helper or constant, so give it another name";
 
     private static readonly string[] Volatile = ["currentTime", "currentDate", "osRandom", "environment"];
+
+    /// <summary>The built-in note steps and generators (the operators and the typed catalogue), compared ignoring case: a helper with one of these names hides it (AMP2112).</summary>
+    internal static IReadOnlySet<string> BuiltinStepNames => builtinSteps ??= BuiltinSteps();
+
+    private static HashSet<string>? builtinSteps;
+
+    private static HashSet<string> BuiltinSteps()
+    {
+        HashSet<string> names = new(StringComparer.OrdinalIgnoreCase) { "random", "choose", "chance", "stable", "random-seed" };
+        names.UnionWith(OperatorNames);
+        names.UnionWith(NoteCatalog.Signatures.Keys);
+        names.Remove("bake");   // a keyword of the expression (bake ... as ...): a call bake(...) never reaches a helper
+        return names;
+    }
 
     private static readonly string[] LangFunctions = ["Error", "RequirementError", "Int", "Float", "Round", "Floor", "Ceil", "Truncate", "count",
         "span", "min", "max", "abs", "at", "len", "Note", "emptyNotes", "String", "sprintf", "currentTime", "currentDate", "osRandom", "environment", "random", "choose", "chance", "stable", "random-seed"];
@@ -651,6 +665,11 @@ public static partial class NotePipeline
             return found;
         }
 
+        /// <summary>Whether a name is a helper of the file (names are compared ignoring case): a call of it runs the helper, also where a built-in step has the name.</summary>
+        /// <param name="name">The name.</param>
+        /// <returns>True for a helper.</returns>
+        public bool IsHelper(string name) => helpers.ContainsKey(name);
+
         /// <summary>Whether a name is a constant of the file.</summary>
         /// <param name="name">The name.</param>
         /// <returns>True for a constant.</returns>
@@ -714,6 +733,11 @@ public static partial class NotePipeline
                 };
                 if (node is HelperDeclNode or ConstDeclNode or ErrorDeclNode && ReservedWords.Contains(name))
                     issues.Add(new HelperIssue(line, new PipeIssue("reserved-name", ReservedMessage(name), nameStart, nameEnd, ReservedRename(node, name, declared))));
+                if (node is HelperDeclNode && !name.StartsWith("__c_", StringComparison.Ordinal) && BuiltinStepNames.Contains(name))
+                {
+                    string hides = $"The helper \"{name}\" hides the built-in step {name.ToLowerInvariant()}: {name}(...) in this song calls the helper";
+                    issues.Add(new HelperIssue(line, new PipeIssue("helper-shadows-step", hides, nameStart, nameEnd)));
+                }
                 if (dup) { issues.Add(new HelperIssue(line, new PipeIssue("duplicate-helper", $"\"{name}\" is declared twice (names are compared ignoring case)", nameStart, nameEnd))); continue; }
                 string full = "sha256:" + Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes("ample-helper/1\n" + Collapse(text))));
                 string? blanked = BlankObservation(node, clean);
@@ -1441,6 +1465,7 @@ public static partial class NotePipeline
             {
                 case BinaryNode or UnaryNode or ListNode or BoolNode or FieldNode or RangeExprNode or BakeValueNode: return true;
                 case CallNode c when !OperatorNames.Contains(c.Name) && c.Name is not ("random" or "choose" or "chance" or "stable" or "random-seed"): return true;
+                case CallNode c when table.IsHelper(c.Name): return true;   // a helper of the file wins over a built-in step of the same name
                 case WordNode w when table.TryConst(w.Text, out _, out _): return true;
             }
         }

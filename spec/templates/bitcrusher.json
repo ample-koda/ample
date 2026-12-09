@@ -5,6 +5,12 @@
   "class": "stable",
   "version": "1.0",
   "dynamic": false,
+  "pulse": {
+    "realtimeClass": [
+      "history"
+    ],
+    "note": "uncertain: the sample-hold counter runs from the start of the take"
+  },
   "livePreview": true,
   "clientPreview": true,
   "plugin": null,
@@ -67,6 +73,7 @@
       "kind": "number",
       "min": 2,
       "max": 16,
+      "follows": "sample",
       "doc": "Bits kept per sample."
     },
     {
@@ -76,6 +83,7 @@
       "kind": "number",
       "min": 1,
       "max": 64,
+      "follows": "sample",
       "doc": "Hold each sample for this many samples."
     },
     {
@@ -84,6 +92,7 @@
       "type": "text",
       "default": "100",
       "kind": "number",
+      "unit": "%",
       "min": 0,
       "max": 100,
       "doc": "Percent of the crushed sound."

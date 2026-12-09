@@ -5,6 +5,11 @@
   "class": "stable",
   "version": "1.0",
   "dynamic": false,
+  "pulse": {
+    "realtimeClass": [
+      "live"
+    ]
+  },
   "plugin": null,
   "description": "Plays a note when a control passes a level, once for every time it does (a car passes, a hit plays), with a minimum time between two notes.",
   "inputs": [

@@ -5,6 +5,12 @@
   "class": "stable",
   "version": "1.0",
   "dynamic": false,
+  "pulse": {
+    "realtimeClass": [
+      "not-yet"
+    ],
+    "note": "uncertain: seeded grain scheduler, window of past input"
+  },
   "clientPreview": true,
   "plugin": null,
   "description": "Cuts the sound into short windowed grains and scatters them along its length (with a little pitch variation): a longer, never repeating texture from a short sound.",
@@ -42,7 +48,8 @@
       "kind": "number",
       "min": 10,
       "max": 1000,
-      "doc": "Length of one grain.",
+      "doc": "Length of one grain. Can be a curve (auto, lfo, env): it is read at the start of each grain.",
+      "follows": "note",
       "unit": "ms"
     },
     {
@@ -52,7 +59,8 @@
       "kind": "number",
       "min": 1,
       "max": 400,
-      "doc": "Grains per second.",
+      "doc": "Grains per second. Can be a curve (auto, lfo, env): it is read at the start of each grain.",
+      "follows": "note",
       "unit": "/s"
     },
     {
@@ -62,7 +70,8 @@
       "kind": "number",
       "min": 0,
       "max": 100,
-      "doc": "How far a grain may come from the place it would have in the original (0 follows the original).",
+      "doc": "How far a grain may come from the place it would have in the original (0 follows the original). Can be a curve (auto, lfo, env): it is read at the start of each grain.",
+      "follows": "note",
       "unit": "%"
     },
     {

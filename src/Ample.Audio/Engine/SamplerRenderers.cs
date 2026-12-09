@@ -32,9 +32,21 @@ internal static partial class SampledInstruments
     private static int IntParam(RenderRequest r, string name, int fallback) =>   // the leading whole number: a unit after it is not part of it
         AudioEffects.Read(Param(r, name, string.Empty).Trim().Trim('"'), fallback);
 
+    /// <summary>Whether a stereo sample of an SFZ file plays stereo: from ample 2 on; ample 1 played its left channel only.</summary>
+    internal static bool SfzStereo(RenderRequest r) => AmpleVersions.OfBlock(r.Block, r.AmpleVersion) >= 2;
+
     private static SampleSet Set(RenderRequest r, string folder, bool asDrumKit = false)
     {
-        SampleSet set = SampleSet.Load(r.ProjectRoot, r.AmpleRoot, folder, r.SampleRate, r.SampleChannel, asDrumKit);
+        if (asDrumKit && DrumKitSources.IsSynth(folder))
+        {
+            // the voices of a drum-voice block or a file
+            return DrumVoiceRenderer.SetOfSource(r, folder, DrumKitSources.VoicesOf(folder, r.ProjectRoot, r.Blocks, r.Block.Name).Voices);
+        }
+
+        if (asDrumKit && DrumVoiceFile.IsPath(folder)) return DrumVoiceRenderer.SetOfFile(r, folder);   // a .ampledrum file as the kit (NT9)
+        if (asDrumKit && DrumKits.IsVoiceKit(folder)) return DrumVoiceRenderer.SetOfKit(r, folder);   // a built-in kit named in map or fallback
+        if (folder == DrumKits.Rusty) folder = DrumKits.RustyFolder;
+        SampleSet set = SampleSet.Load(r.ProjectRoot, r.AmpleRoot, folder, r.SampleRate, r.SampleChannel, asDrumKit, SfzStereo(r), ProjectFileWhere.Of(r));
         if (set.Stereo && r.Probe is { } probe) probe.Seen = true;
         return set;
     }
@@ -344,6 +356,7 @@ internal static partial class SampledInstruments
             List<(int Start, int End, int Pitch, int Channel, bool Tied)> slideNotes = [];
             List<(int Start, int End, int Pitch, int Channel, int Index)> portNotes = [];
             Dictionary<int, List<(int Start, int End, int Pitch)>> slidePaths = [];
+            int tieFrames = TieJoin.FramesOf(r);   // a tied slide piece: within 2 frames in ample 2, the exact frame in ample 1 or with ties ample-legacy-v0.1.32
             if (r.Inputs.TryGetValue("notes", out byte[]? noteData))
             {
                 using JsonDocument doc = JsonDocument.Parse(noteData);
@@ -381,7 +394,7 @@ internal static partial class SampledInstruments
                     bool tied = note.TryGetProperty("tie", out JsonElement tie) && tie.ValueKind == JsonValueKind.True;
                     if (slide) { slideNotes.Add((start, start + duration, pitch, noteChannel, tied)); continue; }
                     // a note that goes on over a bar line arrives in two pieces; the second piece continues the first one (it is not struck again)
-                    int previous = tied ? pending.FindLastIndex(p => p.Pitch == pitch && p.Channel == noteChannel && Math.Abs(p.Start + p.Duration - start) <= 2) : -1;
+                    int previous = tied ? pending.FindLastIndex(p => p.Pitch == pitch && p.Channel == noteChannel && TieJoin.Continues(p.Start + p.Duration, start)) : -1;
                     if (previous >= 0)
                     {
                         (int pStart, int pDuration, int pPitch, int pVelocity, int pChannel, bool pTied, List<Sf2PlayableRegion> pRegions, MidiControlLane? pLane, int pPan, int pCut, int pFine, int pRel, int pPort) = pending[previous];
@@ -396,10 +409,13 @@ internal static partial class SampledInstruments
 
             foreach ((int slideStart, int slideEnd, int slidePitch, int slideChannel, bool slideTied) in slideNotes.OrderBy(n => n.Start))
             {
-                int previous = Enumerable.Range(0, pending.Count).Where(i => pending[i].Channel == slideChannel && pending[i].Start <= slideStart && pending[i].Start + pending[i].Duration >= slideStart).OrderByDescending(i => pending[i].Start).DefaultIfEmpty(-1).First();
+                int previous = Enumerable.Range(0, pending.Count)
+                    .Where(i => pending[i].Channel == slideChannel && pending[i].Start <= slideStart && TieJoin.Reaches(pending[i].Start + pending[i].Duration, slideStart, slideTied, tieFrames))
+                    .OrderByDescending(i => pending[i].Start).DefaultIfEmpty(-1).First();
                 if (previous < 0) { warnings.Add("A slide note has no active voice and is silent."); continue; }
                 if (!slidePaths.TryGetValue(previous, out List<(int Start, int End, int Pitch)>? slidePath)) slidePaths[previous] = slidePath = [];
-                if (slideTied && slidePath.Count > 0 && slidePath[^1].End == slideStart && slidePath[^1].Pitch == slidePitch) slidePath[^1] = (slidePath[^1].Start, slideEnd, slidePitch);
+                bool goesOn = slideTied && slidePath.Count > 0 && TieJoin.Continues(slidePath[^1].End, slideStart, tieFrames) && slidePath[^1].Pitch == slidePitch;
+                if (goesOn) slidePath[^1] = (slidePath[^1].Start, slideEnd, slidePitch);
                 else slidePath.Add((slideStart, slideEnd, slidePitch));
                 var baseNote = pending[previous];
                 pending[previous] = (baseNote.Start, Math.Max(baseNote.Duration, slideEnd - baseNote.Start), baseNote.Pitch, baseNote.Velocity, baseNote.Channel, baseNote.Tied, baseNote.Regions, baseNote.Lane, baseNote.Pan, baseNote.Cut, baseNote.Fine, baseNote.Rel, baseNote.Port);
@@ -439,7 +455,9 @@ internal static partial class SampledInstruments
                     notes.Add(new Sf2Note(region, pPitch, pVelocity, pStart, pDuration, pLane, pPan, pCut, pFine, pRel, slidePath, chokeAt));
                 }
             }
-            bool levelAuto = Param(r, "level", "auto") != "raw";
+            string level = Param(r, "level", "auto");
+            if (level is not ("auto" or "raw")) throw new AmpleException("AMP5351", "The gm level must be 'auto' or 'raw'.");
+            bool levelAuto = level != "raw";
             return new Sf2Plan(
                 bank, regions, samples, smoothed, notes, checked(r.BarCount * r.SamplesPerBar), stereo, gainQ15, limiter == "soft", levelAuto, r.SampleRate, warnings);
         }
@@ -522,16 +540,14 @@ internal static partial class SampledInstruments
     private static Dictionary<string, string[]> ParseChoke(string text)
     {
         Dictionary<string, string[]> rules = new(StringComparer.Ordinal);
-        foreach (string rule in text.Split(';', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
+        foreach (Ample.Language.DrumChoke.Rule rule in Ample.Language.DrumChoke.Rules(text))
         {
-            int colon = rule.IndexOf(':', StringComparison.Ordinal);
-            string[] closers = colon <= 0 ? [] : [.. rule[(colon + 1)..].Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries).Select(v => v.ToLowerInvariant())];
-            if (closers.Length == 0)
+            if (rule.Closers.Length == 0 || rule.Voice.Length == 0)
             {
-                throw new AmpleException("AMP5351", $"The choke rule '{rule}' must look like open:hat,pedal (the voice that is cut, a colon, the voices that cut it; rules separated by ;).");
+                throw new AmpleException("AMP5351", $"The choke rule '{rule.Voice}' must look like open:hat,pedal (the voice that is cut, a colon, the voices that cut it; one rule per choke line).");
             }
 
-            rules[rule[..colon].Trim().ToLowerInvariant()] = closers;
+            rules[rule.Voice] = rule.Closers;
         }
 
         return rules;
@@ -576,7 +592,8 @@ internal static partial class SampledInstruments
             folders.Add(Value("fallback"));
         }
 
-        return [.. folders.Distinct(StringComparer.Ordinal)];
+        // a built-in kit named in map or fallback is no folder (its table is part of the plan through the kit parameter); the Big Rusty name is its pack folder
+        return [.. folders.Select(f => f == DrumKits.Rusty ? DrumKits.RustyFolder : f).Where(f => !DrumKits.IsVoiceKit(f)).Distinct(StringComparer.Ordinal)];
     }
 
     private static int Velocity(char c) => c switch { 'X' => 32768, 'x' => 26000, 'o' => 14000, >= '1' and <= '9' => 32768 * (c - '0') / 9, _ => 0 };
@@ -597,9 +614,9 @@ internal static partial class SampledInstruments
         public int GetHashCode((short[] Sample, IntegerEnvelope Envelope) value) => HashCode.Combine(System.Runtime.CompilerServices.RuntimeHelpers.GetHashCode(value.Sample), value.Envelope);
     }
 
-    public static ValueTask<IReadOnlyList<RenderOutput>> Drums(RenderRequest r, string folder)
+    public static ValueTask<IReadOnlyList<RenderOutput>> Drums(RenderRequest r, string folder, SampleSet? given = null)
     {
-        KitHits made = KitHitsOf(r, folder);
+        KitHits made = KitHitsOf(r, folder, given);
         short[] buf = new short[r.BarCount * r.SamplesPerBar];
         ToneHit.AddInto(buf, made.Left);
         RenderOutput warnings = new("warnings", Encoding.UTF8.GetBytes(string.Join('\n', made.Warnings)));
@@ -607,32 +624,35 @@ internal static partial class SampledInstruments
         {
             short[] right = new short[buf.Length];
             ToneHit.AddInto(right, hits);
-            return ValueTask.FromResult<IReadOnlyList<RenderOutput>>([new RenderOutput("audio", StereoWav.Encode(new StereoBuffer(buf, right), r.SampleRate)), warnings]);
+            return ValueTask.FromResult<IReadOnlyList<RenderOutput>>(
+                [new RenderOutput("audio", StereoWav.Encode(new StereoBuffer(buf, right), r.SampleRate)), warnings, .. made.Chokes]);
         }
 
-        return ValueTask.FromResult<IReadOnlyList<RenderOutput>>([new RenderOutput("audio", Wav.Encode(buf, r.SampleRate)), warnings]);
+        return ValueTask.FromResult<IReadOnlyList<RenderOutput>>([new RenderOutput("audio", Wav.Encode(buf, r.SampleRate)), warnings, .. made.Chokes]);
     }
 
     /// <summary>The hits of a kit (W21) in the order the take adds them: the left (or only) channel, and the right one when a voice is panned.</summary>
     /// <param name="Left">The hits of the left or only channel.</param>
     /// <param name="Right">The hits of the right channel, or null for a mono take.</param>
     /// <param name="Warnings">The warnings of the kit.</param>
-    internal sealed record KitHits(List<ToneHit> Left, List<ToneHit>? Right, List<string> Warnings);
+    /// <param name="Chokes">The outputs <c>choke~&lt;group&gt;</c>: the hits of the voices that cut a group (ChokeGroup.Links).</param>
+    internal sealed record KitHits(List<ToneHit> Left, List<ToneHit>? Right, List<string> Warnings, List<RenderOutput> Chokes);
 
     /// <summary>The hits of a kit as Build adds them (Build and the streaming twin share them, W21).</summary>
     /// <param name="r">The request (one channel of the files: 0 the mono mix, 1 left, 2 right).</param>
     /// <param name="folder">The kit.</param>
+    /// <param name="given">A set made in memory instead of the folder (the voices of drum-voice), or null.</param>
     /// <returns>The hits.</returns>
-    internal static KitHits KitHitsOf(RenderRequest r, string folder)
+    internal static KitHits KitHitsOf(RenderRequest r, string folder, SampleSet? given = null)
     {
-        SampleSet kit = Set(r, folder, asDrumKit: true);
-        string pattern = Param(r, "pattern", "beat-A");
+        SampleSet kit = given ?? Set(r, folder, asDrumKit: true);   // given: a set made in memory (the voices of drum-voice, NT9)
+        string pattern = DrumHelpers.PatternOf(r.Block, Param(r, "pattern", "beat-A"), DrumSteps(r), r.BeatsPerBar);   // NT12: voice lines become grids
         // the named patterns and the section sequence of the block (plan patterns P01); without a song the block plays its pattern on every bar
         DrumSong song = DrumSong.Parse(Param(r, "patterns", string.Empty), Param(r, "song", string.Empty), NamedPatterns.Keys);
-        List<(string Voice, string Steps, int LevelDb, int Pan, bool Mute, int Swing, int Tune)> ParseVoices(string text)
+        List<(string Voice, IReadOnlyList<DrumStep> Steps, int LevelDb, int Pan, bool Mute, int Swing, int Tune)> ParseVoices(string text)
         {
             string grid = NamedPatterns.TryGetValue(text, out string? named) ? named : text;
-            List<(string Voice, string Steps, int LevelDb, int Pan, bool Mute, int Swing, int Tune)> voices = [];
+            List<(string Voice, IReadOnlyList<DrumStep> Steps, int LevelDb, int Pan, bool Mute, int Swing, int Tune)> voices = [];
             foreach (string part in grid.Split([' ', '|', ';'], StringSplitOptions.RemoveEmptyEntries))
             {
                 int colon = part.IndexOf(':', StringComparison.Ordinal);
@@ -679,18 +699,19 @@ internal static partial class SampledInstruments
                     steps = steps[..at];
                 }
 
-                if (steps.Any(c => c is not ('x' or 'X' or 'o' or '.') and not (>= '1' and <= '9')))
+                IReadOnlyList<DrumStep>? cells = DrumGrid.Parse(steps, out string? gridError);
+                if (cells is null)
                 {
-                    throw new AmpleException("AMP5351", $"The grid of '{part[..colon]}' may only hold x, X, o, the digits 1 to 9 (velocity) and . (found '{steps}').");
+                    throw new AmpleException("AMP5351", $"The grid of '{part[..colon]}' may only hold {DrumGrid.Allowed}: {gridError} (found '{steps}').");
                 }
 
-                voices.Add((part[..colon].ToLowerInvariant(), steps, levelDb, pan, mute, voiceSwing, voiceTune));
+                voices.Add((part[..colon].ToLowerInvariant(), cells, levelDb, pan, mute, voiceSwing, voiceTune));
             }
             return voices;
         }
 
-        Dictionary<string, List<(string Voice, string Steps, int LevelDb, int Pan, bool Mute, int Swing, int Tune)>> parsed = new(StringComparer.Ordinal);
-        List<(string Voice, string Steps, int LevelDb, int Pan, bool Mute, int Swing, int Tune)> VoicesOf(string name)
+        Dictionary<string, List<(string Voice, IReadOnlyList<DrumStep> Steps, int LevelDb, int Pan, bool Mute, int Swing, int Tune)>> parsed = new(StringComparer.Ordinal);
+        List<(string Voice, IReadOnlyList<DrumStep> Steps, int LevelDb, int Pan, bool Mute, int Swing, int Tune)> VoicesOf(string name)
         {
             if (parsed.TryGetValue(name, out var found)) return found;
             string text = name == DrumSong.MainName ? pattern : song.Patterns.TryGetValue(name, out string? defined) ? defined : name;
@@ -703,6 +724,8 @@ internal static partial class SampledInstruments
 
         int swing = Math.Clamp(Ample.Language.Decibels.Hundredths(Param(r, "swing", string.Empty), 0), 0, 6000);   // hundredths of a percent
         int human = Humanize(r);
+        int nudge = DrumGrid.Nudge(Param(r, "nudge", string.Empty));
+        long? seed = DrumGrid.Seed(Param(r, "seed", string.Empty));
         StableRng rng = new(r.Seed);
         RoundRobins robins = new(r.Seed);
         int stepsPerBar = DrumSteps(r);
@@ -713,6 +736,16 @@ internal static partial class SampledInstruments
         // mixing pass below no longer consults — a voice with mixed regions, only some of them grouped, no longer
         // has every hit choked just because one of its regions is in a group).
         Dictionary<string, string[]> choke = ParseChoke(Param(r, "choke", string.Empty));
+        // the choke sections of the voices (voice open { choke { group hats } }): a group is cut by the hits of the voices of this block that cut it
+        // and by the inputs choke~<group>~<block> (the notes of samplers and the hits of other drum blocks, ChokeGroup.Links)
+        IReadOnlyDictionary<string, Ample.Language.ChokeGroup.VoiceChoke> voiceChokes = Ample.Language.ChokeGroup.Voices(r.Block);
+        if (Ample.Language.ChokeGroup.VoiceProblem(r.Block) is { } voiceProblem) throw new AmpleException("AMP5351", $"{r.Block.Name}: {voiceProblem}");
+        if (voiceChokes.Count > 0 && r.Blocks is { } songBlocks
+            && songBlocks.Values.Select(b => Ample.Language.ChokeGroup.Loop(r.Block, b)).FirstOrDefault(n => n is not null) is { } loop)
+        {
+            throw new AmpleException(
+                "AMP5351", $"{r.Block.Name}: its voices and the voices of {loop} cut each other's groups; the voices of one group belong in one block.");
+        }
 
         Dictionary<(string, int), short[]> tuned = [];
         Dictionary<(short[] Sample, IntegerEnvelope Envelope), short[]> shaped = new(EnvelopeKeyComparer.Instance);
@@ -724,17 +757,71 @@ internal static partial class SampledInstruments
         string fallback = Param(r, "fallback", string.Empty).Trim().Trim('"');
         Dictionary<string, SampleSet> others = new(StringComparer.Ordinal);
         SampleSet Other(string folderName) => others.TryGetValue(folderName, out SampleSet? found) ? found : others[folderName] = Set(r, folderName, asDrumKit: true);
-        Dictionary<string, (SampleSet Set, string Name)> sources = new(StringComparer.Ordinal);
-        (SampleSet Set, string Name) SourceOf(string voice)
+        // a folder of map or fallback that cannot be found is the owner's rule B as well: a warning that names it, and silence for the lanes that need it (never an error, never another sound)
+        HashSet<string> missing = new(StringComparer.Ordinal);
+        foreach (string named in map.Values.Select(m => m.Folder).Append(fallback).Where(f => f.Length > 0).Distinct(StringComparer.Ordinal))
         {
-            if (sources.TryGetValue(voice, out (SampleSet Set, string Name) known))
+            if (SampleSet.IsFound(r.ProjectRoot, r.AmpleRoot, named, r.Blocks)) continue;
+            missing.Add(named);
+            warnings.Add($"AMP1129: the folder '{named}' is not found; the lanes that need it play silence.");
+        }
+
+        IReadOnlyDictionary<string, VoiceOverride> overrides = DrumSections.Of(r.Block);
+        Dictionary<string, (SampleSet Set, string Name)?> sources = new(StringComparer.Ordinal);
+        bool KnownSource(string value) => SampleSet.IsFound(r.ProjectRoot, r.AmpleRoot, value, r.Blocks);
+        (SampleSet Set, string Name)? OverrideSource(string voice, VoiceOverride over)
+        {
+            string value = over.Source, bare = DrumKitSources.Bare(value);
+            // synth:<drum-voice block>.<voice> and synth:<file>.<voice> take a voice of that source; only another name is a synth block played at a note
+            int bareDot = bare.LastIndexOf('.');
+            bool voiceOfSource = bareDot > 0 && (r.Blocks?.ContainsKey(bare[..bareDot]) == true || DrumVoiceFile.IsPath(bare[..bareDot]));
+            if (DrumKitSources.IsSynth(value) && !DrumVoiceFile.IsPath(bare) && r.Blocks?.ContainsKey(bare) != true && !voiceOfSource)
+            {
+                // a synth block of the song, played at one note for this lane
+                int frames = over.LengthMs > 0 ? over.LengthMs * r.SampleRate / 1000 : r.SampleRate / 2;
+                if (r.SynthSound?.Invoke(bare, over.Pitch ?? 60, frames) is { } played)
+                {
+                    return (SampleSet.FromSounds("synth " + bare, new Dictionary<string, short[]> { [voice] = played }), voice);
+                }
+
+                warnings.Add($"AMP1129: the kit '{value}' is not found; the lane '{voice}' plays silence.");
+                return null;
+            }
+
+            string kitValue = value, sample = voice;
+            int dot = value.LastIndexOf('.');
+            if (!KnownSource(value) && dot > 0 && KnownSource(value[..dot]))
+            {
+                (kitValue, sample) = (value[..dot], value[(dot + 1)..].ToLowerInvariant());
+            }
+
+            if (!KnownSource(kitValue))
+            {
+                warnings.Add($"AMP1129: the kit '{value}' is not found; the lane '{voice}' plays silence.");
+                return null;
+            }
+
+            SampleSet other = Other(kitValue);
+            if (!other.Instrument.HasVoice(sample)) other.Need(sample);
+            return (other, sample);
+        }
+
+        (SampleSet Set, string Name)? SourceOf(string voice)
+        {
+            if (sources.TryGetValue(voice, out (SampleSet Set, string Name)? known))
             {
                 return known;
             }
 
-            (SampleSet Set, string Name) source;
+            if (overrides.TryGetValue(voice, out VoiceOverride? written) && written.Source.Length > 0)
+            {
+                return sources[voice] = OverrideSource(voice, written);
+            }
+
+            (SampleSet Set, string Name)? source;
             if (map.TryGetValue(voice, out (string Folder, string Sample) mapped))
             {
+                if (missing.Contains(mapped.Folder)) return sources[voice] = null;
                 SampleSet other = Other(mapped.Folder);
                 if (!other.Instrument.HasVoice(mapped.Sample))
                 {
@@ -747,10 +834,14 @@ internal static partial class SampledInstruments
             {
                 source = (kit, voice);
             }
-            else if (fallback.Length > 0 && Other(fallback).Instrument.HasVoice(voice))
+            else if (fallback.Length > 0 && !missing.Contains(fallback) && Other(fallback).Instrument.HasVoice(voice))
             {
                 warnings.Add($"AMP5256: voice '{voice}' is not in kit '{kit.Folder}'; using '{fallback}'.");
                 source = (Other(fallback), voice);
+            }
+            else if (fallback.Length > 0 && missing.Contains(fallback))
+            {
+                source = null;   // the kit lacks the voice and its fallback is not there
             }
             else
             {
@@ -762,33 +853,50 @@ internal static partial class SampledInstruments
         }
 
         Dictionary<string, int> barsPlayed = new(StringComparer.Ordinal);
-        foreach (int bar in r.ActiveBars.Where(b => b >= r.FirstBar && b < r.FirstBar + r.BarCount).Order())
+        // a range build goes through the bars of the block before the range too (see the built-in drums): the round robin, the humanize and the place in a long grid are the full build's
+        int firstSample = (1 - r.FirstBar) * r.SamplesPerBar;
+        foreach (int bar in r.ActiveBars.Where(b => b <= r.FirstBar + r.BarCount).Order())   // one bar after the range as well: a hit of it may start early (humanize, nudge)
         {
             int barStart = (bar - r.FirstBar) * r.SamplesPerBar;
-            string barName = DrumSong.NameAtBar(sequence, bar - r.FirstBar);
-            List<(string Voice, string Steps, int LevelDb, int Pan, bool Mute, int Swing, int Tune)> barVoices = VoicesOf(barName);
+            string barName = DrumSong.NameAtBar(sequence, bar - 1);
+            List<(string Voice, IReadOnlyList<DrumStep> Steps, int LevelDb, int Pan, bool Mute, int Swing, int Tune)> barVoices = VoicesOf(barName);
             // a grid longer than a bar goes on over the next bars (32 steps are two bars): the bars this pattern has played so far say where it is
             int played = barsPlayed.GetValueOrDefault(barName);
             barsPlayed[barName] = played + 1;
-            foreach ((string voice, string steps, int levelDb, int pan, bool mute, int ownSwing, int voiceTune) in barVoices)
+            foreach ((string voice, IReadOnlyList<DrumStep> steps, int levelDb, int pan, bool mute, int ownSwing, int voiceTune) in barVoices)
             {
                 if (mute)
                 {
                     continue;
                 }
 
-                (SampleSet source, string sourceName) = SourceOf(voice);
+                if (SourceOf(voice) is not { } found)
+                {
+                    continue;
+                }
+
+                (SampleSet source, string sourceName) = found;
+                ulong? chanceKey = null;
+                overrides.TryGetValue(voice, out VoiceOverride? section);
+                int hitLevel = levelDb + (section?.GainCentiDb ?? 0), hitPan = pan != 0 ? pan : section?.Pan ?? 0;
 
                 for (int s = 0; s < stepsPerBar; s++)
                 {
-                    char c = steps[(steps.Length <= stepsPerBar ? s : (played * stepsPerBar) + s) % steps.Length];
-                    if (c == '.')
+                    DrumStep cell = steps[(steps.Count <= stepsPerBar ? s : (played * stepsPerBar) + s) % steps.Count];
+                    if (cell.IsRest || cell.Level == '0')
                     {
                         continue;
                     }
 
-                    int at = barStart + (s * stepLength) + (s % 2 == 1 ? stepLength * (ownSwing >= 0 ? ownSwing : swing) / 10000 : 0);
-                    int velocity = Velocity(c);
+                    // NT11: a hit with a chance plays when the one keep-or-drop rule says so (the same key and step as the built-in sound)
+                    if (cell.Chance > 0 && !DrumGrid.Plays(chanceKey ??= DrumGrid.VoiceKey(seed, r.Seed, voice), ((long)(bar - 1) * stepsPerBar) + s, cell.Chance))
+                    {
+                        continue;
+                    }
+
+                    int at = barStart + (s * stepLength) + (int)Swing.Offset(stepLength, s, ownSwing >= 0 ? ownSwing : swing)
+                        + DrumGrid.NudgeOffset(stepLength, cell.Nudge, nudge);
+                    int velocity = Velocity(cell.Level);
                     if (human > 0)
                     {
                         long jitter = (long)((rng.Next() >> 40) % 2001) - 1000;                               // -1000 .. 1000
@@ -796,32 +904,48 @@ internal static partial class SampledInstruments
                         at += (int)((((long)((rng.Next() >> 40) % 1001)) - 500) * human * r.SampleRate / 1_000_000_000);  // up to 5 ms early or late at humanize 100
                     }
 
-                    Region region = RegionResolver.PickVoice(source.Instrument, sourceName, velocity, robins.Next(voice))!;
-                    short[] sample = region.Sample.Samples;
-                    int shift = voiceTune - region.Tune;   // cents       // the tune of the set moves the sample down, the tune of the voice moves it up or down on top of that
-                    if (shift != 0 && !tuned.TryGetValue((region.Sample.Name, shift), out sample!))
+                    // NT11: a flam adds a soft grace hit a quarter step before; a roll is the one ratchet rule of the note pipelines on the frames of the step
+                    List<(int At, int Velocity)> pieces = [];
+                    if (cell.Flam) pieces.Add((Math.Max(firstSample, at - (stepLength / 4)), Math.Max(1, velocity * 2 / 5)));
+                    if (cell.Roll > 1)
                     {
-                        sample = tuned[(region.Sample.Name, shift)] = SampleSet.ShiftCents(region.Sample.Samples, shift);
+                        IReadOnlyList<PipeNote> roll = NotePipeline.Ratchet(new PipeNote(at, stepLength, 60, 100, string.Empty, string.Empty), cell.Roll, cell.RollStep);
+                        pieces.AddRange(roll.Select(p => ((int)p.At, (int)Math.Max(1L, (long)velocity * p.Vel / 100))));
                     }
-
-                    // the set's envelope (set.json) shapes a one-shot hit: attack, decay to the sustain level over the sample, the release at its end (a loop never applies to a hit)
-                    if (region.Envelope is { } hitEnvelope)
+                    else pieces.Add((at, velocity));
+                    foreach ((int pieceAt, int pieceVelocity) in pieces)
                     {
-                        if (!shaped.TryGetValue((sample, hitEnvelope), out short[]? shapedSample)) shapedSample = shaped[(sample, hitEnvelope)] = ShapeHit(sample, hitEnvelope);
-                        sample = shapedSample;
-                    }
+                        // a file named like a note (c0.wav) is a pitched region, not a drum voice: a lane of that name plays the file as it is
+                        Region region = RegionResolver.PickVoice(source.Instrument, sourceName, pieceVelocity, robins.Next(voice))
+                            ?? source.Instrument.Regions.FirstOrDefault(x => !x.IsRelease && x.Name == sourceName)
+                            ?? throw new AmpleException("AMP5350", $"The lane '{voice}' has no sound in the kit '{source.Folder}'. The kit has: {string.Join(", ", source.Files.Keys)}.");
+                        short[] sample = region.Sample.Samples;
+                        int shift = voiceTune - region.Tune;   // cents       // the tune of the set moves the sample down, the tune of the voice moves it up or down on top of that
+                        if (shift != 0 && !tuned.TryGetValue((region.Sample.Name, shift), out sample!))
+                        {
+                            sample = tuned[(region.Sample.Name, shift)] = SampleSet.ShiftCents(region.Sample.Samples, shift);
+                        }
 
-                    long hitGain = (long)(velocity * 3 / 4) * region.GainQ15 >> 15;
-                    if (levelDb != 0)
-                    {
-                        hitGain = hitGain * FixedAudio.GainFromCentiDb(levelDb) >> 15;
-                    }
+                        // the set's envelope (set.json) shapes a one-shot hit: attack, decay to the sustain level over the sample, the release at its end (a loop never applies to a hit)
+                        if (region.Envelope is { } hitEnvelope)
+                        {
+                            if (!shaped.TryGetValue((sample, hitEnvelope), out short[]? shapedSample)) shapedSample = shaped[(sample, hitEnvelope)] = ShapeHit(sample, hitEnvelope);
+                            sample = shapedSample;
+                        }
 
-                    hits.Add((at, voice, sample, (int)hitGain, pan, region.Polyphony, region.Group, region.OffBy));
+                        long hitGain = (long)(pieceVelocity * 3 / 4) * region.GainQ15 >> 15;
+                        if (hitLevel != 0)
+                        {
+                            hitGain = hitGain * FixedAudio.GainFromCentiDb(hitLevel) >> 15;
+                        }
+
+                        hits.Add((pieceAt, voice, sample, (int)hitGain, hitPan, region.Polyphony, region.Group, region.OffBy));
+                    }
                 }
             }
         }
 
+        hits.RemoveAll(h => h.At >= r.BarCount * r.SamplesPerBar);   // the hits of the bar after the range that start after it
         // Collect first, then mix: a closing hit (choke rule) cuts the sounding hits of the choked voices with a short fade. Hits are mixed in the order they were made.
         (int At, string Voice, short[] Sample, int Gain, int Pan, int Polyphony, int Group, int OffBy, int Id)[] byTime = [.. hits.Select((h, i) => (h.At, h.Voice, h.Sample, h.Gain, h.Pan, h.Polyphony, h.Group, h.OffBy, Id: i)).OrderBy(h => h.At).ThenBy(h => h.Id)];
         // SFZ12: polyphony/note_polyphony caps how many hits of one voice may sound at once - first-come-first-served,
@@ -852,7 +976,15 @@ internal static partial class SampledInstruments
         }
 
         // SFZ03: an .sfz kit's own off_time overrides the fixed ~7 ms choke fade for the whole block.
-        int fade = kit.ChokeFadeMs is { } chokeFadeMs ? Math.Max(1, chokeFadeMs) * r.SampleRate / 1000 : r.SampleRate * 7 / 1000;
+        // choke-fade, when written, wins over both (rounded to the nearest frame, half to even, as the browser twin)
+        if (!Ample.Language.DrumChoke.TryFade(Param(r, "choke-fade", string.Empty), out double? fadeMs, out string? fadeError))
+        {
+            throw new AmpleException("AMP5351", $"{r.Block.Name}: {fadeError}");
+        }
+
+        int fade = fadeMs is { } writtenFade ? (int)Math.Round(writtenFade * r.SampleRate / 1000.0)
+            : kit.ChokeFadeMs is { } chokeFadeMs ? Math.Max(1, chokeFadeMs) * r.SampleRate / 1000 : r.SampleRate * 7 / 1000;
+        Dictionary<string, long[]> groupCuts = GroupCuts(r, voiceChokes, [.. byTime.Where(h => !polyphonySkip.Contains(h.Id)).Select(h => (h.At, h.Voice))]);
         bool stereo = hits.Any(h => h.Pan != 0);
         List<ToneHit> left = [];
         List<ToneHit>? right = stereo ? [] : null;
@@ -867,9 +999,13 @@ internal static partial class SampledInstruments
             int length = sample.Length;
             int cut = -1;
             choke.TryGetValue(voice, out string[]? closers);
+            // a voice that names itself (crash:crash) is cut by its own next hit; hits that start together never cut each other
+            voiceChokes.TryGetValue(voice, out Ample.Language.ChokeGroup.VoiceChoke? voiceChoke);
+            bool selfCut = (closers is not null && Array.IndexOf(closers, voice) >= 0) || voiceChoke?.Self == true;
             foreach ((int otherAt, string otherVoice, _, _, _, _, _, int otherOffBy, _) in byTime)
             {
-                if (otherAt < at || otherAt >= at + sample.Length || otherVoice == voice)
+                bool same = otherVoice == voice;
+                if (otherAt < at || otherAt >= at + sample.Length || (same && (!selfCut || otherAt == at)))
                 {
                     continue;
                 }
@@ -879,8 +1015,9 @@ internal static partial class SampledInstruments
                 // region is actually in the group its off_by closes - two regions sharing a voice name (for example a
                 // soft, unchoked articulation layered with a choked one) no longer choke each other just because they
                 // share a voice.
-                bool voiceNameChoke = closers is not null && Array.IndexOf(closers, otherVoice) >= 0;
-                bool regionChoke = group != 0 && otherOffBy == group;
+                // a later hit of the same voice only gets here when the voice cuts itself (crash:crash, or self on in its choke section)
+                bool voiceNameChoke = same || (closers is not null && Array.IndexOf(closers, otherVoice) >= 0);
+                bool regionChoke = !same && group != 0 && otherOffBy == group;
                 if (voiceNameChoke || regionChoke)
                 {
                     cut = otherAt - at;
@@ -888,7 +1025,16 @@ internal static partial class SampledInstruments
                 }
             }
 
+            if (voiceChoke is { Group.Length: > 0 } && groupCuts.TryGetValue(voiceChoke.Group, out long[]? times))
+            {
+                // the first cut of the group strictly after the hit's start (hits that start together never cut each other)
+                int next = Array.BinarySearch(times, (long)at);
+                next = next >= 0 ? next + 1 : ~next;
+                if (next < times.Length && times[next] - at < length && (cut < 0 || times[next] - at < cut)) cut = (int)(times[next] - at);
+            }
+
             int hitLength = cut >= 0 ? cut : length, hitFade = cut >= 0 ? Math.Min(fade, cut) : 0;
+            if (at + hitLength <= 0) continue;   // a hit of the bars before the range that has rung out before it starts
             if (stereo)
             {
                 left.Add(new MixHit(at, sample, (int)((long)gain * PanTable.LeftGainCenti(pan) >> 15), hitLength, hitFade, 0));
@@ -900,7 +1046,28 @@ internal static partial class SampledInstruments
             }
         }
 
-        return new KitHits(left, right, warnings);
+        return new KitHits(left, right, warnings, ChokeTimes.Outputs(r, byTime.Where(h => !polyphonySkip.Contains(h.Id)).Select(h => (h.At, h.Voice))));
+    }
+
+    // the times (frames from the start of the render) that cut each group a voice of the block is in: the hits of the voices of the block that cut it
+    // and the inputs choke~<group>~<block>, sorted and distinct
+    private static Dictionary<string, long[]> GroupCuts(
+        RenderRequest r, IReadOnlyDictionary<string, Ample.Language.ChokeGroup.VoiceChoke> voiceChokes, List<(int At, string Voice)> hits)
+    {
+        Dictionary<string, long[]> cuts = new(StringComparer.Ordinal);
+        foreach (string group in voiceChokes.Values.Select(v => v.Group).Where(g => g.Length > 0).Distinct(StringComparer.Ordinal))
+        {
+            List<long> times = [.. hits.Where(h => voiceChokes.TryGetValue(h.Voice, out var v) && v.Cuts == group).Select(h => (long)h.At)];
+            foreach (KeyValuePair<string, byte[]> input in r.Inputs.Where(i => Ample.Language.ChokeGroup.GroupOfInput(i.Key) == group).OrderBy(i => i.Key, StringComparer.Ordinal))
+            {
+                times.AddRange(ChokeTimes.Read(r, input.Value, before: true));
+                if (times.Count > ChokeTimes.MaxNotes) throw new AmpleException("AMP5351", $"{r.Block.Name}: more than {ChokeTimes.MaxNotes} choke notes");
+            }
+
+            if (times.Count > 0) cuts[group] = [.. times.Distinct().Order()];
+        }
+
+        return cuts;
     }
 
     /// <summary>
@@ -947,13 +1114,15 @@ internal static partial class SampledInstruments
     /// <summary>A live hit of a kit (W21): a General MIDI drum note as the kit's voice (the built-in drums' map), at the velocity, from its start.</summary>
     /// <param name="r">The request (one channel of the files).</param>
     /// <param name="folder">The kit.</param>
+    /// <param name="given">A set made in memory instead of the folder (a built-in kit of voices: a drum note it has no voice for plays the voice it means), or null.</param>
     /// <returns>The maker of a live hit (pitch, velocity, how many came before), or null when the kit cannot be read.</returns>
-    internal static Func<int, int, ulong, ToneHit?> LiveKit(RenderRequest r, string folder)
+    internal static Func<int, int, ulong, ToneHit?> LiveKit(RenderRequest r, string folder, SampleSet? given = null)
     {
-        SampleSet kit = Set(r, folder, asDrumKit: true);
+        SampleSet kit = given ?? Set(r, folder, asDrumKit: true);
         return (pitch, velocity, count) =>
         {
             string voice = BuiltInRenderers.LiveDrumVoice(pitch);
+            if (given is not null && !kit.Instrument.HasVoice(voice)) voice = DrumKits.Classify(voice);   // a built-in kit: a note it has no voice for plays the voice it means
             if (!kit.Instrument.HasVoice(voice)) return null;
             Region region = RegionResolver.PickVoice(kit.Instrument, voice, velocity * 32768 / 127, (int)(count % int.MaxValue))!;
             long gain = (long)(velocity * 32768 / 127 * 3 / 4) * region.GainQ15 >> 15;
@@ -1276,7 +1445,8 @@ internal static partial class SampledInstruments
         Dictionary<(string, int), short[]> shifted = [];
         RoundRobins robins = new(r.Seed);
         Humanizer human = new(r.Seed, Humanize(r), r.SampleRate);
-        var expressionPlan = SampleNoteExpression.Plan(SampleNoteExpression.Read(r), r.SampleRate);
+        bool joinTies = !TieJoin.Restrikes(r);   // ample 2: a tied piece goes on with the note before it (ample 1 struck it again)
+        var expressionPlan = SampleNoteExpression.Plan(SampleNoteExpression.Read(r), r.SampleRate, joinTies);
         // SFZ09: a pitch LFO needs the per-frame expressive playback path; force it for the whole block when any
         // region has one configured, since which region a given note picks (and so whether it has an LFO) is only
         // known after RegionResolver.Pick runs, too late to decide per note before this branch.
@@ -1307,23 +1477,43 @@ internal static partial class SampledInstruments
             // note-event loop below, still played through PlayExpressiveNote so an LFO still applies.
         }
 
+        List<(int Pitch, int Velocity, int At, int Held)> pieces = [];
+        List<(long Start, long End, int Pitch, bool Tied, int Channel)> spans = [];
         foreach (int bar in r.ActiveBars.Where(b => b >= r.FirstBar && b < r.FirstBar + r.BarCount).Order())
         {
-            foreach ((int pitch, double beat, double beats, int vel) in BuiltInRenderers.NoteEventsOf(r, bar))
+            foreach ((int pitch, double beat, double beats, int vel, bool tied, int channel) in BuiltInRenderers.TiedNoteEvents(r, bar))
             {
-                (int offset, int loud) = human.Next();
-                int start = ((bar - r.FirstBar) * r.SamplesPerBar) + (int)(beat * r.SamplesPerBar / r.BeatsPerBar) + offset;
-                int length = Math.Max(1, (int)(beats * r.SamplesPerBar / r.BeatsPerBar)) + (r.SampleRate / 4);
-                int amp = (int)((long)gain * 11000 / 32768 * vel / 96 * loud >> 15);
-                bool legato = notes.HasTriggerVariants && start < previousEnd;
-                if (notes.HasTriggerVariants) previousEnd = Math.Max(previousEnd, start + length);
-                if (notes.NeedsPerFrameModulation)
-                {
-                    SampleNoteExpression neutral = NeutralExpression(start, length, pitch, vel);
-                    PlayExpressiveNote(sink, notes, pitch, MidiVelocity(vel), robins.Next("notes"), start, length, amp, r, neutral, [], legato);
-                }
-                else PlayNote(sink, notes, shifted, pitch, MidiVelocity(vel), robins.Next("notes"), start, length, amp, r.SampleRate, legato);
+                int at = ((bar - r.FirstBar) * r.SamplesPerBar) + (int)(beat * r.SamplesPerBar / r.BeatsPerBar);
+                int held = Math.Max(1, (int)(beats * r.SamplesPerBar / r.BeatsPerBar));
+                pieces.Add((pitch, vel, at, held));
+                spans.Add((at, at + held, pitch, tied, channel));
             }
+        }
+
+        // a tied piece that goes on with an earlier one makes that note longer and is not struck (ample 2, TieJoin)
+        int[] heads = joinTies ? TieJoin.Heads(spans) : [.. Enumerable.Repeat(-1, pieces.Count)];
+        long[] ends = [.. spans.Select(s => s.End)];
+        for (int i = 0; i < pieces.Count; i++)
+        {
+            if (heads[i] >= 0) ends[heads[i]] = Math.Max(ends[heads[i]], spans[i].End);
+        }
+
+        for (int i = 0; i < pieces.Count; i++)
+        {
+            if (heads[i] >= 0) continue;
+            (int pitch, int vel, int at, _) = pieces[i];
+            (int offset, int loud) = human.Next();
+            int start = at + offset;
+            int length = (int)(ends[i] - at) + (r.SampleRate / 4);
+            int amp = (int)((long)gain * 11000 / 32768 * vel / 96 * loud >> 15);
+            bool legato = notes.HasTriggerVariants && start < previousEnd;
+            if (notes.HasTriggerVariants) previousEnd = Math.Max(previousEnd, start + length);
+            if (notes.NeedsPerFrameModulation)
+            {
+                SampleNoteExpression neutral = NeutralExpression(start, length, pitch, vel);
+                PlayExpressiveNote(sink, notes, pitch, MidiVelocity(vel), robins.Next("notes"), start, length, amp, r, neutral, [], legato);
+            }
+            else PlayNote(sink, notes, shifted, pitch, MidiVelocity(vel), robins.Next("notes"), start, length, amp, r.SampleRate, legato);
         }
     }
 
@@ -1352,6 +1542,9 @@ internal static partial class SampledInstruments
         int beat = (int)(r.SamplesPerBar / r.BeatsPerBar);
         Humanizer human = new(r.Seed, Humanize(r), r.SampleRate);
         var expressionPlan = SampleNoteExpression.Plan(SampleNoteExpression.Read(r), r.SampleRate);
+        // with slides every note is played as written: in ample 2 a tied piece goes on with the note before it (ample 1 or ties restrike struck it again);
+        // without slides the bass plays its pattern and the plan only lends each bar its expression, so the pieces stay apart there
+        if (expressionPlan.Paths.Count > 0 && !TieJoin.Restrikes(r)) expressionPlan = SampleNoteExpression.Plan(SampleNoteExpression.Read(r), r.SampleRate, joinTies: true);
         bool expressive = expressionPlan.Voices.Any(n => n.Pan != 0 || n.Fine != 0 || n.Rel >= 0 || n.Cut != 100) || expressionPlan.Paths.Count > 0 || notes.NeedsPerFrameModulation;
         if (expressionPlan.Paths.Count > 0)
         {
@@ -1541,8 +1734,8 @@ internal static partial class SampledInstruments
                 return [];
             }
 
-            using System.Text.Json.JsonDocument doc = System.Text.Json.JsonDocument.Parse(data);
-            return [.. doc.RootElement.GetProperty("notes").EnumerateArray().Where(n => n.GetProperty("bar").GetInt32() == bar && !(n.TryGetProperty("slide", out JsonElement slide) && slide.ValueKind == JsonValueKind.True)).Select(n => n.GetProperty("pitch").GetInt32())];
+            static bool Slides(JsonElement n) => n.TryGetProperty("slide", out JsonElement slide) && slide.ValueKind == JsonValueKind.True;
+            return [.. NotesByBar.Of(data, bar).Where(n => !Slides(n)).Select(n => n.GetProperty("pitch").GetInt32())];
         }
 
         /// <summary>Builds the strings of a chord from its notes (root first): open (five strings from the low root), triad (root, third, fifth around middle C) or power (root, fifth, octave).</summary>

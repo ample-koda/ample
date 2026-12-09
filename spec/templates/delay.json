@@ -3,12 +3,17 @@
   "title": "Delay (echo)",
   "category": "Effects",
   "class": "stable",
-  "version": "1.0",
+  "version": "2.0",
   "dynamic": false,
+  "pulse": {
+    "realtimeClass": [
+      "history"
+    ]
+  },
   "livePreview": true,
   "clientPreview": true,
   "plugin": null,
-  "description": "Repeats the sound after a time you choose (for example 250 ms), with feedback for several echoes and mix for how loud the echoes are. Takes audio and gives audio.",
+  "description": "Delay. Repeats the sound after a set time (for example 250 ms); feedback sets the echoes, mix their level. Audio in, audio out. 2.0 with sections (experimental: AMPLE_EXPERIMENTAL=sections).",
   "inputs": [
     {
       "name": "audio",
@@ -68,7 +73,8 @@
       "unit": "ms",
       "min": 1,
       "max": 2000,
-      "doc": "Time between echoes."
+      "doc": "Time between echoes. Can be a curve (auto, lfo, env): the echo is read through a moving pointer, so a moving time bends its pitch as a tape echo does, without a click. Not read with sync.",
+      "follows": "sample"
     },
     {
       "name": "sync",
@@ -97,7 +103,8 @@
       "unit": "%",
       "min": 0,
       "max": 90,
-      "doc": "How many echoes follow."
+      "doc": "How many echoes follow. Can be a curve (auto, lfo, env): followed sample by sample.",
+      "follows": "sample"
     },
     {
       "name": "mix",
@@ -125,5 +132,233 @@
   "innerGraph": null,
   "status": "provisional",
   "since": "1.0",
-  "example": "composition \"Delay preview\" { ample 1  tempo 96  master-seed 17 }\n\nmidi-clip phrase {\n  melody C4:1/4 D4:1/4 E4:1/4 G4:1/4\n  bars 1\n}\n\nsynth source {\n  wave triangle\n  gain -9 dB\n  from phrase.notes -> notes\n}\n\ndelay echo {\n  time 250 ms\n  feedback 45 %\n  mix 35 %\n  from source.audio -> audio\n}\n\nmaster master {\n  from echo.audio -> audio\n}\n"
+  "example": "composition \"Delay preview\" { ample 1  tempo 96  master-seed 17 }\n\nmidi-clip phrase {\n  melody C4:1/4 D4:1/4 E4:1/4 G4:1/4\n  bars 1\n}\n\nsynth source {\n  wave triangle\n  gain -9 dB\n  from phrase.notes -> notes\n}\n\ndelay echo {\n  time 250 ms\n  feedback 45 %\n  mix 35 %\n  from source.audio -> audio\n}\n\nmaster master {\n  from echo.audio -> audio\n}\n",
+  "sectionsSince": "2.0",
+  "sections": [
+    {
+      "kind": "echo",
+      "label": "none",
+      "options": [
+        {
+          "name": "mode",
+          "kind": "choice",
+          "options": [
+            "mono",
+            "stereo",
+            "pingpong",
+            "inverted",
+            "cross",
+            "alternate"
+          ],
+          "default": "stereo",
+          "doc": "mono: one line. stereo: a line per side. pingpong: the echoes alternate. inverted: stereo with the sides swapped. cross: each side feeds the other. alternate: each echo on the other side than the one before, the first one swapped."
+        },
+        {
+          "name": "left",
+          "kind": "text",
+          "units": [
+            "ms",
+            "s",
+            "bars"
+          ],
+          "default": "",
+          "doc": "The time of the left side: milliseconds (375 ms) or a note value (1/8, 1/8d, 1/8t). Empty: time or sync."
+        },
+        {
+          "name": "right",
+          "kind": "text",
+          "units": [
+            "ms",
+            "s",
+            "bars"
+          ],
+          "default": "",
+          "doc": "The time of the right side, as left."
+        },
+        {
+          "name": "pan",
+          "kind": "number",
+          "unit": "%",
+          "min": -100,
+          "max": 100,
+          "default": "0 %",
+          "doc": "The balance of the echoes."
+        },
+        {
+          "name": "count",
+          "kind": "number",
+          "min": 0,
+          "max": 16,
+          "default": "0",
+          "doc": "The number of echoes (0: as many as the feedback gives)."
+        },
+        {
+          "name": "dry",
+          "kind": "number",
+          "unit": "%",
+          "min": 0,
+          "max": 100,
+          "default": "100 %",
+          "doc": "The level of the sound itself; mix is the level of the echoes."
+        }
+      ]
+    },
+    {
+      "kind": "loop",
+      "label": "none",
+      "options": [
+        {
+          "name": "input",
+          "kind": "number",
+          "unit": "%",
+          "min": 0,
+          "max": 200,
+          "default": "100 %",
+          "doc": "The level of the sound that goes into the echoes."
+        },
+        {
+          "name": "low-cut",
+          "kind": "number",
+          "unit": "Hz",
+          "min": 0,
+          "max": 20000,
+          "default": "0 Hz",
+          "doc": "Takes the lows out of every repeat (0 Hz: off)."
+        },
+        {
+          "name": "high-cut",
+          "kind": "number",
+          "unit": "Hz",
+          "min": 0,
+          "max": 20000,
+          "default": "0 Hz",
+          "doc": "Takes the highs out of every repeat (0 Hz: off)."
+        },
+        {
+          "name": "saturation",
+          "kind": "number",
+          "unit": "%",
+          "min": 0,
+          "max": 100,
+          "default": "0 %",
+          "doc": "Soft clipping of every repeat."
+        },
+        {
+          "name": "freeze",
+          "kind": "text",
+          "default": "off",
+          "doc": "Stops new sound going into the echoes and keeps what is going round: off, on, a percent or a curve (auto, lfo, env). 100 % holds it without fading."
+        }
+      ]
+    },
+    {
+      "kind": "wobble",
+      "label": "none",
+      "options": [
+        {
+          "name": "rate",
+          "kind": "number",
+          "unit": "Hz",
+          "min": 0,
+          "max": 20,
+          "default": "0 Hz",
+          "doc": "The speed of the change of the time."
+        },
+        {
+          "name": "depth",
+          "kind": "number",
+          "unit": "ms",
+          "min": 0,
+          "max": 50,
+          "default": "0 ms",
+          "doc": "How far the time moves."
+        }
+      ]
+    },
+    {
+      "kind": "duck",
+      "label": "none",
+      "options": [
+        {
+          "name": "amount",
+          "kind": "number",
+          "unit": "%",
+          "min": 0,
+          "max": 100,
+          "default": "0 %",
+          "doc": "How much the sound lowers the echoes while it plays."
+        },
+        {
+          "name": "release",
+          "kind": "number",
+          "unit": "ms",
+          "min": 1,
+          "max": 5000,
+          "default": "200 ms",
+          "doc": "How fast the echoes come back."
+        }
+      ]
+    },
+    {
+      "kind": "taps",
+      "label": "none",
+      "options": [
+        {
+          "name": "count",
+          "kind": "number",
+          "min": 0,
+          "max": 32,
+          "default": "0",
+          "doc": "The number of echoes, each a copy of the sound (0: off, the echo and loop sections work as before)."
+        },
+        {
+          "name": "time",
+          "kind": "text",
+          "units": [
+            "ms",
+            "s",
+            "bars"
+          ],
+          "default": "",
+          "doc": "The time between two echoes: milliseconds (441 ms) or a note value (1/4). Empty: time or sync."
+        },
+        {
+          "name": "gain-step",
+          "kind": "number",
+          "unit": "dB",
+          "min": -60,
+          "max": 0,
+          "default": "-6 dB",
+          "doc": "The level of each echo against the one before."
+        },
+        {
+          "name": "pan",
+          "kind": "number",
+          "unit": "%",
+          "min": -100,
+          "max": 100,
+          "default": "0 %",
+          "doc": "Where the sound itself sits and the steps start (equal power); feed the delay an unpanned sound."
+        },
+        {
+          "name": "pan-step",
+          "kind": "number",
+          "unit": "%",
+          "min": -200,
+          "max": 200,
+          "default": "0 %",
+          "doc": "How far each echo moves from the one before; it stops at the side."
+        },
+        {
+          "name": "pitch-step",
+          "kind": "number",
+          "unit": "cents",
+          "min": -1200,
+          "max": 1200,
+          "default": "0 cents",
+          "doc": "The pitch of each echo against the one before."
+        }
+      ]
+    }
+  ]
 }

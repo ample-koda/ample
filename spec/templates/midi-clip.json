@@ -5,8 +5,14 @@
   "class": "stable",
   "version": "1.1",
   "dynamic": false,
+  "pulse": {
+    "realtimeClass": [
+      "live"
+    ]
+  },
   "plugin": null,
   "description": "Textual MIDI: writes notes as text in the song: chords, a melody, or a list of notes with their timing, over a number of bars. It needs no file and gives notes that an instrument can play.",
+  "strictChoices": true,
   "inputs": [],
   "outputs": [
     {
@@ -40,6 +46,17 @@
       "doc": "A melody instead of chords: note name, octave, length in beats and optionally the velocity from 1 to 127 (c4:1 is a quarter note, c4:1:60 the same, softer; r:2 a rest of two beats, # and b for sharps and flats). Without a velocity a note is struck at 96. Dynamics: a marker word pp, p, mp, mf, f or ff (32 to 112) sets the velocity of the notes after it, and < (crescendo) or > (decrescendo) ramps the notes after it to the next marker, for example: mp c4 d4 < e4 g4 ff c5:4. A note with its own velocity is not changed by a marker. Markers take no time. A note stops at the end of its bar."
     },
     {
+      "name": "melody-lengths",
+      "type": "text",
+      "default": "note-values",
+      "kind": "choice",
+      "options": [
+        "note-values",
+        "ample-legacy-v0.1.32"
+      ],
+      "doc": "How a fraction after the note name is read in the melody: note-values reads it as a part of a whole note (c4:1/4 is one beat, c4:1/8 half a beat, c4:1/2 two beats, c4:3/8 one and a half); a plain number is always beats. ample-legacy-v0.1.32 reads every fraction as one beat, as AMPLE 0.1.32 and before did."
+    },
+    {
       "name": "notes",
       "type": "text",
       "default": "",
@@ -64,6 +81,14 @@
       "doc": "Length of the MIDI clip in bars."
     },
     {
+      "name": "loop",
+      "type": "text",
+      "default": "",
+      "kind": "text",
+      "placeholder": "on",
+      "doc": "How often the melody, the chords or the notes play inside the clip. off: once. on: repeat to the end of the clip. 2: that many times, then silence. until 8: repeat up to the end of bar 8 of the clip, then silence. Not written: chords repeat, melody and notes play once."
+    },
+    {
       "name": "bend",
       "type": "text",
       "default": "",
@@ -76,7 +101,18 @@
       "kind": "number",
       "min": 1,
       "max": 48,
-      "doc": "How many semitones the bend curve reaches at 100 percent: 2 (the usual pitch wheel, the default when empty), 7, 12 (an octave) or 24."
+      "doc": "Semitones: how far a bend of 100 goes up (-100 as far down). 2 (the usual pitch wheel, the default when empty), 7, 12 (an octave) or 24."
+    },
+    {
+      "name": "pressure_events",
+      "type": "text",
+      "default": "channel",
+      "kind": "choice",
+      "options": [
+        "channel",
+        "key"
+      ],
+      "doc": "How the pressure of a note is written when a module made from a MIDI file is exported: channel pressure on the member channel of the note (MPE, the default), or key pressure on the channel of the note (only for a track without an MPE zone)."
     },
     {
       "name": "modwheel",

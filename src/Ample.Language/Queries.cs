@@ -28,7 +28,7 @@ public sealed record CompletionItem(string Label, string Kind, string Detail, st
 public sealed record SettingHint(string Name, string Detail, IReadOnlyList<string> Options, string Default);
 
 /// <summary>Read-only questions about a document, used by the language server and the editor.</summary>
-public static class Queries
+public static partial class Queries
 {
     /// <summary>Lists the blocks as an outline.</summary>
     public static IReadOnlyList<DocumentSymbol> DocumentSymbols(AmpleDocument doc) =>
@@ -43,6 +43,7 @@ public static class Queries
     /// <summary>Finds the definition (block header name) of the block, or the declaration of the helper, referenced at the position.</summary>
     public static Location? FindDefinition(AmpleDocument doc, int line, int col)
     {
+        if (SectionDefinition(doc, line, col) is { } inSection) return inSection;   // a section path inside a block (filter1.cutoff)
         BlockNode? target = BlockAt(doc, line, col);
         if (target is not null) return NameLocation(doc, target);
         return HelperAt(doc, line, col) is { } h ? HelperDeclaration(doc, h) : null;
@@ -257,6 +258,28 @@ public static class Queries
     /// <returns>The signature, or null.</returns>
     public static (string Label, IReadOnlyList<string> Parameters, int Active, string Documentation)? SignatureAt(AmpleDocument doc, string before)
     {
+        if (CallAt(before) is not { } call) return null;
+        (string name, int index, bool piped, string? named) = (call.Name, call.Index, call.Piped, call.Named);
+        if (doc.Helpers.FirstOrDefault(h => h.Kind == "helper" && string.Equals(h.Name, name, StringComparison.OrdinalIgnoreCase)) is { } helper)
+        {
+            List<string> helperLabels = [.. helper.Params.Select(p => $"{p.Type} {p.Name}" + (p.Default is null ? string.Empty : " = " + p.Default))];
+            int skip = piped && helper.Params.Count > 0 && helper.Params[0].Type == "Notes" ? 1 : 0;
+            int active = named is not null ? Math.Max(0, helper.Params.ToList().FindIndex(p => p.Name == named)) : Math.Min(Math.Max(0, helperLabels.Count - 1), index + skip);
+            return (Signature(helper.Name, helperLabels, helper.Returns), helperLabels, active, helper.Effect == "dynamic" ? "dynamic helper" : "helper");
+        }
+
+        if (!NoteCatalog.Signatures.TryGetValue(name, out NoteSignature? sig)) return null;
+        List<string> labels = [.. sig.Params.Select(p => (p.Type == "Range" && p.Of is not null ? $"Range<{p.Of}>" : p.Type) + " " + p.Name + (p.Default is null ? string.Empty : " = " + p.Default))];
+        int at = named is not null ? Math.Max(0, sig.Params.ToList().FindIndex(p => p.Name == named)) : Math.Min(Math.Max(0, labels.Count - 1), index);
+        return (Signature(sig.Id, labels, sig.Returns), labels, at, sig.Doc ?? string.Empty);
+    }
+
+    /// <summary>The call the text before the cursor is inside: its name, where the current argument starts, its index, whether the call is piped
+    /// (<c>|&gt; f(</c>) and the name of a named argument (<c>transpose=</c>); null outside a call. Signature help and the hover of a value read it.</summary>
+    /// <param name="before">The text before the cursor.</param>
+    /// <returns>The call, or null.</returns>
+    internal static (string Name, int ArgStart, int Index, bool Piped, string? Named)? CallAt(string before)
+    {
         List<(string Name, int ArgStart, int Index, bool Piped)> stack = [];
         bool inString = false;
         for (int i = 0; i < before.Length; i++)
@@ -277,19 +300,9 @@ public static class Queries
 
         if (stack.Count == 0 || stack[^1].Name.Length == 0) return null;
         (string name, int argStart, int index, bool piped) = stack[^1];
-        System.Text.RegularExpressions.Match named = System.Text.RegularExpressions.Regex.Match(before[argStart..], @"^\s*([A-Za-z][\w-]*)\s*=", System.Text.RegularExpressions.RegexOptions.None, TimeSpan.FromSeconds(1));
-        if (doc.Helpers.FirstOrDefault(h => h.Kind == "helper" && string.Equals(h.Name, name, StringComparison.OrdinalIgnoreCase)) is { } helper)
-        {
-            List<string> helperLabels = [.. helper.Params.Select(p => $"{p.Type} {p.Name}" + (p.Default is null ? string.Empty : " = " + p.Default))];
-            int skip = piped && helper.Params.Count > 0 && helper.Params[0].Type == "Notes" ? 1 : 0;
-            int active = named.Success ? Math.Max(0, helper.Params.ToList().FindIndex(p => p.Name == named.Groups[1].Value)) : Math.Min(Math.Max(0, helperLabels.Count - 1), index + skip);
-            return (Signature(helper.Name, helperLabels, helper.Returns), helperLabels, active, helper.Effect == "dynamic" ? "dynamic helper" : "helper");
-        }
-
-        if (!NoteCatalog.Signatures.TryGetValue(name, out NoteSignature? sig)) return null;
-        List<string> labels = [.. sig.Params.Select(p => (p.Type == "Range" && p.Of is not null ? $"Range<{p.Of}>" : p.Type) + " " + p.Name + (p.Default is null ? string.Empty : " = " + p.Default))];
-        int at = named.Success ? Math.Max(0, sig.Params.ToList().FindIndex(p => p.Name == named.Groups[1].Value)) : Math.Min(Math.Max(0, labels.Count - 1), index);
-        return (Signature(sig.Id, labels, sig.Returns), labels, at, sig.Doc ?? string.Empty);
+        System.Text.RegularExpressions.Match m = System.Text.RegularExpressions.Regex.Match(
+            before[argStart..], @"^\s*([A-Za-z][\w-]*)\s*=", System.Text.RegularExpressions.RegexOptions.None, TimeSpan.FromSeconds(1));
+        return (name, argStart, index, piped, m.Success ? m.Groups[1].Value : null);
     }
 
     /// <summary>Finds the header and every <c>from</c> reference of the block at the position, or the declaration and the calls of the helper.</summary>
@@ -314,16 +327,48 @@ public static class Queries
         return found;
     }
 
+    // the marks a note takes after ';' with what each one does: shown as completion and as hover (one table for both)
+    private static readonly (string Key, string Help)[] MarkHelp =
+    [
+        ("pan", "Pan -100..100"), ("fine", "Fine pitch -100..100 cents"), ("rel", "Release 0..5000 ms"), ("cut", "Cutoff 0..100%"), ("slide", "Slide 0 or 1"), ("port", "Portamento 0..2000 ms"),
+        ("x", "Expression X 0..100%"), ("y", "Expression Y 0..100%"), ("pressure", "Pressure 0..100%"),
+        ("timbre", "Timbre 0..100%, 50 is the middle"), ("gain", "Gain -240..120 (tenths of a dB)"),
+        ("pitchcurve", "Pitch curve auto(beats:cents,...) inside the note"), ("xcurve", "X curve auto(beats:percent,...) inside the note"),
+        ("ycurve", "Y curve auto(beats:percent,...) inside the note"), ("pressurecurve", "Pressure curve auto(beats:percent,...) inside the note"),
+        ("timbrecurve", "Timbre curve auto(beats:percent,...) inside the note"),
+        ("tie", "Tie identity 0..2000000 (inherited instrument routing)"),
+    ];
+
+    // the mark under the column inside a notes line (";x=20" and the like), or null
+    private static string? MarkHover(string raw, int col)
+    {
+        string trimmed = raw.TrimStart();
+        if (!trimmed.StartsWith("notes ", StringComparison.Ordinal)) return null;
+        int at = Math.Clamp(col - 1, 0, raw.Length - 1);
+        int start = raw.LastIndexOf(';', at);
+        if (start < 0 || raw.IndexOfAny([' ', '"'], start, at - start + 1) >= 0) return null;
+        int end = raw.IndexOfAny(['=', ';', ' ', '"'], start + 1);
+        string key = raw[(start + 1)..(end < 0 ? raw.Length : end)];
+        foreach ((string k, string help) in MarkHelp) if (k == key) return $"`;{k}`: {help}";
+        return null;
+    }
+
     /// <summary>Gives hover text for a block type, block name or parameter name at the position, or null.</summary>
     public static string? HoverAt(AmpleDocument doc, SpecData spec, int line, int col)
     {
+        if (MarkHover(Line(doc, line), col) is { } markText) return markText;
         spec = doc.Spec ?? spec;   // the templates of the components of this song are block types too
+        if (ValueHoverAt(doc, spec, line, col) is { } valueText) return valueText;
+        if (SectionHover(doc, spec, line, col) is { } sectionText) return sectionText;
         string raw = Line(doc, line);
+        if (PulseHover(raw, col) is { } pulseText) return pulseText;
         string? word = WordAt(raw, col);
         if (word is null)
         {
             return null;
         }
+
+        if (AutomationShapeHelp.Hover(raw, word) is { } shapeText) return shapeText;
 
         if (ComponentHover(doc, spec, line - 1, word) is { } componentText)
         {
@@ -377,6 +422,11 @@ public static class Queries
         string raw = Line(doc, line);
         string before = raw[..Math.Clamp(col - 1, 0, raw.Length)];
         string trimmed = before.TrimStart();
+        if (AutomationShapeHelp.Completions(trimmed) is { } shapes)
+        {
+            return [.. shapes.Select(w => new CompletionItem(w.Word, "keyword", w.Doc, w.Insert))];   // the shape of a segment, after the value of a point of auto(...)
+        }
+
         if (ComponentCompletions(doc, spec, line - 1, trimmed) is { } inComponent)
         {
             return inComponent;
@@ -384,7 +434,12 @@ public static class Queries
 
         if (trimmed.StartsWith("settings", StringComparison.Ordinal) && (trimmed.Length == 8 || trimmed[8] is ' ' or '{' or '\t'))
         {
-            return SettingsLineCompletions(trimmed, settingHints ?? []);
+            return SettingsLineCompletions(trimmed, [.. settingHints ?? [], .. PulseHints]);
+        }
+
+        if (CompositionLineCompletions(trimmed) is { } inComposition)
+        {
+            return inComposition;
         }
 
         BlockNode? owner = doc.Blocks.FirstOrDefault(b => b.Line < line - 1 && (b.CloseLine < 0 || b.CloseLine >= line - 1));
@@ -417,7 +472,7 @@ public static class Queries
                 .. spec.Templates.Values.Select(t => new CompletionItem(t.Id, "block-type", t.Title)),
                 .. spec.Templates.Values.SelectMany(t => t.Aliases.Select(a => new CompletionItem(a, "block-type", t.Title + " (another name of " + t.Id + ")"))),
                 new("# view", "keyword", "Layout lines kept in the song: groups, sizes and pins."),
-                new("composition", "keyword", "The song line: composition \"name\" { tempo N  master-seed N }"),
+                new("composition", "keyword", "The song line: composition \"name\" { ample 2  takes float  tempo N  master-seed N }"),
                 new("settings", "keyword", "Settings of a plugin for this song: settings { plugin.name value }"),
                 new("features", "keyword", "Module switches"),
                 new("lint", "keyword", "Lint levels"),
@@ -430,6 +485,8 @@ public static class Queries
         {
             return [];
         }
+
+        if (SectionCompletions(owner, t2, line - 1, col - 1, trimmed) is { } inSection) return inSection;   // inside a section: only what that section takes
 
         // the inputs of this block that have no source yet (an input takes one source); completions offer the name a song writes (audio1), never the
         // internal port name (in1), which the checker does not accept
@@ -490,6 +547,7 @@ public static class Queries
             [
                 new("from", "keyword", "Connect an output to an input"),
                 .. t2.Parameters.Where(p => owner.Parameters.All(x => x.Name != p.Key)).Select(p => new CompletionItem(p.Key, "parameter", "default " + p.Value)),
+                .. BlockSectionItems(owner, t2),
             ];
         }
 
@@ -504,7 +562,7 @@ public static class Queries
                 string prefix = entry[(separator + 1)..];
                 if (!prefix.Contains('=', StringComparison.Ordinal))
                 {
-                    return [.. new[] { ("pan=", "Pan -100..100"), ("fine=", "Fine pitch -100..100 cents"), ("rel=", "Release 0..5000 ms"), ("cut=", "Cutoff 0..100%"), ("slide=", "Slide 0 or 1"), ("port=", "Portamento 0..2000 ms"), ("tie=", "Tie identity 0..2000000 (inherited instrument routing)") }
+                    return [.. MarkHelp.Select(m => (m.Key + "=", m.Help))
                         .Where(item => item.Item1.StartsWith(prefix, StringComparison.Ordinal))
                         .Select(item => new CompletionItem(item.Item1, "value", item.Item2))];
                 }
@@ -514,7 +572,10 @@ public static class Queries
         if (parts.Length >= 1 && t2.ParameterSpecs.TryGetValue(parts[0], out TemplateParameterSpec? pathSpec) && pathSpec.Kind is "file" or "sampleset"
             && !(parts.Length == 2 && parts[1].StartsWith("pack:", StringComparison.Ordinal)))
         {
-            return ProjectPathCompletions(owner.Type, pathSpec, parts.Length == 2 ? parts[1].Trim('"') : string.Empty, projectFiles ?? []);
+            IReadOnlyList<CompletionItem> found = ProjectPathCompletions(owner.Type, pathSpec, parts.Length == 2 ? parts[1].Trim('"') : string.Empty, projectFiles ?? []);
+            if (owner.Type != "drums" || parts[0] != "kit") return found;
+            string typed = parts.Length == 2 ? parts[1].Trim('"') : string.Empty;   // the built-in kits first, each with its one-line description
+            return [.. DrumKitCatalog.All.Where(k => k.Name.StartsWith(typed, StringComparison.Ordinal)).Select(k => new CompletionItem(k.Name, "value", k.Description)), .. found];
         }
 
         if (parts.Length == 2 && parts[0] == "file" && (owner.Type is "gm" or "midi-render") && parts[1].StartsWith("pack:", StringComparison.Ordinal))
@@ -577,7 +638,84 @@ public static class Queries
         return block is not null && spec.Templates.TryGetValue(block.Type, out TemplateSpec? template) ? PortNames.Find(template.Outputs, text[(dot + 1)..].Trim(), true)?.Type : null;
     }
 
+    // hovering a pulse setting or its value on a settings line says what it does
+    private static string? PulseHover(string raw, int col)
+    {
+        if (!raw.TrimStart().StartsWith("settings", StringComparison.Ordinal)) return null;
+        int cursor = col - 1;
+        string? key = null;
+        for (int i = 0; i < raw.Length;)
+        {
+            if (raw[i] is ' ' or '\t' or '{' or '}')
+            {
+                i++;
+                continue;
+            }
+
+            int end = i;
+            while (end < raw.Length && raw[end] is not (' ' or '\t' or '{' or '}')) end++;
+            string word = raw[i..end];
+            bool isKey = word.StartsWith("pulse.", StringComparison.Ordinal);
+            if (cursor >= i && cursor <= end) return isKey ? PulseOptions.Help(word) : key is null ? null : PulseOptions.Help(key, word);
+            key = isKey ? word : null;
+            i = end;
+        }
+
+        return null;
+    }
+
+    // the settings of live play are the language's own: offered beside the plugins'
+    private static IReadOnlyList<SettingHint> PulseHints { get; } =
+        [.. PulseOptions.Settings.Where(s => !s.ProjectOnly).Select(s => new SettingHint("pulse." + s.Name, s.TextWithModes, [.. s.Values.Select(v => v.Name)], s.Default))];
+
     /// <summary>The names and values inside <c>settings { name value name value }</c>: names the plugins accept and are not stated yet, then the values of the name just typed.</summary>
+    private static readonly (string Word, string Detail)[] CompositionSettings =
+    [
+        ("ample", "The AMPLE version the song was written for: ample 2"),
+        ("takes", "takes float: 32-bit float takes between blocks (ample 2); without it takes are 16-bit"),
+        ("strict", "strict on: every warning counts as an error; strict off: not, whatever the project says"),
+        ("tempo", "Beats per minute: tempo 120"),
+        ("meter", "The meter of the song: meter 3/4 (default 4/4)"),
+        ("master-seed", "The root of every seed of the song: master-seed 7"),
+    ];
+
+    /// <summary>
+    /// Inside the braces of the composition line: the settings not written yet, and after <c>takes</c> its one format. Null outside the braces.
+    /// </summary>
+    private static List<CompletionItem>? CompositionLineCompletions(string trimmed)
+    {
+        if (!(trimmed.StartsWith("composition", StringComparison.Ordinal) || trimmed.StartsWith("project", StringComparison.Ordinal)))
+        {
+            return null;
+        }
+
+        int open = trimmed.IndexOf('{', StringComparison.Ordinal);
+        if (open < 0 || trimmed.IndexOf('}', open) >= 0)
+        {
+            return null;
+        }
+
+        string[] words = trimmed[(open + 1)..].Split([' ', '\t', ';'], StringSplitOptions.RemoveEmptyEntries);
+        bool atEnd = trimmed.EndsWith(' ') || trimmed.EndsWith('\t') || trimmed.EndsWith('{') || trimmed.EndsWith(';');
+        string[] done = atEnd ? words : words[..^1];
+        if (done.Length > 0 && done[^1] == "takes")
+        {
+            return [new("float", "keyword", "32-bit float takes between blocks (needs ample 2)")];
+        }
+
+        if (done.Length > 0 && done[^1] == "strict")
+        {
+            return [new("on", "keyword", "Every warning counts as an error"), new("off", "keyword", "Warnings stay warnings, whatever the project says")];
+        }
+
+        if (done.Length > 0 && Array.Exists(CompositionSettings, s => s.Word == done[^1]))
+        {
+            return [];   // the value of a setting comes next
+        }
+
+        return [.. CompositionSettings.Where(s => !done.Contains(s.Word)).Select(s => new CompletionItem(s.Word, "keyword", s.Detail))];
+    }
+
     private static IReadOnlyList<CompletionItem> SettingsLineCompletions(string trimmed, IReadOnlyList<SettingHint> hints)
     {
         int open = trimmed.IndexOf('{', StringComparison.Ordinal);
@@ -598,6 +736,11 @@ public static class Queries
         if (typingValue && words.Count > 0)
         {
             string key = words[atEnd ? ^1 : ^2];
+            if (key.StartsWith("pulse.", StringComparison.Ordinal) && PulseOptions.Settings.FirstOrDefault(s => "pulse." + s.Name == key) is { } pulse)
+            {
+                return [.. pulse.Values.Select(v => new CompletionItem(v.Name, "value", v.Text))];   // each value says what it does
+            }
+
             SettingHint? hint = hints.FirstOrDefault(h => h.Name == key);
             if (hint is null)
             {

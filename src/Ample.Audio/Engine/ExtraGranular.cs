@@ -5,7 +5,7 @@ internal sealed class GranularRenderer : ExtraEffect
 {
     public override string BlockType => "granular";
 
-    public override string Version => "1";
+    public override string Version => "2";
 
     protected override IReadOnlyList<RenderOutput> Process(RenderRequest r, CancellationToken cancellationToken)
     {
@@ -26,7 +26,13 @@ internal sealed class GranularRenderer : ExtraEffect
             return (state >> 11) / (double)(1UL << 53);
         }
 
-        if (n > grain * 2)
+        // curves step 8: grain (ms), density (/s) and scatter (%) may be curves, read at the start of each grain
+        double[]? grainCurve = CurveReader.PerSample(Text(r, "grain"), r.SamplesPerBar, rate, r.FirstBar, n, 10, 1000);
+        double[]? densityCurve = CurveReader.PerSample(Text(r, "density"), r.SamplesPerBar, rate, r.FirstBar, n, 1, 400);
+        double[]? scatterCurve = CurveReader.PerSample(Text(r, "scatter"), r.SamplesPerBar, rate, r.FirstBar, n, 0, 100);
+        int GrainAt(int at) => Math.Max(64, (int)(grainCurve![at] * rate / 1000));
+        int longest = grainCurve is null ? grain : grainCurve.Max(ms => Math.Max(64, (int)(ms * rate / 1000)));
+        if (n > longest * 2)
         {
             int spacing = Math.Max(1, (int)(rate / density));
             double overlap = Math.Max(1, grain / (double)spacing);
@@ -36,6 +42,14 @@ internal sealed class GranularRenderer : ExtraEffect
                 if ((at & 0xFFFF) == 0)
                 {
                     cancellationToken.ThrowIfCancellationRequested();
+                }
+
+                if (grainCurve is not null || densityCurve is not null || scatterCurve is not null)
+                {
+                    grain = grainCurve is null ? grain : GrainAt(at);
+                    spacing = densityCurve is null ? spacing : Math.Max(1, (int)(rate / densityCurve[at]));
+                    scatter = scatterCurve is null ? scatter : scatterCurve[at] / 100;
+                    scale = 1 / Math.Sqrt(Math.Max(1, grain / (double)spacing));
                 }
 
                 double centre = at + ((Next() - 0.5) * 2 * scatter * n);

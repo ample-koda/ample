@@ -1,0 +1,12 @@
+<global> default_path=wav/
+<region> key=36 hivel=80 sample=kick-soft.wav
+<region> key=36 lovel=81 sample=kick-hard.wav volume=-1.5
+<group> key=38 seq_length=2 tune=30 ampeg_attack=0.002 ampeg_decay=0.05 ampeg_sustain=50.5
+<region> seq_position=1 sample=snare-a.wav
+<region> seq_position=2 sample=snare-b.wav transpose=-1
+<group>
+#include "hats.sfz"
+<region> key=49 polyphony=1 sample=crash.wav
+<region> key=45 sample=tom.wav pan=30
+<region> key=60 sample=blip.wav
+<region> key=36 trigger=release sample=release.wav

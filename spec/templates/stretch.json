@@ -5,6 +5,13 @@
   "class": "stable",
   "version": "1.0",
   "dynamic": false,
+  "pulse": {
+    "realtimeClass": [
+      "lookahead",
+      "not-yet"
+    ],
+    "note": "windowed algorithm; stretch exact needs the whole input (uncertain)"
+  },
   "clientPreview": true,
   "plugin": null,
   "description": "Plays the sound faster or slower, cut or padded to the same length.",

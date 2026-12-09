@@ -1,0 +1,15 @@
+{
+  "$comment": "Where an editor tooltip or hover popup goes (owner rule 2026-12-08): below the hovered line, else above, else the side with more room, capped (it scrolls); never beside the line, never over the line or the token. size, line, token and view in pixels; expect is left, top, side, maxWidth, maxHeight. Read by tests/Ample.Stairway.Tests/TipPlacementTests.cs (TipPlacement.Place), TipPlacementCallersTests.cs (every Studio caller) and web/lib/test/tip-place.test.mjs (placeTip).",
+  "cases": [
+    { "name": "below the line", "size": [200, 100], "line": [100, 116], "token": [120, 150], "view": [0, 0, 800, 600], "expect": [120, 120, "below", null, null] },
+    { "name": "near the bottom: above", "size": [200, 100], "line": [560, 576], "token": [120, 150], "view": [0, 0, 800, 600], "expect": [120, 456, "above", null, null] },
+    { "name": "near the right edge: shifted left, still below", "size": [200, 100], "line": [100, 116], "token": [750, 790], "view": [0, 0, 800, 600], "expect": [592, 120, "below", null, null] },
+    { "name": "taller than the room above and below: below has more room, capped", "size": [300, 590], "line": [290, 306], "token": [100, 130], "view": [0, 0, 800, 600], "expect": [100, 310, "below", null, 282] },
+    { "name": "too tall near the right edge: shifted left, below, capped", "size": [300, 590], "line": [290, 306], "token": [700, 740], "view": [0, 0, 800, 600], "expect": [492, 310, "below", null, 282] },
+    { "name": "too tall with more room above: above from the top edge, capped", "size": [200, 590], "line": [400, 416], "token": [120, 150], "view": [0, 0, 800, 600], "expect": [120, 8, "above", null, 388] },
+    { "name": "the VM case of #2184: 586 high, 507 below, 278 above", "size": [246, 586], "line": [278, 293], "token": [569, 570], "view": [0, 0, 1280, 800], "expect": [569, 297, "below", null, 495] },
+    { "name": "wider than the view: capped", "size": [900, 100], "line": [100, 116], "token": [10, 40], "view": [0, 0, 800, 600], "expect": [8, 120, "below", 784, null] },
+    { "name": "a narrow view: shifted left, below, capped", "size": [200, 590], "line": [290, 306], "token": [120, 160], "view": [0, 0, 300, 600], "expect": [92, 310, "below", null, 282] },
+    { "name": "a view that does not start at 0", "size": [100, 40], "line": [230, 246], "token": [330, 350], "view": [300, 200, 500, 280], "expect": [330, 250, "below", null, 22] }
+  ]
+}

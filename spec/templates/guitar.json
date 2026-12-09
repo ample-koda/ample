@@ -5,8 +5,15 @@
   "class": "stable",
   "version": "1.0",
   "dynamic": false,
+  "pulse": {
+    "realtimeClass": [
+      "history"
+    ],
+    "note": "streaming twin (StreamingInstruments); needs its voice state at a bar (checkpoints)"
+  },
   "clientPreview": true,
   "plugin": null,
+  "strictChoices": true,
   "description": "Plays recorded guitar notes from a sample set of the project as a strummed chord pattern. It needs a sample set and notes, and gives audio.",
   "inputs": [
     {
@@ -78,7 +85,8 @@
       "min": -24,
       "max": 48,
       "unit": "dB",
-      "doc": "Output gain in decibels."
+      "doc": "Output gain in decibels. Can be a curve (auto, lfo, env), followed at every sample.",
+      "follows": "sample"
     },
     {
       "name": "humanize",

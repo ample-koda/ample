@@ -78,8 +78,8 @@ public sealed class PreReleaseFormTests
     {
         const string old = "composition \"x\" { ample 1  tempo 100  master-seed 1 }\nmidi-clip a stable@1.1 at 1 for 1 {\n  notes 1:0:1:60:100\n}\n";
         SongMigrationPlan plan = AmpleMigration.Plan(old, Corpus.Spec);
-        LineChange change = Assert.Single(plan.Changes);
-        Assert.Equal(2, change.Line);
+        Assert.Equal([1, 2], plan.Changes.Select(c => c.Line));   // line 1: ample 2 (issue 1837)
+        LineChange change = plan.Changes[1];
         Assert.Equal("midi-clip a at 1 for 1 {", change.After);
         Assert.False(AmpleMigration.Plan(plan.Text, Corpus.Spec).Changed);
     }
