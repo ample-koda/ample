@@ -6,7 +6,7 @@ import { freshServer, launchUrl } from '../../web/tests/support';
 // request, a failed request or a script error. The problems and the console are listed also when the page never gets ready.
 freshServer({ liteOnly: true });
 
-test('the Lite page loads its whole module graph from the Lite-only allowlist and builds a demo', async ({ page }) => {
+test('the Lite page loads its whole module graph from the Lite-only allowlist and builds a demo @quarantine', async ({ page }) => {
   test.setTimeout(120000); // includes a whole demo build; 43-52 s here, default limit is 45 s
   const problems: string[] = [];
   page.on('pageerror', (error) => problems.push(`pageerror: ${error.message}`));

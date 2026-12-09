@@ -134,7 +134,7 @@ public sealed class StorageServiceTests
             Assert.Equal((0L, 0L), StorageService.DriveSpace(root, "bad" + (char)0 + "name"));   // a path that cannot be read: no numbers, no exception
             (long freeDeep, long totalDeep) = StorageService.DriveSpace(root, Path.Combine("a", "b", "c", "d"));
             Assert.True(freeDeep == freeAbsolute || Math.Abs(freeDeep - freeAbsolute) < totalDeep, "the drive is found through folders that do not exist");
-            Assert.Equal((0L, 0L), StorageService.DriveSpace(root, "Q:\\no-such-drive\\data"));   // unknown: no numbers
+            if (OperatingSystem.IsWindows()) Assert.Equal((0L, 0L), StorageService.DriveSpace(root, "Q:\\no-such-drive\\data"));   // an unknown drive gives no numbers; on Linux this is only a file name
         }
         finally
         {

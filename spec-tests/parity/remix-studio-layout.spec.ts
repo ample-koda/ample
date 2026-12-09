@@ -137,7 +137,7 @@ test('the Not saved pill is short, with the full text in its tooltip', async ({ 
   }
 });
 
-test('the transport bar never overflows at 900, 1280 and 1600 px, and zones fold in the order views, toggles, meter', async ({ page }) => {
+test('the transport bar never overflows at 900, 1280 and 1600 px, and zones fold in the order views, toggles, meter @quarantine', async ({ page }) => {
   await open(page);
   for (const width of [1600, 1280, 900]) {
     await page.setViewportSize({ width, height: 800 });

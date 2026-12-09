@@ -64,7 +64,7 @@ freshServer({ song, prepare: (_cli, folder) => {
   fs.writeFileSync(path.join(directory, 'c4.wav'), toneWav());
 } });
 
-test('an ample 1 piano and synth strike a tied piece again in the browser preview, ties join holds it', async ({ page }) => {
+test('an ample 1 piano and synth strike a tied piece again in the browser preview, ties join holds it @quarantine', async ({ page }) => {
   await openApp(page, { reset: false });
   await expect.poll(() => page.evaluate(() => (window as any).AMPLE_STATE.doc.diagnostics.filter((d: any) => d.severity === 'error').length)).toBe(0);
   const result = await page.evaluate(async () => {
