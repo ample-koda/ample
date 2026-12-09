@@ -7,17 +7,29 @@ namespace Ample.Core.Tests;
 [Trait("Category", "Engine")]
 public sealed class BlockSecondsTests
 {
-    private sealed class SleepyRenderer(string type, TimeSpan time) : IBlockRenderer
+    /// <summary>A block that works the processor for a fixed number of steps: on a busy machine it slows down as much as the other blocks do,
+    /// so a rule that compares its seconds with theirs holds under any load (a sleep would not slow down, and the others would).</summary>
+    private sealed class BusyRenderer(string type, long steps) : IBlockRenderer
     {
+        public static double Sink;
+
         public string BlockType => type;
 
-        public string Id => "test.sleepy." + type;
+        public string Id => "test.busy." + type;
 
         public string Version => "1";
 
         public async ValueTask<IReadOnlyList<RenderOutput>> RenderAsync(RenderRequest request, CancellationToken cancellationToken)
         {
-            await Task.Delay(time, cancellationToken);
+            await Task.Yield();
+            double x = 0;
+            for (long i = 0; i < steps; i++)
+            {
+                x = (x * 0.999999) + 1;   // each step needs the one before it: the loop cannot run faster than one step at a time
+                if ((i & 0xFFFFF) == 0) cancellationToken.ThrowIfCancellationRequested();
+            }
+
+            Volatile.Write(ref Sink, x);
             return [new RenderOutput("audio", Wav.Encode(new short[request.SamplesPerBar * request.BarCount], request.SampleRate, cancellationToken))];
         }
     }
@@ -39,15 +51,21 @@ public sealed class BlockSecondsTests
     public async Task Blocks_that_run_at_once_report_their_own_work_and_not_the_wait_for_a_slow_one()
     {
         using EngineRig r = await EngineRig.CreateAsync();
-        TimeSpan slow = TimeSpan.FromMilliseconds(4000);
-        BuildReport report = await r.Engine.BuildAsync(EngineRig.Parse(EngineRig.Hello), new BuildOptions(Parallelism: 4, ExtraRenderers: [new SleepyRenderer("drums", slow)]));
+        BuildReport report = await r.Engine.BuildAsync(EngineRig.Parse(EngineRig.Hello), new BuildOptions(Parallelism: 4, ExtraRenderers: [new BusyRenderer("drums", 750_000_000)]));
         BlockResult drums = report.Blocks.Single(b => b.Block == "drums");
         Assert.Equal("rendered", drums.Status);
-        Assert.True(drums.Seconds >= slow.TotalSeconds * 0.9, "drums worked " + drums.Seconds);
+        string all = string.Join(", ", report.Blocks.Select(b => b.Block + " " + b.Seconds)) + ", elapsed " + report.ElapsedSeconds;
+
+        // the mixer follows the slow block and the master follows the mixer: their work comes one after the other inside the build,
+        // so their seconds add up to no more than the build took; a block that counted its wait for an input would break this on any machine
+        double chain = report.Blocks.Where(b => b.Block is "drums" or "mix" or "master").Sum(b => b.Seconds ?? 0);
+        Assert.True(chain <= report.ElapsedSeconds + 0.05, "drums, mix and master worked longer than the build took: " + all);
+
         foreach (BlockResult other in report.Blocks.Where(b => b.Status == "rendered" && b.Block != "drums"))
         {
-            // a block that follows the slow one (the mixer) or ran beside it did not work for as long as the slow block took
-            Assert.True(other.Seconds < slow.TotalSeconds * 0.7, other.Block + " worked " + other.Seconds);
+            // a block that follows the slow one (the mixer) or ran beside it (bass, piano) did not work for as long as the slow block did;
+            // measured against the slow block's own seconds in the same run, so a busy machine slows both sides alike
+            Assert.True(other.Seconds < drums.Seconds * 0.7, other.Block + " worked as long as the slow block: " + all);
         }
     }
 }

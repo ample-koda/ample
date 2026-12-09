@@ -1,3 +1,4 @@
+using Ample.Audio.IO;
 using Ample.Storage.Takes;
 using Ample.Testing;
 
@@ -60,6 +61,110 @@ public sealed class StorageServiceTests
             // a take younger than the keep window is protected as well
             File.Delete(Path.Combine(root, "song.amplet"));
             Assert.All(Service(root, bank, new DateTimeOffset(2026, 10, 2, 9, 5, 0, TimeSpan.Zero)).Classify(), t => Assert.True(t.Protected));
+        }
+        finally
+        {
+            TakeFixtures.Cleanup(root);
+        }
+    }
+
+    [Fact]
+    public void The_free_space_is_read_from_the_drive_of_the_data_folder_not_from_the_working_folder()
+    {
+        string root = Path.Combine(Path.GetTempPath(), "ample-drive-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(root);
+        try
+        {
+            (long freeAbsolute, long totalAbsolute) = StorageService.DriveSpace(root, Path.Combine(root, "data"));
+            Assert.True(totalAbsolute > 0 && freeAbsolute > 0, "a folder that does not exist yet is read at its parent");
+            string previous = Environment.CurrentDirectory;
+            try
+            {
+                Environment.CurrentDirectory = Path.GetPathRoot(Path.GetFullPath(Environment.SystemDirectory))!;
+                (long freeRelative, long totalRelative) = StorageService.DriveSpace(root, Path.Combine("sub", "data"));   // relative: from the project folder
+                Assert.Equal(totalAbsolute, totalRelative);
+                Assert.True(freeRelative > 0);
+            }
+            finally
+            {
+                Environment.CurrentDirectory = previous;
+            }
+
+            Assert.Equal((0L, 0L), StorageService.DriveSpace(root, "bad" + (char)0 + "name"));   // a path that cannot be read: no numbers, no exception
+            (long freeDeep, long totalDeep) = StorageService.DriveSpace(root, Path.Combine("a", "b", "c", "d"));
+            Assert.True(freeDeep == freeAbsolute || Math.Abs(freeDeep - freeAbsolute) < totalDeep, "the drive is found through folders that do not exist");
+            Assert.Equal((0L, 0L), StorageService.DriveSpace(root, "Q:\\no-such-drive\\data"));   // unknown: no numbers
+        }
+        finally
+        {
+            Directory.Delete(root, true);
+        }
+    }
+
+    [Fact]
+    public void A_relative_data_folder_is_read_from_the_project_folder_not_from_the_working_folder()
+    {
+        string root = Path.Combine(Path.GetTempPath(), "ample-rel-" + Guid.NewGuid().ToString("N"));
+        string other = Path.Combine(Path.GetTempPath(), "ample-cwd-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(Path.Combine(root, "sub"));
+        Directory.CreateDirectory(Path.Combine(other, "sub"));
+        string previous = Environment.CurrentDirectory;
+        try
+        {
+            Environment.CurrentDirectory = other;
+            string found = StorageService.ExistingFolder(root, Path.Combine("sub", "data"));
+            Assert.Equal(Path.GetFullPath(Path.Combine(root, "sub")), found);   // the project's sub, the nearest existing parent; not the working folder's sub
+        }
+        finally
+        {
+            Environment.CurrentDirectory = previous;
+            Directory.Delete(root, true);
+            Directory.Delete(other, true);
+        }
+    }
+
+    [Fact]
+    public void A_folder_behind_a_junction_in_the_middle_of_the_path_reports_the_volume_it_is_on()
+    {
+        if (!OperatingSystem.IsWindows()) return;   // junctions and the volume call are Windows
+        string temp = Path.GetFullPath(Path.GetTempPath());
+        DriveInfo? here = DriveInfo.GetDrives().FirstOrDefault(d => temp.StartsWith(d.Name, StringComparison.OrdinalIgnoreCase));
+        DriveInfo? there = DriveInfo.GetDrives().FirstOrDefault(d => d.IsReady && d.DriveType == DriveType.Fixed && here is not null && d.Name != here.Name);
+        string? target = there is null ? null : Directory.EnumerateDirectories(there.Name).FirstOrDefault(d => !d.Contains('$'));
+        if (here is null || there is null || target is null) return;   // no second fixed volume with a readable folder on this machine: nothing to tell apart
+        string root = Path.Combine(temp, "ample-junction-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(root);
+        string link = Path.Combine(root, "link");
+        try
+        {
+            if (!Junction.TryCreate(link, target)) return;   // junctions are not allowed here
+            // the data folder is a child of the link, so the folder itself is no link: only the call on the folder follows the junction in the middle
+            string inside = Directory.EnumerateDirectories(link).FirstOrDefault() ?? link;
+            string asked = Path.GetRelativePath(root, inside);
+            (long free, long total) = StorageService.DriveSpace(root, asked);
+            Assert.True(total > 0);
+            Assert.Equal(there.TotalSize, total);   // the volume of the target, not of the project folder
+            Assert.NotEqual(here.TotalSize, total);
+        }
+        finally
+        {
+            if (Directory.Exists(link)) Directory.Delete(link);   // the link only, never the target
+            Directory.Delete(root, true);
+        }
+    }
+
+    [Fact]
+    public async Task The_lines_of_a_plan_add_up_to_the_bytes_it_frees_also_when_a_kept_take_shares_the_data()
+    {
+        (string root, Takebank bank) = await TakeFixtures.NewBankAsync();
+        try
+        {
+            await MakeAsync(bank, "block:melody", "{\"v\":1}", "the same sound");
+            await MakeAsync(bank, "block:melody", "{\"v\":2}", "the same sound");
+            await MakeAsync(bank, "block:melody", "{\"v\":3}", "another sound");
+            StorageCleanPlan plan = Service(root, bank).Plan();
+            Assert.Equal(plan.Bytes, plan.ByReason.Sum(l => l.Bytes));
+            Assert.Equal(plan.Bytes, plan.ByBlock.Sum(l => l.Bytes));
         }
         finally
         {

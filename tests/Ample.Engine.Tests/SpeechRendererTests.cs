@@ -70,6 +70,33 @@ public sealed class SpeechRendererTests : IDisposable
         Assert.Contains(HumanicoCalibratedSegments.CalibrationSha256, outputs[0].MetadataJson);
     }
 
+    private async Task<byte[]> RenderTextAsync(params (string Name, string Value)[] settings)
+    {
+        BlockNode block = new() { Type = "speech", Name = "voice" };
+        block.Parameters.Add(new Parameter("text", "\"one two\"", 0));
+        foreach ((string name, string value) in settings) block.Parameters.Add(new Parameter(name, value, 0));
+        RenderRequest request = new(block, EngineRig.Spec.Templates["speech"], 16_000, 16_000, 1, 1, new HashSet<int> { 1 }, new Dictionary<string, byte[]>(), 17, folder);
+        IReadOnlyList<RenderOutput> outputs = await BuiltInRenderers.All.Single(renderer => renderer.BlockType == "speech").RenderAsync(request, CancellationToken.None);
+        return outputs[0].Data;
+    }
+
+    // the check says (AMP2021) that a number outside the range of a parameter is cut to the nearest limit when the block is built: the speech block does it too
+    [Fact]
+    public async Task A_gain_outside_the_range_is_cut_to_the_nearest_limit_as_the_check_promises()
+    {
+        Assert.Equal(await RenderTextAsync(("gain", "12")), await RenderTextAsync(("gain", "16")));
+        Assert.Equal(await RenderTextAsync(("gain", "-60")), await RenderTextAsync(("gain", "-90")));
+    }
+
+    [Theory]
+    [InlineData("pause_scale", "4", "9")]
+    [InlineData("brightness", "12", "30")]
+    [InlineData("pitch_range", "200", "500")]
+    public async Task The_other_numbers_of_the_flite_voice_are_cut_to_their_limit_too(string name, string limit, string outside)
+    {
+        Assert.Equal(await RenderTextAsync(("engine", "flite"), (name, limit)), await RenderTextAsync(("engine", "flite"), (name, outside)));
+    }
+
     [Fact]
     public async Task A_number_with_its_unit_is_the_same_speech_and_the_same_take()
     {
@@ -469,7 +496,7 @@ public sealed class SpeechRendererTests : IDisposable
         Assert.Contains("SplitMix64/ample-2", renderer.ToolprintJson);
         Assert.Contains("\"wordsMixVoiceHeadroom\":4", renderer.ToolprintJson);
         Assert.Contains("\"speechLevels\":{\"retro\":5,\"humanico\":0,\"flite\":-3}", renderer.ToolprintJson);   // a change of an offset changes the toolprint, so matched takes are made again
-        Assert.Equal("1.9", renderer.Version);
+        Assert.Equal("1.10", renderer.Version);   // 1.10: gain, rate, pitch_hz, brightness, fit_max_rate, pitch_range and pause_scale follow curves (#1768, #1769)
         // the voices of the engine and the hash of the data of each clustergen voice are part of what a take stands on
         Assert.Contains("\"fliteVoices\":[\"kal16\",\"slt\",\"rms\",\"awb\"]", renderer.ToolprintJson);
         Assert.Contains(Ample.Speech.Flite.Cg.FliteCgDataIdentity.Sha256["slt"], renderer.ToolprintJson);
@@ -618,7 +645,6 @@ public sealed class SpeechRendererTests : IDisposable
     [InlineData("voice", "\"other\"", "humanico")]
     [InlineData("pitch_range", "5", "humanico")]
     [InlineData("voice", "\"other\"", "flite")]
-    [InlineData("pitch_range", "500", "flite")]
     public async Task Voice_and_pitch_range_belong_to_the_flite_engine_and_are_checked(string name, string value, string engine)
     {
         BlockNode block = new() { Type = "speech", Name = "voice" };
@@ -775,10 +801,6 @@ public sealed class SpeechRendererTests : IDisposable
     [InlineData("retro", "pause_scale", "2")]
     [InlineData("humanico", "brightness", "3")]
     [InlineData("flite", "lead_trim", "\"maybe\"")]
-    [InlineData("flite", "pause_scale", "5")]
-    [InlineData("flite", "pause_scale", "-1")]
-    [InlineData("flite", "brightness", "13")]
-    [InlineData("flite", "brightness", "-1")]
     [InlineData("flite", "level", "\"loud\"")]
     [InlineData("humanico", "level", "\"loud\"")]
     public async Task The_flite_options_and_the_level_are_checked(string engine, string name, string value)

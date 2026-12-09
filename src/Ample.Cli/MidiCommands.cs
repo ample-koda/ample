@@ -73,7 +73,7 @@ internal static class MidiCommands
                 ModuleDefinition definition = ModuleDefinition.Parse(result.Text);
                 if (definition.Problems.Count > 0) throw new AmpleException("AMP5504", "Converted module structure is invalid.");
                 SpecData spec = SpecRoot.Find(Directory.GetCurrentDirectory()).LoadSpecData();
-                AmpleDocument module = Parser.Parse("composition \"midi-verification\" { ample 1  tempo 100 master-seed 1 }\n" + definition.Body, spec);
+                AmpleDocument module = Parser.Parse("composition \"midi-verification\" { ample 2  tempo 100 master-seed 1 }\n" + definition.Body, spec);
                 int errors = module.Diagnostics.Count(d => d.Severity == Severity.Error);
                 if (errors > 0) throw new AmpleException("AMP5504", "Converted module has language validation errors.");
                 int noteOns = smf.Tracks.Sum(t => t.Events.Count(e => e.Kind == SmfEventKind.NoteOn));

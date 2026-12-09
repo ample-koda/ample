@@ -168,9 +168,46 @@ internal static partial class DotnetRuntimeInstall
                 }
             }
 
-            Directory.Move(stage, final);
+            try
+            {
+                BeforeMoveIntoPlace.Value?.Invoke(stage, final);
+                Directory.Move(stage, final);
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            {
+                // the old bundle was moved aside: put it back, or say where it is (issue #1826; CleanLeftovers also puts it back on a later run)
+                output.WriteLine("The new bundle could not be put in place: " + ex.Message);
+                if (old is not null)
+                {
+                    try
+                    {
+                        Directory.Move(old, final);
+                        output.WriteLine("The old bundle is back in place.");
+                    }
+                    catch (Exception again) when (again is IOException or UnauthorizedAccessException)
+                    {
+                        output.WriteLine($"The old bundle could not be put back ({again.Message}): it is in {old}. Rename it to '{FolderName}', or run this again.");
+                    }
+                }
+
+                return 1;
+            }
+
             if (old is not null)
             {
+                // renamed to .removing- first, so a delete that stops half way never leaves a broken bundle under the name of a moved-aside one (.old-), which
+                // CleanLeftovers would put back
+                string gone = final + ".removing-" + Environment.ProcessId;
+                try
+                {
+                    if (!Directory.Exists(gone)) Directory.Move(old, gone);
+                    old = gone;
+                }
+                catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+                {
+                    // deleted under its own name below
+                }
+
                 try
                 {
                     Directory.Delete(old, recursive: true);
@@ -182,6 +219,7 @@ internal static partial class DotnetRuntimeInstall
             }
 
             output.WriteLine($"Installed the runtime bundle: {final}");
+            CleanLeftovers(parent);   // a valid bundle is in place now: bundles that were kept while none was can go
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or HttpRequestException or InvalidDataException)
         {
@@ -198,6 +236,9 @@ internal static partial class DotnetRuntimeInstall
         progress?.Invoke(100, "The runtime bundle is installed");
         return 0;
     }
+
+    /// <summary>For tests: runs right before the staged bundle is moved into place (a test throws from it to stand for a failed move).</summary>
+    internal static readonly AsyncLocal<Action<string, string>?> BeforeMoveIntoPlace = new();
 
     internal const string InUseMessage = "The runtime folder is in use (AMPLE Studio or the tray hub runs from it): close AMPLE Studio and the tray hub first, then try again.";
 
@@ -243,13 +284,16 @@ internal static partial class DotnetRuntimeInstall
 
     /// <summary>
     /// Removes what an earlier run left next to the bundle (runtime.installing-N, runtime.old-N, runtime.removing-N), unless the process N still runs (it may be at work).
+    /// A moved-aside bundle (runtime.old-N) while no bundle is in place is the bundle of a run that stopped between its two moves: the newest one is put back, not deleted.
     /// A link is never followed.
     /// </summary>
     internal static void CleanLeftovers(string parent)
     {
         string[] kinds = [FolderName + ".installing-", FolderName + ".old-", FolderName + ".removing-"];
+        string final = Path.Combine(parent, FolderName);
         try
         {
+            List<string> found = [];
             foreach (string dir in Directory.GetDirectories(parent, FolderName + ".*"))
             {
                 string name = Path.GetFileName(dir);
@@ -257,8 +301,36 @@ internal static partial class DotnetRuntimeInstall
                 if (kind is null || !int.TryParse(name.AsSpan(kind.Length), out int pid)) continue;
                 if (pid != Environment.ProcessId && IsRunning(pid)) continue;
                 if (new DirectoryInfo(dir).Attributes.HasFlag(FileAttributes.ReparsePoint)) continue;
-                TryDelete(dir);
+                found.Add(dir);
             }
+
+            List<string> aside = [.. found.Where(d => Path.GetFileName(d).StartsWith(FolderName + ".old-", StringComparison.Ordinal)).OrderByDescending(Directory.GetCreationTimeUtc)];
+            if (!Directory.Exists(final) && !File.Exists(final))
+            {
+                // the newest complete one goes back; an incomplete one is never put in place (a program would start from it and fail)
+                foreach (string candidate in aside)
+                {
+                    if (!LooksComplete(candidate)) continue;
+                    try
+                    {
+                        Directory.Move(candidate, final);
+                        found.Remove(candidate);
+                        break;
+                    }
+                    catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+                    {
+                        // the next one, or a later run
+                    }
+                }
+            }
+
+            // a moved-aside bundle is deleted only while a complete bundle is in place; until then every one is kept (issue #1826)
+            if (!(Directory.Exists(final) && LooksComplete(final)))
+            {
+                found.RemoveAll(aside.Contains);
+            }
+
+            foreach (string dir in found) TryDelete(dir);
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
@@ -343,6 +415,33 @@ internal static partial class DotnetRuntimeInstall
 
     private static string LimitMessage(long maxBytes) =>
         "The zip would unpack to more than " + (maxBytes >= 1024 * 1024 ? maxBytes / 1024 / 1024 + " MB." : maxBytes + " bytes.");
+
+    /// <summary>
+    /// Whether a folder holds a whole bundle as far as the zip check asks it of a new one: bundle.json, the host, the host policy and WPF. A link is not followed. A bundle
+    /// that lost other files is not seen; such a folder can only come from a delete that stopped half way, and that delete works on a <c>.removing-</c> name.
+    /// </summary>
+    internal static bool LooksComplete(string folder)
+    {
+        try
+        {
+            if (new DirectoryInfo(folder).Attributes.HasFlag(FileAttributes.ReparsePoint) || !File.Exists(Path.Combine(folder, "bundle.json"))) return false;
+            bool fxr = false, policy = false, wpf = false;
+            EnumerationOptions options = new() { RecurseSubdirectories = true, AttributesToSkip = FileAttributes.ReparsePoint, IgnoreInaccessible = false };
+            foreach (string file in Directory.EnumerateFiles(folder, "*.dll", options))
+            {
+                string path = Path.GetRelativePath(folder, file).Replace('\\', '/');
+                fxr |= HostFxr().IsMatch(path);
+                policy |= HostPolicy().IsMatch(path);
+                wpf |= Wpf().IsMatch(path);
+            }
+
+            return fxr && policy && wpf;
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            return false;
+        }
+    }
 
     /// <summary>
     /// Unpacks the bundle into <paramref name="stage"/> after checking every entry: no unsafe path, only the expected top level (the host, the two runtimes of major 9, the licences and

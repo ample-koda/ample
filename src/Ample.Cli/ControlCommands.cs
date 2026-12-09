@@ -172,7 +172,7 @@ internal static class ControlCommands
             using Journal journal = await Journal.OpenAsync(Fs, Clock, projectRoot, open.Manifest.Id.ToString("D"));
             Takebank bank = Takebank.Open(Fs, Clock, projectRoot);
             CommandBus bus = new(journal, new CommandContext(Fs, projectRoot, Clock), "cli");
-            ControlService control = new(Clock, projectRoot, bank, new BuildEngine(bank, spec, open.Manifest.Id, projectRoot), bus, (ulong)(doc.Project?.MasterSeed ?? 0));
+            ControlService control = new(Clock, projectRoot, bank, new BuildEngine(bank, spec, open.Manifest.Id, projectRoot) { ShowProjectPaths = true }, bus, (ulong)(doc.Project?.MasterSeed ?? 0));
             return await action(control, doc);
         }
         catch (AmpleException ex)

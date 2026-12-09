@@ -123,7 +123,18 @@ internal static class CheckCommands
             string migrateText = File.ReadAllText(path);
             using Ample.Engine.Modules.ModuleService modules = Ample.Engine.Modules.ModuleService.WithUserLibrary(ProjectFolderOf(path), new Ample.Audio.IO.SystemClock());
             (IReadOnlyList<ComponentDefinition> imported, _) = modules.ComponentsForEditors(migrateText.Replace("\r\n", "\n", StringComparison.Ordinal), migrateSpec);
-            SongMigrationPlan plan = AmpleMigration.Plan(migrateText, migrateSpec, null, imported);
+            SongMigrationPlan plan;
+            try
+            {
+                plan = AmpleMigration.Plan(migrateText, migrateSpec, null, imported);
+            }
+            catch (InvalidOperationException refused)
+            {
+                // a migration that cannot be written with the same sound is refused, and the file is left as it is
+                output.WriteLine($"{path}: {refused.Message}");
+                return 1;
+            }
+
             output.WriteLine($"{path}: written for AMPLE {plan.From}, current is AMPLE {plan.To}.");
             foreach (UpgradeStep step in plan.Steps) output.WriteLine($"  step {step.From} -> {step.From + 1}: {step.Title} (blocks: {string.Join(", ", step.TouchedTypes.Order())})");
             IReadOnlySet<string> stale = AmpleVersions.StaleTypes(Load(parse.GetValue(root)), plan.From);
@@ -146,7 +157,8 @@ internal static class CheckCommands
                 return 0;
             }
 
-            File.WriteAllText(path, plan.Text);
+            // a file with CRLF line ends keeps them (the plan works on LF)
+            File.WriteAllText(path, migrateText.Contains("\r\n", StringComparison.Ordinal) ? plan.Text.Replace("\n", "\r\n", StringComparison.Ordinal) : plan.Text);
             output.WriteLine("Written.");
             return 0;
         });
@@ -187,7 +199,13 @@ internal static class CheckCommands
         if (Ample.Language.ComponentRegistry.IsComponentFile(path))
         {
             // a file of components has no project line; its imports are found from the project folder, like the editor does
-            doc = Parser.Parse(File.ReadAllText(path), Load(root), new ParseOptions { RequireProjectLine = false, ReadFile = target => { string full = Path.GetFullPath(Path.Combine(folder, target)); return File.Exists(full) ? File.ReadAllText(full) : null; } });
+            ParseOptions componentOptions = new()
+            {
+                RequireProjectLine = false,
+                ProjectStrict = Ample.Engine.Modules.ModuleService.ProjectStrictAt(folder),
+                ReadFile = target => { string full = Path.GetFullPath(Path.Combine(folder, target)); return File.Exists(full) ? File.ReadAllText(full) : null; },
+            };
+            doc = Parser.Parse(File.ReadAllText(path), Load(root), componentOptions);
         }
         else
         {

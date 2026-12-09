@@ -275,6 +275,14 @@ public sealed partial class LiteTests : IAsyncLifetime, IDisposable
 
     private int Workspaces => Directory.Exists(LiteWorkspace.WorkRoot(home)) ? Directory.GetDirectories(LiteWorkspace.WorkRoot(home)).Length : 0;
 
+    // a build answers first and deletes its workspace right after (with the copy of its blocks into the cache): the workspace must be gone within a moment
+    private async Task WorkspacesGone()
+    {
+        DateTime until = DateTime.UtcNow.AddSeconds(30);
+        while (Workspaces > 0 && DateTime.UtcNow < until) await Task.Delay(50);
+        Assert.Equal(0, Workspaces);
+    }
+
     private static MultipartFormDataContent Form(string entry, params LiteFile[] files)
     {
         MultipartFormDataContent form = new() { { new StringContent(JsonSerializer.Serialize(new { entry, files = files.Select(f => f.Path) })), "manifest" } };
@@ -403,7 +411,7 @@ public sealed partial class LiteTests : IAsyncLifetime, IDisposable
         JsonElement end = messages[^1];
         Assert.Equal("result", end.GetProperty("t").GetString());
         Assert.True(end.GetProperty("result").GetProperty("ok").GetBoolean());
-        Assert.Equal(0, Workspaces);
+        await WorkspacesGone();
     }
 
     [Fact]
@@ -418,7 +426,7 @@ public sealed partial class LiteTests : IAsyncLifetime, IDisposable
         byte[] wav = await http.GetByteArrayAsync($"/api/remix/output/{id}");
         Assert.Equal("RIFF", Encoding.ASCII.GetString(wav, 0, 4));
         Assert.Equal(wav.Length, result.GetProperty("bytes").GetInt64());
-        Assert.Equal(0, Workspaces);
+        await WorkspacesGone();
         Assert.Equal(HttpStatusCode.NoContent, (await http.DeleteAsync($"/api/remix/output/{id}")).StatusCode);
         Assert.Equal(HttpStatusCode.NotFound, (await http.GetAsync($"/api/remix/output/{id}")).StatusCode);
     }
@@ -452,7 +460,7 @@ public sealed partial class LiteTests : IAsyncLifetime, IDisposable
         Assert.False(result.GetProperty("ok").GetBoolean());
         Assert.Contains(result.GetProperty("diagnostics").EnumerateArray(), d => d.GetProperty("severity").GetString() == "error");
         Assert.DoesNotContain(Path.GetTempPath(), result.ToString(), StringComparison.OrdinalIgnoreCase);
-        Assert.Equal(0, Workspaces);
+        await WorkspacesGone();
     }
 
     [Fact]
@@ -467,7 +475,7 @@ public sealed partial class LiteTests : IAsyncLifetime, IDisposable
         Assert.Equal(HttpStatusCode.BadRequest, kit.StatusCode);
         using HttpResponseMessage noManifest = await http.PostAsync("/api/remix/build", new MultipartFormDataContent { { new StringContent("x"), "other" } });
         Assert.Equal(HttpStatusCode.BadRequest, noManifest.StatusCode);
-        Assert.Equal(0, Workspaces);
+        await WorkspacesGone();
     }
 
     [Fact]
@@ -477,7 +485,7 @@ public sealed partial class LiteTests : IAsyncLifetime, IDisposable
         LiteBuildResult result = await LiteBuilder.BuildAsync(spec, home, "song.amplet", [Text("song.amplet", Song)], Limits with { BuildSeconds = 0 }, outputs, CancellationToken.None);
         Assert.False(result.Ok);
         Assert.Contains(result.Diagnostics, d => d.Code == "AMPL923");
-        Assert.Equal(0, Workspaces);
+        await WorkspacesGone();
         Assert.Equal(0, outputs.Count);
     }
 
@@ -487,7 +495,7 @@ public sealed partial class LiteTests : IAsyncLifetime, IDisposable
         using CancellationTokenSource cancel = new();
         await cancel.CancelAsync();
         await Assert.ThrowsAnyAsync<OperationCanceledException>(() => LiteBuilder.BuildAsync(spec, home, "song.amplet", [Text("song.amplet", Song)], Limits, new LiteOutputs(), cancel.Token));
-        Assert.Equal(0, Workspaces);
+        await WorkspacesGone();
     }
 
     [Fact]
@@ -499,7 +507,7 @@ public sealed partial class LiteTests : IAsyncLifetime, IDisposable
         Assert.Contains(tooLong.Diagnostics, d => d.Code == "AMPL922");
         LiteBuildResult fine = await LiteBuilder.BuildAsync(spec, home, "song.amplet", [Text("song.amplet", Song)], Limits, outputs, CancellationToken.None);
         Assert.True(fine.Ok);
-        Assert.Equal(0, Workspaces);
+        await WorkspacesGone();
     }
 
     [Fact]

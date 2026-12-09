@@ -19,6 +19,36 @@ public sealed class BuiltInDrumsTests
         return outputs.First(o => o.Role == "audio").Data;
     }
 
+    /// <summary>The cases of the legacy pin: the built-in sound of 0.1.31, with beat-A, beat-B, every voice name, flam, roll, chance, swing, humanize, choke and a song.</summary>
+    private static readonly (string Pattern, (string, string)[] More)[] LegacyCases =
+    [
+        ("beat-A", []),
+        ("beat-B", []),
+        ("kick:x...x...x...x... snare:....X..o....X..o hat:x.x.x.x.x.x.x.x. open:..............x. tom:x... lowtom:..x. hightom:...x clap:....x rim:..x. crash:x ride:..x.", []),
+        ("kick:xxxxxxxxxxxxxxxx hat:xfxr3xx?50%xxxxxxxx", [("swing", "30"), ("humanize", "40")]),
+        ("open:x....... hat:..x.....", [("choke", "open:hat")]),
+        ("kick:x...x... snare:....x...", [("patterns", "a=kick:x... / b=snare:x..."), ("song", "a b a")]),
+    ];
+
+    /// <summary>Hash of the legacy cases (pinned before kits were added; the kit ample-legacy-v0.1.32 and every older song must give it).</summary>
+    private const string LegacyHash = "2CA518086897DC2F9A0230C5418A19C1D3A28D2CC3DA1BCB26C09DAFCD9D50C9";
+
+    private static async Task<string> LegacyHashOf(params (string, string)[] extra)
+    {
+        using System.Security.Cryptography.IncrementalHash hash = System.Security.Cryptography.IncrementalHash.CreateHash(System.Security.Cryptography.HashAlgorithmName.SHA256);
+        foreach ((string pattern, (string, string)[] more) in LegacyCases) hash.AppendData(await Render(pattern, 4, [.. more, .. extra]));
+        return Convert.ToHexString(hash.GetHashAndReset());
+    }
+
+    [Fact]
+    public async Task The_legacy_sound_renders_byte_for_byte_as_in_0_1_31()
+    {
+        Assert.Equal(LegacyHash, await LegacyHashOf(("kit", "builtin")));
+        Assert.Equal(LegacyHash, await LegacyHashOf(("kit", "ample-legacy-v0.1.32")));
+        Assert.Equal(LegacyHash, await LegacyHashOf(("kit", "kit/tape")));
+        Assert.NotEqual(LegacyHash, await LegacyHashOf());   // no kit is ample-circuit now
+    }
+
     [Fact]
     public async Task The_steps_of_a_grid_decide_where_the_hits_fall()
     {

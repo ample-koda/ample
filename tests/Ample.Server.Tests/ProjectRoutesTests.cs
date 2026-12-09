@@ -134,6 +134,14 @@ public sealed class ProjectRoutesTests : IAsyncLifetime, IDisposable
         Assert.Equal(HttpStatusCode.PartialContent, partial.StatusCode);
         Assert.Equal(bytes[2..6], await partial.Content.ReadAsByteArrayAsync(CancellationToken.None));
         Assert.NotEqual(HttpStatusCode.OK, (await http.GetAsync("/api/project/audio?path=song.amplet", CancellationToken.None)).StatusCode);
+        // the text of an SFZ file, for the browser preview of an SFZ kit or sampler; nothing else that is text
+        await File.WriteAllTextAsync(Path.Combine(folder, "samples", "kit.sfz"), "<region> sample=kick.wav key=36");
+        using HttpResponseMessage sfz = await http.GetAsync("/api/project/audio?path=samples%2Fkit.sfz", CancellationToken.None);
+        Assert.Equal(HttpStatusCode.OK, sfz.StatusCode);
+        Assert.Equal("text/plain", sfz.Content.Headers.ContentType?.MediaType);
+        Assert.Equal("<region> sample=kick.wav key=36", await sfz.Content.ReadAsStringAsync(CancellationToken.None));
+        await File.WriteAllTextAsync(Path.Combine(folder, "samples", "notes.txt"), "x");
+        Assert.NotEqual(HttpStatusCode.OK, (await http.GetAsync("/api/project/audio?path=samples%2Fnotes.txt", CancellationToken.None)).StatusCode);
         Assert.NotEqual(HttpStatusCode.OK, (await http.GetAsync("/api/project/audio?path=.ample%2Fsecret.wav", CancellationToken.None)).StatusCode);
     }
 
@@ -351,6 +359,45 @@ public sealed class ProjectRoutesTests : IAsyncLifetime, IDisposable
         Assert.Equal(builtAudio, previewAudio);
         using JsonDocument after = JsonDocument.Parse(await Text("/api/takes"));
         Assert.Equal(before.RootElement.GetArrayLength(), after.RootElement.GetArrayLength());
+    }
+
+    // an ample 1 or unversioned song: a 1.x compressor value outside its range plays the cut (the ample 1 step of the build), so the preview must too;
+    // the panel sends every value the block writes, as written (graph.js params from /api/doc), so that case sends them the same way
+    [Theory]
+    [InlineData("ample 1  ", false)]
+    [InlineData("", false)]
+    [InlineData("ample 1  ", true)]
+    [InlineData("", true)]
+    public async Task Effect_preview_of_an_ample_1_song_reads_the_block_as_the_build_does(string version, bool panelValues)
+    {
+        Directory.CreateDirectory(Path.Combine(folder, "samples", "kit"));
+        await File.WriteAllBytesAsync(Path.Combine(folder, "samples", "kit", "kick.wav"), Wav.Encode([12000, 0, -8000, 0, 9000, 0, -7000, 0], 44100));
+        await File.WriteAllTextAsync(Path.Combine(folder, "song.amplet"), $"composition \"demo\" {{ {version}tempo 90  master-seed 1 }}\ndrums source at 1 for 1 {{\n"
+            + "  kit samples/kit\n  pattern kick:x...x...x...x...\n}\ncompressor fx {\n  ratio 30\n  attack 600 ms\n  threshold -30 dB\n  from source.audio -> audio\n}\n");
+        using HttpResponseMessage buildResponse = await Post("/api/build", new { path = "song.amplet", intent = "bake" });
+        string buildJson = await buildResponse.Content.ReadAsStringAsync(CancellationToken.None);
+        Assert.True(buildResponse.IsSuccessStatusCode, buildJson);
+        using JsonDocument build = JsonDocument.Parse(buildJson);
+        JsonElement blocks = build.RootElement.GetProperty("blocks");
+        Assert.All(blocks.EnumerateArray(), b => Assert.NotEqual("failed", b.GetProperty("status").GetString()));
+        string sourceTakeId = blocks.EnumerateArray().Single(block => block.GetProperty("block").GetString() == "source").GetProperty("takeId").GetString()!;
+        string effectTakeId = blocks.EnumerateArray().Single(block => block.GetProperty("block").GetString() == "fx").GetProperty("takeId").GetString()!;
+        Dictionary<string, string> sent = [];
+        if (panelValues)
+        {
+            using JsonDocument view = JsonDocument.Parse(await Text("/api/doc?path=song.amplet"));
+            JsonElement fx = view.RootElement.GetProperty("blocks").EnumerateArray().Single(b => b.GetProperty("name").GetString() == "fx");
+            foreach (JsonElement p in fx.GetProperty("parameters").EnumerateArray()) sent[p.GetProperty("name").GetString()!] = p.GetProperty("value").GetString()!;
+            Assert.Equal("30", sent["ratio"]);
+        }
+
+        using HttpResponseMessage preview = await Post("/api/effects/preview", new { path = "song.amplet", block = "fx", takeId = sourceTakeId, fromMs = 0, toMs = 30_000, @params = sent });
+        string problem = preview.IsSuccessStatusCode ? string.Empty : await preview.Content.ReadAsStringAsync(CancellationToken.None);
+        Assert.True(preview.StatusCode == HttpStatusCode.OK, problem);
+        byte[] previewAudio = await preview.Content.ReadAsByteArrayAsync(CancellationToken.None);
+        using JsonDocument take = JsonDocument.Parse(await Text($"/api/takes/{effectTakeId}"));
+        byte[] builtAudio = await http.GetByteArrayAsync($"/api/data/{take.RootElement.GetProperty("audioDataId").GetString()}", CancellationToken.None);
+        Assert.Equal(builtAudio, previewAudio);
     }
 
     [Fact]
@@ -1256,12 +1303,13 @@ public sealed class ProjectRoutesTests : IAsyncLifetime, IDisposable
         int same = MaxDifference(whole, 3 * bar, fromStart, 3 * bar, length);
         Assert.True(same == 0, $"bars 4-5 built from bar 1 (one bar past the range) differ from the whole song by {same}");
 
-        // controls, so the comparison can fail: the same bars one bar off differ (the timeline matters), and a build that ends with the chosen bars differs in
-        // the last milliseconds (the end of a take is processed as an end), which is why the route builds one bar more
+        // a control, so the comparison can fail: the same bars one bar off differ (the timeline matters)
         Assert.True(MaxDifference(whole, 3 * bar, fromStart, 2 * bar, length) > 1000, "one bar off must differ");
+
+        // a range that ends with the chosen bars is the same bars of the whole song too, up to its last sample: the blocks after the mixer are made over the
+        // whole song and the master take is cut (#2062); before, the end of the range was processed as an end and its last milliseconds differed
         (short[] endsAtRange, _) = await MasterOf(new { path = "song.amplet", intent = "preview", listen = true, range = new { firstBar = 1, bars = 5 } });
-        Assert.Equal(0, MaxDifference(whole, 3 * bar, endsAtRange, 3 * bar, length - (bar / 10)));
-        Assert.True(MaxDifference(whole, 3 * bar, endsAtRange, 3 * bar, length) > 0, "a take that ends with bar 5 is processed as an end there");
+        Assert.Equal(0, MaxDifference(whole, 3 * bar, endsAtRange, 3 * bar, length));
     }
 
     private const string DiskSong = "project demo { tempo 90 master-seed 1 }\n# one\n# two\n# three\n# four\n";
@@ -1452,7 +1500,7 @@ public sealed class ProjectRoutesTests : IAsyncLifetime, IDisposable
         created.EnsureSuccessStatusCode();
         string text = await File.ReadAllTextAsync(Path.Combine(folder, "fresh.amplet"));
         string[] lines = text.Split('\n');
-        Assert.StartsWith("composition \"fresh\" { ample 1  tempo 100  master-seed ", lines[0], StringComparison.Ordinal);
+        Assert.StartsWith("composition \"fresh\" { ample 2  tempo 100  master-seed ", lines[0], StringComparison.Ordinal);
         Assert.StartsWith("settings { koda.demo.depth ", lines[1], StringComparison.Ordinal);
         Assert.Contains("\nmixer console {", text, StringComparison.Ordinal);
         Assert.Contains("\nmaster out {", text, StringComparison.Ordinal);

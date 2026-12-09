@@ -88,8 +88,16 @@ internal static class McpCommands
     {
         get
         {
-            JsonObject properties = new() { ["op"] = new JsonObject { ["type"] = "string", ["enum"] = new JsonArray("replace", "insert", "delete_lines", "set_param", "note_transform", "note_add", "note_remove", "add_block", "remove_block", "set_flag", "sequence_row", "sequence_channel", "connect", "disconnect", "create") } };
-            foreach (string name in new[] { "old", "new", "after", "before", "text", "block", "name", "after_block", "from_block", "from_output", "to_block", "to_input", "action", "note", "flag", "pattern", "channel" })
+            JsonArray ops = new(
+                "replace", "insert", "delete_lines", "set_param", "set_form", "note_transform", "note_add", "note_remove",
+                "add_block", "remove_block", "set_flag", "sequence_row", "sequence_channel", "connect", "disconnect", "create");
+            JsonObject properties = new() { ["op"] = new JsonObject { ["type"] = "string", ["enum"] = ops } };
+            string[] texts =
+            [
+                "old", "new", "after", "before", "text", "block", "name", "after_block", "from_block", "from_output", "to_block", "to_input",
+                "action", "note", "flag", "pattern", "channel", "form",
+            ];
+            foreach (string name in texts)
             {
                 properties[name] = new JsonObject { ["type"] = "string", ["description"] = "Used by some ops (see the tool description)." };
             }
@@ -172,7 +180,21 @@ internal static class McpCommands
         ("ample_block", "One block of a song with its text, what feeds it and what it feeds. Choose location=work for a song in the separate assistant work folder.", Schema(("path", "The song file", true), ("name", "The block name", true), ("location", "project (default) or work, the separate assistant work folder", false))),
         ("ample_analyze", "Measure what a block of the CURRENT project sounds like (not your proposal: use ample_listen for that), from its built audio: with=tempo (BPM, confidence, beat grid), key (key and mode), loudness (LUFS, true peak, range), spectrum (brightness and band shares) or pitch (the pitch contour). The song must have been built.", Schema(("path", "The song file", true), ("block", "The block whose audio to measure", true), ("with", "tempo, key, loudness, spectrum or pitch", true))),
         ("ample_request_asset", "Ask the user for permission to read a large or non-text source asset of the project (a sample, a recording). When they allow it AMPLE copies the file into your working folder and tells you where. Always give the reason.", Schema(("path", "The project path of the asset", true), ("reason", "Why you need to read it", true))),
-        ("ample_edit", "Change a file of your proposal with structured edits (never with shell text replacement or regular expressions). edits is a list, applied in order, all or nothing: {op:replace, old, new, all?}; {op:insert, after|before|at_line, text}; {op:delete_lines, from, to}; {op:set_param, block, name, value}; {op:note_transform, block, action:transpose|velocity|quantize, amount, grid?, bar?, pitch?}; {op:note_add, block, note:bar:beat:length:pitch:velocity}; {op:note_remove, block, bar?, pitch?, beat?, all?} provide targeted note editing in compact structured midi-clip notes; transpose is in semitones, velocity is a delta, quantize and beat are in beats; filters can select bar and pitch. Expanded named note bodies are not supported by these note operations yet. Other edits: {op:add_block, text, after_block?}; {op:remove_block, block}; {op:set_flag, block, flag:disabled|lock|bake|refresh, on?:true|false} (to DISABLE a block use flag disabled: the block stays visible but returns no take; on:false enables it again; this is the block header flag, not the enabled parameter of effects); {op:connect|disconnect, from_block, from_output, to_block, to_input}; {op:create, text}. Optionally give why with a concise reason for changing this file. The answer lists the new errors and warnings and a diff.", EditSchema),
+        ("ample_edit", "Change a file of your proposal with structured edits (never with shell text replacement or regular expressions). edits "
+            + "is a list, applied in order, all or nothing: {op:replace, old, new, all?}; {op:insert, after|before|at_line, text}; "
+            + "{op:delete_lines, from, to}; {op:set_param, block, name, value}; {op:note_transform, block, "
+            + "action:transpose|velocity|quantize, amount, grid?, bar?, pitch?}; {op:note_add, block, "
+            + "note:bar:beat:length:pitch:velocity}; {op:note_remove, block, bar?, pitch?, beat?, all?} provide targeted note editing "
+            + "in compact structured midi-clip notes; transpose is in semitones, velocity is a delta, quantize and beat are in beats; "
+            + "filters can select bar and pitch. Notes and drum patterns are on one line (notes 1:0:1:45:100 ..., pattern kick:x...) or "
+            + "expanded one to a line (notes { note A2  at 1:0  len 1  vel 100 }, pattern { kick x... }, ample 2): set_param and the "
+            + "note ops keep the form the block has; give form:expanded|compact only when the user asks for the other form, or use "
+            + "{op:set_form, block, name:notes|pattern, form}. note { } blocks are not changed by the note ops. Other edits: "
+            + "{op:add_block, text, after_block?}; {op:remove_block, block}; {op:set_flag, block, flag:disabled|lock|bake|refresh, "
+            + "on?:true|false} (to DISABLE a block use flag disabled: the block stays visible but returns no take; on:false enables it "
+            + "again; this is the block header flag, not the enabled parameter of effects); {op:connect|disconnect, from_block, "
+            + "from_output, to_block, to_input}; {op:create, text}. Optionally give why with a concise reason for changing this file. "
+            + "The answer lists the new errors and warnings and a diff.", EditSchema),
         ("ample_fetch_url", "Direct downloads use this approval-gated tool: give the address (a link from the user's request is fetched at once, another one needs the user's approval) and AMPLE downloads it into assets/web/ of your working folder. For text, SVG and JSON the content comes back in the answer. Public web addresses only; images, text, audio, JSON, XML and PDF up to 10 MB. For live page browsing use the visible ample_browser_* tools.", Schema(("url", "The address to fetch", true), ("reason", "Why you need it", false))),
         ("ample_install_pack", "Download a .zip sample-pack archive from a public web address and install it into the user's library (packs/<name>@<version>), available to every project from then on — check ample_project's catalogs afterward. This ALWAYS needs the user's approval, even when the link was given in the request, because it changes the shared library, not just this task. The archive must contain a pack.json at its root or inside one wrapping folder; at most 200 MB.", Schema(("url", "The address of the .zip pack archive", true), ("reason", "Why you need this pack", false))),
         ("ample_browser_open", "Open a URL in AMPLE's persistent isolated Chromium browser, headless by default. The owner must approve browser access once per AI task. Detected sign-in/CAPTCHA states automatically open a visible window for manual input; use ample_browser_show for an unexpected state. The owner enters all credentials manually; never ask them to share credentials. Numbered purchase-related clicks are blocked; ample_browser_js can bypass this and submit arbitrary page actions. Supply url and a short reason.", Schema(("url", "The http(s) page to open", true), ("reason", "Why this page is needed", true))),

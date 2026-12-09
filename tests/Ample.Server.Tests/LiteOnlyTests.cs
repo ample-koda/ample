@@ -118,7 +118,7 @@ public sealed class LiteOnlyTests : IAsyncLifetime, IDisposable
             Assert.True(response.StatusCode == HttpStatusCode.OK, url + " answered " + (int)response.StatusCode);
             if (!url.EndsWith(".js", StringComparison.Ordinal) && !url.EndsWith(".mjs", StringComparison.Ordinal)) continue;
             string source = await File.ReadAllTextAsync(Path.Combine(web, url.TrimStart('/').Replace('/', Path.DirectorySeparatorChar)));
-            foreach (System.Text.RegularExpressions.Match m in System.Text.RegularExpressions.Regex.Matches(source, @"(?:from|import)\s*\(?\s*'(\.[^']*)'"))
+            foreach (System.Text.RegularExpressions.Match m in System.Text.RegularExpressions.Regex.Matches(source, @"(?:from|import)\s*\(?\s*['""](\.[^'""]*)['""]"))
             {
                 string next = new Uri(new Uri("http://x" + url), m.Groups[1].Value).AbsolutePath;
                 todo.Enqueue(next);

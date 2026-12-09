@@ -141,16 +141,17 @@ internal static class ComponentsApi
     }
 
     /// <summary>The problems of the text of a component file while it is typed (nothing is read from or written to disk): the diagnostics of the parser in the shape of the language server (0-based ranges), so the editor shows them like those of a song.</summary>
-    public static object CheckText(ProjectSession s, string text) => CheckText(s.Spec, DiskReader(s), text);
+    public static object CheckText(ProjectSession s, string text) => CheckText(s.Spec, DiskReader(s), text, s.LiveSettings().Strict);
 
     /// <summary>The problems of the text of a component file, with the files of the project given by a reader.</summary>
     /// <param name="spec">The language data.</param>
     /// <param name="read">Reads a project file by its relative path, or gives null.</param>
     /// <param name="text">The text.</param>
     /// <returns>The diagnostics.</returns>
-    public static object CheckText(SpecData spec, Func<string, string?> read, string text)
+    /// <param name="projectStrict">Whether the project asks for strict checks.</param>
+    public static object CheckText(SpecData spec, Func<string, string?> read, string text, bool projectStrict = false)
     {
-        AmpleDocument doc = Parser.Parse(text, spec, new ParseOptions { RequireProjectLine = false, ReadFile = read });
+        AmpleDocument doc = Parser.Parse(text, spec, new ParseOptions { RequireProjectLine = false, ReadFile = read, ProjectStrict = projectStrict });
         return new
         {
             diagnostics = doc.Diagnostics.Select(d => new

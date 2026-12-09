@@ -72,11 +72,9 @@ internal static class StorageApi
         HashSet<string> rendering = [.. plan.Blocks.Where(b => BuildStats.WillRender(b.Status)).Select(b => b.Block)];   // a waiting block renders after its stale input does
         int waiting = plan.Blocks.Count(b => b.Status == "waiting");
         IReadOnlyList<RenderStep> steps = BuildStats.StepsOf(parsed.Blocks.Select(b => (b.Name, b.Type, (IReadOnlyList<string>)[.. b.Froms.Select(f => f.Block)])), rendering);
+        // a range build makes every block over the whole song (BuildEngine, range-cut) and only cuts the master: the plan above already counts the takes a full
+        // build left (same plans), so what renders is the whole song
         double seconds = s.Engine.SongSeconds(parsed);
-        if (range is { } r)
-        {
-            seconds = Math.Min(seconds, r.Bars * 4 * 60.0 / (parsed.Project?.Tempo ?? 92));
-        }
 
         BuildEstimate estimate = BuildStats.Load(s.Root).Estimate(steps, seconds, Workers(s));
         StorageService service = Service(s);

@@ -81,19 +81,23 @@ public static class AudioAnalysis
             }
             else if (id == "data")
             {
-                if (format != 1 || bits != 16 || channels is < 1 or > 2 || rate <= 0)
+                // 16-bit PCM, or the 32-bit float take of an ample 2 block
+                bool isFloat = format == 3 && bits == 32;
+                if (!(isFloat || (format == 1 && bits == 16)) || channels is < 1 or > 2 || rate <= 0)
                 {
-                    throw new InvalidDataException("Only 16-bit PCM WAV with one or two channels can be measured.");
+                    throw new InvalidDataException("Only 16-bit PCM or 32-bit float WAV with one or two channels can be measured.");
                 }
 
+                int width = isFloat ? 4 : 2;
                 int available = Math.Min(size < 0 ? int.MaxValue : size, bytes.Length - body);
-                int frames = available / (2 * channels);
+                int frames = available / (width * channels);
                 float[][] all = [.. Enumerable.Range(0, channels).Select(_ => new float[frames])];
                 for (int i = 0; i < frames; i++)
                 {
                     for (int c = 0; c < channels; c++)
                     {
-                        all[c][i] = BinaryPrimitives.ReadInt16LittleEndian(bytes[(body + ((i * channels) + c) * 2)..]) / 32768f;
+                        int at = body + (((i * channels) + c) * width);
+                        all[c][i] = isFloat ? BinaryPrimitives.ReadSingleLittleEndian(bytes[at..]) : BinaryPrimitives.ReadInt16LittleEndian(bytes[at..]) / 32768f;
                     }
                 }
 

@@ -62,6 +62,8 @@ public static class AssistantReference
         (["automation", "automate", "change over time", "over the song", "ramp", "increase", "gradually", "lfo", "envelope", "env", "curve"], "Values that change over the song (automation)",
             "A parameter can follow a curve: auto(bar:value, bar:value, ...) with whole bar numbers from 1 and whole values; between two "
                 + "points it moves in a straight line, before the first point it is the first value and after the last the last value. "
+                + "A value holds only until the next point: to keep a level and fade later, put a point where the fade starts "
+                + "(gain auto(1:0, 104:0, 105:-60) holds 0 dB to bar 104 and falls over bar 104). "
                 + "Example: gain auto(1:-60, 5:0, 33:0, 37:-60). lfo(period, low, high) is a triangle between low and high with a period "
                 + "of an even number of bars. env(start, rise, hold, fall, low, high) rises, holds and falls in bars. fadein(start, "
                 + "length, shape) and fadeout(start, length, shape) (start and length in bars like 5 or 5.5, or seconds like 12s; shape "

@@ -71,6 +71,35 @@ public sealed class CheckCommandTests : IDisposable
         Assert.Contains("hint: Did you mean \"drums\"?", text, StringComparison.Ordinal);
     }
 
+    private const string LoudSong = "composition \"x\" { ample 2  tempo 90  master-seed 1 }\nlint { L001 off L002 off }\nvolume v {\n  gain 54 dB\n}\n";
+
+    [Fact]
+    public void Check_fails_on_a_warning_under_strict_and_passes_when_a_directive_switches_it_off()
+    {
+        Assert.Equal(0, Run("check", Write("plain.amplet", LoudSong)).Code);
+        string strict = LoudSong.Replace("tempo 90", "strict on  tempo 90", StringComparison.Ordinal);
+        (int code, string text) = Run("check", Write("strict.amplet", strict));
+        Assert.Equal(1, code);
+        Assert.Contains("strict.amplet:4:3: error AMP2021", text, StringComparison.Ordinal);
+        string quiet = strict.Replace("volume v {\n", "volume v {\n  #ample-check: disable-next-line AMP2021 -- cut on purpose\n", StringComparison.Ordinal);
+        (code, text) = Run("check", Write("quiet.amplet", quiet));
+        Assert.Equal(0, code);
+        Assert.DoesNotContain("AMP2021", text, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void Check_reads_strict_from_the_project_file()
+    {
+        Ample.Storage.Projects.ProjectManifest manifest = Ample.Storage.Projects.ProjectFile.CreateNew(Guid.NewGuid(), "p", DateTimeOffset.UtcNow, 1);
+        Directory.CreateDirectory(Path.Combine(folder, ".ample"));
+        string project = Ample.Storage.Projects.ProjectFile.Serialize(manifest with { Settings = manifest.Settings with { Strict = true } });
+        File.WriteAllText(Path.Combine(folder, ".ample", "project.json"), project);
+        (int code, string text) = Run("check", Write("song.amplet", LoudSong));
+        Assert.Equal(1, code);
+        Assert.Contains("error AMP2021", text, StringComparison.Ordinal);
+        Assert.Equal(0, Run("check", Write("off.amplet", LoudSong.Replace("tempo 90", "strict off  tempo 90", StringComparison.Ordinal))).Code);
+    }
+
     [Fact]
     public void Check_can_print_json()
     {

@@ -70,6 +70,10 @@ foreach ($need in 'Ample.Stairway.exe', 'Ample.Stairway.dll', 'libmp3lame.64.dll
 # no debug symbols or API docs in the package; the 32-bit LAME dll is never loaded by the x64 Studio
 Get-ChildItem -LiteralPath $target -File -Recurse | Where-Object { $_.Extension -in '.pdb', '.xml' -or $_.Name -eq 'libmp3lame.32.dll' } | Remove-Item -Force
 
+# spec/ is in the publish output (the project copies it), but the core of the MSI installs spec/ in the same folder: the Studio's copy would be a second file for each path
+$studioSpec = Join-Path $target 'spec'
+if (Test-Path -LiteralPath $studioSpec) { Remove-Item -LiteralPath $studioSpec -Recurse -Force }
+
 # a link in the output could point anywhere: the MSI takes only real files
 $links = @(Get-ChildItem -LiteralPath $target -Recurse -Force | Where-Object { ($_.Attributes -band [IO.FileAttributes]::ReparsePoint) -ne 0 })
 if ($links.Count -gt 0) { throw "The Studio output holds a link: $($links[0].FullName)" }

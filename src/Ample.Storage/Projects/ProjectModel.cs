@@ -134,8 +134,20 @@ public sealed record ProjectSettings(BlackBoxSettings BlackBox, CleanupSettings 
     public int? BuildParallelism { get; init; }
     /// <summary>What the project says about capabilities (clock, os-random, environment ... to on or off; environment.allow to a list of names): the layer between the server and the song. A project can only narrow what the server allows, a song only what the project allows.</summary>
     public IReadOnlyDictionary<string, string> Capabilities { get; init; } = new Dictionary<string, string>();
+    /// <summary>The maximums of the voice engine for this project (oscillators, unison, filters ..., plan instrument-depth D3): a project may raise or lower each,
+    /// never above the hard ceiling of the machine.</summary>
+    public IReadOnlyDictionary<string, string> Limits { get; init; } = new Dictionary<string, string>();
+    /// <summary>The features that are implemented but not shipped that this project switches on (<c>"experimental": ["sections"]</c>).
+    /// The environment variable AMPLE_EXPERIMENTAL adds to it; unknown names give a warning.</summary>
+    public IReadOnlyList<string> Experimental { get; init; } = [];
+    /// <summary>Whether the songs of this project are checked strictly (<c>"strict": true</c>): every warning counts as an error.
+    /// A song's <c>strict on</c> or <c>strict off</c> goes before it.</summary>
+    public bool Strict { get; init; }
     /// <summary>The project defaults of the logging and assertion options (logging.level, diagnostics.assertions ...): the layer between the server and the song (plan/diagnostics). The song, an instance and the session win over it; a value that is not valid is reported where it is used and not applied.</summary>
     public IReadOnlyDictionary<string, string> Observation { get; init; } = new Dictionary<string, string>();
+
+    /// <summary>Gets the project's defaults of live play (<c>mode</c>, <c>lead</c>, <c>tail</c>, <c>keep</c>); a song's own <c>settings { pulse.* }</c> goes before them.</summary>
+    public IReadOnlyDictionary<string, string> Pulse { get; init; } = new Dictionary<string, string>();
     /// <summary>Gets the keys of <c>settings</c> that this AMPLE does not know, by name, as their JSON: written back as they were, so a newer AMPLE or a hand edit keeps them (forward compatibility).</summary>
     public IReadOnlyDictionary<string, string> Unknown { get; init; } = new Dictionary<string, string>();
     /// <summary>The helper Koda: its language.</summary>
@@ -183,7 +195,11 @@ public static class ProjectFile
 {
     // the keys this AMPLE reads; any other key of the file or of settings is kept as it is (see Unknown)
     private static readonly HashSet<string> KnownTop = new(StringComparer.Ordinal) { "formatVersion", "id", "name", "created", "masterSeed", "settings" };
-    private static readonly HashSet<string> KnownSettings = new(StringComparer.Ordinal) { "blackBox", "cleanup", "mounts", "defaultEngine", "projectPanel", "autoCheckpoint", "ai", "faer", "capabilities", "observation", "build", "koda", "firstRun" };
+    private static readonly HashSet<string> KnownSettings = new(StringComparer.Ordinal)
+    {
+        "blackBox", "cleanup", "mounts", "defaultEngine", "projectPanel", "autoCheckpoint", "ai", "faer", "capabilities", "limits", "experimental",
+        "strict", "observation", "build", "koda", "firstRun", "pulse",
+    };
 
     private static Dictionary<string, string> UnknownOf(JsonElement element, HashSet<string> known) =>
         element.ValueKind != JsonValueKind.Object ? [] : element.EnumerateObject().Where(p => !known.Contains(p.Name)).ToDictionary(p => p.Name, p => p.Value.GetRawText(), StringComparer.Ordinal);
@@ -296,6 +312,29 @@ public static class ProjectFile
             {
                 w.WriteStartObject("capabilities");
                 foreach ((string key, string value) in m.Settings.Capabilities.OrderBy(p => p.Key, StringComparer.Ordinal)) w.WriteString(key, value);
+                w.WriteEndObject();
+            }
+
+            if (m.Settings.Strict) w.WriteBoolean("strict", true);
+
+            if (m.Settings.Experimental.Count > 0)
+            {
+                w.WriteStartArray("experimental");
+                foreach (string name in m.Settings.Experimental) w.WriteStringValue(name);
+                w.WriteEndArray();
+            }
+
+            if (m.Settings.Limits.Count > 0)
+            {
+                w.WriteStartObject("limits");
+                foreach ((string key, string value) in m.Settings.Limits.OrderBy(p => p.Key, StringComparer.Ordinal)) w.WriteString(key, value);
+                w.WriteEndObject();
+            }
+
+            if (m.Settings.Pulse.Count > 0)
+            {
+                w.WriteStartObject("pulse");
+                foreach ((string key, string value) in m.Settings.Pulse.OrderBy(p => p.Key, StringComparer.Ordinal)) w.WriteString(key, value);
                 w.WriteEndObject();
             }
 
@@ -436,7 +475,13 @@ public static class ProjectFile
                     Koda = koda,
                     FirstRun = firstRun,
                     Observation = ObservationOf(settings),
+                    Pulse = TextsOf(settings, "pulse"),
                     Capabilities = TextsOf(settings, "capabilities"),
+                    Limits = TextsOf(settings, "limits"),
+                    Experimental = settings.TryGetProperty("experimental", out JsonElement experimental) && experimental.ValueKind == JsonValueKind.Array
+                        ? [.. experimental.EnumerateArray().Where(e => e.ValueKind == JsonValueKind.String).Select(e => e.GetString()!)]
+                        : [],
+                    Strict = settings.TryGetProperty("strict", out JsonElement strictJson) && strictJson.ValueKind == JsonValueKind.True,
                     Unknown = UnknownOf(settings, KnownSettings),
                     BuildParallelism = buildParallelism,
                 })

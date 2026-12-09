@@ -36,6 +36,15 @@ public sealed record ServerOptions(string ProjectRoot, string AmpleRoot, int Por
     /// <summary>Gets whether this is the public Lite (<c>--lite-only</c>): only the Lite routes and files exist (everything else is a 404), no sign-in or token is asked, the limits of the public profile hold and builds run in a process of their own.</summary>
     public bool LiteOnly { get; init; }
 
+    /// <summary>Gets whether this server lets a project switch on experimental features (<c>--allow-experimental</c>); see <see cref="ExperimentalAllowed"/>.</summary>
+    public bool AllowExperimental { get; init; }
+
+    /// <summary>Gets whether the <c>experimental</c> list of a project counts here: always on a server only this computer reaches, on a hosted one only with the flag.</summary>
+    public bool ExperimentalAllowed => AllowExperimental || !(Login || LiteOnly || AllowAll || AllowLan);
+
+    /// <summary>Gets whether a build error may name folders of this machine (AMP5350): only a server that only this machine reaches.</summary>
+    public bool ShowProjectPaths => !(Login || LiteOnly || AllowAll || AllowLan);
+
     /// <summary>Gets whether a project that has no song at all gets the demo song when this server opens it (<c>ample serve</c> and <c>ample open</c> turn it on; tests and helper servers do not).</summary>
     public bool SeedDemo { get; init; }
 

@@ -15,10 +15,17 @@ public sealed class BackupLinkTests : IDisposable
         foreach (string link in new[] { "proj/out", "proj/inside", "proj/songs/loop" })
         {
             string full = Path.Combine(folder, link);
-            if (Directory.Exists(full)) Directory.Delete(full, false);
+            try
+            {
+                if (Directory.Exists(full)) Directory.Delete(full, false);
+            }
+            catch (DirectoryNotFoundException)
+            {
+                // gone with an outer link (Linux)
+            }
         }
 
-        Directory.Delete(folder, true);
+        if (Directory.Exists(folder)) Directory.Delete(folder, true);
     }
 
     [Fact]

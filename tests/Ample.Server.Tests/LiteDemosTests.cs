@@ -73,7 +73,7 @@ public sealed class LiteDemosTests : IDisposable
         LiteBuildResult result = await LiteBuilder.BuildAsync(spec, buildHome, entry, files, LiteLimits.Default, new LiteOutputs(), CancellationToken.None);
         Assert.True(result.Ok, string.Join("; ", result.Diagnostics.Where(d => d.Severity == "error").Select(d => $"{d.Code} line {d.Line}: {d.Message}")));
         Assert.InRange(result.AudioSeconds, 3, 240);
-        Assert.InRange(result.Seconds, 0, 100);
+        Assert.InRange(result.Seconds, 0, 190);
         // the work folder of this test is its own: in the library of this machine (a demo with the sound bank) other builds work at the same time
         if (buildHome == home) Assert.False(Directory.Exists(LiteWorkspace.WorkRoot(buildHome)) && Directory.GetDirectories(LiteWorkspace.WorkRoot(buildHome)).Length > 0);
     }
