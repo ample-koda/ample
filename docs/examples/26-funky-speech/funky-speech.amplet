@@ -188,7 +188,7 @@ compressor mastercomp {
 }
 volume finale {
   from mastercomp.audio -> audio
-  gain fadeout(38, 3, exp)
+  gain fadeout(38 bars, 3 bars, exp)
 }
 master master {
   from finale.audio -> audio

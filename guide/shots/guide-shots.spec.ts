@@ -8,26 +8,26 @@ test.setTimeout(120000);
 
 const SONG = `composition "my first song" { ample 1  tempo 100  master-seed 7 }
 
-midi-clip chords stable@1.0 {
+midi-clip chords {
   chords Am F C G
   bars 8
 }
-drums beat stable@1.2 at 1 for 8 {
+drums beat at 1 for 8 {
 }
-bass bass stable@1.1 at 1 for 8 {
+bass bass at 1 for 8 {
   from chords.notes -> notes
 }
-mixer mix stable@1.1 {
-  from beat.audio -> in1
-  from bass.audio -> in2
+mixer mix {
+  from beat.audio -> audio1
+  from bass.audio -> audio2
 }
-master master live@1.3 {
-  from mix.mix -> mix
+master master {
+  from mix.audio -> audio
 }
 `;
 
 const BROKEN = `${SONG}
-sequencer sq stable@1.0 at 1 for 4 {
+sequencer sq at 1 for 4 {
 }
 `;
 

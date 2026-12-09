@@ -42,4 +42,4 @@ The place dialog lists the **slots** of a bundle: the settings that name a file 
 
 > **Note** If a file of the project has the same name as one in the bundle but different content, AMPLE says so. You can keep the project's file; then the blocks that read it are built again instead of getting the saved audio.
 
-Next: music itself, in MIDI and notes.
+Next: music itself, in [MIDI and notes](midi).

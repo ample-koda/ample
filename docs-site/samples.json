@@ -2100,19 +2100,19 @@
  {
   "id": "909ad1f8",
   "src": "voice",
-  "title": "A scripted singer moving through vowels (rough stand-in)",
+  "title": "A cat on three notes (rough stand-in)",
   "bpm": 120,
   "bars": 2,
   "seconds": 4,
   "deps": [],
   "built": {
-   "cli": "AMPLE 0.1.0 (commit unknown)",
-   "commit": "c69e5d63",
-   "at": "2026-11-01",
-   "song": "c05de6e76656"
+   "cli": "AMPLE 0.1.32 (beta, commit unknown)",
+   "commit": "46c34d357",
+   "at": "2026-12-07",
+   "song": "bae9fea17802"
   },
-  "song": "c05de6e76656",
-  "code": "# The composition line: the name of the song, the AMPLE version it is written for (ample 1), the tempo in beats per minute and the master seed.\n# tip: change the tempo (120) to hear it faster or slower; the notes keep their place in the bars.\ncomposition \"A scripted singer moving through vowels (rough stand-in)\" { ample 1  tempo 120  master-seed 20261017 }\n\n# midi-clip \"tune\": A clip of notes: it makes no sound itself, it feeds the notes to an instrument.\n# tip: in a melody, a note is name:length (c4:1 is middle C for one beat); r:1 is a rest.\nmidi-clip tune at 1 for 2 {\n  melody \"c3:1 c3:1 d#3:1 f3:1 d#3:1 c3:1 d3:1 c3:1\"\n  bars 2\n}\n\n# delay-llama \"llama\": The Delay Llama: a singing voice that sings the notes it gets.\n#   mouth opens and closes the vowel, unison stacks several voices.\n# tip: try a curve like \"mouth auto(1:0, 3:100)\" to open the mouth slowly.\ndelay-llama llama at 1 for 2 {\n  vowel auto(1:0, 2:50, 3:100)\n  mouth 70\n  gain -6 dB\n  from tune.notes -> notes\n}\n\n# master \"out\": The master: what reaches it is what you hear. Every song has exactly one.\nmaster out {\n  from llama.audio -> audio\n}\n"
+  "song": "bae9fea17802",
+  "code": "# The composition line: the name of the song, the AMPLE version it is written for (ample 1), the tempo in beats per minute and the master seed.\n# tip: change the tempo (120) to hear it faster or slower; the notes keep their place in the bars.\ncomposition \"A cat on three notes (rough stand-in)\" { ample 1  tempo 120  master-seed 20261017 }\n\n# midi-clip \"tune\": A clip of notes: it makes no sound itself, it feeds the notes to an instrument.\n# tip: in a melody, a note is name:length (c4:1 is middle C for one beat); r:1 is a rest.\nmidi-clip tune at 1 for 2 {\n  melody \"c3:1 c3:1 d#3:1 f3:1 d#3:1 c3:1 d3:1 c3:1\"\n  bars 2\n}\n\n# delay-llama \"llama\": The Delay Llama: a singing voice that sings the notes it gets.\n#   mouth opens and closes the vowel, unison stacks several voices.\n# tip: try a curve like \"mouth auto(1:0, 3:100)\" to open the mouth slowly.\ndelay-llama llama at 1 for 2 {\n  vowel auto(1:0, 2:50, 3:100)\n  mouth 70\n  gain -6 dB\n  from tune.notes -> notes\n}\n\n# master \"out\": The master: what reaches it is what you hear. Every song has exactly one.\nmaster out {\n  from llama.audio -> audio\n}\n"
  },
  {
   "id": "6fa5d90f",
@@ -3891,7 +3891,7 @@
   "code": "composition \"Distortion preview\" { ample 1  tempo 96  master-seed 17 }\n\nmidi-clip phrase {\n  melody C3:1/4 G3:1/4 C4:1/4 G3:1/4\n  bars 1\n}\n\nsynth source {\n  wave saw\n  gain -12 dB\n  from phrase.notes -> notes\n}\n\ndistortion drive {\n  drive 18\n  mode soft\n  tone 7000 Hz\n  level 0 dB\n  mix 60 %\n  from source.audio -> audio\n}\n\nmaster master {\n  from drive.audio -> audio\n}\n"
  },
  {
-  "id": "ex-417461488783",
+  "id": "ex-913e63fe72a6",
   "src": "example",
   "fx": "dry",
   "title": "Drums example",
@@ -3903,18 +3903,18 @@
    "seconds": 18.5,
    "full": 18.5,
    "cut": false,
-   "peakDb": -0.999887,
-   "rmsDb": -10.183267
+   "peakDb": -9.551443,
+   "rmsDb": -23.585159
   },
   "deps": [],
   "built": {
-   "cli": "AMPLE 0.1.12 (beta, commit unknown)",
-   "commit": "7c49a8ce5",
-   "at": "2026-11-13",
-   "song": "417461488783"
+   "cli": "AMPLE 0.1.32 (beta, commit unknown)",
+   "commit": "46c34d357",
+   "at": "2026-12-07",
+   "song": "913e63fe72a6"
   },
-  "song": "417461488783",
-  "code": "composition \"Built-in drum preview\" { ample 1  tempo 104  master-seed 20261017 }\n\n# Built-in kick/snare/hat patterns need no sample pack and render locally from the exact block seed.\ndrums groove at 1 for 8 {\n  kit builtin\n  pattern beat-B\n  humanize 0\n}\n\nmaster output {\n  from groove.audio -> audio\n}\n"
+  "song": "913e63fe72a6",
+  "code": "composition \"Built-in drum preview\" { ample 1  tempo 104  master-seed 20261017 }\n\n# The built-in kits need no sample pack and render from the exact block seed.\ndrums groove at 1 for 8 {\n  kit ample-circuit\n  pattern beat-B\n  humanize 0\n}\n\nmaster output {\n  from groove.audio -> audio\n}\n"
  },
  {
   "id": "ex-c333263dce4f",
@@ -4333,7 +4333,7 @@
   "code": "composition \"Map\" { ample 1  tempo 100  master-seed 78 }\n\nmidi-clip phrase {\n  chords C Am F G\n  bars 4\n}\n\nsynth source {\n  wave triangle\n  gain -9 dB\n  from phrase.notes -> notes\n}\n\ncurve slow {\n  value auto(1:0, 5:1000)\n}\n\nmap open {\n  unit Hz\n  out_low 300\n  out_high 4500\n  smooth 400 ms\n  from slow.level -> input\n}\n\nfilter sweep {\n  type lowpass\n  from source.audio -> audio\n  from open.level -> cutoff\n}\n\nmaster output {\n  from sweep.audio -> audio\n}\n"
  },
  {
-  "id": "ex-e7a9431791ac",
+  "id": "ex-a2ce1f3a9c6d",
   "src": "example",
   "fx": "dry",
   "title": "Master chain example",
@@ -4346,17 +4346,17 @@
    "full": 20,
    "cut": false,
    "peakDb": -3.000097,
-   "rmsDb": -11.526782
+   "rmsDb": -13.158251
   },
   "deps": [],
   "built": {
-   "cli": "AMPLE 0.1.12 (beta, commit unknown)",
-   "commit": "7c49a8ce5",
-   "at": "2026-11-13",
-   "song": "e7a9431791ac"
+   "cli": "AMPLE 0.1.32 (beta, commit unknown)",
+   "commit": "46c34d357",
+   "at": "2026-12-07",
+   "song": "a2ce1f3a9c6d"
   },
-  "song": "e7a9431791ac",
-  "code": "composition \"Master preview\" { ample 1  tempo 96  master-seed 20261017 }\n\nmidi-clip phrase {\n  chords C Am F G C Am F G\n  bars 8\n}\n\nsynth part {\n  wave triangle\n  gain -6 dB\n  from phrase.notes -> notes\n}\n\nmaster master {\n  limiter -3 dB\n  # Loudness reference for comparison; does not automatically change gain.\n  target -14 LUFS\n  from part.audio -> audio\n}\n"
+  "song": "a2ce1f3a9c6d",
+  "code": "composition \"Master preview\" { ample 1  tempo 96  master-seed 20261017 }\n\nmidi-clip phrase {\n  chords C Am F G C Am F G\n  bars 8\n}\n\nsynth part {\n  wave triangle\n  gain -6 dB\n  from phrase.notes -> notes\n}\n\nnormalize loud {\n  mode loudness\n  loudness -14\n  from part.audio -> audio\n}\n\nmaster master {\n  limiter -3 dB\n  target -14 LUFS\n  from loud.audio -> audio\n}\n"
  },
  {
   "id": "ex-55d0594c2c28",
@@ -4383,6 +4383,32 @@
   },
   "song": "55d0594c2c28",
   "code": "composition \"Meter preview\" { ample 1  tempo 96  master-seed 17 }\n\nmidi-clip phrase {\n  chords C Am F G\n  bars 4\n}\n\nsynth source {\n  wave triangle\n  gain -12 dB\n  from phrase.notes -> notes\n}\n\nmeter levels {\n  from source.audio -> audio\n}\n\nmaster master {\n  from levels.audio -> audio\n}\n"
+ },
+ {
+  "id": "ex-1f101afbabae",
+  "src": "example",
+  "fx": "dry",
+  "title": "Miauw example",
+  "bpm": 104,
+  "bars": null,
+  "seconds": 2.3,
+  "example": "miauw",
+  "stats": {
+   "seconds": 2.3,
+   "full": 2.3,
+   "cut": false,
+   "peakDb": -8.478208,
+   "rmsDb": -21.756472
+  },
+  "deps": [],
+  "built": {
+   "cli": "AMPLE 0.1.32 (beta, commit unknown)",
+   "commit": "46c34d357",
+   "at": "2026-12-07",
+   "song": "1f101afbabae"
+  },
+  "song": "1f101afbabae",
+  "code": "composition \"Miauw\" { ample 1  tempo 104  master-seed 1 }\n\nmidi-clip melody at 1 for 1 {\n  notes 1:0:1:72:100 1:1:1:69:100 1:2:2:72:100\n}\n\nmiauw cat {\n  voice Milo\n  decay 0.3\n  meow 0.8\n  from melody.notes -> notes\n}\n\nmaster output {\n  from cat.audio -> audio\n}\n"
  },
  {
   "id": "ex-cf78b31817fd",
@@ -4801,6 +4827,32 @@
   "code": "composition \"Rewind\" { ample 1  tempo 96  master-seed 80 }\n\nmidi-clip phrase {\n  chords C Am F G\n  bars 4\n}\n\nsynth source {\n  wave triangle\n  gain -9 dB\n  from phrase.notes -> notes\n}\n\nrewind pull at 1 for 4 {\n  events \"at 3.5 scratch 500ms back 1.9s\"\n  sound spin\n  brake 200 ms\n  from source.audio -> audio\n}\n\nmaster output {\n  from pull.audio -> audio\n}\n"
  },
  {
+  "id": "ex-0da38b7705f8",
+  "src": "example",
+  "fx": "dry",
+  "title": "Ring mod example",
+  "bpm": 110,
+  "bars": null,
+  "seconds": 8.7,
+  "example": "ringmod",
+  "stats": {
+   "seconds": 8.7,
+   "full": 8.7,
+   "cut": false,
+   "peakDb": -3.614031,
+   "rmsDb": -20.326647
+  },
+  "deps": [],
+  "built": {
+   "cli": "AMPLE 0.1.32 (beta, commit unknown)",
+   "commit": "46c34d357",
+   "at": "2026-12-07",
+   "song": "0da38b7705f8"
+  },
+  "song": "0da38b7705f8",
+  "code": "composition \"Robot voice\" { ample 1  tempo 110  master-seed 17 }\n\nmidi-clip phrase {\n  chords Am F C G\n  bars 4\n}\n\nsynth pad {\n  wave saw\n  gain -12 dB\n  from phrase.notes -> notes\n}\n\nringmod robot {\n  preset robot\n  from pad.audio -> audio\n}\n\nmaster master {\n  from robot.audio -> audio\n}\n"
+ },
+ {
   "id": "ex-16b82afa2550",
   "src": "example",
   "fx": "dry",
@@ -5033,6 +5085,32 @@
   },
   "song": "192f4976e91b",
   "code": "composition \"Stretch preview\" { ample 1  tempo 96 master-seed 31 }\n\nmidi-clip phrase {\n  melody C4:1/2 E4:1/2 G4:1/2 C5:1/2\n  bars 4\n}\n\nsynth source {\n  wave triangle\n  gain -9 dB\n  from phrase.notes -> notes\n}\n\nstretch faster at 1 for 4 {\n  speed 200\n  from source.audio -> audio\n}\n\nmaster master {\n  from faster.audio -> audio\n}\n"
+ },
+ {
+  "id": "ex-9140bcc06aca",
+  "src": "example",
+  "fx": "dry",
+  "title": "Strum example",
+  "bpm": 96,
+  "bars": null,
+  "seconds": 5,
+  "example": "strum",
+  "stats": {
+   "seconds": 5,
+   "full": 5,
+   "cut": false,
+   "peakDb": -1.56419,
+   "rmsDb": -15.810869
+  },
+  "deps": [],
+  "built": {
+   "cli": "AMPLE 0.1.32 (beta, commit unknown)",
+   "commit": "46c34d357",
+   "at": "2026-12-07",
+   "song": "9140bcc06aca"
+  },
+  "song": "9140bcc06aca",
+  "code": "composition \"Strummed chords\" { ample 1  tempo 96  master-seed 17 }\n\nmidi-clip chords {\n  bars 2\n  notes 1:0:2:48:96 1:0:2:55:96 1:0:2:60:96 1:0:2:64:96 2:0:2:45:96 2:0:2:52:96 2:0:2:57:96 2:0:2:60:96\n}\n\nstrum guitar_hand {\n  spread 90\n  direction alternate\n  from chords.notes -> notes\n}\n\nsynth instrument {\n  wave triangle\n  gain -9 dB\n  from guitar_hand.notes -> notes\n}\n\nmaster master {\n  from instrument.audio -> audio\n}\n"
  },
  {
   "id": "ex-757bab708037",

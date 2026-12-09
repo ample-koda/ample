@@ -54,4 +54,4 @@ The strip under the notes is a lane of its own: choose velocity, pan, fine pitch
 
 Every change you make in the roll is one edit of the clip's `notes` text, and **Edit as text** (in the ☰ menu) takes you to it. If a clip was written with `chords`, the roll offers to write the chords out as notes first; **Undo** brings the chords back.
 
-Next: changing the sound with effects, in Effects.
+Next: changing the sound with effects, in [Effects](effects).

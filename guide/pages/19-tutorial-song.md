@@ -36,7 +36,7 @@ ample new rooftop-light
 
 The choir needs no files: it uses the General MIDI sound font that AMPLE can install (`node tools/fetch-gm-soundfont.mjs --download`), which a block reaches with `file pack:musescore-general`.
 
-> **Tip** In the **Project** tab you can add the folders with a drag and drop, or look at Files and the project panel.
+> **Tip** In the **Project** tab you can add the folders with a drag and drop, or look at [Files and the project panel](files).
 
 The tempo and the master seed go in the first line of the song, the project line:
 
@@ -57,7 +57,7 @@ sequencer band at 1 for 40 {
 
 ![[shot:tut-code-band|The first part of the song text: the sequencer block with its five lanes, and the start of the drum chain.]]
 
-Press **Open the sequencer**. This is where the band is made. Read The sequencer if the workspace is new to you.
+Press **Open the sequencer**. This is where the band is made. Read [The sequencer](sequencer) if the workspace is new to you.
 
 > **Tip** Lines that start with `#` in the sequence file are comments, notes for yourself. The workspace keeps them above the line they belong to, so you can explain a pattern in the file and keep editing it with the mouse. The `band.seq` of this song has one above every pattern.
 
@@ -100,7 +100,7 @@ The playlist puts the patterns in order: the intro, a verse of 8 bars (the 4-bar
 
 ### The lanes
 
-The sequencer sends everything to the output called **mix**, but we want to treat every group differently, so each group gets its own **lane**.
+The sequencer sends everything to the output called **audio**, but we want to treat every group differently, so each group gets its own **lane**.
 
 ![[shot:tut-lanes|Five lanes: the kick alone, the snare and toms, the hats, the bass, the guitar.]]
 
@@ -186,7 +186,7 @@ compressor choir_duck {
   ratio 3
   attack 6 ms
   release 220 ms
-  from choir_hall.out -> in
+  from choir_hall.audio -> audio
   from band.lane1 -> key
 }
 ```
@@ -203,10 +203,10 @@ The four groups (drums, bass, guitar, choir) go into one mixer. Every input has 
 
 ```
 mixer mix {
-  from drum_glue.out -> in1
-  from bass_even.out -> in2
-  from gtr_room.out -> in3
-  from choir_in.out -> in4
+  from drum_glue.audio -> audio1
+  from bass_even.audio -> audio2
+  from gtr_room.audio -> audio3
+  from choir_in.audio -> audio4
   gains 6 4 2 1
   pan c c c c
 }
@@ -215,16 +215,16 @@ mixer mix {
 Then three things make it a finished song:
 
 - a gentle **compressor** over the whole mix (threshold -18 dB, ratio 2.2, makeup 6 dB) brings the average level up without taking the life out of it,
-- a **volume** block with `gain fadeout(38, 3, exp)` fades the song away from bar 38 over three bars,
+- a **volume** block with `gain fadeout(38 bars, 3 bars, exp)` fades the song away from bar 38 over three bars,
 - the **master** has a limiter that keeps the peaks under -1 dB.
 
 ```
 volume finale {
-  from mastercomp.out -> in
-  gain fadeout(38, 3, exp)
+  from mastercomp.audio -> audio
+  gain fadeout(38 bars, 3 bars, exp)
 }
 master master {
-  from finale.mixed -> mix
+  from finale.audio -> audio
 }
 ```
 
@@ -250,6 +250,6 @@ Useful ways of listening:
 - **Swap the drum kit**: point the `kit` of the channels at another sample folder. The song is built again with it.
 - **Replace the choir by guitars**: take the two `gm` blocks out and put two `guitar` blocks in their place, reading the same notes. A guitar block builds a chord from the first two notes of a bar, so give it the root and the third of each chord. This makes a completely different song from the same arrangement.
 - **Change the key**: change the chords of the patterns and the pitches of the choir notes. Move everything three semitones up and the song is in C minor.
-- **Save the band as a bundle** (see Library bundles) and place it in another song.
+- **Save the band as a bundle** (see [Library bundles](bundles)) and place it in another song.
 
-Next: read the text of the song from top to bottom. The complete song is in `docs/examples/24-tutorial-song`, and every line of it is explained on this page. When a word is new, hover over it for its meaning or open the dictionary.
+Next: read the text of the song from top to bottom. The complete song is in `docs/examples/24-tutorial-song`, and every line of it is explained on this page. When a word is new, hover over it for its meaning or open the [dictionary](glossary).

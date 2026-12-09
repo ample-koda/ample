@@ -43,4 +43,4 @@ The instruments that play notes come in kinds:
 
 > **Tip** Change what plays the notes by moving the cable: connect the same midi-clip to another instrument, and the same music has a new sound.
 
-Next: drawing notes with the mouse, in The piano roll.
+Next: drawing notes with the mouse, in [The piano roll](piano-roll).

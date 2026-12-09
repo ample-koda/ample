@@ -1,6 +1,6 @@
 # 04 Types and ports
 
-A connection can be temporarily switched off without removing it: `from kit.audio -> in disabled`. The canvas retains it as a dimmed dashed line; its context menu enables it again. Disabled connections supply no input and do not create active build dependencies. Mixer inputs are optional; a mixer processes the active channels, or produces no take when none remain. Required consumers and audio/render effects with their main input switched off become implicitly disabled. Enabling a connection restores its original endpoints.
+A connection can be temporarily switched off without removing it: `from kit.audio -> audio disabled`. The canvas retains it as a dimmed dashed line; its context menu enables it again. Disabled connections supply no input and do not create active build dependencies. Mixer inputs are optional; a mixer processes the active channels, or produces no take when none remain. Required consumers and audio/render effects with their main input switched off become implicitly disabled. Enabling a connection restores its original endpoints.
 
 Every block template declares input ports and output ports, each with a type. The types of spec 0.1 are in `../../spec/types.json`:
 
@@ -24,11 +24,11 @@ Audio sources expose `audio` and `render` outputs. `audio` is the ordinary built
 
 ```text
 drums.render -> eq.render -> reverb.render
-reverb.audio -> mixer.in1
-drums.audio -> mixer.in2
+reverb.audio -> mixer.audio1
+drums.audio -> mixer.audio2
 ```
 
-The effect chain is collected in order and the source is rendered with those effects when its audio output is consumed or the final effect is explicitly built. Intermediate render links create no takes. The mixer receives the effected variant on `in1` and ordinary drums on `in2`. Two render branches remain independent. Connecting `drums.audio -> eq.audio` keeps the existing post-render effect path.
+The effect chain is collected in order and the source is rendered with those effects when its audio output is consumed or the final effect is explicitly built. Intermediate render links create no takes. The mixer receives the effected variant on `audio1` and ordinary drums on `audio2`. Two render branches remain independent. Connecting `drums.audio -> eq.audio` keeps the existing post-render effect path.
 
 The plan and cache identity include the source and its inputs, then the ordered effects and parameters. A changed effect rebuilds its variant and dependent audio consumers. `render` is not MIDI/events, and `any` cannot convert it.
 

@@ -8116,6 +8116,81 @@
         }
       }
     },
+    "/api/sampleset/file": {
+      "get": {
+        "tags": [
+          "project"
+        ],
+        "summary": "Streams one WAV file of a sample folder, found by its name in the folder\u0027s own list.",
+        "description": "Read only.",
+        "security": [
+          {
+            "sessionToken": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success (JSON, or the raw data for /api/data)."
+          },
+          "default": {
+            "description": "Problem details (RFC 9457) with the AMP code in \u0027code\u0027.",
+            "content": {
+              "application/problem\u002Bjson": {}
+            }
+          }
+        }
+      }
+    },
+    "/api/sampleset/list": {
+      "get": {
+        "tags": [
+          "project"
+        ],
+        "summary": "Lists a sample folder of the project or an installed pack (pack:...): its set.json and the names of its WAV files.",
+        "description": "Read only.",
+        "security": [
+          {
+            "sessionToken": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success (JSON, or the raw data for /api/data)."
+          },
+          "default": {
+            "description": "Problem details (RFC 9457) with the AMP code in \u0027code\u0027.",
+            "content": {
+              "application/problem\u002Bjson": {}
+            }
+          }
+        }
+      }
+    },
+    "/api/sampleset/voices": {
+      "get": {
+        "tags": [
+          "project"
+        ],
+        "summary": "Reads a .ampledrum file of the project (the voices of a drum kit).",
+        "description": "Read only.",
+        "security": [
+          {
+            "sessionToken": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success (JSON, or the raw data for /api/data)."
+          },
+          "default": {
+            "description": "Problem details (RFC 9457) with the AMP code in \u0027code\u0027.",
+            "content": {
+              "application/problem\u002Bjson": {}
+            }
+          }
+        }
+      }
+    },
     "/api/server/shutdown": {
       "post": {
         "tags": [

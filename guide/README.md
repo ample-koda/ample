@@ -42,7 +42,7 @@ summary: One line that shows on the start page and under the title.
 ...
 ```
 
-- Links to other pages use the page name without number and extension: `Build, play and stop`; to a heading `(build-play-stop#build)`; to a dictionary entry `(glossary#bar)`.
+- Links to other pages use the page name without number and extension: `[Build, play and stop](build-play-stop)`; to a heading `(build-play-stop#build)`; to a dictionary entry `(glossary#bar)`.
 - Callouts: a block quote that starts with **Tip**, **Note**, **Careful** or **Try it** (in bold).
 - Code and song text go in fenced blocks. Keep the song text in the guide the same as the song of the screenshots (`guide/shots/guide-shots.spec.ts`).
 - A screenshot is a line of its own: `![[shot:name|Caption]]`. The caption is optional; the file must exist as `guide/img/name.png`.

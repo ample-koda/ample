@@ -43,12 +43,12 @@ Choose **Fade out** or **Fade in**, the start, the length and the shape, and the
 crossfade change {
   from groove-a.audio -> a
   from groove-b.audio -> b
-  start 5
-  length 1
+  start 5 bars
+  length 1 bar
   shape equal
 }
 ```
 
 The song plays `groove-a`, and from bar 5 for one bar it blends into `groove-b`.
 
-Next: a different way of making music, in The sequencer.
+Next: a different way of making music, in [The sequencer](sequencer).

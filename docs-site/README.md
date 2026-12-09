@@ -8,6 +8,10 @@ This folder, `docs-site/` in the repository, is the only source of the documenta
 
 Pictures of AMPLE on a page: `{{shot name | what it shows | caption}}` shows `get-site/assets/shots/<name>.png` (made by `tools/screenshots`, one copy). The build copies them to `site/shots/` and stops with MISSING PICTURES when a page names one that does not exist.
 
+## Deploying
+
+Build with `node docs-site/build.mjs`, pack `docs-site/site/` as a tar.gz with a `sha256sum` list of its files, upload both to the server and run `tools/remote/webroot-deploy.sh <webroot> <site.tar.gz> <site.sha256>` there as root. The script sets the owner and the modes itself (root:root, folders 755, files 644), checks the files against the list and fails if anything below the web root is writable by others; do not unpack the archive by hand (a tar made on Windows carries 777 and a Windows owner).
+
 ## What is here
 
 | Path | What |

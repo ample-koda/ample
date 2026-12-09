@@ -7,9 +7,9 @@ summary: Make a whole song in one block, in the style of a loop-based studio: ch
 
 If you know programs such as FL Studio, the **sequencer** block will feel familiar. It is a small studio in one block: you make **channels** (the sounds), write **patterns** (what each channel plays), and put the patterns in a **playlist** (when they play). It is an advanced tool; the node editor and the text stay the main way of working, and this is a roomy place for building a beat or a loop-based song.
 
-![[shot:sequencer-block|A sequencer block in the graph. It has a mix output and eight lanes.]]
+![[shot:sequencer-block|A sequencer block in the graph. It has an audio output and eight lanes.]]
 
-The block has one output called **mix**, with everything in it, and eight **lanes**. A lane is an extra output that carries only the channels you choose, so you can send the drums to one place and the bass and lead to another, for example through different effects.
+The block has one output called **audio**, with everything in it, and eight **lanes**. A lane is an extra output that carries only the channels you choose, so you can send the drums to one place and the bass and lead to another, for example through different effects.
 
 ## The workspace
 
@@ -65,4 +65,4 @@ A sequence normally lives in a file of its own (`sequences/band.ampleseq`). You 
 
 Press **Apply and back** to write the file and return, or **Undo and back** to throw away what you changed in the workspace.
 
-Next: reuse your best ideas in other songs, in Library bundles.
+Next: reuse your best ideas in other songs, in [Library bundles](bundles).

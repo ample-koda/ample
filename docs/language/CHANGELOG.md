@@ -1,5 +1,594 @@
 # Language changelog
 
+## Names and versions of the built-in kits (2026-12-08)
+- `kit 808 classic`, `kit 808 modern`, `kit 808 modern { version 2 }`, and for one voice inside the braces: `kit 808 modern { crash classic }`,
+  `kit 808 { ride modern { version 2 } }`. The same text works in `fallback` and in the folders of `map`.
+- `ample-circuit`, `808` and `909` have `classic` (the crash and ride of ample 1, version 1) and `modern` (the drum-voice presets `crash` and
+  `ride-bow` at the loudness of the old ones, version 2). `chip` has only `classic`.
+- No name: `classic` in ample 1, `modern` in ample 2 (chip: `classic`). No version: the version of that name for the song's ample N. A version alone picks
+  the name that has it (`kit 808 { version 1 }` is classic). A name, version or voice the kit does not have is the warning `AMP1149` and plays the default.
+- Migration: an ample 1 block writes the name it played (`kit 808` becomes `kit 808 classic`, also in fallback and map), so the song sounds the same.
+
+## The expanded drum pattern: `pattern { }` (2026-12-08)
+- In a `drums` block of an `ample 2` song, `pattern { }` holds one voice per line: `kick   x... .... x... ....  level -2 dB`. The steps come in groups
+  (spaces or one `|` between them, no meaning), the options are words (`level`, `pan`, `swing`, `tune`, `muted`), `;` starts another voice on the line.
+  It reads into the one-line pattern text, so both forms build the same bytes.
+- New errors: `AMP1145` (two `|` in a row, with a fix), `AMP1146` (a line that cannot be read, an empty or unclosed pattern), `AMP1148` (`ample 1`).
+- Migration: none; the one-line form stays as it is.
+
+## `bus` and `mixer`: `fader` and `fader-curve` (2026-12-08)
+- `fader` (0 to 100 %, default 100 %) and `fader-curve linear | nectar`, as on `volume`, on the sum of a bus or mixer; on a bus it multiplies `gain`.
+  54 of 128 (42.19 %) with nectar is -15.14 dB. A curve or a control moves it in a straight line in knob space at every sample; a fade is AMP5371.
+- A block without `fader` sounds as before; `fader 100 %` and `fader-curve` alone change nothing. Both work in `ample 1` and `ample 2`.
+- Migration: none.
+
+## A number without a unit where two kinds of unit are possible (2026-12-08)
+- The start and length of `fade` and `crossfade` and of `fadein`/`fadeout` (bars or seconds), the import-audio `offset` and `crossfade`
+  (seconds, beats, bars), trim `fadein`/`fadeout` (ms or %), the delay `echo` and `taps` times, the sampler `play` fit (ms, note value or bars),
+  the chorus `lfo` rate (Hz, note value or bars) and the times of rewind events: a number without a unit keeps its meaning and gets the warning
+  `AMP2116`, in ample 1 and 2, with a fix that writes the unit (`start 5 bars`). The fades now take `bar` and `bars`.
+- Migration: none; the songs of the repository have their units written.
+
+## `volume`: `fader` and `fader-curve` (2026-12-08)
+- `fader` (0 to 100 %, default 100 %) multiplies `gain`; `fader-curve linear` (default) or `nectar` ((11^x - 1) / 10). Automation runs in a straight line in knob space at every sample; a fade on `fader` is an error (AMP5371).
+- A block without `fader` sounds as before; `fader 100 %` and `fader-curve` alone change nothing.
+- Migration: none.
+
+## Check directives and `strict` (2026-12-08)
+- `#ample-check: disable-line CODE`, `disable-next-line CODE`, `disable CODE` ... `enable CODE` switch warnings and notes off by code, with an optional reason after ` -- `.
+  Errors are never switched off. New warnings: `AMP1010` (unknown verb), `AMP1011` (no code), `AMP1012` (an error or unknown code), `AMP1013` (switches nothing off).
+- `strict on|off` in the composition line, `"strict": true` in the project settings (the song goes first): every warning counts as an error, and a directive needs
+  a reason (`AMP1014`). A wrong value is `AMP1144`. A component or module file says `strict on|off` on a line of its own.
+- `disable-next-line` covers the next line of code: blank lines and comment lines in between are skipped.
+- Both work in `ample 1` and `ample 2`: they are comments or an opt-in setting. Migration: none; a song without them reads and sounds the same.
+
+## Text after a number is refused in ample 2 (2026-12-08)
+- `pan 20 30`, `pan 20abc!`, `pan 12.5.3`, `threshold -20 dB extra`, `cutoff 1 kHz 3`: the build read the number at the start and dropped the rest.
+  In `ample 2` it is the error `AMP2114`; in `ample 1` the warning `AMP2115`. The options of sections are checked the same way, also for a unit
+  they do not take (`AMP2113`, `AMP2099`).
+- Migration: the number that was played is written, cut to the range (`pan 20 30` becomes `pan 20`), so the song sounds the same.
+
+## A unit the parameter does not take is refused in ample 2 (2026-12-08)
+- `pan 60 %` (pan has no unit) or `threshold -20 Hz` (threshold is in dB): the build read the number and dropped the unit. In `ample 2` it is the
+  error `AMP2113`, with a fix that writes the number. In `ample 1` it builds as before, with the warning `AMP2099`.
+- Migration: the unit is removed and a number outside the range is written as the limit the build played (`pan 60 %` becomes `pan 32`), so the
+  song sounds the same. A number outside the range without a unit stays the warning `AMP2021` in both versions.
+- The parameters that count in percent take the unit `%`: the mix of chorus, flanger, phaser and bitcrusher, flanger feedback, swing and humanize of drums and drum-voice, synth sustain, arpeggiator gate and quantize strength. `mix 50 %` and `mix 50` are the same sound.
+
+## `sampler` 2.0: formant and shaper destinations (2026-12-08)
+- `tracking { formant keep }`: a note away from the recorded pitch keeps its formants and its length (pitch synchronous overlap-add), also in loops, slices, zones and release zones. The default `move` reads the file faster or slower as before. Bends of the matrix and of a pitch curve still read faster or slower.
+- With a `shaper` section, `mod N` can move `shaper.drive`, `shaper.bias` and `shaper.mix`, as in the synth 2.0; a shaper written at `mix 0 %` runs when a slot opens it.
+- Experimental (`AMPLE_EXPERIMENTAL=sections`). Migration: none. A song without these options sounds the same.
+
+## `sampler` 2.0: `play` next to zones is refused in ample 2 (2026-12-07)
+- A `play` section in a sampler with `zone N` or `sfz` sections did nothing: each zone plays its own file whole. In `ample 2` it is the error `AMP2106`;
+  the browser preview refuses it too. In `ample 1` it is read as before (ignored). Migration: none, the sound does not change.
+
+## Float takes between blocks: `takes float` (ample 2, 2026-12-08)
+- A song asks for float takes on its composition line: `composition "song" { ample 2  takes float  tempo 120  master-seed 7 }`. Without it every take
+  is 16-bit, also under `ample 2`, and the song sounds as before float takes. `takes float` needs `ample 2` (AMP1143); float is the only format (AMP1142).
+- With `takes float` the takes of `mixer`, `bus`, `volume` and a `synth` with sections are 32-bit float: no 16-bit step and no clipping between those blocks. A quiet block followed by gain keeps the noise floor of one block at that level, and a peak above full scale between two blocks is kept for the next one.
+- The mixer and bus of such a song add in float without the soft knee; only the master limits. The master rounds the float mix to 16 bits once, with TPDF dither (the same noise for a range as for the whole song).
+
+## drums and drum-voice: one choke rule per line, self (2026-12-08)
+- `choke` may be written on several lines, one rule each (`choke open: self, hat, pedal` and `choke crash: self`); they add up in their order, as the same rules in quotes separated by `;`. Spaces after `:` and `,` are allowed.
+- `self` after the colon names the voice of its rule (`crash: self` is `crash:crash`). Before the colon it is an error (AMP2290); a voice with a rule on two lines is an error (AMP1109).
+- A single unquoted rule and the quoted form read as before; the Studio writes the rules back on one line. The browser preview reads `self` as the build does.
+
+## Float takes between blocks (ample 2, 2026-12-08)
+- In `ample 2` the takes of `mixer`, `bus`, `volume` and a `synth` with sections are 32-bit float: no 16-bit step and no clipping between those blocks. A quiet block followed by gain keeps the noise floor of one block at that level, and a peak above full scale between two blocks is kept for the next one.
+- The mixer and bus of `ample 2` add in float without the soft knee; only the master limits. The master rounds the float mix to 16 bits once, with TPDF dither (the same noise for a range as for the whole song).
+- A block that reads 16 bits (most effects) reads a float take as the nearest 16-bit step.
+- The browser preview of a `takes float` song mixes, sets volume and masters in float as the build does.
+- Live play in the Studio (Fuse, Pulse): with `takes float` a `mixer`, `bus` and `volume` run live in float and a `master` limits and dithers a float mix
+  as the build does, so their knobs turn live and the live sound is the build's, bit for bit when played from the start. Other songs play live as before.
+- Migration: none. A song migrated to `ample 2` keeps 16-bit takes; adding `takes float` changes the sound at the level of the last bit (the dither) unless a
+  take went past full scale or was quiet and raised later.
+
+## A helper wins over a built-in step of the same name (2026-12-08)
+- A call `voicing(0)` runs the song's own helper `voicing` when there is one, in every ample version: alone, as an argument of a step and as a
+  range of `bars`, `beats` or `time`. The type check of a step does not read it, and the browser preview does the same.
+- AMP2112 (warning) names the built-in step a helper hides. `bake` is a keyword and keeps its meaning.
+- Migration: none. The ample 1 step that writes `ties=restrike` into `strum` and `humanize` leaves a call of a helper with that name alone.
+
+## Curves on envelope and release times (2026-12-07)
+- A curve (`auto`, `lfo`, `env`) on `synth` `attack`, `decay`, `sustain` and `release`, `sampler` `release` and `duck` `release` is read at the start of each note (for `duck`: each step of its pattern). `limiter` `release` is read every 512 samples. These no longer give the warning AMP2265.
+- The live chain plays a `duck` with a release curve from its take. The live synth plays the plain values only, as for `cutoff`.
+- Migration: none. A song without these curves sounds the same.
+
+## Curves on feedback, ratio, threshold and knee (2026-12-07)
+- A curve (`auto`, `lfo`, `env`) on `flanger` `feedback`, `ringmod` `ratio` (with `follow notes`), `deesser` `threshold` and `ratio` and `compressor` `knee` is read at every sample. These no longer give the warning AMP2265.
+- A knee curve that leaves 0 dB uses the compressor law of a written knee for the whole take; a knee curve that stays at 0 is the plain compressor.
+- The live chain plays such a block from its take. The browser preview of a ring mod that follows notes comes from the build, as before.
+- Migration: none. A song without these curves sounds the same.
+
+## `sampler` 2.0: slices from transients (2026-12-07)
+- `slices { mode transients  sensitivity 60 %  gap 80 ms }`: a part starts at each hit of the played part (a drum loop), found on both sides of the file mixed. A hit is a rise of the energy in 5 ms over the 20 ms before it (7 dB at sensitivity 0, 1 dB at 100) no more than 40 dB under the loudest moment; `gap` is the shortest part; `count` is the most parts (the strongest hits win, 0: up to 36). Not with `points`, zones or `sfz`.
+- Experimental (`AMPLE_EXPERIMENTAL=sections`). Migration: none.
+
+## `sampler` 2.0: tune (2026-12-07)
+- `tracking { tune -20 cents }`: cents added to the pitch of every note of the sampler, also to slices (which otherwise play at the recorded pitch) and on top of the `tune` of a zone. -2400 to 2400 cents, default 0.
+- Experimental (`AMPLE_EXPERIMENTAL=sections`). Migration: none.
+
+## Master target without normalize (2026-12-07)
+- `target` on a `master` that no `normalize` block feeds is the warning AMP2111: target does not change the level. A `normalize` block that is off or behind a disabled `from` line does not count; a component that feeds the master does (its inside is not read). Every ample version.
+- Migration: none; the sound does not change.
+
+
+## `tremolo` autopan: saw shapes, dotted and triplet sync, pan law, width (2026-12-07)
+- `shape saw-up` and `saw-down`; `sync 1/32`, dotted (`1/2d` to `1/16d`) and triplet (`1/2t` to `1/16t`) note values, also for the gate steps.
+- `law linear` (the default, as before) or `law equal-power`: the square root of the linear gains, so the power of the two sides stays the same over the cycle (-3 dB in the middle at depth 100).
+- `width` 0 to 100 % (default 100): a stereo input is narrowed to that width before it moves; 0 sums it to mono so the whole sound moves. A curve is followed at every sample.
+- The wave follows the song: a range build has the phase of the whole song at its first bar.
+- In `ample 1` the new words play as before (`saw-up` as `sine`, `1/8d` and `1/8t` as `off`).
+- Migration: none.
+
+## `delay` 2.0: `echo { mode alternate }` (2026-12-07)
+- `mode alternate`: the first echo has the sides swapped, each further echo goes to the other side than the one before (a sound on one side: right, left, right). Experimental (sections).
+- Other modes sound as before.
+- Migration: none.
+
+## `reverb` 2.0: `room { model nectar }` (2026-12-07)
+- `room { model ample|nectar }` (default `ample`, the room as before) and a `nectar` section with the knobs of the measured reverb, each 0 to 1: `low-cut high-cut predelay size diffusion colour decay damping dry wet`. Experimental (`AMPLE_EXPERIMENTAL=sections`).
+- Above `size 0.402` an early fill sounds between the first reflection and the first pass of the network, and the highs decay slower and start brighter (damping per pass), as measured at size 0.8; up to 0.402 nothing changes.
+- With `model nectar` every other room option, every other section and the flat `size` and `mix` are the error AMP2106; so is a `nectar` section without the model.
+- Migration: none.
+
+## `compressor` mode nectar is the measured law (2026-12-07)
+- `mode nectar` follows the compressor law measured in kit 38: a 0.4 ms power detector, the threshold read 1.25 dB lower, a 5.5 dB knee, and the gain smoothed with the attack and release (90 % back at the written release).
+- With sections, `curve { type }`, `curve { range }`, the `detector` section and the `time` section are errors with `mode nectar`; a ratio under 1 is an error.
+- A compressor with `mode nectar`, `reduction db` or a knee plays from its take in the live chain of the Studio and of the web page; the live compressor follows only the plain law.
+- The browser preview of such a compressor high-passes its key above `keyFilter`, as the build does (it read the whole key before).
+- Migration: a block with `mode nectar` sounds different and is built again. A block that also wrote a detector or time section must drop it.
+
+## AMPLE 2: statements, quotes and `default` (2026-12-07)
+- A `;` ends a statement (followed by a space, a tab, `}`, `;` or the end of the line): `mix 30 %; size 0.5` on one line, in a block body, a `use` body, a section and the composition line. In every version. Note marks (`60:100;tie=1`), a drum map (`36=kick;38=snare`), quoted text and the note language keep their `;`.
+- In `ample 2` a `}` ends a statement: the text after it on the same line is read (issue 1815). In `ample 1` the text after a section's `}` is not read, as before, with the warning `AMP1140` and a quick fix.
+- In `ample 2` free text (`direction`, `text`, files, patterns and the other free-text settings) is split at a `;` too; in `ample 1` it takes the rest of its line.
+- In `ample 2` quotes around a whole value are not part of the value (`text "a; b"` is `a; b`).
+- `default` is a reserved word in `ample 2`: `name default` is the template's default for that setting or section option. `"default"` in quotes is the plain word. It names no block and no section (`AMP1141`).
+- `peq` band `type default` is now `type auto` (still the default); `type default` in `ample 2` reads as `auto` through the keyword.
+- Migration: "Migrate to ample 2" writes text after a section's `}` as a comment, quotes free text that holds a `;` or a `}`, and quotes once more a quoted value of a block that passes its values on as written (`mood-scene` direction, the AI blocks), and renames a block or section named `default` to `default-1` with every line that reads it, and writes a value written `default` as `"default"` (the word ample 1 read), so the song sounds the same.
+
+## `delay` 2.0: `taps` section (2026-12-07)
+- `taps { count time gain-step pan pan-step pitch-step }`: exactly `count` copies of the sound, one every `time`, each `gain-step` lower, `pan-step` further (clamped at the side) and `pitch-step` higher than the one before; no feedback. Experimental (`AMPLE_EXPERIMENTAL=sections`).
+- A delay without a `taps` section, or with `count 0`, sounds as before.
+- With taps, `feedback` and the `echo` options `mode`, `left`, `right`, `pan` and `count` are an error (taps does not use them); `echo { dry }` stays.
+- Migration: none.
+
+## `compressor` mode nectar keeps a written knee (2026-12-07)
+- `mode nectar` used a knee of 3 dB whatever the block wrote. A written `knee` (1.x) or `curve { knee }` (2.0) now counts; `knee 0 dB` is a hard corner.
+- A block with `mode nectar` and no knee sounds as before.
+- **Sounds different from before:** the build read a written `knee` of the 1.x compressor as hundredths of a dB (`knee 3 dB` was 0.03 dB), while the browser preview read it in dB. Both now read dB. The flat `knee` is in no release, so there is no legacy option.
+- Migration: none. A block that wrote both `mode nectar` and a knee other than 3 dB sounds different and is built again.
+
+## Strum, drum voice lines and random curves (2026-12-07)
+- `strum` keeps to the meter: a note it delays past the end of its bar moves into the next bar (before, every note was held below beat 4, so in 5/4 a delayed note moved earlier and in 3/4 it ran past the bar line).
+- A drums voice line on a voice the pattern writes twice (`kick:x... kick:..x.`) replaces both lanes; a line that follows such a voice is AMP2102 (before, the check stopped with an internal error).
+- `random` and `walk` take low and high from -2147483648 to 2147483647 in the build and the browser alike, and the middle of a very wide range is right.
+- Migration: none.
+
+## `synth` 2.0: a sample plays at the rate of its file (2026-12-07)
+- **Sounds different from before:** a WAV of a `sample` oscillator or operator plays at the rate it was recorded at, whatever the rate of the song (#1839); before, a file at another rate played too high or too low. A file at the rate of the song sounds byte for byte as before. Never released: the synth 2.0 is not in ample-v0.1.32, so there is no legacy option.
+- Migration: none.
+
+## Convolution mix and level, and the gain of piano, sampler and sequencer, follow curves in the browser preview (2026-12-07)
+- A curve on the `mix` or `level` of `convolution` and on the `gain` of `piano`, `sampler` and `sequencer` is now heard in the browser preview (and the live chain for convolution), as the build plays it.
+- A curve that holds one value over the whole block gives exactly the samples of that value, in the build and in the preview.
+- The browser preview of the built-in piano plays its fixed `gain` too (it was left out).
+- Parity cases `convolution`, `convolution~curves`, `convolution~flat` and `piano~gain*`, `sampler~gain*`, `sequencer~gain*`. gm, bass and guitar have no browser twin.
+- Migration: none.
+
+## `duck`, `follow`, `trim`, `granular` and `distortion` follow curves (2026-12-07)
+- These parameters can be `auto(...)`, `lfo(...)` or `env(...)` curves, in the build and in the browser preview: the `depth` of `duck`, the `threshold` of `trim` and the `tone` of `distortion` at every sample; the `threshold` of `follow` at every value of its gate (1000 a second); the `grain`, `density` and `scatter` of `granular` at the start of each grain.
+- Parity cases `duck~curves`, `trim~curve`, `granular~curves` and `distortion~tone-curve`. In the live chain a duck with a depth curve plays from its take, as a curve on distortion or granular already did.
+- Without a curve every block sounds byte for byte as before.
+- Migration: none.
+
+## AMPLE 2 (2026-12-07)
+- The current version is `ample 2`; new songs write it. A song without `ample N` is read as AMPLE 1 and plays as before (info `AMP1118`). An `ample 1` song plays as before; when some of its blocks read differently in AMPLE 2 it gets the info `AMP1133`.
+- Drum grids: in `ample 2` a digit right after `x`, `X`, `o` or `f` is the strength of that step (`x7` is one step at level 7). In `ample 1` the digit is a step of its own, as in 0.1.32 (`x7` is two steps). The check, the build, Pulse, the live chain, the browser preview and the step editors of Stairway and the web read a grid in the version of its song.
+- Drums kit: in `ample 2` a drums block without `kit` (and without `set`) plays `ample-circuit` (info `AMP1127`); in `ample 1` it plays the sound of 0.1.32, `kit ample-legacy-v0.1.32`, as it did.
+- Humanize and quantize: new setting `meter` (`song`, the default, or `ample-legacy-v0.1.32`). In `ample 2` a moved note stays inside the song's bar; `ample 1` keeps four beats, as 0.1.32 did, whatever the meter.
+- Choice words: in `ample 2` every block refuses a word that a choice does not take (AMP2104); in `ample 1` it plays as 0.1.32 read it (`spec/old-choices.json`), and fade, gm, guitar, miauw, midi and midi-render no longer refuse such a word in `ample 1`. Blocks and choices that came after 0.1.32 (drum-voice, ringmod, strum, sampler `ties`, filter `model`) refuse it in both.
+- Sampler ties: in `ample 2` a sampler joins the pieces of a note tied over a bar line (`ties join`); in `ample 1` every piece strikes again, as in 0.1.32.
+- Piano ties: `piano` has the choice `ties` (`join` or `restrike`). In `ample 2` the piano, built-in and from a sample set, joins the pieces of a note tied over a bar line (one strike, held for all the pieces, also when the note starts off the beat); in `ample 1` every piece strikes again, as in 0.1.32. A sample-set `bass` with slides plays every note as written, so it has `ties` (`join` or `restrike`) too and holds a tied note in `ample 2`; without slides the bass and the guitar play patterns (a note per beat, strums), so a tie changes nothing there.
+- Synth ties: `synth` has the choice `ties` (`join` or `ample-legacy-v0.1.32`). In `ample 2` a tied piece goes on with the note when it starts within two samples of the note's end, so a note that starts off the beat holds over the bar line; in `ample 1` (and with `ties ample-legacy-v0.1.32`) only on the exact sample, as in 0.1.32. The same holds for a tied slide of the synth, a sample set, `gm` and `midi-render` (the last two have the same `ties` choice).
+- Arpeggiator ties: `arpeggiator` has the choice `ties` (`restrike`, the default, or `join`). In `ample 2` a note tied over a bar line is one held note: the run goes on over the bar line and every step is struck. With `ties join`, and in `ample 1`, each piece is arpeggiated on its own and the steps of the tied piece carry the tie, as in 0.1.32.
+- Strum and humanize ties: `strum` and `midi-humanize` have the choice `ties` (`join`, the default, or `restrike`). In `ample 2` the piece of a note tied over a bar line stays with its note: a strum does not strum it again and a humanize leaves it in place (the note before it keeps its end), so the note is held. With `ties restrike`, and in `ample 1`, the piece is moved like any other note and struck again, as in 0.1.32. The note pipeline steps `strum(...)` and `humanize(...)` take `ties=join|restrike` with the same rule.
+- 1.x ranges: a compressor, chorus, gate or limiter without sections refuses a value outside its 1.x range in `ample 2` (AMP5351); in `ample 1` it is cut to the limit with the warning AMP2021, as in 0.1.32. The ranges: compressor ratio 1 to 20, attack 1 to 500 ms, release 5 to 2000 ms, makeup 0 to 12 dB; gate attack 1 to 200 ms, hold 0 to 1000 ms, release 5 to 2000 ms; limiter release 10 to 1000 ms, lookahead 1 to 20 ms; chorus depth 1 to 15 ms.
+- Melody lengths: in `ample 2` a fraction after a melody note is a note value (`c4:1/8` is half a beat); in `ample 1` it is one beat, as in 0.1.32.
+- Migration: `ample migrate <file>` (`--write` to write it) or the quick fix "Migrate to ample 2" of `AMP1118` and `AMP1133`. It writes `meter ample-legacy-v0.1.32` into humanize and quantize of a song whose bar is not four beats, the choice an unknown word was read as, `ties restrike` into a sampler, piano or bass without `ties` that a tied note can reach, `ties ample-legacy-v0.1.32` into a synth, gm or midi-render without `ties` that a note tied from after the first beat of its bar can reach, `ties join` into an arpeggiator without `ties` that a tied note can reach, `ties restrike` into a strum or humanize without `ties` that a tied note can reach, `ties=restrike` into the strum and humanize steps of a note pipeline in a song that can hold a tied piece, the limit for a 1.x value outside its range, `melody-lengths ample-legacy-v0.1.32` into a midi-clip whose melody has a fraction that is not one beat, `kit ample-legacy-v0.1.32` into a drums block that names no kit, and each such digit as `x` and the digit (`kick:x7..` becomes `kick:xx7..`, the same steps and levels) and sets `ample 2`. The song sounds the same before and after.
+
+## `gate` 2.0 (2026-12-06)
+- A `gate` with sections: `curve { ratio knee range hysteresis }`, `detector { mode window link lookahead }`, `key { low-cut high-cut listen }`, `output { mix }`. Experimental (`AMPLE_EXPERIMENTAL=sections`).
+- A key input and a `reduction` output (`control<dB>`, 1000 values per second). The threshold can be a curve; attack 0 to 200 ms, hold 0 to 4000 ms and release 1 to 4000 ms with sections.
+- A gate without sections sounds as before. Its template version is 2.0, so an unpinned gate block is built once more.
+- Migration: none.
+
+## `limiter` 2.0 (2026-12-06)
+- A `limiter` with sections: `input { gain }`, `time { attack hold auto-release curve }`, `curve { knee }`, `detector { true-peak oversample link }`, `clip { amount shape }`, `key { low-cut high-cut listen }`, `output { mix auto-gain }`. Experimental (`AMPLE_EXPERIMENTAL=sections`).
+- A key input and a `reduction` output (`control<dB>`, 1000 values per second). Release 1 to 4000 ms and look-ahead 0 to 100 ms with sections.
+- A limiter without sections sounds as before. Its template version is 2.0, so an unpinned limiter block is built once more.
+- Migration: none.
+
+## `compressor` options mode, reduction and knee (2026-12-06)
+- `mode standard|nectar`, `reduction linear|db` and `knee <dB>` on the block itself. Nectar: RMS level, reduction in dB, a knee of 3 dB, the threshold read 1.5 dB lower, an attack that is half way at half its time. With sections `mode nectar` sets `detector { mode rms }`, `curve { knee 3 dB }` and the lower threshold.
+- A `detector` option on a `compressor` is an error (AMP2266) with a quick fix for `detector peak` and for `detector rms` with `reduction db` and `knee 3 dB`; any other detector is the `detector` section of version 2.0.
+- Migration: write `mode nectar` for an RMS compressor with reduction in dB and a 3 dB knee.
+
+## `eq` 2.0 (2026-12-06)
+- An `eq` with sections: a section per band, `low { gain hz q }`, `mid { gain hz q }`, `high { gain hz q }`, and `output { gain }`. Experimental (`AMPLE_EXPERIMENTAL=sections`). The three bands are biquads (low shelf, peak, high shelf) with a Q each. The gain and the corner of a band are also the flat options `low`, `low_hz`, `mid`, `high`, `high_hz`; writing a value in both places is an error (AMP2267, the quick fix removes the flat option).
+- An eq without sections sounds as before. Its template version is 2.0, so an unpinned eq block is built once more.
+- Migration: none.
+
+## `peq` 2.0 (2026-12-06)
+- A `peq` with sections: `band N { type hz gain q enabled slope stereo dynamic threshold ratio attack release }` for N from 1 to 8, and `output { gain }`. Experimental (`AMPLE_EXPERIMENTAL=sections`).
+- New band types bandpass and tilt, slopes of 6 to 48 dB per octave for the cuts, bands 7 and 8, a stereo part per band (mid, side, left, right), dynamic bands, an output gain.
+- `phase { mode quality }`: a linear-phase mode (a symmetric FIR filter, delayed by half its length; the build moves the output back so it lines up). Curves and dynamic bands need `follow-curves on` (a filter on a grid of the song clock, crossfaded; the cost is counted first, AMP5351 over the cap).
+- A peq without sections sounds as before. Its template version is 2.0, so an unpinned peq block is built once more.
+- Migration: none.
+
+## `compressor` 2.0 (2026-12-05)
+- A `compressor` with sections: `curve { type knee range }`, `detector { mode window link stereo lookahead }`, `time { hold auto-release }`, `key { low-cut high-cut listen }`, `output { mix auto-gain }`. Experimental (`AMPLE_EXPERIMENTAL=sections`).
+- With sections: ratio 0.4 to 30, attack from 0 ms, release to 4000 ms, makeup -30 to 30 dB. Without sections the 1.x ranges stay; a value outside them is an error.
+- A compressor with sections has the output `reduction` (`control<dB>`, 1000 values per second, thousandths of a dB, positive: turned down). A compressor without sections has none.
+- A compressor without sections sounds as before. Its template version is 2.0, so an unpinned compressor block is built once more.
+- Migration: none.
+
+## `chorus` 2.0 (2026-12-05)
+- A `chorus` with sections: `voices { count delay dry }`, `lfo { rate shape }`, `stereo { spread phase }`, `feedback { amount }`, `tone { low-cut high-cut }`. Experimental (`AMPLE_EXPERIMENTAL=sections`).
+- With sections: depth 0 to 30 ms. Without sections the 1.x range (1 to 15 ms) stays; a value outside it is an error.
+- A chorus without sections sounds as before. Its template version is 2.0, so an unpinned chorus block is built once more.
+- Without `dry` the sound itself is 100 % minus `mix`, the law of the 1.x chorus; `dry` changes it only when written. A value outside the range of the block (1.x: depth 1 to 15 ms; compressor ratio 1 to 20, attack 1 to 500, release 5 to 2000, makeup 0 to 12; 2.0: depth 0 to 30, ratio 0.4 to 30, attack 0 to 500, release 1 to 4000, makeup -30 to 30) is refused with AMP5351 in the build and in the browser preview, not clamped.
+- Migration: none.
+## `drum-voice`: the notes are summed before the clip (2026-12-06)
+- The hits of the `notes` input are added up first and clipped once, so the level of overlapping loud hits no longer depends on the order of the notes. **Sounds different from before** only where a mix clipped. drum-voice came after 0.1.32, so no released song had the old mix and there is no option for it.
+## `midi-clip` melody: a fraction is a note value (2026-12-06)
+- `melody "c4:1/8 d4:1/2"`: a fraction after the colon is a part of a whole note: 1/4 is one beat, 1/8 half a beat, 1/2 two beats, 3/8 one and a half. A plain number is beats, as before. A fraction that is zero or not a number is one beat.
+- **Sounds different from before:** a fraction was read as one beat (AMPLE 0.1.32 and before). `/4` songs sound the same; `/8`, `/2`, `/16` and other fractions change the length of their notes and of the melody. The old reading: `melody-lengths ample-legacy-v0.1.32` (new `midi-clip` parameter, default `note-values`).
+
+## `auto(...)`: the shape of a segment (2026-12-05)
+- A point may carry a word after its value: `auto(1:0 exp 40, 3:100 hold, 4:20 s 30, 5:80 sine 4, 7:0 pulse 4 25, 9:100 stairs 5, 11:0 saw 3, 13:50 square 2)`. The word says how the value goes from that point to the next: `linear` (the default), `hold`, `exp` and `s` with a tension of -100 to 100 %, and the repeating `sine`, `square`, `saw`, `pulse` and `stairs` with a count. A text without a word reads and renders as before (pinned by tests in C# and in the browser twin). A word that is not one is refused with AMP5371. Migration: none.
+
+## `drums`: built-in kits, ample-circuit is the default (2026-12-05)
+- `kit ample-circuit | 808 | 909 | chip | ample-legacy-v0.1.32 | pack:big-rusty`. The first four are kits made of drum-voice voices (kick, snare, clap, rim, hat, open, three toms, crash, ride; a lane name the kit does not have plays the voice it means: `oh`, `pedal`, `tom-low`). `ample-legacy-v0.1.32` is the sound of the drums block before kits, byte for byte (`builtin` and `kit/tape` still mean it). `pack:big-rusty` is the CC0 Big Rusty set of the installed free pack (`pack:free/big-rusty-drums/kit`) with a fixed gain of 13 dB applied when it plays, so it sits like the other kits (all five kits are within 0.2 LU for the same groove); it has five voices, so a song that plays more writes `fallback ample-circuit`. A built-in kit also works in `fallback` and in `map` (`snare:808/snare`).
+- **Sounds different from before:** every drums block without a `kit` line plays `ample-circuit` instead of the old built-in sound, in an `ample 2` song (since AMPLE 2; an `ample 1` song plays the old sound, see "AMPLE 2" above). A song that names a kit, a sample folder, `builtin` or `kit/tape` sounds as before. To keep the old sound, write `kit ample-legacy-v0.1.32` in the block.
+- A drums block without `kit` now plays `ample-circuit`; the drums renderer is version 9. The suggestion AMP1127 on such a block has two quick fixes: write `kit ample-circuit`, or `kit ample-legacy-v0.1.32` for the old sound.
+- A lane named like a note (`c0:x...` with a kit file `c0.wav`) plays that file; a lane the kit does not have is AMP5350 with the lane and the voices of the kit (it was a NullReferenceException).
+- Migration: a song that wrote `kit builtin`, `kit kit/tape` or a sample folder sounds as before. A song without `kit` sounds different: write `kit ample-legacy-v0.1.32` to keep the old sound.
+
+## `drum-voice`: modes, metal and a moving noise cutoff (2026-12-05)
+- Behind the instrument-depth switch. A `voice` takes three more layers. `mode N { ratio 1.59  level 60 %  decay 160 ms }` (N from 1 to 6) adds a sine at a multiple of the pitch of the tone, following its pitch drop. `metal { base 349Hz  ratios "1 1.483 1.8"  highpass 7000Hz  bandpass 10000Hz }` adds up to 8 detuned squares (the classic six ratios by default) through a high-pass and a band-pass, with its own level, attack, decay and punch; a decay of 0 leaves the end to the amp decay. `cutoff 2200Hz..190Hz  cutoff-decay 80ms` moves the noise filter cutoff from a start to an end, as `pitch` does.
+- Migration: none. A voice without these options renders as before, byte for byte.
+
+## `sampler` 2.0: SFZ regions with their own filter, envelopes, LFOs and velocity response (2026-12-05)
+- `sfz { file kit.sfz }` reads `cutoff`, `fil_type`, `resonance`, `fil_keytrack`, `fil_keycenter`, `fil_veltrack`, `fil_gain`, `fileg_*`, `ampeg_*`, `pitcheg_*`, `pitchlfo_*`, `amplfo_*`, `fillfo_*`, `amp_veltrack` and `amp_velcurve_N` of each region. A region that writes one of them replaces that part of the block for that region; the table is in docs/samples.md. Experimental (`AMPLE_EXPERIMENTAL`). Migration: none; regions without these opcodes sound as before.
+
+## Note marks: x, y, pressure, timbre, gain and curves inside a note (2026-12-06)
+- A note takes the marks `;x= ;y= ;pressure=` (0 to 100), `;timbre=` (0 to 100, 50 is the middle), `;gain=` (-240 to 120, tenths of a dB) and the curves `;pitchcurve= ;xcurve= ;ycurve= ;pressurecurve= ;timbrecurve=` with `auto(beats:value,...)` from the start of the note. `set(...)` writes them, `stretch` and `ratchet` move the curves with the notes. The synth 2.0 and the sampler 2.0 read them as mod sources `x`, `y`, `pressure`, `timbre` (the last in the list of sources, so older routes keep their numbers). MPE files give notes their curves on import; `midi-clip` takes `pressure_events` (channel or key). Migration: none, a song without the marks sounds as before.
+
+## `normalize`: limit, and a message when the loudness target is missed (2026-12-06)
+- `normalize` in loudness mode has the option `limit off|on` (default off). Off is as before: the peak (-0.1 dBFS) stops the gain, so a mix with high peaks stays below the target. On: a look-ahead limiter (ceiling -0.1 dBFS) follows the gain and the gain is corrected until the target is reached or `max_gain` stops it. In loudness mode the block now reports "-9.0 LUFS asked, -11.9 reached; the peak stops it" (or "max_gain stops it") when it ends 0.1 LU or more short. Migration: none; a song without `limit` builds the same bytes.
+
+## One setting per line (2026-12-06)
+- A value that goes on with the name of another setting of the same block (`time 250 mix 40`, `direction in start 0s length 1.5s`) is the error AMP2110 (AMP2104 on a block that checks its choices, such as `fade`), with a fix that puts each setting on its own line. Before, the block read the whole text as one value (a fade in became a fade out) and said nothing. Free text, files, patterns and sections are not covered; a section may keep its options on one line. Migration: no song of this repository had such a line.
+
+## `sampler` 2.0: a loop per zone (2026-12-05)
+- `zone N { ... }` takes a `loop` section of its own (mode, start, end, crossfade, release as in the block loop). It replaces the loop of the block for that zone; a zone without one, or with mode off, takes the loop of the block. Experimental (`AMPLE_EXPERIMENTAL=sections`). Migration: none.
+
+## `sampler` 2.0: pan per zone (2026-12-05)
+- `zone N { pan 50 % }` places the notes of that zone in the stereo image (-100 % left, 100 % right), added to the `pan` of `amp`. An SFZ region `pan` opcode does the same. Experimental (`AMPLE_EXPERIMENTAL=sections`). Migration: none.
+
+## `sampler` 2.0: SFZ release regions, round robin, random ranges, loops, one-shot (2026-12-05)
+- `sfz { file kit.sfz }` now plays regions with `trigger=release` (at the end of each note), round robin (`seq_length`, `seq_position`), random ranges (`lorand`, `hirand`, from the seeded random of each note), `loop_mode` `loop_continuous` and `loop_sustain` with `loop_start`, `loop_end`, `loop_crossfade`, and `loop_mode=one_shot`. `off_by` is read in the same SFZ reader. `trigger=first` plays a region only when no other note sounds as the note starts, `trigger=legato` only when another note does. Experimental (`AMPLE_EXPERIMENTAL=sections`). Migration: none.
+
+## `sampler` 2.0: pan and amp.pan (2026-12-05)
+- `amp { pan 30 % }` and the matrix destination `amp.pan` (`mod 1 { from lfo1  to amp.pan }`) place the sampler in the stereo image; the output is then stereo. A mono file pans with equal power, a stereo file as a balance (its channels stay apart). Without a pan nothing changes. Experimental (`AMPLE_EXPERIMENTAL=sections`). Migration: none.
+
+## `sampler` 2.0: multisamples, SFZ zones and choke groups (2026-12-05)
+- `zone 1 { file kick-soft.wav  keys 36-36  velocity 1-90  root 36  tune 0 cents  gain -3 dB  group 3  cuts 4 }`: a sampler with zones plays the zone (or zones, as layers) that answers the key and the velocity of each note, at the root of the zone; the `file` of the block is not used. A new note of a group cuts the sounding notes of the group named by `cuts` (the `choke` fade applies), across zones. `sfz { file kit.sfz }` takes the regions of an SFZ file as zones (keys, velocities, `pitch_keycenter`, tuning, level, `group` and `off_by`); release regions are not played. Experimental (`AMPLE_EXPERIMENTAL=sections`). Migration: none.
+
+## `sampler` 2.0: slices and release samples (2026-12-05)
+- `slices { count 8  first-key 36 }` cuts the played part into equal parts (up to 36), each played at its recorded pitch by its own key from `first-key` up; `slices { points 250 600 1100 }` cuts at the given ms instead. Notes outside the parts are silent. `release-sample { file tick.wav  gain -6 dB  velocity 50 % }` plays a second file where each note ends. Experimental (`AMPLE_EXPERIMENTAL=sections`). Migration: none.
+
+## `sampler` 2.0: filters, envelopes, LFOs and the modulation matrix (2026-12-05)
+- A sampler takes `filter 1` and `filter 2` (one after the other, the options of the synth filter), `env 1-8`, `lfo 1-8` and `mod N { from lfo1  to filter1.cutoff }`. Destinations of the sampler: `filterN.cutoff`, `filterN.resonance`, `lfoN.depth`, `amp.level` and `amp.pitch`. Experimental (`AMPLE_EXPERIMENTAL=sections`). Migration: none.
+- **Sounds different from before:** a pitch bend (bend, `amp.pitch` modulation, pitch curves) follows the bent playing speed of the sample. Never released: the sampler 2.0 is not in ample-v0.1.32 (checked in its tag), so there is no legacy option.
+
+## `sampler` 2.0: key tracking and velocity routes (2026-12-05)
+- `tracking { pitch 50 % }`: how far the pitch follows the key (100 % normal, 0 % every key at the recorded pitch, negative goes the other way). `velocity { pitch 20 cents  start 30 ms }`: cents added at velocity 127 (0 at velocity 1) and how far a soft note starts into the part (0 at velocity 127). Experimental (`AMPLE_EXPERIMENTAL=sections`). Migration: none.
+
+## `sampler` 2.0: loops (2026-12-05)
+- `loop { mode forward  start 600 ms  end 1400 ms  crossfade 100 ms  release play-on }`: the part between start and end repeats while a note is held. Modes: forward, ping-pong, backward. `crossfade` blends the end of the loop into its start. `release loop` keeps looping while the release sounds, `play-on` leaves the loop at the end of the note and plays the rest of the part. Times count from the start of the played part. Experimental (`AMPLE_EXPERIMENTAL=sections`). Migration: none.
+
+## `synth` 2.0 FM: operators and links as targets of the matrix (2026-12-05)
+- `mod { from lfo1  to op2.ratio }`: `opN.level`, `output`, `ratio`, `feedback` and `detune` of an FM operator, and `linkN.index` and `linkN.depth` of an FM link section, are destinations of the modulation matrix, so LFOs, envelopes, velocity and the other sources move them. Experimental (`AMPLE_EXPERIMENTAL=sections`). Migration: none.
+
+## `reverb` 2.0: types, colour, early and late, width, modulation, freeze (2026-12-05)
+- `room { type hall }` (room, hall, plate, chamber, spring), `tone { colour -40 % }`, `reflections { early 60 %  late 70 % }`, `image { width 150 % }`, `modulation { rate 0.7 Hz  depth 1.5 ms }` and `room { freeze on }` (also a percent or a curve). The defaults give the sound of the 2.0 reverb before. Experimental (`AMPLE_EXPERIMENTAL=sections`). Migration: none.
+
+## `synth` 2.0 FM: high quality under modulation (2026-12-05)
+- `quality high` in an `op` runs all operators of the synth four times oversampled and filters the result, so strong modulation aliases less. Experimental (`AMPLE_EXPERIMENTAL=sections`). Migration: none.
+
+## `synth` 2.0 FM: a drawn wave per operator (2026-12-05)
+- `op 1 { wave drawn  points 0 80 100 60 0 -60 -100 -80 }`: one cycle of 2 to 2048 values from -100 to 100, joined by straight lines and band-limited. Experimental (`AMPLE_EXPERIMENTAL=sections`). Migration: none.
+
+## `synth` 2.0 FM: DX7 algorithms, coarse, fine and detune (2026-12-05)
+- `algorithm { number 1  index 1 }` connects operators 1 to 6 as one of the 32 schemes of a DX7 and lets its carriers be heard (an operator that writes its own `output` keeps it). The feedback of an operator is its `feedback`; in the algorithms where it comes from another operator, that value is the depth of the connection.
+- `coarse` and `fine` in an `op` (DX7 style, instead of `ratio`): coarse 3, fine 50 is 4.5 times the note; coarse 0 is a half. `detune` moves an operator by cents.
+- Experimental (`AMPLE_EXPERIMENTAL=sections`). Migration: none.
+
+## `delay` 2.0: freeze (2026-12-05)
+- `loop { freeze on }` (also a percent or a curve): no new sound goes into the echoes and what is going round is held. Experimental (`AMPLE_EXPERIMENTAL=sections`).
+- **Sounds different from before:** a frozen loop holds without loss (whole-sample reads, no wobble while frozen). Never released: the delay 2.0 is not in ample-v0.1.32 (checked in its tag), so there is no legacy option.
+- Migration: none.
+
+## `width` 2.0: middle and side levels, mono below (2026-12-05)
+- `image { mid 80  side 120  mono-below 200 Hz }`: the level of the middle (0 to 400 %), the level of the side signal on top of `width` (0 to 400 %), and a frequency below which the side signal is taken out (0 to 1000 Hz). Experimental (`AMPLE_EXPERIMENTAL=sections`).
+- Migration: none.
+
+## `width` 2.0: up to 1000 % (2026-12-05)
+- `image { width 400 }` in a `width` block, also as a curve. Experimental (`AMPLE_EXPERIMENTAL=sections`). The flat `width` next to it is the error AMP2106.
+- A width block without sections sounds as before and stops at 200. Its template version is 2.0, so an unpinned width block is built once more.
+- Migration: none.
+
+## drums and drum-voice: choke groups of voices (2026-12-07)
+- `voice open { choke { group hats } }` and `voice pedal { choke { cuts hats  self on } }`: voices join the choke groups of the song, across drum blocks and
+  samplers 2.0, with the group reader of the sampler. Two drum blocks that cut each other's groups are refused (AMP5351). Migration: none.
+
+## `sampler` 2.0: choke groups between blocks; drums: choke-fade (2026-12-07)
+- `choke { group hats  cuts hats }`: samplers whose `cuts` names the `group` of another cut its sounding notes where their notes start; a group is a number
+  from 1 to 128 or a name, also for `group` and `cuts` of a zone. `group` and `cuts` with the same value cut the own notes (as `self on`).
+- `choke-fade 12 ms` on `drums` and `drum-voice`: the fade of a cut hit (0 to 1000 ms; default the SFZ `off_time`, else 7 ms). Migration: none.
+
+## `sampler` 2.0: choke (2026-12-05)
+- `choke { self on  fade 5 ms }` and the input `choke`: `from closed_notes.notes -> choke` cuts what the sampler plays where those notes start. Migration: none.
+
+## `sampler` 2.0: fit to a length (2026-12-05)
+- `play { fit 2 bars  stretch keep-pitch }`: the played part gets that length at the root note, by resampling or by a time stretch. Migration: none.
+
+## `synth` 2.0: curves on the filter cutoff and resonance (2026-12-05)
+- `filter N { cutoff auto(1:200, 5:4000) }` and the same for `resonance`, with `auto`, `lfo` or `env`. The key tracking, envelope and matrix work on top of the curve.
+- Named controls and fades are not read inside a section. Migration: none.
+
+## `reverb` 2.0 (2026-12-05)
+- A `reverb` with sections: `room { time predelay damping diffusion dry }` and `tone { low-cut high-cut }`; `time` is the decay in seconds, from 0.1 s. Experimental (`AMPLE_EXPERIMENTAL=sections`).
+- The flat `decay` and `rounding` next to sections are the error AMP2106. A reverb without sections sounds as before. Its template version is 2.0, so an unpinned reverb block is built once more.
+- Migration: none.
+
+## `delay` 2.0 (2026-12-05)
+- A `delay` with sections: `echo { mode left right pan count dry }`, `loop { input low-cut high-cut saturation }`, `wobble { rate depth }`, `duck { amount release }`. Experimental (`AMPLE_EXPERIMENTAL=sections`).
+- A delay without sections sounds as before. Its template version is 2.0, so an unpinned delay block is built once more.
+- Migration: none.
+
+## `synth` 2.0: FM operators, basis (2026-12-05)
+- Sections `op N` (1 to 8: any oscillator `wave`, `ratio` or `fixed`, `level`, `output`, `feedback`, an envelope) and `link N` (`from`, `to`, `type` phase, frequency, ring or amplitude,
+  `index` or `depth`) in a `synth` block. Experimental (`AMPLE_EXPERIMENTAL=sections`).
+- The operators sound beside the oscillators and go through the same filters (`filter 1|2|off` per operator) and amplifier envelope. A synth with operators and no `osc` has no oscillator.
+- The `sample` and `table` WAVs a synth names are part of its take now: change the file and the block is built again.
+- Per operator: `velocity` (how much a soft note lowers it) and keyboard scaling of the level (`key-break`, `key-low`, `key-high` and their curves).
+- Migration: none.
+
+## `sampler` 2.0 basis: start and end point, reverse, an envelope per note (2026-12-05)
+- A `sampler` block with sections (`play { start end reverse }`, `amp { attack decay sustain release ... }`) plays that part of the file with that envelope. Experimental (`AMPLE_EXPERIMENTAL=sections`).
+- In a oneshot note the envelope never releases; in a hold note it releases where the note ends. The flat `release` next to sections is the error AMP2106.
+- A sampler without sections sounds as before. Its template version is 2.0, so an unpinned sampler block is built once more (same bytes).
+- Migration: none.
+
+## `vocoder` peaks bend instead of clipping (2026-12-02)
+- **Sounds different from before:** where the result of a vocoder went above 95 % of full scale (a voice with long s or whispered passages against a loud carrier peaked up to some 2.7 times the carrier peak and was cut off flat), the peaks now bend softly towards full scale. Everything below 95 % is byte for byte as before.
+- Migration: none.
+
+## Curves that were ignored are heard now (2026-12-01 to 2026-12-02)
+- **Sounds different from before:** a song that wrote an `auto(...)`, `lfo(...)` or `env(...)` curve on an option that did not follow curves got the warning AMP2265, and the build read that option as one fixed value. The options of the entries below (compressor, delay, reverb, eq, peq, filter, deesser, distortion, convolution, chorus, flanger, phaser, tremolo, ringmod, scratch, vocoder, autotune, the synth cutoff and the gain of the instruments) now follow their curves, so such a song moves where it stood still before. A song without curves on these options sounds byte for byte as before.
+- How to check a song: `ample check` before the update listed every such curve as AMP2265; those are the places that now sound different. To keep the old sound, write the fixed value instead of the curve.
+- Migration: none.
+
+## `synth` 2.0: oscillators, filters, envelopes, LFOs, modulation matrix, macros and accent (2026-12-02)
+- A `synth` block that has sections (`voice`, `accent`, `osc N` with `unison`, `filters`, `filter N`, `amp`, `env N`, `lfo N`, `macro N`, `mod N`) plays on the voice engine: several oscillators with unison, up to three filters (clean, ladder, diode), multi-point envelopes, LFOs, a modulation matrix with macros, an accent and legato glide. Behind the instrument-depth switch (`AMPLE_EXPERIMENTAL=sections`); see docs/synth-2.md.
+- A flat 1.x option (`wave`, `attack`, `decay`, `sustain`, `release`, `detune`, `cutoff`) next to sections is the error AMP2106. The synth block has an optional audio input `key`; the source `follow` of a synth 2.0 is the level of the sound connected to it (without one the slot is an error). A synth without a key behaves as before.
+- A synth without sections is the 1.x synth and sounds exactly as before; `ample synth upgrade` shows and writes the 2.0 form of a 1.x synth and says what is not the same.
+- Migration: none (the template version is 2.0; a block without sections reads as before).
+
+## `vocoder` sibilance is heard again (2026-12-02)
+- **Sounds different from before:** every vocoder gets its s, t and f sounds back at the default `sibilance` of 35 %. The hiss that follows the highest band of the voice was added some 10,000 times too quietly, so `sibilance` (and a curve on it) did nothing. It is now noise on the level of the carrier, and an unvoiced detector opens it: only when the share of the voice above 5 kHz (a steep 24 dB per octave high-pass) is between 5 and 25 % of its power. So it sounds on the s, t and f of the voice and not under the vowels. A spoken demo has about 5 dB more energy above 5 kHz at the default; the vowels keep their level.
+- Takes made by the old vocoder are built again (the renderer version changed); the template and its default are unchanged.
+- Migration: none. For the old sound, write `sibilance 0`.
+
+## `autotune` amount follows curves (2026-12-02)
+- The `amount` of the autotune can be an `auto(...)`, `lfo(...)` or `env(...)` curve, so a voice can go from natural to hard-tuned over a song. The curve is read at every step of the pitch track (10 ms) and glides with a one-pole of 50 ms, so a jump of the curve never steps the correction. A fixed amount sounds exactly as before. The browser preview follows the same curve (shared case `spec-tests/curves/autotune.json`).
+- Migration: none.
+
+## `scratch` mix and depth follow curves (2026-12-01)
+- The `mix` of the scratch block can be an `auto(...)`, `lfo(...)` or `env(...)` curve, followed at every sample, and its `depth` too, read at the start of each step of the pattern (so it changes from step to step). Build and browser preview agree exactly (parity cases `scratch` and `scratch~curves`; the plain `scratch` case is new in the table too). Autotune amount follows in a later change.
+- Migration: none.
+
+## `delay` and `reverb` follow curves (2026-12-02)
+- `time` and `feedback` of the delay can be an `auto(...)`, `lfo(...)` or `env(...)` curve. The echo is read through a moving pointer between two samples, so a moving time bends the pitch of the echo as a tape echo does and never clicks; once the time stops moving the echo is back at the pitch of the sound. With `sync` the time is not read.
+- `size` and `decay` of the reverb can be curves. The decay follows every sample; the size gives each comb of the room a new length every 512 samples, and the comb fades from its old length to the new one, so the room grows and shrinks without a click. While the size moves, the tail drifts in pitch a little (measured: a full sweep from 10 to 100 in two bars of a second lowers a 440 Hz tail by about 5 %).
+- Migration: none (a curve that holds one value gives the fixed sound, sample for sample).
+
+## `peq` q follows curves (2026-12-02)
+- The `q` of every band of the peq (`band1_q` ... `band6_q`) can be an `auto(...)`, `lfo(...)` or `env(...)` curve, like its frequency and gain: the coefficients are worked out again every 32 samples, so a wide bell can narrow into a sharp peak while it sweeps.
+- Migration: none.
+
+## `vocoder` follows curves (2026-12-02)
+- `low`, `high`, `width` and `shift` of the vocoder can be an `auto(...)`, `lfo(...)` or `env(...)` curve: the bands are tuned again every 32 samples and keep their state, so a moving band does not click. `sibilance`, `mix` and `gain` follow their curves at every sample.
+- The level of the vocoded sound is still matched to the carrier over the whole take; a curve of `gain` is put on top of that.
+- Migration: none (without a curve the vocoder is byte for byte as before).
+
+## `ringmod` mix, wobble_rate and wobble_depth follow curves (2026-12-01)
+- The `mix`, `wobble_rate` and `wobble_depth` of the ringmod block can be `auto(...)`, `lfo(...)` or `env(...)` curves, followed at every sample, in the build and in the browser preview (parity case `ringmod~curves`, exact). The wobble adds up its rate from the start of the song, so a range builds like the whole song and the wobble changes speed without a jump. The `frequency` curve was followed by the build already and still is (the preview leaves that to the build). Autotune amount and scratch follow in a later change.
+- Migration: none.
+
+## `eq`, `peq`, `filter` and `deesser` follow curves (2026-12-02)
+- `eq`: `low`, `mid` and `high` can be an `auto(...)`, `lfo(...)` or `env(...)` curve, followed at every sample; `low_hz` and `high_hz` too, read every 32 samples.
+- `peq`: the frequency and the gain of every band (`band1_hz` ... `band6_gain`) can be curves; the coefficients of a band are worked out again every 32 samples.
+- `filter`: `lfo_depth` can be a curve (every sample); with a `model` (the filter 2.0) `drive`, `gain` and `vowel` can be curves too (every 32 samples).
+- `deesser`: `frequency` can be a curve (every 32 samples).
+- The state of every filter is kept while its values move, so a sweep has no steps and no clicks.
+- Migration: none (without a curve every block sounds byte for byte as before).
+
+## `gate` threshold, attack, hold and release follow curves (2026-12-02)
+- The `threshold`, `attack`, `hold` and `release` of the gate block can be `auto(...)`, `lfo(...)` or `env(...)` curves, followed at every sample, in the build and in the browser preview (parity case `gate~curves`). Without a curve the gate sounds byte for byte as before. Follow, trim, duck and granular follow in later changes.
+- Migration: none.
+
+## `compressor` ratio, attack, release and makeup follow curves (2026-12-02)
+- The `ratio`, `attack`, `release` and `makeup` of the compressor block can be `auto(...)`, `lfo(...)` or `env(...)` curves, followed at every sample, in the build and in the browser preview (parity case `compressor~curves`). Without a curve the compressor sounds byte for byte as before. The threshold already followed curves. Gate, follow, trim, duck and granular follow in later changes.
+- Migration: none.
+
+## `chorus`, `flanger` and `phaser` depth and period follow curves (2026-12-01)
+- The `depth` and `period` of chorus and flanger and the `period` of phaser can be `auto(...)`, `lfo(...)` or `env(...)` curves, followed at every sample, in the build and in the browser preview (parity cases `chorus~curves`, `flanger~curves`, `phaser~curves`, all exact). With a period curve the sweep adds up 1 / period per sample from the start of the render, so it speeds up and slows down without a jump; without a curve the sweep is as before, byte for byte. Ringmod, autotune amount and scratch follow in a later change.
+- Migration: none.
+
+## `tremolo` rate, depth and phase follow curves (2026-12-01)
+- The `rate`, `depth` and `phase` of the tremolo block can be `auto(...)`, `lfo(...)` or `env(...)` curves, followed at every sample, in the build and in the browser preview (parity case `tremolo~curves`, exact). The phase adds up the rate from the start of the song, so a range builds like the whole song and the pulse changes speed without a jump. With a tempo `sync` the rate stays the note value. Chorus, flanger, phaser, ringmod, autotune amount and scratch follow in later changes.
+- Migration: none.
+
+## The browser preview follows the curves of volume, width and distortion (2026-12-01)
+- `left_gain`/`right_gain` of `volume`, `width` of `width` and `drive`, `level` and `mix` of `distortion` follow `auto`, `lfo` and `env` curves in the browser preview as in the build (`web/lib/curve-reader.mjs`); the conformance table of the preview (`dsp-vectors.json`) has a case for each (volume `-77.6 dB`, width `-85.2 dB` exact, distortion `-43.4 dB` close). Still without a curve in the preview: convolution mix/level and the gain of piano, sampler and sequencer.
+- Migration: none.
+
+## `distortion` drive and level, `convolution` mix and level follow curves (2026-12-01)
+- The `drive` and `level` of the distortion block and the `mix` and `level` of the convolution block can be `auto(...)`, `lfo(...)` or `env(...)` curves, followed at every sample (the drive is worked out again only where its hundredth of a dB changes). AMP2265 no longer warns for them. The browser previews of these blocks do not follow the curves yet.
+- Migration: none.
+
+## The gain of the instruments follows curves (2026-12-01)
+- The `gain` of `gm`, `piano`, `bass`, `guitar`, `sampler` and `sequencer` can be an `auto(...)`, `lfo(...)` or `env(...)` curve, followed at every sample (`GainCurve`: the instrument is rendered at the default gain and the curve is applied to its audio afterwards, in dB relative to that default, so a curve that stays at the default gives the same sound). Before, such a curve was ignored. `synth`, `delay-llama`, `miauw`, `speech` and `volume` followed it already. AMP2265 no longer warns for these. Also `left_gain` and `right_gain` of `volume`, `width` of `width` and `mix` of `distortion` follow curves (per sample). `level` and `drive` of effects and the mix of convolution, ringmod and vocoder are not done yet.
+- Migration: none.
+
+## `speech` `pitch_range` and `pause_scale` follow curves per phrase (2026-12-01)
+- With a curve on `pitch_range` or `pause_scale` (flite engine, text mode) the text is split into phrases at `. , ? ! ; :` and line breaks, and the curve is read at the start of each phrase (`"follows": "phrase"` in the template): a rising `pitch_range` makes later phrases more sing-song, a rising `pause_scale` makes the gaps between later phrases longer. The phrases are spoken one after the other, so the intonation starts again at each of them; a plain number is spoken as one text as before.
+- Migration: none (without a curve the speech is byte for byte as before).
+
+## `speech` follows curves (2026-12-01)
+- The `gain` of the speech block can be an `auto(...)`, `lfo(...)` or `env(...)` curve, followed at every sample. `rate`, `pitch_hz`, `brightness` and `fit_max_rate` can be curves too, read where the speech starts (text mode) and at the start of each word (words mode; `pitch_hz` is the reference of the notes). `pitch_range` and `pause_scale` follow in the next change (per phrase). They change through the song, not inside one word. Before, such a curve was a number error (AMP5351) or ignored. AMP2265 no longer warns for them. Speech is made on the server: no browser twin.
+- Migration: none (songs without a curve are byte for byte as before).
+
+## `miauw` follows curves (2026-12-01)
+- The number parameters `resonance`, `vibrato`, `gain`, `meow`, `bend`, `speed`, `chorus` and `noise` of the miauw block can be an `auto(...)`, `lfo(...)` or `env(...)` curve, followed at every sample; `glide`, `attack` and `decay` are read at the start of each note, so they change through the song and not inside one note. Before, such a curve was written but never heard. AMP2265 no longer warns for them. The cat is made on the server, so there is no browser twin.
+- Migration: a song that wrote such a curve now sounds as written; a song without a curve is byte for byte as before.
+
+## `delay-llama` follows curves (2026-12-01)
+- Every number parameter of the delay-llama block can be an `auto(...)`, `lfo(...)` or `env(...)` curve, in the build and in the browser preview: `vibrato`, `vibrato_rate`, `breath`, `detune`, `spread`, `echo`, `gain` and `leveler` follow every sample; `glide`, `attack`, `decay`, `sustain` and `release` are read at the start of each note, so they change through the song and not inside one note. Before, these curves were written but never heard (a song such as Meowtal writes them). AMP2265 no longer warns for them.
+- Migration: a song that wrote such a curve now sounds as written; a song without a curve is byte for byte as before.
+
+## The `follows` key of a template parameter (2026-12-01)
+- A number parameter that follows `auto`, `lfo` or `env` declares it in its template with `"follows": "sample"`, `"block"` or `"note"` (how often the curve is read; `note` means at the start of each note, so it changes through the song and not inside one note). AMP2265 now reads this declared table. One curve reader (`CurveReader`, `web/lib/curve-reader.mjs`) turns the text into a value per sample, with a shared corpus. Declared today: `synth` `cutoff` and `gain`.
+- Migration: none.
+
+## `synth` cutoff and gain follow `auto`, `lfo` and `env` curves (2026-12-01)
+- The low pass of the synth block takes its cutoff from an `auto(1:200, 5:6000)`, `lfo(2, 400, 4000)` or `env(...)` curve at every sample, and the `gain` of the synth follows a curve in dB the same way (applied to the sum of the notes), in the build and in the browser preview. Before, both were read as one fixed number and the curve was ignored. AMP2265 still warns for the other synth parameters (`attack`, `decay`, `sustain`, `release`, `detune`) and for a control expression.
+- Migration: a song that wrote a curve on a synth cutoff or gain now sounds as written; a song without a curve is byte for byte as before.
+
+## A curve on a parameter that does not follow curves: AMP2265 (2026-12-01)
+- New warning: `auto(...)`, `lfo(...)`, `env(...)` or a control on a number parameter whose template does not say `automatable` is ignored by the build (the sound never moves). Found by it: `cutoff` and `gain` of `synth`, and `vibrato`, `breath` and `detune` of `delay-llama`. For a cutoff the hint says to put a filter block after the synth. The table is the `automatable` flag of the templates: 13 of 264 number parameters follow curves today.
+- Migration: none (a warning).
+
+## A note, a curve point or a drum song beyond its block: AMP2264 (2026-12-01)
+- New warning: a block placed with `at` and `for` counts bars from 1 inside itself, so `auto(5:200, 7:2000, 9:200)` in a filter at bar 5 for 4 bars has its points outside the block, and a clip at bar 5 for 4 bars whose notes are in bars 5 to 8 is cut. The warning names the bar and the length of the block, for the notes of a clip (or of the clip that feeds the block), the points of an `auto(...)` curve of any parameter, the `song` of a drums or drum-voice block and a pattern lane with more steps than the block has. A point on bar length + 1 closes the curve and is fine.
+- Migration: none (a warning; the build is as before).
+
+## `drum-voice` and `.ampledrum` (2026-12-01)
+- Behind the instrument-depth switch: the `drum-voice` block makes drums from oscillators and noise. Each `voice <name> { preset ... }` section starts from a preset (808, 909, chip and odd ones) and changes what differs; its pattern plays as `drums` plays a kit. Its voices can live in a `.ampledrum` file (`file drums/kit.ampledrum`; a song voice wins over one of the same name); `ample drum-voice extract` writes them to a new file and `ample drum-voice embed` brings them back, to the same text. A lane without its voice is AMP2109; a word a section option does not take is AMP1125.
+- Migration: none (a new block).
+
+## Sections in the editors (2026-12-01)
+- Behind the instrument-depth switch: hover, completion and go-to know the section at the cursor. Hover shows the path of a section or an option (`osc1.unison.voices`) and its doc; completion inside a section offers only its options and inner sections (and the next number, `osc 3 {  }`); go-to jumps from a path written as a value (`to filter1.cutoff`) to the section or the option. A template may list the options of a section (`"options"` in `"sections"`, now in the template schema with `sectionsSince`); an option the list does not hold is AMP1125.
+- Migration: none (no shipped template takes sections yet).
+
+## `filter` 2.0: models, types, slopes (2026-12-01)
+- Behind the instrument-depth switch: `filter` takes `model clean|ladder|diode` and with it the filters of the voice engine: the types `peak`, `allpass`, `lowshelf`, `highshelf`, `comb+`, `comb-`, `formant`, the slopes 6 and 18, and `drive`, `gain`, `vowel`. The template is at version 2.0. New errors: AMP2106 (a 2.0 word in a filter without a model, or a model in a block pinned to 1.x) and AMP2107 (a type the model cannot do, or an unknown model).
+- Migration: none; a filter without a model is the 1.x filter, byte for byte.
+- Level at high resonance (owner decision, 2026-12-01): every model stays below full scale on a loud full sweep at resonance 100 %. The clean model stays linear and still rings by itself at 100 %, but a resonant low-pass or high-pass is turned down as the resonance rises, to about -2 dBFS at 100 % (it was up to +21 dBFS); the ladder gives back half of its feedback loss and the diode none of it as the resonance rises. The peak above the passband is unchanged.
+
+## Drum roll velocity (2026-12-01)
+- A roll step of a drum grid takes a velocity step: `r3-10` (every next hit 10 softer), `r3+10`; the drum helper `ratchet(n, where=, velocity=)` writes it (the ratchet rule of the note pipelines).
+- Migration: none.
+
+## `sampler` ties join|restrike (2026-12-02)
+- New parameter `ties` of `sampler`: `join` (the default) makes the pieces of a note tied over a bar line one strike (#1648, a bug fix of the documented `;tie=` notation, so no new block version); `restrike` strikes every piece again, the sound before the fix. Browser preview: the same.
+- Migration: none (`ties restrike` keeps the old sound of a song).
+
+## Drum chance with a percent sign (2026-12-01)
+- A step of a drum grid writes its chance with a percent sign: `x?30%` (owner decision); `x?` alone is 50 %; `x?30` without `%` is the error AMP2105.
+- Migration: write `%` after the number; no song in the repository used a number after `?`.
+
+## `swing` on played notes and triplet grids (2026-12-01)
+- `swing(amount, grid)` now swings a note that is near a grid point (within a quarter of a step, for example after `humanize`) by the parity of that point, and computes a note value like `1/12` exactly; before, only notes exactly on a grid point were swung and `1/12` was rounded to whole micro-beats, so most triplet notes were missed.
+- Migration: a pipeline that swings notes near (not on) the grid now gives other notes; nothing in the repository did.
+
+## AMP2103: a flite setting next to another engine (2026-12-01)
+- The speech block refuses `voice`, `pitch_range`, `lead_trim`, `pause_scale`, `brightness`, `lexicon` and `spell` when its engine is not `flite` (the engine is `humanico` when none is written); the build says AMP5351. The check now says it as the static error AMP2103, at the line of the setting. A value that equals the default of the template (a new block carries `voice kal16`, `pitch_range 11`) is no setting. Nothing else changes.
+- Migration: none.
+
+## The chord mark `;chord=N` and one table of note marks (2026-12-01)
+- Note tools plan NT19a. Notes that start together carry `;chord=N` (set by `chords(...)` and by the entry rule of a pipeline); the steps that group by chord use it and fall back to equal start when it is missing. Rules for every step are in section 4d of the note pipelines page. The marks are one table per language (`NoteMarks.Known` / `NOTE_MARKS`: written order and what a copy does: keep, drop, renumber); a mark that is not in the table is kept by every step and by copies. `NoteMarks` (C#, new file) and the functions in `web/lib/note-pipeline.mjs` are the one place; `SetExt` and the tie of a copy use the table too.
+- Changed once: the resolved notes text of a pipeline whose notes start together gets `;chord=N` (a `chords(...)` source too), so a take that is made from such a text is rebuilt once; the sound is the same because the engine ignores marks it does not read. Corpus cases that changed: only that text (44 cases), and the cases of the AMP2101 hint, which now keep the chord together instead of warning.
+- Retired: the hint AMP2101 (NT15) said to put a chord step before `strum`, `humanize` or `swing`. With the mark the order does not matter, so the code is retired (a reserved entry in the catalogue, the invalid example is removed).
+- Migration: none.
+
+## Per note step provenance (2026-12-01)
+- Note tools plan NT18, part 1. `PipeResult.NoteSteps` (C#) and `noteSteps` (JavaScript) list, for every written note entry of the result, the step that made or last moved it; see section 4c of the note pipelines page for the texts. Set by `echo`, `ratchet`, `strum`, `chance`, `scale` and `snap`; the shared corpus has an optional `steps` expectation that both evaluators check. In memory only (`PipeNote.Step`, like the note origin): not written, hashed or compared.
+- Migration: none.
+
+## Hint AMP2101: a chord step after a step that moved the chord (2026-12-01)
+- Note tools plan NT15. In a pipeline, `strum`, `arp` or `chance(..., per=chord)` after `strum`, `humanize` or `swing` gets the info diagnostic AMP2101 (symbolic id `chord-order`) with the advice to put the chord step first: those three change when the notes of a chord start, so a later step reads the moved notes as separate chords. It is a static check of the order of the steps (no evaluation), done in both evaluators (`NotePipeline.CheckChordOrder`, `checkChordOrder`) and in the shared corpus (`warnings`). It only looks at the steps of one pipeline written in a clip; a helper that applies steps on its own is not followed. Nothing changes in the notes.
+- Migration: none.
+
+## Drum voice lines (2026-12-01)
+- In a `drums` block, a line `voice = helpers` (note tools plan NT12) makes the steps of a voice: `grid`, `euclid`, `every`, `on`, `off`, `roll`, `rotate`, `shift`, `reverse`, `invert`, `density`, `mutate`, `humanize`, `accent`, `strength`, `crescendo`, `decrescendo`, `swing`, `chance`, `ratchet`, `flam`, `choose`, `variation`, combined with `|`, `+` and `then`. It is evaluated into the grid of NT11; AMP2102 when it cannot be.
+- Migration: none (such a line was an unknown parameter, AMP2003).
+
+## `echo` transposes in scale steps (2026-12-01)
+- `echo(time, count, decay=, transpose=Nstep, key=, mode=)` (note tools plan NT16). Written with the unit `step` (or `steps`) `transpose` counts tones of a scale and the scale is named by `key=` and `mode=` (the same words as `scale(root, mode)`): the pitch of the note first goes to the nearest tone of the scale (a tie goes down), repeat k then sounds `k*N` tones away; the octave follows (7 steps are an octave in a seven tone scale). Without the unit it is semitones as before, and `key`/`mode` without the unit are refused. The result is clamped to 0..127. Why a unit and two named arguments: the language has no scale context to reuse, a unit says plainly what the number counts, and `key`/`mode` are the words `scale` and `snap` already use. One shared rule: `NoteTheory.StepPitch` (C#) and `stepPitch` (JavaScript).
+- Migration: none.
+
+## `collide=` on `scale` and `snap` (2026-12-01)
+- `scale(root, mode, snap=, collide=keep|drop|next)` and `snap(root, mode, collide=)` (note tools plan NT14). The chord is the notes with the same start. `keep` (the default, and what happened before: the same notes, so existing takes do not change) leaves two notes that landed on one pitch; `drop` keeps the loudest of them (the first when equally loud); `next` goes through the chord from its lowest original pitch up, and a note that lands on a taken pitch moves to the next free tone of the scale above, or is dropped when that would pass 127. One shared rule on top of `NoteTheory.SnapDelta`: `NotePipeline.ResolveCollisions` (C#) and `resolveCollisions` (JavaScript).
+- Migration: none.
+
+## Note tool `unique` (2026-12-01)
+- `notes |> unique()` (note tools plan NT13): notes with the same start, pitch and length are one note. The loudest stays with its own marks (pan, tie, bend ...); with equal loudness the first one in the order it came in. The other notes keep their order. One shared rule: `NotePipeline.Unique` (C#) and `uniqueNotes` (JavaScript).
+- Migration: none.
+
+## Embed and extract of a sequence in the native Studio (2026-12-01)
+- The text edits of `sequence { }` (embed a file, read, replace, extract to a file) are `EmbeddedSequence` in the native Studio and `web/lib/embedded-seq.mjs` in the browser; both run the cases of `spec-tests/embedded-seq/cases.json`. One difference was closed: a sequence file with Windows line endings no longer brings a carriage return into the song when it is embedded. Nothing in the language changes.
+- Migration: none.
+
+## Random curves in `curve` (2026-12-01)
+- `curve` accepts `random(rate, low, high, seed=N)` (sample and hold) and `walk(rate, low, high, step, seed=N)` (a wandering value; every `rate` it moves by at most `step`, kept from `low` to `high`) next to `auto`, `lfo` and `env` (note tools plan NT7). `rate` is a number of bars (decimals allowed) or seconds (`0.5s`), at most 8192 points up to bar 257; `low`, `high` and `step` are whole numbers in the unit of the curve; the seed is required (AMP5371 when missing or malformed). Every value is an addressed draw of the seed model (`curve.random` / `curve.walk`, the explicit seed), so the engine (`RandomCurves.Points`) and the browser (`web/lib/random-curves.mjs`) give the same curve. Only the `curve` block reads these; other parameters still take auto, lfo and env.
+- Migration: none.
+
+## New block `strum` (2026-12-01)
+- `strum` (MIDI effects, note tools plan NT5): notes in, notes out, like `arpeggiator`. Parameters `enabled`, `spread` (0 to 4000 thousandths of a beat, default 120), `direction` (`down`, `up`, `alternate`) and `loose` (`off`, `on`: a seeded wobble of up to a quarter of the gap, from the seed of the block). The delays come from the same function as the pipeline step (`NotePipeline.StrumDelays`); the browser preview is `web/lib/clientside-midi-strum.mjs`, tested against the engine with the same expectations.
+- Migration: none.
+
+## Note tool `strum` step (2026-12-01)
+- `notes |> strum(spread, direction=down|up|alternate, seed=)` (note tools plan NT5): the notes that start together (a chord) start one after the other. The first note is not delayed, the last is delayed by `spread` (0 to 4 beats), the others evenly in between; a delayed note keeps its end (its length shrinks, to 1 micro-beat at least). `down` starts with the lowest pitch, `up` with the highest, `alternate` swaps for every chord that has more than one note. Without `seed` the strum is exact; with a seed every note but the first moves by up to a quarter of the gap either way (never before the first note). One shared rule: `NotePipeline.StrumDelays` (C#) and `strumDelays` (JavaScript), which the `strum` block uses too.
+- Migration: none.
+
+## Note tool `swing` (2026-12-01)
+- `notes |> swing(amount, grid=1/16)` (note tools plan NT3): a note on an odd step of the grid comes later by `amount` (0 to 60% of a step); the swing of a `drums` block (`swing` and the voice option `@s`) now calls the same function, with the same bytes as before (pinned by the drum digests of `ToneHitTests` and `SampleSetHitTests`).
+- Migration: `swing` is now an operator name, so a helper called `swing` is refused: rename it. No song in the repository used the name.
+
+## Note tool `echo` (2026-12-01)
+- `notes |> echo(time, count, decay=60%, transpose=0)` (note tools plan NT4): after every note, `count` (1 to 64) repeats follow, one every `time` (a length). Repeat k keeps the note's length but at most `time`, has the velocity of the one before times `decay` (0 to 1 or a percent; rounded half up, never below 1) and sounds `k * transpose` semitones away (clamped to 0..127); a tie of the note is dropped. The span grows to whole bars to hold the repeats. Refused before it runs when the result would pass the note limit. One shared rule: `NotePipeline.Echo` (C#) and `echoNotes` (JavaScript).
+- Migration: `echo` is now an operator name, so a helper called `echo` is refused: rename it. The examples and tests that used it now call their helper `cascade`; no song in the repository used the name.
+
+## Note tool `scale` as a step (2026-12-01)
+- `notes |> scale(root, mode, snap=nearest|up|down)` (note tools plan NT2) puts every note on a tone of the scale. nearest: the closest tone, a tie goes down (the same as `snap(root, mode)`); up: the first tone at or above; down: the first at or below. A note pushed past 0 or 127 moves one octave back, so it stays on the scale. At the start of a pipeline `scale(...)` is unchanged (a run up a scale). The modes come from the one table `NoteTheory.Scales` / `SCALES`, so a new mode is one row. One shared rule: `NoteTheory.SnapDelta` (C#) and `snapDelta` (JavaScript); `snap` uses it too, with the same results as before.
+- Migration: none.
+
+## Note tool `ratchet` (2026-12-01)
+- Pipeline step `notes |> ratchet(n, where=, velocity=)` (note tools plan NT6): split each picked note into `n` (1 to 32) even repeats that fill its length exactly; `where` is a pattern of `x` and `.` that cycles over the notes in time order; `velocity` is the change per repeat (-126 to 126, result kept in 1..127). A tie of the note is dropped so every repeat is struck; a note shorter than `n` micro-beats stays as it is. Refused before it runs when the result would pass the note limit. One shared rule: `NotePipeline.Ratchet` (C#) and `ratchetNote` (JavaScript), also used by the roll step of a drums grid.
+- Migration: none.
+
+## Note tool `chance` (2026-12-01)
+- Pipeline step `notes |> chance(p, seed=, per=note|step|chord)` (note tools plan NT1): keep each note with the chance `p` (0 to 1 or in percent), drop it otherwise. `per=step` decides once for all notes that start in the same sixteenth, `per=chord` once for all notes that start together. A seed is required. `chance(p, seed=)` as a value (1 or 0) is unchanged. One shared decision function: `NoteRandom.ChanceHit` (C#) and `chanceHit` (JavaScript); `thin` and the value `chance` use it too, with the same results as before.
+- Migration: none.
+
 ## Other names for a block type: `meow` is `miauw` (2026-11-29)
 - A template may list other names a song can write for its type (`"aliases"`); the parser reads them as the type, so everything after it (the build, the takes, the editors) sees one type. `meow cat { ... }` is the same block as `miauw cat { ... }` and gives the same take. The help card says "Also written as", and the editor completes both. Migration: none.
 

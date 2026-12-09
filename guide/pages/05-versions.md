@@ -33,4 +33,4 @@ At the top left of the panel are the two buttons that move the studio:
 
 Double-click a revision to go there, or choose **Look only** to see an old state without changing anything: AMPLE then says "Read-only" and refuses to build or save until you leave.
 
-You now know the basics. The dictionary has every word of this guide, and the reference help (the **Help** link in the header) describes every block and every setting.
+You now know the basics. The [dictionary](glossary) has every word of this guide, and the reference help (the **Help** link in the header) describes every block and every setting.

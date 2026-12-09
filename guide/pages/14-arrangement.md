@@ -14,7 +14,7 @@ The **Arrangement** tab shows the whole song as a timeline. Where the node edito
 - The **ruler** at the top counts the bars, with the seconds beside them. The tempo decides how many seconds a bar takes.
 - Every block with sound or notes has a **row**. The coloured bar in a row is the stretch of bars in which that block plays: its `at` and `for`, or its named parts.
 - Below the ruler, when the song is built, the **waveform** of the whole song is drawn. Click in it to jump to that moment.
-- **− and +** change how wide a bar is. A block you right-click offers **Open in source**, which jumps to its text.
+- **- and +** change how wide a bar is. A block you right-click offers **Open in source**, which jumps to its text.
 
 ## Listening to a few bars
 
@@ -39,4 +39,4 @@ Two buttons at the top of the tab bring sound in from outside:
 - **Record…** records from the microphone. You can listen to it first, and then add the take to the project as a file.
 - **Separate and transcribe audio…** takes a recording and tries to split it into parts and write down the notes in it. It uses a local analysis tool that has to be installed on your computer, and it stays on your machine.
 
-Next: the same song as lines with clips, chains and cables, in The Playlist.
+Next: the same song as lines with clips, chains and cables, in [The Playlist](playlist).
