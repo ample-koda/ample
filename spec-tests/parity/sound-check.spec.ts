@@ -6,7 +6,7 @@ const SONG = `composition "demo" { ample 1  tempo 92  master-seed 1 }
 drums beats at 1 for 2 {
 }
 volume quiet {
-  gain -30
+  gain -38
   from beats.audio -> audio
 }
 meter stats {

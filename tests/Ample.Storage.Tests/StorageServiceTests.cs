@@ -121,7 +121,7 @@ public sealed class StorageServiceTests
             string previous = Environment.CurrentDirectory;
             try
             {
-                Environment.CurrentDirectory = Path.GetPathRoot(Path.GetFullPath(Environment.SystemDirectory))!;
+                Environment.CurrentDirectory = Path.GetPathRoot(Path.GetFullPath(Environment.SystemDirectory.Length > 0 ? Environment.SystemDirectory : root))!;
                 (long freeRelative, long totalRelative) = StorageService.DriveSpace(root, Path.Combine("sub", "data"));   // relative: from the project folder
                 Assert.Equal(totalAbsolute, totalRelative);
                 Assert.True(freeRelative > 0);

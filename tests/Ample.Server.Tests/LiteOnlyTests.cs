@@ -356,7 +356,7 @@ public sealed class LiteOnlyTests : IAsyncLifetime, IDisposable
             Assert.Equal(0, code);
             string[] lines = Encoding.UTF8.GetString(output.ToArray()).Split('\n', StringSplitOptions.RemoveEmptyEntries);
             Assert.Contains(lines, l => l.StartsWith("{\"t\":\"log\"", StringComparison.Ordinal));
-            JsonElement last = JsonDocument.Parse(lines[^1]).RootElement;
+            JsonElement last = JsonDocument.Parse(lines.Last(l => !l.StartsWith("{\"t\":\"tail\"", StringComparison.Ordinal))).RootElement;   // the tail lines of the work after the answer may follow the result
             Assert.Equal("result", last.GetProperty("t").GetString());
             Assert.True(last.GetProperty("result").GetProperty("ok").GetBoolean());
             Assert.True(File.Exists(Path.Combine(work, "out.wav")));

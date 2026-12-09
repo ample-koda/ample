@@ -176,7 +176,7 @@ public sealed class LiteBuildTailTests : IDisposable
         Assert.True(isolation.HandOver(hanging, work, new CancellationTokenSource(), new CancellationTokenSource()));
         await isolation.Tail.WhenIdleAsync().WaitAsync(TimeSpan.FromSeconds(30));
         Assert.False(Directory.Exists(work));
-        Assert.False(IsRunning(id), "the worker still runs after the tail limit");
+        Assert.True(Gone(id), "the worker still runs after the tail limit");
     }
 
     [Fact]
@@ -200,7 +200,7 @@ public sealed class LiteBuildTailTests : IDisposable
             extra.Kill(entireProcessTree: true);
             await isolation.Tail.WhenIdleAsync().WaitAsync(TimeSpan.FromSeconds(30));
             // the tail disposes the processes it ends, so their ids are read before the hand-over
-            Assert.All(ids, id => Assert.False(IsRunning(id)));
+            Assert.All(ids, id => Assert.True(Gone(id)));
         }
         finally
         {
@@ -265,6 +265,9 @@ public sealed class LiteBuildTailTests : IDisposable
         foreach (string argument in arguments) info.ArgumentList.Add(argument);
         return Process.Start(info) ?? throw new InvalidOperationException("no process");
     }
+
+    // a killed child is reaped a moment after the kill (until then it is a zombie that still has a process id on Linux)
+    private static bool Gone(int id) => SpinWait.SpinUntil(() => !IsRunning(id), TimeSpan.FromSeconds(5));
 
     private static bool IsRunning(int id)
     {

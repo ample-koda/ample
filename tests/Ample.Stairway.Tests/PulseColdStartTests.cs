@@ -418,6 +418,7 @@ public sealed class PulseColdStartTests : IAsyncLifetime
         FuseChainVoice voice = (await FuseChainHost.SubVoiceAsync(pulse, songPath, Twice, parsed, plan, rate, 2, opened))!;   // no sharing here
         try
         {
+            SpinWait.SpinUntil(() => pulse.Late == 4, TimeSpan.FromSeconds(30));   // the branches register while the voice is made
             Assert.Equal(4, pulse.Late);   // three branches of the lead (tone twice, wide) and the pad wait for their notes
             List<string> came = [];
             using SemaphoreSlim arrived = new(0);
