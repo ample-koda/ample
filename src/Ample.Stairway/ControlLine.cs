@@ -28,6 +28,17 @@ public sealed record ControlLine(int FirstBar, string? Unit, int[] Values, doubl
         return new ControlLine(Math.Max(1, curve.FirstBar), curve.Unit, values, ControlCurve.Rate / (double)step);
     }
 
+    /// <summary>Gets the value (in the unit of the control, not thousandths) at a time, or null when the time is before the curve or after it.</summary>
+    /// <param name="seconds">The time in seconds from bar 1 of the song.</param>
+    /// <param name="secondsPerBar">The seconds of a bar at the song's tempo.</param>
+    /// <returns>The value.</returns>
+    public double? ValueAt(double seconds, double secondsPerBar)
+    {
+        if (Values.Length == 0 || Rate <= 0 || secondsPerBar <= 0) return null;
+        int index = (int)Math.Floor((seconds - ((FirstBar - 1) * secondsPerBar)) * Rate);
+        return index < 0 || index >= Values.Length ? null : Values[index] / 1000.0;
+    }
+
     /// <summary>Gets the range the lane shows: a general control 0 to 1000, one with a unit the range its values really have.</summary>
     /// <returns>The lowest and highest value.</returns>
     public (double Low, double High) Range()

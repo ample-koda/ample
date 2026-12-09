@@ -33,7 +33,7 @@ public sealed class LaterPanelsUiTests
 
         using StudioApp second = StudioApp.Start(scratch);
         second.WaitForTab("song.amplet");
-        Assert.True(Retry.WhileFalse(
+        UiAssert.True(Retry.WhileFalse(
             () => second.Main.FindAllDescendants().Any(e => e.Properties.Name.ValueOrDefault == "Build Log"),
             TimeSpan.FromSeconds(10),
             TimeSpan.FromMilliseconds(200)).Result);

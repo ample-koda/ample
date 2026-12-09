@@ -36,6 +36,30 @@ public sealed class PulseRingEdgeTests
     }
 
     [Fact]
+    public void A_test_that_plays_the_audio_thread_waits_for_the_whole_pull_not_only_for_Ready()
+    {
+        // FuseTimeTwinTests failed now and then under load: it waited for Ready (one frame there) and pulled 480, which ran into a chunk the feeder had
+        // not read yet and got silence (Z110), so the effects heard a gap. ChainWait.Holds waits for the frames of the whole pull.
+        using TakeStream take = Ramp(Rate * 4);
+        take.FedByBranch = true;
+        take.Pump();
+        TakeInput input = new(take);
+        FuseChainVoice voice = new(input, []);
+        int chunks = take.Available;
+        int[] got = new int[chunks * TakeStream.ChunkFrames * 2];
+        int read = ((chunks - 1) * TakeStream.ChunkFrames) + 500;
+        Assert.Equal(read, voice.Pull(got, read));   // 12 frames of the last chunk are left
+        Assert.True(voice.Ready());
+        Assert.False(ChainWait.Holds(voice, 480));
+        Assert.True(ChainWait.Holds(voice, 12));
+        int[] pull = new int[480 * 2];
+        Assert.Equal(480, voice.Pull(pull, 480));   // what a pull after Ready alone gives: the rest is silence
+        Assert.Equal(468, input.Padded);
+        take.Pump();
+        Assert.True(ChainWait.Holds(voice, 480));
+    }
+
+    [Fact]
     public void A_take_after_a_seek_waits_for_its_frames_instead_of_giving_silence()
     {
         using TakeStream take = Ramp(Rate * 4);

@@ -463,7 +463,7 @@ public partial class MainWindow
     {
         if (session is not { } current)
         {
-            Status.Text = "Open a project to see its AMPLE Redux.";
+            Status.Text = "No project open";
             return;
         }
 

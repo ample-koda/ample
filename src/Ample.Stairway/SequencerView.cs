@@ -59,7 +59,7 @@ public sealed partial class SequencerView : UserControl
         Button addChannel = ToolButton("+ Channel", "Add a channel to the rack", () => { });
         addChannel.Click += (_, _) => ChannelTypeMenu(addChannel);
         Button addPattern = ToolButton("+ Pattern", "Make a new empty pattern", () => Edit(s => SequenceEdits.AddPattern(s, "pattern", 1), "Added a pattern.", picked: true));
-        Button fewer = ToolButton("−", "One bar fewer in the chosen pattern", () => ChangeBars(-1));
+        Button fewer = ToolButton("-", "One bar fewer in the chosen pattern", () => ChangeBars(-1));
         Button more = ToolButton("+", "One bar more in the chosen pattern", () => ChangeBars(1));
         Button fit = ToolButton("Fit", "Put the whole song of the playlist in view", FitPlaylist);
         System.Windows.Automation.AutomationProperties.SetName(addChannel, "Add a channel");
@@ -104,6 +104,12 @@ public sealed partial class SequencerView : UserControl
         System.Windows.Automation.AutomationProperties.SetName(this, "Sequencer");
 
         playTimer.Tick += (_, _) => PlayTick();
+        IsVisibleChanged += (_, _) =>
+        {
+            if (!IsVisible) return;
+            rack.PlayMoved();   // the ticks while another tab was in front moved nothing on screen
+            playlist.MoveHead();
+        };
         liveTimer.Tick += (_, _) =>
         {
             liveTimer.Stop();
@@ -312,9 +318,7 @@ public sealed partial class SequencerView : UserControl
 
     /// <summary>Gives the text of the row of a channel in a pattern (empty when it has none).</summary>
     internal string RowOf(string channel, string pattern) =>
-        Sequence?.Patterns.FirstOrDefault(p => p.Name == pattern) is { } p && Sequence is { } seq
-            ? p.Rows.GetValueOrDefault(channel, seq.RowsOf(p).GetValueOrDefault(channel, string.Empty))
-            : string.Empty;
+        Sequence?.Patterns.FirstOrDefault(p => p.Name == pattern) is { } p && Sequence is { } seq ? p.Rows.GetValueOrDefault(channel, seq.RowsOf(p).GetValueOrDefault(channel, string.Empty)) : string.Empty;
 
     /// <summary>Opens the roll of a notes row (I1); a drum row or a formula is edited as text.</summary>
     internal RowRollWindow? OpenRoll(string channel)
@@ -375,9 +379,17 @@ public sealed partial class SequencerView : UserControl
         foreach (SeqPattern p in seq.Patterns)
         {
             string name = p.Name;
+            // the tab shows a small picture of the pattern's notes, as on the web
+            StackPanel face = new() { Orientation = Orientation.Horizontal };
+            face.Children.Add(new TextBlock { Text = p.From.Length > 0 ? name + " ← " + p.From : name, VerticalAlignment = VerticalAlignment.Center });
+            if (PatternThumb.Picture(PatternThumb.Notes(seq.RowsOf(p).Values, p.Bars, BeatsPerBar), PatternColor(name)) is { } thumb)
+            {
+                face.Children.Add(new Image { Source = thumb, Width = 48, Height = 12, Margin = new Thickness(6, 0, 0, 0), VerticalAlignment = VerticalAlignment.Center });
+            }
+
             ToggleButton tab = new()
             {
-                Content = p.From.Length > 0 ? name + " ← " + p.From : name,
+                Content = face,
                 IsChecked = name == Pattern,
                 Margin = new Thickness(0, 0, 4, 2),
                 Padding = new Thickness(8, 2, 8, 2),
@@ -423,8 +435,7 @@ public sealed partial class SequencerView : UserControl
         int clips = seq.Clips.Count(c => family.Contains(c.Pattern));
         string more = (family.Count > 1 ? $" with its variation(s) {string.Join(", ", family.Where(n => n != name))}" : string.Empty)
             + (clips > 0 ? $" and {clips} clip(s) of the playlist" : string.Empty);
-        if (MessageBox.Show(Window.GetWindow(this), $"Delete the pattern {name}{more}? Undo brings it back.", "Delete a pattern", MessageBoxButton.OKCancel, MessageBoxImage.Question)
-            != MessageBoxResult.OK) return;
+        if (!StudioMessage.Confirm(Window.GetWindow(this), "Delete a pattern", $"Delete the pattern {name}{more}? Undo brings it back.", "OK", "Cancel")) return;
         Edit(s => SequenceEdits.DeletePattern(s, name), $"Deleted the pattern {name}.");
     }
 
@@ -540,11 +551,18 @@ public sealed partial class SequencerView : UserControl
             player.Resume();
         }
 
-        double bar = 1 + (seconds / perBar);
+        TickTo(1 + (seconds / perBar));
+    }
+
+    /// <summary>What a tick of the player does at a song bar (internal for the tests: the player itself needs a sound device).</summary>
+    /// <param name="bar">The song bar that plays now, from 1.</param>
+    internal void TickTo(double bar)
+    {
         if (PlayBar is { } was && Math.Abs(was - bar) < 1e-6) return;
         PlayBar = bar;
+        if (!IsVisible) return;   // another tab is in front: the audio goes on, the views catch up when they are shown (IsVisibleChanged)
         rack.PlayMoved();
-        playlist.InvalidateVisual();   // only while it plays: the line moves
+        playlist.MoveHead();   // only the playhead layer: a full draw of every clip, label and brush 30 times a second made playing lag (perf review)
     }
 
     /// <summary>Shows the playhead at a song bar without playing (the picture mode): the lights and the line as they are while that bar plays.</summary>
@@ -553,8 +571,11 @@ public sealed partial class SequencerView : UserControl
     {
         PlayBar = Math.Max(1, bar);
         rack.PlayMoved();
-        playlist.InvalidateVisual();
+        playlist.MoveHead();   // as a tick of the player does
     }
+
+    /// <summary>The playlist view, for a test.</summary>
+    internal PlaylistView PlaylistForTest => playlist;
 
     /// <summary>Clicks a step of a drum channel in the chosen pattern, as the mouse does (bar and step from 0).</summary>
     /// <param name="channel">The channel.</param>
@@ -633,7 +654,7 @@ public sealed partial class SequencerView : UserControl
         private static readonly Pen BarLine = Frozen(new Pen(new SolidColorBrush(StudioTheme.Rgb(0x6A, 0x6A, 0x75)), 1));
         private static readonly Typeface Face = new(new FontFamily("Segoe UI"), FontStyles.Normal, FontWeights.Normal, FontStretches.Normal);
         private readonly SequencerView owner;
-        private string litKey = string.Empty;
+        private long litStep = -1;   // the step under the playhead when the rack was last drawn (-1: none)
 
         public RackView(SequencerView owner)
         {
@@ -693,16 +714,16 @@ public sealed partial class SequencerView : UserControl
             int channels = owner.Sequence?.Channels.Count ?? 0;
             Width = CardWidth + (Chosen is { } p ? p.Bars * owner.Sixteenths * StepWidth : 0) + 16;
             Height = Math.Max(RowHeight * 2, (channels * RowHeight) + 8);
-            litKey = string.Empty;
+            litStep = -1;
             InvalidateVisual();
         }
 
         // the lights and the line only redraw when the step under the playhead changes
         public void PlayMoved()
         {
-            string key = owner.PlayBar is { } bar ? Math.Floor(bar * owner.Sixteenths).ToString(CultureInfo.InvariantCulture) : string.Empty;
-            if (key == litKey) return;
-            litKey = key;
+            long step = owner.PlayBar is { } bar ? (long)Math.Floor(bar * owner.Sixteenths) : -1;   // a number, not a text: no string per tick
+            if (step == litStep) return;
+            litStep = step;
             InvalidateVisual();
         }
 
@@ -894,6 +915,30 @@ public sealed partial class SequencerView : UserControl
             VerticalAlignment = VerticalAlignment.Top;
             ClipToBounds = true;
             System.Windows.Automation.AutomationProperties.SetName(this, "Playlist");
+            AddVisualChild(head);
+        }
+
+        /// <summary>How often the whole playlist was drawn (OnRender), for the test that playing moves only the playhead layer.</summary>
+        internal int FullRenders { get; private set; }
+
+        private readonly DrawingVisual head = new();
+
+        /// <inheritdoc/>
+        protected override int VisualChildrenCount => 1;
+
+        /// <inheritdoc/>
+        protected override Visual GetVisualChild(int index) => index == 0 ? head : throw new ArgumentOutOfRangeException(nameof(index));
+
+        /// <summary>Moves the playhead line to the bar that plays now, without drawing the playlist again.</summary>
+        public void MoveHead() => DrawHead();
+
+        // the playhead line, in a layer over the playlist
+        private void DrawHead()
+        {
+            using DrawingContext dc = head.RenderOpen();
+            if (owner.Sequence is null || owner.PlayBar is not { } at || owner.playedAlone is not null) return;   // a pattern that plays alone is not at a place of the playlist
+            double x = XOfBar(at);
+            dc.DrawLine(Head, new Point(x, 0), new Point(x, ActualHeight));
         }
 
         /// <summary>Gets or sets the width of a bar in pixels (Fit sets it so the whole song is in view).</summary>
@@ -951,6 +996,8 @@ public sealed partial class SequencerView : UserControl
 
         protected override void OnRender(DrawingContext dc)
         {
+            FullRenders++;
+            DrawHead();   // the zoom, the size or the song may have changed: the playhead layer follows
             double dpi = VisualTreeHelper.GetDpi(this).PixelsPerDip, w = ActualWidth, h = ActualHeight;
             FormattedText Label(string t, Brush b, double size = 11) => new(t, CultureInfo.InvariantCulture, FlowDirection.LeftToRight, Face, size, b, dpi);
             dc.DrawRectangle(Back, null, new Rect(0, 0, w, h));
@@ -1009,12 +1056,6 @@ public sealed partial class SequencerView : UserControl
                 dc.DrawText(Label(c.Pattern, Back, 11), new Point(box.X + 4, box.Y + ((box.Height - 15) / 2)));
                 dc.Pop();
                 dc.Pop();
-            }
-
-            if (owner.PlayBar is { } at && owner.playedAlone is null)   // a pattern that plays alone is not at a place of the playlist
-            {
-                double x = XOfBar(at);
-                dc.DrawLine(Head, new Point(x, 0), new Point(x, h));
             }
         }
 

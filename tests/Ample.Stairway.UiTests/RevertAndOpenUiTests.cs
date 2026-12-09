@@ -21,9 +21,9 @@ public sealed class RevertAndOpenUiTests
         studio.WaitFor("Replace all").Patterns.Invoke.Pattern.Invoke();
         studio.WaitForTab("song.amplet*");
         studio.Menu("File", "Revert");
-        Assert.NotNull(Retry.WhileNull(() => studio.DocumentTab("song.amplet"), Wait, Poll).Result);   // no changes any more
+        studio.Need(Retry.WhileNull(() => studio.DocumentTab("song.amplet"), Wait, Poll).Result);   // no changes any more
         studio.Menu("Edit", "Undo");
-        Assert.NotNull(Retry.WhileNull(() => studio.DocumentTab("song.amplet*"), Wait, Poll).Result);  // the revert was one change
+        studio.Need(Retry.WhileNull(() => studio.DocumentTab("song.amplet*"), Wait, Poll).Result);  // the revert was one change
     }
 
     [UiFact]
@@ -39,6 +39,6 @@ public sealed class RevertAndOpenUiTests
         using StudioApp second = StudioApp.Start(scratch);
         second.WaitForTab("song.amplet");
         AutomationElement source = second.WaitFor("Source");
-        Assert.True(Retry.WhileFalse(() => source.Patterns.SelectionItem.PatternOrDefault?.IsSelected.ValueOrDefault == true, Wait, Poll).Result, second.StatusText());
+        UiAssert.True(Retry.WhileFalse(() => source.Patterns.SelectionItem.PatternOrDefault?.IsSelected.ValueOrDefault == true, Wait, Poll).Result, second.StatusText());
     }
 }

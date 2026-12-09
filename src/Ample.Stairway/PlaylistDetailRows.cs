@@ -47,8 +47,17 @@ public sealed record PlaylistDetail(PlaylistDetailKind Kind, string Block, strin
     /// <summary>Gets the bar of the song the block starts at.</summary>
     public int Start { get; init; } = 1;
 
-    /// <summary>Gets the clips of a channel.</summary>
+    /// <summary>Gets the clips of a channel (each piece's index is its place among the clips of the sequence).</summary>
     public IReadOnlyList<PlaylistPiece> Clips { get; init; } = [];
+
+    /// <summary>Gets whether a channel's sequence is kept in the song (its clips can be edited here; a file is edited in the sequencer).</summary>
+    public bool Embedded { get; init; }
+
+    /// <summary>Gets the track a new clip of a channel goes on.</summary>
+    public int Track { get; init; } = 1;
+
+    /// <summary>Gets the length in bars of each pattern that plays a channel.</summary>
+    public IReadOnlyDictionary<string, int> PatternBars { get; init; } = new Dictionary<string, int>();
 }
 
 /// <summary>The detail rows of a block and the pieces they draw (no window).</summary>
@@ -95,7 +104,8 @@ public static class PlaylistDetailRows
             // a sequence kept in the song is used before a file, as the build does
             string? text = values.GetValueOrDefault("sequence") is { } kept && !string.IsNullOrWhiteSpace(kept) ? kept
                 : PlaylistEditors.FileOf(node) is { Length: > 0 } file ? sequenceText?.Invoke(file) : null;
-            if (text is not null) rows.AddRange(Channels(block, text, start));
+            bool embedded = values.GetValueOrDefault("sequence") is { } inSong && !string.IsNullOrWhiteSpace(inSong);
+            if (text is not null) rows.AddRange(Channels(block, text, start, embedded));
         }
 
         return rows;
@@ -106,7 +116,8 @@ public static class PlaylistDetailRows
     /// <param name="text">The file.</param>
     /// <param name="start">The bar the block starts at.</param>
     /// <returns>The rows (none when the file cannot be read).</returns>
-    public static IReadOnlyList<PlaylistDetail> Channels(string block, string text, int start)
+    /// <param name="embedded">Whether the sequence is kept in the song.</param>
+    public static IReadOnlyList<PlaylistDetail> Channels(string block, string text, int start, bool embedded = false)
     {
         SequenceFile seq;
         try
@@ -124,10 +135,15 @@ public static class PlaylistDetailRows
             .. seq.Channels.Take(MostChannels).Select(channel => new PlaylistDetail(PlaylistDetailKind.Channel, block, block + " · " + channel.Name)
             {
                 Start = start,
+                Embedded = embedded,
+                Track = seq.Clips.FirstOrDefault(c => patterns.TryGetValue(c.Pattern, out var played) && played.ContainsKey(channel.Name))?.Track ?? 1,
+                Patterns = [.. patterns.Where(p => p.Value.ContainsKey(channel.Name)).Select(p => p.Key)],
+                PatternBars = seq.Patterns.Where(p => patterns.TryGetValue(p.Name, out var played) && played.ContainsKey(channel.Name))
+                    .GroupBy(p => p.Name, StringComparer.Ordinal).ToDictionary(g => g.Key, g => Math.Max(1, g.First().Bars), StringComparer.Ordinal),
                 Clips =
                 [
-                    .. seq.Clips.Where(c => patterns.TryGetValue(c.Pattern, out var played) && played.ContainsKey(channel.Name))
-                        .Select(c => new PlaylistPiece(-1, c.Pattern, start + c.At - 1, c.Bars)),
+                    .. seq.Clips.Select((c, i) => (c, i)).Where(x => patterns.TryGetValue(x.c.Pattern, out var played) && played.ContainsKey(channel.Name))
+                        .Select(x => new PlaylistPiece(x.i, x.c.Pattern, start + x.c.At - 1, x.c.Bars)),
                 ],
             }),
         ];

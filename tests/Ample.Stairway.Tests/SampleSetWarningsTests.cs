@@ -21,12 +21,12 @@ public sealed class SampleSetWarningsTests
             const string Song = """
                 composition "t" { ample 1  tempo 120  master-seed 7 }
 
-                drums gone {
-                  kit samples/gone
+                guitar gone {
+                  set samples/gone
                 }
 
-                drums there {
-                  kit samples/there
+                guitar there {
+                  set samples/there
                 }
 
                 drums builtin {
@@ -34,7 +34,7 @@ public sealed class SampleSetWarningsTests
                 }
                 """;
             AmpleDocument doc = Parser.Parse(Song, spec, new ParseOptions { RequireProjectLine = false });
-            Diagnostic warning = Assert.Single(SampleSetWarnings.For(doc, project));
+            Diagnostic warning = Assert.Single(SampleSetWarnings.For(doc, project));   // a drums kit that is missing is AMP1129 (MissingKitTests)
             Assert.Equal((Severity.Warning, 3), (warning.Severity, warning.Line));
             Assert.Contains("samples/gone", warning.Message);
         }

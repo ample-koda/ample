@@ -163,7 +163,7 @@ public sealed class OutlinePanel : DockPanel
             branches.Children.Add(line);
         }
 
-        if (branches.Children.Count == 0) branches.Children.Add(None(song is null ? "Open a song to see the branches of its project." : "This project has no history yet."));
+        if (branches.Children.Count == 0) branches.Children.Add(None(song is null ? "No song open" : "This project has no history yet."));
         tags.Children.Clear();
         foreach (OutlineTag tag in history.Tags)
         {

@@ -20,4 +20,31 @@ public sealed class AudioMixClockTests
         Assert.Equal(0, new AudioMix(48000, 2).FramesMixed);
         Assert.Equal(0, new AudioMix(48000, 2, -7).FramesMixed);
     }
+
+    [Fact]
+    public void The_peaks_of_the_two_channels_are_kept_apart_and_ignore_the_listening_volume()
+    {
+        AudioMix mix = new(48000, 2) { Volume = 0f };
+        mix.Add(new Sides(0.5f, 0.25f));
+        mix.Render(new float[480 * 2], 480);
+        Assert.Equal(0.5f, mix.PeakLeft);
+        Assert.Equal(0.25f, mix.PeakRight);
+        Assert.Equal(0f, mix.Peak);   // the output level itself is silent at volume 0
+    }
+
+    private sealed class Sides(float left, float right) : IAudioVoice
+    {
+        public string Name => "sides";
+
+        public bool Render(Span<float> interleaved, int frames)
+        {
+            for (int i = 0; i < frames; i++)
+            {
+                interleaved[i * 2] += left;
+                interleaved[(i * 2) + 1] += right;
+            }
+
+            return true;
+        }
+    }
 }

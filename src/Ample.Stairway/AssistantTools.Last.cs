@@ -22,13 +22,11 @@ public sealed partial class AssistantTools
     private static readonly string[] DownloadExtensions = [".wav", ".mp3", ".ogg", ".flac", ".aif", ".aiff", ".txt", ".md", ".json", ".csv", ".xml", ".musicxml", ".sfz"];
 
     /// <summary>Asks the person about a download or a copy (the tests answer themselves).</summary>
-    public Func<string, bool> ConfirmFetch { get; set; } = question => MessageBox.Show(
-        question,
+    public Func<string, bool> ConfirmFetch { get; set; } = question => StudioMessage.Confirm(
+        null,
         "AMPLE: allow the assistant?",
-        MessageBoxButton.YesNo,
-        MessageBoxImage.Warning,
-        MessageBoxResult.No,
-        MessageBoxOptions.DefaultDesktopOnly) == MessageBoxResult.Yes;
+        question,
+        defaultIsNo: true, kind: StudioMessageKind.Warning);
 
     private static IEnumerable<JsonObject> LastTools() =>
     [

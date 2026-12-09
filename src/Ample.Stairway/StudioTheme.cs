@@ -56,6 +56,64 @@ public static class StudioTheme
         [0xE0E0E0] = 0xE8DEFC,
     };
 
+    /// <summary>
+    /// The colours of the transport bar and the menus in AMPLE Neon, by resource key: one ARGB value per gradient stop, in the order of App.xaml (which holds the
+    /// AMPLE Dark colours and the shape of each brush). A bar or menu brush is never translated by the palette: it has its colour here or in App.xaml, nowhere else.
+    /// </summary>
+    public static readonly IReadOnlyDictionary<string, uint[]> NeonBar = new Dictionary<string, uint[]>
+    {
+        ["BarWellBack"] = [0xFF0E0918, 0xFF181024],
+        ["BarWellBorder"] = [0xFF0A0610],
+        ["BarWellShade"] = [0xB3000000, 0x00000000],
+        ["BarLcdBack"] = [0xFF06040B, 0xFF120B1D, 0xFF1A1128],
+        ["BarLcdShade"] = [0xD9000000, 0x00000000],
+        ["BarInnerLine"] = [0x0FFFFFFF],
+        ["BarDigits"] = [0xFF3FD0FF],
+        ["BarDigitsGlow"] = [0x8C3FD0FF],
+        ["BarText"] = [0xFFE8E0F0],
+        ["BarSongText"] = [0xFFFFFFFF],
+        ["BarHintText"] = [0xFFB6A8C8],
+        ["BarMuted"] = [0xFF9A8CB0],
+        ["BarLedTrack"] = [0xFF0B0712],
+        ["BarLed"] = [0xFF3FD0FF],
+        ["BarBack"] = [0xFF3B2D54, 0xFF2A1E3E, 0xFF1D1429],
+        ["BarTopEdge"] = [0xFF54416F],
+        ["BarBottomEdge"] = [0xFF0A0610],
+        ["BarZoneBack"] = [0xFF3A2B52, 0xFF251A37],
+        ["BarZoneBorder"] = [0xFF0C0814],
+        ["BarZoneLine"] = [0x17FFFFFF],
+        ["BarButtonBack"] = [0xFF3F3058, 0xFF2A1F3E],
+        ["BarButtonHover"] = [0xFF4C3A69, 0xFF33264B],
+        ["BarButtonPressed"] = [0xFF1F1630, 0xFF2E2244],
+        ["BarButtonBorder"] = [0xFF120C1C],
+        ["BarButtonLine"] = [0x1FFFFFFF],
+        ["BarButtonOnBack"] = [0xFF6A3580, 0xFF3E2459],
+        ["BarButtonOnBorder"] = [0xFFE33D9A],
+        ["BarButtonText"] = [0xFFE8E0F0],
+        ["BarFocus"] = [0xFF3FD0FF],
+        ["BarSegmentBack"] = [0xFF2E2242, 0xFF1F1630],
+        ["BarFuseFace"] = [0x001F1630, 0xFF1F1630, 0xFF1F1630],
+        ["BarSegmentText"] = [0xFFC9BCDB],
+        ["BarSegmentSeam"] = [0x40000000],
+        ["BarSwitchShadeBrush"] = [0x99000000, 0x00000000],
+        ["BarLedGreen"] = [0xFF5FD08A],
+        ["BarPosition"] = [0xFFFF6AB8, 0xFFC22A80],
+        ["MenuBarBack"] = [0xFF34274B, 0xFF241A36, 0xFF1D1430],
+        ["MenuItemHover"] = [0xFF4A3866, 0xFF33264A],
+        ["MenuItemOpen"] = [0xFF5A2F6E, 0xFF3E2459],
+        ["MenuDropBack"] = [0xFF2E2244, 0xFF211832],
+        ["MenuDropBorder"] = [0xFF0A0610],
+        ["MenuDropLine"] = [0x14FFFFFF],
+        ["MenuSeparatorDark"] = [0xFF0A0610],
+        ["MenuSeparatorLight"] = [0xFF3E3056],
+        ["MenuGestureText"] = [0xFF9A8CB0],
+        ["MenuMark"] = [0xFFE33D9A],
+        ["MenuText"] = [0xFFE8E0F0],
+        ["BarTransportGlyph"] = [0xFFE8E0F0],
+        ["BarRecIdle"] = [0xFF6B5C80],
+        ["BarRecLive"] = [0xFFFF5470],
+    };
+
     /// <summary>Gets the theme in use (AMPLE Dark until <see cref="Apply"/> runs: tests and tools see the colours the views were written with).</summary>
     public static string Current { get; private set; } = Dark;
 
@@ -100,6 +158,7 @@ public static class StudioTheme
         ArgumentNullException.ThrowIfNull(resources);
         Current = Known(theme);
         Retint(resources);
+        BarColours(resources, Current);
         bool neon = Current == Neon;
         // the neon sunrise: the night sky from indigo through violet to magenta, a warm glow where the sun comes up, and a horizon line from cyan to orange
         resources["TitleBack"] = neon ? Across(0x1A0B33, 0, 0x2C0F4E, 0.45, 0x5A1468, 0.8, 0x8A1F5E, 1) : Solid(0x2D2D30);
@@ -107,6 +166,32 @@ public static class StudioTheme
         resources["ToolbarBack"] = neon ? Down(0x26143F, 0, 0x1C1034, 1) : Solid(0x2D2D30);
         resources["StatusBack"] = neon ? Across(0x6A1FA0, 0, 0xC0218C, 0.5, 0xE84A5A, 0.85, 0xF5713C, 1) : Solid(0x007ACC);
         ThemedChrome.Register();
+        NativeTitleBar.Register();
+    }
+
+    /// <summary>Gives the bar and menu brushes the colours of a theme: AMPLE Dark keeps App.xaml, AMPLE Neon takes <see cref="NeonBar"/> (stop by stop).</summary>
+    /// <param name="resources">The resources that hold the brushes (App.xaml).</param>
+    /// <param name="theme">The theme.</param>
+    public static void BarColours(ResourceDictionary resources, string theme)
+    {
+        ArgumentNullException.ThrowIfNull(resources);
+        if (Known(theme) != Neon) return;
+        foreach ((string key, uint[] colours) in NeonBar)
+        {
+            switch (resources[key])
+            {
+                case SolidColorBrush when colours.Length == 1:
+                    resources[key] = Frozen(new SolidColorBrush(Argb(colours[0])));
+                    break;
+                case GradientBrush gradient when gradient.GradientStops.Count == colours.Length:
+                    GradientBrush copy = gradient.Clone();
+                    for (int i = 0; i < colours.Length; i++) copy.GradientStops[i].Color = Argb(colours[i]);
+                    resources[key] = Frozen(copy);
+                    break;
+                default:
+                    throw new InvalidOperationException($"The bar colour {key} does not match its brush in App.xaml.");
+            }
+        }
     }
 
     /// <summary>The back of the block board: in AMPLE Neon a night sky with the glow of the sunrise at its horizon (the bottom).</summary>
@@ -205,6 +290,8 @@ public static class StudioTheme
         for (int i = 0; i + 1 < stops.Length; i += 2) list.Add(new GradientStop(C((uint)stops[i]), stops[i + 1]));
         return Frozen(new LinearGradientBrush(list, new Point(0, 0), end));
     }
+
+    private static Color Argb(uint argb) => Color.FromArgb((byte)(argb >> 24), (byte)(argb >> 16), (byte)(argb >> 8), (byte)argb);
 
     private static Color C(uint rgb) => Color.FromRgb((byte)(rgb >> 16), (byte)(rgb >> 8), (byte)rgb);
 

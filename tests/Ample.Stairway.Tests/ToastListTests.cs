@@ -54,7 +54,7 @@ public sealed class ToastListTests
     {
         // the same case on the host itself: x, y, x, z drops the first x; with removal by text the list lost the second x too, and w then made four on screen
         Exception? failure = null;
-        Thread thread = new(() =>
+        WpfThread.Run(() =>
         {
             try
             {
@@ -68,9 +68,6 @@ public sealed class ToastListTests
                 failure = exception;
             }
         });
-        thread.SetApartmentState(ApartmentState.STA);
-        thread.Start();
-        thread.Join();
         if (failure is not null) throw new InvalidOperationException("The check on the STA thread failed.", failure);
     }
 

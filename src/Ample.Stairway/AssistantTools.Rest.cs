@@ -26,13 +26,11 @@ public sealed partial class AssistantTools
     public Func<AssistantSettings> Permissions { get; set; } = () => StudioSettings.Load(StudioSettings.DefaultPath).Assistant;
 
     /// <summary>Asks the person about one file outside the project (the tests answer themselves).</summary>
-    public Func<string, bool> ConfirmWrite { get; set; } = path => MessageBox.Show(
-        "The assistant wants to create this file outside your project:\n\n" + path + "\n\nCreate it?",
+    public Func<string, bool> ConfirmWrite { get; set; } = path => StudioMessage.Confirm(
+        null,
         "AMPLE: write outside the project?",
-        MessageBoxButton.YesNo,
-        MessageBoxImage.Warning,
-        MessageBoxResult.No,
-        MessageBoxOptions.DefaultDesktopOnly) == MessageBoxResult.Yes;
+        "The assistant wants to create this file outside your project:\n\n" + path + "\n\nCreate it?",
+        defaultIsNo: true, kind: StudioMessageKind.Warning);
 
     private static IEnumerable<JsonObject> RestTools() =>
     [

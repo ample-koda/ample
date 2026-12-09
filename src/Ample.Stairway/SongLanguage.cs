@@ -22,7 +22,17 @@ public sealed record CodeCompletion(string Label, string Kind, string Detail, st
 /// <param name="Title">The menu text.</param>
 /// <param name="NewText">The whole text after the change.</param>
 /// <param name="Preferred">Whether it is the safe first choice.</param>
-public sealed record CodeAction(string Title, string NewText, bool Preferred);
+public sealed record CodeAction(string Title, string NewText, bool Preferred)
+{
+    /// <summary>Gets the id of a line action (<c>notes.expand</c>, <see cref="LineAction.Id"/>), or null for a fix or a refactor.</summary>
+    public string? Id { get; init; }
+
+    /// <summary>Gets how many items a line action writes one to a line (the editor asks first above its limit).</summary>
+    public int Items { get; init; }
+
+    /// <summary>Gets the question the editor asks above its limit (<c>Expand 480 notes into 480 lines?</c>), or null.</summary>
+    public string? Question { get; init; }
+}
 
 /// <summary>
 /// The language help of the source editor (IntelliSense, hover, go to definition, find references, rename, quick fixes, format), answered in-process by the same
@@ -82,7 +92,8 @@ public sealed class SongLanguage(
         }
 
         while (start > 0 && IsWordChar(raw[start - 1])) start--;
-        IReadOnlyList<CompletionItem> items = Queries.CompletionAt(doc, spec, line, col, null, projectFiles?.Invoke());
+        BlockNode? around = doc.Blocks.LastOrDefault(b => b.Line <= line - 1 && (b.CloseLine < 0 || b.CloseLine >= line - 1));
+        IReadOnlyList<CompletionItem> items = Queries.CompletionAt(doc, StudioPlugins.SpecFor(spec, around), line, col, null, projectFiles?.Invoke());
         List<CodeCompletion> result = [];
         HashSet<string> seen = new(StringComparer.Ordinal);
         foreach (CompletionItem item in items)
@@ -119,6 +130,13 @@ public sealed class SongLanguage(
         if (Queries.HoverAt(doc, spec, line, col) is not { } markdown) return null;
         return DocTip.ForBlockType(markdown, (doc.Spec ?? spec).Templates) ?? DocTip.Read(markdown);
     }
+
+    /// <summary>Gives the details of the value at a place (title, rows and what Play plays), or null (<see cref="Queries.ValueDetailAt"/>).</summary>
+    /// <param name="text">The text.</param>
+    /// <param name="line">The line.</param>
+    /// <param name="col">The column.</param>
+    /// <returns>The details, or null.</returns>
+    public ValueDetail? ValueDetail(string text, int line, int col) => Queries.ValueDetailAt(Model(text), spec, line, col);
 
     /// <summary>Gives the call being typed and the parameter the caret is in (for the parameter help of a helper call).</summary>
     /// <param name="text">The text.</param>
@@ -267,6 +285,12 @@ public sealed class SongLanguage(
             // a call of a dynamic helper (a clock, a random choice) under the caret is written down as its value now, as the language server offers it
             EditResult callBake = Edits.BakeCallSite(doc, firstLine, caretCol, doc.ParsedAt);
             if (callBake.Ok && callBake.Edits.Count > 0) actions.Add(new CodeAction("Bake this call (" + callBake.Edits[0].NewText + ")", Edits.Apply(text, callBake.Edits), false));
+        }
+
+        // the line actions of the first line (expand or collapse notes, split a line): the same list as the language server (LineActions)
+        foreach (LineAction a in LineActions.At(text, firstLine - 1))
+        {
+            actions.Add(new CodeAction(a.Title, LineActions.Apply(text, a), false) { Id = a.Id, Items = a.Items, Question = a.Question });
         }
 
         BlockNode? block = doc.Blocks.FirstOrDefault(b => b.Line + 1 >= firstLine && b.Line + 1 <= lastLine && !b.Skipped);

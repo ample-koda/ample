@@ -82,7 +82,7 @@ public static class SongLogModel
     /// <param name="built">Whether a build has run.</param>
     public static string EmptyText(IReadOnlyList<LogEvent> events, bool built)
     {
-        if (!built) return "Build the song to see its log: assert, warn, log, debug and trace events of the last build show here.";
+        if (!built) return "No log: the song is not built";
         if (events.Count > 0) return "No event of the levels that are on.";
         return "The last build logged nothing. log, debug and trace are kept only at the log level info, debug or trace set in the song.";
     }

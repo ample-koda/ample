@@ -165,14 +165,11 @@ public sealed class KeyboardTests
     private static void RunSta(Action body)
     {
         Exception? failure = null;
-        Thread thread = new(() =>
+        WpfThread.Run(() =>
         {
             try { body(); }
             catch (Exception exception) { failure = exception; }
         });
-        thread.SetApartmentState(ApartmentState.STA);
-        thread.Start();
-        thread.Join();
         if (failure is not null) throw new InvalidOperationException("The check on the STA thread failed.", failure);
     }
 }

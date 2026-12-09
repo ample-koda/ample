@@ -35,7 +35,7 @@ public partial class MainWindow
     {
         if (ActiveSong is not { } song || session is not { } current)
         {
-            Status.Text = "Open a song to see what ample check would print.";
+            Status.Text = "No song open";
             return;
         }
 

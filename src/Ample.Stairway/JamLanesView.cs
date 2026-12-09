@@ -149,10 +149,10 @@ public sealed class JamLanesView : FrameworkElement
             StreamGeometry curve = new();
             using (StreamGeometryContext g = curve.Open())
             {
-                if (lane.Points is { Count: > 0 } points)
+                if (lane.Path is { Count: > 0 } points)
                 {
                     g.BeginFigure(new Point(left, YOf(points[0].Value)), false, false);
-                    foreach ((int bar, int value) in points) g.LineTo(new Point(XOfBar(bar), YOf(value)), true, false);
+                    foreach ((double bar, double value) in points) g.LineTo(new Point(XOfBar(bar), YOf(value)), true, false);
                     g.LineTo(new Point(w, YOf(points[^1].Value)), true, false);
                 }
                 else
@@ -172,7 +172,7 @@ public sealed class JamLanesView : FrameworkElement
         dc.DrawText(Label(sound is { } named ? named.Block : "sound", Dim), new Point(4, PartsHeight + 4));
         if (sound is null)
         {
-            dc.DrawText(Label("Build the song to see the sound of the block after this clip next to its notes.", Dim, 11), new Point(left + 8, PartsHeight + 14));
+            dc.DrawText(Label("No sound of the block after this clip", Dim, 11), new Point(left + 8, PartsHeight + 14));
         }
 
         if (lanes.Count == 0)

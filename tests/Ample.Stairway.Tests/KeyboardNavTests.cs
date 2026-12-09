@@ -51,4 +51,17 @@ public sealed class KeyboardNavTests
         Rect box = Board.Single(b => b.Item == from).Box;
         Assert.Equal(expected, KeyboardNav.Nearest(Board, box, direction));
     }
+
+    [Fact]
+    public void The_board_keeps_k_and_shift_k_and_l_stays_the_play_mode()
+    {
+        Assert.True(BoardKeys.Owns(System.Windows.Input.Key.K, System.Windows.Input.ModifierKeys.None));
+        Assert.True(BoardKeys.Owns(System.Windows.Input.Key.K, System.Windows.Input.ModifierKeys.Shift));
+        Assert.False(BoardKeys.Owns(System.Windows.Input.Key.K, System.Windows.Input.ModifierKeys.Control));
+        Assert.False(BoardKeys.Owns(System.Windows.Input.Key.L, System.Windows.Input.ModifierKeys.None));
+        KeyChord l = new(System.Windows.Input.Key.L, System.Windows.Input.ModifierKeys.None);
+        Assert.Equal("play-mode", KeyMap.CommandFor(new Dictionary<string, string>(), l)?.Id);   // L is the play mode everywhere, also on the board
+        KeyChord k = new(System.Windows.Input.Key.K, System.Windows.Input.ModifierKeys.None);
+        Assert.Null(KeyMap.CommandFor(new Dictionary<string, string>(), k));   // K is free
+    }
 }

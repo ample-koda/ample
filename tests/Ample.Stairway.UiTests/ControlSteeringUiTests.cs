@@ -28,7 +28,7 @@ public sealed class ControlSteeringUiTests
         Window chooser = Retry.WhileNull(() => studio.Main.ModalWindows.FirstOrDefault(w => w.Title == "Steer cutoff"), TimeSpan.FromSeconds(10), TimeSpan.FromMilliseconds(200)).Result
             ?? throw new TimeoutException("the control chooser did not open");
         chooser.FindFirstDescendant(studio.By.ByName("Steer"))!.Patterns.Invoke.Pattern.Invoke();
-        Assert.True(Retry.WhileFalse(() => studio.StatusText().Contains("lp cutoff is steered by sweep.", StringComparison.Ordinal), TimeSpan.FromSeconds(10),
+        UiAssert.True(Retry.WhileFalse(() => studio.StatusText().Contains("lp cutoff is steered by sweep.", StringComparison.Ordinal), TimeSpan.FromSeconds(10),
             TimeSpan.FromMilliseconds(200)).Result, studio.StatusText());
         studio.WaitForTab("song.amplet*");
     }

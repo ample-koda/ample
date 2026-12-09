@@ -19,6 +19,9 @@ namespace Ample.Stairway;
 public sealed class Knob : FrameworkElement
 {
     private const double Dial = 40;
+
+    /// <summary>The height the knob draws in: the name, the dial and the value box (a lower height cuts the value off).</summary>
+    public const double DrawnHeight = 18 + Dial + 8 + 17 + 3;
     private static readonly Typeface Face = new("Segoe UI");
     private readonly DispatcherTimer wheelCommit;
     private double value;
@@ -44,8 +47,8 @@ public sealed class Knob : FrameworkElement
         Decimals = Math.Clamp(decimals, 0, 4);
         Log = log && min > 0;
         this.value = committed = Snap(value);
-        Width = 64;
-        Height = 80;
+        Width = 72;
+        Height = 100;
         Focusable = true;
         FocusVisualStyle = null;
         Cursor = Cursors.SizeNS;
@@ -117,6 +120,25 @@ public sealed class Knob : FrameworkElement
         wheelCommit.Start();   // one change when the controller rests, as the wheel
     }
 
+    /// <summary>
+    /// Takes over a gesture from the knob it replaces (the panel was rebuilt while the mouse was down): the value the user holds, the drag in progress and the mouse capture.
+    /// The old knob no longer commits.
+    /// </summary>
+    /// <param name="held">The knob that was held.</param>
+    internal void TakeOver(Knob held)
+    {
+        ArgumentNullException.ThrowIfNull(held);
+        value = held.value;
+        committed = held.committed;
+        dragStart = held.dragStart;
+        dragFrom = held.dragFrom;
+        bool drag = held.dragging;
+        held.dragging = false;
+        if (drag && held.IsMouseCaptured) held.ReleaseMouseCapture();
+        InvalidateVisual();
+        if (drag) dragging = CaptureMouse();
+    }
+
     /// <summary>Sets the value and commits it as one gesture (UI Automation, a test).</summary>
     /// <param name="next">The value.</param>
     public void SetAndCommit(double next)
@@ -144,21 +166,22 @@ public sealed class Knob : FrameworkElement
         dc.DrawRectangle(Brushes.Transparent, null, new Rect(RenderSize));
         FormattedText name = new(Label, CultureInfo.CurrentCulture, FlowDirection.LeftToRight, Face, 10.5, muted, pixels) { MaxTextWidth = ActualWidth, Trimming = TextTrimming.CharacterEllipsis };
         dc.DrawText(name, new Point(Math.Max(0, (ActualWidth - name.Width) / 2), 0));
-        Point centre = new(ActualWidth / 2, 16 + (Dial / 2));
-        double radius = Dial / 2;
-        dc.DrawEllipse(Paint(0x2D, 0x2D, 0x30), new Pen(IsKeyboardFocused ? accent : Paint(0x3F, 0x3F, 0x46), 1), centre, radius, radius);
+        Point centre = new(ActualWidth / 2, 18 + (Dial / 2));
         double n = EffectMath.Normalize(value, Min, Max, Log);
-        Pen track = new(Paint(0x3F, 0x3F, 0x46), 3) { StartLineCap = PenLineCap.Round, EndLineCap = PenLineCap.Round };
-        Pen lit = new(IsEnabled ? accent : muted, 3) { StartLineCap = PenLineCap.Round, EndLineCap = PenLineCap.Round };
-        dc.DrawGeometry(null, track, Arc(centre, radius - 5, 0, 1));
-        if (n > 0.002) dc.DrawGeometry(null, lit, Arc(centre, radius - 5, 0, n));
-        double angle = Angle(n);
-        dc.DrawLine(new Pen(text, 2), centre, new Point(centre.X + (Math.Cos(angle) * (radius - 9)), centre.Y + (Math.Sin(angle) * (radius - 9))));
-        FormattedText shown = new(Text, CultureInfo.CurrentCulture, FlowDirection.LeftToRight, Face, 11, text, pixels)
-        {
-            MaxTextWidth = Math.Max(10, ActualWidth), Trimming = TextTrimming.CharacterEllipsis,
-        };
-        dc.DrawText(shown, new Point(Math.Max(0, (ActualWidth - shown.Width) / 2), 16 + Dial + 4));
+        Color glow = TryFindResource("Accent") is SolidColorBrush themed ? themed.Color : Color.FromRgb(0x00, 0x7A, 0xCC);
+        KnobControl.DrawKnob(dc, centre, (Dial / 2) - 2, IsEnabled ? n : 0, glow, IsKeyboardFocused);
+        double lcdWidth = Math.Min(ActualWidth - 2, 62), lcdTop = 18 + Dial + 8;
+        Rect lcd = new((ActualWidth - lcdWidth) / 2, lcdTop, lcdWidth, 17);
+        Skin.DrawInset(dc, lcd);
+        Brush lcdText = new SolidColorBrush(Color.FromRgb((byte)Math.Min(255, glow.R + 70), (byte)Math.Min(255, glow.G + 70), (byte)Math.Min(255, glow.B + 70)));
+        // one line in the box: a value wider than the box is drawn smaller (down to 8), never wrapped onto a second line under the box
+        FormattedText shown = new(Text, CultureInfo.CurrentCulture, FlowDirection.LeftToRight, new Typeface("Consolas"), 11, lcdText, pixels);
+        double room = Math.Max(10, lcd.Width - 4);
+        if (shown.Width > room) shown.SetFontSize(Math.Max(8, 11 * room / shown.Width));
+        shown.MaxTextWidth = room;
+        shown.MaxLineCount = 1;
+        shown.Trimming = TextTrimming.CharacterEllipsis;
+        dc.DrawText(shown, new Point(lcd.X + Math.Max(2, (lcd.Width - shown.Width) / 2), lcd.Y + 1));
         if (learnState is { Length: > 0 } learned)
         {
             // K3: the controller of the knob, or that it waits for one, in small letters over the top of the dial
@@ -382,7 +405,56 @@ public sealed class EffectPlot : FrameworkElement
         AutomationProperties.SetName(this, name);
         GotKeyboardFocus += (_, _) => InvalidateVisual();
         LostKeyboardFocus += (_, _) => InvalidateVisual();
+        // F9.1: the play bar follows the song while the plot is shown (20 times a second, drawn again only when it moved)
+        System.Windows.Threading.DispatcherTimer tick = new() { Interval = TimeSpan.FromMilliseconds(50) };
+        tick.Tick += (_, _) =>
+        {
+            double? x = PlayX?.Invoke();
+            if (x == shownPlayX) return;
+            shownPlayX = x;
+            InvalidateVisual();
+        };
+        Loaded += (_, _) => { if (PlayX is not null) tick.Start(); };
+        Unloaded += (_, _) => tick.Stop();
     }
+
+    private double? shownPlayX;
+    private readonly DrawingVisual overlay = new();
+
+    /// <summary>Gets how many times the overlay layer was drawn (a test counts it).</summary>
+    internal int OverlayDraws { get; private set; }
+
+    private bool overlayAdded;
+
+    /// <summary>Gets or sets what is drawn on a layer of its own over the plot, in view-box coordinates (it is drawn again by <see cref="RedrawOverlay"/> without the plot).</summary>
+    public Action<DrawingContext, EffectPlot>? Overlay { get; set; }
+
+    /// <summary>Draws only the overlay layer again (a meter that moves while the song plays; the rest of the plot is not drawn).</summary>
+    public void RedrawOverlay()
+    {
+        if (Overlay is null) return;
+        if (!overlayAdded)
+        {
+            AddVisualChild(overlay);
+            overlayAdded = true;
+        }
+
+        OverlayDraws++;
+        double scale = BoxWidth > 0 ? ActualWidth / BoxWidth : 1;
+        using DrawingContext dc = overlay.RenderOpen();
+        dc.PushTransform(new ScaleTransform(scale, scale));
+        Overlay(dc, this);
+        dc.Pop();
+    }
+
+    /// <inheritdoc/>
+    protected override int VisualChildrenCount => overlayAdded ? 1 : 0;
+
+    /// <inheritdoc/>
+    protected override Visual GetVisualChild(int index) => index == 0 && overlayAdded ? overlay : throw new ArgumentOutOfRangeException(nameof(index));
+
+    /// <summary>Gets or sets where the play bar is, in the plot's own units (null: not playing or outside the plot).</summary>
+    public Func<double?>? PlayX { get; set; }
 
     /// <summary>Gets the width of the view box.</summary>
     public double BoxWidth { get; }
@@ -470,7 +542,13 @@ public sealed class EffectPlot : FrameworkElement
             dc.DrawEllipse(Paint(0x00, 0x7A, 0xCC, 0x55), new Pen(on || ReferenceEquals(h, active) ? Paint(0xF1, 0xF1, 0xF1) : Paint(0x00, 0x7A, 0xCC), 2), at, 7, 7);
         }
 
+        if (shownPlayX is { } play && play >= 0 && play <= BoxWidth)
+        {
+            dc.DrawLine(new Pen(Paint(0xF1, 0xF1, 0xF1, 0xCC), 1.5), new Point(play, 0), new Point(play, BoxHeight));
+        }
+
         dc.Pop();
+        RedrawOverlay();
     }
 
     /// <inheritdoc/>

@@ -40,7 +40,7 @@ public static class FadeModel
         }
     }
 
-    /// <summary>A fade as text, numbers as short as they can be, seconds with an s.</summary>
+    /// <summary>A fade as text, numbers as short as they can be, with their unit (12s, 5 bars, 1 bar).</summary>
     /// <param name="spec">The fade.</param>
     /// <returns>The text.</returns>
     public static string Format(FadeSpec spec)
@@ -59,7 +59,7 @@ public static class FadeModel
     /// <returns>The text in its written form, or null.</returns>
     public static string? FromFields(bool fadeIn, string start, bool startSeconds, string length, bool lengthSeconds, string shape)
     {
-        string Pos(string value, bool seconds) => (value ?? string.Empty).Trim().Replace(',', '.') + (seconds ? "s" : string.Empty);
+        string Pos(string value, bool seconds) => Unit((value ?? string.Empty).Trim().Replace(',', '.'), seconds);
         FadeSpec? spec = Parse(Fades.Expression(fadeIn, Pos(start, startSeconds), Pos(length, lengthSeconds), shape));
         return spec is null ? null : Format(spec);
     }
@@ -98,5 +98,8 @@ public static class FadeModel
         return spec.In ? ShapeAmount(spec.Shape, p) : ShapeAmount(spec.Shape, 1 - p);
     }
 
-    private static string Position(FadePosition p) => Value(p) + (p.Seconds ? "s" : string.Empty);
+    private static string Position(FadePosition p) => Unit(Value(p), p.Seconds);
+
+    // a bare number of a fade is bars, and a bare number where two units are possible is the warning AMP2116: the editor writes the unit
+    private static string Unit(string value, bool seconds) => value + (seconds ? "s" : value == "1" ? " bar" : " bars");
 }

@@ -9,6 +9,8 @@ namespace Ample.Stairway.Playback;
 public sealed class SharedBranch
 {
     private readonly FuseChainVoice branch;
+    private int floatAsked;   // ample 2: a reader asked the branch for floats once (before anything plays)
+    private bool floats;   // the branch gives float bit patterns; a tap whose reader reads 16 bits rounds them
     private readonly object gate = new();
     private readonly int[] history;   // the last frames the branch gave, interleaved, as a ring
     private readonly int capacity;
@@ -115,6 +117,13 @@ public sealed class SharedBranch
     }
 
     /// <summary>One place that reads a shared branch, at its own song frame.</summary>
+    // the first reader that asks for floats asks the branch; every tap then knows what the branch gives
+    private bool AskFloat()
+    {
+        if (Interlocked.Exchange(ref floatAsked, 1) == 0) floats = branch.GiveFloat();
+        return floats;
+    }
+
     private sealed class TapInput(SharedBranch shared, bool first) : IFuseInput
     {
         private long frame;
@@ -139,8 +148,13 @@ public sealed class SharedBranch
             long at = Interlocked.Read(ref frame);
             int got = shared.Read(ref at, into, frames);
             Interlocked.Exchange(ref frame, at);
+            if (shared.floats && !wantsFloat && got > 0) FloatBits.Round(into[..(got * Channels)]);   // this reader reads 16 bits
             return got;
         }
+
+        private bool wantsFloat;
+
+        public bool GiveFloat() => wantsFloat = shared.AskFloat();
 
         public void ReadyNow()
         {

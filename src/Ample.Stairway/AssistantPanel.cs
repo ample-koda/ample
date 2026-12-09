@@ -626,8 +626,7 @@ public sealed class AssistantPanel : DockPanel
         foreach (AssistantApproval ask in next.Approvals)
         {
             StackPanel box = new() { Margin = new Thickness(8, 4, 8, 4) };
-            box.Children.Add(new TextBlock { Text = ask.CanProject ? "The assistant asks to write outside its copy:" : $"The assistant asks to run a {ask.Kind}:",
-                Foreground = WarningBrush, FontFamily = UiFont, FontSize = 12 });
+            box.Children.Add(new TextBlock { Text = ask.CanProject ? "The assistant asks to write outside its copy:" : $"The assistant asks to run a {ask.Kind}:", Foreground = WarningBrush, FontFamily = UiFont, FontSize = 12 });
             box.Children.Add(new TextBlock { Text = ask.Summary, Foreground = TextBrush, FontFamily = CodeFont, FontSize = 12, TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 2, 0, 4) });
             StackPanel buttons = new() { Orientation = Orientation.Horizontal };
             string id = ask.Id;
@@ -693,7 +692,7 @@ public sealed class AssistantPanel : DockPanel
         TextBlock head = new() { FontFamily = UiFont, FontSize = 12, Foreground = TextBrush, Cursor = Cursors.Hand };
         head.Inlines.Add(new Run(change.Status switch { "added" => "＋ ", "deleted" => "－ ", _ => "✎ " }) { Foreground = change.Status == "deleted" ? ErrorBrush : AddBrush });
         head.Inlines.Add(new Run(change.Path));
-        head.Inlines.Add(new Run($"   +{change.Added} −{change.Removed}") { Foreground = Muted, FontFamily = CodeFont, FontSize = 11 });
+        head.Inlines.Add(new Run($"   +{change.Added} -{change.Removed}") { Foreground = Muted, FontFamily = CodeFont, FontSize = 11 });
         TextBlock diff = new() { FontFamily = CodeFont, FontSize = 11, Foreground = Muted, Margin = new Thickness(14, 2, 0, 2) };
         foreach (string line in change.Diff.Split('\n').Take(400))
         {

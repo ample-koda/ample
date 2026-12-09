@@ -105,3 +105,14 @@ public static class KeyboardNav
         return -1;
     }
 }
+
+/// <summary>The keys the block board handles itself while it has the focus; a shortcut on the same keys waits for focus elsewhere (K is free; L stays the play mode).</summary>
+public static class BoardKeys
+{
+    /// <summary>Tells whether the board keeps a key: K and Shift+K go through the links of the chosen block.</summary>
+    /// <param name="key">The key.</param>
+    /// <param name="modifiers">The modifiers held.</param>
+    /// <returns>True when the board handles it.</returns>
+    public static bool Owns(System.Windows.Input.Key key, System.Windows.Input.ModifierKeys modifiers) =>
+        key == System.Windows.Input.Key.K && (modifiers & ~System.Windows.Input.ModifierKeys.Shift) == 0;
+}

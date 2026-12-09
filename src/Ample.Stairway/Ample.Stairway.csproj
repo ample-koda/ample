@@ -31,9 +31,18 @@
     <ServerGarbageCollection>true</ServerGarbageCollection>
     <ConcurrentGarbageCollection>true</ConcurrentGarbageCollection>
   </PropertyGroup>
+  <!-- A published Studio (install/msi/build-studio.ps1 publishes for win-x64) is compiled ahead of time: the start no longer waits for the JIT
+       (measured: board drawn at 1.5 s instead of 2.8 s, JIT 0.3 s instead of 1.3 s; the folder grows from 38 to 61 MB). A plain build stays as it is. -->
+  <PropertyGroup Condition="'$(RuntimeIdentifier)' != ''">
+    <PublishReadyToRun>true</PublishReadyToRun>
+  </PropertyGroup>
   <ItemGroup>
     <AssemblyMetadata Include="StairwayVersion" Value="$(StairwayVersion)" />
     <AssemblyMetadata Include="AmpleVersion" Value="$(Version)" />
+  </ItemGroup>
+  <ItemGroup>
+    <!-- spec/ (with spec/version.json) comes next to the program on publish, where StudioSession.FindAmpleRoot looks for it. Not on a build: a repo build must find the repo root (docs/, plugins/) above bin/. -->
+    <Content Include="../../spec/**" LinkBase="spec" CopyToOutputDirectory="Never" CopyToPublishDirectory="PreserveNewest" />
   </ItemGroup>
   <ItemGroup>
     <RuntimeHostConfigurationOption Include="System.GC.HeapCount" Value="4" />
@@ -42,9 +51,12 @@
   <ItemGroup>
     <InternalsVisibleTo Include="Ample.Stairway.Tests" />
     <Resource Include="../../install/msi/ample.ico" Link="ample.ico" />
-    <ProjectReference Include="../Ample.Engine/Ample.Engine.csproj" />
-    <ProjectReference Include="../Ample.Docs/Ample.Docs.csproj" />
-    <ProjectReference Include="../Ample.Plugins/Ample.Plugins.csproj" />
+    <EmbeddedResource Include="Plugins/Miauw/*.json" LogicalName="Ample.Stairway.Miauw.%(Filename)%(Extension)" />
+    <!-- Experimental is a switch of this project only: a test project that sets it on its reference to the Studio (AdditionalProperties)
+         would otherwise build the libraries a second time, at once and into the same obj folder as its other references (CS2012) -->
+    <ProjectReference Include="../Ample.Engine/Ample.Engine.csproj" GlobalPropertiesToRemove="Experimental" />
+    <ProjectReference Include="../Ample.Docs/Ample.Docs.csproj" GlobalPropertiesToRemove="Experimental" />
+    <ProjectReference Include="../Ample.Plugins/Ample.Plugins.csproj" GlobalPropertiesToRemove="Experimental" />
   </ItemGroup>
   <ItemGroup>
     <!-- W41: the signed-in client of a server's AMPLE, one copy with the Visual Studio extension (the https rule, the sign-in, the retries) -->
@@ -64,9 +76,20 @@
     <PackageReference Include="Dirkster.AvalonDock.Themes.VS2013" />
     <PackageReference Include="Dirkster.AvalonDock.Serializer.Xml" />
   </ItemGroup>
-  <!-- Perform (the decks, pads and stage) and Pulse are unfinished and left out of the first releases. Perform is not in this source tree; Pulse is compiled but cannot be reached
-       (Experimental.Enabled is false). The switch stays so a tree that has Perform builds the same way. -->
-  <Target Name="NoExperimentalHere" BeforeTargets="CoreCompile" Condition="'$(Experimental)' == 'true'">
-    <Error Text="Experimental=true needs the Perform sources, which are not part of this source tree." />
-  </Target>
+  <!-- Perform is not in every copy of the sources: where its folder is missing, Experimental builds without it. -->
+  <PropertyGroup Condition="'$(Experimental)' == 'true' And Exists('$(MSBuildThisFileDirectory)Performance/PerformanceWindow.cs')">
+    <DefineConstants>$(DefineConstants);EXPERIMENTAL</DefineConstants>
+  </PropertyGroup>
+  <!-- The scripted demos (MainWindow.Demo*.cs) are not in every copy of the sources; the calls to them build only where they are. -->
+  <PropertyGroup Condition="'$(Experimental)' == 'true' And Exists('$(MSBuildThisFileDirectory)MainWindow.Demo.cs')">
+    <DefineConstants>$(DefineConstants);STUDIO_DEMOS</DefineConstants>
+  </PropertyGroup>
+  <ItemGroup Condition="'$(Experimental)' != 'true'">
+    <!-- Perform: the decks, pads, stage and the scripted demo -->
+    <Compile Remove="Performance/**" />
+    <Compile Remove="MainWindow.Performance.cs" />
+    <Compile Remove="MainWindow.Demo.cs" />
+    <Compile Remove="MainWindow.DemoDj.cs" />
+    <Compile Remove="MainWindow.DemoDjShort.cs" />
+  </ItemGroup>
 </Project>

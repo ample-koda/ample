@@ -3,7 +3,7 @@ using NAudio.Wave;
 
 namespace Ample.Stairway.Tests;
 
-/// <summary>Protects take ownership and the WAV stream's synchronized position.</summary>
+/// <summary>Protects take ownership and the seek of the playback stream.</summary>
 public sealed class AudioStreamsTests
 {
     [Fact]
@@ -16,11 +16,11 @@ public sealed class AudioStreamsTests
     }
 
     [Fact]
-    public void The_locked_wave_stream_reads_from_the_requested_position()
+    public void The_playback_stream_reads_from_the_requested_position()
     {
         using MemoryStream bytes = new([1, 2, 3, 4]);
         using RawSourceWaveStream wave = new(bytes, new WaveFormat(8000, 8, 1));
-        using SynchronizedWaveStream locked = new(wave, new object());
+        using PlaybackStream locked = new(wave, new object());
         locked.Position = 2;
         byte[] result = new byte[2];
         Assert.Equal(2, locked.Read(result, 0, result.Length));

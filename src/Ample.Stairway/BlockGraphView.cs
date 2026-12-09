@@ -4,6 +4,7 @@ using System.Windows.Controls;
 using System.Windows.Controls.Primitives;
 using System.Windows.Input;
 using System.Windows.Media;
+using System.Windows.Threading;
 
 namespace Ample.Stairway;
 
@@ -77,6 +78,7 @@ public sealed partial class BlockGraphView : FrameworkElement
         (BadgeFace, 10.5, TextBrush),   // 8 the source button
         (new Typeface(new FontFamily("Segoe MDL2 Assets"), FontStyles.Normal, FontWeights.Normal, FontStretches.Normal), 11, Muted),   // 9 the pin of a pinned block
         (BadgeFace, 11, Frozen(new SolidColorBrush(StudioTheme.Rgb(0xF1, 0xF1, 0xF1)))),   // 10 the "i" of an information badge
+        (SmallFace, 8, Frozen(new SolidColorBrush(StudioTheme.Rgb(0x9D, 0x9D, 0x9D)))),   // 11 the value under a dial of a card's face
     ];
 
     private const int TitleStyle = 0, TypeStyle = 1, PortStyle = 2, TipStyle = 3, TipMutedStyle = 4, HintStyle = 5, BadgeStyle = 6, VersionStyle = 7, ButtonStyle = 8, PinStyle = 9;
@@ -318,7 +320,7 @@ public sealed partial class BlockGraphView : FrameworkElement
             return next is not null;
         }
 
-        if (key == Key.L && (mods & ~ModifierKeys.Shift) == 0)
+        if (BoardKeys.Owns(key, mods))
         {
             List<GraphLink> links = [.. graph.Links.Where(l => SelectedBlock is null || l.From == SelectedBlock || l.To == SelectedBlock)];
             if (links.Count == 0) return true;
@@ -451,6 +453,27 @@ public sealed partial class BlockGraphView : FrameworkElement
     /// <summary>Selects a block and brings it into view (a Ctrl+click on its name in the source editor).</summary>
     /// <param name="block">The block.</param>
     public void ShowBlock(string block) => ChooseBlock(block);
+
+    /// <summary>Adds a block to the chosen blocks (as Ctrl+click does), for UI Automation: a screen reader or a test chooses several blocks without keys.</summary>
+    /// <param name="block">The block.</param>
+    public void AddToSelection(string block)
+    {
+        if (!graph.Nodes.Any(n => n.Name == block)) return;
+        if (SelectedBlock is { } first) selected.Add(first);
+        selected.Add(block);
+        SelectedLink = null;
+        Select(SelectedBlock ?? block);
+        InvalidateVisual();
+    }
+
+    /// <summary>Takes a block out of the chosen blocks.</summary>
+    /// <param name="block">The block.</param>
+    public void RemoveFromSelection(string block)
+    {
+        selected.Remove(block);
+        if (SelectedBlock == block) Select(selected.Count > 0 ? SelectedBlocks.FirstOrDefault() : null);
+        InvalidateVisual();
+    }
 
     public void SelectBlock(string? block)
     {
@@ -709,7 +732,18 @@ public sealed partial class BlockGraphView : FrameworkElement
             if (dim) dc.Pop();
         }
 
-        if (zoom >= 0.55 && CardFace?.Invoke(node) is { Count: > 0 } face) DrawFace(dc, face, box, dpi);   // F5: the dials of a component's layout
+        if (zoom >= 0.55 && CardFace?.Invoke(node) is { Count: > 0 } face)
+        {
+            // F5: the dials of a component's layout; a dial being turned shows where the hand has it
+            if (dialTurn is { } t && t.Block == node.Name && t.Index < face.Count)
+            {
+                List<CardFaceItem> shown = [.. face];
+                shown[t.Index] = face[t.Index] with { Part = t.Part, Value = Stairway.CardFace.ValueAt(face[t.Index], t.Part) };
+                face = shown;
+            }
+
+            DrawFace(dc, face, box, dpi);
+        }
 
         // a block whose sound goes nowhere: an amber "!" at the right end of the header (it stays visible when zoomed far out)
         bool unheard = graph.UnconnectedBlocks.Contains(node.Name);
@@ -740,7 +774,7 @@ public sealed partial class BlockGraphView : FrameworkElement
         dc.DrawEllipse(null, node.Enabled ? PowerOn : PowerOff, new Point(power.X + (power.Width / 2), power.Y + (power.Height / 2)), 7, 7);
         if (!node.Enabled) dc.DrawLine(PowerOff, new Point(power.Left + 4, power.Bottom - 4), new Point(power.Right - 4, power.Top + 4));
         double room = w - 60 - (unheard ? (BadgeRadius * 2) + 6 : 0);
-        FormattedText title = Text(node.Name, TitleStyle, Math.Max(20, room), dpi);
+        FormattedText title = Text(node.Title.Length > 0 ? node.Title : node.Name, TitleStyle, Math.Max(20, room), dpi);
         dc.DrawText(title, new Point(p.X + ((w - title.WidthIncludingTrailingWhitespace) / 2), p.Y + ((BlockGraph.HeadHeight - title.Height) / 2)));
         // tool row: the type and the version on the left, the source button on the right
         double ty = p.Y + BlockGraph.HeadHeight + (BlockGraph.ToolbarHeight / 2);
@@ -792,11 +826,47 @@ public sealed partial class BlockGraphView : FrameworkElement
         if (!node.Enabled) dc.Pop();
     }
 
+    // F5.1: a dial of a card's face turned by a vertical drag (150 px is the whole turn); written as one change on release, Esc puts it back
+    private (string Block, int Index, double StartY, double StartPart, double Part)? dialTurn;
+
+    /// <summary>Raised when a dial on a card is let go at a new value (the block, the property and the value as text).</summary>
+    public event Action<string, string, string>? CardDialChanged;
+
+    // the dial of a card under a point (the same places DrawFace uses)
+    private (GraphNode Node, int Index, CardFaceItem Item)? DialAt(Point screen)
+    {
+        if (zoom < 0.55 || CardFace is null) return null;
+        Point b = ToBoard(screen);
+        for (int n = graph.Nodes.Count - 1; n >= 0; n--)
+        {
+            GraphNode node = graph.Nodes[n];
+            Point p = Where(node);
+            if (!new Rect(p.X, p.Y, BlockGraph.NodeWidth, node.Height).Contains(b)) continue;
+            IReadOnlyList<CardFaceItem> face = CardFace(node);
+            for (int i = 0; i < face.Count; i++)
+            {
+                if (face[i].Property.Length > 0 && FaceDialRect(face.Count, i, new Rect(p.X, p.Y, BlockGraph.NodeWidth, node.Height)).Contains(b)) return (node, i, face[i]);
+            }
+
+            return null;
+        }
+
+        return null;
+    }
+
+    private static Rect FaceDialRect(int count, int i, Rect box)
+    {
+        const double Dial = 9, Step = 34;
+        double left = box.X + ((box.Width - (count * Step)) / 2) + (Step / 2);
+        double y = box.Y + BlockGraph.HeadHeight + BlockGraph.ToolbarHeight + Dial + 4;
+        return new Rect(left + (i * Step) - (Step / 2), y - Dial - 2, Step, (Dial * 2) + 14);
+    }
+
     /// <summary>Gets or sets what gives the dials of a card's face (F5: the knobs and sliders of a component's layout), or null for none.</summary>
     public Func<GraphNode, IReadOnlyList<CardFaceItem>>? CardFace { get; set; }
 
     // F5: the face of a card: small dials in a row in the middle of the body, under the toolbar, each with its value
-    private static void DrawFace(DrawingContext dc, IReadOnlyList<CardFaceItem> face, Rect box, double dpi)
+    private void DrawFace(DrawingContext dc, IReadOnlyList<CardFaceItem> face, Rect box, double dpi)
     {
         const double Dial = 9, Step = 34;
         double width = face.Count * Step;
@@ -809,17 +879,12 @@ public sealed partial class BlockGraphView : FrameworkElement
             dc.DrawEllipse(FaceFill, ring, c, Dial, Dial);
             double angle = (-225 + (270 * face[i].Part)) * Math.PI / 180;
             dc.DrawLine(arc, c, new Point(c.X + (Math.Cos(angle) * (Dial - 2)), c.Y + (Math.Sin(angle) * (Dial - 2))));
-            FormattedText value = new(face[i].Value, System.Globalization.CultureInfo.InvariantCulture, FlowDirection.LeftToRight, FaceFace, 8, FaceText, dpi)
-            {
-                MaxTextWidth = Step - 2, MaxLineCount = 1, Trimming = TextTrimming.CharacterEllipsis,
-            };
+            FormattedText value = Text(face[i].Value, 11, Step - 2, dpi);   // the cached text: a card is drawn at every frame
             dc.DrawText(value, new Point(c.X - (value.WidthIncludingTrailingWhitespace / 2), c.Y + Dial + 1));
         }
     }
 
-    private static readonly Typeface FaceFace = new("Segoe UI");
     private static readonly Brush FaceFill = Frozen(new SolidColorBrush(StudioTheme.Rgb(0x2D, 0x2D, 0x30)));
-    private static readonly Brush FaceText = Frozen(new SolidColorBrush(StudioTheme.Rgb(0x9D, 0x9D, 0x9D)));
     private static readonly Pen FaceRing = Frozen(new Pen(new SolidColorBrush(StudioTheme.Rgb(0x55, 0x55, 0x5C)), 1));
     private static readonly Pen FaceArc = Frozen(new Pen(new SolidColorBrush(StudioTheme.Rgb(0x5F, 0xB3, 0xFF)), 1.6));
 
@@ -1039,14 +1104,14 @@ public sealed partial class BlockGraphView : FrameworkElement
         for (int i = 0; i < buttons.Length; i++)
         {
             (Rect box, string act) = buttons[i];
-            if (i == hoverButton || (act == "map" && ShowMiniMap)) dc.DrawRectangle(OverlayHover, null, new Rect(box.X + 1, box.Y + 1, box.Width - 2, box.Height - 2));
+            if (i == hoverButton || (act == "map" && ShowMiniMap) || (act == "lights" && LightsOn)) dc.DrawRectangle(OverlayHover, null, new Rect(box.X + 1, box.Y + 1, box.Width - 2, box.Height - 2));
             if (i > 0) dc.DrawRectangle(HeadLine, null, new Rect(box.X, box.Y + 4, 1, box.Height - 8));
             string label = act switch
             {
-                "-" => "−",
-                "+" => "+",
+                "-" or "+" => act,
                 "fit" => "Fit",
                 "map" => "Map",
+                "lights" => "Lights",
                 _ => (zoom * 100).ToString("0", CultureInfo.InvariantCulture) + "%",
             };
             FormattedText text = Text(label, TipStyle, box.Width, dpi);
@@ -1054,12 +1119,15 @@ public sealed partial class BlockGraphView : FrameworkElement
         }
     }
 
-    private (Rect Box, string Act)[] ZoomButtons()
+    private (Rect Box, string Act)[] ZoomButtons() => ZoomBar(ActualWidth, ActualHeight);
+
+    /// <summary>The buttons of the zoom bar at the lower right of a board of this size, in the order of the web (Map, Lights, Fit).</summary>
+    internal static (Rect Box, string Act)[] ZoomBar(double width, double height)
     {
-        if (ActualWidth < 200 || ActualHeight < 80) return [];
-        double[] widths = [28, 52, 28, 40, 44];
-        string[] acts = ["-", "100", "+", "fit", "map"];
-        double h = 24, y = ActualHeight - 12 - h, x = ActualWidth - 12 - widths.Sum();
+        if (width < 200 || height < 80) return [];
+        double[] widths = [28, 52, 28, 44, 52, 40];
+        string[] acts = ["-", "100", "+", "map", "lights", "fit"];
+        double h = 24, y = height - 12 - h, x = width - 12 - widths.Sum();
         (Rect, string)[] result = new (Rect, string)[widths.Length];
         for (int i = 0; i < widths.Length; i++)
         {
@@ -1071,35 +1139,66 @@ public sealed partial class BlockGraphView : FrameworkElement
     }
 
     private IReadOnlyList<(string Title, IReadOnlyList<string> Members)> groupFrames = [];
+    private IReadOnlyList<string> groupIds = [];
     private static readonly Brush GroupFill = Frozen(new SolidColorBrush(StudioTheme.Argb(0x22, 0xF0, 0xC8, 0x69)));
     private static readonly Pen GroupEdge = Frozen(new Pen(new SolidColorBrush(StudioTheme.Argb(0x99, 0xF0, 0xC8, 0x69)), 1.5) { DashStyle = DashStyles.Dash });
 
     /// <summary>Sets the groups the board shows as a frame with a title around their blocks (view data, never in the song); one redraw.</summary>
     /// <param name="frames">The title (with its lines) and the blocks of each group.</param>
-    public void SetGroups(IReadOnlyList<(string Title, IReadOnlyList<string> Members)> frames)
+    /// <param name="ids">The id of each group (same order), for opening one with a double-click on its title strip; null when the frames cannot be opened.</param>
+    public void SetGroups(IReadOnlyList<(string Title, IReadOnlyList<string> Members)> frames, IReadOnlyList<string>? ids = null)
     {
         groupFrames = frames ?? throw new ArgumentNullException(nameof(frames));
+        groupIds = ids ?? [];
         InvalidateVisual();
     }
 
     /// <summary>Gets the group frames as they show (for a test).</summary>
     public IReadOnlyList<(string Title, IReadOnlyList<string> Members)> GroupFrames => groupFrames;
 
+    /// <summary>Raised when the title strip of a group frame is dragged: the new place of every block of the group (B4; one change for the song, so one Undo).</summary>
+    public event Action<IReadOnlyList<(string Name, double X, double Y)>>? BlocksMoved;
+
+    /// <summary>Raised when the title strip of a group frame is double-clicked: the id of the group (B4).</summary>
+    public event Action<string>? GroupOpened;
+
+    // the frame around the blocks of a group (null when none of them is on the board)
+    private Rect? FrameOf(IReadOnlyList<string> members)
+    {
+        Rect? around = null;
+        foreach (string m in members)
+        {
+            if (!derived.ByName.TryGetValue(m, out GraphNode? n)) continue;
+            Rect card = new(Where(n), new Size(BlockGraph.NodeWidth, n.Height));
+            around = around is { } r ? Rect.Union(r, card) : card;
+        }
+
+        return around is { } box ? new Rect(box.X - 16, box.Y - 40, box.Width + 32, box.Height + 56) : null;
+    }
+
+    // the group whose title strip (the top 36 units of its frame) is at this screen point; -1 when none
+    private int GroupStripAt(Point screen)
+    {
+        Point b = ToBoard(screen);
+        for (int i = groupFrames.Count - 1; i >= 0; i--)
+        {
+            if (FrameOf(groupFrames[i].Members) is { } f && new Rect(f.X, f.Y, f.Width, 36).Contains(b)) return i;
+        }
+
+        return -1;
+    }
+
+    /// <summary>Gets where the title strip of a group frame is on the screen (for a test), or null.</summary>
+    /// <param name="index">The frame, in the order of <see cref="GroupFrames"/>.</param>
+    public Point? GroupStripPoint(int index) =>
+        index >= 0 && index < groupFrames.Count && FrameOf(groupFrames[index].Members) is { } f ? FromBoard(new Point(f.X + 20, f.Y + 18)) : null;
+
     // a frame around the blocks of each group, with its title above them
     private void DrawGroupFrames(DrawingContext dc, Dictionary<string, GraphNode> byName, double dpi)
     {
         foreach ((string title, IReadOnlyList<string> members) in groupFrames)
         {
-            Rect? around = null;
-            foreach (string m in members)
-            {
-                if (!byName.TryGetValue(m, out GraphNode? n)) continue;
-                Rect card = new(Where(n), new Size(BlockGraph.NodeWidth, n.Height));
-                around = around is { } r ? Rect.Union(r, card) : card;
-            }
-
-            if (around is not { } box) continue;
-            Rect frame = new(box.X - 16, box.Y - 40, box.Width + 32, box.Height + 56);
+            if (FrameOf(members) is not { } frame) continue;
             dc.DrawRoundedRectangle(GroupFill, GroupEdge, frame, 10, 10);
             // the title sits at the right of the frame: the breadcrumb of the board (song name) is drawn at the top left of the view and would cover it
             FormattedText label = Text(title, TypeStyle, Math.Max(60, frame.Width - 16), dpi);
@@ -1124,6 +1223,12 @@ public sealed partial class BlockGraphView : FrameworkElement
 
     /// <summary>Raised when the person switches the minimap with the Map button (so the setting is kept).</summary>
     public static event Action<bool>? MiniMapSwitched;
+
+    /// <summary>Gets or sets whether the play lights are on (the Lights button of the zoom bar and the setting "Play lights").</summary>
+    public static bool LightsOn { get; set; } = true;
+
+    /// <summary>Raised when the person switches the play lights with the Lights button (so the setting is kept).</summary>
+    public static event Action<bool>? LightsSwitched;
 
     /// <summary>Gets or sets whether the minimap shows at the lower right of the board, above the zoom bar (as on the web).</summary>
     public bool ShowMiniMap
@@ -1235,6 +1340,59 @@ public sealed partial class BlockGraphView : FrameworkElement
 
     private int CrumbAt(Point screen) => crumbBoxes.FindIndex(r => r.Contains(screen));
 
+    /// <summary>The tooltip of a button of the zoom bar.</summary>
+    internal static string ZoomTip(string act) => act switch
+    {
+        "-" => "Zoom out",
+        "+" => "Zoom in",
+        "fit" => "Fit the board (F)",
+        "map" => "Mini map",
+        "lights" => "Play lights",
+        _ => "Zoom to 100%",
+    };
+
+    private ToolTip? zoomTip;
+    private DispatcherTimer? zoomTipDelay;
+    private int zoomTipButton = -1;
+
+    /// <summary>Gets the tooltip of the zoom bar while it is open (for a test).</summary>
+    internal ToolTip? OpenZoomTip => zoomTip is { IsOpen: true } open ? open : null;
+
+    // the bar is drawn, so no element carries a tooltip: the hover on a button opens one after the hover time, placed by the shared rule
+    // (TipPlacement: never over the button; the bar is at the bottom, so it goes above), and a move off the button closes it
+    private void ShowZoomTip(int button)
+    {
+        zoomTipButton = button;
+        zoomTipDelay?.Stop();
+        if (zoomTip is { IsOpen: true }) zoomTip.IsOpen = false;
+        if (button < 0) return;
+        if (zoomTipDelay is null)
+        {
+            zoomTipDelay = new DispatcherTimer(DispatcherPriority.Normal, Dispatcher) { Interval = TimeSpan.FromMilliseconds(ToolTipService.GetInitialShowDelay(this)) };
+            zoomTipDelay.Tick += (_, _) => OpenZoomTipNow();
+        }
+
+        zoomTipDelay.Start();
+    }
+
+    private void OpenZoomTipNow()
+    {
+        zoomTipDelay?.Stop();
+        (Rect Box, string Act)[] buttons = ZoomButtons();
+        if (zoomTipButton < 0 || zoomTipButton >= buttons.Length || PresentationSource.FromVisual(this) is null) return;
+        (Rect box, string act) = buttons[zoomTipButton];
+        zoomTip ??= new ToolTip { Placement = PlacementMode.Relative, PlacementTarget = this };
+        zoomTip.Content = ZoomTip(act);
+        zoomTip.Measure(new Size(double.PositiveInfinity, double.PositiveInfinity));
+        Size want = zoomTip.DesiredSize;   // before its first opening a tip may not measure: a safe size keeps it off the button
+        if (want.Height < 1) want = new Size(Math.Max(want.Width, 7 * ZoomTip(act).Length + 16), 26);
+        TipBox token = new(box.Left, box.Top, box.Right, box.Bottom);
+        TipPlace place = TipCallers.ZoomBar(want.Width, want.Height, box.Top, box.Bottom, token, new TipBox(0, 0, ActualWidth, ActualHeight));
+        zoomTip.HorizontalOffset = place.Left;
+        zoomTip.VerticalOffset = place.Top;
+        zoomTip.IsOpen = true;
+    }
+
     private int ZoomButtonAt(Point screen)
     {
         (Rect Box, string Act)[] buttons = ZoomButtons();
@@ -1246,8 +1404,14 @@ public sealed partial class BlockGraphView : FrameworkElement
     {
         (Rect Box, string Act)[] buttons = ZoomButtons();
         if (index < 0 || index >= buttons.Length) return;
+        RunZoomAct(buttons[index].Act);
+    }
+
+    /// <summary>Runs a button of the zoom bar by its act.</summary>
+    internal void RunZoomAct(string act)
+    {
         Point centre = new(ActualWidth / 2, ActualHeight / 2);
-        switch (buttons[index].Act)
+        switch (act)
         {
             case "-": ZoomTo(zoom / 1.25, centre); break;
             case "+": ZoomTo(zoom * 1.25, centre); break;
@@ -1255,6 +1419,11 @@ public sealed partial class BlockGraphView : FrameworkElement
             case "map":
                 ShowMiniMap = !ShowMiniMap;
                 MiniMapSwitched?.Invoke(ShowMiniMap);
+                break;
+            case "lights":
+                LightsOn = !LightsOn;
+                InvalidateVisual();
+                LightsSwitched?.Invoke(LightsOn);
                 break;
             default: ZoomTo(1, centre); break;
         }
@@ -1330,6 +1499,15 @@ public sealed partial class BlockGraphView : FrameworkElement
             return;
         }
 
+        if (e.ChangedButton == MouseButton.Left && e.ClickCount == 1 && DialAt(at) is { } dial)
+        {
+            ChooseBlock(dial.Node.Name);
+            dialTurn = (dial.Node.Name, dial.Index, at.Y, dial.Item.Part, dial.Item.Part);
+            CaptureMouse();
+            e.Handled = true;
+            return;
+        }
+
         if (e.ChangedButton == MouseButton.Left && CardButtonAt(at) is { } pressed)
         {
             ChooseBlock(pressed.Node.Name);
@@ -1371,6 +1549,25 @@ public sealed partial class BlockGraphView : FrameworkElement
         {
             rightDown = at;
             panFrom = at;
+        }
+        else if (e.ChangedButton == MouseButton.Left && HitTest(at) is null && GroupStripAt(at) is var strip and >= 0)
+        {
+            // B4: the title strip of a group frame takes the whole group along (a double-click goes inside)
+            if (e.ClickCount == 2 && strip < groupIds.Count)
+            {
+                GroupOpened?.Invoke(groupIds[strip]);
+                e.Handled = true;
+                return;
+            }
+
+            List<string> members = [.. groupFrames[strip].Members.Where(derived.ByName.ContainsKey)];
+            SelectedLink = null;
+            selected.Clear();
+            selected.UnionWith(members);
+            Select(members.FirstOrDefault());
+            Dictionary<string, Point> starts = new(StringComparer.Ordinal);
+            foreach (string m in members.Where(m => !pins.Contains(m))) starts[m] = Where(derived.ByName[m]);
+            if (starts.Count > 0) dragging = new DragState(ToBoard(at), at, starts.Keys.First(), starts) { Group = true };
         }
         else if (e.ChangedButton == MouseButton.Left && HitTest(at) is { } hit)
         {
@@ -1430,6 +1627,14 @@ public sealed partial class BlockGraphView : FrameworkElement
     /// <inheritdoc/>
     protected override void OnMouseMove(MouseEventArgs e)
     {
+        if (dialTurn is { } turn)
+        {
+            double part = Math.Clamp(turn.StartPart + ((turn.StartY - e.GetPosition(this).Y) / 150), 0, 1);
+            dialTurn = turn with { Part = part };
+            InvalidateVisual();
+            return;
+        }
+
         if (miniDragging)
         {
             CentreFromMini(e.GetPosition(this));
@@ -1484,6 +1689,17 @@ public sealed partial class BlockGraphView : FrameworkElement
         }
     }
 
+    /// <summary>For a test: drags a card with the mouse path of the board (no real input), from a point of the view to another, without letting go.</summary>
+    /// <param name="block">The block whose card is grabbed.</param>
+    /// <param name="from">Where it is grabbed, in the view.</param>
+    /// <param name="to">Where the mouse is now, in the view.</param>
+    internal void DragCardForTest(string block, Point from, Point to)
+    {
+        GraphNode node = graph.Nodes.First(n => n.Name == block);
+        DragState d = new(ToBoard(from), from, block, new Dictionary<string, Point>(StringComparer.Ordinal) { [block] = Where(node) });
+        DragTo(d, to);
+    }
+
     /// <summary>Moves the dragged blocks with the mouse: the grabbed block snaps to the grid (unless Alt is held) and the others keep their distance to it.</summary>
     private void DragTo(DragState d, Point at)
     {
@@ -1516,6 +1732,21 @@ public sealed partial class BlockGraphView : FrameworkElement
     /// <inheritdoc/>
     protected override void OnMouseUp(MouseButtonEventArgs e)
     {
+        if (dialTurn is { } turned)
+        {
+            dialTurn = null;
+            ReleaseMouseCapture();
+            if (Math.Abs(turned.Part - turned.StartPart) > 0.0001 && derived.ByName.TryGetValue(turned.Block, out GraphNode? node)
+                && CardFace?.Invoke(node) is { } face && turned.Index < face.Count)
+            {
+                CardDialChanged?.Invoke(turned.Block, face[turned.Index].Property, Stairway.CardFace.ValueAt(face[turned.Index], turned.Part));
+            }
+
+            InvalidateVisual();
+            e.Handled = true;
+            return;
+        }
+
         if (miniDragging)
         {
             miniDragging = false;
@@ -1568,7 +1799,8 @@ public sealed partial class BlockGraphView : FrameworkElement
                 }
             }
 
-            foreach ((string name, Point place) in changes) BlockMoved?.Invoke(name, place.X, place.Y);
+            if (drag.Group) BlocksMoved?.Invoke([.. changes.Select(c => (c.Name, c.Place.X, c.Place.Y))]);
+            else foreach ((string name, Point place) in changes) BlockMoved?.Invoke(name, place.X, place.Y);
         }
         else if (drag is { Started: false, Additive: false } && selected.Count > 1)
         {
@@ -1594,6 +1826,12 @@ public sealed partial class BlockGraphView : FrameworkElement
     protected override void OnLostMouseCapture(MouseEventArgs e)
     {
         base.OnLostMouseCapture(e);
+        if (dialTurn is not null)
+        {
+            dialTurn = null;   // taken away mid-turn: the dial goes back, nothing is written
+            InvalidateVisual();
+        }
+
         if (linking is null && dragging is null && marquee is null && panFrom is null) return;   // a normal release (state already cleared)
         if (dragging is not null) moved = [];   // capture taken away mid-drag: the blocks go back
         linking = null;
@@ -1614,6 +1852,7 @@ public sealed partial class BlockGraphView : FrameworkElement
         hoverPort = null;
         hoverBadge = null;
         hoverButton = -1;
+        ShowZoomTip(-1);
         Cursor = null;
         InvalidateVisual();
     }
@@ -1621,6 +1860,15 @@ public sealed partial class BlockGraphView : FrameworkElement
     /// <inheritdoc/>
     protected override void OnKeyDown(KeyEventArgs e)
     {
+        if (dialTurn is not null && e.Key == Key.Escape)
+        {
+            dialTurn = null;
+            ReleaseMouseCapture();
+            InvalidateVisual();
+            e.Handled = true;
+            return;
+        }
+
         ModifierKeys mods = Keyboard.Modifiers;
         Point centre = new(ActualWidth / 2, ActualHeight / 2);
         if (dragging is { } drag && e.Key == Key.System && e.SystemKey is Key.LeftAlt or Key.RightAlt)
@@ -1688,7 +1936,8 @@ public sealed partial class BlockGraphView : FrameworkElement
         foreach (string name in order) BlockRemoveRequested?.Invoke(name);
     }
 
-    private void UpdateHover(Point at)
+    /// <summary>The hover of the pointer at a point of the board (the mouse move of the board runs it).</summary>
+    internal void UpdateHover(Point at)
     {
         int button = ZoomButtonAt(at);
         (string Block, string Port, bool Output)? port = null;
@@ -1702,6 +1951,7 @@ public sealed partial class BlockGraphView : FrameworkElement
 
         (string Block, string Button)? card = button < 0 && port is null && CardButtonAt(at) is { } c ? (c.Node.Name, c.Button) : null;
         if (button == hoverButton && block == hoverBlock && port == hoverPort && badge == hoverBadge && card == hoverButton2) return;
+        if (button != hoverButton) ShowZoomTip(button);
         hoverButton = button;
         hoverBlock = block;
         hoverPort = port;
@@ -1713,6 +1963,9 @@ public sealed partial class BlockGraphView : FrameworkElement
 
     /// <summary>The person asks Koda about the block of the context menu (it is selected).</summary>
     public event Action? AskKodaRequested;
+
+    /// <summary>Gets or sets what the menu of a collapsed group card holds (B4: expand, open, rename, ungroup).</summary>
+    public Func<GraphNode, IEnumerable<(string Header, string Gesture, Action Run)>>? GroupCardItems { get; set; }
 
     private void OpenContextMenu(Point at)
     {
@@ -1727,6 +1980,12 @@ public sealed partial class BlockGraphView : FrameworkElement
             SelectedLink = null;
             Select(node.Name);
             InvalidateVisual();
+            if (node.Type == BlockGraph.GroupCardType)
+            {
+                ShowMenu([.. GroupCardItems?.Invoke(node) ?? []]);   // B4: a collapsed group has its own menu, no block commands
+                return;
+            }
+
             int count = selected.Count;
             (string Header, string Gesture, Action Run)[] items =
             [
@@ -1951,6 +2210,8 @@ public sealed partial class BlockGraphView : FrameworkElement
         return null;
     }
 
+    private Point FromBoard(Point board) => new((board.X * zoom) + panX, (board.Y * zoom) + panY);
+
     private Point ToBoard(Point screen) => new((screen.X - panX) / zoom, (screen.Y - panY) / zoom);
 
     private Point ToScreen(Point board) => new((board.X * zoom) + panX, (board.Y * zoom) + panY);
@@ -2156,6 +2417,9 @@ public sealed partial class BlockGraphView : FrameworkElement
 
         /// <summary>Gets whether Ctrl or Shift was held when the drag began (then a plain click keeps the rest of the selection).</summary>
         public bool Additive { get; init; }
+
+        /// <summary>Gets whether the whole group is dragged by its title strip (its blocks move as one change).</summary>
+        public bool Group { get; init; }
     }
 
     // ---- for an overlay that follows the board (the play lights, BoardLightsLayer) ----

@@ -8,7 +8,8 @@
     <PackageReference Include="Microsoft.NET.Test.Sdk" />
     <PackageReference Include="xunit" />
     <PackageReference Include="xunit.runner.visualstudio" PrivateAssets="all" />
-    <ProjectReference Include="../../src/Ample.Stairway/Ample.Stairway.csproj" />
+    <!-- the tests cover Perform too, so the Studio is built with it (src/Ample.Stairway/Experimental.cs) -->
+    <ProjectReference Include="../../src/Ample.Stairway/Ample.Stairway.csproj" AdditionalProperties="Experimental=true" />
     <!-- W41: the remote Fuse tests start an AMPLE server in this process -->
     <ProjectReference Include="../../src/Ample.Server/Ample.Server.csproj" />
     <Compile Include="..\Ample.Audio.Tests\Instruments\Sf2Fixture.cs" Link="Shared\Sf2Fixture.cs" />

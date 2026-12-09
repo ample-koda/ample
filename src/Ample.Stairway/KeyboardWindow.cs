@@ -96,7 +96,7 @@ public sealed class KeyboardWindow : Window
         lower.Click += (_, _) => Octave(-1);
         Button higher = NeonParts.Small("▶", "Keyboard octave up", "Octave up");
         higher.Click += (_, _) => Octave(1);
-        Button fewer = NeonParts.Small("−", "Fewer keys", "Fewer keys: bigger keys");
+        Button fewer = NeonParts.Small("-", "Fewer keys", "Fewer keys: bigger keys");
         fewer.Click += (_, _) => Zoom(false);
         Button more = NeonParts.Small("+", "More keys", "More keys: smaller keys");
         more.Click += (_, _) => Zoom(true);
@@ -315,7 +315,7 @@ public sealed class KeyboardWindow : Window
             if (hold.IsChecked != true) LetGoOfHeld();
         };
         extras.Children.Add(hold);
-        Button down = NeonParts.Small("−", "Transpose down", "Transpose down a semitone");
+        Button down = NeonParts.Small("-", "Transpose down", "Transpose down a semitone");
         down.Click += (_, _) => TransposeBy(-1);
         Button up = NeonParts.Small("+", "Transpose up", "Transpose up a semitone");
         up.Click += (_, _) => TransposeBy(1);

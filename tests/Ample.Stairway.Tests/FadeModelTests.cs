@@ -8,7 +8,7 @@ public sealed class FadeModelTests
     [Fact]
     public void The_fields_make_a_fade_text_the_engine_reads_and_a_bad_field_makes_none()
     {
-        Assert.Equal("fadeout(9, 4, equal)", FadeModel.FromFields(false, "9", false, "4", false, "equal"));
+        Assert.Equal("fadeout(9 bars, 4 bars, equal)", FadeModel.FromFields(false, "9", false, "4", false, "equal"));
         Assert.Equal("fadein(12.5s, 0.5s, lin)", FadeModel.FromFields(true, "12,5", true, "0.5", true, "lin"));
         Assert.Null(FadeModel.FromFields(true, "0", false, "2", false, "lin"));   // a bar position starts at 1
         Assert.Null(FadeModel.FromFields(true, "5", false, "0", false, "lin"));   // a length above zero
@@ -20,7 +20,8 @@ public sealed class FadeModelTests
     public void A_fade_text_is_read_and_written_back_in_its_short_form()
     {
         FadeSpec spec = FadeModel.Parse("fadeout(33, 4.50)")!;
-        Assert.Equal("fadeout(33, 4.5, lin)", FadeModel.Format(spec));
+        Assert.Equal("fadeout(33 bars, 4.5 bars, lin)", FadeModel.Format(spec));
+        Assert.Equal("fadein(1 bar, 1 bar, lin)", FadeModel.Format(FadeModel.Parse("fadein(1, 1 bar)")!));
         Assert.Equal("4.5", FadeModel.Value(spec.Length));
         Assert.Null(FadeModel.Parse("0.5"));
         Assert.Null(FadeModel.Parse("fadeout(33)"));

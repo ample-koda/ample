@@ -25,14 +25,11 @@ public sealed class BoardAutomationTests
     private static void OnSta(Action body)
     {
         Exception? failure = null;
-        Thread thread = new(() =>
+        WpfThread.Run(() =>
         {
             try { body(); }
             catch (Exception exception) { failure = exception; }
         });
-        thread.SetApartmentState(ApartmentState.STA);
-        thread.Start();
-        thread.Join();
         if (failure is not null) throw new InvalidOperationException("The check on the STA thread failed.", failure);
     }
 
@@ -67,5 +64,30 @@ public sealed class BoardAutomationTests
         item.RemoveFromSelection();
         Assert.Null(board.SelectedBlock);
         Assert.Empty(list.GetSelection());
+    });
+
+    // a screen reader or a UI test chooses several blocks without Ctrl+A (the group test of the VM run, B4)
+    [Fact]
+    public void Cards_added_to_the_selection_are_all_chosen_and_one_can_be_taken_out() => OnSta(() =>
+    {
+        BlockGraphView board = new();
+        board.Show(Graph("reverb a {\n  mix 25\n}\n\nreverb b {\n  mix 30\n}\n\nreverb c {\n  mix 35\n}\n"));
+        AutomationPeer peer = UIElementAutomationPeer.CreatePeerForElement(board);
+        ISelectionItemProvider Item(string name) =>
+            (ISelectionItemProvider)(peer.GetChildren() ?? []).Single(c => c.GetName() == name).GetPattern(PatternInterface.SelectionItem)!;
+        ISelectionProvider list = (ISelectionProvider)peer.GetPattern(PatternInterface.Selection)!;
+        Assert.True(list.CanSelectMultiple);
+        Item("a").AddToSelection();
+        Item("b").AddToSelection();
+        Assert.Equal(["a", "b"], board.SelectedBlocks);
+        Assert.Equal("a", board.SelectedBlock);
+        Assert.Equal(2, list.GetSelection().Length);
+        Assert.True(Item("b").IsSelected);
+        Assert.False(Item("c").IsSelected);
+        Item("a").RemoveFromSelection();
+        Assert.Equal(["b"], board.SelectedBlocks);
+        Assert.Equal("b", board.SelectedBlock);
+        Item("c").Select();   // a plain choice keeps one block, as a click does
+        Assert.Equal(["c"], board.SelectedBlocks);
     });
 }

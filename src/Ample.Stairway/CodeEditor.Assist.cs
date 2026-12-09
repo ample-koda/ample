@@ -87,18 +87,18 @@ public sealed partial class CodeEditor
             case "go-definition": GoToDefinition(); return true;
             case "find-references": FindReferences(); return true;
             case "rename": StartRename(); return true;
-            case "quick-actions": ShowActions(); return true;
+            case "quick-actions" or "quick-actions-alt": ShowActions(); return true;
             case "format": FormatDocument(); return true;
             case "show-on-board": FollowLink(editor.CaretOffset); return true;
             case "suppress-here" or "ignore-session":
-            {
-                (int line, _) = Caret();
-                List<Diagnostic> quiet = QuietProblems(line, line);
-                if (quiet.Count == 0) { AssistStatus?.Invoke("No warning or note on this line."); return true; }
-                if (id == "suppress-here") SuppressHere(line, quiet);
-                else foreach (Diagnostic d in quiet) IgnoreRequested?.Invoke(d);
-                return true;
-            }
+                {
+                    (int line, _) = Caret();
+                    List<Diagnostic> quiet = QuietProblems(line, line);
+                    if (quiet.Count == 0) { AssistStatus?.Invoke("No warning or note on this line."); return true; }
+                    if (id == "suppress-here") SuppressHere(line, quiet);
+                    else foreach (Diagnostic d in quiet) IgnoreRequested?.Invoke(d);
+                    return true;
+                }
 
             case "show-ignored": ShowIgnoredRequested?.Invoke(); return true;
             case "check-output": CheckOutputRequested?.Invoke(); return true;
@@ -157,7 +157,134 @@ public sealed partial class CodeEditor
         area.TextView.MouseLeave += (_, _) => UpdateLinkHover(null);
         ContextMenu menu = new() { FontFamily = UiFont, FontSize = 12 };   // the menu in the font of the Studio, not of the code
         editor.ContextMenu = menu;
-        menu.Opened += (_, _) => FillContextMenu(menu);
+        editor.ContextMenuOpening += (_, e) =>
+        {
+            // the editor opens the menu itself: WPF's own opening puts it at the mouse, over the line (VM check of #2184)
+            e.Handled = true;
+            Point? click = e.CursorLeft >= 0 && e.OriginalSource is UIElement from
+                ? from.TranslatePoint(new Point(e.CursorLeft, e.CursorTop), editor.TextArea.TextView)
+                : null;
+            OpenContextMenu(menu, click);
+        };
+    }
+
+    /// <summary>Opens the right-click menu for a click in the text view (or for the caret when <paramref name="click"/> is null).</summary>
+    /// <param name="menu">The menu.</param>
+    /// <param name="click">The click in the text view, or null from the keyboard.</param>
+    internal void OpenContextMenu(ContextMenu menu, Point? click)
+    {
+        TextView view = editor.TextArea.TextView;
+        if (click is { } at && view.GetPosition(at + view.ScrollOffset) is { } pos
+            && !editor.TextArea.Selection.Contains(editor.Document.GetOffset(pos.Location)))
+        {
+            editor.TextArea.Caret.Position = pos;   // a right click outside the selection moves the caret there, so the menu is about that line
+        }
+
+        int line = editor.TextArea.Caret.Line;
+        if (view.GetVisualLine(line) is null) editor.ScrollToLine(line);
+        FillContextMenu(menu);
+        menu.IsOpen = false;
+        PlaceContextMenu(menu, line, click);
+        menu.IsOpen = true;
+    }
+
+    /// <summary>
+    /// Puts the right-click menu where <see cref="TipPlacement"/> puts every popup of the editor: under the line, else above it, else the side
+    /// with more room, capped and scrolling. The room is the work area of the screen the line is on; all in the text view's DIPs.
+    /// </summary>
+    /// <param name="menu">The menu, filled.</param>
+    /// <param name="line">The line (1-based).</param>
+    /// <param name="click">Where the click was in the text view, or null for the caret.</param>
+    /// <returns>The rect the menu takes, in the text view's coordinates, or null when the line is not shown.</returns>
+    internal Rect? PlaceContextMenu(ContextMenu menu, int line, Point? click)
+    {
+        TextView view = editor.TextArea.TextView;
+        menu.ClearValue(FrameworkElement.MaxHeightProperty);
+        menu.PlacementTarget = view;
+        menu.Placement = PlacementMode.MousePoint;
+        view.EnsureVisualLines();
+        if (line < 1 || line > editor.Document.LineCount || PresentationSource.FromVisual(view) is null || view.GetVisualLine(line) is not { } visual) return null;
+        double top = visual.VisualTop - view.ScrollOffset.Y;
+        Rect avoid = new(0, top, view.ActualWidth, visual.Height);
+        double x = click?.X ?? editor.TextArea.Caret.CalculateCaretRectangle().Left - view.ScrollOffset.X;
+        Rect room = WorkAreaInView(view, new Point(Math.Clamp(x, 0, view.ActualWidth), top + (visual.Height / 2)));
+        menu.ApplyTemplate();
+        menu.Measure(new Size(double.PositiveInfinity, double.PositiveInfinity));
+        (double left, double y, double height) = MenuPlace(avoid, menu.DesiredSize, room, x);
+        if (height < menu.DesiredSize.Height) menu.MaxHeight = height;
+        menu.Placement = PlacementMode.Relative;
+        menu.HorizontalOffset = left;
+        menu.VerticalOffset = y;
+        return new Rect(left, y, menu.DesiredSize.Width, height);
+    }
+
+    // the work area of the screen a point of the view is on, in the view's coordinates (the screen's own, also when the window is taller than it)
+    internal static Rect WorkAreaInView(Visual view, Point at)
+    {
+        Point device = view.PointToScreen(at);
+        IntPtr monitor = MonitorFromPoint(new NativePoint { X = (int)device.X, Y = (int)device.Y }, 2);   // MONITOR_DEFAULTTONEAREST
+        NativeMonitorInfo info = new() { Size = System.Runtime.InteropServices.Marshal.SizeOf<NativeMonitorInfo>() };
+        if (monitor == IntPtr.Zero || !GetMonitorInfo(monitor, ref info))
+        {
+            Rect dip = SystemParameters.WorkArea;
+            Matrix toDevice = PresentationSource.FromVisual(view)!.CompositionTarget.TransformToDevice;
+            info.Work = new NativeRect
+            {
+                Left = (int)(dip.Left * toDevice.M11),
+                Top = (int)(dip.Top * toDevice.M22),
+                Right = (int)(dip.Right * toDevice.M11),
+                Bottom = (int)(dip.Bottom * toDevice.M22),
+            };
+        }
+
+        return new Rect(view.PointFromScreen(new Point(info.Work.Left, info.Work.Top)), view.PointFromScreen(new Point(info.Work.Right, info.Work.Bottom)));
+    }
+
+    [System.Runtime.InteropServices.StructLayout(System.Runtime.InteropServices.LayoutKind.Sequential)]
+    private struct NativePoint
+    {
+        public int X;
+        public int Y;
+    }
+
+    [System.Runtime.InteropServices.StructLayout(System.Runtime.InteropServices.LayoutKind.Sequential)]
+    private struct NativeRect
+    {
+        public int Left;
+        public int Top;
+        public int Right;
+        public int Bottom;
+    }
+
+    [System.Runtime.InteropServices.StructLayout(System.Runtime.InteropServices.LayoutKind.Sequential)]
+    private struct NativeMonitorInfo
+    {
+        public int Size;
+        public NativeRect Monitor;
+        public NativeRect Work;
+        public int Flags;
+    }
+
+    [System.Runtime.InteropServices.DllImport("user32.dll")]
+    private static extern IntPtr MonitorFromPoint(NativePoint point, uint flags);
+
+    [System.Runtime.InteropServices.DllImport("user32.dll")]
+    private static extern bool GetMonitorInfo(IntPtr monitor, ref NativeMonitorInfo info);
+
+    /// <summary>
+    /// Where the menu goes for a line: the rule of every popup (<see cref="TipPlacement"/>, through <see cref="TipCallers.Menu"/>): under the line when it
+    /// fits, else above it, else on the side with more room, capped to that room less the 8 px edge (the menu scrolls). The left edge is at the click.
+    /// </summary>
+    /// <param name="line">The line.</param>
+    /// <param name="size">The size the menu wants.</param>
+    /// <param name="area">The work area, in the same coordinates.</param>
+    /// <param name="x">The clicked place.</param>
+    /// <returns>The left, the top and the height.</returns>
+    internal static (double Left, double Top, double Height) MenuPlace(Rect line, Size size, Rect area, double x)
+    {
+        TipPlace place = TipCallers.Menu(size.Width, size.Height, line.Top, line.Bottom, new TipBox(x, line.Top, x + 1, line.Bottom),
+            new TipBox(area.Left, area.Top, area.Right, area.Bottom));
+        return (place.Left, place.Top, place.MaxHeight ?? size.Height);
     }
 
     private int? OffsetAt(Point point)
@@ -167,7 +294,7 @@ public sealed partial class CodeEditor
         return pos is null ? null : editor.Document.GetOffset(pos.Value.Location);
     }
 
-    private void FillContextMenu(ContextMenu menu)
+    internal void FillContextMenu(ContextMenu menu)
     {
         menu.Items.Clear();
         bool language = Assist is not null;
@@ -179,11 +306,31 @@ public sealed partial class CodeEditor
             return item;
         }
 
+        // the quick actions of the caret's line first, as in Alt+Enter (fixes, line actions, the views of a notes line)
+        List<(string Title, Action Run, bool Preferred)> quick = QuickActionItems(out _);
+        if (quick.Count > 0)
+        {
+            // the section header carries the keys; the item further down is left out, so quick actions are in the menu once
+            menu.Items.Add(new MenuItem { Header = "Quick actions", InputGestureText = KeysText("quick-actions"), IsEnabled = false, FontWeight = FontWeights.SemiBold });
+            foreach ((string title, Action run, bool preferred) in quick)
+            {
+                MenuItem q = new() { Header = title, FontWeight = preferred ? FontWeights.SemiBold : FontWeights.Normal };
+                q.Click += (_, _) => run();
+                menu.Items.Add(q);
+            }
+
+            menu.Items.Add(new Separator());
+            Edit("Cut", "Ctrl+X", ApplicationCommands.Cut);
+            Edit("Copy", "Ctrl+C", ApplicationCommands.Copy);
+            Edit("Paste", "Ctrl+V", ApplicationCommands.Paste);
+            menu.Items.Add(new Separator());
+        }
+
         Item("Go to Definition", "go-definition", GoToDefinition, language);
         Item("Find All References", "find-references", FindReferences, language);
         Item("Show Block on the Board", "show-on-board", () => FollowLink(editor.CaretOffset), language);
         Item("Rename…", "rename", StartRename, language && !IsReadOnly);
-        Item("Quick Actions…", "quick-actions", ShowActions, language && !IsReadOnly);
+        if (quick.Count == 0) Item("Quick Actions…", "quick-actions", ShowActions, language && !IsReadOnly);
         Item("Show Suggestions", "complete", () => OpenCompletion(explicitly: true), language && !IsReadOnly);
         menu.Items.Add(new Separator());
         Item("Format Document", "format", FormatDocument, language && !IsReadOnly);
@@ -202,17 +349,20 @@ public sealed partial class CodeEditor
         askKoda.Click += (_, _) => AskKodaRequested?.Invoke();
         menu.Items.Add(askKoda);
         menu.Items.Add(new Separator());
+        if (quick.Count == 0)
+        {
+            Edit("Cut", "Ctrl+X", ApplicationCommands.Cut);
+            Edit("Copy", "Ctrl+C", ApplicationCommands.Copy);
+            Edit("Paste", "Ctrl+V", ApplicationCommands.Paste);
+        }
+
+        Edit("Select All", "Ctrl+A", ApplicationCommands.SelectAll);
         MenuItem Edit(string header, string keys, RoutedUICommand command)
         {
             MenuItem item = new() { Header = header, InputGestureText = keys, Command = command, CommandTarget = editor.TextArea };
             menu.Items.Add(item);
             return item;
         }
-
-        Edit("Cut", "Ctrl+X", ApplicationCommands.Cut);
-        Edit("Copy", "Ctrl+C", ApplicationCommands.Copy);
-        Edit("Paste", "Ctrl+V", ApplicationCommands.Paste);
-        Edit("Select All", "Ctrl+A", ApplicationCommands.SelectAll);
     }
 
     // ---- IntelliSense ----
@@ -330,14 +480,41 @@ public sealed partial class CodeEditor
     // ---- parameter help of a helper call ----
 
     private int signatureLine;
+    private readonly VersionGate signatures = new();
 
-    private void ShowSignature()
+    /// <summary>Gets the parameter help that is open, or null (for tests).</summary>
+    internal Popup? SignatureShown => signaturePopup;
+
+    /// <summary>Gets or sets a step after the call is read and before it is shown (a test moves the caret there).</summary>
+    internal Action? AfterSignatureRead { get; set; }
+
+    private void ShowSignature() => _ = ShowSignatureAsync();
+
+    // the call is read from a parse of the whole song: on the thread pool, so "(" or "," in a big song does not stall typing
+    internal async Task ShowSignatureAsync()
     {
         if (Assist is not { } language) return;
-        TextLocation at = editor.Document.GetLocation(editor.CaretOffset);
-        if (language.Signature(editor.Text, at.Line, at.Column) is not { } call)
+        string source = editor.Text;
+        int from = editor.CaretOffset;
+        TextLocation at = editor.Document.GetLocation(from);
+        long mine = signatures.Next();
+        (string Label, IReadOnlyList<string> Parameters, int Active, string Documentation)? found;
+        try
         {
-            CloseSignature();
+            found = await Task.Run(() => language.Signature(source, at.Line, at.Column));
+        }
+        catch (Exception ex) when (ex is InvalidOperationException or ArgumentException or IndexOutOfRangeException)
+        {
+            found = null;
+        }
+
+        AfterSignatureRead?.Invoke();
+        int caret = editor.CaretOffset;
+        bool stale = !signatures.Owns(mine) || caret < from || editor.Document.GetLocation(caret).Line != at.Line;
+        if (stale) return;   // a newer "(", a ")" or Escape, or the caret left the call meanwhile
+        if (found is not { } call)
+        {
+            HideSignature();
             return;
         }
 
@@ -354,7 +531,7 @@ public sealed partial class CodeEditor
         }
 
         if (call.Documentation.Length > 0) text.Inlines.Add(new System.Windows.Documents.Run("\n" + SongLanguage.Plain(call.Documentation)) { Foreground = MutedText });
-        CloseSignature();
+        HideSignature();
         signatureLine = at.Line;
         signaturePopup = PopupAtCaret(text, "Parameter help");
     }
@@ -366,6 +543,12 @@ public sealed partial class CodeEditor
     }
 
     private void CloseSignature()
+    {
+        signatures.Next();   // a help still being read is not shown after this
+        HideSignature();
+    }
+
+    private void HideSignature()
     {
         if (signaturePopup is null) return;
         signaturePopup.IsOpen = false;
@@ -510,9 +693,17 @@ public sealed partial class CodeEditor
         box.SelectAll();
     }
 
-    private void ShowActions()
+    /// <summary>
+    /// The quick actions of the caret's line (or the selected lines): the fixes and refactors of the language help, the line actions (<see cref="LineActions"/>:
+    /// expand or collapse notes, split a line) and the views of a notes line (fold, note hints). Alt+Enter, Ctrl+. and the top of the right-click menu show this list.
+    /// </summary>
+    /// <param name="quiet">Receives the warnings and notes of those lines (they can be suppressed or ignored).</param>
+    /// <returns>The items in order.</returns>
+    internal List<(string Title, Action Run, bool Preferred)> QuickActionItems(out List<Diagnostic> quiet)
     {
-        if (Assist is not { } language || IsReadOnly) return;
+        quiet = [];
+        List<(string, Action, bool)> items = [];
+        if (Assist is not { } language || IsReadOnly) return items;
         (int line, _) = Caret();
         int first = line, last = line;
         if (editor.SelectionLength > 0)
@@ -522,23 +713,48 @@ public sealed partial class CodeEditor
         }
 
         TextLocation caretAt = editor.Document.GetLocation(editor.CaretOffset);
-        IReadOnlyList<CodeAction> actions = language.Actions(editor.Text, first, last, editor.SelectionLength == 0 ? caretAt.Column : 0);
-        List<Diagnostic> quiet = QuietProblems(first, last);
+        foreach (CodeAction action in language.Actions(editor.Text, first, last, editor.SelectionLength == 0 ? caretAt.Column : 0))
+        {
+            items.Add((action.Title, () => RunAction(action), action.Preferred));
+        }
+
+        foreach ((string title, Action run) in NoteViewActions(line)) items.Add((title, run, false));
+        quiet = QuietProblems(first, last);
+        return items;
+    }
+
+    private void RunAction(CodeAction action)
+    {
+        if (!MayRun(action.Items, action.Question, editor.TextArea.Caret.Line)) return;
+        TextReplaced?.Invoke(action.NewText, action.Title + ".");
+    }
+
+    private void ShowActions()
+    {
+        if (Assist is null || IsReadOnly) return;
+        List<(string Title, Action Run, bool Preferred)> actions = QuickActionItems(out List<Diagnostic> quiet);
         if (actions.Count == 0 && quiet.Count == 0)
         {
-            AssistStatus?.Invoke("No quick actions here.");
+            AssistStatus?.Invoke("No quick actions");
             return;
         }
 
-        ContextMenu menu = new() { PlacementTarget = editor.TextArea.TextView, Placement = PlacementMode.Relative, FontFamily = UiFont, FontSize = 12 };
+        // under the caret's line, else above it (WPF flips Bottom to above when there is no room): the list never covers the line it is about
         Rect caret = editor.TextArea.Caret.CalculateCaretRectangle();
         Vector scroll = editor.TextArea.TextView.ScrollOffset;
-        menu.HorizontalOffset = caret.Left - scroll.X;
-        menu.VerticalOffset = caret.Bottom - scroll.Y;
-        foreach (CodeAction action in actions)
+        ContextMenu menu = new()
         {
-            MenuItem item = new() { Header = action.Title, FontWeight = action.Preferred ? FontWeights.SemiBold : FontWeights.Normal };
-            item.Click += (_, _) => TextReplaced?.Invoke(action.NewText, action.Title + ".");
+            PlacementTarget = editor.TextArea.TextView,
+            Placement = PlacementMode.Bottom,
+            PlacementRectangle = new Rect(caret.Left - scroll.X, caret.Top - scroll.Y, Math.Max(1, caret.Width), caret.Height),
+            FontFamily = UiFont,
+            FontSize = 12,
+        };
+        System.Windows.Automation.AutomationProperties.SetName(menu, "Quick actions");
+        foreach ((string title, Action run, bool preferred) in actions)
+        {
+            MenuItem item = new() { Header = title, FontWeight = preferred ? FontWeights.SemiBold : FontWeights.Normal };
+            item.Click += (_, _) => run();
             menu.Items.Add(item);
         }
 
@@ -556,8 +772,12 @@ public sealed partial class CodeEditor
             menu.Items.Add(ignore);
         }
 
+        quickMenu = menu;
         menu.IsOpen = true;
     }
+
+    /// <summary>Gets the quick-action list that was opened last (for a test and the pictures).</summary>
+    internal ContextMenu? quickMenu;
 
     private void FormatDocument()
     {
@@ -584,13 +804,21 @@ public sealed partial class CodeEditor
         Rect caret = editor.TextArea.Caret.CalculateCaretRectangle();
         Vector scroll = editor.TextArea.TextView.ScrollOffset;
         Border frame = new() { Child = content, Background = PopupBack, BorderBrush = PopupLine, BorderThickness = new Thickness(1), Padding = new Thickness(2) };
+        // below the caret's line, else above it, else the side with more room, capped: never over the line (TipPlacement, the rule of every popup)
+        TextView view = editor.TextArea.TextView;
+        frame.Measure(new Size(double.PositiveInfinity, double.PositiveInfinity));
+        TipBox at = new(caret.Left - scroll.X, caret.Top - scroll.Y, caret.Right - scroll.X + 1, caret.Bottom - scroll.Y);
+        TipPlace place = TipCallers.Caret(frame.DesiredSize.Width, frame.DesiredSize.Height, at.Top, at.Bottom, at,
+            new TipBox(0, 0, Math.Max(view.ActualWidth, 1), Math.Max(view.ActualHeight, 1)));
+        if (place.MaxHeight is { } tall) frame.MaxHeight = tall;
+        if (place.MaxWidth is { } wide) frame.MaxWidth = wide;
         Popup popup = new()
         {
             Child = frame,
-            PlacementTarget = editor.TextArea.TextView,
+            PlacementTarget = view,
             Placement = PlacementMode.Relative,
-            HorizontalOffset = caret.Left - scroll.X,
-            VerticalOffset = caret.Bottom - scroll.Y + 2,
+            HorizontalOffset = place.Left,
+            VerticalOffset = place.Top,
             StaysOpen = staysOpen,
             AllowsTransparency = true,
         };
@@ -702,16 +930,8 @@ public sealed partial class CodeEditor
         editor.TextArea.TextView.Cursor = link is null ? null : Cursors.Hand;
         CloseToolTip();
         if (link is not { } shown) return;
-        hoverToolTip = new ToolTip
-        {
-            Content = new TextBlock { Text = shown.Kind == "block" ? "Ctrl+click: show " + shown.Name + " on the board" : "Ctrl+click: go to the declaration of " + shown.Name },
-            Background = PopupBack,
-            Foreground = TextBrush,
-            BorderBrush = PopupLine,
-            Placement = PlacementMode.Mouse,
-            PlacementTarget = editor.TextArea.TextView,
-            IsOpen = true,
-        };
+        string what = shown.Kind == "block" ? "Ctrl+click: show " + shown.Name + " on the board" : "Ctrl+click: go to the declaration of " + shown.Name;
+        ShowTip(new TextBlock { Text = what }, Segment(shown.At).Offset, name: "Link");
     }
 
     private bool Contains(CodeTarget at, int offset)
@@ -815,6 +1035,17 @@ public sealed partial class CodeEditor
             });
         }
 
+        foreach (Fix other in d.Alternatives ?? [])
+        {
+            if (IsReadOnly) break;
+            Fix alternative = other;
+            Action(alternative.Label, () =>
+            {
+                if (SongLanguage.ApplyFix(editor.Text, alternative) is { } fixedText) TextReplaced?.Invoke(fixedText, alternative.Label + ".");
+                else AssistStatus?.Invoke("The fix no longer fits the text: the problem is checked again.");
+            });
+        }
+
         if (d.Severity != Severity.Error)
         {
             if (!IsReadOnly) Action("Suppress here", () => SuppressHere(d.Line, [d]));
@@ -843,13 +1074,14 @@ public sealed partial class CodeEditor
     {
         long mine = ++hoverVersion;
         DocTipContent? help = null;
+        ValueDetail? detail = null;
         if (Assist is { } language)
         {
             TextLocation at = editor.Document.GetLocation(offset);
             string text = editor.Text;
             try
             {
-                help = await Task.Run(() => language.HoverTip(text, at.Line, at.Column));
+                (help, detail) = await Task.Run(() => (language.HoverTip(text, at.Line, at.Column), language.ValueDetail(text, at.Line, at.Column)));
             }
             catch (Exception ex) when (ex is InvalidOperationException or ArgumentException or IndexOutOfRangeException)
             {
@@ -859,20 +1091,7 @@ public sealed partial class CodeEditor
 
         if (mine != hoverVersion) return;   // the mouse moved on meanwhile
         if (problem is null && help is null) return;
-        CloseToolTip();
-        hoverToolTip = new ToolTip
-        {
-            Content = DocTipView(problem, help),
-            FontFamily = UiFont,
-            FontSize = 12.5,
-            Padding = new Thickness(10, 8, 10, 8),
-            Background = PopupBack,
-            Foreground = TextBrush,
-            BorderBrush = PopupLine,
-            Placement = PlacementMode.Mouse,
-            PlacementTarget = editor.TextArea.TextView,
-        };
-        hoverToolTip.IsOpen = true;
+        ShowTip(DocTipView(problem, help), offset, detail is null ? null : () => ValueDetailView(detail));
     }
 
     // the tooltip of a word as the web doc tip draws it: the problem there, the kind of the thing as a badge, code blocks, lists, and code and bold inside the lines
@@ -1027,6 +1246,33 @@ public sealed partial class CodeEditor
         }
 
         return null;
+    }
+
+    /// <summary>The line with a piece of text and the popup of the value at its start, grown into its details, as the hover draws it (a picture run).</summary>
+    /// <param name="needle">The text whose first character the pointer is on.</param>
+    internal FrameworkElement? ValueTipForPicture(string needle)
+    {
+        int offset = editor.Text.IndexOf(needle, StringComparison.Ordinal);
+        if (Assist is not { } language || offset < 0) return null;
+        TextLocation at = editor.Document.GetLocation(offset);
+        if (language.HoverTip(editor.Text, at.Line, at.Column) is not { } help) return null;
+        ValueDetail? detail = language.ValueDetail(editor.Text, at.Line, at.Column);   // grown into its details, as after the delay
+        Border frame = new()
+        {
+            Child = detail is null ? DocTipView(null, help) : ValueDetailView(detail),
+            Background = PopupBack,
+            BorderBrush = PopupLine,
+            BorderThickness = new Thickness(1),
+            Padding = new Thickness(10, 8, 10, 8),
+        };
+        System.Windows.Documents.TextElement.SetFontFamily(frame, UiFont);
+        System.Windows.Documents.TextElement.SetFontSize(frame, 12.5);
+        string line = LineDiff.Lines(editor.Text)[at.Line - 1];
+        TextBlock code = new() { Text = line, FontFamily = CodeFont, FontSize = 13, Foreground = Brushes.Gainsboro, Margin = new Thickness(0, 0, 0, 6) };
+        StackPanel both = new() { Background = editor.Background, Margin = new Thickness(0) };
+        both.Children.Add(code);
+        both.Children.Add(frame);
+        return new Border { Child = both, Background = editor.Background, Padding = new Thickness(12) };
     }
 
     /// <summary>Marks the uses of a name (after Find All References) with a soft background.</summary>

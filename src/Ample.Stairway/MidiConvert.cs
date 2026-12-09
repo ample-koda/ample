@@ -36,7 +36,7 @@ public static class MidiConvert
             : "4/4";
         string name = new([.. title.Where(c => !char.IsControl(c) && c is not ('"' or '\\'))]);
         string tempo = score.Tempo.ToString("0.###", CultureInfo.InvariantCulture);
-        string song = $"composition \"{name}\" {{ ample 1  tempo {tempo}  meter {meter}  master-seed 1 }}\n\n"
+        string song = $"composition \"{name}\" {{ ample 2  tempo {tempo}  meter {meter}  master-seed 1 }}\n\n"
             + "sequencer band {\n  file " + FileKinds.FormatValue(sequencePath) + "\n}\n\n"
             + "mixer mix {\n  from band.audio -> audio1\n}\n\n"
             + "master out {\n  from mix.audio -> audio\n}\n";

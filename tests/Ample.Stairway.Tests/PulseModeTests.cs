@@ -82,17 +82,15 @@ public sealed class PulseModeTests : IAsyncLifetime
     }
 
     [Fact]
-    public void The_mode_choice_offers_only_Build_and_Fuse_and_the_Pulse_toggle_is_hidden()
+    public void The_mode_choice_offers_Pulse_beside_Build_and_Fuse()
     {
-        Assert.False(Experimental.Enabled);
-        Assert.Equal([PlayMode.Build, PlayMode.Fuse], PlayModes.Available);
-        Assert.Equal(PlayMode.Fuse, PlayModes.Of(fuse: false, pulse: true));
+        Assert.Equal([PlayMode.Build, PlayMode.Fuse, PlayMode.Pulse], PlayModes.Available);
+        Assert.Equal(PlayMode.Pulse, PlayModes.Of(fuse: false, pulse: true));
         Assert.Equal(PlayMode.Fuse, PlayModes.Of(fuse: true, pulse: false));
         Assert.Equal(PlayMode.Build, PlayModes.Of(fuse: false, pulse: false));
         string xaml = File.ReadAllText(Path.Combine(RepoRoot(), "src", "Ample.Stairway", "MainWindow.xaml"));
         Assert.Contains("x:Name=\"PulseModeButton\"", xaml, StringComparison.Ordinal);
-        string code = File.ReadAllText(Path.Combine(RepoRoot(), "src", "Ample.Stairway", "MainWindow.xaml.cs"));
-        Assert.Contains("PulseModeButton.Visibility = Visibility.Collapsed;", code, StringComparison.Ordinal);
+        Assert.Contains("Click=\"ModeClick\"", xaml, StringComparison.Ordinal);
     }
 
     [Fact]
@@ -476,6 +474,30 @@ public sealed class PulseModeTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task With_takes_float_the_float_mixer_volume_and_master_of_the_Pulse_tree_are_the_build()
+    {
+        // the same tree under ample 2 with takes float: the volume after a 16-bit chorus, the mixer of a take, live and placed inputs and the master run live in float
+        string song = Placed.Replace("{ ample 1 ", "{ ample 2  takes float ", StringComparison.Ordinal);
+        AmpleDocument parsed = session!.Parse(song);
+        int rate = FuseChainHost.ChainRate(parsed);
+        short[][] expected = await TakeOf(song, "final");
+        PulseProject pulse = Pulse(parsed, rate);
+        await pulse.Prepare(songPath, song, FuseChainHost.NotesOf(parsed));
+        FusePlan plan = FuseChainHost.PlayedPlan(parsed, session.Spec, "final", new FuseChainHost.Played(rate, 0, Pulse: true), new FuseSettings())!.Plan;
+        Assert.Equal(string.Empty, plan.Why);
+        Assert.Equal("blend", plan.Source);   // the live sum
+        Assert.Contains("soft", plan.AllLive());
+        int[] got = await PullAsync(pulse, parsed, plan, rate, 0, expected[0].Length, song);
+        Assert.All(pulse.States().Values, s => Assert.Equal(PulseTake.Ready, s));
+
+        // the master looks 5 ms ahead: in its last look-ahead the build sees silence, the live take the start of its next lap
+        int seam = expected[0].Length - Ample.Audio.Engine.FloatMaster.LookFrames(rate);
+        int diff = FirstDiff(got[..(seam * 2)], expected, 0);
+        int spb = FusePlan.TimingOf(parsed, rate).SamplesPerBar;
+        Assert.True(diff < 0, $"Pulse differs from the build first at frame {diff} (bar {(diff / spb) + 1})");
+    }
+
+    [Fact]
     public async Task A_missing_take_that_lands_comes_in_and_the_tree_is_the_build_from_the_bar_line()
     {
         AmpleDocument parsed = session!.Parse(Placed);
@@ -512,10 +534,10 @@ public sealed class PulseModeTests : IAsyncLifetime
         new(session!) { SilentRate = rate, SilentFrames = (long)FuseChainHost.SongBars(parsed) * FusePlan.TimingOf(parsed, rate).SamplesPerBar };
 
     // the tree of a plan from a song frame, pulled off the audio thread (it waits for its rings), as many frames as asked
-    private async Task<int[]> PullAsync(PulseProject pulse, AmpleDocument parsed, FusePlan plan, int rate, long from, int frames)
+    private async Task<int[]> PullAsync(PulseProject pulse, AmpleDocument parsed, FusePlan plan, int rate, long from, int frames, string song = Placed)
     {
         List<Stream> opened = [];
-        FuseChainVoice voice = (await FuseChainHost.SubVoiceAsync(pulse, songPath, Placed, parsed, plan, rate, 2, opened))!;
+        FuseChainVoice voice = (await FuseChainHost.SubVoiceAsync(pulse, songPath, song, parsed, plan, rate, 2, opened))!;
         bool waiting = FuseWorkers.BeginWait();
         try
         {

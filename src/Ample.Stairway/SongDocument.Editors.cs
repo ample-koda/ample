@@ -66,6 +66,8 @@ public sealed partial class SongDocument
             Listen = ListenToSample,
             Loop = () => RequestBlockLoop(block),
             Looping = LoopingBlock == block,
+            Written = written,
+            Version = Parsed is { } song ? AmpleVersions.OfBlock(node, AmpleVersions.Of(song.Project)) : AmpleVersions.Current,
         };
         int bars = int.TryParse(Current("bars").Trim().Trim('"'), System.Globalization.NumberStyles.None, System.Globalization.CultureInfo.InvariantCulture, out int n) ? n : 16;
         return (context, drums, bars);
@@ -81,20 +83,28 @@ public sealed partial class SongDocument
     public void OpenPatternsView(string block) => OpenEditor("patterns\n" + block, () => new PatternsViewWindow(this, block));
 
     private readonly Dictionary<string, IReadOnlyList<CardFaceItem>> cardFaces = new(StringComparer.Ordinal);
-    private (long Revision, AmpleDocument? Parsed) cardFacesOf;
+    private readonly Dictionary<string, BlockNode> cardBlocks = new(StringComparer.Ordinal);
+    private AmpleDocument? cardFacesOf;
 
-    // F5: the dials of a component's card, made once per change of the song (the board draws them at every frame)
-    private IReadOnlyList<CardFaceItem> CardFaceOf(GraphNode node)
+    /// <summary>Gets how often the card faces were made anew (once per parse; for tests).</summary>
+    internal int CardFacesMade { get; private set; }
+
+    // F5: the dials of a component's card, made once per parse of the song (the board draws them at every frame);
+    // a keystroke raises Revision long before the new parse lands, and the faces only read Parsed
+    internal IReadOnlyList<CardFaceItem> CardFaceOf(GraphNode node)
     {
-        if (cardFacesOf.Revision != Revision || !ReferenceEquals(cardFacesOf.Parsed, Parsed))
+        if (!ReferenceEquals(cardFacesOf, Parsed))
         {
             cardFaces.Clear();
-            cardFacesOf = (Revision, Parsed);
+            cardBlocks.Clear();
+            foreach (BlockNode b in Parsed?.Blocks ?? []) cardBlocks.TryAdd(b.Name, b);   // the first of a name, as FirstOrDefault gave
+            cardFacesOf = Parsed;
+            CardFacesMade++;
         }
 
         if (cardFaces.TryGetValue(node.Name, out IReadOnlyList<CardFaceItem>? known)) return known;
         IReadOnlyList<CardFaceItem> made = [];
-        if (Parsed?.Blocks.FirstOrDefault(b => b.Name == node.Name) is { } block && ComponentTemplates.For(Parsed, block, session.Spec) is { } template)
+        if (Parsed is { } parsed && cardBlocks.TryGetValue(node.Name, out BlockNode? block) && ComponentTemplates.For(parsed, block, session.Spec) is { } template)
         {
             try
             {

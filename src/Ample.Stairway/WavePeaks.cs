@@ -22,13 +22,17 @@ public sealed record WavePeaks(float[] Min, float[] Max, double Seconds)
     /// <summary>Gets the number of columns.</summary>
     public int Columns => Min.Length;
 
+    /// <summary>Gets how far the take was read, 0 to 1 (1: the whole take; less while it is still being read).</summary>
+    public double ReadPart { get; init; } = 1;
+
     /// <summary>Reads a WAV stream into its peaks. A stream that is not a readable WAV gives null (a block can have notes or a report as output, not sound).</summary>
     /// <param name="wav">The seekable WAV stream.</param>
     /// <param name="columns">How many columns the waveform has (at most the number of sample frames).</param>
     /// <param name="cancellationToken">Stops the read.</param>
     /// <param name="maxColumns">The most columns (the player strip asks for many, to zoom in; a card for few).</param>
     /// <returns>The peaks, or null when the data is not sound.</returns>
-    public static WavePeaks? Compute(Stream wav, int columns, CancellationToken cancellationToken, int maxColumns = 4096)
+    /// <param name="progress">Gets the peaks read so far now and then (the columns not read yet are flat), so a long take is drawn as it is read.</param>
+    public static WavePeaks? Compute(Stream wav, int columns, CancellationToken cancellationToken, int maxColumns = 4096, Action<WavePeaks>? progress = null, int progressMs = 250)
     {
         ArgumentNullException.ThrowIfNull(wav);
         try
@@ -45,9 +49,17 @@ public sealed record WavePeaks(float[] Min, float[] Max, double Seconds)
             float[] block = new float[4096 * channels];
             long frame = 0;
             int read;
+            double seconds = frames / (double)samples.WaveFormat.SampleRate;
+            long nextReport = progress is null ? long.MaxValue : Environment.TickCount64 + progressMs;
             while ((read = samples.Read(block, 0, block.Length)) > 0)
             {
                 cancellationToken.ThrowIfCancellationRequested();
+                if (Environment.TickCount64 >= nextReport)
+                {
+                    progress!(Partial(min, max, (int)Math.Min(n, frame * n / frames), seconds));
+                    nextReport = Environment.TickCount64 + progressMs;
+                }
+
                 for (int i = 0; i + channels <= read; i += channels, frame++)
                 {
                     int column = (int)Math.Min(n - 1, frame * n / frames);
@@ -73,6 +85,19 @@ public sealed record WavePeaks(float[] Min, float[] Max, double Seconds)
         {
             return null;   // not a WAV, or a sample format the converters do not read
         }
+    }
+
+    // a copy of the columns read so far; the rest stay flat
+    private static WavePeaks Partial(float[] min, float[] max, int filled, double seconds)
+    {
+        float[] a = new float[min.Length], b = new float[max.Length];
+        for (int i = 0; i < filled; i++)
+        {
+            a[i] = Math.Clamp(min[i] > max[i] ? 0 : min[i], -1f, 1f);
+            b[i] = Math.Clamp(min[i] > max[i] ? 0 : max[i], -1f, 1f);
+        }
+
+        return new WavePeaks(a, b, seconds) { ReadPart = filled / (double)Math.Max(1, min.Length) };
     }
 
     /// <summary>One filled outline of the waveform: the highest sample of every column along the top, the lowest back along the bottom, in a box 1 wide and 2 high (the middle at 1). Frozen.</summary>

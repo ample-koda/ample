@@ -1,10 +1,9 @@
 using System.IO;
 using System.Windows;
-using System.Windows.Controls;
 using System.Windows.Threading;
 using System.Xml;
-using AvalonDock.Layout;
 using AvalonDock.Core;
+using AvalonDock.Layout;
 using AvalonDock.Serializer.Xml;
 
 namespace Ample.Stairway;
@@ -95,6 +94,9 @@ public partial class MainWindow
         {
             // a picture run starts from the default layout; AMPLE_STUDIO_SHOT_HIDE=explorer,toolbox,properties,errors hides panels for a picture of that
             foreach (string id in (Environment.GetEnvironmentVariable("AMPLE_STUDIO_SHOT_HIDE") ?? string.Empty).Split(',', StringSplitOptions.RemoveEmptyEntries)) Panel(id)?.Hide();
+            // AMPLE_STUDIO_SHOT_WIDTH=900: a window that many units wide (a picture of the bar when it folds)
+            if (Environment.GetEnvironmentVariable("AMPLE_STUDIO_SHOT_LABELS") == "1") settings.Appearance.ShowLabels = true;   // a picture with Show labels on
+            if (double.TryParse(Environment.GetEnvironmentVariable("AMPLE_STUDIO_SHOT_WIDTH"), System.Globalization.CultureInfo.InvariantCulture, out double shotWidth)) Width = shotWidth;
             if (Environment.GetEnvironmentVariable("AMPLE_STUDIO_SHOT_DOCKROUNDTRIP") == "1" && defaultDockXml is not null) RestoreDock(defaultDockXml);
             return;
         }
@@ -244,6 +246,7 @@ public partial class MainWindow
         if (e.OriginalSource != ViewMenu) return;
         ShowRightItem.IsChecked = Panel("properties")?.IsVisible == true;
         ShowBottomItem.IsChecked = Panel("errors")?.IsVisible == true;
+        PlayLightsItem.IsChecked = settings.Appearance.PlayLights;
     }
 
     private void TogglePropertiesClick(object sender, RoutedEventArgs e) => TogglePanel("properties", ShowRightItem.IsChecked);

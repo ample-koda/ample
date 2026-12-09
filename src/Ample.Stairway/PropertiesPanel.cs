@@ -144,12 +144,17 @@ public sealed partial class PropertiesPanel : UserControl
     private static readonly SolidColorBrush MissingBrush = Frozen(0xF4, 0x87, 0x71);
     private static readonly FontFamily Glyphs = new("Segoe MDL2 Assets");
     private static readonly string[] CategoryOrder = ["Sound", "Choices", "Text", "Files", "Other"];
-    private static readonly ControlTemplate? ComboTemplate = ParseTemplate(ComboXaml);
-    private static readonly ControlTemplate? SliderTemplate = ParseTemplate(SliderXaml);
-    private static readonly ControlTemplate? LongBoxTemplate = ParseTemplate(LongBoxXaml);
+    // a WPF template belongs to the thread that made it: one per thread (the Studio has one UI thread; the picture tests have several)
+    private static readonly ThreadLocal<ControlTemplate?> comboTemplate = new(() => ParseTemplate(ComboXaml));
+    private static ControlTemplate? ComboTemplate => comboTemplate.Value;
+    private static readonly ThreadLocal<ControlTemplate?> sliderTemplate = new(() => ParseTemplate(SliderXaml));
+    internal static ControlTemplate? SliderTemplate => sliderTemplate.Value;
+    private static readonly ThreadLocal<ControlTemplate?> longboxTemplate = new(() => ParseTemplate(LongBoxXaml));
+    private static ControlTemplate? LongBoxTemplate => longboxTemplate.Value;
 
     private readonly Style itemStyle = ItemStyle();
     private readonly TextBlock objectText;
+    private readonly Button editorButton = new() { Margin = new Thickness(2), Padding = new Thickness(8, 0, 8, 0), Visibility = Visibility.Collapsed };
     private readonly Border categorizedButton;
     private readonly Border alphabeticalButton;
     private readonly TextBox search;
@@ -157,7 +162,11 @@ public sealed partial class PropertiesPanel : UserControl
     private readonly ScrollViewer scroller;
     private readonly TextBlock descriptionTitle;
     private readonly TextBlock descriptionText;
+    private readonly RowDefinition descriptionRow = new() { Height = new GridLength(80), MinHeight = 24 };
+    private StackPanel? descriptionPanel;
+    private bool descriptionSized;   // the person dragged the splitter: the pane keeps that height
     private readonly HashSet<string> collapsed = new(StringComparer.Ordinal);
+    private readonly HashSet<string> absentSeen = new(StringComparer.Ordinal);
     private readonly Dictionary<string, RowParts> rowParts = new(StringComparer.Ordinal);
     private Dictionary<string, string> written = new(StringComparer.Ordinal);
     private TemplateSpec? template;
@@ -185,21 +194,37 @@ public sealed partial class PropertiesPanel : UserControl
         root.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
         root.RowDefinitions.Add(new RowDefinition { Height = new GridLength(1, GridUnitType.Star), MinHeight = 44 });
         root.RowDefinitions.Add(new RowDefinition { Height = new GridLength(5) });
-        root.RowDefinitions.Add(new RowDefinition { Height = new GridLength(80), MinHeight = 24 });
+        root.RowDefinitions.Add(descriptionRow);
 
         // The object selector: the chosen block as "name  type", read-only.
         objectText = new TextBlock { VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(4, 0, 4, 0), TextTrimming = TextTrimming.CharacterEllipsis };
         TextBlock chevron = new()
         {
-            Text = "", FontFamily = Glyphs, FontSize = 8, Foreground = Muted, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(4, 0, 6, 0),
+            Text = "",
+            FontFamily = Glyphs,
+            FontSize = 8,
+            Foreground = Muted,
+            VerticalAlignment = VerticalAlignment.Center,
+            Margin = new Thickness(4, 0, 6, 0),
         };
         DockPanel.SetDock(chevron, Dock.Right);
+        DockPanel.SetDock(editorButton, Dock.Right);   // the editor of a synth, sampler or drum voice: always in view, whatever the rows below
         DockPanel headerLine = new();
         headerLine.Children.Add(chevron);
+        headerLine.Children.Add(editorButton);
+        editorButton.Click += (_, _) =>
+        {
+            if (editorButton.Tag is ValueTuple<SongDocument, string, Action<SongDocument, string>> open) open.Item3(open.Item1, open.Item2);
+        };
         headerLine.Children.Add(objectText);
         Border header = new()
         {
-            Margin = new Thickness(4, 4, 4, 2), Height = RowHeight, Background = FieldBack, BorderBrush = GridLine, BorderThickness = new Thickness(1), Child = headerLine,
+            Margin = new Thickness(4, 4, 4, 2),
+            Height = RowHeight,
+            Background = FieldBack,
+            BorderBrush = GridLine,
+            BorderThickness = new Thickness(1),
+            Child = headerLine,
         };
         Grid.SetRow(header, 0);
         root.Children.Add(header);
@@ -223,9 +248,14 @@ public sealed partial class PropertiesPanel : UserControl
             Padding = new Thickness(2, 0, 18, 0),
             VerticalContentAlignment = VerticalAlignment.Center,
         };
+        System.Windows.Automation.AutomationProperties.SetName(search, "Search Properties");
         searchHint = new TextBlock
         {
-            Text = "Search Properties (Ctrl+E)", Foreground = Muted, IsHitTestVisible = false, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(5, 0, 0, 0),
+            Text = "Search Properties (Ctrl+E)",
+            Foreground = Muted,
+            IsHitTestVisible = false,
+            VerticalAlignment = VerticalAlignment.Center,
+            Margin = new Thickness(5, 0, 0, 0),
         };
         TextBlock searchGlyph = new()
         {
@@ -281,6 +311,7 @@ public sealed partial class PropertiesPanel : UserControl
             Background = CategoryBack,
             ShowsPreview = false,
         };
+        descriptionSplitter.DragCompleted += (_, _) => descriptionSized = true;
         Grid.SetRow(descriptionSplitter, 3);
         root.Children.Add(descriptionSplitter);
 
@@ -288,13 +319,18 @@ public sealed partial class PropertiesPanel : UserControl
         descriptionTitle = new TextBlock { Foreground = TextBrush, TextWrapping = TextWrapping.Wrap };
         descriptionText = new TextBlock { Foreground = TextBrush, TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 3, 0, 0) };
         StackPanel description = new() { Margin = new Thickness(6, 4, 6, 4) };
+        descriptionPanel = description;
         description.Children.Add(descriptionTitle);
         description.Children.Add(descriptionText);
         ScrollViewer descriptionScroll = new()
         {
-            VerticalScrollBarVisibility = ScrollBarVisibility.Auto, HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled, Focusable = false, Content = description,
+            VerticalScrollBarVisibility = ScrollBarVisibility.Auto,
+            HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled,
+            Focusable = false,
+            Content = description,
         };
         Border descriptionFrame = new() { Background = Back, BorderBrush = GridLine, BorderThickness = new Thickness(0, 1, 0, 0), Child = descriptionScroll };
+        descriptionFrame.SizeChanged += (_, e) => { if (e.WidthChanged) FitDescription(); };
         Grid.SetRow(descriptionFrame, 4);
         root.Children.Add(descriptionFrame);
 
@@ -314,7 +350,11 @@ public sealed partial class PropertiesPanel : UserControl
     public void Show(BlockNode? node, SpecData spec, SongDocument? document)
     {
         ArgumentNullException.ThrowIfNull(spec);
+        if (Defer(node, spec, document)) return;
+        waiting = null;
         specData = spec;
+        stamp = new PanelStamp(document?.Revision ?? 0);   // the editors of an older panel keep their own
+        kept = null;
         if (node is null)
         {
             Clear("Choose a block on the board.");
@@ -338,7 +378,11 @@ public sealed partial class PropertiesPanel : UserControl
         objectText.Inlines.Clear();
         objectText.Inlines.Add(new System.Windows.Documents.Run(node.Name) { Foreground = TextBrush });
         objectText.Inlines.Add(new System.Windows.Documents.Run("  " + node.Type) { Foreground = Muted });
+        ShowEditorButton(document, node.Name, found.Id);
         Render();
+        kept = KeepKey.Of(this, node, found, document);
+        Builds++;
+        AdoptHeld();
         if (same)
         {
             // The panel is rebuilt after every change: keep the place in the list and the editor that had the keyboard.
@@ -387,7 +431,7 @@ public sealed partial class PropertiesPanel : UserControl
             list.Children.Add(row);
         }
 
-        list.Children.Add(new TextBlock { Text = "Choose a block on the board to see its parameters.", Foreground = Muted, TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 10, 0, 0) });
+        list.Children.Add(new TextBlock { Text = "No block selected", Foreground = Muted, TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 10, 0, 0) });
         scroller.Content = list;
         System.Windows.Automation.AutomationProperties.SetName(list, "Song properties");
     }
@@ -431,9 +475,11 @@ public sealed partial class PropertiesPanel : UserControl
 
     private void Clear(string hint)
     {
+        editorButton.Visibility = Visibility.Collapsed;
         block = null;
         owner = null;
         template = null;
+        kept = null;
         selected = null;
         rowParts.Clear();
         objectText.Inlines.Clear();
@@ -493,8 +539,17 @@ public sealed partial class PropertiesPanel : UserControl
         rowParts.Clear();
         if (template is null || block is null) return;
         string filter = search.Text.Trim();
+        sectionSearch = filter;
         ISet<string> laidOut = filter.Length == 0 ? ComponentLayout.PropertiesIn(layout) : new HashSet<string>();   // shown by the layout, not in the rows
-        List<TemplateParameterSpec> shown = [.. template.ParameterSpecs.Values.Where(p => !laidOut.Contains(p.Name)).Where(p => filter.Length == 0
+        if (filter.Length == 0) PluginLaidOut(ref laidOut);
+        HashSet<int> sectionBands = PeqSectionBands();   // a band of a peq 2.0 with a section is edited in its section rows (they show the flat value greyed)
+        BlockNode? parsedBlock = owner?.Parsed?.Blocks.FirstOrDefault(b => b.Name == block);
+        bool sectioned = parsedBlock is { Sections.Count: > 0 };
+        List<TemplateParameterSpec> shown = [.. template.ParameterSpecs.Values
+            .Where(p => !laidOut.Contains(p.Name))
+            .Where(p => !PeqFlatOfSectionBand(p.Name, sectionBands))
+            .Where(p => !sectioned || written.ContainsKey(p.Name) || !SectionRows.IsFlatReplaced(parsedBlock, blockType, p.Name))
+            .Where(p => filter.Length == 0
             || p.Name.Contains(filter, StringComparison.OrdinalIgnoreCase)
             || DisplayName(p).Contains(filter, StringComparison.OrdinalIgnoreCase))];
 
@@ -510,7 +565,8 @@ public sealed partial class PropertiesPanel : UserControl
             AddSidechainRow(table, row++);
         }
 
-        if (filter.Length == 0 && owner is not null && EffectPanels.Has(blockType)) row = AddEffectPanel(table, row);
+        bool cards = CardLook;   // a block with sections: main card, section cards, then the panel and over time
+        if (filter.Length == 0 && owner is not null && EffectPanels.Has(blockType) && !cards) row = AddEffectPanel(table, row);
         if (filter.Length == 0 && owner is not null && component is not null && layout.Count > 0) row = AddComponentLayout(table, row);
         if (filter.Length == 0 && owner is not null && blockType is "drums" or "guitar" && template.ParameterSpecs.ContainsKey(blockType == "drums" ? "pattern" : "strum"))
         {
@@ -519,20 +575,26 @@ public sealed partial class PropertiesPanel : UserControl
 
         if (filter.Length == 0 && owner is not null && EngineChoice.Types.Contains(blockType) && template.ParameterSpecs.ContainsKey("engine")) row = AddEngineField(table, row);
         if (filter.Length == 0 && owner is not null && template.Dynamic) row = AddSeeds(table, row);
-        if (filter.Length == 0 && owner is not null && (AutomationModel.Automatable.ContainsKey(blockType) || FadeModel.FadeableParameter(blockType) is not null))
+        if (filter.Length == 0 && owner is not null && !cards && (AutomationModel.Automatable.ContainsKey(blockType) || FadeModel.FadeableParameter(blockType) is not null))
         {
             row = AddAutomationRow(table, row);
         }
-        if (shown.Count == 0)
+        if (shown.Count == 0 && (filter.Length == 0 || !SectionsMatch(filter)))
         {
             table.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
             TextBlock none = new()
             {
-                Text = filter.Length == 0 ? "This block has no properties." : "No properties match.", Foreground = Muted, Margin = new Thickness(GutterWidth + 4, 4, 4, 4),
+                Text = filter.Length == 0 ? "This block has no properties." : "No properties match.",
+                Foreground = Muted,
+                Margin = new Thickness(GutterWidth + 4, 4, 4, 4),
             };
             Grid.SetColumnSpan(none, 2);
             table.Children.Add(none);
             row++;
+        }
+        else if (CardLook && shown.Count > 0)   // nothing of the main card matches a search that finds section options
+        {
+            row = AddMainCard(table, row, shown);
         }
         else if (alphabetical)
         {
@@ -542,7 +604,7 @@ public sealed partial class PropertiesPanel : UserControl
         {
             foreach (string category in CategoryOrder)
             {
-                List<TemplateParameterSpec> group = [.. shown.Where(p => Category(p) == category)];
+                List<TemplateParameterSpec> group = [.. shown.Where(p => Category(p) == category && !RatioWithCurve(p))];
                 if (group.Count == 0) continue;
                 bool open = filter.Length > 0 || !collapsed.Contains(category);
                 List<UIElement> members = [];
@@ -550,6 +612,16 @@ public sealed partial class PropertiesPanel : UserControl
                 foreach (TemplateParameterSpec p in group) AddRow(table, row++, p, members, open);
             }
         }
+
+        row = AddSectionRows(table, row);   // the sections of the block (plan instrument-depth D1), a category each; a search shows the options that match
+        if (cards && filter.Length == 0 && owner is not null)
+        {
+            if (EffectPanels.Has(blockType)) row = AddEffectPanel(table, row);
+            if (AutomationModel.Automatable.ContainsKey(blockType) || FadeModel.FadeableParameter(blockType) is not null) row = AddAutomationRow(table, row);
+        }
+
+        // the controls of a plugin come under the rows of the block itself (plugin, version, preset, gain)
+        if (owner is not null && filter.Length == 0) AddPluginRow(table, ref row);
 
         // The splitter between the name and the value column, over every row.
         GridSplitter splitter = new()
@@ -578,11 +650,19 @@ public sealed partial class PropertiesPanel : UserControl
         table.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
         TextBlock glyph = new()
         {
-            Text = open ? "▾" : "▸", Width = GutterWidth, TextAlignment = TextAlignment.Center, Foreground = Muted, VerticalAlignment = VerticalAlignment.Center,
+            Text = open ? "▾" : "▸",
+            Width = GutterWidth,
+            TextAlignment = TextAlignment.Center,
+            Foreground = Muted,
+            VerticalAlignment = VerticalAlignment.Center,
         };
         TextBlock title = new()
         {
-            Text = category, Foreground = TextBrush, FontWeight = FontWeights.SemiBold, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(2, 0, 0, 0),
+            Text = category,
+            Foreground = TextBrush,
+            FontWeight = FontWeights.SemiBold,
+            VerticalAlignment = VerticalAlignment.Center,
+            Margin = new Thickness(2, 0, 0, 0),
         };
         StackPanel line = new() { Orientation = Orientation.Horizontal };
         line.Children.Add(glyph);
@@ -625,8 +705,11 @@ public sealed partial class PropertiesPanel : UserControl
         string? name = block;
         TextBlock label = new()
         {
-            Text = "tint", Foreground = TextBrush, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(4, 0, 2, 0),
-            ToolTip = "A colour for the card of the block; it never changes the sound.",
+            Text = "tint",
+            Foreground = TextBrush,
+            VerticalAlignment = VerticalAlignment.Center,
+            Margin = new Thickness(4, 0, 2, 0),
+            ToolTip = "Card colour",
         };
         Border gutter = new() { Width = GutterWidth, Background = CategoryBack };
         DockPanel.SetDock(gutter, Dock.Left);
@@ -641,14 +724,23 @@ public sealed partial class PropertiesPanel : UserControl
             bool on = tint == current;
             Border dot = new()
             {
-                Width = 12, Height = 12, CornerRadius = new CornerRadius(6), Margin = new Thickness(1, 0, 1, 0),   // eight on one line (Z19)
-                Background = new SolidColorBrush(colour), BorderThickness = new Thickness(2),
+                Width = 12,
+                Height = 12,
+                CornerRadius = new CornerRadius(6),
+                Margin = new Thickness(1, 0, 1, 0),   // eight on one line (Z19)
+                Background = new SolidColorBrush(colour),
+                BorderThickness = new Thickness(2),
                 BorderBrush = on ? TextBrush : Brushes.Transparent,
             };
             Button button = new()
             {
-                Content = dot, Padding = new Thickness(0), BorderThickness = new Thickness(0), Background = Brushes.Transparent, Cursor = Cursors.Hand,
-                ToolTip = on ? tint + " (click to take it away)" : tint, IsEnabled = target is not null,
+                Content = dot,
+                Padding = new Thickness(0),
+                BorderThickness = new Thickness(0),
+                Background = Brushes.Transparent,
+                Cursor = Cursors.Hand,
+                ToolTip = on ? tint + " (click to take it away)" : tint,
+                IsEnabled = target is not null,
             };
             System.Windows.Automation.AutomationProperties.SetName(button, on ? tint + " tint, chosen" : tint + " tint");
             button.Click += (_, _) => { if (target is not null && name is not null) target.SetTint(name, BlockTints.Toggle(current, tint)); };
@@ -684,7 +776,7 @@ public sealed partial class PropertiesPanel : UserControl
             MinHeight = RowHeight - 1,
             VerticalContentAlignment = VerticalAlignment.Center,
             ItemContainerStyle = itemStyle,
-            ToolTip = "The sound of this block drives the reduction (the key)",
+            ToolTip = "Key input",
         };
         if (ComboTemplate is not null) choice.Template = ComboTemplate;
         System.Windows.Automation.AutomationProperties.SetName(choice, "Sidechain from");
@@ -697,12 +789,99 @@ public sealed partial class PropertiesPanel : UserControl
         AddPlainRow(table, row, "sidechain from", "The block whose sound drives the reduction (its sound is the key input).", current is not null, choice);
     }
 
+    // the ratio of a compressor with a curve section sits in that section's group
+    private bool RatioWithCurve(TemplateParameterSpec p) => p.Name == "ratio" && template?.Id == "compressor" 
+        && (SectionsOverride ?? owner?.Parsed?.Blocks.FirstOrDefault(b => b.Name == block)) is { Sections.Count: > 0 };
+
+    // the settings of a compressor with sections for its panel (the transfer curve), or null: no sections, another block, or sections the reader refuses
+    private static Ample.Audio.Voice.CompressorPatch? CompressorOf(SongDocument song, string name, TemplateSpec? template)
+    {
+        if (template is null || template.Id != "compressor" || song.Parsed?.Blocks.FirstOrDefault(b => b.Name == name) is not { Sections.Count: > 0 } node) return null;
+        try
+        {
+            return Ample.Audio.Voice.SynthPatchReader.ReadCompressor(name, node.Sections, template.Sections);
+        }
+        catch (Ample.Core.Abstractions.AmpleException)
+        {
+            return null;
+        }
+    }
+
+    // the settings of a limiter with sections for its panel (gain in, knee), or null
+    private static Ample.Audio.Voice.LimiterPatch? LimiterOf(SongDocument song, string name, TemplateSpec? template)
+    {
+        if (template is null || template.Id != "limiter" || song.Parsed?.Blocks.FirstOrDefault(b => b.Name == name) is not { Sections.Count: > 0 } node) return null;
+        try
+        {
+            return Ample.Audio.Voice.SynthPatchReader.ReadLimiter(name, node.Sections, template.Sections);
+        }
+        catch (Ample.Core.Abstractions.AmpleException)
+        {
+            return null;
+        }
+    }
+
+    // the settings of a gate with sections for its panel, or null
+    private static Ample.Audio.Voice.GatePatch? GateOf(SongDocument song, string name, TemplateSpec? template)
+    {
+        if (template is null || template.Id != "gate" || song.Parsed?.Blocks.FirstOrDefault(b => b.Name == name) is not { Sections.Count: > 0 } node) return null;
+        try
+        {
+            return Ample.Audio.Voice.SynthPatchReader.ReadGate(name, node.Sections, template.Sections);
+        }
+        catch (Ample.Core.Abstractions.AmpleException)
+        {
+            return null;
+        }
+    }
+
+    // the numbers of the bands that have a section in the shown peq
+    private HashSet<int> PeqSectionBands()
+    {
+        Ample.Language.BlockNode? parsed = SectionsOverride ?? (block is null ? null : owner?.Parsed?.Blocks.FirstOrDefault(b => b.Name == block));
+        // with sections (2.0) every band is edited in its rows of the section (greyed flat values), so no flat band row stays beside them
+        return template?.Id != "peq" || parsed is null
+            ? []
+            : parsed.Sections.Count > 0 ? [1, 2, 3, 4, 5, 6, 7, 8] : [];
+    }
+
+    private static bool PeqFlatOfSectionBand(string name, HashSet<int> bands) =>
+        name.Length > 5 && name.StartsWith("band", StringComparison.Ordinal) && char.IsDigit(name[4]) && name[5] == '_' && bands.Contains(name[4] - '0');
+
+    // the sections of an eq 2.0 for its curve, or null
+    private static Ample.Audio.Voice.EqPatch? EqOf(SongDocument song, string name, TemplateSpec? template)
+    {
+        if (template is null || template.Id != "eq" || song.Parsed?.Blocks.FirstOrDefault(b => b.Name == name) is not { Sections.Count: > 0 } node) return null;
+        try
+        {
+            return Ample.Audio.Voice.SynthPatchReader.ReadEq(name, node.Sections, template.Sections);
+        }
+        catch (Ample.Core.Abstractions.AmpleException)
+        {
+            return null;
+        }
+    }
+
+    // the sections of a peq 2.0 for its curve, or null: no sections, another block, or sections the reader refuses
+    private static Ample.Audio.Voice.PeqPatch? PeqOf(SongDocument song, string name, TemplateSpec? template)
+    {
+        if (template is null || template.Id != "peq" || song.Parsed?.Blocks.FirstOrDefault(b => b.Name == name) is not { Sections.Count: > 0 } node) return null;
+        try
+        {
+            return Ample.Audio.Voice.SynthPatchReader.ReadPeq(name, node.Sections, template.Sections);
+        }
+        catch (Ample.Core.Abstractions.AmpleException)
+        {
+            return null;
+        }
+    }
+
     // the panel of a common effect (plan F4): a plot and knobs over both columns, under a "Panel" category that can be folded like the others
     private int AddEffectPanel(Grid table, int row)
     {
         SongDocument target = owner!;
         string name = block!;
-        long revision = target.Revision;
+        PanelStamp made = stamp;   // the revision the panel shows (a kept panel moves it on)
         ProjectInfo? project = target.Parsed?.Project;
         EffectPanelContext context = new(
             blockType,
@@ -712,7 +891,7 @@ public sealed partial class PropertiesPanel : UserControl
             project?.BeatsPerBar ?? 4,
             changes =>
             {
-                if (target.Revision != revision) return;   // the song changed under the panel: the panel is rebuilt from it
+                if (target.Revision != made.Revision) return;   // the song changed under the panel: the panel is rebuilt from it
                 Dispatcher.BeginInvoke(DispatcherPriority.Normal, new Action(() => target.SetParameters(name, changes)));
             })
         {
@@ -722,12 +901,25 @@ public sealed partial class PropertiesPanel : UserControl
             AuditionMany = values => FuseChainHost.PreviewMany(name, values),   // a handle that moves two parameters is heard as one change
             LiveReduction = () => FuseChainHost.Reduction(name),
             LiveSpectrum = () => FuseChainHost.Spectrum(name),
+            PlayedReduction = () => target.ReductionAt(name, target.PlaySeconds),
+            WatchPlay = h => target.PlayMoved += h,
+            UnwatchPlay = h => target.PlayMoved -= h,
+            Compressor = CompressorOf(target, name, template),
+            Limiter = LimiterOf(target, name, template),
+            Gate = GateOf(target, name, template),
+            Peq = PeqOf(target, name, template),
+            Eq = EqOf(target, name, template),
             GoLive = () => _ = FuseChainHost.ListenTo(target, name),
             Block = name,
+            LiveReason = target.Parsed is { } liveDoc && Playback.FusePlan.For(liveDoc, liveDoc.Spec ?? specData!, name) is { Live.Count: 0, Why.Length: > 0 } cannot ? cannot.Why : null,
+            SectionValues = target.Parsed?.Blocks.FirstOrDefault(b => b.Name == name) is { } sectioned ? SectionRows.Values(sectioned) : new Dictionary<string, string>(),
+            HasSections = target.Parsed?.Blocks.FirstOrDefault(b => b.Name == name) is { Sections.Count: > 0 },
             PlayBlock = () => target.PlayBlockAlone(name),
+            PlaySeconds = () => target.PlaySeconds,
             InputAudio = () => target.InputAudioAsync(name),   // F9: the sung pitch of the autotune
         };
         if (EffectPanels.Build(context) is not { } panel) return row;
+        if (CardLook) return AddSpanning(table, row, "Panel", panel);
         const string category = "Panel";
         bool open = !collapsed.Contains(category);
         List<UIElement> members = [];
@@ -747,16 +939,16 @@ public sealed partial class PropertiesPanel : UserControl
     {
         SongDocument target = owner!;
         string name = block!;
-        long revision = target.Revision;
+        PanelStamp made = stamp;   // the revision the panel shows (a kept panel moves it on)
         FrameworkElement controls = ComponentLayout.Build(component!, layout, written, changes =>
         {
-            if (target.Revision != revision) return;
+            if (target.Revision != made.Revision) return;
             Dispatcher.BeginInvoke(DispatcherPriority.Normal, new Action(() => target.SetParameters(name, changes)));
         }, (parameter, value) => FuseChainHost.Preview(name, parameter, value), _ => FuseChainHost.Meter(name) is { } meter ? meter.PeakOut : null,
             parameter => JamButton(target, name, parameter));
         // F5: the live row of the controls (the meter of the block while it runs live in the chain that plays, else the Live button)
         StackPanel withLive = new();
-        withLive.Children.Add(new LiveMeterStrip(() => FuseChainHost.Meter(name), () => _ = FuseChainHost.ListenTo(target, name), false));
+        withLive.Children.Add(new LiveMeterStrip(() => FuseChainHost.Meter(name), () => _ = FuseChainHost.ListenTo(target, name), false, name));
         withLive.Children.Add(controls);
         return AddSpanning(table, row, "Controls", withLive);
     }
@@ -766,7 +958,7 @@ public sealed partial class PropertiesPanel : UserControl
     {
         SongDocument target = owner!;
         string name = block!;
-        long revision = target.Revision;
+        PanelStamp made = stamp;   // the revision the panel shows (a kept panel moves it on)
         TemplateSpec shape = template!;
         IReadOnlyDictionary<string, string> values = written;
         string Current(string key) => values.TryGetValue(key, out string? v) ? v : shape.ParameterSpecs.TryGetValue(key, out TemplateParameterSpec? p) ? p.Default : string.Empty;
@@ -774,7 +966,7 @@ public sealed partial class PropertiesPanel : UserControl
         int width = StepPatterns.StepsOfBlock(Current("steps"), beats);
         void Commit(IReadOnlyList<(string Name, string Value)> changes)
         {
-            if (target.Revision != revision) return;   // the song changed under the editor: it is drawn again from the song
+            if (target.Revision != made.Revision) return;   // the song changed under the editor: it is drawn again from the song
             Dispatcher.BeginInvoke(DispatcherPriority.Normal, new Action(() => target.SetParameters(name, changes)));
         }
 
@@ -785,6 +977,9 @@ public sealed partial class PropertiesPanel : UserControl
             Listen = target.ListenToSample,
             Loop = () => target.RequestBlockLoop(name),
             Looping = target.LoopingBlock == name,
+            Written = values,
+            Version = target.Parsed is { } song && song.Blocks.FirstOrDefault(b => b.Name == name) is { } node
+                ? AmpleVersions.OfBlock(node, AmpleVersions.Of(song.Project)) : AmpleVersions.Current,
         };
         FrameworkElement editor = drums ? StepEditors.Drums(context) : StepEditors.Strum(context);
         return AddSpanning(table, row, "Steps", editor);
@@ -795,16 +990,24 @@ public sealed partial class PropertiesPanel : UserControl
     {
         SongDocument target = owner!;
         string name = block!;
-        long revision = target.Revision;
+        PanelStamp made = stamp;   // the revision the panel shows (a kept panel moves it on)
         FrameworkElement field = EngineChoice.Field(blockType, written.GetValueOrDefault("engine"), EngineServersOf?.Invoke(), text =>
         {
-            if (target.Revision != revision) return;
+            if (target.Revision != made.Revision) return;
             Dispatcher.BeginInvoke(DispatcherPriority.Normal, new Action(() => target.SetParameter(name, "engine", text)));
         });
         return AddSpanning(table, row, "Engine", field);
     }
 
     // the automation editor (plan I5) and the fade editor (I6) of the parameters that can change over time, from the Properties grid
+    private System.Windows.Controls.Primitives.ButtonBase LitButton(string text)
+    {
+        if (!CardLook) return new Button { Content = text, Padding = new Thickness(6, 1, 6, 1), Margin = new Thickness(0, 0, 6, 2) };
+        System.Windows.Controls.Primitives.ToggleButton b = new() { Content = text, Template = Skin.Lit(), Margin = new Thickness(0, 0, 6, 4), Padding = new Thickness(10, 4, 10, 4) };
+        b.Click += (_, _) => b.IsChecked = false;
+        return b;
+    }
+
     private int AddAutomationRow(Grid table, int row)
     {
         SongDocument target = owner!;
@@ -815,7 +1018,7 @@ public sealed partial class PropertiesPanel : UserControl
         foreach (string parameter in automatable)
         {
             string p = parameter;
-            Button automate = new() { Content = $"Automate {p}…", Padding = new Thickness(6, 1, 6, 1), Margin = new Thickness(0, 0, 6, 2) };
+            System.Windows.Controls.Primitives.ButtonBase automate = LitButton($"Automate {p}…");
             System.Windows.Automation.AutomationProperties.SetName(automate, $"Automate {p}");
             automate.Click += (_, _) => Dispatcher.BeginInvoke(DispatcherPriority.Normal, new Action(() => target.EditAutomation(name, p)));
             buttons.Children.Add(automate);
@@ -823,7 +1026,7 @@ public sealed partial class PropertiesPanel : UserControl
 
         if (FadeModel.FadeableParameter(blockType) is { } fadeable)
         {
-            Button fade = new() { Content = $"Fade {fadeable}…", Padding = new Thickness(6, 1, 6, 1), Margin = new Thickness(0, 0, 6, 2) };
+            System.Windows.Controls.Primitives.ButtonBase fade = LitButton($"Fade {fadeable}…");
             System.Windows.Automation.AutomationProperties.SetName(fade, $"Fade {fadeable}");
             fade.Click += (_, _) => Dispatcher.BeginInvoke(DispatcherPriority.Normal, new Action(() => target.EditFade(name, fadeable)));
             buttons.Children.Add(fade);
@@ -838,14 +1041,14 @@ public sealed partial class PropertiesPanel : UserControl
         SongDocument target = owner!;
         string name = block!;
         if (target.Parsed?.Blocks.FirstOrDefault(b => b.Name == name) is not { } node) return row;
-        long revision = target.Revision;
+        PanelStamp made = stamp;   // the revision the panel shows (a kept panel moves it on)
         FrameworkElement panel = SeedsPanel.Build(
             node,
             template!,
             target.Controls,
             level =>
             {
-                if (target.Revision != revision) return;
+                if (target.Revision != made.Revision) return;
                 Dispatcher.BeginInvoke(DispatcherPriority.Normal, new Action(() => target.SetFreezeLevel(name, level)));
             },
             target.Say,
@@ -856,9 +1059,29 @@ public sealed partial class PropertiesPanel : UserControl
     /// <summary>Gets or sets what tells the engine field about the ACE servers (Faer, model files), or null when nothing is known (F8: the native session does not ask them yet).</summary>
     public Func<EngineServers?>? EngineServersOf { get; set; }
 
+    // the lines a plugin block shows with its own controls, and those controls; a build without plugins has none
+    partial void PluginLaidOut(ref ISet<string> laidOut);
+
+    partial void AddPluginRow(Grid table, ref int row);
+
     // a folding category with one element over both columns
+    private bool CardLook => owner?.Parsed?.Blocks.FirstOrDefault(b => b.Name == block) is { Sections.Count: > 0 };
+
     private int AddSpanning(Grid table, int row, string category, FrameworkElement content)
     {
+        if (CardLook)
+        {
+            table.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+            string icon = category == "Over time" ? "over" : "panel";
+            Border card = Skin.Card(icon, category, new StackPanel(), content, Skin.Accent(icon, Skin.ThemeAccent(this)));
+            card.Margin = new Thickness(4, 4, 4, 6);
+            Grid.SetRow(card, row);
+            Grid.SetColumnSpan(card, 2);
+            Panel.SetZIndex(card, 2);
+            table.Children.Add(card);
+            return row + 1;
+        }
+
         bool open = !collapsed.Contains(category);
         List<UIElement> members = [];
         AddCategory(table, row++, category, open, true, members);
@@ -878,8 +1101,13 @@ public sealed partial class PropertiesPanel : UserControl
         table.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
         TextBlock nameText = new()
         {
-            Text = label, FontWeight = bold ? FontWeights.Bold : FontWeights.Normal, Foreground = bold ? TextBrush : Muted, VerticalAlignment = VerticalAlignment.Center,
-            Margin = new Thickness(4, 0, 2, 0), ToolTip = tip, TextTrimming = TextTrimming.CharacterEllipsis,
+            Text = label,
+            FontWeight = bold ? FontWeights.Bold : FontWeights.Normal,
+            Foreground = bold ? TextBrush : Muted,
+            VerticalAlignment = VerticalAlignment.Center,
+            Margin = new Thickness(4, 0, 2, 0),
+            ToolTip = tip,
+            TextTrimming = TextTrimming.CharacterEllipsis,
         };
         Border gutter = new() { Width = GutterWidth, Background = CategoryBack };
         DockPanel.SetDock(gutter, Dock.Left);
@@ -903,8 +1131,12 @@ public sealed partial class PropertiesPanel : UserControl
         SongDocument? target = owner;
         TextBlock nameText = new()
         {
-            Text = "(Name)", FontWeight = FontWeights.Bold, Foreground = TextBrush, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(4, 0, 2, 0),
-            ToolTip = "The name of the block. A new name changes every link and use of the block in the song (a refactor that Undo takes back).",
+            Text = "(Name)",
+            FontWeight = FontWeights.Bold,
+            Foreground = TextBrush,
+            VerticalAlignment = VerticalAlignment.Center,
+            Margin = new Thickness(4, 0, 2, 0),
+            ToolTip = "Block name; a new name updates every use (Undo reverts)",
         };
         Border gutter = new() { Width = GutterWidth, Background = CategoryBack };
         DockPanel.SetDock(gutter, Dock.Left);
@@ -914,7 +1146,12 @@ public sealed partial class PropertiesPanel : UserControl
         Border nameCell = new() { MinHeight = RowHeight, BorderBrush = GridLine, BorderThickness = new Thickness(0, 0, 1, 1), Child = nameLine };
         TextBox box = new()
         {
-            Text = current, Background = Back, Foreground = TextBrush, CaretBrush = TextBrush, BorderThickness = new Thickness(0), Padding = new Thickness(2, 1, 2, 1),
+            Text = current,
+            Background = Back,
+            Foreground = TextBrush,
+            CaretBrush = TextBrush,
+            BorderThickness = new Thickness(0),
+            Padding = new Thickness(2, 1, 2, 1),
             VerticalContentAlignment = VerticalAlignment.Center,
         };
         System.Windows.Automation.AutomationProperties.SetName(box, "Block name property");
@@ -1001,6 +1238,7 @@ public sealed partial class PropertiesPanel : UserControl
 
         FrameworkElement editor = Editor(p, value, isWritten, out Control focus);
         if (IsJam(p.Name) && owner is { } jamSong && block is { } jamBlock) editor = WithJamButton(editor, jamSong, jamBlock, p.Name);
+        if (blockType == "midi-clip" && p.Name == "loop" && owner is { } loopSong && block is { } loopBlock) editor = WithLoopSwitch(editor, loopSong, loopBlock, value);
         if (p.Automatable && owner is { } song && block is { } steered) editor = WithSteerButton(editor, song, steered, p.Name);   // plan C1: steer it with a control
         Border valueCell = new() { MinHeight = RowHeight, Background = Back, BorderBrush = GridLine, BorderThickness = new Thickness(0, 0, 0, 1), Child = editor };
 
@@ -1034,7 +1272,7 @@ public sealed partial class PropertiesPanel : UserControl
     {
         string blockName = block ?? string.Empty;
         SongDocument? target = owner;
-        long revision = target?.Revision ?? 0;
+        PanelStamp made = stamp;   // the revision the panel shows (a kept panel moves it on)
         string type = blockType;
         FontWeight weight = isWritten ? FontWeights.Bold : FontWeights.Normal;
         string bare = value.Trim().Trim('"');
@@ -1077,7 +1315,7 @@ public sealed partial class PropertiesPanel : UserControl
                     }
                     else
                     {
-                        Raise(target, revision, blockName, p.Name, chosen);
+                        Raise(target, made.Revision, blockName, p.Name, chosen);
                     }
                 }
             };
@@ -1115,7 +1353,7 @@ public sealed partial class PropertiesPanel : UserControl
                 string text = Format(clamped, decimals) + (string.IsNullOrEmpty(p.Unit) || p.Unit == "%" ? (p.Unit ?? string.Empty) : " " + p.Unit);
                 if (text.Trim() == bare || text == sent) return;
                 sent = text;
-                Raise(target, revision, blockName, p.Name, text);
+                Raise(target, made.Revision, blockName, p.Name, text);
             }
 
             void Revert()
@@ -1131,7 +1369,7 @@ public sealed partial class PropertiesPanel : UserControl
                 // the name of the instrument stands where the unit would; a click on it opens the 16 families
                 unit.Text = GmPrograms.NameOf((int)current);
                 unit.Cursor = Cursors.Hand;
-                unit.ToolTip = "Click to choose an instrument by name";
+                unit.ToolTip = "Choose an instrument";
                 unit.MouseLeftButtonUp += (_, _) =>
                 {
                     ContextMenu families = new() { PlacementTarget = unit, Placement = System.Windows.Controls.Primitives.PlacementMode.Bottom };
@@ -1215,7 +1453,7 @@ public sealed partial class PropertiesPanel : UserControl
             field.VerticalScrollBarVisibility = ScrollBarVisibility.Auto;
             field.VerticalContentAlignment = VerticalAlignment.Top;
             field.Padding = new Thickness(2, 3, 2, 3);
-            field.ToolTip = "Ctrl+Enter or leaving the field writes the text; Escape reverts.";
+            field.ToolTip = "Ctrl+Enter writes, Esc reverts";
         }
 
         if (!string.IsNullOrEmpty(p.Placeholder) && field.ToolTip is null) field.ToolTip = p.Placeholder;
@@ -1228,7 +1466,7 @@ public sealed partial class PropertiesPanel : UserControl
                 : field.Text.Trim();
             if (text == value.Trim() || text == sentText) return;
             sentText = text;
-            Raise(target, revision, blockName, p.Name, text);
+            Raise(target, made.Revision, blockName, p.Name, text);
         }
 
         field.PreviewKeyDown += (_, e) =>
@@ -1251,9 +1489,10 @@ public sealed partial class PropertiesPanel : UserControl
         // The "…" button opens the value in a large editor window: always for a text, a multiline text and the notes of a clip, else only while the value
         // is longer than the column shows (it comes and goes with the width of the column).
         bool fileKind = p.Kind == "file" && target is not null;
+        bool kitPicker = blockType == "drums" && p.Name == "kit" && target is not null;
         bool longKind = p.Multiline || p.Kind == "text" || p.Name == "notes";
         Button more = MoreButton();
-        more.Visibility = longKind || fileKind ? Visibility.Visible : Visibility.Collapsed;
+        more.Visibility = longKind || fileKind || kitPicker ? Visibility.Visible : Visibility.Collapsed;
         if ((fileKind || p.Kind == "sampleset") && target is not null && isWritten && ProjectFileList.IsMissing(target.ProjectRoot, value, p.Kind == "sampleset"))
         {
             // a path the song cannot read (not there, or outside the project) is flagged as the web does (aria-invalid)
@@ -1265,14 +1504,14 @@ public sealed partial class PropertiesPanel : UserControl
 
         if (fileKind)
         {
-            more.ToolTip = "Choose a file of the project, browse for one, or use no file";
+            more.ToolTip = "Choose a file";
             more.Click += (_, _) =>
             {
                 ContextMenu files = new() { PlacementTarget = more, Placement = System.Windows.Controls.Primitives.PlacementMode.Bottom, MaxHeight = 360 };
-                MenuItem browse = new() { Header = "Browse…", ToolTip = "A file from outside the project is copied into it first" };
+                MenuItem browse = new() { Header = "Browse…", ToolTip = "Copied into the project" };
                 browse.Click += (_, _) => _ = target!.BrowseFileAsync(blockName, p.Name, p.Accept, Window.GetWindow(this));
                 files.Items.Add(browse);
-                MenuItem folder = new() { Header = "Browse into a new folder…", ToolTip = "Make a folder in the project, then choose a file: one from outside is copied into it" };
+                MenuItem folder = new() { Header = "Browse into a new folder…", ToolTip = "New folder in the project" };
                 folder.Click += (_, _) =>
                 {
                     if (Window.GetWindow(this) is MainWindow main && main.AskName("New folder", "Name of the new folder (for example samples/kit):", "samples/new-folder", _ => null) is { } name)
@@ -1281,7 +1520,7 @@ public sealed partial class PropertiesPanel : UserControl
                     }
                 };
                 files.Items.Add(folder);
-                MenuItem none = new() { Header = "No file", IsEnabled = isWritten, ToolTip = "Take the parameter line away" };
+                MenuItem none = new() { Header = "No file", IsEnabled = isWritten, ToolTip = "Remove the line" };
                 none.Click += (_, _) => target!.RemoveParameter(blockName, p.Name);
                 files.Items.Add(none);
                 files.Items.Add(new Separator());
@@ -1302,7 +1541,55 @@ public sealed partial class PropertiesPanel : UserControl
             };
         }
 
-        if (!fileKind) more.Click += (_, _) =>
+        if (kitPicker)
+        {
+            more.ToolTip = "Choose a built-in kit or a sample folder of the project";
+            System.Windows.Automation.AutomationProperties.SetName(more, "Choose kit");
+            more.Focusable = true;   // reachable by keyboard and by UI Automation
+            more.Click += (_, _) =>
+            {
+                ContextMenu kits = new() { PlacementTarget = more, Placement = System.Windows.Controls.Primitives.PlacementMode.Bottom, MaxHeight = 360 };
+                foreach ((string name, string description) in Ample.Language.DrumKitCatalog.All)
+                {
+                    MenuItem item = new() { Header = name.Replace("_", "__", StringComparison.Ordinal) + "  -  " + description, IsChecked = name == bare };
+                    System.Windows.Automation.AutomationProperties.SetName(item, name);
+                    item.Click += (_, _) =>
+                    {
+                        field.Text = name;
+                        CommitText();
+                    };
+                    kits.Items.Add(item);
+                }
+
+                foreach (string voiceBlock in target!.Parsed?.Blocks.Where(b => b.Type == "drum-voice" && b.Name != blockName).Select(b => b.Name).Distinct() ?? [])
+                {
+                    string source = "synth:" + voiceBlock;
+                    MenuItem item = new() { Header = source.Replace("_", "__", StringComparison.Ordinal) + "  -  drum voice block", IsChecked = source == bare };
+                    System.Windows.Automation.AutomationProperties.SetName(item, source);
+                    item.Click += (_, _) =>
+                    {
+                        field.Text = source;
+                        CommitText();
+                    };
+                    kits.Items.Add(item);
+                }
+
+                kits.Items.Add(new Separator());
+                MenuItem folderItem = new() { Header = "Other kit...", ToolTip = "Sample folder or .ampledrum file" };
+                folderItem.Click += (_, _) =>
+                {
+                    Select(p.Name);
+                    string? edited = EditInWindow(DisplayName(p), p.Name, field.Text, false);
+                    if (edited is null) return;
+                    field.Text = edited;
+                    CommitText();
+                };
+                kits.Items.Add(folderItem);
+                kits.IsOpen = true;
+            };
+        }
+
+        if (!fileKind && !kitPicker) more.Click += (_, _) =>
         {
             Select(p.Name);
             string? edited = EditInWindow(DisplayName(p), p.Name, field.Text, p.Multiline);
@@ -1310,7 +1597,7 @@ public sealed partial class PropertiesPanel : UserControl
             field.Text = edited;
             CommitText();
         };
-        if (!longKind)
+        if (!longKind && !kitPicker)
         {
             void UpdateMore() => more.Visibility = Overflows(field) ? Visibility.Visible : Visibility.Collapsed;
             field.SizeChanged += (_, _) => UpdateMore();
@@ -1495,6 +1782,36 @@ public sealed partial class PropertiesPanel : UserControl
         {
             descriptionText.Text = string.Empty;
         }
+
+        Dispatcher.BeginInvoke(FitDescription, System.Windows.Threading.DispatcherPriority.Loaded);
+    }
+
+    /// <summary>
+    /// The height of the description pane for text of this height: all of it (the owner saw a description cut off mid-line at the bottom, 2026-12-01), at least
+    /// 44 px and at most 40 % of the panel (longer text scrolls).
+    /// </summary>
+    /// <param name="wanted">The height the description wants, margins included.</param>
+    /// <param name="panelHeight">The height of the panel.</param>
+    /// <returns>The height of the pane.</returns>
+    public static double DescriptionHeight(double wanted, double panelHeight) =>
+        Math.Ceiling(Math.Clamp(wanted + 2, 44, Math.Max(80, panelHeight * 0.4)));
+
+    /// <summary>Gets how much of the description is cut off at the bottom of its pane, in device-independent pixels (0 when it all shows; tests).</summary>
+    internal double DescriptionCutOff
+    {
+        get
+        {
+            FitDescription();
+            UpdateLayout();
+            return descriptionPanel is null ? 0 : Math.Max(0, descriptionPanel.DesiredSize.Height - descriptionRow.ActualHeight);
+        }
+    }
+
+    private void FitDescription()
+    {
+        if (descriptionSized || descriptionPanel is null || descriptionPanel.Parent is not ScrollViewer view || view.ActualWidth <= 0) return;
+        descriptionPanel.Measure(new Size(view.ActualWidth, double.PositiveInfinity));
+        descriptionRow.Height = new GridLength(DescriptionHeight(descriptionPanel.DesiredSize.Height, ActualHeight));
     }
 
     /// <summary>The parameter whose editor has the keyboard focus, or null.</summary>

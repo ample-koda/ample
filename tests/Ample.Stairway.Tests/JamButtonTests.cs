@@ -12,7 +12,7 @@ public sealed class JamButtonTests
     {
         List<string> asked = [];
         Exception? failed = null;
-        Thread thread = new(() =>
+        WpfThread.Run(() =>
         {
             try
             {
@@ -29,9 +29,6 @@ public sealed class JamButtonTests
                 failed = exception;
             }
         });
-        thread.SetApartmentState(ApartmentState.STA);
-        thread.Start();
-        thread.Join();
         Assert.Null(failed);
         Assert.Equal(["melody"], asked);
     }

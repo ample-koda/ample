@@ -100,6 +100,9 @@ public interface IStudioDocument
 public sealed partial class SongDocument : UserControl, IStudioDocument
 {
     private readonly StudioSession session;
+
+    /// <summary>Gets the spec of the song: the one it was parsed with, else the project's.</summary>
+    public SpecData Spec => Parsed?.Spec ?? session.Spec;
     private readonly DispatcherTimer checkTimer = new() { Interval = TimeSpan.FromMilliseconds(400) };
     private readonly Stack<string> undo = new(), redo = new();
     private readonly TabControl views;
@@ -120,6 +123,9 @@ public sealed partial class SongDocument : UserControl, IStudioDocument
     private bool closed;
 
     internal long Revision { get; private set; }
+
+    /// <summary>Gets the revision of the text that <see cref="Parsed"/> was made from (a parse that finishes later than an edit shows the text before that edit).</summary>
+    internal long ParsedRevision { get; set; }
     private readonly StepRecorder recorder;
     private const double LightStep = 1.0 / 8;   // the lit set is worked out again every eighth of a bar
     private const double SilentLevel = 0.012;   // a block whose own sound is quieter than this is not lit
@@ -135,6 +141,10 @@ public sealed partial class SongDocument : UserControl, IStudioDocument
     private string reduxText;          // the text as Redux last saw it (the 'before' of the next typing)
     private string? checkedText;   // the text that Parsed and the views were made from (lastText also follows undo, so it cannot say that)
     private string? rollBlock;
+    private IReadOnlyList<string>? rollSteps;   // NT18: the step of every note of a pipeline shown in the roll, or null
+    private string rollMade = string.Empty;   // what that pipeline makes, as notes text
+    private int rollBars = 4;
+    private bool askedForBlock;   // the status line asks to choose a block; taken back once one is shown
     private string? pinnedRoll;                 // the block the piano roll keeps showing while another block is selected
     private TextBlock rollTitle = new();
     private TextBlock rollNote = new();
@@ -175,6 +185,9 @@ public sealed partial class SongDocument : UserControl, IStudioDocument
         editor = new CodeEditor { BreakpointFile = path };   // the breakpoints of this file show in its gutter (BL6)
         timeline = new TimelineView { Focusable = true };
         roll = new PianoRollView();
+        roll.PreviewMouseLeftButtonUp += (_, _) => { if (rollSteps is not null) rollNote.Text = NoteBake.WhyText(rollSteps, roll.SelectedIndexes); };
+        roll.KeyUp += (_, _) => { if (rollSteps is not null) rollNote.Text = NoteBake.WhyText(rollSteps, roll.SelectedIndexes); };   // after Alt+A
+        roll.EditRefused += () => StatusChanged?.Invoke("This clip is made by a pipeline: edit the source clip or the pipeline (or bake it into notes). The roll only shows it.");
         mixer = new MixerView();
         mixerFx = new MixerFxRow(mixer);
         mixer.Spec = session.Spec;
@@ -187,6 +200,7 @@ public sealed partial class SongDocument : UserControl, IStudioDocument
         playhead.Follow(board);
         boardHost.Children.Add(playhead);   // the play position of a block that plays on its own
         boardHost.Children.Add(llamaLayer);   // plan S2: the llamas of the Delay Llama blocks float over the board
+        boardHost.Children.Add(waitingNote);
         llamaLayer.StatusChanged += line => StatusChanged?.Invoke(line);
         llamaLayer.ScaleChanged += (block, scale) => ApplyEdit(
             (_, t) => (ViewSizes.Set(t, ViewSizes.LlamaKey(block), scale), null),
@@ -210,6 +224,10 @@ public sealed partial class SongDocument : UserControl, IStudioDocument
         views.Items.Add(new TabItem { Header = "Mixer", Content = mixerPage });
         playlistTab = new TabItem { Header = "Playlist", Content = playlist };
         views.Items.Add(playlistTab);   // plan L1: lines of the same song; it works its lines out only while shown
+        timelineView = new StaleView(() => timeline.IsVisible, ShowTimeline);
+        mixerView = new StaleView(() => mixer.IsVisible, ShowMixer);
+        timeline.IsVisibleChanged += (_, e) => { if (e.NewValue is true) timelineView.Refresh(); };
+        mixer.IsVisibleChanged += (_, e) => { if (e.NewValue is true) mixerView.Refresh(); };
         views.SelectionChanged += (_, e) => { if (ReferenceEquals(e.OriginalSource, views)) ViewShown?.Invoke(views.SelectedIndex); };   // Q3: the tips of a view
         void Name(DependencyObject element, string name) => System.Windows.Automation.AutomationProperties.SetName(element, name);
         Name(views, "Song views");
@@ -221,6 +239,7 @@ public sealed partial class SongDocument : UserControl, IStudioDocument
         Name(playlist, "Playlist");
         views.SelectedIndex = 0;
         Content = views;
+        if (StartupTrace.On) Loaded += (_, _) => StartupTrace.Mark("song tab visible (its view Loaded)");
 
         editor.Text = text;
         editor.TextChanged += EditorTextChanged;
@@ -228,6 +247,7 @@ public sealed partial class SongDocument : UserControl, IStudioDocument
         editor.TextReplaced += (next, description) => ApplyEdit((_, _) => (next, null), description);   // a rename, fix or format is one change that can be undone
         editor.AssistStatus += line => StatusChanged?.Invoke(line);
         editor.NoteLineEditRequested += OpenMelodyEditorAt;
+        WireValuePlay();   // Play and Loop of the hover of a value
         editor.ShowOnBoardRequested += name =>
         {
             // as the web: with errors the board may not be the song, so the text stays at the definition and says why
@@ -269,7 +289,10 @@ public sealed partial class SongDocument : UserControl, IStudioDocument
         board.TypeDropped += (type, at) => TypeDropped?.Invoke(type, at);
         board.FileDropped += (path, at, on) => _ = DropFileAsync(path, at, on);
         board.BlockMoved += MoveBlock;
-        board.BlockOpened += node => GoToLine(node.Line, 1);
+        board.BlocksMoved += MoveBlocks;
+        board.GroupOpened += id => OpenGroup(id);
+        board.GroupCardItems = GroupCardItems;
+        board.BlockOpened += node => { if (node.Type == BlockGraph.GroupCardType) OpenGroup(node.Name); else GoToLine(node.Line, 1); };
         board.BlockAvatarRequested += name => { llamaLayer.Toggle(name); board.InvalidateVisual(); };
         board.AvatarOut = name => llamaLayer.Out.Contains(name);
         board.SelectionChanged += block => { ShowRoll(); SelectionChanged?.Invoke(block); };
@@ -281,9 +304,12 @@ public sealed partial class SongDocument : UserControl, IStudioDocument
         board.PinRequested += (blocks, on) => ApplyEdit((_, text) => (SongPins.Set(text, blocks, on), null), on ? $"Pinned {string.Join(", ", blocks)}." : $"Unpinned {string.Join(", ", blocks)}.");
         board.ArrangeRequested += ArrangeBlocks;
         board.MoreBlockItems = node =>
-            [.. ListenItems(node), .. LlamaItems(node), .. MelodyItems(node), .. FadeItems(node),
+            [.. ListenItems(node), .. LlamaItems(node), .. PluginMenu(node), .. MelodyItems(node), .. DrumVoiceItems(node), .. SynthItems(node), .. SamplerItems(node), .. FadeItems(node),
                 .. GroupItems(node), .. BakeItems(node), .. ComponentItems(node), .. EditorItems(node)];
         board.CardFace = CardFaceOf;   // F5: the dials of a component on its card (SongDocument.Editors.cs)
+        board.CardDialChanged += (block, property, value) => ApplyEdit(
+            (doc, text) => Edits.SetParameter(doc, block, property, value) is { Ok: true } r ? (Edits.Apply(text, r.Edits), null) : (null, $"{property} of {block} could not be set."),
+            $"{block}: {property} {value}");
         board.CrumbClicked += level => { if (level == 0) OpenGroup(null); };
         board.BlockEnableRequested += SwitchBlock;
         board.BlockPlayRequested += node => BlockPlayRequested?.Invoke(node.Name, null);   // the play button of a card plays the block on its own (again: stop)
@@ -339,6 +365,9 @@ public sealed partial class SongDocument : UserControl, IStudioDocument
 
     /// <inheritdoc/>
     public string Text => editor.Text;
+
+    /// <summary>Gets the source editor (tests read its caret and foldings).</summary>
+    internal CodeEditor SourceEditor => editor;
 
     /// <inheritdoc/>
     public bool Dirty => editor.Text != savedText;
@@ -866,7 +895,7 @@ public sealed partial class SongDocument : UserControl, IStudioDocument
                 AmpleDocument model = doc;
                 foreach ((string name, string value) in changes)
                 {
-                    (string? changed, string? error) = BlockGraph.WithParameter(model, next, block, name, value);
+                    (string? changed, string? error) = BlockGraph.WithParameter(model, next, block, name, value, session.Spec);
                     if (changed is null) return (null, error);
                     next = changed;
                     model = session.Parse(next);
@@ -913,7 +942,7 @@ public sealed partial class SongDocument : UserControl, IStudioDocument
         tint is null ? $"{block}: no tint" : $"{block} tint {tint}");
 
     public void SetParameter(string block, string name, string value) =>
-        ApplyEdit((doc, text) => BlockGraph.WithParameter(doc, text, block, name, value), $"{block} {name} {value}");
+        ApplyEdit((doc, text) => BlockGraph.WithParameter(doc, text, block, name, value, session.Spec), $"{block} {name} {value}");
 
     /// <summary>Adds a block of a type in the middle of the board's view and selects it.</summary>
     public void AddBlock(string type, string? version = null, Point? where = null)
@@ -970,8 +999,7 @@ public sealed partial class SongDocument : UserControl, IStudioDocument
         ApplyEdit(
             (_, text) =>
             {
-                ComponentImportAdd added = ComponentEmbedding.AddImport(text, component.ImportPath ?? component.Name, component.Name, addBlock: true, session.Spec,
-                    builtIn: component.BuiltIn, version: component.Version);
+                ComponentImportAdd added = ComponentEmbedding.AddImport(text, component.ImportPath ?? component.Name, component.Name, addBlock: true, session.Spec, builtIn: component.BuiltIn, version: component.Version);
                 made = added.Block;
                 if (!added.Ok) return (null, added.Message);
                 // dropped on the board: the new card goes where it was dropped (an import line has no place of its own)
@@ -1038,6 +1066,10 @@ public sealed partial class SongDocument : UserControl, IStudioDocument
         timeline.SetControlCurves(curves, Parsed?.Project?.Tempo ?? 120);
         playlist.SetControlCurves(curves, Parsed?.Project?.Tempo ?? 120);   // the lane rows of the Playlist (L1)
     }
+
+    /// <summary>Shows the part of the master's waveform that is read so far in the Playlist (the whole one follows with <see cref="SetWaveforms"/>).</summary>
+    /// <param name="master">The master's peaks so far.</param>
+    public void ShowMasterSoFar(WavePeaks master) => playlist.SetWaveforms(new Dictionary<string, WavePeaks> { [string.Empty] = master }, Parsed?.Project?.Tempo ?? 120);
 
     /// <summary>Gives the board and the arrangement the waveforms of the blocks of the song that was built.</summary>
     /// <param name="peaks">The waveform by block name.</param>
@@ -1202,9 +1234,35 @@ public sealed partial class SongDocument : UserControl, IStudioDocument
         }, DispatcherPriority.Loaded);
     }
 
+    private IReadOnlyDictionary<string, ControlLine> reductions = new Dictionary<string, ControlLine>();
+
+    /// <summary>Keeps the <c>reduction</c> output of the compressors with sections of the song that was built (the compressor panel shows it at the play position).</summary>
+    /// <param name="curves">The curve by block name.</param>
+    public void SetReductionCurves(IReadOnlyDictionary<string, ControlLine> curves) => reductions = curves ?? throw new ArgumentNullException(nameof(curves));
+
+    /// <summary>Gets the reduction in dB of a compressor's built take at a time (seconds from bar 1), or null when the block has none or the time is outside it.</summary>
+    /// <param name="block">The compressor.</param>
+    /// <param name="seconds">The time, or null.</param>
+    /// <returns>The reduction, positive when turned down.</returns>
+    public double? ReductionAt(string block, double? seconds)
+    {
+        if (seconds is not { } at || !reductions.TryGetValue(block, out ControlLine? line) || line.Values.Length == 0 || Parsed?.Project is not { Tempo: > 0 } p) return null;
+        return line.ValueAt(at, p.BeatsPerBar * 60.0 / p.Tempo);
+    }
+
+    /// <summary>Gets where the song plays now in seconds from bar 1 (null: it does not play), from the last play bar (F9.1).</summary>
+    public double? PlaySeconds => lastPlayBar is { } bar && Parsed?.Project is { Tempo: > 0 } p ? Math.Max(0, bar - 1) * p.BeatsPerBar * 60.0 / p.Tempo : null;
+
+    private double? lastPlayBar;
+
+    /// <summary>Raised each time the play bar is set (a panel with a meter that follows the song listens while it is shown).</summary>
+    public event Action? PlayMoved;
+
     /// <summary>Sets the bar that plays now (or null): the board, the arrangement and the piano roll show it.</summary>
     public void SetPlayBar(double? bar)
     {
+        lastPlayBar = bar;
+        PlayMoved?.Invoke();
         board.SetPlayBar(bar);
         timeline.SetPlayBar(bar);
         playlist.SetPlayBar(bar);
@@ -1221,6 +1279,37 @@ public sealed partial class SongDocument : UserControl, IStudioDocument
         lights.LitBlocks.Count == 0 ? null : !lights.LitBlocks.Contains(block) ? 0 : litLevels.TryGetValue(block, out double level) ? level : 0.5;
 
     private IReadOnlyDictionary<string, double> litLevels = new Dictionary<string, double>();
+
+    // shows the element at this opacity; when it fades, it is gone half a second after the first three
+    internal static void Fade(UIElement element, double opacity, bool fades)
+    {
+        element.BeginAnimation(OpacityProperty, null);
+        element.Opacity = opacity;
+        if (!fades) return;
+        element.BeginAnimation(OpacityProperty, new System.Windows.Media.Animation.DoubleAnimation(opacity, 0, TimeSpan.FromSeconds(0.5)) { BeginTime = TimeSpan.FromSeconds(3) });
+    }
+
+    // top right over the board, taking no input
+    private readonly TextBlock waitingNote = new()
+    {
+        IsHitTestVisible = false,
+        HorizontalAlignment = HorizontalAlignment.Right,
+        VerticalAlignment = VerticalAlignment.Top,
+        Margin = new Thickness(0, 10, 16, 0),
+        FontSize = 20,
+        Foreground = Brushes.White,
+        Visibility = Visibility.Collapsed,
+    };
+
+    /// <summary>Names the place the playing waits for on the board, or hides it (null).</summary>
+    /// <param name="text">The text.</param>
+    /// <param name="fades">Whether it goes away by itself after three seconds.</param>
+    public void SetWaiting(string? text, bool fades = false)
+    {
+        Fade(waitingNote, 0.75, fades);
+        waitingNote.Text = text ?? string.Empty;
+        waitingNote.Visibility = text is null ? Visibility.Collapsed : Visibility.Visible;
+    }
 
     /// <summary>
     /// Moves the play lights to a bar of the song that plays (null puts them out: stopped, switched off, or the text was edited since the build). The lit set is worked out again only
@@ -1296,7 +1385,11 @@ public sealed partial class SongDocument : UserControl, IStudioDocument
     public void SetMasterMeasure(MasterMeasure? measure) => mixer.SetMasterMeasure(measure);
 
     /// <summary>Picture mode: gives the mixer a measured master and starts a pan drag on the first lane, so the picture shows the knob and the value label.</summary>
-    public void MixerForPicture() => mixer.ShowForPicture();
+    public void MixerForPicture()
+    {
+        mixerView.Refresh();
+        mixer.ShowForPicture();
+    }
 
     /// <summary>Gives the mixer the lane envelopes of the built song.</summary>
     public void SetLaneEnvelopes(Dictionary<(string Mixer, int Index), float[]> envelopes) => mixer.SetLaneEnvelopes(envelopes);
@@ -1405,11 +1498,12 @@ public sealed partial class SongDocument : UserControl, IStudioDocument
     private async Task RunCheckAsync(string text)
     {
         long mine = checks.Next();
+        long revisionOfText = Revision;
         StudioSession current = session;
         System.Diagnostics.Stopwatch took = System.Diagnostics.Stopwatch.StartNew();
         // the problems (a parse with the modules expanded) and the model for the views (a plain parse) are two independent parses: they run side by side
-        Task<IReadOnlyList<Diagnostic>> problems = Task.Run(() => current.Check(text));
-        Task<AmpleDocument> model = Task.Run(() => current.Parse(text));
+        Task<IReadOnlyList<Diagnostic>> problems = Task.Run(() => { using (StartupTrace.Phase("check (problems parse)")) return current.Check(text); });
+        Task<AmpleDocument> model = Task.Run(() => { using (StartupTrace.Phase("parse (model for the views)")) return current.Parse(text); });
         await Task.WhenAll(problems, model);
         checkTimer.Interval = TimeSpan.FromMilliseconds(CheckPacing.DelayMs(took.Elapsed.TotalMilliseconds));   // a big song is checked less eagerly while typing
         IReadOnlyList<Diagnostic> found = problems.Result;
@@ -1419,6 +1513,7 @@ public sealed partial class SongDocument : UserControl, IStudioDocument
         lastText = text;
         checkedText = text;
         Parsed = doc;
+        ParsedRevision = revisionOfText;
         editor.Assist?.Know(text, doc);   // the help reuses the model of the last check
         allProblems = found;
         Diagnostics = SourceDiagnostics.WithoutIgnored(found, text, ignored);   // what was ignored for this session stays hidden
@@ -1435,30 +1530,72 @@ public sealed partial class SongDocument : UserControl, IStudioDocument
 
         BlockGraph shown = BlockGraph.From(doc, doc.Spec ?? current.Spec).WithBadges(doc.Blocks, Diagnostics);   // the badges follow the Error List (Z17)
         if (!await StillMineAsync(mine)) return;
+        List<string> parts = [];
+        double lapped = apply.Elapsed.TotalMilliseconds;
+        // what one view took, without the pause that lets input through
+        void Lap(string name)
+        {
+            parts.Add(string.Create(System.Globalization.CultureInfo.InvariantCulture, $"{name} {apply.Elapsed.TotalMilliseconds - lapped:0}"));
+            lapped = apply.Elapsed.TotalMilliseconds;
+        }
+
         songTitle = doc.Project?.Name is { Length: > 0 } title ? title : System.IO.Path.GetFileNameWithoutExtension(Path);
         lastShown = shown;
-        ShowGrouped();   // the whole board, or the inside of the group that is open, with the frames of the groups
+        using (StartupTrace.Phase("board filled (ShowGrouped)")) ShowGrouped();   // the whole board, or the inside of the group that is open, with the frames of the groups
+        Lap("board");
+        // fire-and-forget on purpose: the mark waits for the render pass, the views below must not. BeginInvoke (not InvokeAsync)
+        // sends an exception to Dispatcher.UnhandledException, which App writes to errors.log: discarding the operation loses nothing
+        if (StartupTrace.On && board.IsVisible)
+            _ = Dispatcher.BeginInvoke(StartupTrace.BoardDrawn, System.Windows.Threading.DispatcherPriority.Loaded);
         if (!await StillMineAsync(mine)) return;
+        lapped = apply.Elapsed.TotalMilliseconds;
         board.SetPins(SongPins.Read(text));   // the pinned blocks of the view block of the song
         ShowBuildStates(always: true);   // a change after the build makes its cards out of date
+        Lap("build states");
         if (!await StillMineAsync(mine)) return;
+        lapped = apply.Elapsed.TotalMilliseconds;
         activityGraph = ActivityGraph.From(doc, shown);   // what the play lights read
         if (!await StillMineAsync(mine)) return;
+        lapped = apply.Elapsed.TotalMilliseconds;
         lightsStamp++;
         FitWhenReady();
         editor.ShowDiagnostics(Diagnostics);
+        Lap("editor");
         if (!await StillMineAsync(mine)) return;
-        timeline.Show(doc, [.. ControlSteering.Controls(doc, doc.Spec ?? session.Spec).Select(c => c.Block).Distinct()]);   // plan C1: a lane per control
+        lapped = apply.Elapsed.TotalMilliseconds;
+        timelineView.Checked();   // a hidden view shows the song when it comes into view
+        Lap("timeline");
         if (!await StillMineAsync(mine)) return;
+        lapped = apply.Elapsed.TotalMilliseconds;
         ShowRoll();
+        Lap("roll");
         if (!await StillMineAsync(mine)) return;
-        mixer.Show(doc);
+        lapped = apply.Elapsed.TotalMilliseconds;
+        mixerView.Checked();   // hidden, the chips were made for every column (no width to cull by): 200-360 ms a check, 324 blocks
+        Lap("mixer");
         if (!await StillMineAsync(mine)) return;
-        mixerFx.Rebuild();
-        if (!await StillMineAsync(mine)) return;
+        lapped = apply.Elapsed.TotalMilliseconds;
         playlist.Show(doc, doc.Spec ?? current.Spec, CurrentGroups());
+        Lap("playlist");
+        ApplyParts = string.Join(", ", parts);
         ApplyMilliseconds = apply.Elapsed.TotalMilliseconds;
         Checked?.Invoke(Diagnostics);
+    }
+
+    // the arrangement and the mixer are made again only while they are in view
+    private readonly StaleView timelineView;
+    private readonly StaleView mixerView;
+
+    private void ShowTimeline()
+    {
+        if (Parsed is not { } doc) return;
+        timeline.Show(doc, [.. ControlSteering.Controls(doc, doc.Spec ?? session.Spec).Select(c => c.Block).Distinct()]);   // plan C1: a lane per control
+    }
+
+    private void ShowMixer()
+    {
+        mixer.Show(Parsed);
+        mixerFx.Rebuild();
     }
 
     // gives the UI thread back for a moment (input and the frames go first) and says whether this check still owns the views
@@ -1485,6 +1622,9 @@ public sealed partial class SongDocument : UserControl, IStudioDocument
 
     /// <summary>Gets how long the last check took on the UI thread to show its result (the board, the arrangement, the roll, the mixer), in milliseconds.</summary>
     public double ApplyMilliseconds { get; private set; }
+
+    /// <summary>Gets the milliseconds per view of the last check, as text for the trace.</summary>
+    public string ApplyParts { get; private set; } = string.Empty;
 
     /// <summary>Fits the first board of the song once it has blocks and a size.</summary>
     private void FitWhenReady()
@@ -1667,18 +1807,17 @@ public sealed partial class SongDocument : UserControl, IStudioDocument
         ShowRoll();
     }
 
-    private long previewTicket;
-
     /// <summary>
     /// Lets a key or a note of the roll sound with the real General MIDI instrument of the block (the gm block that plays its notes): at once when that note was heard before,
-    /// else as soon as it is rendered (the newest press wins). When no gm instrument plays the block, or the first render of a soundfont takes longer than 400 ms, the simple tone plays.
+    /// else as soon as it is rendered (the newest press wins; the notes of a chord share one press). When no gm instrument plays the block, or the first render
+    /// of a soundfont takes longer than 400 ms, the simple tone plays.
     /// </summary>
-    private async Task PreviewNoteAsync(int pitch)
+    private async Task PreviewNoteAsync(int pitch, long? press = null)
     {
-        long mine = ++previewTicket;
+        long mine = press ?? rollPlayer.Press();
         if (GmVoice.For(Parsed, rollBlock) is not { } voice)
         {
-            NotePreview.Shared.Play(pitch, 100);
+            await PreviewTwinAsync(pitch, mine);
             return;
         }
 
@@ -1692,12 +1831,12 @@ public sealed partial class SongDocument : UserControl, IStudioDocument
         Task<byte[]?> render = sounds.RenderAsync(voice, pitch);
         if (await Task.WhenAny(render, Task.Delay(400)) != render)
         {
-            if (mine == previewTicket) NotePreview.Shared.Play(pitch, 100);   // the soundfont is still loading: the tone now, the real sound next time
+            if (rollPlayer.Current(mine)) NotePreview.Shared.Play(pitch, 100);   // the soundfont is still loading: the tone now, the real sound next time
             return;
         }
 
         byte[]? wav = await render;
-        if (mine != previewTicket) return;   // another key was pressed meanwhile
+        if (!rollPlayer.Current(mine)) return;   // another key was pressed meanwhile
         if (wav is null) NotePreview.Shared.Play(pitch, 100);
         else NotePreview.Shared.PlaySound(wav, pitch, 100);
     }
@@ -1733,7 +1872,30 @@ public sealed partial class SongDocument : UserControl, IStudioDocument
         int bars = Math.Max(4, node?.Parts.Select(p => p.Length).DefaultIfEmpty(4).Max() ?? 4);
         string shown = rollQuoted ? value.Trim('"') : value;
         double meter = Parsed?.Project?.BeatsPerBar ?? 4;
+        rollSteps = null;
+        if (node is { Type: "midi-clip" } && notes is not null && NotePipeline.IsExpression(notes.Value))
+        {
+            // NT18: a pipeline shows what it makes, read-only (nothing is written back), and a selected note says which step made it
+            (string Text, IReadOnlyList<string> Steps)? made = NoteBake.Made(editor.Text, Parsed?.Spec ?? session.Spec, node.Name, ComponentFileLanguage.Reader(ProjectRoot), NotePipeline.HardCap);
+            if (made is { } result)
+            {
+                shown = result.Text;
+                rollMade = result.Text;
+                rollBars = bars;
+                rollSteps = result.Steps;
+                rollBlock = null;
+                rollNote.Text = NoteBake.WhyText(rollSteps, []);
+            }
+        }
+
         roll.Show(shown, meter, bars);
+        roll.Steps = rollSteps;
+        roll.ReadOnly = rollSteps is not null;   // what a pipeline makes: select, never edit
+        if (askedForBlock && (rollBlock is not null || rollSteps is not null))
+        {
+            askedForBlock = false;
+            StatusChanged?.Invoke("Ready. F5 builds and plays the active song.");
+        }
         if (floatRoll is not null)
         {
             floatRoll.Show(shown, meter, bars);   // the same text, so the same notes in both views
@@ -1836,7 +1998,8 @@ public sealed partial class SongDocument : UserControl, IStudioDocument
         IReadOnlyList<int> pitches = RollTools.ChordPitches(root, chord.Chord, chord.Voicing) ?? [];
         if (pitches.Count == 0) return true;
         RollNotesChanged(RollTools.WithNotes(RollText, RollMeter, [.. pitches.Select(p => new ToolNote(beat, 1, p, 96))]));
-        foreach (int pitch in pitches) _ = PreviewNoteAsync(pitch);
+        long press = rollPlayer.Press();   // one press: every note of the chord sounds
+        foreach (int pitch in pitches) _ = PreviewNoteAsync(pitch, press);
         return true;
     }
 
@@ -1954,7 +2117,25 @@ public sealed partial class SongDocument : UserControl, IStudioDocument
             return;
         }
 
-        if (rollBlock is null) { StatusChanged?.Invoke("Choose a block with notes (a midi-clip) on the board first."); return; }
+        if (rollSteps is not null)
+        {
+            // a pipeline: the roll shows what it makes and keeps nothing; a click on a note is no change, a drag is taken back (it used to say "choose a block")
+            if (text != rollMade)
+            {
+                StatusChanged?.Invoke("This roll shows what the pipeline makes and is read-only: change the pipeline in the code, or bake it into notes.");
+                roll.Show(rollMade, Parsed?.Project?.BeatsPerBar ?? 4, rollBars);
+            }
+
+            rollNote.Text = NoteBake.WhyText(rollSteps, roll.SelectedIndexes);
+            return;
+        }
+
+        if (rollBlock is null)
+        {
+            StatusChanged?.Invoke("Choose a block with notes (a midi-clip) on the board first.");
+            askedForBlock = true;
+            return;
+        }
         SetParameter(rollBlock, "notes", rollQuoted ? "\"" + text + "\"" : text);
     }
 
@@ -1966,10 +2147,11 @@ public sealed partial class SongDocument : UserControl, IStudioDocument
         AmpleDocument model = Parsed is not null && checkedText == text ? Parsed : session.Parse(text);
         (string? next, string? error) = edit(model, text);
         if (next is null) { StatusChanged?.Invoke(error ?? "The change was refused."); return; }
+        if (string.Equals(next, text, StringComparison.Ordinal)) return;   // nothing changes: no step of Undo
         if (lastText is not null && (undo.Count == 0 || undo.Peek() != text)) { undo.Push(text); redo.Clear(); }
         recorder.Edit(done, text, next, Revision + 1);   // one step for Redux, after the typing before it
         restoring = true;
-        editor.Text = next;
+        editor.ReplaceChanged(next);   // only the changed part: the caret, the foldings and the colouring of the rest stay (perf review #9)
         restoring = false;
         StatusChanged?.Invoke(done);
     }
@@ -1978,7 +2160,7 @@ public sealed partial class SongDocument : UserControl, IStudioDocument
     {
         recorder.Navigated(done, editor.Text, text, Revision + 1);   // an undo or a redo is a step of its own (kept at the level Everything)
         restoring = true;
-        editor.Text = text;
+        editor.ReplaceChanged(text);   // as every edit: only the changed part, so the caret and the foldings stay
         restoring = false;
         lastText = text;
         StatusChanged?.Invoke(done);
@@ -2007,7 +2189,7 @@ public sealed partial class SongDocument : UserControl, IStudioDocument
                 AmpleDocument model = doc;
                 foreach ((string name, string value) in values)
                 {
-                    (string? next, string? error) = BlockGraph.WithParameter(model, current, block, name, value);
+                    (string? next, string? error) = BlockGraph.WithParameter(model, current, block, name, value, session.Spec);
                     if (next is null) return (null, error);
                     current = next;
                     model = session.Parse(current);
@@ -2017,6 +2199,19 @@ public sealed partial class SongDocument : UserControl, IStudioDocument
             },
             done);
     }
+
+    /// <summary>Draws the board again (after a switch that every board shares, such as the minimap).</summary>
+    internal void RedrawBoard() => board.InvalidateVisual();
+
+    // the card menu items of a plugin block (its editor, its avatar); a build without plugins has none
+    private List<(string Header, string Gesture, Action Run)> PluginMenu(GraphNode node)
+    {
+        List<(string Header, string Gesture, Action Run)> items = [];
+        AddPluginItems(node, items);
+        return items;
+    }
+
+    partial void AddPluginItems(GraphNode node, List<(string Header, string Gesture, Action Run)> items);
 
     // plan S1: the Delay Llama window of a delay-llama block, from the menu of its card
     private IEnumerable<(string Header, string Gesture, Action Run)> LlamaItems(GraphNode node)
@@ -2086,8 +2281,6 @@ public sealed partial class SongDocument : UserControl, IStudioDocument
     public event Action<string>? LiveListenRequested;
 
     // J3: one item per sound output of the block (audio, and the joins of a loop region)
-    internal void RedrawBoard() => board.InvalidateVisual();
-
     private IEnumerable<(string Header, string Gesture, Action Run)> ListenItems(GraphNode node)
     {
         if (!session.Spec.Templates.TryGetValue(node.Type, out Ample.Language.TemplateSpec? template)) yield break;
@@ -2203,15 +2396,16 @@ public sealed partial class SongDocument : UserControl, IStudioDocument
         // pruned for the view only: a song that is half typed has no blocks for a moment, and its groups must not be lost (an action on the groups writes the pruned ones)
         if (openGroup is not null && pruned.FirstOrDefault(g => g.Id == openGroup) is { } open)
         {
-            board.Show(shown.Only(new HashSet<string>(open.Members, StringComparer.Ordinal)));
+            board.Show(shown.Only(new HashSet<string>(open.Members, StringComparer.Ordinal)));   // inside a group it is never a card
             board.SetGroups([]);
             board.SetCrumbs([songTitle, $"{open.Title} ({BlockGroups.LinesText(BlockGroups.Lines(open, shown.Links))})"]);
             return;
         }
 
         openGroup = null;
-        board.Show(shown);
-        board.SetGroups([.. pruned.Select(g => ($"{g.Title} · {BlockGroups.LinesText(BlockGroups.Lines(g, shown.Links))}", g.Members))]);
+        board.Show(BlockGroups.WithCards(shown, pruned));
+        IReadOnlyList<BoardGroup> framed = [.. pruned.Where(g => !g.Collapsed)];
+        board.SetGroups([.. framed.Select(g => ($"{g.Title} · {BlockGroups.LinesText(BlockGroups.Lines(g, shown.Links))}", g.Members))], [.. framed.Select(g => g.Id)]);
         board.SetCrumbs([songTitle]);
     }
 
@@ -2237,6 +2431,7 @@ public sealed partial class SongDocument : UserControl, IStudioDocument
 
         if (openGroup is null && BlockGroups.Of(now, node.Name) is { } g)
         {
+            yield return ($"Collapse {g.Title} to one card", string.Empty, () => CollapseGroup(g.Id, true));
             yield return ($"Open {g.Title}", string.Empty, () => OpenGroup(g.Id));
             yield return ($"Rename {g.Title}…", string.Empty, () => RenameGroup(g.Id, g.Title));
             yield return ($"Ungroup {g.Title}", string.Empty, () =>
@@ -2247,6 +2442,32 @@ public sealed partial class SongDocument : UserControl, IStudioDocument
             }
             );
         }
+    }
+
+    // the menu of a collapsed group card (B4)
+    private IEnumerable<(string Header, string Gesture, Action Run)> GroupCardItems(GraphNode card)
+    {
+        if (CurrentGroups().FirstOrDefault(g => g.Id == card.Name) is not { } g) yield break;
+        yield return ($"Expand {g.Title}", string.Empty, () => CollapseGroup(g.Id, false));
+        yield return ($"Open {g.Title}", string.Empty, () => OpenGroup(g.Id));
+        yield return ($"Rename {g.Title}…", string.Empty, () => RenameGroup(g.Id, g.Title));
+        yield return ($"Ungroup {g.Title}", string.Empty, () =>
+        {
+            SaveGroups(BlockGroups.Ungroup(CurrentGroups(), g.Id));
+            ShowGrouped();
+            StatusChanged?.Invoke($"Ungrouped {g.Title}. Groups live in this view; the source is unchanged.");
+        }
+        );
+    }
+
+    /// <summary>Collapses a group to one card on the board, or expands it (B4; view data, kept with the groups).</summary>
+    /// <param name="id">The group.</param>
+    /// <param name="collapsed">True to collapse.</param>
+    public void CollapseGroup(string id, bool collapsed)
+    {
+        SaveGroups(BlockGroups.SetCollapsed(CurrentGroups(), id, collapsed));
+        ShowGrouped();
+        StatusChanged?.Invoke(collapsed ? "Collapsed the group to one card." : "Expanded the group.");
     }
 
     private void RenameGroup(string id, string current)
@@ -2339,11 +2560,19 @@ public sealed partial class SongDocument : UserControl, IStudioDocument
 
         if (family is null) yield break;
         if (family.Current.IsAudio) yield return ("Show internal graph…", string.Empty, () => _ = ShowInternalGraphAsync(node.Name));
+        foreach (ComponentProperty jam in family.Current.Properties.Where(p => p.Editor == "jam" && p.Type.TrimEnd('?') == "Notes"))
+        {
+            string property = jam.Name;   // F5.1: the Jam of a Notes property straight from the card, as the web card's Jam button
+            yield return ($"AMPLE Jam · {property}…", string.Empty, () => PropertiesPanel.JamWindowFor(this, node.Name, property, Window.GetWindow(board)).Show());
+        }
+
         foreach (ComponentDefinition other in family.Versions.Where(v => !ReferenceEquals(v, family.Current)))
         {
             string target = other.Version.ToString();
             yield return ($"Migrate to version {ComponentMenus.VersionLabel(other)}…", string.Empty, () => _ = MigrateAsync(node.Name, target));
         }
+
+        foreach ((string, string, Action) item in SourceItems(node.Name, family)) yield return item;   // B8
     }
 
     // the internal graph of an Audio instance in a dialog (read off the window's thread)
@@ -2508,8 +2737,32 @@ public sealed partial class SongDocument : UserControl, IStudioDocument
         lastArrange = (key, mode, Places(n => placed.TryGetValue(n.Id, out var p) ? p : (n.X, n.Y)));
     }
 
-    private void MoveBlock(string block, double x, double y) =>
+    private void MoveBlock(string block, double x, double y)
+    {
+        // a collapsed group card moves all its blocks by the same distance
+        if (CurrentGroups().FirstOrDefault(g => g.Collapsed && g.Id == block) is { } card && board.PlaceOf(block) is { } from && lastShown is { } shown)
+        {
+            double dx = x - from.X, dy = y - from.Y;
+            MoveBlocks([.. shown.Nodes.Where(n => card.Members.Contains(n.Name)).Select(n => (n.Name, n.X + dx, n.Y + dy))]);
+            return;
+        }
+
         ApplyEdit((doc, text) => (BlockGraph.Moved(doc, text, block, x, y), "The block could not be moved."), $"Moved {block}.");
+    }
+
+    /// <summary>Moves several blocks as one change that Undo takes back (the drag of a group, B4).</summary>
+    /// <param name="places">The new place of each block.</param>
+    public void MoveBlocks(IReadOnlyList<(string Name, double X, double Y)> places)
+    {
+        if (places.Count == 0) return;
+        ApplyEdit(
+            (doc, text) =>
+            {
+                EditResult result = Edits.SetLayouts(doc, [.. places.Select(p => (p.Name, (int)Math.Round(p.X), (int)Math.Round(p.Y)))]);
+                return result.Ok ? (Edits.Apply(text, result.Edits), null) : (null, result.Error ?? "The blocks could not be moved.");
+            },
+            places.Count == 1 ? $"Moved {places[0].Name}." : $"Moved {places.Count} blocks.");
+    }
 
     /// <summary>
     /// Lets the person choose the control that steers a parameter (plan C1, web control-choice.js): the controls of the song (not of the block itself), written as a connection
@@ -2594,6 +2847,9 @@ public sealed partial class SongDocument : UserControl, IStudioDocument
 
     /// <summary>The help tooltip of a word, for a picture run.</summary>
     internal FrameworkElement? HelpForPicture() => editor.HelpForPicture();
+
+    /// <summary>A line and the hover of the value at a piece of text in it, for a picture run.</summary>
+    internal FrameworkElement? ValueTipForPicture(string needle) => editor.ValueTipForPicture(needle);
 
     /// <summary>Shows the Source view with the clickable names underlined (a picture run).</summary>
     internal void ShowLinksForPicture()

@@ -76,7 +76,7 @@ public sealed class RecorderWindow : Window
     {
         if (!recorder.Start())
         {
-            MessageBox.Show(this, recorder.Problem ?? "No microphone could be opened.", Title, MessageBoxButton.OK, MessageBoxImage.Information);
+            StudioMessage.Tell(this, Title, recorder.Problem ?? "No microphone could be opened.");
             return;
         }
 
@@ -111,7 +111,7 @@ public sealed class RecorderWindow : Window
         string typed = FileKinds.SafeStem(name.Text.Trim());
         if (FilePickerCopy.PlanIn(fs, root, folder, typed + ".wav") is not { } plan)
         {
-            MessageBox.Show(this, "That is not a place in the project.", Title, MessageBoxButton.OK, MessageBoxImage.Information);
+            StudioMessage.Tell(this, Title, "That is not a place in the project.");
             return;
         }
 
@@ -127,7 +127,7 @@ public sealed class RecorderWindow : Window
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
-            MessageBox.Show(this, "Not saved: " + ex.Message, Title, MessageBoxButton.OK, MessageBoxImage.Warning);
+            StudioMessage.Tell(this, Title, "Not saved: " + ex.Message, StudioMessageKind.Warning);
         }
     }
 }

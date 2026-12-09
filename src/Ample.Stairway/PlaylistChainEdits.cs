@@ -17,7 +17,7 @@ public static class PlaylistChainEdits
         ArgumentNullException.ThrowIfNull(spec);
         return [.. spec.Templates.Values
             .Where(t => !t.Component && PlaylistModel.KindOf(t.Id, t) == PlaylistKind.Chain && t.Id is not ("group" or "variants")
-                && t.Inputs.Any(p => p.Type == "audio") && t.Outputs.Any(p => p.Type == "audio"))
+                && t.Inputs.Any(p => p.Type == "audio" && p.Name != "key") && t.Outputs.Any(p => p.Type == "audio"))
             .Select(t => t.Id).Order(StringComparer.Ordinal)];
     }
 

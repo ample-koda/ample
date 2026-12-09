@@ -42,16 +42,14 @@ public static class DoctorChecks
             : new DoctorCheck("Audio output", DoctorState.Missing, "no audio output device was found", "Connect or enable a sound device; building still works, playing does not."));
         checks.Add(ffmpegPath is not null
             ? new DoctorCheck("ffmpeg", DoctorState.Ok, ffmpegPath, string.Empty)
-            : new DoctorCheck("ffmpeg", DoctorState.Warn, "not found on the PATH",
-            "Needed for FLAC export and to read some audio formats. Install ffmpeg (for example: winget install Gyan.FFmpeg) and start the Studio again."));
+            : new DoctorCheck("ffmpeg", DoctorState.Warn, "not found on the PATH", "Needed for FLAC export and to read some audio formats. Install ffmpeg (for example: winget install Gyan.FFmpeg) and start the Studio again."));
         foreach (EngineStatus e in engines)
         {
             string name = "MP3 engine: " + ExportEngines.NameOf(e.Engine);
             bool anyOther = engines.Any(o => o.Engine != e.Engine && o.Available);
             checks.Add(e.Available
                 ? new DoctorCheck(name, DoctorState.Ok, "available", string.Empty)
-                : new DoctorCheck(name, anyOther ? DoctorState.Warn : DoctorState.Missing, e.Why,
-                    e.Engine == Mp3Engine.Lame ? "Reinstall the Studio: libmp3lame.64.dll belongs next to the program." : "Another engine can be chosen in the export window."));
+                : new DoctorCheck(name, anyOther ? DoctorState.Warn : DoctorState.Missing, e.Why, e.Engine == Mp3Engine.Lame ? "Reinstall the Studio: libmp3lame.64.dll belongs next to the program." : "Another engine can be chosen in the export window."));
         }
 
         checks.Add(codexFound

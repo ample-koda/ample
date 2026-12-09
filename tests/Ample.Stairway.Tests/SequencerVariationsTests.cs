@@ -46,7 +46,7 @@ public sealed class SpecialPlayBarTests
         Ample.Language.SpecData spec = Ample.Docs.SpecRoot.At(dir!).LoadSpecData();
         int played = 0;
         Exception? failure = null;
-        Thread thread = new(() =>
+        WpfThread.Run(() =>
         {
             try
             {
@@ -62,9 +62,6 @@ public sealed class SpecialPlayBarTests
                 failure = exception;
             }
         });
-        thread.SetApartmentState(ApartmentState.STA);
-        thread.Start();
-        thread.Join();
         Assert.Null(failure);
         Assert.Equal(1, played);
     }

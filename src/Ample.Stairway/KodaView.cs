@@ -156,8 +156,14 @@ public sealed class KodaView : FrameworkElement
 
     private readonly DispatcherTimerless clock = new();
     private readonly KodaTail tail = new(124, 52);
-    private readonly DropShadowEffect glow = new() { Color = TealColor, BlurRadius = 12, ShadowDepth = 0, Opacity = 0.75 };   // the glow of the web (.glow)
+    private const double GlowBlur = 12, GlowOpacity = 0.75, GlowPad = 24;   // the glow of the web (.glow): a drop shadow of 12 px, no offset, 75 %
+    private readonly DropShadowEffect liveGlow = new() { Color = TealColor, BlurRadius = GlowBlur, ShadowDepth = 0, Opacity = GlowOpacity };
+    private readonly Dictionary<(string Emotion, bool Live, bool Muted), ImageBrush> glowMasks = [];
+    private readonly SolidColorBrush glowBrush = new(TealColor);
+    private bool maskOnly;   // the copy of Koda the glow mask is made from draws no glow itself
+    private bool liveGlowOn;
     private Point? lastScreen;
+    private double drawnAt = double.NegativeInfinity;   // when the last frame was drawn (the redraw is capped at DrawHz)
     private bool running;
     private double seconds;
     private bool live;
@@ -169,7 +175,6 @@ public sealed class KodaView : FrameworkElement
         Width = 150;
         Height = 150 * 240.0 / 260;
         Cursor = System.Windows.Input.Cursors.Hand;
-        Effect = glow;
         Loaded += (_, _) => Run(IsVisible);
         Unloaded += (_, _) => Run(false);
         IsVisibleChanged += (_, e) => Run(e.NewValue is true);
@@ -178,6 +183,24 @@ public sealed class KodaView : FrameworkElement
 
     /// <summary>Raised when Koda is pressed (a click, or Invoke through accessibility).</summary>
     public event Action? Invoked;
+
+    /// <summary>
+    /// Gets or sets whether the glow is the live blur of the frame (a DropShadowEffect, as it was) instead of the cached mask; for a comparison picture only.
+    /// The live blur made the window compose again in every frame, about a third of what a shown Koda cost (KodaView.DrawHz).
+    /// </summary>
+    internal bool LiveGlow
+    {
+        get => liveGlowOn;
+        set
+        {
+            liveGlowOn = value;
+            Effect = value ? liveGlow : null;
+            InvalidateVisual();
+        }
+    }
+
+    /// <summary>Gets how many glow masks were made (one per look of Koda; for tests).</summary>
+    internal int GlowMasksMade { get; private set; }
 
     /// <summary>Gets or sets the emotion.</summary>
     public KodaEmotion Emotion
@@ -257,6 +280,7 @@ public sealed class KodaView : FrameworkElement
         Paint paint = look.Brightness != 1 ? Paint.Make(c => KodaLook.Brighten(c, look.Brightness))   // the flash
             : burn > 0 ? FirePaint(t, still, burn) : Plain;
         dc.PushTransform(new ScaleTransform(ActualWidth / 260, ActualHeight / 240));
+        if (!maskOnly && !liveGlowOn) CachedGlow(dc, emo, t, still);
         dc.DrawEllipse(ShadowBrush, null, new Point(130, 222), 56, 7);
         dc.DrawGeometry(paint.Teal, paint.TailPen, TailGeometry());
         dc.PushTransform(new MatrixTransform(BodyMatrix(emo, t, still, live)));
@@ -286,6 +310,54 @@ public sealed class KodaView : FrameworkElement
         Extras(dc, paint, emo, t, still);
         if (muted) MuteBadge(dc);
         dc.Pop();
+    }
+
+    // the glow: a blurred picture of Koda at rest (made once per look, in white), moved with the body and coloured with the glow colour; the live blur of
+    // every frame cost about a third of a shown Koda. The tail and the extras glow where they are at rest, a few pixels off while they move.
+    private void CachedGlow(DrawingContext dc, string emo, double t, bool still)
+    {
+        if (ActualWidth <= 0 || ActualHeight <= 0) return;
+        ImageBrush mask = GlowMask(emo);
+        double k = 260 / ActualWidth;   // view pixels to picture units
+        Rect box = new(-GlowPad * k, -GlowPad * k, 260 + (2 * GlowPad * k), 240 + (2 * GlowPad * k));
+        Matrix move = BodyMatrix(emo, 0, still, live);   // the mask holds Koda as drawn at time 0: undo that pose, then the pose of now
+        move.Invert();
+        move.Append(BodyMatrix(emo, t, still, live));
+        dc.PushTransform(new MatrixTransform(move));
+        dc.PushOpacityMask(mask);
+        dc.PushOpacity(GlowOpacity);
+        dc.DrawRectangle(glowBrush, null, box);
+        dc.Pop();
+        dc.Pop();
+        dc.Pop();
+    }
+
+    private ImageBrush GlowMask(string emo)
+    {
+        (string, bool, bool) key = (emo, live, muted);
+        if (glowMasks.TryGetValue(key, out ImageBrush? known)) return known;
+        double w = ActualWidth, h = ActualHeight;
+        KodaView rest = new() { maskOnly = true, Emotion = Emotion, Width = w, Height = h };
+        rest.SetRisk(live, false);
+        rest.Muted = muted;
+        rest.Freeze(0);
+        System.Windows.Controls.Border frame = new()
+        {
+            Padding = new Thickness(GlowPad),
+            Child = new System.Windows.Controls.Grid { Children = { rest }, Effect = new BlurEffect { Radius = GlowBlur, KernelType = KernelType.Gaussian } },
+        };
+        Size size = new(w + (2 * GlowPad), h + (2 * GlowPad));
+        frame.Measure(size);
+        frame.Arrange(new Rect(size));
+        double dpi = 2 * 96;   // twice the pixels, so the mask stays smooth on a 200 % screen
+        System.Windows.Media.Imaging.RenderTargetBitmap picture = new((int)Math.Ceiling(size.Width * 2), (int)Math.Ceiling(size.Height * 2), dpi, dpi, PixelFormats.Pbgra32);
+        picture.Render(frame);
+        picture.Freeze();
+        ImageBrush brush = new(picture) { Stretch = Stretch.Fill };
+        brush.Freeze();
+        glowMasks[key] = brush;
+        GlowMasksMade++;
+        return brush;
     }
 
     // R3: the mute mark of the web (.mutebadge: a small dark disc in the top right corner) with a speaker and a cross
@@ -698,7 +770,8 @@ public sealed class KodaView : FrameworkElement
     {
         Color baseColor = Mix(TealColor, FireOrange, BareMix * 0.7);
         Color c = look.Flash <= 0 ? baseColor : Mix(baseColor, KodaLook.LiveColor, look.Flash);
-        if (glow.Color != c) glow.Color = c;
+        if (glowBrush.Color != c) glowBrush.Color = c;
+        if (liveGlow.Color != c) liveGlow.Color = c;
     }
 
     private static Color Mix(Color a, Color b, double k) =>
@@ -738,10 +811,24 @@ public sealed class KodaView : FrameworkElement
         }
 
         lastScreen = screen;
-        StepTail(seconds, dx, dy);
+        StepTail(seconds, dx, dy);   // the tail's physics keeps the screen's step; only the drawing is capped
+        if (!DrawDue(seconds, drawnAt)) return;
+        drawnAt = seconds;
         if (live || bare || seconds - switchedAt < KodaLook.TransformSeconds + 0.5 || seconds - bareAt < BareFadeSeconds + 0.1) Glow(LookNow);
         InvalidateVisual();
     }
+
+    /// <summary>How often Koda is drawn at most while it moves: a pet needs no more, and every frame of Koda makes the window compose again.</summary>
+    public const double DrawHz = 30;
+
+    /// <summary>
+    /// Whether a frame of the screen at <paramref name="now"/> draws Koda again, after the last drawing at <paramref name="drawn"/>
+    /// (a little early counts: a 60 Hz screen gives 30).
+    /// </summary>
+    /// <param name="now">The time now, in seconds.</param>
+    /// <param name="drawn">When Koda was drawn last.</param>
+    /// <returns>True when it is time.</returns>
+    public static bool DrawDue(double now, double drawn) => now - drawn >= (1 / DrawHz) - 0.004;
 
     private static Geometry Path(string data)
     {

@@ -36,7 +36,7 @@ public interface IFuseProject
     /// </summary>
     /// <param name="text">The song text.</param>
     /// <returns>The expanded document.</returns>
-    AmpleDocument ParseForPlay(string text) => Parse(text);
+    AmpleDocument ParseForPlay(string text) => AmpleVersions.ForBuild(Parse(text));
 
     /// <summary>Builds one block and what feeds it, and gives its sound (one output port when <paramref name="port"/> is given).</summary>
     /// <param name="songPath">The song.</param>

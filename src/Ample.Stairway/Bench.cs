@@ -28,7 +28,7 @@ public static class Bench
     public static string BigSong(int clips, int notesPerClip)
     {
         StringBuilder text = new();
-        text.Append("composition \"bench\" { ample 1  tempo 120  master-seed 1 }\n\n");
+        text.Append("composition \"bench\" { ample 2  tempo 120  master-seed 1 }\n\n");
         for (int c = 1; c <= clips; c++)
         {
             text.Append(CultureInfo.InvariantCulture, $"midi-clip c{c} at {(c % 8) + 1} for 2 {{\n  notes ");

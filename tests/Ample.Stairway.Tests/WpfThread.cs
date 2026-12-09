@@ -1,0 +1,173 @@
+using System.Diagnostics;
+using System.IO;
+using System.Runtime.CompilerServices;
+using System.Runtime.ExceptionServices;
+using System.Windows;
+using System.Windows.Threading;
+
+namespace Ample.Stairway.Tests;
+
+/// <summary>
+/// The one WPF thread of the test process. A process has one <c>App</c> and its resources belong to the thread that made it, so the App is made here, once, and every
+/// check that makes panels, windows or brushes runs here, one at a time. The thread runs a dispatcher loop between checks (a thread that waits without pumping holds up
+/// every message another window sends it), the App never shuts down when a window closes, a check that does not end in <see cref="Limit"/> fails with a timeout, and
+/// later checks then fail at once instead of waiting behind it.
+/// </summary>
+internal static class WpfThread
+{
+    /// <summary>The longest one check may take on the shared thread.</summary>
+    internal static readonly TimeSpan Limit = TimeSpan.FromMinutes(3);
+
+    // a check waits its turn at most this long (other classes run their checks in parallel)
+    private static readonly TimeSpan TurnLimit = TimeSpan.FromMinutes(10);
+
+    private static readonly SemaphoreSlim Turn = new(1, 1);
+    private static readonly Lazy<Dispatcher> Ui = new(Start, LazyThreadSafetyMode.ExecutionAndPublication);
+    private static volatile string? stuck;
+    private static bool running;   // a check runs now (only read and written on the thread)
+
+    /// <summary>Runs a check on the shared WPF thread and waits for it; an exception of the check is thrown here.</summary>
+    /// <param name="body">The check.</param>
+    /// <param name="file">The caller (named in a timeout).</param>
+    /// <param name="line">The line of the caller.</param>
+    internal static void Run(Action body, [CallerFilePath] string file = "", [CallerLineNumber] int line = 0)
+    {
+        ArgumentNullException.ThrowIfNull(body);
+        Dispatcher ui = Ui.Value;
+        if (ui.CheckAccess())
+        {
+            body();
+            return;
+        }
+
+        if (stuck is { } before) throw new TimeoutException("An earlier check never ended on the shared WPF thread: " + before);
+        if (!Turn.Wait(TurnLimit)) throw new TimeoutException($"No turn on the shared WPF thread in {TurnLimit.TotalMinutes:0} minutes.");
+        ExceptionDispatchInfo? failure = null;
+        try
+        {
+            if (stuck is { } earlier) throw new TimeoutException("An earlier check never ended on the shared WPF thread: " + earlier);
+            ManualResetEventSlim done = new(false);   // not disposed: a stuck check still sets it later
+            _ = ui.InvokeAsync(() =>
+            {
+                // as on a thread of its own: no dispatcher context at the top of a check (a check that blocks on an await must not wait for this thread)
+                SynchronizationContext? context = SynchronizationContext.Current;
+                SynchronizationContext.SetSynchronizationContext(null);
+                running = true;
+                try { body(); }
+                catch (Exception exception) { failure = ExceptionDispatchInfo.Capture(exception); }
+                finally
+                {
+                    running = false;
+                    string left = CloseWindows();
+                    if (failure is null && left.Length > 0)
+                    {
+                        failure = ExceptionDispatchInfo.Capture(new InvalidOperationException("The check left windows that refuse to close: " + left));
+                    }
+
+                    SynchronizationContext.SetSynchronizationContext(context);
+                    done.Set();
+                }
+            });
+            if (!done.Wait(Limit))
+            {
+                stuck = Path.GetFileName(file) + ":" + line;
+                throw new TimeoutException($"The check did not end in {Limit.TotalMinutes:0} minutes on the shared WPF thread ({stuck}).");
+            }
+        }
+        finally
+        {
+            Turn.Release();   // after a stuck check the next one gets the turn and fails at once (below)
+        }
+
+        failure?.Throw();
+    }
+
+    /// <summary>
+    /// On the shared thread: runs the message loop for at least <paramref name="leastMs"/> and until <paramref name="done"/> holds (a parse on the pool is slower
+    /// under a full run than alone); fails after <paramref name="limitMs"/>.
+    /// </summary>
+    /// <param name="done">What is waited for.</param>
+    /// <param name="leastMs">The time a fixed wait used to give the rest of the work.</param>
+    /// <param name="limitMs">The longest wait.</param>
+    internal static void PumpUntil(Func<bool> done, int leastMs = 1500, int limitMs = 60_000)
+    {
+        Stopwatch clock = Stopwatch.StartNew();
+        while (clock.ElapsedMilliseconds < leastMs || !done())
+        {
+            if (clock.ElapsedMilliseconds > limitMs) throw new TimeoutException($"Not ready after {limitMs / 1000} s.");
+            DispatcherFrame frame = new();
+            DispatcherTimer timer = new(DispatcherPriority.Normal) { Interval = TimeSpan.FromMilliseconds(50) };
+            timer.Tick += (_, _) =>
+            {
+                timer.Stop();
+                frame.Continue = false;
+            };
+            timer.Start();
+            Dispatcher.PushFrame(frame);
+        }
+    }
+
+    private static Dispatcher Start()
+    {
+        using ManualResetEventSlim ready = new(false);
+        Dispatcher? dispatcher = null;
+        Exception? failed = null;
+        Thread thread = new(() =>
+        {
+            try
+            {
+                dispatcher = Dispatcher.CurrentDispatcher;
+                if (Application.Current is not null) throw new InvalidOperationException("An App was made before the shared WPF thread: make it only here.");
+                App app = new();
+                app.InitializeComponent();
+                // the first window that closes would otherwise end the App (its Exit disposes the shared audio output and the note preview)
+                app.ShutdownMode = ShutdownMode.OnExplicitShutdown;
+                SkipStartup(dispatcher);
+            }
+            catch (Exception exception) { failed = exception; }
+            finally { ready.Set(); }
+
+            // an error of a timer or callback a check left behind, between checks, must not end the thread (during a check it reaches the check through its own message loop)
+            if (failed is null)
+            {
+                dispatcher!.UnhandledException += (_, e) => e.Handled = !running;
+                Dispatcher.Run();
+            }
+        })
+        { IsBackground = true, Name = "WPF checks" };
+        thread.SetApartmentState(ApartmentState.STA);
+        thread.Start();
+        ready.Wait();
+        if (failed is not null) throw new InvalidOperationException("The shared WPF thread did not start.", failed);
+        return dispatcher!;
+    }
+
+    // new App() queues OnStartup on this dispatcher, which would start the Studio: read the person's settings and theme, make and show a MainWindow (it hooks
+    // the acknowledgements of the settings) and show a message box on any later error. WPF skips that callback while the application is shutting down, so the
+    // flag is up until the callback has passed (a second callback of the same priority runs after it).
+    private static void SkipStartup(Dispatcher dispatcher)
+    {
+        const System.Reflection.BindingFlags Internal = System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Static;
+        System.Reflection.PropertyInfo shutting = typeof(Application).GetProperty("IsShuttingDown", Internal)
+            ?? throw new InvalidOperationException("Application.IsShuttingDown is gone: the App of the tests would start the Studio.");
+        shutting.SetValue(null, true);
+        _ = dispatcher.BeginInvoke(DispatcherPriority.Send, () => shutting.SetValue(null, false));
+    }
+
+    // closes what a check left open; gives the windows that refused (a dialog that cancels its Closing until it has an answer), which every later check would see
+    private static string CloseWindows()
+    {
+        if (Application.Current is not { } app || !app.CheckAccess()) return string.Empty;
+        foreach (Window window in app.Windows.Cast<Window>().ToList())
+        {
+            try { window.Close(); }
+            catch (InvalidOperationException) { }   // a window that is already closing
+        }
+
+        app.MainWindow = null;   // the first window a check showed became the main window
+        List<Window> refused = [.. app.Windows.Cast<Window>().Where(Refused.Add)];   // each one is blamed on the check that left it, once
+        return string.Join(", ", refused.Select(w => w.GetType().Name));
+    }
+
+    private static readonly HashSet<Window> Refused = [];
+}

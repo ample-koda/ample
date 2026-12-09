@@ -168,6 +168,28 @@ public sealed class StepEditorModelTests
         Assert.Equal(("patterns", "verse=kick:x... snare:..x.@l-3"), Assert.Single(writes[1]));
     }
 
+    [Fact]
+    public void A_voice_line_that_follows_another_line_shows_the_grid_the_build_plays()
+    {
+        // ghost follows hat, which a later line makes; the written hat (x...) is replaced, so ghost must not show the written one shifted
+        Dictionary<string, string> values = new(StringComparer.Ordinal)
+        {
+            ["pattern"] = "hat:x... kick:x...",
+            ["ghost"] = "= hat | shift(1/16)",
+            ["hat"] = "= every(1/8)",
+        };
+        List<string> notes = [];
+        RunSta(() =>
+        {
+            StepEditorContext context = new("test\nlines", key => values.TryGetValue(key, out string? v) ? v : string.Empty, 16, 4, _ => { })
+            {
+                Written = values,
+            };
+            notes.AddRange(Find<TextBlock>(StepEditors.Drums(context)).Select(t => t.Text).Where(t => t.EndsWith("(generated)", StringComparison.Ordinal)));
+        });
+        Assert.Equal(["ghost = hat | shift(1/16)  →  .x.x.x.x.x.x.x.x (generated)", "hat = every(1/8)  →  x.x.x.x.x.x.x.x. (generated)"], notes);
+    }
+
     private static IEnumerable<T> Find<T>(DependencyObject root)
         where T : DependencyObject
     {
@@ -182,14 +204,11 @@ public sealed class StepEditorModelTests
     private static void RunSta(Action body)
     {
         Exception? failure = null;
-        Thread thread = new(() =>
+        WpfThread.Run(() =>
         {
             try { body(); }
             catch (Exception exception) { failure = exception; }
         });
-        thread.SetApartmentState(ApartmentState.STA);
-        thread.Start();
-        thread.Join();
         if (failure is not null) throw new InvalidOperationException("The check on the STA thread failed.", failure);
     }
 }

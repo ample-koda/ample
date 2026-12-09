@@ -27,7 +27,7 @@ public sealed class ControlsWindowUiTests
             + studio.Main.FindAllChildren(studio.By.ByName("Controls of " + name)).Length;
         Assert.Equal(1, count);
         window.AsWindow().Close();
-        Assert.True(Retry.WhileFalse(() => studio.FindAnywhere("Controls of " + name) is null, TimeSpan.FromSeconds(5), TimeSpan.FromMilliseconds(200)).Result);
+        UiAssert.True(Retry.WhileFalse(() => studio.FindAnywhere("Controls of " + name) is null, TimeSpan.FromSeconds(5), TimeSpan.FromMilliseconds(200)).Result);
     }
 
     [UiFact]
@@ -35,13 +35,13 @@ public sealed class ControlsWindowUiTests
     {
         using StudioApp studio = StudioApp.Start();
         studio.WaitForTab("song.amplet");
-        AutomationElement board = studio.WaitFor("Block board");
+        AutomationElement board = studio.BlockBoard();
         AutomationElement[] cards = Retry.WhileEmpty(
             () => board.FindAllChildren(studio.By.ByControlType(FlaUI.Core.Definitions.ControlType.ListItem)), TimeSpan.FromSeconds(10), TimeSpan.FromMilliseconds(200)).Result ?? [];
         Assert.NotEmpty(cards);
         string last = cards[^1].Name;
         Assert.Equal(last, studio.ChooseBlock(last));
-        Assert.True(cards[^1].Patterns.SelectionItem.Pattern.IsSelected.Value);
-        Assert.False(cards[0].Name != last && cards[0].Patterns.SelectionItem.Pattern.IsSelected.Value);
+        UiAssert.True(cards[^1].Patterns.SelectionItem.Pattern.IsSelected.Value);
+        UiAssert.False(cards[0].Name != last && cards[0].Patterns.SelectionItem.Pattern.IsSelected.Value);
     }
 }

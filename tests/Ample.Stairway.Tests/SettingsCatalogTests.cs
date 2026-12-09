@@ -52,7 +52,7 @@ public sealed class SettingsCatalogTests
         Assert.False((bool)wrap.Get(s));
         wrap.Set(s, true);
         Assert.True(s.Editor.WordWrap);
-        SettingItem live = SettingsCatalog.Items.Single(i => i.Title == "Live rebuild on start");
+        SettingItem live = SettingsCatalog.Items.Single(i => i.Title == "Live rebuild");
         Assert.True((bool)live.Get(s));
         live.Set(s, false);
         Assert.False(s.Playback.LiveRebuild);

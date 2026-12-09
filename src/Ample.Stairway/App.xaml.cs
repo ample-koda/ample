@@ -9,11 +9,13 @@ public partial class App : Application
     /// <inheritdoc/>
     protected override void OnStartup(StartupEventArgs e)
     {
+        StartupTrace.Mark("OnStartup");   // AMPLE_STUDIO_TRACE_STARTUP=<file>: the marks and phases of the start (StartupTrace.cs)
         // the folder of the Studio's own files was called studio-app before the Studio was Stairway: it is taken over once, before anything reads a setting (a test file of its own: not touched)
         // (if it cannot be taken over now, the earlier folder is used for this run and the next start tries again; no dialog here: --mcp, --selftest and --shot must never wait for a person)
         if (Environment.GetEnvironmentVariable("AMPLE_STUDIO_SETTINGS") is not { Length: > 0 })
         {
-            MigrationReport folder = StudioFolder.Start(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData));
+            MigrationReport folder;
+            using (StartupTrace.Phase("settings folder")) folder = StudioFolder.Start(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData));
             if (folder.Notice is { } folderNotice)
             {
                 try
@@ -28,6 +30,8 @@ public partial class App : Application
             }
         }
 
+        using (StartupTrace.Phase("plugins")) InstallPlugins();
+
         // an error that nothing caught is written to a log next to the settings and shown in a short message, never lost (plan section 26)
         DispatcherUnhandledException += (_, ex) =>
         {
@@ -36,7 +40,8 @@ public partial class App : Application
             File.AppendAllText(Path.Combine(folder, "errors.log"), DateTime.Now.ToString("s") + " " + ex.Exception + Environment.NewLine + Environment.NewLine);
             ex.Handled = true;
             if (e.Args.Length >= 1 && e.Args[0] == "--shot") { Shutdown(3); return; }
-            MessageBox.Show(ex.Exception.Message, Product.Title + ": something went wrong (it is in errors.log)");
+            // the one allowed Windows message box: when the theme or the main window is what broke, a themed box could fail too
+            MessageBox.Show(ex.Exception.Message, Product.Title + ": something went wrong (it is in errors.log)");   // security-ok: crash fallback, the one Windows message box
         };
         // --selftest <project folder> <out.wav>: opens (or makes) the project, builds its song and writes the master, without a window (for a check by a script)
         if (e.Args.Length == 3 && e.Args[0] == "--selftest")
@@ -91,8 +96,13 @@ public partial class App : Application
         }
 
         base.OnStartup(e);
-        StudioTheme.Apply(Resources, StudioSettings.Load(StudioSettings.DefaultPath).Appearance.Theme);   // before any window or view: they read the colours once
-        MainWindow window = new();
+        // before any window or view: they read the colours once; a picture run (--shot) may name the theme with AMPLE_STUDIO_SHOT_THEME=dark or neon
+        string? shotTheme = e.Args.Length >= 2 && e.Args[0] == "--shot" ? Environment.GetEnvironmentVariable("AMPLE_STUDIO_SHOT_THEME") : null;
+        using (StartupTrace.Phase("theme (settings read + theme apply)")) StudioTheme.Apply(Resources, shotTheme ?? StudioSettings.Load(StudioSettings.DefaultPath).Appearance.Theme);
+        StartupTrace.WatchDispatcher(Dispatcher);
+        MainWindow window;
+        using (StartupTrace.Phase("MainWindow constructor")) window = new();
+        UiTestLayout.StartIfRequested(this);
         // --shot <png> [project folder]: draws the window into a picture once the board is shown, and ends (to look at a change without a person)
         if (e.Args.Length >= 2 && e.Args[0] == "--shot") window.ShotWhenReady(e.Args[1], e.Args.Length >= 3 ? e.Args[2] : null, e.Args.Length >= 4 ? e.Args[3] : null);
         if (e.Args.Length >= 2 && e.Args[0] == "--shot" && (Environment.GetEnvironmentVariable("AMPLE_STUDIO_SHOT_PULSE") is { Length: > 0 }
@@ -106,7 +116,9 @@ public partial class App : Application
             window.Top = SystemParameters.VirtualScreenTop;
         }
 
-        window.Show();
+        using (StartupTrace.Phase("Show()")) window.Show();
+        StartupTrace.Mark("window shown (Show returned)");
+        UiTestLayout.HoldAfterShowIfRequested(this);
     }
 
     private static async Task<int> SelfTestAsync(string folder, string wavPath)
@@ -146,4 +158,7 @@ public partial class App : Application
             return code;
         }
     }
+
+    // the plugins this Studio runs; a build without plugins has none
+    static partial void InstallPlugins();
 }

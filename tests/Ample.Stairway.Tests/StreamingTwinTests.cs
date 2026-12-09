@@ -946,7 +946,7 @@ public sealed class StreamingTwinTests : IAsyncLifetime
     [InlineData("hit")]   // W21: the sampler with a stereo file
     public async Task An_instrument_plays_live_and_gives_the_builds_samples(string target)
     {
-        AmpleDocument parsed = session!.Parse(InstrumentSong);
+        AmpleDocument parsed = session!.ParseForPlay(InstrumentSong);   // as the Studio plays it: an ample 1 drums block without kit plays ample-legacy-v0.1.32
         FusePlan plan = FusePlan.For(parsed, session.Spec, target)!;
         Assert.True(target is "groove" or "plain" or "up" ? plan.PlaysOwn : plan.NotesFrom is not null, plan.Why);
         await AssertBranch(InstrumentSong, target, parsed, plan);
@@ -1089,6 +1089,92 @@ public sealed class StreamingTwinTests : IAsyncLifetime
         Assert.Contains("body", body.Why, StringComparison.Ordinal);
     }
 
+    // the built-in drum kits (#1993): the default kit (no kit line, so the song is ample 2), 808 with a panned voice, chip, the legacy sound, a live block on top of the default kit
+    private const string KitSong = """
+        composition "kit twins" { ample 2  tempo 120  master-seed 7 }
+
+        drums circuit {
+          pattern "kick:X..x..x. snare:....X..o hat:xxxxxxxxxxxxxxxx open:..x...x.@l-3 tom-low:...x@s20 pedal:x..."
+          choke "open:hat"
+          humanize 30
+          swing 20
+          bars 2
+        }
+
+        drums eight {
+          kit 808
+          pattern "kick:x...x... snare:....x...@p-20 hat:x.x.x.x.@p15 open:......x."
+          choke "open:hat"
+          bars 2
+        }
+
+        drums tiny {
+          kit chip
+          pattern "kick:x..x snare:..x. hat:xxxx"
+          bars 2
+        }
+
+        drums old {
+          kit ample-legacy-v0.1.32
+          pattern "kick:x...x... hat:x.x.x.x."
+          humanize 30
+          bars 2
+        }
+
+        volume up {
+          gain 3
+          from circuit.audio -> audio
+        }
+
+        master out {
+          from up.audio -> audio
+        }
+        """;
+
+    [Theory]
+    [InlineData("circuit", 1)]   // the default kit: choke, humanize, swing, a lane the kit names another way (pedal plays the hat)
+    [InlineData("eight", 2)]   // 808: a panned voice makes the take stereo
+    [InlineData("tiny", 1)]   // chip
+    [InlineData("old", 1)]   // the legacy sound, as before kits
+    [InlineData("up", 2)]   // a live block on top of the default kit (the volume is stereo)
+    public async Task A_built_in_drum_kit_plays_live_and_gives_the_builds_samples(string target, int channels)
+    {
+        AmpleDocument parsed = session!.ParseForPlay(KitSong);   // as the Studio plays it (FuseChainHost reads the song through ParseForPlay)
+        FusePlan plan = FusePlan.For(parsed, session.Spec, target)!;
+        Assert.True(plan.PlaysOwn, plan.Why);
+        Dictionary<string, string> toTake = new(StringComparer.Ordinal);
+        List<Stream> opened = [];
+        Assert.NotNull(await FuseChainHost.SubVoiceAsync(session, songPath, KitSong, parsed, plan, 44100, 2, opened, toTake));
+        Assert.Empty(toTake);   // the twin was made: the drums are live, not a take that stands in for them
+        foreach (Stream s in opened) s.Dispose();
+        (short[][] take, _) = await TakeOf(target, KitSong);
+        Assert.Contains(take[0], s => Math.Abs((int)s) > 1000);
+        Assert.Equal(channels, take.Length);
+        await AssertBranch(KitSong, target, parsed, plan);
+    }
+
+    [Theory]
+    [InlineData("kit synth:pad")]   // voices of another block of the song: Build reads them, the twin cannot
+    [InlineData("kit no-such-kit")]   // a kit that is not found: silence and AMP1129 from the take
+    public void A_drum_kit_the_twin_cannot_make_plays_from_its_take(string line)
+    {
+        string SongOf(string body) => "composition \"t\" { ample 1  tempo 120 }\n\ndrums beat at 1 for 2 {\n" + body + "  pattern \"kick:x...\"\n}\n";
+        StreamTiming timing = new(1, 88200, 44100, 44100);
+        BlockNode block = session!.Parse(SongOf("  " + line + "\n")).Blocks.Single(b => b.Name == "beat");
+        Assert.Null(StreamingInstruments.Create(block, session.Spec.Templates["drums"], null, timing, 2, 5, Path.GetTempPath()));
+        BlockNode circuit = session.Parse(SongOf(string.Empty)).Blocks.Single(b => b.Name == "beat");
+        Assert.NotNull(StreamingInstruments.Create(circuit, session.Spec.Templates["drums"], null, timing, 2, 5, Path.GetTempPath()));   // the default kit has a twin
+    }
+
+    [Fact]
+    public void The_capability_of_drums_names_the_kits_that_play_from_their_take()
+    {
+        (string kind, string note) = FuseCapabilities.Of(session!.Spec, "drums");
+        Assert.Equal("live instrument", kind);
+        Assert.Contains("the built-in kits", note, StringComparison.Ordinal);
+        Assert.Contains("plays from its take", note, StringComparison.Ordinal);
+    }
+
     [Fact]
     public void An_instrument_that_plays_from_its_take_says_why()
     {
@@ -1161,13 +1247,19 @@ public sealed class StreamingTwinTests : IAsyncLifetime
         using Stream wav = session.OpenBlockSound(sound!, CancellationToken.None);
         using WaveFileReader reader = new(wav);
         int channels = reader.WaveFormat.Channels;
+        bool isFloat = reader.WaveFormat.Encoding == WaveFormatEncoding.IeeeFloat;   // ample 2: a volume or mixer keeps float; read as its nearest steps
+        int width = isFloat ? 4 : 2;
         byte[] bytes = new byte[reader.Length];
         int got = reader.Read(bytes, 0, bytes.Length);
-        int frames = got / (2 * channels);
+        int frames = got / (width * channels);
         short[][] result = [.. Enumerable.Range(0, channels).Select(_ => new short[frames])];
         for (int f = 0; f < frames; f++)
         {
-            for (int c = 0; c < channels; c++) result[c][f] = BitConverter.ToInt16(bytes, ((f * channels) + c) * 2);
+            for (int c = 0; c < channels; c++)
+            {
+                int at = ((f * channels) + c) * width;
+                result[c][f] = isFloat ? Ample.Audio.Engine.FloatTake.Round(BitConverter.ToSingle(bytes, at)) : BitConverter.ToInt16(bytes, at);
+            }
         }
 
         return (result, reader.WaveFormat.SampleRate);

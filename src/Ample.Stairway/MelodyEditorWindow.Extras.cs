@@ -14,8 +14,7 @@ public sealed partial class MelodyEditorWindow
     internal static readonly double[] Speeds = [0.5, 0.75, 1, 1.5, 2];
 
     private readonly ComboBox speedBox = new() { Width = 70, Margin = new Thickness(0, 0, 8, 4), ToolTip = "The speed of the preview (the song's tempo is not changed)" };
-    private readonly ToggleButton listToggle = new() { Content = "List", Padding = new Thickness(10, 2, 10, 2), Margin = new Thickness(0, 0, 8, 4),
-        ToolTip = "Show the notes as a list instead of the roll" };
+    private readonly ToggleButton listToggle = new() { Content = "List", Padding = new Thickness(10, 2, 10, 2), Margin = new Thickness(0, 0, 8, 4), ToolTip = "Show the notes as a list instead of the roll" };
     private readonly ListView noteList = new() { Visibility = Visibility.Collapsed, Margin = new Thickness(8, 0, 8, 0) };
     private readonly ToggleButton notationToggle = new()
     {
@@ -71,16 +70,11 @@ public sealed partial class MelodyEditorWindow
         bar.Children.Add(notationToggle);
         bar.Children.Add(speedBox);
         GridView columns = new();
-        foreach ((string head, string path, double width) in new[] { ("Note", nameof(NoteRow.Name), 80.0), ("Beat", nameof(NoteRow.Beat), 80.0),
-            ("Length", nameof(NoteRow.Length), 80.0), ("Velocity", nameof(NoteRow.Velocity), 80.0) })
+        foreach ((string head, string path, double width) in new[] { ("Note", nameof(NoteRow.Name), 80.0), ("Beat", nameof(NoteRow.Beat), 80.0), ("Length", nameof(NoteRow.Length), 80.0), ("Velocity", nameof(NoteRow.Velocity), 80.0) })
         {
             columns.Columns.Add(new GridViewColumn { Header = head, Width = width, DisplayMemberBinding = new System.Windows.Data.Binding(path) });
         }
 
-        Style header = new(typeof(GridViewColumnHeader));
-        header.Setters.Add(new Setter(BackgroundProperty, new System.Windows.DynamicResourceExtension("Chrome")));
-        header.Setters.Add(new Setter(ForegroundProperty, new System.Windows.DynamicResourceExtension("Text")));
-        noteList.Resources[typeof(GridViewColumnHeader)] = header;
         noteList.SetResourceReference(BackgroundProperty, "Back");
         noteList.SetResourceReference(ForegroundProperty, "Text");
         noteList.View = columns;

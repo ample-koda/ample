@@ -108,6 +108,9 @@ public sealed partial class SongDocument
             ApplyEdit((doc, t) => PlaylistRoutingEdits.AddSend(t, doc.Spec ?? session.Spec, session.Parse, line, target), $"{line.Name} sends to {target} too.");
         };
         playlist.ReadSequence = ReadSequenceText;
+        playlist.SequenceEdited += EditKeptSequence;
+        playlist.HasGameScore = () => GameStatesWindow.HasScore(session.ProjectRoot);
+        playlist.StatesRequested += () => new GameStatesWindow(session.ProjectRoot, playlist.SetStateOverlay) { Owner = Window.GetWindow(playlist) }.Show();
         playlist.DetailChanged += (block, parameter, value) =>
         {
             if (value.Length == 0) RemoveParameter(block, parameter);
@@ -169,10 +172,63 @@ public sealed partial class SongDocument
             case "file" when PlaylistEditors.FileOf(node) is { } file:
                 OpenProjectFile(file);
                 break;
+            case "embed" when PlaylistEditors.FileOf(node) is { } sequenceFile:
+                EmbedSequence(block, sequenceFile);
+                break;
+            case "extract":
+                ExtractSequence(block);
+                break;
         }
     }
 
+    /// <summary>
+    /// Moves the sequence file of a sequencer block into the song (plan NT10; the web sequencer does the same text edit): one change that can be undone,
+    /// the file itself is not touched. The text of the file is read through <c>ProjectPath.Resolve</c>.
+    /// </summary>
+    /// <param name="block">The sequencer block.</param>
+    /// <param name="file">The file it reads, as the song writes it.</param>
+    public void EmbedSequence(string block, string file)
+    {
+        string? sequence = ReadSequenceText(file);
+        if (sequence is null) { StatusChanged?.Invoke($"{file} cannot be read, so it is not moved into the song."); return; }
+        ApplyEdit((doc, text) => doc.Blocks.FirstOrDefault(b => b.Name == block) is { } node && PlaylistEditors.FileOf(node) == file
+            ? (EmbeddedSequence.Embed(text, node.Line, sequence), null)
+            : (null, $"{block} no longer reads {file}."), $"{block}: the sequence is kept in the song now ({file} is still there)");
+    }
+
+    /// <summary>
+    /// Writes the sequence kept in a sequencer block to a new file of the project and lets the block read that file (plan NT10). The file is never an existing one:
+    /// a taken name gets <c>-2</c>, <c>-3</c> ...; the path is resolved inside the project (a link that leads out is refused); the song changes in one step that can be undone.
+    /// </summary>
+    /// <param name="block">The sequencer block.</param>
+    /// <returns>The project path of the new file, or null when nothing was done.</returns>
+    public string? ExtractSequence(string block)
+    {
+        string text = editor.Text;
+        AmpleDocument model = Parsed is not null && checkedText == text ? Parsed : session.Parse(text);
+        if (model.Blocks.FirstOrDefault(b => b.Name == block) is not { } node || EmbeddedSequence.Read(text, node.Line) is not { } sequence)
+        {
+            StatusChanged?.Invoke($"{block} keeps no sequence in the song.");
+            return null;
+        }
+
+        string? path = EmbeddedSequence.WriteNewFile(session.ProjectRoot, EmbeddedSequence.DefaultPath(block), sequence, out string? error);
+        if (path is null) { StatusChanged?.Invoke("The sequence was not extracted: " + error); return null; }
+        ApplyEdit((doc, current) => doc.Blocks.FirstOrDefault(b => b.Name == block) is { } n ? (EmbeddedSequence.Extract(current, n.Line, path), null) : (null, $"{block} is gone."),
+            $"{block}: the sequence is in {path} now and the block reads that file");
+        return path;
+    }
+
     // the file of a sequencer for its channel rows: resolved inside the project, and not one that is too big to be a sequence
+    // a change of the clips of a sequence kept in the song, as one edit (one Undo); a sequence in a file is edited in the sequencer
+    private void EditKeptSequence(string block, Func<string, string?> change) =>
+        ApplyEdit((doc, text) =>
+        {
+            if (doc.Blocks.FirstOrDefault(b => b.Name == block) is not { } node) return (null, $"{block} is not in the song any more.");
+            if (EmbeddedSequence.Read(text, node.Line) is not { } kept) return (null, $"{block} keeps no sequence in the song: edit its file in the sequencer.");
+            return change(kept) is { } next ? (EmbeddedSequence.With(text, node.Line, next), null) : (null, $"{block}: that clip cannot be changed here.");
+        }, $"{block}: the clips of the sequence");
+
     private string? ReadSequenceText(string relative)
     {
         (string? full, _) = PlaylistEditors.ResolveFile(new Ample.Audio.IO.PhysicalFileSystem(), session.ProjectRoot, relative);

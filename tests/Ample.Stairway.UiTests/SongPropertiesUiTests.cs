@@ -11,6 +11,6 @@ public sealed class SongPropertiesUiTests
         studio.WaitFor("Tempo");
         studio.WaitFor("Master seed");
         studio.WaitFor("Blocks");
-        Assert.NotNull(studio.FindAnywhere("Choose a block on the board to see its parameters."));
+        studio.Need(studio.FindAnywhere("No block selected"));
     }
 }

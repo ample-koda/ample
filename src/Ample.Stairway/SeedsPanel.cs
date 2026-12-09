@@ -143,7 +143,7 @@ public static class SeedsPanel
             : Act("Unlock to edit…", "Change the seeds; the old ones are kept in the seed history", async () =>
             {
                 string question = FreezeLadder.SeedWarning(level) + "\n\nThe old seeds are kept in the seed history, so you can always come back to them.";
-                if (MessageBox.Show(question, "Unlock the seeds of " + block + "?", MessageBoxButton.OKCancel, MessageBoxImage.Question) != MessageBoxResult.OK) return;
+                if (!StudioMessage.Confirm(null, "Unlock the seeds of " + block + "?", question, "OK", "Cancel")) return;
                 foreach (SeedView s in seeds) await Run(() => controls.ChangeAsync(block, s.Name, "unlock"), say).ConfigureAwait(true);
                 await refill().ConfigureAwait(true);
             }, true));

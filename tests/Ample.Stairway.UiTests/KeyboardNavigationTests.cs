@@ -29,7 +29,7 @@ public sealed class KeyboardNavigationTests
     {
         using StudioApp studio = StudioApp.Start();
         studio.WaitForTab("song.amplet");
-        AutomationElement board = studio.WaitFor("Block board");
+        AutomationElement board = studio.BlockBoard();
         studio.Main.SetForeground();   // the keys go to the window in front (the desktop may be shared)
         board.Focus();
         Press(VirtualKeyShort.TAB);
@@ -39,7 +39,7 @@ public sealed class KeyboardNavigationTests
         Press(VirtualKeyShort.LEFT);   // the starter song reads left to right: back to the first block
         Assert.Equal(first, WaitStatus(board, s => s != second));
 
-        Press(VirtualKeyShort.KEY_L);
+        Press(VirtualKeyShort.KEY_K);
         string link = WaitStatus(board, s => s.StartsWith("link ", StringComparison.Ordinal));
         Press(VirtualKeyShort.DELETE);
         studio.WaitForTab("song.amplet*");   // the link is gone from the text: one edit, not saved yet
@@ -51,7 +51,7 @@ public sealed class KeyboardNavigationTests
     {
         using StudioApp studio = StudioApp.Start();
         studio.WaitForTab("song.amplet");
-        AutomationElement board = studio.WaitFor("Block board");
+        AutomationElement board = studio.BlockBoard();
         studio.Main.SetForeground();
         board.Focus();
         Press(VirtualKeyShort.TAB);
@@ -64,7 +64,7 @@ public sealed class KeyboardNavigationTests
         Keyboard.TypeSimultaneously(VirtualKeyShort.CONTROL, VirtualKeyShort.KEY_A);
         Keyboard.Type("renamed");
         Press(VirtualKeyShort.RETURN);
-        Assert.True(Retry.WhileFalse(() => studio.StatusText().Contains("Renamed " + name + " to renamed", StringComparison.Ordinal), TimeSpan.FromSeconds(10),
+        UiAssert.True(Retry.WhileFalse(() => studio.StatusText().Contains("Renamed " + name + " to renamed", StringComparison.Ordinal), TimeSpan.FromSeconds(10),
             TimeSpan.FromMilliseconds(200)).Result, studio.StatusText());
         studio.WaitForTab("song.amplet*");
         WaitStatus(board, s => s.Contains("renamed", StringComparison.Ordinal));   // the board shows the new name after its check
@@ -75,7 +75,7 @@ public sealed class KeyboardNavigationTests
     {
         using StudioApp studio = StudioApp.Start();
         studio.WaitForTab("song.amplet");
-        AutomationElement board = studio.WaitFor("Block board");
+        AutomationElement board = studio.BlockBoard();
         studio.Main.SetForeground();
         board.Focus();
         Press(VirtualKeyShort.TAB);
@@ -87,7 +87,7 @@ public sealed class KeyboardNavigationTests
         Keyboard.TypeSimultaneously(VirtualKeyShort.CONTROL, VirtualKeyShort.KEY_A);
         Keyboard.Type("fromprops");
         Press(VirtualKeyShort.RETURN);
-        Assert.True(Retry.WhileFalse(() => studio.StatusText().Contains("Renamed " + name + " to fromprops", StringComparison.Ordinal), TimeSpan.FromSeconds(10),
+        UiAssert.True(Retry.WhileFalse(() => studio.StatusText().Contains("Renamed " + name + " to fromprops", StringComparison.Ordinal), TimeSpan.FromSeconds(10),
             TimeSpan.FromMilliseconds(200)).Result, studio.StatusText());
         WaitStatus(board, s => s.Contains("fromprops", StringComparison.Ordinal));
     }

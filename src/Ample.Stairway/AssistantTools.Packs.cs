@@ -17,14 +17,12 @@ public sealed partial class AssistantTools
     public const int MaxPackBytes = 200_000_000;
 
     /// <summary>Asks the person about a pack address (the tests answer themselves).</summary>
-    public Func<string, bool> ConfirmPack { get; set; } = address => MessageBox.Show(
+    public Func<string, bool> ConfirmPack { get; set; } = address => StudioMessage.Confirm(
+        null,
+        "AMPLE: install a sound pack?",
         "The assistant wants to install a sound pack from this address into your library, for all your projects:\n\n" + address
             + "\n\nThe pack is not checked for what it holds or who made it. Install it?",
-        "AMPLE: install a sound pack?",
-        MessageBoxButton.YesNo,
-        MessageBoxImage.Warning,
-        MessageBoxResult.No,
-        MessageBoxOptions.DefaultDesktopOnly) == MessageBoxResult.Yes;
+        defaultIsNo: true, kind: StudioMessageKind.Warning);
 
     /// <summary>The library a pack is installed into (the tests give a folder of their own).</summary>
     public string LibraryHome { get; set; } = Library.DefaultHome();

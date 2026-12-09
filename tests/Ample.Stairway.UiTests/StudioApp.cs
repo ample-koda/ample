@@ -28,8 +28,12 @@ internal sealed class StudioApp : IDisposable
     private readonly string scratch;
     private readonly Application app;
 
+    /// <summary>Gets the Studio that was started last and is not disposed yet (for the dump of a failed check).</summary>
+    public static StudioApp? Active { get; private set; }
+
     private StudioApp(string scratch, Application app, Window main)
     {
+        Active = this;
         this.scratch = scratch;
         this.app = app;
         Main = main;
@@ -55,21 +59,25 @@ internal sealed class StudioApp : IDisposable
     public ConditionFactory By => automation.ConditionFactory;
 
     /// <summary>Starts the Studio on a new scratch project (it makes its starter song) and waits for the window.</summary>
-    public static StudioApp Start(string? reuse = null, IReadOnlyDictionary<string, string>? environment = null)
+    /// <param name="reuse">A scratch folder of an earlier start, or null for a new one.</param>
+    /// <param name="environment">Extra environment variables (a test hook of one test).</param>
+    /// <param name="exe">Another build of the Studio to start (the release build), or null for the one next to the tests.</param>
+    public static StudioApp Start(string? reuse = null, IReadOnlyDictionary<string, string>? environment = null, string? exe = null)
     {
         // a second start on the same scratch folder sees what the first one left (its project, its settings and its recovery drafts)
         string scratch = reuse ?? Path.Combine(Path.GetTempPath(), "ample-ui-test-" + Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(scratch);
-        string exe = Path.Combine(AppContext.BaseDirectory, "Ample.Stairway.exe");
+        exe ??= Path.Combine(AppContext.BaseDirectory, "Ample.Stairway.exe");
         ProcessStartInfo start = new(exe) { WorkingDirectory = FindRepositoryRoot(), UseShellExecute = false };
         start.Environment["AMPLE_STUDIO_PROJECT"] = Path.Combine(scratch, "project");
         start.Environment["AMPLE_STUDIO_SETTINGS"] = Path.Combine(scratch, "settings.json");
+        start.Environment["AMPLE_STUDIO_UITEST_LAYOUT"] = "1";   // lays the windows out by itself: a session without an active desktop holds WPF layout back
         foreach ((string name, string value) in environment ?? new Dictionary<string, string>()) start.Environment[name] = value;   // a test hook of one test
         Application app = Application.Launch(start);
         UIA3Automation probe = new();
         try
         {
-            Window main = app.GetMainWindow(probe, TimeSpan.FromSeconds(40)) ?? throw new TimeoutException("the Studio window did not appear");
+            Window main = WaitForMainWindow(app, probe, TimeSpan.FromSeconds(40));
             StudioApp studio = new(scratch, app, main);
             probe.Dispose();
             return studio;
@@ -83,36 +91,174 @@ internal sealed class StudioApp : IDisposable
         }
     }
 
-    private static string FindRepositoryRoot()
+    /// <summary>
+    /// The main window as WPF gives it to UI Automation. While the Studio's UI thread is busy right after the window is shown (a cold first start on a slow PC), UI Automation
+    /// gets no answer from WPF and gives a plain Win32 element of the window (class HwndWrapper[...], no children); that element stays empty for ever, so every later lookup in it
+    /// fails ("no tab named 'song.amplet'"). The element is asked for again until WPF answers.
+    /// </summary>
+    private static Window WaitForMainWindow(Application app, UIA3Automation automation, TimeSpan timeout)
+    {
+        Stopwatch clock = Stopwatch.StartNew();
+        string last = "no window";
+        while (clock.Elapsed < timeout)
+        {
+            if (app.HasExited) throw new InvalidOperationException($"the Studio ended at the start (exit code {app.ExitCode})");
+            IntPtr handle = app.MainWindowHandle;
+            if (handle != IntPtr.Zero)
+            {
+                try
+                {
+                    AutomationElement element = automation.FromHandle(handle);
+                    string framework = element.Properties.FrameworkId.ValueOrDefault ?? string.Empty;
+                    if (framework == "WPF") return element.AsWindow();
+                    last = $"framework '{framework}', class {element.Properties.ClassName.ValueOrDefault}";
+                }
+                catch (Exception ex) when (ex is TimeoutException or System.Runtime.InteropServices.COMException)
+                {
+                    last = ex.Message;   // the UI thread did not answer in time: asked again
+                }
+            }
+
+            Thread.Sleep(200);
+        }
+
+        throw new TimeoutException($"the Studio window did not appear as a WPF window ({last})");
+    }
+
+    internal static string FindRepositoryRoot()
     {
         string? dir = AppContext.BaseDirectory;
         while (dir is not null && !Directory.Exists(Path.Combine(dir, "spec"))) dir = Path.GetDirectoryName(dir);
         return dir ?? throw new DirectoryNotFoundException("spec");
     }
 
+    /// <summary>Gives the element of a lookup, or throws with the dump of the window when the lookup found nothing (a bare Assert.NotNull says nothing).</summary>
+    /// <typeparam name="T">The element type.</typeparam>
+    /// <param name="value">The result of the lookup.</param>
+    /// <param name="what">The text of the lookup (filled in by the compiler).</param>
+    /// <returns>The element.</returns>
+    public T Need<T>(T? value, [System.Runtime.CompilerServices.CallerArgumentExpression(nameof(value))] string what = "") where T : class =>
+        value ?? throw new TimeoutException($"lookup found nothing: {what}{Dump()}");
+
     /// <summary>Waits until an element with this name shows up in the window (the song opens and the panels fill in after the start).</summary>
     public AutomationElement WaitFor(string name, TimeSpan? timeout = null) =>
         Retry.WhileNull(() => Main.FindFirstDescendant(By.ByName(name)), timeout ?? TimeSpan.FromSeconds(20), TimeSpan.FromMilliseconds(200)).Result
-        ?? throw new TimeoutException($"nothing named '{name}' showed up");
+        ?? throw new TimeoutException($"nothing named '{name}' showed up{Dump()}");
 
     /// <summary>The tab of an open file (not the entry of the same name in the Solution Explorer): the text of a tab item.</summary>
     public AutomationElement? DocumentTab(string name) =>
         // the text of a tab sits in a tab item; the entry of the Solution Explorer sits in a tree
         Main.FindAllDescendants(By.ByName(name)).FirstOrDefault(e => e.Parent?.ControlType == FlaUI.Core.Definitions.ControlType.TabItem);
 
+    /// <summary>
+    /// What the Studio shows, for the message of a timeout: every top-level window of the process (title, class, automation id, state), the tabs, the Solution Explorer rows, the
+    /// status text and the first 200 names of the main window. Every property is read on its own and never throws (an element may not support it or may be gone). With
+    /// AMPLE_STUDIO_UITEST_SHOTS=&lt;folder&gt; it also saves a picture of each window and of the desktop.
+    /// </summary>
+    public string Dump()
+    {
+        System.Text.StringBuilder text = new();
+        static string Read(Func<object?> get)
+        {
+            try { return get()?.ToString() ?? string.Empty; }
+            catch (Exception ex) { return "(" + ex.GetType().Name + ")"; }
+        }
+
+        try
+        {
+            text.AppendLine().Append("process exited=").Append(Read(() => app.HasExited)).Append(" exit code=").Append(Read(() => app.ExitCode))
+                .Append(" responding=").Append(Read(() => System.Diagnostics.Process.GetProcessById(app.ProcessId).Responding));
+            AutomationElement[] top = [.. automation.GetDesktop().FindAllChildren(By.ByProcessId(app.ProcessId))];
+            text.AppendLine().Append("windows (").Append(top.Length).Append("): ");
+            foreach (AutomationElement w in top)
+            {
+                text.Append("[title='").Append(Read(() => w.Name)).Append("' class=").Append(Read(() => w.ClassName)).Append(" id=").Append(Read(() => w.AutomationId))
+                    .Append(" type=").Append(Read(() => w.ControlType)).Append(" offscreen=").Append(Read(() => w.IsOffscreen)).Append(" bounds=").Append(Read(() => w.BoundingRectangle))
+                    .Append("] ");
+            }
+
+            text.AppendLine().Append("main window: title='").Append(Read(() => Main.Title)).Append("' class=").Append(Read(() => Main.ClassName))
+                .Append(" framework=").Append(Read(() => Main.FrameworkType)).Append(" offscreen=").Append(Read(() => Main.IsOffscreen))
+                .Append(" modal windows=").Append(Read(() => Main.ModalWindows.Length));
+            SaveDesktop();
+        }
+        catch (Exception ex)
+        {
+            text.AppendLine().Append("(the windows could not be listed: ").Append(ex.Message).Append(')');
+        }
+
+        List<string> tabs = [], rows = [], names = [];
+        try
+        {
+            foreach (AutomationElement e in Main.FindAllDescendants())
+            {
+                string name = Read(() => e.Name), id = Read(() => e.AutomationId);
+                if (Read(() => e.ControlType) == nameof(FlaUI.Core.Definitions.ControlType.TabItem)) tabs.Add(name);
+                if (id.StartsWith("file:", StringComparison.Ordinal)) rows.Add(id);
+                if (name.Length > 0 && names.Count < 200 && !names.Contains(name)) names.Add(name);
+            }
+        }
+        catch (Exception ex)
+        {
+            text.AppendLine().Append("(the main window could not be read: ").Append(ex.Message).Append(')');
+        }
+
+        // an error that nothing caught is written to errors.log next to the settings (App.xaml.cs): the last 2000 characters
+        string log = Path.Combine(scratch, "errors.log");
+        string errors = Read(() => !File.Exists(log) ? "none" : File.ReadAllText(log) is { Length: > 2000 } all ? all[^2000..] : File.ReadAllText(log));
+        text.AppendLine().Append("errors.log: ").Append(errors);
+        string status = Read(StatusText);
+        text.AppendLine().Append("tabs: [").Append(string.Join(" | ", tabs)).Append(']').AppendLine().Append("explorer rows: [").Append(string.Join(" | ", rows)).Append(']')
+            .AppendLine().Append("status: ").Append(status).AppendLine().Append("names (").Append(names.Count).Append("): [").Append(string.Join(" | ", names)).Append(']');
+        return text.ToString();
+    }
+
+    // a picture of the desktop (the windows of the Studio on it), when AMPLE_STUDIO_UITEST_SHOTS names a folder
+    private static void SaveDesktop()
+    {
+        if (Environment.GetEnvironmentVariable("AMPLE_STUDIO_UITEST_SHOTS") is not { Length: > 0 } folder) return;
+        try
+        {
+            Directory.CreateDirectory(folder);
+            string stamp = DateTime.Now.ToString("HHmmss", System.Globalization.CultureInfo.InvariantCulture);
+            System.Drawing.Rectangle screen = System.Windows.Forms.Screen.PrimaryScreen?.Bounds ?? new System.Drawing.Rectangle(0, 0, 1920, 1080);
+            using System.Drawing.Bitmap desktop = new(screen.Width, screen.Height);
+            using (System.Drawing.Graphics g = System.Drawing.Graphics.FromImage(desktop)) g.CopyFromScreen(screen.Location, System.Drawing.Point.Empty, screen.Size);
+            desktop.Save(Path.Combine(folder, "timeout-" + stamp + "-desktop.png"), System.Drawing.Imaging.ImageFormat.Png);
+        }
+        catch (Exception)
+        {
+            // a picture is a help, never the reason a test fails differently
+        }
+    }
+
     /// <summary>Waits until the tab of a file shows up.</summary>
     public AutomationElement WaitForTab(string name) =>
-        Retry.WhileNull(() => DocumentTab(name), TimeSpan.FromSeconds(20), TimeSpan.FromMilliseconds(200)).Result
-        ?? throw new TimeoutException($"no tab named '{name}' showed up");
+        Retry.WhileNull(() => DocumentTab(name), TimeSpan.FromSeconds(45), TimeSpan.FromMilliseconds(200)).Result
+        ?? throw new TimeoutException($"no tab named '{name}' showed up{Dump()}");
 
-    /// <summary>Opens a menu and runs one of its items (by patterns: no mouse).</summary>
+    /// <summary>
+    /// The block board, after choosing the Blocks view of the song when another view is in front (the Studio restores the last view, and a test may have
+    /// shown the piano roll before).
+    /// </summary>
+    public AutomationElement BlockBoard()
+    {
+        AutomationElement? shown = Main.FindFirstDescendant(By.ByName("Block board"));
+        if (shown is not null && !shown.Properties.IsOffscreen.ValueOrDefault) return shown;
+        AutomationElement? view = Retry.WhileNull(
+            () => Main.FindFirstDescendant(By.ByName("Blocks").And(By.ByControlType(FlaUI.Core.Definitions.ControlType.TabItem))),
+            TimeSpan.FromSeconds(20), TimeSpan.FromMilliseconds(200)).Result;
+        view?.Patterns.SelectionItem.Pattern.Select();
+        return WaitFor("Block board");
+    }
+
     /// <summary>
     /// Chooses a block on the board through UI Automation only (the board lists its cards as list items with the SelectionItem pattern, Z29): no key or click goes
     /// to the desktop. Null chooses the first card. Gives the name of the chosen block once the board says it in its item status.
     /// </summary>
     public string ChooseBlock(string? name = null)
     {
-        AutomationElement board = WaitFor("Block board");
+        AutomationElement board = BlockBoard();
         AutomationElement card = Retry.WhileNull(
             () => board.FindAllChildren(By.ByControlType(FlaUI.Core.Definitions.ControlType.ListItem)).FirstOrDefault(c => name is null || c.Name == name),
             TimeSpan.FromSeconds(10), TimeSpan.FromMilliseconds(200)).Result
@@ -124,6 +270,7 @@ internal sealed class StudioApp : IDisposable
         return said ? chosen : throw new TimeoutException($"the board did not choose {chosen}: '{board.Properties.ItemStatus.ValueOrDefault}'");
     }
 
+    /// <summary>Opens a menu and runs one of its items (by patterns: no mouse).</summary>
     public void Menu(string menu, string item)
     {
         MenuItem top = WaitFor(menu).AsMenuItem();
@@ -153,22 +300,30 @@ internal sealed class StudioApp : IDisposable
     public string StatusText() => Main.FindFirstDescendant(By.ByAutomationId("Status"))?.AsLabel()?.Text ?? string.Empty;
 
     /// <summary>Closes the Studio (a clean close, as a person does it) and waits for the process to end; the scratch project stays for the test to look at.</summary>
+    public string CloseReport { get; private set; } = string.Empty;
+
     public void CloseApp()
     {
         try
         {
-            if (!app.HasExited) app.Close();   // the window is asked to close: a clean song closes without a question
+            // the window is asked to close: a clean song closes without a question. Not FlaUI's own kill: it kills after a few seconds,
+            // before the Closed handler has written the last Redux steps ("Closed the project"); the wait below allows 20 s
+            if (!app.HasExited) app.Close(killIfCloseFails: false);
         }
         catch (Exception ex) when (ex is InvalidOperationException or System.ComponentModel.Win32Exception or TimeoutException)
         {
             // the process ended while it was being closed
         }
 
-        if (!Retry.WhileFalse(() => app.HasExited, TimeSpan.FromSeconds(20), TimeSpan.FromMilliseconds(100)).Result) app.Kill();   // only the process this test started
+        System.Diagnostics.Stopwatch closing = System.Diagnostics.Stopwatch.StartNew();
+        bool exited = Retry.WhileFalse(() => app.HasExited, TimeSpan.FromSeconds(20), TimeSpan.FromMilliseconds(100)).Result;
+        CloseReport = exited ? $"closed in {closing.ElapsedMilliseconds} ms" : "did not exit in 20 s and was killed" + Dump();   // a modal question of the window shows in the dump
+        if (!exited) app.Kill();   // only the process this test started
     }
 
     public void Dispose()
     {
+        if (ReferenceEquals(Active, this)) Active = null;
         CloseApp();
         automation.Dispose();
         app.Dispose();

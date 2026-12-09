@@ -50,16 +50,36 @@ public sealed class MixerFxRow : Canvas
         Rebuild();
     }
 
-    /// <summary>Builds the chips again from the song and puts them under their strips.</summary>
+    // the chips of a column that were made, with what they were made from: a column whose song did not change keeps them (Z125: a big song took 136 ms to make them all again at every check)
+    private readonly Dictionary<(string Mixer, int Index), (string Key, StackPanel Box)> made = [];
+
+    /// <summary>Builds the chips again from the song and puts them under their strips; a column that did not change keeps its chips.</summary>
     public void Rebuild()
     {
-        Children.Clear();
-        if (song() is not { } doc || (doc.Spec ?? spec) is not { } shape) return;
+        if (song() is not { } doc || (doc.Spec ?? spec) is not { } shape)
+        {
+            Children.Clear();
+            made.Clear();
+            return;
+        }
+
+        List<StackPanel> shown = [];
+        HashSet<(string, int)> used = [];
         foreach (MixerLaneColumn column in mixer.LaneColumns)
         {
             if (ActualWidth > 0 && (column.Left + column.Width < 0 || column.Left > ActualWidth + column.Width)) continue;   // off screen (once laid out)
             if (EffectChain.LaneOf(doc, shape, column.Mixer, column.Index) is not { } lane) continue;
             if (doc.Blocks.FirstOrDefault(b => b.Name == lane.Source)?.Type == "send") continue;   // the input of a send bus: its chain is the send itself
+            (string Mixer, int Index) place = (column.Mixer, column.Index);
+            string key = ColumnKey(doc, lane, column);
+            used.Add(place);
+            if (made.TryGetValue(place, out (string Key, StackPanel Box) known) && known.Key == key)
+            {
+                SetLeft(known.Box, column.Left);
+                shown.Add(known.Box);
+                continue;
+            }
+
             StackPanel box = new() { Width = column.Width };
             AutomationProperties.SetName(box, $"{column.Mixer} input {column.Index + 1} effects");
             bool sendable = doc.Blocks.FirstOrDefault(b => b.Name == column.Mixer)?.Type == "mixer" && doc.Blocks.FirstOrDefault(b => b.Name == lane.Source)?.Type != "bus";
@@ -82,8 +102,33 @@ public sealed class MixerFxRow : Canvas
             box.Children.Add(add);
             SetLeft(box, column.Left);
             SetTop(box, 2);
-            Children.Add(box);
+            made[place] = (key, box);
+            shown.Add(box);
         }
+
+        foreach ((string, int) gone in made.Keys.Where(k => !used.Contains(k)).ToList()) made.Remove(gone);
+        Children.Clear();
+        foreach (StackPanel box in shown) Children.Add(box);
+    }
+
+    // what the chips of a column are made from: its width, the instrument behind the chain, the sends, and each effect with its type and whether it is switched on
+    private static string ColumnKey(AmpleDocument doc, MixerLane lane, MixerLaneColumn column)
+    {
+        System.Text.StringBuilder key = new();
+        key.Append(column.Width.ToString("0.#", System.Globalization.CultureInfo.InvariantCulture)).Append('|').Append(lane.Source).Append('|');
+        bool sendable = doc.Blocks.FirstOrDefault(b => b.Name == column.Mixer)?.Type == "mixer" && doc.Blocks.FirstOrDefault(b => b.Name == lane.Source)?.Type != "bus";
+        if (sendable)
+        {
+            foreach ((string kind, _, _) in MixerSends.Kinds) key.Append(kind).Append('=').Append(MixerSends.SendOf(doc, lane, kind)?.Level ?? MixerSends.OffDb).Append(';');
+        }
+
+        foreach (string fx in lane.Effects)
+        {
+            BlockNode? node = doc.Blocks.FirstOrDefault(b => b.Name == fx);
+            key.Append('|').Append(fx).Append(':').Append(node?.Type).Append(':').Append(node?.Parameters.LastOrDefault(p => p.Name == "enabled")?.Value.Trim().Trim('"'));
+        }
+
+        return key.ToString();
     }
 
     /// <inheritdoc/>
@@ -101,7 +146,7 @@ public sealed class MixerFxRow : Canvas
         foreach ((string kind, string label, string name) in MixerSends.Kinds)
         {
             int level = MixerSends.SendOf(doc, lane, kind)?.Level ?? MixerSends.OffDb;
-            Knob knob = new(label, level, MixerSends.OffDb, 0, "dB", 0) { Width = column.Width / MixerSends.Kinds.Count, Height = 72 };
+            Knob knob = new(label, level, MixerSends.OffDb, 0, "dB", 0) { Width = column.Width / MixerSends.Kinds.Count, Height = Knob.DrawnHeight };
             knob.ToolTip = $"{name} send: how much of this input goes to the shared {name.ToLowerInvariant()} bus (-60 dB is off)";
             AutomationProperties.SetName(knob, $"{column.Mixer} input {column.Index + 1} {kind} send");
             knob.Committed += v => SendChanged?.Invoke(column.Mixer, column.Index, kind, (int)Math.Round(v));
@@ -151,8 +196,13 @@ public sealed class MixerFxRow : Canvas
         inside.Children.Add(tools);
         Border chip = new()
         {
-            Child = inside, Margin = new Thickness(0, 0, 0, 2), CornerRadius = new CornerRadius(3), BorderThickness = new Thickness(1),
-            BorderBrush = EffectPlot.Paint(0x3F, 0x3F, 0x46), Background = EffectPlot.Paint(0x25, 0x25, 0x26), Opacity = off ? 0.6 : 1,
+            Child = inside,
+            Margin = new Thickness(0, 0, 0, 2),
+            CornerRadius = new CornerRadius(3),
+            BorderThickness = new Thickness(1),
+            BorderBrush = EffectPlot.Paint(0x3F, 0x3F, 0x46),
+            Background = EffectPlot.Paint(0x25, 0x25, 0x26),
+            Opacity = off ? 0.6 : 1,
         };
         AutomationProperties.SetName(chip, fx);
         AutomationProperties.SetItemStatus(chip, off ? "bypassed" : "on");

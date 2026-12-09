@@ -1,7 +1,4 @@
-using System;
-using System.Collections.Generic;
 using System.Globalization;
-using System.Linq;
 using System.Text;
 using System.Windows;
 using System.Windows.Controls;
@@ -35,7 +32,6 @@ public sealed partial class CodeEditor : ContentControl
     private readonly DispatcherTimer foldingTimer;
     private readonly CommentStates commentStates = new();
     private readonly DiagnosticRenderer diagnosticRenderer;
-    private ToolTip? hoverToolTip;
 
     /// <summary>Creates the editor.</summary>
     public CodeEditor()
@@ -106,9 +102,9 @@ public sealed partial class CodeEditor : ContentControl
         marker.Freeze();
         search.MarkerBrush = marker;
 
-        editor.Document.Changed += (_, _) =>
+        editor.Document.Changed += (_, change) =>
         {
-            if (commentStates.Recompute(editor.Document)) view.Redraw();
+            if (commentStates.Recompute(editor.Document, change)) view.Redraw();   // from the changed line until the old states come back, not the whole song
         };
         editor.TextChanged += (_, _) =>
         {
@@ -128,9 +124,13 @@ public sealed partial class CodeEditor : ContentControl
         view.MouseHoverStopped += (_, _) =>
         {
             hoverVersion++;   // a help that is still being made is not shown any more
-            CloseToolTip();
+            CloseTipSoon();   // the popup stays while the pointer is on its token or inside it
         };
         view.VisualLinesChanged += (_, _) => CloseToolTip();
+        editor.TextArea.PreviewKeyDown += (_, e) =>
+        {
+            if (e.Key == Key.Escape && TipShown is not null) { CloseTip(); e.Handled = true; }
+        };
         Unloaded += (_, _) =>
         {
             foldingTimer.Stop();
@@ -147,6 +147,7 @@ public sealed partial class CodeEditor : ContentControl
         Content = host;
         InstallAssist();
         InstallBreakpoints();   // the breakpoint gutter, the waiting line of a Debug build and drops of project files (CodeEditor.Breakpoints.cs)
+        InstallNoteLines();   // the gutter of the line actions, the note hints and the folded notes lines (CodeEditor.NoteLines.cs)
     }
 
     /// <summary>Raised after every change of the text (typing, undo, or a set of <see cref="Text"/>).</summary>
@@ -325,6 +326,10 @@ public sealed partial class CodeEditor : ContentControl
         editor.WordWrap = settings.WordWrap;
         editor.Options.IndentationSize = settings.IndentSize;
         editor.Options.ConvertTabsToSpaces = settings.TabsToSpaces;
+        HoverDetailsDelay = settings.HoverDetailsDelay;
+        NoteHints = settings.NoteHints;
+        FoldWideNotes = settings.FoldWideNotes;
+        ExpandAskAbove = settings.ExpandAskAbove;
     }
 
     /// <summary>Gets or sets the whole text. Setting it clears the undo history and the diagnostics.</summary>
@@ -342,8 +347,17 @@ public sealed partial class CodeEditor : ContentControl
         }
     }
 
+    /// <summary>Changes the text by replacing only the part that differs, so the caret, the foldings and the colouring of the rest stay (a whole new text resets them).</summary>
+    /// <param name="next">The whole new text.</param>
+    public void ReplaceChanged(string next)
+    {
+        (int start, int length, string insert) = ChangedSpan.Of(editor.Text, next ?? string.Empty);
+        if (length == 0 && insert.Length == 0) return;
+        editor.Document.Replace(start, length, insert);
+    }
+
     /// <summary>Gets or sets the colouring of the text (V3): AMPLE, or the tags of a lyrics file. Setting it redraws the text.</summary>
-    public TextLanguage Language
+    public new TextLanguage Language
     {
         get => language;
         set
@@ -445,6 +459,9 @@ public sealed partial class CodeEditor : ContentControl
         editor.TextArea.TextView.InvalidateLayer(diagnosticRenderer.Layer);
     }
 
+    /// <summary>Gets the foldings of the text (tests read which are folded).</summary>
+    internal FoldingManager Foldings => foldingManager;
+
     private void UpdateFoldings()
     {
         foldingManager.UpdateFoldings(BraceFolding.Create(editor.Document), -1);
@@ -452,39 +469,44 @@ public sealed partial class CodeEditor : ContentControl
 
     private void OnMouseHover(object sender, MouseEventArgs e)
     {
+        if (HoverAt(e.GetPosition(editor.TextArea.TextView))) e.Handled = true;
+    }
+
+    /// <summary>The hover of the text view at a point of it (the pointer's place; a test calls it with the place of an element).</summary>
+    /// <returns>True when a popup is on its way.</returns>
+    internal bool HoverAt(Point point)
+    {
         TextView view = editor.TextArea.TextView;
-        TextViewPosition? pos = view.GetPositionFloor(e.GetPosition(view) + view.ScrollOffset);
-        if (pos is null) return;
+        // an element of a line with a tip of its own (the fold chip of a notes line: "Unfold line") keeps its tip alone. The hover event comes from the
+        // text view itself, so the element under the pointer is found by a hit test, not from the event's source
+        if (HasOwnTip(view.InputHitTest(point) as DependencyObject, view)) return false;
+        TextViewPosition? pos = view.GetPositionFloor(point + view.ScrollOffset);
+        if (pos is null) return false;
         int offset = editor.Document.GetOffset(pos.Value.Location);
         string? text = diagnosticRenderer.DescribeAt(offset);
         if (Assist is not null)
         {
             ShowHoverAsync(offset, text);   // the problem and the help of the word together
-            e.Handled = true;
-            return;
+            return true;
         }
 
-        if (text is null) return;
+        if (text is null) return false;
 
-        CloseToolTip();
-        hoverToolTip = new ToolTip
-        {
-            Content = new TextBlock { Text = text, TextWrapping = TextWrapping.Wrap, MaxWidth = 600 },
-            Background = Frozen(0x25, 0x25, 0x26),
-            Foreground = TextBrush,
-            BorderBrush = Frozen(0x45, 0x45, 0x45),
-            Placement = System.Windows.Controls.Primitives.PlacementMode.Mouse,
-            PlacementTarget = view,
-        };
-        hoverToolTip.IsOpen = true;
-        e.Handled = true;
+        ShowTip(new TextBlock { Text = text, TextWrapping = TextWrapping.Wrap, MaxWidth = 600 }, offset, name: "Problem");
+        return true;
     }
 
-    private void CloseToolTip()
+    private void CloseToolTip() => CloseTip();
+
+    // whether the element under the pointer, or one around it inside the text view, shows a tip of its own (an element of a line, such as a fold chip)
+    internal static bool HasOwnTip(DependencyObject? at, TextView view)
     {
-        if (hoverToolTip is null) return;
-        hoverToolTip.IsOpen = false;
-        hoverToolTip = null;
+        for (DependencyObject? d = at; d is not null && d != view; d = d is Visual ? VisualTreeHelper.GetParent(d) : LogicalTreeHelper.GetParent(d))
+        {
+            if (d is FrameworkElement { ToolTip: not null }) return true;
+        }
+
+        return false;
     }
 
     internal static SolidColorBrush Frozen(byte r, byte g, byte b)
@@ -502,15 +524,18 @@ public sealed partial class CodeEditor : ContentControl
     }
 
     /// <summary>Whether each line starts inside a block comment, kept for the whole document.</summary>
-    private sealed class CommentStates
+    internal sealed class CommentStates
     {
         private readonly List<AmpleToken> scratch = new();
         private bool[] starts = { false, false };
 
+        /// <summary>The lines tokenized so far (for the tests: an edit tokenizes from its line until the state is the old one again).</summary>
+        internal long LinesTokenized { get; private set; }
+
         /// <summary>Whether the 1-based line starts inside a block comment.</summary>
         public bool StartsInComment(int lineNumber) => lineNumber >= 1 && lineNumber < starts.Length && starts[lineNumber];
 
-        /// <summary>Recomputes the states; returns true when a line other than an edited one may need new colours.</summary>
+        /// <summary>Recomputes the states of the whole document; returns true when a line may need new colours.</summary>
         public bool Recompute(TextDocument document)
         {
             var next = new bool[document.LineCount + 1];
@@ -520,13 +545,73 @@ public sealed partial class CodeEditor : ContentControl
             {
                 next[line.LineNumber] = inComment;
                 any |= inComment;
-                inComment = AmpleSyntax.TokenizeLine(document.GetText(line), inComment, scratch);
+                inComment = Tokenize(document, line, inComment);
             }
 
             bool hadAny = starts.Any(s => s);
             bool changed = (any || hadAny) && !next.AsSpan().SequenceEqual(starts);
             starts = next;
             return changed;
+        }
+
+        /// <summary>
+        /// Recomputes the states after one change: the lines before it keep theirs (a state depends only on the text above), and the lines from the changed one on are
+        /// tokenized until a line after the change starts in the state it had before; the rest move with the line count. Returns true when a line outside the changed
+        /// ones starts in another state (it needs new colours).
+        /// </summary>
+        public bool Recompute(TextDocument document, DocumentChangeEventArgs change)
+        {
+            int inserted = Newlines(change.InsertedText), removed = Newlines(change.RemovedText), delta = inserted - removed;
+            if (starts.Length - 1 + delta != document.LineCount || change.Offset > document.TextLength) return Recompute(document);
+            int first = document.GetLineByOffset(change.Offset).LineNumber, lastChanged = first + inserted;
+            bool[] old = starts;
+            var next = new bool[document.LineCount + 1];
+            Array.Copy(old, next, first + 1);
+            bool changed = false;
+            DocumentLine? line = document.GetLineByNumber(first);
+            bool inComment = next[first];
+            while (line is not null)
+            {
+                inComment = Tokenize(document, line, inComment);
+                int below = line.LineNumber + 1;
+                if (below > document.LineCount) break;
+                next[below] = inComment;
+                if (below > lastChanged)
+                {
+                    bool before = old[below - delta];
+                    if (before == inComment)
+                    {
+                        Array.Copy(old, below - delta, next, below, old.Length - (below - delta));   // from here on every line is as before, moved by the change
+                        break;
+                    }
+
+                    changed = true;
+                }
+
+                line = line.NextLine;
+            }
+
+            starts = next;
+            return changed;
+        }
+
+        private bool Tokenize(TextDocument document, DocumentLine line, bool inComment)
+        {
+            LinesTokenized++;
+            return AmpleSyntax.TokenizeLine(document.GetText(line), inComment, scratch);
+        }
+
+        private static int Newlines(ITextSource? text)
+        {
+            if (text is null) return 0;
+            int count = 0;
+            string s = text.Text;
+            for (int i = 0; i < s.Length; i++)
+            {
+                if (s[i] == '\n' || (s[i] == '\r' && (i + 1 == s.Length || s[i + 1] != '\n'))) count++;
+            }
+
+            return count;
         }
     }
 

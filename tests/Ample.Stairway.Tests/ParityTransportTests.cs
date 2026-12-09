@@ -1,3 +1,4 @@
+using System.IO;
 using System.Windows.Input;
 
 namespace Ample.Stairway.Tests;
@@ -65,6 +66,20 @@ public sealed class ParityTransportTests
         Assert.Equal("build-play-alt", KeyMap.CommandFor(null, new KeyChord(Key.B, ModifierKeys.Control))!.Id);
         Assert.Equal("build-play", KeyMap.CommandFor(null, new KeyChord(Key.F5, ModifierKeys.None))!.Id);
         Assert.True(KeyMap.Find("build-play-alt")!.InText);   // a build also starts from a text field, as F5 does
+    }
+
+    // the Play or pause command (Space) takes the toolbar button's path: Pulse and Fuse leave the built song null, so a check on it never paused them
+    [Fact]
+    public void The_play_pause_command_takes_the_toolbar_path_and_never_tests_the_built_song()
+    {
+        string dir = AppContext.BaseDirectory;
+        while (!File.Exists(Path.Combine(dir, "src", "Ample.Stairway", "MainWindow.xaml.cs"))) dir = Path.GetDirectoryName(dir)!;
+        string line = File.ReadAllLines(Path.Combine(dir, "src", "Ample.Stairway", "MainWindow.xaml.cs")).Single(l => l.Contains("case \"play-pause\":"));
+        Assert.Contains("PlayPauseClick(", line);
+        Assert.DoesNotContain("built is null", line);
+        Assert.Equal(TransportAct.Pause, TransportRules.Act(loaded: true, paused: false));   // Pulse or Fuse playing
+        Assert.Equal(TransportAct.Resume, TransportRules.Act(loaded: true, paused: true));
+        Assert.Equal(TransportAct.Play, TransportRules.Act(loaded: false, paused: false));
     }
 
     // spec parity/transport: "Play builds first when the song is out of date and just plays when it is built; Stop is one button"

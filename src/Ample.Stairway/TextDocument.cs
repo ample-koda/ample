@@ -344,7 +344,7 @@ public sealed class TextFileDocument : UserControl, IStudioDocument
     public void RestoreText(string text, string description)
     {
         ArgumentNullException.ThrowIfNull(text);
-        editor.Editor.Document.Replace(0, editor.Editor.Document.TextLength, text);   // one change of the editor's own undo
+        editor.ReplaceChanged(text);   // one change of the editor's own undo, only the changed part (the caret and the foldings stay)
         StatusChanged?.Invoke(description);
     }
 

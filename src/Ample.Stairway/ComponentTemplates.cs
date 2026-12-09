@@ -28,6 +28,7 @@ public static class ComponentTemplates
             }
         }
 
-        return spec.Templates.TryGetValue(block.Type, out TemplateSpec? found) ? found : null;
+        // a plugin instrument has the parameters of its plugin
+        return StudioPlugins.SpecFor(spec, block).Templates.TryGetValue(block.Type, out TemplateSpec? found) ? found : null;
     }
 }

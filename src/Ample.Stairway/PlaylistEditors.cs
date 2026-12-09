@@ -27,6 +27,8 @@ public static class PlaylistEditors
         if (node.Type is "midi-clip" or "midi" && node.Parameters.Any(p => p.Name is "notes" or "file")) list.Add(new("notes", "Notes in the piano roll"));
         if (node.Type == "midi-clip" && node.Parameters.FirstOrDefault(p => p.Name is "melody" or "chords") is { } line) list.Add(new("melody", $"The {line.Name} editor..."));
         if (node.Type == "sequencer" && FileOf(node) is { Length: > 0 }) list.Add(new("file", "Open the sequence file"));
+        if (node.Type == "sequencer" && FileOf(node) is { Length: > 0 }) list.Add(new("embed", "Keep the sequence in the song"));
+        if (node.Type == "sequencer" && node.Parameters.Any(p => p.Name == "sequence")) list.Add(new("extract", "Extract the sequence to a file"));
         list.Add(new("parameters", "Parameters..."));
         return list;
     }

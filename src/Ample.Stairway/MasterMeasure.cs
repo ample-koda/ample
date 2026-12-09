@@ -1,5 +1,6 @@
 using System.Buffers.Binary;
 using System.Globalization;
+using System.IO;
 using Ample.Audio.Engine;
 
 namespace Ample.Stairway;
@@ -26,27 +27,85 @@ public sealed record MasterMeasure(double? Lufs, double PeakDb, double? ShortTer
     public static MasterMeasure Measure(byte[] wav)
     {
         ArgumentNullException.ThrowIfNull(wav);
-        bool stereo = wav.Length >= 44 && BinaryPrimitives.ReadInt16LittleEndian(wav.AsSpan(22)) == 2;
-        IReadOnlyList<short[]> channels;
-        int rate;
-        if (stereo)
+        using MemoryStream stream = new(wav, writable: false);
+        return Measure(stream, CancellationToken.None);
+    }
+
+    /// <summary>Measures a seekable WAV stream piece by piece, so the song is never in memory as a whole.</summary>
+    /// <param name="wav">The file, from its start.</param>
+    /// <param name="cancellationToken">Stops the read.</param>
+    /// <returns>The measurement.</returns>
+    public static MasterMeasure Measure(Stream wav, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(wav);
+        long size = wav.Length;
+        byte[] header = new byte[44];
+        wav.Position = 0;
+        if (wav.ReadAtLeast(header, header.Length, throwOnEndOfStream: false) < header.Length || !header.AsSpan(0, 4).SequenceEqual("RIFF"u8))
         {
-            (StereoBuffer buffer, rate) = StereoWav.Decode(wav);
-            channels = [buffer.Left, buffer.Right];
-        }
-        else
-        {
-            (short[] samples, rate) = Wav.Decode(wav);
-            channels = [samples];
+            throw new InvalidDataException("Not a WAV file.");
         }
 
-        int peak = 0;
-        foreach (short[] channel in channels)
+        if (Ample.Audio.Engine.FloatTake.Is(header))
         {
-            foreach (short sample in channel) peak = Math.Max(peak, Math.Abs((int)sample));
+            // the float take of an ample 2 block (a block measured by the assistant): measured as the 16-bit step the next block reads
+            using MemoryStream all = new();
+            wav.Position = 0;
+            wav.CopyTo(all);
+            using MemoryStream rounded = new(Ample.Audio.Engine.FloatTake.AsPcm16(all.ToArray()), writable: false);
+            return Measure(rounded, cancellationToken);
         }
 
-        return new MasterMeasure(Loudness.IntegratedLufs(channels, rate), DbOf(peak / 32768.0), Loudness.ShortTermMaxLufs(channels, rate), Loudness.TruePeakDb(channels));
+        int channels = BinaryPrimitives.ReadInt16LittleEndian(header.AsSpan(22)) == 2 ? 2 : 1;
+        int rate = BinaryPrimitives.ReadInt32LittleEndian(header.AsSpan(24));
+        // the same bytes as StereoWav.Decode and Wav.Decode read: a claimed size never reads past the file
+        long start = 44, claimed = BinaryPrimitives.ReadInt32LittleEndian(header.AsSpan(40));
+        if (channels == 2)
+        {
+            long dataAt = 36;
+            byte[] chunk = new byte[8];
+            for (long pos = 12; pos + 8 <= size;)
+            {
+                wav.Position = pos;
+                wav.ReadExactly(chunk);
+                int length = BinaryPrimitives.ReadInt32LittleEndian(chunk.AsSpan(4));
+                if (chunk.AsSpan(0, 4).SequenceEqual("data"u8))
+                {
+                    dataAt = pos;
+                    claimed = Math.Min(length < 0 ? int.MaxValue : length, size - pos - 8);
+                    break;
+                }
+
+                long next = pos + 8 + length + (length & 1);
+                if (length < 0 || next > size) break;
+                pos = next;
+            }
+
+            start = dataAt + 8;
+        }
+
+        int frameBytes = channels * 2;
+        long frames = Math.Max(0, Math.Min(claimed, size - start)) / frameBytes;
+        LoudnessMeter meter = new(channels, rate);
+        byte[] raw = new byte[4096 * frameBytes];
+        short[][] pieces = new short[channels][];
+        for (int c = 0; c < channels; c++) pieces[c] = new short[4096];
+        wav.Position = Math.Min(start, size);
+        for (long done = 0; done < frames;)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            int count = (int)Math.Min(4096, frames - done);
+            wav.ReadExactly(raw, 0, count * frameBytes);
+            for (int i = 0; i < count; i++)
+            {
+                for (int c = 0; c < channels; c++) pieces[c][i] = BinaryPrimitives.ReadInt16LittleEndian(raw.AsSpan((i * frameBytes) + (c * 2)));
+            }
+
+            meter.Add(pieces, count);
+            done += count;
+        }
+
+        return new MasterMeasure(meter.IntegratedLufs, DbOf(meter.SamplePeak / 32768.0), meter.ShortTermMaxLufs, meter.TruePeakDb);
     }
 
     /// <summary>A level (0..1 of full scale) in dB as the mixer shows it: one decimal, or "-inf" below -90 dB.</summary>

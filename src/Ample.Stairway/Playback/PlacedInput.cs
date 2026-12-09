@@ -27,6 +27,9 @@ public sealed class PlacedInput(IFuseInput inner, long at, long length) : IFuseI
     public TakeStream? FirstTake => inner.FirstTake;
 
     /// <inheritdoc/>
+    public bool GiveFloat() => inner.GiveFloat();
+
+    /// <inheritdoc/>
     public int SampleRate => inner.SampleRate;
 
     private long End => length >= long.MaxValue - at ? long.MaxValue : at + length;

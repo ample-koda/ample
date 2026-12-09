@@ -17,6 +17,7 @@ public sealed class AudioPlayer : IDisposable
     /// <summary>Gets or sets the id of the device to play on (empty: the default device); it is used at the next <see cref="Play"/>, and a device that is gone falls back to the default.</summary>
     public string DeviceId { get; set; } = AudioDevices.Default;
     private WaveFileReader? reader;
+    private PlaybackStream? playing;   // the audio thread's view: the UI reads the place and asks for seeks without a lock
     private PeakProvider? meter;
 
     /// <summary>Gets whether something plays now.</summary>
@@ -48,20 +49,13 @@ public sealed class AudioPlayer : IDisposable
     public float CurrentPeak => Playing && meter is { } m ? m.Peak : 0f;
 
     /// <summary>Gets the length of what is loaded.</summary>
-    public TimeSpan Length { get { lock (readerGate) return reader?.TotalTime ?? TimeSpan.Zero; } }
+    public TimeSpan Length => Volatile.Read(ref playing)?.Total ?? TimeSpan.Zero;
 
     /// <summary>Gets or sets where the playback is.</summary>
     public TimeSpan Position
     {
-        get { lock (readerGate) return reader?.CurrentTime ?? TimeSpan.Zero; }
-        set
-        {
-            lock (readerGate)
-            {
-                if (reader is null) return;
-                reader.CurrentTime = value < TimeSpan.Zero ? TimeSpan.Zero : value > reader.TotalTime ? reader.TotalTime : value;
-            }
-        }
+        get => Volatile.Read(ref playing)?.Played ?? TimeSpan.Zero;   // read every frame: never waits for the audio thread
+        set => Volatile.Read(ref playing)?.SeekTo(value);
     }
 
     /// <summary>Plays a seekable WAV stream without taking ownership of it.</summary>
@@ -75,17 +69,18 @@ public sealed class AudioPlayer : IDisposable
         {
             wav.Position = 0;
             reader = new WaveFileReader(new LeaveOpenStream(wav));
-            Position = from;
+            PlaybackStream stream = new(reader, readerGate);
+            stream.SeekTo(from);
+            Volatile.Write(ref playing, stream);
             using (MMDevice device = AudioDevices.Open(DeviceId))
             {
                 output = new WasapiOut(device, AudioClientShareMode.Shared, true, 40);
             }
 
-            SynchronizedWaveStream locked = new(reader, readerGate);
             meter = null;
             try
             {
-                meter = new PeakProvider(locked.ToSampleProvider());
+                meter = new PeakProvider(stream.ToSampleProvider());
             }
             catch (ArgumentException)
             {
@@ -93,7 +88,7 @@ public sealed class AudioPlayer : IDisposable
             }
 
             if (meter is not null) output.Init(new SampleToWaveProvider(meter));
-            else output.Init(locked);
+            else output.Init(stream);
             output.Volume = volume;
             output.Play();
         }
@@ -116,7 +111,8 @@ public sealed class AudioPlayer : IDisposable
         output?.Stop();
         output?.Dispose();
         output = null;
-        lock (readerGate)
+        Volatile.Write(ref playing, null);
+        lock (readerGate)   // the device has stopped: the audio thread no longer reads
         {
             reader?.Dispose();
             reader = null;

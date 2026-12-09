@@ -30,7 +30,7 @@ public partial class MainWindow
     {
         if (HelpAnchors.ForCode(ErrorList.SelectedDiagnostic?.Code) is not { } anchor)
         {
-            Status.Text = "Choose a problem in the Error List to see its help.";
+            Status.Text = "No problem chosen";
             return;
         }
 
@@ -47,7 +47,7 @@ public partial class MainWindow
     {
         if (ActiveSong?.SelectedNode is not { } block)
         {
-            Status.Text = "Choose a block on the board to see its help.";
+            Status.Text = "No block chosen";
             return;
         }
 

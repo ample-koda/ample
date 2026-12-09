@@ -98,21 +98,21 @@ public sealed class KodaUiTests
                 () => studio.FindAnywhere("I understand, turn it on"), TimeSpan.FromSeconds(10), TimeSpan.FromMilliseconds(200)).Result
                 ?? throw new TimeoutException("the acknowledgement did not show");
             yes.Patterns.Invoke.Pattern.Invoke();
-            Assert.True(FlaUI.Core.Tools.Retry.WhileFalse(() => Pill().Name == "Koda mode: live", TimeSpan.FromSeconds(10)).Result);
+            UiAssert.True(FlaUI.Core.Tools.Retry.WhileFalse(() => Pill().Name == "Koda mode: live", TimeSpan.FromSeconds(10)).Result);
             AutomationElement question = studio.WaitFor("Ask Koda");
             question.AsTextBox().Text = "Add a comment.";
             studio.WaitFor("Ask").Patterns.Invoke.Pattern.Invoke();
             AutomationElement undo = studio.WaitFor("Nevermind, and undo", TimeSpan.FromSeconds(30));
             Assert.Contains("# a live comment", File.ReadAllText(song), StringComparison.Ordinal);   // taken over at once
             undo.Patterns.Invoke.Pattern.Invoke();
-            Assert.True(FlaUI.Core.Tools.Retry.WhileFalse(() => File.ReadAllText(song) == before, TimeSpan.FromSeconds(10)).Result);
+            UiAssert.True(FlaUI.Core.Tools.Retry.WhileFalse(() => File.ReadAllText(song) == before, TimeSpan.FromSeconds(10)).Result);
             studio.WaitFor("Thanks").Patterns.Invoke.Pattern.Invoke();
             studio.WaitFor("Koda helper").Patterns.Invoke.Pattern.Invoke();
             Pill().Patterns.Invoke.Pattern.Invoke();   // the acknowledgement is asked once only
-            Assert.True(FlaUI.Core.Tools.Retry.WhileFalse(() => Pill().Name == "Koda mode: bare metal", TimeSpan.FromSeconds(10)).Result);
+            UiAssert.True(FlaUI.Core.Tools.Retry.WhileFalse(() => Pill().Name == "Koda mode: bare metal", TimeSpan.FromSeconds(10)).Result);
             Assert.Null(studio.FindAnywhere("I understand, turn it on"));
             Pill().Patterns.Invoke.Pattern.Invoke();
-            Assert.True(FlaUI.Core.Tools.Retry.WhileFalse(() => Pill().Name == "Koda mode: draft", TimeSpan.FromSeconds(10)).Result);
+            UiAssert.True(FlaUI.Core.Tools.Retry.WhileFalse(() => Pill().Name == "Koda mode: draft", TimeSpan.FromSeconds(10)).Result);
             string settings = File.ReadAllText(Path.Combine(studio.ScratchFolder, "settings.json"));
             Assert.Contains("\"LiveAcknowledged\": true", settings, StringComparison.Ordinal);   // remembered
         }
@@ -134,14 +134,14 @@ public sealed class KodaUiTests
             using StudioApp studio = StudioApp.Start();
             studio.WaitForTab("song.amplet");
             AutomationElement? before = studio.Main.FindFirstDescendant(studio.By.ByName("Koda helper"));
-            Assert.True(before is null || before.IsOffscreen);   // off by default: nothing is drawn
+            UiAssert.True(before is null || before.IsOffscreen);   // off by default: nothing is drawn
             studio.Menu("View", "Koda");
             studio.WaitFor("Koda helper").Patterns.Invoke.Pattern.Invoke();
             AutomationElement question = studio.WaitFor("Ask Koda");
             question.AsTextBox().Text = "What is this?";
             studio.WaitFor("Ask").Patterns.Invoke.Pattern.Invoke();
-            Assert.NotNull(studio.WaitFor("That is the tempo of your song.", TimeSpan.FromSeconds(30)));
-            Assert.NotNull(studio.FindAnywhere("Thanks"));
+            studio.Need(studio.WaitFor("That is the tempo of your song.", TimeSpan.FromSeconds(30)));
+            studio.Need(studio.FindAnywhere("Thanks"));
             studio.WaitFor("Thanks").Patterns.Invoke.Pattern.Invoke();
         }
         finally

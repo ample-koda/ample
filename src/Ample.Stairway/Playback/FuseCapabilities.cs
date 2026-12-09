@@ -10,6 +10,11 @@ namespace Ample.Stairway.Playback;
 /// </summary>
 public static class FuseCapabilities
 {
+    /// <summary>The note of the drums block: which kits play live and which play from their take.</summary>
+    public const string DrumsNote =
+        "plays its notes live, exact: the built-in kits, the legacy sound and a sample set (round robins, loops, filters, expression); live notes, 32 voices; "
+        + "a kit with synth: voices, voice sections or a kit that is not found plays from its take";
+
     /// <summary>The capability of a block type.</summary>
     /// <param name="spec">The templates.</param>
     /// <param name="type">The block type.</param>
@@ -23,7 +28,9 @@ public static class FuseCapabilities
         if (type == "ambience") return ("live source", "plays its take frame by frame from Build's own function (machine-exact, as Build)");
         if (type == "import-audio") return ("live source", "reads its file frame by frame as Build places it, exact; its body and loop region play from its take");
         if (type == "guitar") return ("live instrument", "strums its sample set live with Build's own hits, exact; live notes, 32 voices");
-        if (type is "piano" or "bass" or "drums")
+        if (type == "drums") return ("live instrument", DrumsNote);
+        if (type == "delay-llama") return ("live instrument", "plays its notes from the sequence, exact; no live notes");
+        if (type is "piano" or "bass")
         {
             return ("live instrument", "plays its notes live, exact, also from a sample set (round robins, loops, filters, expression); live notes, 32 voices");
         }

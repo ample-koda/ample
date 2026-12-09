@@ -31,6 +31,12 @@ public sealed record StepEditorContext(
 
     /// <summary>Gets a value indicating whether the block plays in a loop now.</summary>
     public bool Looping { get; init; }
+
+    /// <summary>Gets the AMPLE version of the song: the grids are read and written in it (before ample 2, x7 is two steps).</summary>
+    public int Version { get; init; } = Ample.Language.AmpleVersions.Current;
+
+    /// <summary>Gets every parameter the block writes (name and value), for the voice lines of NT12; empty when the caller does not know them.</summary>
+    public IReadOnlyDictionary<string, string> Written { get; init; } = new Dictionary<string, string>();
 }
 
 /// <summary>
@@ -123,7 +129,7 @@ public static class StepEditors
 
         void WriteGrid(string grid) => context.Commit(ShownWrite(current, "pattern", grid, defined));
         void Write(IReadOnlyList<DrumVoice> next) =>
-            WriteGrid(current == DrumPatternSet.Main ? StepPatterns.NameOf(next, width) ?? StepPatterns.FormatDrums(next) : StepPatterns.FormatDrums(next));
+            WriteGrid(current == DrumPatternSet.Main ? StepPatterns.NameOf(next, width) ?? StepPatterns.FormatDrums(next, context.Version) : StepPatterns.FormatDrums(next, context.Version));
         void WriteSet(IReadOnlyList<NamedPattern> patterns, IReadOnlyList<PatternSection> song) =>
             context.Commit([("patterns", DrumPatternSet.FormatPatterns(patterns)), ("song", DrumPatternSet.FormatSong(song))]);
         void ShowPattern(string name)
@@ -135,7 +141,7 @@ public static class StepEditors
 
         string Shown() => StepPatterns.Named.TryGetValue(gridText.Trim(), out string? g) ? g : gridText;
         root.Children.Add(PatternBar(context, defined, sections, current, "kick:" + new string('.', width), Shown, WriteSet, ShowPattern, true));
-        (IReadOnlyList<DrumVoice> voices, string? named, string? error) = StepPatterns.ParseDrums(gridText, width);
+        (IReadOnlyList<DrumVoice> voices, string? named, string? error) = StepPatterns.ParseDrums(gridText, width, context.Version);
         if (error is not null)
         {
             root.Children.Add(Note($"The pattern cannot be shown: {error}."));
@@ -143,6 +149,35 @@ public static class StepEditors
             reset.Click += (_, _) => WriteGrid(current == DrumPatternSet.Main ? "beat-A" : StepPatterns.Named["beat-A"]);
             root.Children.Add(reset);
             return root;
+        }
+
+        // NT12: voice lines (hat = every(1/8) | chance(85%)) are programmed: shown read-only with the steps they make; "Bake to grid" writes them into the pattern
+        // as plain grids and removes the lines in one change (one undo step), the same text as the web (Ample.Language.DrumHelpers.Effective)
+        List<(string Voice, string Expression, int Line)> voiceLines = current != DrumPatternSet.Main ? [] : [.. context.Written
+            .Where(p => Ample.Language.DrumHelpers.IsVoiceLine(p.Value)).Select(p => (p.Key.ToLowerInvariant(), p.Value.TrimStart()[1..].Trim(), 0))];
+        if (voiceLines.Count > 0)
+        {
+            // the lines are evaluated together, as the build does: a line may follow another line's voice
+            string pattern = main.Trim().Length > 0 ? main : "beat-A";
+            IReadOnlyList<(string Voice, string? Grid, int Swing, string? Error)> shown =
+                Ample.Language.DrumHelpers.EvaluateLines(pattern, voiceLines, width, context.BeatsPerBar, context.Version);
+            for (int i = 0; i < voiceLines.Count; i++)
+            {
+                root.Children.Add(Note($"{voiceLines[i].Voice} = {voiceLines[i].Expression}  →  {shown[i].Error ?? shown[i].Grid} (generated)"));
+            }
+
+            Button bake = Small("Bake to grid", "Write the programmed voices into the pattern as plain steps and remove their lines");
+            bake.Click += (_, _) =>
+            {
+                string written = main.Trim().Length > 0 ? main : "beat-A";
+                string baked = Ample.Language.DrumHelpers.Effective(
+                    written, voiceLines, width, context.BeatsPerBar, out List<(string Voice, int Line, string Error)> bakeErrors, context.Version);
+                if (bakeErrors.Count > 0) return;
+                List<(string Name, string Value)> changes = [("pattern", baked)];
+                changes.AddRange(context.Written.Keys.Where(k => Ample.Language.DrumHelpers.IsVoiceLine(context.Written[k])).Select(k => (k, string.Empty)));
+                context.Commit(changes);
+            };
+            root.Children.Add(bake);
         }
 
         DrumKit kit = context.Kit ?? new DrumKit(CommonVoices, false, false);
@@ -424,8 +459,11 @@ public static class StepEditors
         List<string> names = [DrumPatternSet.Main, .. defined.Select(p => p.Name)];
         ComboBox chooser = new()
         {
-            MinWidth = 110, Margin = new Thickness(0, 0, 6, 0), ToolTip = "The pattern the grid below edits",
-            ItemsSource = names.Select(n => n == DrumPatternSet.Main ? "main pattern" : n).ToArray(), SelectedIndex = Math.Max(0, names.IndexOf(current)),
+            MinWidth = 110,
+            Margin = new Thickness(0, 0, 6, 0),
+            ToolTip = "The pattern the grid below edits",
+            ItemsSource = names.Select(n => n == DrumPatternSet.Main ? "main pattern" : n).ToArray(),
+            SelectedIndex = Math.Max(0, names.IndexOf(current)),
         };
         AutomationProperties.SetName(chooser, "Pattern");
         chooser.SelectionChanged += (_, _) =>
@@ -461,8 +499,7 @@ public static class StepEditors
             if (DrumPatternSet.Rename(defined, sections, current, name) is not { } renamed)
             {
                 string refused = $"The name {name} is taken or not allowed.";
-                if (Owner() is { } window) MessageBox.Show(window, refused, "Rename pattern", MessageBoxButton.OK, MessageBoxImage.Information);
-                else MessageBox.Show(refused, "Rename pattern", MessageBoxButton.OK, MessageBoxImage.Information);
+                StudioMessage.Tell(Owner(), "Rename pattern", refused);
                 return;
             }
 
@@ -510,7 +547,10 @@ public static class StepEditors
             Border chip = new()
             {
                 BorderBrush = section.Name == current ? EffectPlot.Paint(0x00, 0x7A, 0xCC) : EffectPlot.Paint(0x3F, 0x3F, 0x46),
-                BorderThickness = new Thickness(1), CornerRadius = new CornerRadius(3), Margin = new Thickness(0, 1, 4, 1), Padding = new Thickness(3, 0, 1, 0),
+                BorderThickness = new Thickness(1),
+                CornerRadius = new CornerRadius(3),
+                Margin = new Thickness(0, 1, 4, 1),
+                Padding = new Thickness(3, 0, 1, 0),
             };
             StackPanel line = new() { Orientation = Orientation.Horizontal };
             AutomationProperties.SetName(chip, $"Section {index + 1}");
@@ -570,7 +610,7 @@ public static class StepEditors
     private static Button? LoopButton(StepEditorContext context)
     {
         if (context.Loop is not { } loop) return null;
-        Button button = Small(context.Looping ? "■ Stop loop" : "▶ Loop", "Build this block and play it in a loop while you edit (a change is built and swapped in when the loop comes round)");
+        Button button = Small(context.Looping ? "■ Stop loop" : "▶ Loop", "Loop this block; changes play next loop");
         AutomationProperties.SetName(button, context.Looping ? "Stop loop" : "Loop");
         button.Click += (_, _) => loop();
         return button;
@@ -609,7 +649,11 @@ public static class StepEditors
 
     private static TextBlock RowName(string text, Brush colour) => new()
     {
-        Text = text, Foreground = colour, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 6, 0), MinWidth = 44,
+        Text = text,
+        Foreground = colour,
+        VerticalAlignment = VerticalAlignment.Center,
+        Margin = new Thickness(0, 0, 6, 0),
+        MinWidth = 44,
     };
 
     private static Button Small(string text, string tip)
@@ -626,7 +670,13 @@ public static class StepEditors
     {
         TextBox box = new()
         {
-            Text = value, Width = width, Margin = new Thickness(2, 1, 0, 1), Padding = new Thickness(1, 0, 1, 0), FontSize = 11, ToolTip = tip, IsEnabled = enabled,
+            Text = value,
+            Width = width,
+            Margin = new Thickness(2, 1, 0, 1),
+            Padding = new Thickness(1, 0, 1, 0),
+            FontSize = 11,
+            ToolTip = tip,
+            IsEnabled = enabled,
             VerticalContentAlignment = VerticalAlignment.Center,
         };
         box.SetResourceReference(Control.BackgroundProperty, "Chrome");

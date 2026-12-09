@@ -2,18 +2,20 @@ using System.Globalization;
 using System.Windows;
 using System.Windows.Input;
 using System.Windows.Media;
+using System.Windows.Threading;
 using Ample.Language;
 
 namespace Ample.Stairway;
 
 /// <summary>
 /// The mixer of a song: one strip per input lane of every mixer and bus block (named after the block that feeds the lane), one strip for the bus itself
-/// (its own gain, mute and solo) and a master meter at the end. A strip has a fader (-60 to +12 dB, in tenths), a pan control (-32 to 32), M and S and a
+/// (its own gain, mute, solo and fader knob), one strip for a mixer itself (its fader knob, 0 to 100 %)
+/// and a master meter at the end. A strip has a fader (-60 to +12 dB, in tenths), a pan control (-32 to 32), M and S and a
 /// level meter. Drawn with the drawing context like the piano roll. The text stays the truth: a finished change raises <see cref="ParameterChanged"/> with
 /// the block, the parameter and its whole new value (a list parameter such as <c>gains</c> is written complete, <c>0 -6 0</c>), and the host writes it.
 /// Only the master meter moves: the input lanes have an empty meter box for now (per-lane levels are not measured).
 /// </summary>
-public sealed class MixerView : FrameworkElement
+public sealed class MixerView : FrameworkElement, ICancelDrag
 {
     private static readonly Brush Back = Frozen(new SolidColorBrush(StudioTheme.Rgb(0x1E, 0x1E, 0x1E)));
     private static readonly Brush StripBack = Frozen(new SolidColorBrush(StudioTheme.Rgb(0x25, 0x25, 0x26)));
@@ -65,9 +67,9 @@ public sealed class MixerView : FrameworkElement
     private Point lastAt;      // the pointer while dragging (the value label follows it)
     private double dragFrom;
 
-    private enum Drag { None, Fader, Pan }
+    private enum Drag { None, Fader, Pan, Knob }
 
-    private enum StripKind { Lane, Bus, Master }
+    private enum StripKind { Lane, Bus, Mixer, Master }
 
     /// <summary>Raised with block, parameter and the full new value after a control was changed (at the end of a drag, or at once for M and S).</summary>
     public event Action<string, string, string>? ParameterChanged;
@@ -92,13 +94,16 @@ public sealed class MixerView : FrameworkElement
     /// <summary>Shows the mixer and bus blocks of a song (or none when <paramref name="doc"/> is null).</summary>
     public void Show(AmpleDocument? doc)
     {
-        if (drag != Drag.None)
+        if (drag != Drag.None || wheelStrip is not null)
         {
             pending = doc;
             return;
         }
 
         pending = null;
+        string key = MixerShowKey.Of(doc);   // the same song as the last time shows the same strips: nothing to make again (Z125)
+        if (key.Length > 0 && key == showKey && strips.Count > 0) return;
+        showKey = key;
         strips.Clear();
         lists.Clear();
         tints.Clear();
@@ -133,12 +138,57 @@ public sealed class MixerView : FrameworkElement
     public SpecData? Spec { get; set; }
 
     private string columnsKey = string.Empty;
+    private string showKey = string.Empty;
     private int stripsStamp;
 
     /// <summary>Raised when the strips or their values changed (a new song, a finished change), for the accessible copy of the mixer.</summary>
     public event Action? StripsChanged;
 
-    private List<Strip> Controllable() => [.. strips.Where(s => s.Kind != StripKind.Master && !(s.Kind == StripKind.Lane && s.Index < 0))];
+    private List<Strip> Controllable() => [.. strips.Where(HasLevel)];
+
+    private List<Strip> FaderStrips() => [.. strips.Where(s => s.HasFader)];
+
+    /// <summary>Gets the fader knob of every bus and mixer, in the order of the strips.</summary>
+    public IReadOnlyList<MixerFaderState> FaderStates =>
+        [.. FaderStrips().Select(s => new MixerFaderState(s.Block + " fader", s.Fader, s.FaderMoving, MixerFaderKnob.Tip(s.Fader, s.FaderCurve, s.FaderMoving)))];
+
+    /// <summary>Sets a fader knob as a drag or a click would: written to the song at once. A fader that moves (a curve, a control) is not changed.</summary>
+    /// <param name="faderIndex">The index in <see cref="FaderStates"/>.</param>
+    /// <param name="knob">The knob in hundredths of a percent, 0 to 10000.</param>
+    public void SetFaderValue(int faderIndex, int knob)
+    {
+        List<Strip> list = FaderStrips();
+        if (faderIndex < 0 || faderIndex >= list.Count || !ChangeFader(list[faderIndex], knob)) return;
+        Commit(list[faderIndex], "fader");
+    }
+
+    /// <summary>Puts a fader knob back at its default (100 %), as a double click does.</summary>
+    /// <param name="faderIndex">The index in <see cref="FaderStates"/>.</param>
+    public void ResetFader(int faderIndex) => SetFaderValue(faderIndex, MixerFaderKnob.Full);
+
+    /// <summary>Turns a fader knob by a wheel notch: drawn at once, written 400 ms after the last notch, as the pan knob.</summary>
+    /// <param name="faderIndex">The index in <see cref="FaderStates"/>.</param>
+    /// <param name="delta">The wheel delta (120 a notch).</param>
+    /// <param name="fine">True with Shift: 0.1 % a notch.</param>
+    internal void TurnFader(int faderIndex, int delta, bool fine)
+    {
+        List<Strip> list = FaderStrips();
+        if (faderIndex < 0 || faderIndex >= list.Count) return;
+        Strip s = list[faderIndex];
+        if ((wheelStrip is not null && wheelStrip != s) || wheelWhat != "fader") FlushWheel();
+        if (!ChangeFader(s, MixerFaderKnob.Wheel(s.Fader, delta, fine))) return;
+        Wait(s, "fader");
+    }
+
+    // sets a fader knob and redraws; false when nothing changed or the fader moves (read-only)
+    private bool ChangeFader(Strip s, int knob)
+    {
+        int next = Math.Clamp(knob, 0, MixerFaderKnob.Full);
+        if (!s.HasFader || s.FaderMoving is not null || s.Fader == next) return false;
+        s.Fader = next;
+        InvalidateVisual();
+        return true;
+    }
 
     /// <summary>Gets what every strip that has controls holds (not the master), in the order of the strips.</summary>
     public IReadOnlyList<MixerStripState> StripStates =>
@@ -153,33 +203,82 @@ public sealed class MixerView : FrameworkElement
         List<Strip> list = Controllable();
         if (stripIndex < 0 || stripIndex >= list.Count) return;
         Strip s = list[stripIndex];
+        if (!Change(s, what, value)) return;
+        Commit(s, what);
+    }
+
+    /// <summary>Turns the pan knob of a strip by a wheel notch: drawn at once, written to the song 400 ms after the last notch, so a turn is one change.</summary>
+    /// <param name="stripIndex">The index in <see cref="StripStates"/>.</param>
+    /// <param name="delta">The wheel delta (120 a notch).</param>
+    /// <param name="fine">True with Shift: one step a notch.</param>
+    internal void TurnPan(int stripIndex, int delta, bool fine)
+    {
+        List<Strip> list = Controllable();
+        if (stripIndex < 0 || stripIndex >= list.Count || list[stripIndex] is not { Kind: StripKind.Lane } s) return;
+        if ((wheelStrip is not null && wheelStrip != s) || wheelWhat != "pan") FlushWheel();
+        if (!Change(s, "pan", WheelPan(s.Pan, delta, s.SnapPan, fine))) return;
+        Wait(s, "pan");
+    }
+
+    // the write of a wheel turn waits for the last notch
+    private void Wait(Strip s, string what)
+    {
+        wheelStrip = s;
+        wheelWhat = what;
+        if (wheelCommit is null)
+        {
+            wheelCommit = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(400) };
+            wheelCommit.Tick += (_, _) => FlushWheel();
+        }
+
+        wheelCommit.Stop();
+        wheelCommit.Start();
+    }
+
+    /// <summary>Writes a turn of the wheel that is still waiting to the song now.</summary>
+    internal void FlushWheel()
+    {
+        wheelCommit?.Stop();
+        if (wheelStrip is not { } s) return;
+        wheelStrip = null;
+        Commit(s, wheelWhat);
+        if (drag == Drag.None) pending = null;   // a song that came during the turn is older than the turn; the check of the written text shows the next one
+    }
+
+    private DispatcherTimer? wheelCommit;
+    private Strip? wheelStrip;   // the strip whose wheel turn is not written yet
+    private string wheelWhat = "pan";   // what that turn changed: "pan" or "fader"
+
+    // sets a value of a strip and redraws; false when nothing changed
+    private bool Change(Strip s, string what, int value)
+    {
         switch (what)
         {
             case "gain":
                 double gain = Math.Clamp(value, MinDb, MaxDb);
-                if (s.Gain == gain) return;
+                if (s.Gain == gain || s.GainMoving) return false;
                 s.Gain = gain;
                 break;
             case "pan" when s.Kind == StripKind.Lane:
                 int pan = Math.Clamp(value, -32, 32);
                 if (s.SnapPan) pan = pan <= -16 ? -32 : pan >= 16 ? 32 : 0;
-                if (s.Pan == pan) return;
+                if (s.Pan == pan) return false;
                 s.Pan = pan;
                 break;
             case "mute":
-                if (s.Mute == (value != 0)) return;
+                if (s.Mute == (value != 0)) return false;
                 s.Mute = value != 0;
                 break;
             case "solo":
-                if (s.Solo == (value != 0)) return;
+                if (s.Solo == (value != 0)) return false;
                 s.Solo = value != 0;
                 break;
             default:
-                return;
+                return false;
         }
 
         InvalidateVisual();
-        Commit(s, what);
+        return true;
     }
 
     private Dictionary<(string Mixer, int Index), float[]> laneEnvelopes = [];
@@ -299,25 +398,29 @@ public sealed class MixerView : FrameworkElement
             first = false;
         }
 
-        if (bus)
+        // the bus strip, or the mixer's own strip, carries the fader knob of the block
+        string? gainText = Value(block, "gain");
+        strips.Add(new Strip
         {
-            strips.Add(new Strip
-            {
-                Kind = StripKind.Bus,
-                Block = block.Name,
-                Title = block.Name,
-                Sub = "bus",
-                Gain = ReadDb(Value(block, "gain")),
-                Mute = Value(block, "mute")?.Trim() == "on",
-                Solo = Value(block, "solo")?.Trim() == "on",
-                FirstOfGroup = first,
-            });
-        }
-        else if (lanes.Count == 0)
-        {
-            strips.Add(new Strip { Kind = StripKind.Lane, Block = block.Name, Index = -1, Title = block.Name, Sub = "no inputs", FirstOfGroup = true });
-        }
+            Kind = bus ? StripKind.Bus : StripKind.Mixer,
+            Block = block.Name,
+            Title = block.Name,
+            Sub = bus ? "bus" : lanes.Count == 0 ? "no inputs" : "mixer",
+            Gain = ReadDb(gainText),
+            GainMoving = bus && (AutomationModel.IsAutomation(gainText) || ControlExpression.LooksLike((gainText ?? string.Empty).Trim().Trim('"'))
+                || block.Froms.Any(f => !f.Disabled && f.Input == "gain")),
+            Mute = bus && Value(block, "mute")?.Trim() == "on",
+            Solo = bus && Value(block, "solo")?.Trim() == "on",
+            HasFader = true,
+            Fader = MixerFaderKnob.Read(Value(block, "fader")),
+            FaderCurve = MixerFaderKnob.Curve(block),
+            FaderMoving = MixerFaderKnob.Moving(block),
+            FirstOfGroup = first,
+        });
     }
+
+    /// <summary>Whether a strip has the dB fader, mute and solo (a lane or a bus; a mixer's own strip has only the fader knob).</summary>
+    private static bool HasLevel(Strip s) => s.Kind is StripKind.Lane or StripKind.Bus && !(s.Kind == StripKind.Lane && s.Index < 0);
 
     // ---------- reading and writing the values ----------
 
@@ -381,11 +484,18 @@ public sealed class MixerView : FrameworkElement
     private void Commit(Strip strip, string what)
     {
         if (strip.Kind == StripKind.Master || strip.Block.Length == 0) return;
+        if (what == "fader")
+        {
+            if (strip.HasFader && strip.FaderMoving is null) Raise(strip.Block, "fader", MixerFaderKnob.Text(strip.Fader));
+            return;
+        }
+
+        if (strip.Kind == StripKind.Mixer) return;
         if (strip.Kind == StripKind.Bus)
         {
             switch (what)
             {
-                case "gain":
+                case "gain" when !strip.GainMoving:   // a curve or a control on the bus gain is never replaced by a plain level
                     string? old = CurrentList(strip.Block, "gain");
                     bool plain = old is not null && !old.Contains("dB", StringComparison.OrdinalIgnoreCase);
                     Raise(strip.Block, "gain", strip.Gain.ToString(CultureInfo.InvariantCulture) + (plain ? string.Empty : " dB"));
@@ -516,10 +626,17 @@ public sealed class MixerView : FrameworkElement
 
         if (chosen < 0 || chosen >= strips.Count) return false;
         Strip s = strips[chosen];
-        bool editable = s.Kind != StripKind.Master && !(s.Kind == StripKind.Lane && s.Index < 0);
+        bool editable = HasLevel(s);
+        if (key is Key.Up or Key.Down && (mods & ~ModifierKeys.Shift) == 0 && s.Kind == StripKind.Mixer)
+        {
+            // the mixer's own strip: the fader knob by 1 % (with Shift 10 %)
+            if (ChangeFader(s, s.Fader + ((key == Key.Up ? 1 : -1) * (shift ? 1000 : 100)))) Commit(s, "fader");
+            return true;
+        }
+
         if (key is Key.Up or Key.Down && (mods & ~ModifierKeys.Shift) == 0)
         {
-            if (!editable) return true;
+            if (!editable || s.GainMoving) return true;
             double next = Math.Clamp(Math.Round(s.Gain + ((key == Key.Up ? 1 : -1) * (shift ? 6 : 1)), 1), MinDb, MaxDb);
             if (next != s.Gain)
             {
@@ -617,15 +734,30 @@ public sealed class MixerView : FrameworkElement
             return;
         }
 
-        if (s.Kind == StripKind.Lane && s.Index < 0) return;   // a mixer without inputs: only its name
+        if (s.Kind == StripKind.Lane && s.Index < 0) return;   // a lane strip without a lane: only its name
 
         if (s.Kind == StripKind.Lane)
         {
             Rect pan = PanRect(left);
-            DrawKnob(dc, pan, s.Pan, drag == Drag.Pan && ReferenceEquals(dragged, s));
+            DrawKnob(dc, pan, KnobAngle(s.Pan), 0, drag == Drag.Pan && ReferenceEquals(dragged, s), false);
             FormattedText panText = Text(PanLabel(s.Pan), 10, DimBrush, dpi, Face);
             dc.DrawText(panText, new Point(pan.Right + 6, pan.Top + ((pan.Height - panText.Height) / 2)));
         }
+
+        if (s.HasFader)
+        {
+            // the fader knob of the bus or mixer (0 to 100 %); a curve or a control moves it, so it is shown dim and does not turn
+            Rect knob = PanRect(left);
+            bool still = s.FaderMoving is null;
+            DrawKnob(dc, knob, MixerFaderKnob.Angle(s.Fader), -135, drag == Drag.Knob && ReferenceEquals(dragged, s), !still);
+            string label = still ? MixerFaderKnob.Text(s.Fader).Replace(" ", string.Empty, StringComparison.Ordinal) : s.FaderMoving!;
+            FormattedText knobText = Text(label, 10, still ? TextBrush : DimBrush, dpi, Face, StripWidth - (knob.Right - left) - 8);
+            dc.DrawText(knobText, new Point(knob.Right + 4, knob.Top + 2));
+            FormattedText name = Text("Fader", 9, DimBrush, dpi, Face, StripWidth - (knob.Right - left) - 8);
+            dc.DrawText(name, new Point(knob.Right + 4, knob.Top + 2 + knobText.Height));
+        }
+
+        if (s.Kind == StripKind.Mixer) return;   // the mixer's own strip has only the fader knob
 
         DrawButton(dc, MuteRect(left), "M", s.Mute, MuteOn, dpi);
         DrawButton(dc, SoloRect(left), "S", s.Solo, SoloOn, dpi);
@@ -648,8 +780,8 @@ public sealed class MixerView : FrameworkElement
 
         DrawMeter(dc, MeterRect(left, wide: false), s.Kind == StripKind.Lane && laneLevels.TryGetValue((s.Block, s.Index), out float laneLevel) ? laneLevel : null);
 
-        string gain = (s.Gain > 0 ? "+" : string.Empty) + s.Gain.ToString(CultureInfo.InvariantCulture) + " dB";
-        FormattedText gainText = Text(gain, 10, TextBrush, dpi, Face);
+        string gain = s.GainMoving ? "curve" : (s.Gain > 0 ? "+" : string.Empty) + s.Gain.ToString(CultureInfo.InvariantCulture) + " dB";
+        FormattedText gainText = Text(gain, 10, s.GainMoving ? DimBrush : TextBrush, dpi, Face);
         dc.DrawText(gainText, new Point(left + ((StripWidth - gainText.Width) / 2), h - FooterHeight + 2));
     }
 
@@ -677,29 +809,29 @@ public sealed class MixerView : FrameworkElement
     private static readonly Pen KnobArc = Frozen(new Pen(new SolidColorBrush(StudioTheme.Rgb(0x00, 0x7A, 0xCC)), 2.5));
     private static readonly Pen KnobActive = Frozen(new Pen(new SolidColorBrush(StudioTheme.Rgb(0x00, 0x7A, 0xCC)), 2));
 
-    /// <summary>A round knob drawn with a few primitives: a disc, the accent arc from the centre to the value, and a pointer.</summary>
-    private static void DrawKnob(DrawingContext dc, Rect r, int pan, bool active)
+    /// <summary>A round knob drawn with a few primitives: a disc, the accent arc from its start angle (the centre of a pan, the bottom of a fader) to the value, and a pointer.</summary>
+    private static void DrawKnob(DrawingContext dc, Rect r, double angle, double start, bool active, bool dim)
     {
         Point c = new(r.Left + (r.Width / 2), r.Top + (r.Height / 2));
         double rad = (r.Width / 2) - 1;
         dc.DrawEllipse(ControlBack, KnobRing, c, rad, rad);
-        double a = KnobAngle(pan) * Math.PI / 180;
-        if (pan != 0)
+        double a = angle * Math.PI / 180, s = start * Math.PI / 180;
+        if (angle != start && !dim)
         {
-            Point from = new(c.X, c.Y - rad);
+            Point from = new(c.X + (rad * Math.Sin(s)), c.Y - (rad * Math.Cos(s)));
             Point to = new(c.X + (rad * Math.Sin(a)), c.Y - (rad * Math.Cos(a)));
             StreamGeometry g = new();
             using (StreamGeometryContext ctx = g.Open())
             {
                 ctx.BeginFigure(from, false, false);
-                ctx.ArcTo(to, new Size(rad, rad), 0, false, a > 0 ? SweepDirection.Clockwise : SweepDirection.Counterclockwise, true, false);
+                ctx.ArcTo(to, new Size(rad, rad), 0, Math.Abs(angle - start) > 180, angle > start ? SweepDirection.Clockwise : SweepDirection.Counterclockwise, true, false);
             }
 
             g.Freeze();
             dc.DrawGeometry(null, KnobArc, g);
         }
 
-        dc.DrawLine(active ? KnobActive : KnobPointer, new Point(c.X + (Math.Sin(a) * 2), c.Y - (Math.Cos(a) * 2)),
+        dc.DrawLine(dim ? KnobRing : active ? KnobActive : KnobPointer, new Point(c.X + (Math.Sin(a) * 2), c.Y - (Math.Cos(a) * 2)),
             new Point(c.X + (Math.Sin(a) * (rad - 3)), c.Y - (Math.Cos(a) * (rad - 3))));
     }
 
@@ -710,7 +842,43 @@ public sealed class MixerView : FrameworkElement
         fader ? (value > 0 ? "+" : string.Empty) + value.ToString("0.#", CultureInfo.InvariantCulture) + " dB" : PanLabel((int)value);
 
     /// <summary>Gets the text of the value label shown while a knob or fader is dragged, or null when nothing is dragged.</summary>
-    public string? DragValueText => drag == Drag.None || dragged is null ? null : DragText(drag == Drag.Fader, drag == Drag.Fader ? dragged.Gain : dragged.Pan);
+    public string? DragValueText => drag == Drag.None || dragged is null ? null
+        : drag == Drag.Knob ? MixerFaderKnob.Tip(dragged.Fader, dragged.FaderCurve, null)
+        : DragText(drag == Drag.Fader, drag == Drag.Fader ? dragged.Gain : dragged.Pan);
+
+    /// <summary>Gets the text of the open hover tip of a fader knob, or null.</summary>
+    public string? OpenFaderTip => faderTip.IsOpen ? faderTip.Content as string : null;
+
+    private readonly System.Windows.Controls.ToolTip faderTip = new() { Placement = System.Windows.Controls.Primitives.PlacementMode.Mouse };
+
+    // the hover tip of a fader knob: opened by hand, since the mouse is already over the one drawn element (a ToolTip property would never open)
+    private void ShowFaderTip(string? tip)
+    {
+        if (tip is null)
+        {
+            faderTip.IsOpen = false;
+            return;
+        }
+
+        if (faderTip.IsOpen && Equals(faderTip.Content, tip)) return;
+        faderTip.IsOpen = false;
+        faderTip.Content = tip;
+        faderTip.PlacementTarget = this;
+        faderTip.IsOpen = true;
+    }
+
+    /// <summary>Opens or closes the hover tip for a place in the view, as the mouse does.</summary>
+    /// <param name="at">The place.</param>
+    internal void HoverAt(Point at) =>
+        ShowFaderTip(StripAt(at) is { } hit && hit.Strip.HasFader && PanRect(hit.Left).Contains(at)
+            ? MixerFaderKnob.Tip(hit.Strip.Fader, hit.Strip.FaderCurve, hit.Strip.FaderMoving) : null);
+
+    /// <inheritdoc/>
+    protected override void OnMouseLeave(MouseEventArgs e)
+    {
+        base.OnMouseLeave(e);
+        ShowFaderTip(null);
+    }
 
     private void DrawDragValue(DrawingContext dc, double dpi)
     {
@@ -755,7 +923,15 @@ public sealed class MixerView : FrameworkElement
         if (drag == Drag.None && StripAt(over) is { } hit && hit.Strip.Kind == StripKind.Lane && hit.Strip.Index >= 0 && PanRect(hit.Left).Contains(over))
         {
             // the wheel over a knob turns it (a bus snaps to left, centre, right)
-            SetStripValue(Controllable().IndexOf(hit.Strip), "pan", WheelPan(hit.Strip.Pan, e.Delta, hit.Strip.SnapPan, Keyboard.Modifiers.HasFlag(ModifierKeys.Shift)));
+            TurnPan(Controllable().IndexOf(hit.Strip), e.Delta, Keyboard.Modifiers.HasFlag(ModifierKeys.Shift));
+            e.Handled = true;
+            return;
+        }
+
+        if (drag == Drag.None && StripAt(over) is { } knob && knob.Strip.HasFader && PanRect(knob.Left).Contains(over))
+        {
+            TurnFader(FaderStrips().IndexOf(knob.Strip), e.Delta, Keyboard.Modifiers.HasFlag(ModifierKeys.Shift));
+            HoverAt(over);   // the tip follows the value
             e.Handled = true;
             return;
         }
@@ -771,9 +947,17 @@ public sealed class MixerView : FrameworkElement
     {
         Focus();
         keyboardUsed = false;
+        FlushWheel();   // a turn of the wheel is written before anything else changes
         if (e.ChangedButton != MouseButton.Left || drag != Drag.None) return;
-        Point at = e.GetPosition(this);
-        if (StripAt(at) is not { } hit) return;
+        e.Handled = Press(e.GetPosition(this), e.ClickCount);
+    }
+
+    /// <summary>A press of the left button at a place of the view (the mouse, or a test); true when a control took it.</summary>
+    /// <param name="at">The place.</param>
+    /// <param name="clickCount">2 for a double click.</param>
+    internal bool Press(Point at, int clickCount)
+    {
+        if (drag != Drag.None || StripAt(at) is not { } hit) return false;
         chosen = strips.IndexOf(hit.Strip);   // a click chooses the strip for the keyboard too
         (Strip s, double left) = hit;
         if (s.Kind == StripKind.Master)
@@ -788,18 +972,31 @@ public sealed class MixerView : FrameworkElement
                 InvalidateVisual();
             }
 
-            e.Handled = true;
-            return;
+            return true;
         }
 
-        if (s.Kind == StripKind.Lane && s.Index < 0) return;
-        e.Handled = true;
+        if (s.Kind == StripKind.Lane && s.Index < 0) return false;
+        if (s.HasFader && PanRect(left).Contains(at))
+        {
+            ShowFaderTip(null);
+            if (s.FaderMoving is not null) return true;   // a curve or a control moves it: read-only
+            if (clickCount == 2)
+            {
+                ResetFader(FaderStrips().IndexOf(s));
+                return true;
+            }
+
+            Begin(Drag.Knob, s, at, s.Fader);
+            return true;
+        }
+
+        if (!HasLevel(s)) return true;   // the mixer's own strip has only the knob
         if (MuteRect(left).Contains(at))
         {
             s.Mute = !s.Mute;
             InvalidateVisual();
             Commit(s, "mute");
-            return;
+            return true;
         }
 
         if (SoloRect(left).Contains(at))
@@ -807,33 +1004,35 @@ public sealed class MixerView : FrameworkElement
             s.Solo = !s.Solo;
             InvalidateVisual();
             Commit(s, "solo");
-            return;
+            return true;
         }
 
         if (s.Kind == StripKind.Lane && PanRect(left).Contains(at))
         {
-            if (e.ClickCount == 2)
+            if (clickCount == 2)
             {
                 if (s.Pan != 0) { s.Pan = 0; InvalidateVisual(); Commit(s, "pan"); }
-                return;
+                return true;
             }
 
             Begin(Drag.Pan, s, at, s.Pan);
-            return;
+            return true;
         }
 
-        if (FaderRect(left).Contains(at))
+        if (FaderRect(left).Contains(at) && !s.GainMoving)
         {
-            if (e.ClickCount == 2)
+            if (clickCount == 2)
             {
                 if (s.Gain != 0) { s.Gain = 0; InvalidateVisual(); Commit(s, "gain"); }
-                return;
+                return true;
             }
 
             // a press on the cap grabs it; a press elsewhere on the track jumps there first
             if (Math.Abs(at.Y - YOfDb(s.Gain)) > 6) s.Gain = DbAt(at.Y);
             Begin(Drag.Fader, s, at, s.Gain);
         }
+
+        return true;
     }
 
     /// <summary>Takes the solo away from every strip (one edit per mixer or bus that had one).</summary>
@@ -855,7 +1054,7 @@ public sealed class MixerView : FrameworkElement
         downAt = at;
         lastAt = at;
         dragFrom = from;
-        s.Before = kind == Drag.Fader ? s.Gain : s.Pan;
+        s.Before = kind switch { Drag.Fader => s.Gain, Drag.Knob => s.Fader, _ => s.Pan };
         CaptureMouse();
         InvalidateVisual();
     }
@@ -863,11 +1062,27 @@ public sealed class MixerView : FrameworkElement
     /// <inheritdoc/>
     protected override void OnMouseMove(MouseEventArgs e)
     {
+        if (drag == Drag.None || dragged is null)
+        {
+            HoverAt(e.GetPosition(this));
+            return;
+        }
+
+        DragTo(e.GetPosition(this), (Keyboard.Modifiers & ModifierKeys.Shift) != 0);
+    }
+
+    /// <summary>Moves the control that is dragged to a place of the view (the mouse, or a test).</summary>
+    /// <param name="at">The place.</param>
+    /// <param name="fine">Whether Shift is held.</param>
+    internal void DragTo(Point at, bool fine)
+    {
         if (drag == Drag.None || dragged is null) return;
-        Point at = e.GetPosition(this);
         lastAt = at;
-        bool fine = (Keyboard.Modifiers & ModifierKeys.Shift) != 0;
-        if (drag == Drag.Fader)
+        if (drag == Drag.Knob)
+        {
+            dragged.Fader = MixerFaderKnob.Dragged((int)dragFrom, downAt.Y - at.Y, fine);
+        }
+        else if (drag == Drag.Fader)
         {
             double perDb = (FaderBottom - FaderTop) / (MaxDb - MinDb);
             double moved = (downAt.Y - at.Y) / perDb / (fine ? 4 : 1);
@@ -909,20 +1124,32 @@ public sealed class MixerView : FrameworkElement
         {
             if (ended == Drag.Fader && s.Gain != s.Before) Commit(s, "gain");
             else if (ended == Drag.Pan && s.Pan != s.Before) Commit(s, "pan");
+            else if (ended == Drag.Knob && s.Fader != s.Before) Commit(s, "fader");
         }
 
         if (pending is { } doc) Show(doc);
         InvalidateVisual();
     }
 
+    /// <summary>Gets a value indicating whether a knob or fader is being dragged.</summary>
+    public bool Dragging => drag != Drag.None;
+
+    /// <inheritdoc/>
+    public bool CancelDrag()
+    {
+        if (drag == Drag.None || dragged is not { } s) return false;
+        if (drag == Drag.Fader) s.Gain = s.Before;
+        else if (drag == Drag.Knob) s.Fader = (int)s.Before;
+        else s.Pan = (int)s.Before;
+        EndDrag();   // the value is the one before the drag again: nothing is written
+        return true;
+    }
+
     /// <inheritdoc/>
     protected override void OnKeyDown(KeyEventArgs e)
     {
-        if (e.Key == Key.Escape && drag != Drag.None && dragged is { } s)
+        if (e.Key == Key.Escape && CancelDrag())
         {
-            if (drag == Drag.Fader) s.Gain = s.Before;
-            else s.Pan = (int)s.Before;
-            EndDrag();
             e.Handled = true;
         }
         else if (drag == Drag.None && KeyboardControl(e.Key, Keyboard.Modifiers))
@@ -993,6 +1220,21 @@ public sealed class MixerView : FrameworkElement
 
         public bool Solo { get; set; }
 
+        /// <summary>Gets a value indicating whether the bus gain is a curve or a control (its dB fader does not move).</summary>
+        public bool GainMoving { get; init; }
+
+        /// <summary>Gets a value indicating whether the strip has the fader knob of its bus or mixer.</summary>
+        public bool HasFader { get; init; }
+
+        /// <summary>Gets or sets the fader knob in hundredths of a percent.</summary>
+        public int Fader { get; set; } = MixerFaderKnob.Full;
+
+        /// <summary>Gets the fader-curve as written, or null.</summary>
+        public string? FaderCurve { get; init; }
+
+        /// <summary>Gets "curve" or "control" when the fader moves (read-only), else null.</summary>
+        public string? FaderMoving { get; init; }
+
         /// <summary>The value when the drag began (to tell whether it changed, and for Escape).</summary>
         public double Before { get; set; }
     }
@@ -1004,3 +1246,10 @@ public sealed class MixerView : FrameworkElement
 /// <param name="Left">The left edge in the view.</param>
 /// <param name="Width">The width of the strip.</param>
 public sealed record MixerLaneColumn(string Mixer, int Index, double Left, double Width);
+
+/// <summary>The fader knob of a bus or mixer in the mixer view.</summary>
+/// <param name="Name">The name a screen reader says: the block and "fader".</param>
+/// <param name="Knob">The knob in hundredths of a percent (10000 is 100 %).</param>
+/// <param name="Moving">"curve" or "control" when the fader moves and the knob is read-only, else null.</param>
+/// <param name="Tip">The hover text: the value and the level it gives with the block's fader-curve.</param>
+public sealed record MixerFaderState(string Name, int Knob, string? Moving, string Tip);

@@ -21,7 +21,7 @@ public static class PackReport
     /// <returns>The check of the SoundFont, then one line per folder.</returns>
     public static IReadOnlyList<DoctorCheck> Checks(IReadOnlyList<string> folders, Func<string, bool> exists, string? soundFontPath)
     {
-        string hint = "Install it with: " + InstallCommand + " (or use an existing audio-packs folder in Tools > Sound packs).";
+        string hint = "Install it in Tools > Sound packs (Install the General MIDI SoundFont) or with: " + InstallCommand + ", or point the Studio at an existing audio-packs folder there.";
         List<DoctorCheck> checks =
         [
             soundFontPath is not null
@@ -38,13 +38,17 @@ public static class PackReport
 
     /// <summary>Reads the machine.</summary>
     /// <param name="projectRoot">The project folder (a pack folder may sit above it).</param>
+    /// <param name="deep">Also open the SoundFont and look through the pack folders for damaged ones (the Doctor; slow, never on the window's thread).</param>
     /// <returns>The checks.</returns>
-    public static IReadOnlyList<DoctorCheck> Here(string projectRoot)
+    public static IReadOnlyList<DoctorCheck> Here(string projectRoot, bool deep = false)
     {
         string home = AmpleHome.DefaultPath();
         IReadOnlyList<string> folders = AmpleHome.PackFolders(home, null, projectRoot);
         PackLookup found = AmpleHome.LookupPackFile(home, null, projectRoot, SoundFont);
-        return Checks(folders, Directory.Exists, found.Path);
+        IReadOnlyList<DoctorCheck> checks = Checks(folders, Directory.Exists, found.Path);
+        if (!deep) return checks;
+        string? problem = found.Path is { } path ? DoctorPacks.SoundFontProblem(path) : null;
+        return [DoctorPacks.SoundFont(checks[0], problem), .. checks.Skip(1), .. DoctorPacks.Scan(folders, DoctorPacks.SoundFontProblem)];
     }
 }
 
@@ -53,6 +57,10 @@ public sealed class PacksWindow : Window
 {
     private readonly StackPanel list = new() { Margin = new Thickness(12) };
     private readonly string projectRoot;
+    private readonly Button install = new() { Content = "Install the General MIDI SoundFont", Padding = new Thickness(12, 3, 12, 3), Margin = new Thickness(8, 10, 0, 0) };
+    private readonly Button stop = new() { Content = "Stop", Padding = new Thickness(12, 3, 12, 3), Margin = new Thickness(8, 10, 0, 0), Visibility = Visibility.Collapsed };
+    private readonly TextBlock progress = new() { Margin = new Thickness(12, 6, 12, 0), TextWrapping = TextWrapping.Wrap };
+    private CancellationTokenSource? running;
 
     internal PacksWindow(string projectRoot)
     {
@@ -66,9 +74,21 @@ public sealed class PacksWindow : Window
         FontSize = 12;
         Button choose = new() { Content = "Use another packs folder…", Padding = new Thickness(12, 3, 12, 3), Margin = new Thickness(12, 10, 0, 0), HorizontalAlignment = HorizontalAlignment.Left };
         choose.Click += (_, _) => Choose();
+        install.ToolTip = "Fetches MuseScore General (MIT, about 200 MB) into your AMPLE packs folder and checks its SHA-256; an existing file is verified and kept";
+        install.Click += (_, _) => _ = InstallAsync();
+        stop.Click += (_, _) => running?.Cancel();
+        System.Windows.Automation.AutomationProperties.SetName(install, "Install the General MIDI SoundFont");
+        progress.SetResourceReference(ForegroundProperty, "Text");
+        Closed += (_, _) => running?.Cancel();
+        StackPanel buttons = new() { Orientation = Orientation.Horizontal, Margin = new Thickness(4, 0, 0, 0) };
+        buttons.Children.Add(choose);
+        buttons.Children.Add(install);
+        buttons.Children.Add(stop);
         DockPanel root = new();
-        DockPanel.SetDock(choose, Dock.Top);
-        root.Children.Add(choose);
+        DockPanel.SetDock(buttons, Dock.Top);
+        root.Children.Add(buttons);
+        DockPanel.SetDock(progress, Dock.Top);
+        root.Children.Add(progress);
         root.Children.Add(new ScrollViewer { Content = list, VerticalScrollBarVisibility = ScrollBarVisibility.Auto });
         Content = root;
         System.Windows.Automation.AutomationProperties.SetName(this, "Sound packs");
@@ -87,6 +107,49 @@ public sealed class PacksWindow : Window
             list.Children.Add(new TextBlock { Text = mark + c.Name + ": " + c.Detail, TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 0, 0, 2) });
             if (c.Hint.Length > 0) list.Children.Add(new TextBlock { Text = c.Hint, TextWrapping = TextWrapping.Wrap, Margin = new Thickness(22, 0, 0, 8), Opacity = 0.8 });
         }
+    }
+
+    // M8: the same install as `ample packs install soundfont` (one function, Ample.Engine.Library.PackInstall), off the window's thread, with progress and Stop
+    private async Task InstallAsync()
+    {
+        if (running is not null) return;
+        using CancellationTokenSource cts = new();
+        running = cts;
+        install.IsEnabled = false;
+        stop.Visibility = Visibility.Visible;
+        progress.Text = "Starting…";
+        StringWriter log = new();
+        void Tell(int percent, string text) => Dispatcher.BeginInvoke(() => progress.Text = percent >= 0 ? $"{text} ({percent} %)" : text);
+        int result;
+        try
+        {
+            string home = AmpleHome.DefaultPath();
+            result = await Task.Run(() => Ample.Engine.Library.PackInstall.SoundFontAsync(log, home, null, cts.Token, Tell), cts.Token);
+        }
+        catch (OperationCanceledException)
+        {
+            result = -1;
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or HttpRequestException)
+        {
+            log.WriteLine(ex.Message);
+            result = 1;
+        }
+        finally
+        {
+            running = null;
+            install.IsEnabled = true;
+            stop.Visibility = Visibility.Collapsed;
+        }
+
+        string last = log.ToString().Trim().Split('\n').LastOrDefault()?.Trim() ?? string.Empty;
+        progress.Text = result switch
+        {
+            0 => "The SoundFont is installed and checked. " + last,
+            -1 => "Stopped; nothing half-done was kept.",
+            _ => "Not installed: " + last,
+        };
+        Refresh();
     }
 
     // the folder is written into the user settings of AMPLE (PacksFolder): every project then looks in it too, as `ample` does; nothing is copied

@@ -83,6 +83,18 @@ public static partial class HelpAnchors
         return (launch ?? Shell)(url);
     }
 
+    /// <summary>Opens a new issue of the project (<see cref="ProblemReport.IsAllowed"/>) in the browser of the person; any other text (another
+    /// address, a look-alike, a file) is refused. File addresses of the help keep going through <see cref="OpenUrl"/>.</summary>
+    /// <param name="url">The address.</param>
+    /// <param name="launch">What opens an address (the shell by default; a test gives its own).</param>
+    /// <returns>Whether something was opened.</returns>
+    public static bool OpenSite(string? url, Func<string, bool>? launch = null)
+    {
+        // the one https page the Studio opens, checked part by part: nothing else reaches the shell
+        if (!ProblemReport.IsAllowed(url)) return false;
+        return (launch ?? Shell)(url);
+    }
+
     /// <summary>The first diagnostic code in a line of text.</summary>
     /// <param name="text">The text.</param>
     /// <returns>Where it starts and the code, or null.</returns>
@@ -118,7 +130,7 @@ public static partial class HelpAnchors
     {
         try
         {
-            // security-ok: UseShellExecute opens the one file address of the help page of this installation, made by Url from a checked anchor
+            // security-ok: UseShellExecute opens a file address of the help of this installation (checked by OpenUrl) or a new issue of the project (OpenSite)
             using Process? started = Process.Start(new ProcessStartInfo(url) { UseShellExecute = true });
             return true;   // a browser that is already open hands the address on and may give no process back
         }

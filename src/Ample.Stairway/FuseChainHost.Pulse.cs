@@ -24,6 +24,11 @@ public sealed partial class FuseChainHost
     /// <summary>Gets how many takes Pulse still builds in the background (0 outside Pulse).</summary>
     public int PulseWaiting => pulse && pulseProject is { } p ? p.Waiting : 0;
 
+    /// <summary>What of the Pulse tree is not in yet, with the last build that failed (a diagnostic for the scripted runs).</summary>
+    internal string PulseNotReady => pulseProject is not { } p
+        ? string.Empty
+        : string.Join(", ", p.States().Where(s => s.Value != PulseTake.Ready).Select(s => s.Key + "=" + s.Value)) + (p.LastError is { } why ? "; last error: " + why : string.Empty);
+
     /// <summary>Plays the whole song in Pulse: at once, with no full build first; the missing takes come in on a bar line when they are built.</summary>
     /// <param name="song">The song.</param>
     /// <returns>False when the song has no master block.</returns>
@@ -37,7 +42,8 @@ public sealed partial class FuseChainHost
         pulse = true;
         pulseDispatcher = System.Windows.Threading.Dispatcher.CurrentDispatcher;
         diagnostics.Clear();
-        _ = ListenAsync(song, master.Name, null, 0);
+        StopSegments();
+        _ = StartPulseAsync(song, master.Name);
         return true;
     }
 
@@ -48,9 +54,24 @@ public sealed partial class FuseChainHost
             .FirstOrDefault(b => b.Type == "master" && !b.Skipped);
 
     // every tree is made through here: in Pulse the background builds wait meanwhile (they would take cores from it, and the tree's notes come first)
-    private async Task ListenAsync(SongDocument song, string block, string? limitReason, long startFrame = 0, int cut = 0, bool soon = false)
+    private async Task ListenAsync(SongDocument song, string block, string? limitReason, long startFrame = 0, int cut = 0, bool soon = false, bool seek = false)
+    {
+        // from here the new chain is on its way (Pulse first prepares its notes while the old one still plays): a knob turned now is also kept for the new one
+        listening++;
+        try
+        {
+            await ListenPreparedAsync(song, block, limitReason, startFrame, cut, soon, seek);
+        }
+        finally
+        {
+            if (--listening == 0) GiveTurnedMeanwhile();
+        }
+    }
+
+    private async Task ListenPreparedAsync(SongDocument song, string block, string? limitReason, long startFrame, int cut, bool soon, bool seek)
     {
         PulseProject? held = pulse ? Project() as PulseProject : null;
+        int cancels = playCancels;
         if (held is not null)
         {
             string pulseText = song.Text;
@@ -64,6 +85,11 @@ public sealed partial class FuseChainHost
             // a branch comes in on the first bar line at least half a second ahead (the rings of the tree read ahead of what is heard)
             held.NextLine = () => ToChain(
                 StudioTransport.TakeFrameAt(StudioTransport.NextBarLine(StudioAudioOutput.Shared.FramesPlayed + (deviceRate / 2))), songRate, deviceRate);
+            // at the song's very start a bar line is a whole bar of silence away: in the first bar a branch that is ready comes in at once, where it is
+            long firstBar = timing0.SamplesPerBar;
+            held.BranchLine = startFrame == 0
+                ? frame => frame < firstBar ? frame + (songRate / 20) : held.NextLine()
+                : null;
             held.BeginTree();
             held.Hold(true);
             // W15: the notes of every note block and the takes in the cache in one pass; when nothing plays yet it may hold the start only a moment,
@@ -74,11 +100,17 @@ public sealed partial class FuseChainHost
 
         // the first start of Pulse may not wait for a slow branch (a SoundFont, a sample set): what is not made a moment after the pass plays silent
         // and comes in on its own on a bar line (SwapInput), as every branch whose notes or take come later
+        if (cancels != playCancels)
+        {
+            held?.Hold(false);
+            return;   // stopped while the notes were prepared
+        }
+
         PulseStart? start = held is not null && voice is null ? new PulseStart(Task.Delay(StartWaitMs), held) : null;
         StartBy.Value = start;
         try
         {
-            await ListenCoreAsync(song, block, limitReason, startFrame, cut, soon);
+            await ListenCoreAsync(song, block, limitReason, startFrame, cut, soon, seek);
         }
         finally
         {
@@ -171,11 +203,33 @@ public sealed partial class FuseChainHost
         IFuseProject current, string path, string text, AmpleDocument parsed, IReadOnlyDictionary<string, FusePlan> plans, int rate, int channels,
         List<Stream> opened, IDictionary<string, string>? toTake)
     {
-        Task<(string Port, FuseChainVoice? Voice, List<Stream> Opened, Dictionary<string, string> Took)>[] jobs = [.. plans.Select(async p =>
+        // Pulse, the first start: the meters of a branch wait until it is in the tree, as a late one comes in on a bar line after a stand-in; also
+        // inside a branch that is being made (its own late branches come in on their own line, later than the branch around them)
+        Action<string, BlockMeter>? meterSink = StartBy.Value is not null ? BranchMeters.Value : null;
+        List<(string Block, BlockMeter Meter)>? around = HeldMeters.Value;   // the meters of the branch this sum is in, while it is made
+        List<(string Block, BlockMeter Meter)>?[] helds = new List<(string Block, BlockMeter Meter)>?[plans.Count];
+        Task<(string Port, FuseChainVoice? Voice, List<Stream> Opened, Dictionary<string, string> Took)>[] jobs = [.. plans.Select(async (p, i) =>
         {
             List<Stream> mine = [];
             Dictionary<string, string> took = new(StringComparer.Ordinal);
-            FuseChainVoice? v = await Task.Run(() => SubVoiceAsync(current, path, text, parsed, p.Value, rate, channels, mine, took));
+            List<(string Block, BlockMeter Meter)>? held = meterSink is null ? null : [];
+            helds[i] = held;
+            FuseChainVoice? v = await Task.Run(() =>
+            {
+                if (held is not null) HeldMeters.Value = held;
+                return SubVoiceAsync(current, path, text, parsed, p.Value, rate, channels, mine, took);
+            });
+            if (v is not null && held is not null)
+            {
+                v.Heard = () =>
+                {
+                    lock (held)
+                    {
+                        foreach ((string block, BlockMeter meter) in held) meterSink!(block, meter);
+                    }
+                };
+            }
+
             return (p.Key, v, mine, took);
         })];
         if (StartBy.Value is { } start)
@@ -185,6 +239,7 @@ public sealed partial class FuseChainHost
             for (int i = 0; i < jobs.Length; i++)
             {
                 if (jobs[i].IsCompleted) continue;
+                helds[i] = null;   // its meters come in with it (Heard, after its bar line)
                 FusePlan late = plans.Values.ElementAt(i);
                 FuseChainVoice stand = start.Late(late.Target, jobs[i], rate, channels, ExpectedMono(parsed, current.Spec, late));
                 jobs[i] = Task.FromResult((plans.Keys.ElementAt(i), (FuseChainVoice?)stand, new List<Stream>(), new Dictionary<string, string>()));
@@ -192,6 +247,25 @@ public sealed partial class FuseChainHost
         }
 
         (string Port, FuseChainVoice? Voice, List<Stream> Opened, Dictionary<string, string> Took)[] made = await Task.WhenAll(jobs);
+        if (meterSink is not null && made.All(m => m.Voice is not null))
+        {
+            // the ones made in time (a stand-in has none: its branch hands them over): into the tree's set, or with the branch around this sum
+            for (int i = 0; i < made.Length; i++)
+            {
+                if (helds[i] is not { } held) continue;
+                if (around is null)
+                {
+                    made[i].Voice!.Heard?.Invoke();
+                    continue;
+                }
+
+                lock (held)
+                {
+                    lock (around) around.AddRange(held);
+                }
+            }
+        }
+
         foreach ((_, _, List<Stream> mine, Dictionary<string, string> took) in made)
         {
             opened.AddRange(mine);
@@ -304,7 +378,7 @@ public sealed partial class FuseChainHost
         foreach (string live in plan.Live)
         {
             if (parsed.Blocks.FirstOrDefault(b => b.Name == live) is not { } node) continue;
-            mono = StreamingEffects.MonoAfter(node.Type, FuseParameters.Of(node, spec), plan.OutputOf(live), mono, Modes.Of(node, parsed));
+            mono = StreamingEffects.MonoAfter(node.Type, FuseParameters.Of(node, spec), plan.OutputOf(live), mono, Modes.Of(node, parsed), plan.SectionsOf(live));
         }
 
         return mono;
@@ -351,6 +425,7 @@ public sealed partial class FuseChainHost
     private void EndPulse()
     {
         if (!pulse) return;
+        StopSegments();
         pulse = false;
         pulseProject?.Cancel();
     }

@@ -46,8 +46,7 @@ public sealed class AssistantGrants(Func<bool> never, Func<IReadOnlyList<Assista
     {
         if (string.IsNullOrWhiteSpace(folder) || folder.Length > 400 || folder.IndexOfAny(Path.GetInvalidPathChars()) >= 0) return false;
         if (!Path.IsPathFullyQualified(folder) || folder.StartsWith(@"\\", StringComparison.Ordinal) || folder.StartsWith("//", StringComparison.Ordinal)) return false;
-        if (folder.Split('/', '\\').Any(part => part == ".." || (part.Length > 1 && part[0] == '.') || part.EndsWith('.') ||
-            part.EndsWith(' ') || part.Contains('~', StringComparison.Ordinal))) return false;
+        if (folder.Split('/', '\\').Any(part => part == ".." || (part.Length > 1 && part[0] == '.') || part.EndsWith('.') || part.EndsWith(' ') || part.Contains('~', StringComparison.Ordinal))) return false;
         string full = Full(folder);
         if (full.IndexOf(':', 2) >= 0 || Path.GetPathRoot(full) is not { } drive || Same(full, drive)) return false;
         string profile = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);

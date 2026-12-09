@@ -171,12 +171,43 @@ public sealed class ErrorListPanel : DockPanel
     /// <summary>Shows the diagnostics; the filters, the search text and the selection (when the same diagnostic is still there) stay.</summary>
     public void Show(IReadOnlyList<Diagnostic> diagnostics)
     {
-        all = diagnostics ?? Array.Empty<Diagnostic>();
+        diagnostics ??= Array.Empty<Diagnostic>();
+        if (SameRows(all, diagnostics))
+        {
+            // the same problems as shown (a check after an edit elsewhere): the rows stay, they take the new problems for Go to and the fixes
+            Dictionary<Diagnostic, Diagnostic> next = new(ReferenceEqualityComparer.Instance);
+            for (int i = 0; i < all.Count; i++) next[all[i]] = diagnostics[i];
+            foreach (Row row in rows) row.Diagnostic = next[row.Diagnostic];
+            all = diagnostics;
+            return;
+        }
+
+        all = diagnostics;
         Refresh();
+    }
+
+    /// <summary>Gets how often the rows were made (a test counts them).</summary>
+    internal int Refreshes { get; private set; }
+
+    // what a row shows of a problem: the same for every problem means the same rows
+    private static bool SameRows(IReadOnlyList<Diagnostic> shown, IReadOnlyList<Diagnostic> next)
+    {
+        if (shown.Count != next.Count) return false;
+        for (int i = 0; i < shown.Count; i++)
+        {
+            Diagnostic a = shown[i], b = next[i];
+            if (a.Code != b.Code || a.Severity != b.Severity || a.Line != b.Line || a.Col != b.Col || a.EndCol != b.EndCol || a.Message != b.Message || a.Hint != b.Hint)
+            {
+                return false;
+            }
+        }
+
+        return true;
     }
 
     private void Refresh()
     {
+        Refreshes++;
         int errorCount = all.Count(d => d.Severity == Severity.Error);
         int warningCount = all.Count(d => d.Severity == Severity.Warning);
         int messageCount = all.Count - errorCount - warningCount;
@@ -357,6 +388,9 @@ public sealed class ErrorListPanel : DockPanel
         row.Element.Background = chosen ? SelectionBack : row.Hovered ? HoverBack : Back;
     }
 
+    /// <summary>Selects the first row (a test).</summary>
+    internal void SelectFirstForTests() => Select(rows[0]);
+
     private void Select(Row row)
     {
         selectedKey = KeyOf(row.Diagnostic);
@@ -442,7 +476,7 @@ public sealed class ErrorListPanel : DockPanel
     {
         public Border Element { get; } = element;
 
-        public Diagnostic Diagnostic { get; } = diagnostic;
+        public Diagnostic Diagnostic { get; set; } = diagnostic;
 
         public bool Hovered { get; set; }
     }

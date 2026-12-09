@@ -85,7 +85,8 @@ public sealed record DryRunPlan(string Title, string Summary, IReadOnlyList<DryR
             items,
             [
                 $"Protected takes stay ({ReduxCleanup.Size(plan.ProtectedBytes)}); the next build makes the others again.",
-                $"Free on the disk now {ReduxCleanup.Size(plan.FreeBefore)}, after the clean-up about {ReduxCleanup.Size(plan.FreeAfter)}.",
+                "Sizes are what each line frees. Data that a kept take also uses stays and is not counted.",
+                $"Free on the take data disk now {ReduxCleanup.Size(plan.FreeBefore)}, after the clean-up about {ReduxCleanup.Size(plan.FreeAfter)}.",
             ],
             ["Clean up"]);
     }

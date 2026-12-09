@@ -26,7 +26,8 @@ public sealed class BuildLogTests
             ],
             null,
             1,
-            1) { ElapsedSeconds = 2.6 };
+            1)
+        { ElapsedSeconds = 2.6 };
         run.End(report);
 
         IReadOnlyList<BuildLogLine> lines = log.LinesAfter(0);

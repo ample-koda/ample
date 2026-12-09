@@ -163,7 +163,7 @@ internal sealed class DiffLineBands : IBackgroundRenderer
     }
 }
 
-/// <summary>A narrow margin with a mark for each line that is only on one side: "−" for the old text, "+" for the new one.</summary>
+/// <summary>A narrow margin with a mark for each line that is only on one side: "-" for the old text, "+" for the new one.</summary>
 internal sealed class DiffGutter : AbstractMargin
 {
     public IReadOnlyDictionary<int, DiffKind> Marks { get; set; } = new Dictionary<int, DiffKind>();
@@ -187,7 +187,7 @@ internal sealed class DiffGutter : AbstractMargin
         foreach (VisualLine line in view.VisualLines)
         {
             if (!Marks.TryGetValue(line.FirstDocumentLine.LineNumber, out DiffKind kind) || kind == DiffKind.Same) continue;
-            FormattedText mark = new(kind == DiffKind.Old ? "−" : "+", CultureInfo.InvariantCulture, FlowDirection.LeftToRight, new Typeface("Segoe UI"), 12,
+            FormattedText mark = new(kind == DiffKind.Old ? "-" : "+", CultureInfo.InvariantCulture, FlowDirection.LeftToRight, new Typeface("Segoe UI"), 12,
                 kind == DiffKind.Old ? DiffColours.OldMark : DiffColours.NewMark, dpi);
             drawingContext.DrawText(mark, new Point(3, line.VisualTop - view.ScrollOffset.Y));
         }

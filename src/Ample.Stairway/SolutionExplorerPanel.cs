@@ -20,7 +20,7 @@ namespace Ample.Stairway;
 /// The open folders, the selection and the scroll position stay when <see cref="Show"/> is called again for the same folder. The folder is
 /// watched and the tree follows changes on disk (300 ms after the last one).
 /// </summary>
-public sealed class SolutionExplorerPanel : DockPanel
+public sealed partial class SolutionExplorerPanel : DockPanel
 {
     private static readonly Brush Back = Solid(0x25, 0x25, 0x26);
     private static readonly Brush HeaderBack = Solid(0x2D, 0x2D, 0x30);
@@ -266,7 +266,7 @@ public sealed class SolutionExplorerPanel : DockPanel
 
     /// <summary>Gets the full paths of the chosen rows, in the order of the tree.</summary>
     public IReadOnlyList<string> SelectedPaths =>
-        [.. rows.Where(r => selection.Contains(r.Node.FullPath) && !r.Node.IsRoot).Select(r => r.Node.FullPath)];
+        [.. rows.Where(r => selection.Contains(r.Node.FullPath) && !r.Node.IsRoot && !r.Node.IsOutline).Select(r => r.Node.FullPath)];
 
     /// <summary>Gets the project folder shown, or null.</summary>
     public string? Root => root;
@@ -382,7 +382,8 @@ public sealed class SolutionExplorerPanel : DockPanel
 
     private bool Searching => search.Text.Trim().Length > 0;
 
-    private bool IsOpen(Node node) => node.IsFolder && (Searching || expanded.Contains(node.FullPath));
+    private bool IsOpen(Node node) =>
+        node.IsFolder ? Searching || expanded.Contains(node.FullPath) : node.Expandable && expanded.Contains(node.FullPath);
 
     // ---- reading the folder ----
 
@@ -614,6 +615,7 @@ public sealed class SolutionExplorerPanel : DockPanel
         bool open = IsOpen(node);
         AddRow(new Row(node, RowElement(node, open)));
         if (!open) return;
+        if (node.Expandable && !node.IsFolder && !node.IsOutline) PrepareOutline(node);
         foreach (Node child in node.Children) Walk(child, keep);
     }
 
@@ -707,7 +709,7 @@ public sealed class SolutionExplorerPanel : DockPanel
         grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(IndentWidth) });
         grid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
         grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
-        bool hasArrow = node.IsFolder && node.Children.Count > 0;
+        bool hasArrow = node.IsFolder ? node.Children.Count > 0 : node.Expandable;
         var arrow = new TextBlock
         {
             Text = hasArrow ? (open ? "▾" : "▸") : "",
@@ -835,6 +837,7 @@ public sealed class SolutionExplorerPanel : DockPanel
     {
         if (node.IsRoot) return (SolutionGlyph, SolutionBrush);
         if (node.IsFolder) return (open ? FolderOpenGlyph : FolderGlyph, FolderBrush);
+        if (node.IsOutline) return (node.Block.Length > 0 ? DocumentGlyph : FolderGlyph, node.Block.Length > 0 ? Muted : FolderBrush);
         // the kind, the glyph and the colour of a file are one rule (FileIcons), shared with the document tabs
         FileKind kind = FileIcons.KindOf(node.Name);
         System.Windows.Media.Color color = FileIcons.ColorOf(kind);
@@ -1018,19 +1021,21 @@ public sealed class SolutionExplorerPanel : DockPanel
 
     private void Toggle(Node node)
     {
-        if (!node.IsFolder || Searching || node.Children.Count == 0) return;
+        if (Searching || !(node.IsFolder ? node.Children.Count > 0 : node.Expandable)) return;
         if (!expanded.Remove(node.FullPath)) expanded.Add(node.FullPath);
         Rebuild();
     }
 
     private void Activate(Node node)
     {
-        if (node.IsFolder) Toggle(node);
+        if (node.IsOutline && node.Block.Length > 0) GoToBlock(node);
+        else if (node.IsFolder || node.Expandable) Toggle(node);
         else Open(node);
     }
 
     private void Preview(Node node)
     {
+        if (node.IsOutline) { if (node.Block.Length > 0) GoToBlock(node); return; }
         if (root is null || node.IsFolder || node.IsRoot || !IsUnder(node.FullPath, root)) return;
         PreviewRequested?.Invoke(node.FullPath);
     }
@@ -1104,11 +1109,11 @@ public sealed class SolutionExplorerPanel : DockPanel
                 break;
             case Key.Left:
                 if (current is null) return;
-                if (IsOpen(current.Node) && current.Node.Children.Count > 0 && !Searching) Toggle(current.Node);
+                if (IsOpen(current.Node) && (current.Node.Children.Count > 0 || current.Node.Expandable) && !Searching) Toggle(current.Node);
                 else if (current.Node.Parent is { } parent) SelectAt(rows.FindIndex(r => r.Node == parent));
                 break;
             case Key.Right:
-                if (current is null || !current.Node.IsFolder || current.Node.Children.Count == 0) return;
+                if (current is null || !(current.Node.IsFolder ? current.Node.Children.Count > 0 : current.Node.Expandable)) return;
                 if (!IsOpen(current.Node)) Toggle(current.Node);
                 else SelectAt(at + 1);
                 break;
@@ -1158,6 +1163,7 @@ public sealed class SolutionExplorerPanel : DockPanel
 
     private void OpenMenu(Node node, UIElement? at)
     {
+        if (node.IsOutline) return;   // a block of a song is not a file: no file menu
         menuTemplate ??= MakeMenuTemplate();
         itemTemplate ??= MakeItemTemplate();
         submenuTemplate ??= MakeSubmenuTemplate();
@@ -1387,6 +1393,18 @@ public sealed class SolutionExplorerPanel : DockPanel
         public int Depth { get; } = parent is null ? 0 : parent.Depth + 1;
 
         public List<Node> Children { get; } = [];
+
+        /// <summary>Gets whether this is a row of a song outline (a group or a block), not a file.</summary>
+        public bool IsOutline { get; init; }
+
+        /// <summary>Gets the block a row of the outline names, or empty for a group.</summary>
+        public string Block { get; init; } = string.Empty;
+
+        /// <summary>Gets the song file a row of the outline belongs to.</summary>
+        public string Song { get; init; } = string.Empty;
+
+        /// <summary>Gets whether the row can open: a song file or a group of the outline.</summary>
+        public bool Expandable => IsOutline ? Block.Length == 0 : !IsFolder && !IsRoot && FullPath.EndsWith(".amplet", StringComparison.OrdinalIgnoreCase);
     }
 
     private sealed class Row(Node node, Border element)

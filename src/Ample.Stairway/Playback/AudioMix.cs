@@ -12,6 +12,8 @@ public sealed class AudioMix
     private readonly object gate = new();
     private Entry[] entries = [];
     private float peak;
+    private float peakLeft;
+    private float peakRight;
     private long frames;
 
     /// <summary>Initializes a new instance of the <see cref="AudioMix"/> class.</summary>
@@ -43,6 +45,12 @@ public sealed class AudioMix
 
     /// <summary>Gets the peak (0..1) of the last buffer.</summary>
     public float Peak => Volatile.Read(ref peak);
+
+    /// <summary>Gets the peak (0..1) of the first channel of the last buffer, before the listening volume.</summary>
+    public float PeakLeft => Volatile.Read(ref peakLeft);
+
+    /// <summary>Gets the peak (0..1) of the second channel of the last buffer, before the listening volume (the first one for a mono output).</summary>
+    public float PeakRight => Volatile.Read(ref peakRight);
 
     /// <summary>Adds a voice (any thread but the audio thread). A voice that is in the mix already is not added twice.</summary>
     /// <param name="voice">The voice.</param>
@@ -100,9 +108,18 @@ public sealed class AudioMix
             }
         }
 
-        float volume = Math.Clamp(Volume, 0f, 1f), max = 0f;
+        float volume = Math.Clamp(Volume, 0f, 1f), max = 0f, left = 0f, right = 0f;
+        int second = Channels > 1 ? 1 : 0;
         for (int i = 0; i < buffer.Length; i++)
         {
+            float raw = Math.Abs(buffer[i]);
+            if (!float.IsNaN(raw))
+            {
+                int channel = i % Channels;
+                if (channel == 0 && raw > left) left = raw;
+                if (channel == second && raw > right) right = raw;
+            }
+
             float v = buffer[i] * volume;
             if (float.IsNaN(v)) v = 0f;
             v = Safety(v);
@@ -112,6 +129,8 @@ public sealed class AudioMix
         }
 
         Volatile.Write(ref peak, max);
+        Volatile.Write(ref peakLeft, Math.Min(1f, left));
+        Volatile.Write(ref peakRight, Math.Min(1f, right));
         Interlocked.Add(ref frames, count);
     }
 

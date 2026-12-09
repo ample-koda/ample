@@ -242,15 +242,25 @@ public sealed class FuseSpectralTwinTests(ITestOutputHelper output) : IAsyncLife
             // the last look-ahead frames need what comes after the take; a crossfade is compared over its inputs (its take adds silence to its bars)
             int frames = Math.Min(expected[0].Length, length) - voice.LatencyFrames;
             int[] got = new int[frames * 2];
-            for (int at = 0; at < frames; at += 480)
+            bool waiting = FuseWorkers.BeginWait();   // the test pulls off the audio thread: a key ring is waited for, not padded with silence
+            try
             {
-                Assert.True(SpinWait.SpinUntil(voice.Ready, 5000), "the take did not read ahead");
-                int n = Math.Min(480, frames - at);
-                Assert.Equal(n, voice.Pull(got.AsSpan(at * 2, n * 2), n));
+                for (int at = 0; at < frames; at += 480)
+                {
+                    Assert.True(SpinWait.SpinUntil(voice.Ready, 5000), "the take did not read ahead");
+                    int n = Math.Min(480, frames - at);
+                    Assert.Equal(n, voice.Pull(got.AsSpan(at * 2, n * 2), n));
+                }
+            }
+            finally
+            {
+                FuseWorkers.EndWait(waiting);
             }
 
+            long underruns = voice.Branches().Sum(r => r.Underruns);
             int diff = Enumerable.Range(0, frames).FirstOrDefault(i => got[2 * i] != expected[0][i] || got[(2 * i) + 1] != expected[^1][i], -1);
-            Assert.True(diff < 0, $"{target} differs from the build first at frame {diff}");
+            Assert.True(diff < 0, $"{target} differs from the build first at frame {diff} (ring underruns {underruns})");
+            Assert.Equal(0, underruns);
         }
         finally
         {

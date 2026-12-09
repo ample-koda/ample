@@ -66,6 +66,9 @@ public sealed class TakeStream : IDisposable
     /// <summary>Gets the channels of the frames.</summary>
     public int Channels { get; }
 
+    /// <summary>Gets whether the take is a float take (ample 2, <see cref="Ample.Audio.Engine.FloatTake"/>): its samples are the build's floats, not 16-bit steps.</summary>
+    public bool IsFloat => source.WaveFormat.Encoding == WaveFormatEncoding.IeeeFloat && source.WaveFormat.SampleRate == SampleRate;
+
     /// <summary>Gets the length in frames at <see cref="SampleRate"/>.</summary>
     public long LengthFrames { get; }
 

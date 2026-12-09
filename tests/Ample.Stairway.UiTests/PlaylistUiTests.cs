@@ -21,12 +21,12 @@ public sealed class PlaylistUiTests
         AutomationElement view = Retry.WhileNull(() => studio.Main.FindFirstDescendant(studio.By.ByClassName("PlaylistView")), Patience, Poll).Result
             ?? throw new InvalidOperationException("no Playlist view in the automation tree");
         Assert.Equal("Playlist", view.Properties.Name.ValueOrDefault);
-        Assert.True(view.Properties.IsKeyboardFocusable.ValueOrDefault);
+        UiAssert.True(view.Properties.IsKeyboardFocusable.ValueOrDefault);
         string status = Retry.WhileNull(
             () => view.Properties.ItemStatus.ValueOrDefault is { } s && s.EndsWith(" lines", StringComparison.Ordinal) ? s : null, Patience, Poll).Result
             ?? throw new TimeoutException("the view did not say its lines: \"" + view.Properties.ItemStatus.ValueOrDefault + "\"");
         int lines = int.Parse(status.Split(' ')[^2], System.Globalization.CultureInfo.InvariantCulture);
-        Assert.True(lines >= 1, status);   // the starter song plays into its mix: at least one line
+        UiAssert.True(lines >= 1, status);   // the starter song plays into its mix: at least one line
     }
 
     [UiFact]
@@ -53,6 +53,6 @@ public sealed class PlaylistUiTests
                 .Any(e => e.Properties.Name.ValueOrDefault == "Playlist" && !e.Properties.IsOffscreen.ValueOrDefault),
             Patience,
             Poll).Result;
-        Assert.True(hidden, "the Playlist tab still shows");
+        UiAssert.True(hidden, "the Playlist tab still shows");
     }
 }

@@ -53,4 +53,36 @@ public sealed class BuildCoordinatorTests
         builds.Finish(live);
         builds.Finish(manual);
     }
+
+    [Fact]
+    public void A_manual_or_live_build_does_not_cancel_a_debug_build()
+    {
+        BuildCoordinator builds = new();
+        BuildTicket debug = builds.Start(BuildKind.Debug, new object())!;
+        Assert.True(builds.DebugBusy);
+        Assert.Null(builds.Start(BuildKind.Manual, new object()));
+        Assert.Null(builds.Start(BuildKind.Live, new object()));
+        Assert.Null(builds.Start(BuildKind.Debug, new object()));
+        Assert.False(debug.Token.IsCancellationRequested);
+        Assert.True(builds.Owns(debug));
+        builds.Finish(debug);
+        Assert.False(builds.DebugBusy);
+        Assert.False(builds.ManualBusy);
+    }
+
+    [Fact]
+    public void A_debug_build_supersedes_a_running_manual_build_and_stop_still_cancels_it()
+    {
+        BuildCoordinator builds = new();
+        BuildTicket manual = builds.Start(BuildKind.Manual, new object())!;
+        BuildTicket debug = builds.Start(BuildKind.Debug, new object())!;
+        Assert.True(manual.Token.IsCancellationRequested);
+        Assert.False(builds.Owns(manual));
+        builds.Finish(manual);
+        Assert.True(builds.DebugBusy);
+        builds.CancelAll();
+        Assert.True(debug.Token.IsCancellationRequested);
+        builds.Finish(debug);
+        Assert.NotNull(builds.Start(BuildKind.Manual, new object()));
+    }
 }

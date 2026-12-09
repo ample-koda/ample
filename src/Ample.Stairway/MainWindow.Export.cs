@@ -4,10 +4,7 @@ using Ample.Core.Abstractions;
 
 namespace Ample.Stairway;
 
-/// <summary>
-/// H5: Build &gt; Export the song audio (Ctrl+R): builds the song, writes the audio to the exports folder with
-/// a modal that shows progress and has a Stop that cancels, then shows the file in the Solution Explorer.
-/// </summary>
+/// <summary>H5: Build &gt; Export the song audio (Ctrl+R): builds the song, writes the audio to the exports folder with a modal that shows progress and has a Stop that cancels, then shows the file in the Solution Explorer.</summary>
 public partial class MainWindow
 {
     private void ExportSongClick(object sender, RoutedEventArgs e) => _ = ExportSongAsync(ActiveSong ?? lastSong);
@@ -40,7 +37,7 @@ public partial class MainWindow
         string text = song.Text;
         string path = song.Path;
         StopAudio(keepPosition: true);
-        PlayButton.IsEnabled = !builds.ManualBusy;
+        ShowBuildBusy();
         Status.Text = "Exporting " + Path.GetFileName(path) + "…";
         BuildRun run = BeginBuildLog(song, Path.GetFileName(path), "Export");
         using BusyGate.BusyWork work = busy.BeginWork("Exporting " + Path.GetFileName(path) + "…", ticket.Cancel);
@@ -76,7 +73,7 @@ public partial class MainWindow
             finally
             {
                 builds.Finish(ticket);
-                if (!windowClosed) PlayButton.IsEnabled = !builds.ManualBusy;
+                if (!windowClosed) ShowBuildBusy();
             }
         }
     }

@@ -57,10 +57,7 @@ public static class RowRoll
     private static string Number(double value) => Math.Round(value, 4).ToString("0.####", CultureInfo.InvariantCulture);
 }
 
-/// <summary>
-/// I1: the roll of a notes row of the Sequencer. Click draws a note, drag moves it, the right
-/// edge resizes it, right click removes it; every change is one change of the sequence text.
-/// </summary>
+/// <summary>I1: the roll of a notes row of the Sequencer. Click draws a note, drag moves it, the right edge resizes it, right click removes it; every change is one change of the sequence text.</summary>
 public sealed class RowRollWindow : Window
 {
     private const int Low = 24, High = 108;
@@ -173,7 +170,23 @@ public sealed class RowRollWindow : Window
                 dc.DrawLine(b % (int)Math.Max(1, BeatsPerBar) == 0 ? BarLine : BeatLine, new Point(x, 0), new Point(x, h));
             }
 
-            Brush note = Frozen(new SolidColorBrush(SequencerView.ColorOf(null, 0)));
+            // the other voices of the pattern, faint and not editable, so a line is written against what plays with it (the ghost rows of the web roll)
+            if (window.owner.Sequence is { } seq)
+            {
+                for (int i = 0; i < seq.Channels.Count; i++)
+                {
+                    Ample.Audio.Engine.SeqChannel other = seq.Channels[i];
+                    if (other.Name == window.channel) continue;
+                    string row = window.owner.RowOf(other.Name, window.pattern);
+                    if (string.IsNullOrWhiteSpace(row) || !RowRollWindow.Playable(row)) continue;
+                    Brush ghost = Frozen(new SolidColorBrush(SequencerView.ColorOf(other.Get("color"), i)) { Opacity = 0.28 });
+                    foreach (RowNote g in RowRoll.Read(row)) dc.DrawRectangle(ghost, null, Box(g));
+                }
+            }
+
+            int own = window.owner.Sequence?.Channels.ToList().FindIndex(c => c.Name == window.channel) ?? -1;
+            string? ownColour = own >= 0 ? window.owner.Sequence!.Channels[own].Get("color") : null;
+            Brush note = Frozen(new SolidColorBrush(SequencerView.ColorOf(ownColour, Math.Max(0, own))));
             foreach (RowNote n in notes) dc.DrawRectangle(note, null, Box(shown is { } s && drag is { } d && d.Note == n ? s : n));
         }
 

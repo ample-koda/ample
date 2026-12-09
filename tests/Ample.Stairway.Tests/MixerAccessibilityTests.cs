@@ -38,14 +38,11 @@ public sealed class MixerAccessibilityTests
     private static void OnSta(Action body)
     {
         Exception? failure = null;
-        Thread thread = new(() =>
+        WpfThread.Run(() =>
         {
             try { body(); }
             catch (Exception exception) { failure = exception; }
         });
-        thread.SetApartmentState(ApartmentState.STA);
-        thread.Start();
-        thread.Join();
         if (failure is not null) throw new InvalidOperationException("The check on the STA thread failed.", failure);
     }
 
@@ -64,7 +61,7 @@ public sealed class MixerAccessibilityTests
         MixerAccessibility access = new(mixer);
         Assert.Equal(2, mixer.StripStates.Count);
         string[] names = [.. access.Children.OfType<StackPanel>().SelectMany(g => g.Children.OfType<System.Windows.FrameworkElement>()).Select(System.Windows.Automation.AutomationProperties.GetName)];
-        Assert.Equal(["sq mix · 1 gain", "sq mix · 1 pan", "sq mix · 1 mute", "sq mix · 1 solo", "sq mix · 2 gain", "sq mix · 2 pan", "sq mix · 2 mute", "sq mix · 2 solo"], names);
+        Assert.Equal(["sq mix · 1 gain", "sq mix · 1 pan", "sq mix · 1 mute", "sq mix · 1 solo", "sq mix · 2 gain", "sq mix · 2 pan", "sq mix · 2 mute", "sq mix · 2 solo", "mix fader"], names);
         Assert.False(access.IsHitTestVisible);   // it is only for the automation tree: no clicks reach it
     });
 

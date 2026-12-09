@@ -1,4 +1,5 @@
 using System.Windows;
+using Ample.Stairway.Playback;
 
 namespace Ample.Stairway;
 
@@ -26,15 +27,75 @@ public partial class MainWindow
         else Status.Text = "Open a file first.";
     }
 
-    private void SettingsClick(object sender, RoutedEventArgs e)
+    private void SettingsClick(object sender, RoutedEventArgs e) => OpenSettings(string.Empty);
+
+    // the AMPLE menu's way to the audio output: the settings, searched for it
+    private void AudioOutputClick(object sender, RoutedEventArgs e) => OpenSettings("Output device");
+
+    private void ReportProblemClick(object sender, RoutedEventArgs e) =>
+        Status.Text = HelpAnchors.OpenSite(ProblemReport.Url()) ? "New issue opened in the browser." : "No browser could open " + ProblemReport.NewIssue + ".";
+
+    // the theme of the AMPLE menu: the same setting as in Settings, which applies at the next start
+    private void ThemeMenuClick(object sender, RoutedEventArgs e)
     {
-        SettingsWindow window = new(settings) { Owner = this };
+        if (sender is not System.Windows.Controls.MenuItem { Tag: string theme }) return;
+        settings.Appearance.Theme = StudioTheme.Known(theme);
+        SyncAmpleMenu();
+        if (!PictureRun) _ = settings.Save(StudioSettings.DefaultPath);
+        Status.Text = settings.Appearance.Theme == StudioTheme.Current ? "Theme kept." : "The theme applies at the next start.";
+    }
+
+    private void AmpleMenuOpened(object sender, RoutedEventArgs e) => SyncAmpleMenu();
+
+    private void SyncAmpleMenu()
+    {
+        ThemeNeonItem.IsChecked = settings.Appearance.Theme == StudioTheme.Neon;
+        ThemeDarkItem.IsChecked = settings.Appearance.Theme == StudioTheme.Dark;
+        AmplePlayLightsItem.IsChecked = BlockGraphView.LightsOn;
+        ShowLabelsItem.IsChecked = settings.Appearance.ShowLabels;
+    }
+
+    // the » of the title bar: the menus that do not fit, with the same items and the same handlers (MenuMirror)
+    private void MenuMoreOpened(object sender, RoutedEventArgs e)
+    {
+        if (!ReferenceEquals(e.OriginalSource, MenuMore) || FindPanel<MenuFold>(MainMenu) is not { } row) return;
+        MenuMirror.Fill(MenuMore, row.Folded);
+    }
+
+    private static T? FindPanel<T>(DependencyObject root) where T : DependencyObject
+    {
+        for (int i = 0; i < System.Windows.Media.VisualTreeHelper.GetChildrenCount(root); i++)
+        {
+            DependencyObject child = System.Windows.Media.VisualTreeHelper.GetChild(root, i);
+            if (child is T found) return found;
+            if (FindPanel<T>(child) is { } inner) return inner;
+        }
+
+        return null;
+    }
+
+    // Show labels of the AMPLE menu: the same setting as in Settings (Appearance)
+    private void ShowLabelsMenuClick(object sender, RoutedEventArgs e)
+    {
+        settings.Appearance.ShowLabels = !settings.Appearance.ShowLabels;
+        ShowLabels(settings.Appearance.ShowLabels);
+        SyncAmpleMenu();
+        if (!PictureRun) _ = settings.Save(StudioSettings.DefaultPath);
+    }
+
+    private void OpenSettings(string search)
+    {
+        SettingsWindow window = new(settings) { Owner = this, SearchText = search };
         window.Changed += () =>
         {
             ApplyTabIcons();
             ApplyAudioDevice();
             ApplyPlayerWave();
-            LightsToggle.IsChecked = settings.Appearance.PlayLights;   // the setting and the button are one
+            BlockGraphView.LightsOn = settings.Appearance.PlayLights;   // the setting and the button are one
+            ShowLabels(settings.Appearance.ShowLabels);
+            Lcd.Format = settings.Appearance.PositionFormat;
+            LoopToggle.IsChecked = settings.Playback.LoopSong;   // Loop and Live too
+            LiveToggle.IsChecked = settings.Playback.LiveRebuild;
             BlockGraphView.ZoomLimits = settings.Appearance.BoardZoomLimits();
             BlockGraphView.MiniMapOn = settings.Appearance.BoardMiniMap;
             foreach (SongDocument song in OpenDocuments().OfType<SongDocument>())
@@ -43,7 +104,9 @@ public partial class MainWindow
                 song.ShowWaveforms(settings.Appearance.BlockWaveforms);
                 song.ShowClipWaveforms(settings.Appearance.ClipWaveforms);
                 song.ShowPlaylistTab(settings.Appearance.PlaylistTab);
+                song.RedrawBoard();   // the Map and Lights buttons show the settings
             }   // the control scheme applies at once
+            SyncViewButtons();   // the Playlist button follows its setting
             foreach (IStudioDocument doc in OpenDocuments())
             {
                 doc.ApplyEditorSettings(settings.Editor);   // font size and wrap apply at once
@@ -63,7 +126,7 @@ public partial class MainWindow
     private void ListenVolumeChanged(object sender, RoutedPropertyChangedEventArgs<double> e)
     {
         if (!IsLoaded) return;
-        audio.Volume = (float)e.NewValue;
+        ListeningVolume.Apply(e.NewValue, audio);   // the player and the Fuse and Pulse output
         settings.Playback.ListenVolume = e.NewValue;
         settings.Playback.Normalize();
         if (!PictureRun) _ = settings.Save(StudioSettings.DefaultPath);
@@ -85,6 +148,28 @@ public partial class MainWindow
     {
         if (ActiveSong is { } song) song.ViewIndex = index;
         else Status.Text = "The views belong to a song: open or choose a song first.";
+        SyncViewButtons();
+    }
+
+    // a view button of the bar: its Tag is the index of the view
+    private void ViewButtonClick(object sender, RoutedEventArgs e)
+    {
+        if (sender is FrameworkElement { Tag: string tag } && int.TryParse(tag, System.Globalization.CultureInfo.InvariantCulture, out int index)) ShowView(index);
+    }
+
+    /// <summary>Lights the view button of the view that shows in the active song (none without a song); the Playlist button follows its setting.</summary>
+    private void SyncViewButtons()
+    {
+        ViewPlaylistButton.Visibility = settings.Appearance.PlaylistTab ? Visibility.Visible : Visibility.Collapsed;
+        LightView([ViewBlocksButton, ViewSourceButton, ViewArrangementButton, ViewRollButton, ViewMixerButton, ViewPlaylistButton], ActiveSong?.ViewIndex ?? -1);
+    }
+
+    /// <summary>Lights the button of the view that shows and only that one (a click flips a toggle; this puts it right again).</summary>
+    /// <param name="buttons">The view buttons, in the order of the views.</param>
+    /// <param name="shown">The view that shows; -1 for none.</param>
+    internal static void LightView(IReadOnlyList<System.Windows.Controls.Primitives.ToggleButton> buttons, int shown)
+    {
+        for (int i = 0; i < buttons.Count; i++) buttons[i].IsChecked = i == shown;
     }
 
     private void ViewExplorerClick(object sender, RoutedEventArgs e) => ShowPanel("explorer");

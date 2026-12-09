@@ -49,7 +49,7 @@ public static class GestureTips
         new("arrangement-drag", "view-arrangement", "Tip: drag the edge of a clip to change its length; a double click on a clip opens its exact timing; Ctrl+wheel zooms the bars."),
         new("roll-alt-wheel", "view-roll", "Tip: Alt and the wheel over a note changes its velocity (Shift: in bigger steps); a double click on a velocity bar resets it."),
         new("source-ctrl-click", "view-source", "Tip: Ctrl+click a name to go to it (F12 too), and Ctrl+Space shows what fits here."),
-        new("mixer-double-click", "view-mixer", "Tip: a double click on a fader puts it back at 0 dB, on a pan knob back in the middle."),
+        new("mixer-double-click", "view-mixer", "Tip: a double click on a fader puts it back at 0 dB, on a pan knob back in the middle, on a Fader knob back at 100 %."),
     ];
 
     /// <summary>The tip with an id, or null.</summary>

@@ -1,10 +1,9 @@
 using System.IO;
-using FlaUI.Core.AutomationElements;
 using FlaUI.Core.Tools;
 
 namespace Ample.Stairway.UiTests;
 
-/// <summary>The Lights switch of the toolbar (spec parity/play-fx: "the Lights switch turns the play lights off and on"): it starts on and the choice is kept.</summary>
+/// <summary>The play lights switch (spec parity/play-fx: "the Lights switch turns the play lights off and on"): on by default; View > Play lights turns it off and the choice is kept.</summary>
 public sealed class PlayLightsTests
 {
     [UiFact]
@@ -12,14 +11,12 @@ public sealed class PlayLightsTests
     {
         using StudioApp studio = StudioApp.Start();
         studio.WaitForTab("song.amplet");
-        AutomationElement lights = studio.WaitFor("Play lights");
-        Assert.Equal(FlaUI.Core.Definitions.ToggleState.On, lights.Patterns.Toggle.Pattern.ToggleState.Value);
-        lights.Patterns.Toggle.Pattern.Toggle();
+        studio.Menu("View", "Play lights");   // the switch is in the board's zoom bar (drawn) and in the View menu; starting on, one click turns it off
         string file = Path.Combine(studio.ScratchFolder, "settings.json");
         bool kept = Retry.WhileFalse(
             () => File.Exists(file) && System.Text.RegularExpressions.Regex.IsMatch(File.ReadAllText(file), "\"playLights\"\\s*:\\s*false", System.Text.RegularExpressions.RegexOptions.IgnoreCase),
             TimeSpan.FromSeconds(10),
             TimeSpan.FromMilliseconds(200)).Result;
-        Assert.True(kept, File.Exists(file) ? File.ReadAllText(file) : "no settings file");
+        UiAssert.True(kept, File.Exists(file) ? File.ReadAllText(file) : "no settings file");
     }
 }

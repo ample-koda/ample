@@ -39,6 +39,9 @@ public sealed class TailedInput : IFuseInput
     public TakeStream? FirstTake => inner.FirstTake;
 
     /// <inheritdoc/>
+    public bool GiveFloat() => inner.GiveFloat();
+
+    /// <inheritdoc/>
     public int SampleRate => inner.SampleRate;
 
     /// <inheritdoc/>

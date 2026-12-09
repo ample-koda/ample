@@ -31,7 +31,7 @@ public sealed class ProjectTreeUiTests
 
     private static AutomationElement Row(StudioApp studio, string projectPath) =>
         Retry.WhileNull(() => studio.Main.FindFirstDescendant(studio.By.ByAutomationId("file:" + projectPath)), Wait, Poll).Result
-        ?? throw new TimeoutException("no row " + projectPath + " in the Solution Explorer");
+        ?? throw new TimeoutException("no row " + projectPath + " in the Solution Explorer" + studio.Dump());
 
     private static Window Modal(StudioApp studio, string title) =>
         Retry.WhileNull(() => studio.Main.ModalWindows.FirstOrDefault(w => w.Title == title), Wait, Poll).Result ?? throw new TimeoutException("no dialog " + title);
@@ -42,7 +42,7 @@ public sealed class ProjectTreeUiTests
 
     private static void WaitUntil(Func<bool> condition, string what)
     {
-        Assert.True(Retry.WhileFalse(condition, Wait, Poll).Result, what);
+        UiAssert.True(Retry.WhileFalse(condition, Wait, Poll).Result, what);
     }
 
     // a mono 16-bit WAV of 44.1 kHz with the given number of frames of silence
@@ -108,7 +108,7 @@ public sealed class ProjectTreeUiTests
         studio.WaitForTab("song.amplet");
         Row(studio, "a.txt").Patterns.SelectionItem.Pattern.Select();
         Row(studio, "b.txt").Patterns.SelectionItem.Pattern.AddToSelection();   // as Ctrl+click
-        Assert.True(Row(studio, "a.txt").Patterns.SelectionItem.Pattern.IsSelected.Value);
+        UiAssert.True(Row(studio, "a.txt").Patterns.SelectionItem.Pattern.IsSelected.Value);
         studio.Menu("Project", "Move to folder…");
         Window choose = Modal(studio, "Move to folder");
         AutomationElement list = choose.FindFirstDescendant(studio.By.ByName("Folders").And(studio.By.ByControlType(ControlType.List)))!;
@@ -117,7 +117,7 @@ public sealed class ProjectTreeUiTests
         Press(Modal(studio, "Move 2 items into dest"), studio, "Move");
         string dest = Path.Combine(studio.ProjectFolder, "dest");
         WaitUntil(() => File.Exists(Path.Combine(dest, "a.txt")) && File.Exists(Path.Combine(dest, "b.txt")), "both moved: " + studio.StatusText());
-        Assert.True(File.Exists(Path.Combine(studio.ProjectFolder, "c.txt")));   // the one that was not chosen stays
+        UiAssert.True(File.Exists(Path.Combine(studio.ProjectFolder, "c.txt")));   // the one that was not chosen stays
         // the tree chooses the moved file once it shows it (a moment after the move): only then is the next row chosen, or that choice would be replaced
         WaitUntil(() => studio.Main.FindFirstDescendant(studio.By.ByAutomationId("file:dest/b.txt"))?.Patterns.SelectionItem.PatternOrDefault?.IsSelected.ValueOrDefault == true,
             "the moved file is shown and chosen");
@@ -125,7 +125,7 @@ public sealed class ProjectTreeUiTests
         Row(studio, "c.txt").Patterns.SelectionItem.Pattern.Select();
         studio.Menu("Project", "Delete");
         Press(Modal(studio, "Delete c.txt"), studio, "Cancel");
-        Assert.True(File.Exists(Path.Combine(studio.ProjectFolder, "c.txt")), "a cancelled delete deletes nothing");
+        UiAssert.True(File.Exists(Path.Combine(studio.ProjectFolder, "c.txt")), "a cancelled delete deletes nothing");
         studio.Menu("Project", "Delete");
         Press(Modal(studio, "Delete c.txt"), studio, "Delete");
         WaitUntil(() => !File.Exists(Path.Combine(studio.ProjectFolder, "c.txt")), "deleted after the yes: " + studio.StatusText());
@@ -176,7 +176,7 @@ public sealed class ProjectTreeUiTests
             Retry.WhileFalse(() => state.Name.StartsWith("Debug build ended", StringComparison.Ordinal), TimeSpan.FromSeconds(4), Poll);
         }
 
-        Assert.True(state.Name.StartsWith("Debug build ended", StringComparison.Ordinal), $"continue runs the build to its end after {stops} stops: {state.Name}");
+        UiAssert.True(state.Name.StartsWith("Debug build ended", StringComparison.Ordinal), $"continue runs the build to its end after {stops} stops: {state.Name}");
     }
 
     private static string Hash(string text) => Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(text)));

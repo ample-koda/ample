@@ -12,7 +12,10 @@ namespace Ample.Stairway;
 /// <param name="Points">The points (bar, value) of an automation, or null when the value is one number or an expression that is not a list of points.</param>
 /// <param name="Flat">The one value the lane shows when there are no points.</param>
 /// <param name="Bend">Whether it is the clip's own pitch bend.</param>
-public sealed record AutomationLane(string Block, string Parameter, double Min, double Max, string Value, IReadOnlyList<(int Bar, int Value)>? Points, double Flat, bool Bend);
+/// <param name="Path">The curve as it is drawn (the points, and the points a segment shape is written out as), or null without points.</param>
+public sealed record AutomationLane(
+    string Block, string Parameter, double Min, double Max, string Value, IReadOnlyList<(int Bar, int Value)>? Points, double Flat, bool Bend,
+    IReadOnlyList<(double Bar, double Value)>? Path = null);
 
 /// <summary>
 /// What the lanes under the AMPLE Jam roll show (web jam-lanes.js): the parts of the clip in the arrangement, the block whose sound plays the notes, and the automation of the
@@ -115,6 +118,8 @@ public static class JamLanes
             : double.TryParse(p.Default.TrimEnd('d', 'B', '%', ' ', 'H', 'z', 's', 'm'), NumberStyles.Float, CultureInfo.InvariantCulture, out double d) ? d : 0;
         double min = p.Min ?? (bend ? -100 : Math.Min(0, Math.Min(flat, points?.Min(x => x.Value) ?? 0)));
         double max = p.Max ?? (bend ? 100 : Math.Max(1, Math.Max(flat, points?.Max(x => x.Value) ?? 1)));
-        return new AutomationLane(block.Name, p.Name, min, max, value, points, flat, bend);
+        IReadOnlyList<(double Bar, double Value)>? path = points is null ? null
+            : AutomationModel.Parse(value) is { } shaped ? AutomationModel.DrawnPath(shaped) : [.. points.Select(x => ((double)x.Bar, (double)x.Value))];
+        return new AutomationLane(block.Name, p.Name, min, max, value, points, flat, bend, path);
     }
 }

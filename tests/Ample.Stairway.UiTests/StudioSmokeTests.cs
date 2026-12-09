@@ -18,15 +18,15 @@ public sealed class StudioSmokeTests
     {
         using StudioApp studio = StudioApp.Start();
         Assert.Equal(Product.WindowTitle, studio.Main.Title);   // the title the real window shows
-        Assert.NotNull(studio.WaitFor("Solution Explorer"));
-        Assert.NotNull(studio.WaitFor("Toolbox"));
-        Assert.NotNull(studio.WaitFor("Properties"));
-        Assert.NotNull(studio.WaitFor("Error List"));
-        Assert.NotNull(studio.WaitForTab("song.amplet"));   // the starter song of a new project, as a document tab
+        studio.Need(studio.WaitFor("Solution Explorer"));
+        studio.Need(studio.WaitFor("Toolbox"));
+        studio.Need(studio.WaitFor("Properties"));
+        studio.Need(studio.WaitFor("Error List"));
+        studio.Need(studio.WaitForTab("song.amplet"));   // the starter song of a new project, as a document tab
         // the busy screen (collapsed, so not in the automation tree) is gone once the first check has ended
         bool gone = FlaUI.Core.Tools.Retry.WhileNotNull(
             () => studio.Main.FindFirstDescendant(studio.By.ByAutomationId("BusyText")), TimeSpan.FromSeconds(10), TimeSpan.FromMilliseconds(200)).Result;
-        Assert.True(gone, "the busy screen stayed after the first check");
+        UiAssert.True(gone, "the busy screen stayed after the first check");
     }
 
     [UiFact]
@@ -38,7 +38,7 @@ public sealed class StudioSmokeTests
         {
             TabItem tab = studio.WaitFor(view).AsTabItem();
             tab.Select();
-            Assert.True(tab.IsSelected, $"the {view} view was not selected");
+            UiAssert.True(tab.IsSelected, $"the {view} view was not selected");
         }
     }
 
@@ -54,7 +54,7 @@ public sealed class StudioSmokeTests
         Assert.NotNull(settings.FindFirstDescendant(studio.By.ByName("Search settings")));
         Assert.NotNull(settings.FindFirstDescendant(studio.By.ByName("Word wrap")));
         settings.Close();
-        Assert.True(FlaUI.Core.Tools.Retry.WhileFalse(() => studio.Main.ModalWindows.Length == 0, TimeSpan.FromSeconds(5), TimeSpan.FromMilliseconds(100)).Result);
+        UiAssert.True(FlaUI.Core.Tools.Retry.WhileFalse(() => studio.Main.ModalWindows.Length == 0, TimeSpan.FromSeconds(5), TimeSpan.FromMilliseconds(100)).Result);
     }
 
     [UiFact]
@@ -71,16 +71,16 @@ public sealed class StudioSmokeTests
             () => settings.FindFirstDescendant(studio.By.ByName("Keys for AMPLE Redux")), TimeSpan.FromSeconds(5), TimeSpan.FromMilliseconds(200)).Result
             ?? throw new TimeoutException("no shortcut field");
         keys.Patterns.Value.Pattern.SetValue("Ctrl+Alt+J");   // through UI Automation: real keys would go to whatever window is in front (CLAUDE.md, 2026-11-25)
-        Assert.True(FlaUI.Core.Tools.Retry.WhileFalse(() => keys.Patterns.Value.Pattern.Value.Value == "Ctrl+Alt+J", TimeSpan.FromSeconds(5), TimeSpan.FromMilliseconds(100)).Result);
+        UiAssert.True(FlaUI.Core.Tools.Retry.WhileFalse(() => keys.Patterns.Value.Pattern.Value.Value == "Ctrl+Alt+J", TimeSpan.FromSeconds(5), TimeSpan.FromMilliseconds(100)).Result);
         settings.Close();
-        Assert.True(FlaUI.Core.Tools.Retry.WhileFalse(() => studio.Main.ModalWindows.Length == 0, TimeSpan.FromSeconds(5), TimeSpan.FromMilliseconds(100)).Result);
+        UiAssert.True(FlaUI.Core.Tools.Retry.WhileFalse(() => studio.Main.ModalWindows.Length == 0, TimeSpan.FromSeconds(5), TimeSpan.FromMilliseconds(100)).Result);
         // the menu shows the new keys: a menu item reports its InputGestureText as its AcceleratorKey (Z11)
         MenuItem view = studio.WaitFor("View").AsMenuItem();
         view.Expand();
         MenuItem redux = FlaUI.Core.Tools.Retry.WhileNull(
             () => view.Items.FirstOrDefault(i => i.Name == "AMPLE Redux"), TimeSpan.FromSeconds(5), TimeSpan.FromMilliseconds(100)).Result
             ?? throw new TimeoutException("the View menu has no item 'AMPLE Redux'");
-        Assert.True(FlaUI.Core.Tools.Retry.WhileFalse(
+        UiAssert.True(FlaUI.Core.Tools.Retry.WhileFalse(
             () => redux.Properties.AcceleratorKey.ValueOrDefault == "Ctrl+Alt+J", TimeSpan.FromSeconds(5), TimeSpan.FromMilliseconds(100)).Result,
             $"the menu item says '{redux.Properties.AcceleratorKey.ValueOrDefault}'");
         view.Collapse();
@@ -89,7 +89,7 @@ public sealed class StudioSmokeTests
         {
             FlaUI.Core.Input.Keyboard.TypeSimultaneously(
                 FlaUI.Core.WindowsAPI.VirtualKeyShort.CONTROL, FlaUI.Core.WindowsAPI.VirtualKeyShort.ALT, FlaUI.Core.WindowsAPI.VirtualKeyShort.KEY_J);
-            Assert.NotNull(studio.WaitFor("Redux records"));   // the new keys open the Redux tab
+            studio.Need(studio.WaitFor("Redux records"));   // the new keys open the Redux tab
         }
     }
 
@@ -99,8 +99,8 @@ public sealed class StudioSmokeTests
         using StudioApp studio = StudioApp.Start();
         studio.WaitForTab("song.amplet");
         studio.Menu("View", "Reset window layout");
-        Assert.True(FlaUI.Core.Tools.Retry.WhileFalse(() => studio.StatusText().Contains("back to the default"), TimeSpan.FromSeconds(10), TimeSpan.FromMilliseconds(200)).Result, studio.StatusText());
-        Assert.NotNull(studio.WaitForTab("song.amplet"));   // the open file is still there after the layout was loaded
+        UiAssert.True(FlaUI.Core.Tools.Retry.WhileFalse(() => studio.StatusText().Contains("back to the default"), TimeSpan.FromSeconds(10), TimeSpan.FromMilliseconds(200)).Result, studio.StatusText());
+        studio.Need(studio.WaitForTab("song.amplet"));   // the open file is still there after the layout was loaded
     }
 
     [UiFact]
@@ -162,7 +162,10 @@ public sealed class StudioSmokeTests
         studio.WaitForTab("song.amplet*");
         studio.WaitFor("Blocks").AsTabItem().Select();
         studio.Menu("Edit", "Undo");   // an undo is a step of its own (it is kept at the level Everything, so not at the default level)
-        studio.CloseApp();             // closing the window writes what is still queued
+        // the Invoke of a menu item is queued: without this wait the close came first, found the song changed and waited on the Save all question
+        AssertTab(studio, "song.amplet");
+        studio.CloseApp();            // closing the window writes what is still queued
+        UiAssert.True(studio.CloseReport.StartsWith("closed in", StringComparison.Ordinal), studio.CloseReport);   // measured: how long the close took, or what kept the window open
 
         PhysicalFileSystem fs = new();
         SystemClock clock = new();
@@ -206,7 +209,7 @@ public sealed class StudioSmokeTests
         Window question = FlaUI.Core.Tools.Retry.WhileNull(() => first.Main.ModalWindows.FirstOrDefault(), TimeSpan.FromSeconds(10), TimeSpan.FromMilliseconds(200)).Result
             ?? throw new TimeoutException("no question when a changed file was closed");
         question.FindFirstDescendant(first.By.ByName("Keep a draft and close"))!.Patterns.Invoke.Pattern.Invoke();
-        Assert.True(FlaUI.Core.Tools.Retry.WhileTrue(() => first.DocumentTab("song.amplet*") is not null, TimeSpan.FromSeconds(10), TimeSpan.FromMilliseconds(200)).Result);
+        UiAssert.True(FlaUI.Core.Tools.Retry.WhileTrue(() => first.DocumentTab("song.amplet*") is not null, TimeSpan.FromSeconds(10), TimeSpan.FromMilliseconds(200)).Result);
         first.CloseApp();
 
         using StudioApp second = StudioApp.Start(first.ScratchFolder);
@@ -218,7 +221,7 @@ public sealed class StudioSmokeTests
         AutomationElement? restored = FlaUI.Core.Tools.Retry.WhileNull(() => second.DocumentTab("song.amplet*"), TimeSpan.FromSeconds(10), TimeSpan.FromMilliseconds(200)).Result;
         Assert.NotNull(restored);   // the draft is back as a change that is not saved yet
         second.Menu("Edit", "Undo");   // the restore is one step: undo takes it back, so the window closes without a question
-        Assert.NotNull(FlaUI.Core.Tools.Retry.WhileNull(() => second.DocumentTab("song.amplet"), TimeSpan.FromSeconds(10), TimeSpan.FromMilliseconds(200)).Result);
+        second.Need(FlaUI.Core.Tools.Retry.WhileNull(() => second.DocumentTab("song.amplet"), TimeSpan.FromSeconds(10), TimeSpan.FromMilliseconds(200)).Result);
     }
 
     [UiFact]
@@ -233,7 +236,7 @@ public sealed class StudioSmokeTests
         Assert.NotNull(opened);
         studio.WaitFor("Search Redux").Patterns.Value.Pattern.SetValue("AR-1");
         // an AR number finds exactly its record: one line, the first record of the project (AR-10 and AR-11 do not match)
-        Assert.True(FlaUI.Core.Tools.Retry.WhileFalse(
+        UiAssert.True(FlaUI.Core.Tools.Retry.WhileFalse(
             () => list.FindAllChildren().Length == 1 && list.FindFirstDescendant(studio.By.ByName("AR-1")) is not null,
             TimeSpan.FromSeconds(10), TimeSpan.FromMilliseconds(200)).Result);
     }
@@ -262,9 +265,9 @@ public sealed class StudioSmokeTests
             () => studio.Main.ModalWindows.FirstOrDefault(w => w.Title == "Restore song.amplet"), TimeSpan.FromSeconds(10), TimeSpan.FromMilliseconds(200)).Result
             ?? throw new TimeoutException("no dry run of the restore");
         preview.FindFirstDescendant(studio.By.ByName("Restore"))!.Patterns.Invoke.Pattern.Invoke();
-        Assert.NotNull(FlaUI.Core.Tools.Retry.WhileNull(() => studio.DocumentTab("song.amplet"), TimeSpan.FromSeconds(10), TimeSpan.FromMilliseconds(200)).Result);
+        studio.Need(FlaUI.Core.Tools.Retry.WhileNull(() => studio.DocumentTab("song.amplet"), TimeSpan.FromSeconds(10), TimeSpan.FromMilliseconds(200)).Result);
         studio.Menu("Edit", "Undo");
-        Assert.NotNull(FlaUI.Core.Tools.Retry.WhileNull(() => studio.DocumentTab("song.amplet*"), TimeSpan.FromSeconds(10), TimeSpan.FromMilliseconds(200)).Result);
+        studio.Need(FlaUI.Core.Tools.Retry.WhileNull(() => studio.DocumentTab("song.amplet*"), TimeSpan.FromSeconds(10), TimeSpan.FromMilliseconds(200)).Result);
     }
 
     [UiFact]
@@ -294,13 +297,13 @@ public sealed class StudioSmokeTests
         // the library's close is cancelled, the Studio decides (nothing to save here) and closes the document afterwards
         bool gone = FlaUI.Core.Tools.Retry.WhileTrue(
             () => studio.DocumentTab("song.amplet") is not null, TimeSpan.FromSeconds(10), TimeSpan.FromMilliseconds(200)).Result;
-        Assert.True(gone, "the tab is still there; status: " + studio.StatusText());
+        UiAssert.True(gone, "the tab is still there; status: " + studio.StatusText());
         Assert.Empty(studio.Main.ModalWindows);   // no question box was shown
     }
 
     private static void AssertTab(StudioApp studio, string name)
     {
         AutomationElement? tab = FlaUI.Core.Tools.Retry.WhileNull(() => studio.DocumentTab(name), TimeSpan.FromSeconds(10), TimeSpan.FromMilliseconds(200)).Result;
-        Assert.True(tab is not null, $"no tab named {name}");
+        UiAssert.True(tab is not null, $"no tab named {name}");
     }
 }

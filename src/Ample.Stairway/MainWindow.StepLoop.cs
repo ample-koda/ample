@@ -68,7 +68,7 @@ public partial class MainWindow
         soloAudio.SetLoop((TimeSpan.Zero, soloAudio.Length));
         stepLoopWatch ??= NewStepLoopWatch();
         stepLoopWatch.Start();
-        Status.Text = "Playing " + block + " in a loop: a change is built and comes in when the loop comes round (Loop again or Esc stops it).";
+        Status.Text = "Playing " + block + " in a loop. A change plays next loop. Loop again or Esc stops it.";
     }
 
     // the loop ends with the block's sound: Esc, the play button, another block or a closed song stop the sound, and so the loop
@@ -144,7 +144,7 @@ public partial class MainWindow
         soloAudio.SwapTo(stream, TakePlayer.SwapPoint.LoopReturn, 0, loopWholeTake: true);
         soloAudio.ReleaseWhenDone(before);
         soloText = text;
-        Status.Text = "The change of " + block + " comes in when the loop comes round.";
+        Status.Text = "Change of " + block + " plays next loop.";
     }
 
     private void EndStepLoop()

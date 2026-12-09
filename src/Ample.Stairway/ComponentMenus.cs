@@ -7,7 +7,14 @@ namespace Ample.Stairway;
 /// <summary>The family of a component instance: every version the song can see, and the one the instance uses.</summary>
 /// <param name="Versions">The versions, oldest first.</param>
 /// <param name="Current">The one the instance uses.</param>
-public sealed record ComponentFamilyOf(IReadOnlyList<ComponentDefinition> Versions, ComponentDefinition Current);
+public sealed record ComponentFamilyOf(IReadOnlyList<ComponentDefinition> Versions, ComponentDefinition Current)
+{
+    /// <summary>Gets whether the version the instance uses is written in the song itself (an embedded component): then it can use the template, be extracted or detached (B8).</summary>
+    public bool Embedded { get; init; }
+
+    /// <summary>Gets whether that version carries a seal (it can then be detached for editing).</summary>
+    public bool Sealed => Current.Seal is not null;
+}
 
 /// <summary>A migration preview: the plan of the language and the notes of the instance before and after.</summary>
 /// <param name="Plan">The plan.</param>
@@ -36,7 +43,9 @@ public static class ComponentMenus
         List<ComponentDefinition> family = [.. imported.Concat(doc.Components).Where(d => d.Name == node.Type).DistinctBy(d => d.Version.ToString()).OrderBy(d => d.Version)];
         if (family.Count == 0) return null;
         ComponentDefinition? current = VersionRequest.TryParse(node.Version, out VersionRequest request) ? ComponentVersions.Pick(family, request) : ComponentVersions.Default(family);
-        return current is null ? null : new ComponentFamilyOf(family, current);
+        if (current is null) return null;
+        bool embedded = doc.Components.Any(d => d.DeclaredName == current.DeclaredName && d.Version.SameAs(current.Version));
+        return new ComponentFamilyOf(family, current) { Embedded = embedded };
     }
 
     /// <summary>What migrating an instance to a version would do, without changing anything.</summary>

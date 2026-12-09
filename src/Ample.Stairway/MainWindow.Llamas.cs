@@ -8,6 +8,7 @@ public sealed partial class MainWindow
     private void WireLlamas(SongDocument doc)
     {
         doc.WireLlamaBlocks();
+        WireAvatars(doc);
         LlamaArt.PreferStanding = settings.LlamaStanding;
         doc.Llamas.KeepPose = up =>
         {
@@ -23,4 +24,7 @@ public sealed partial class MainWindow
             if (!PictureRun) _ = settings.Save(StudioSettings.DefaultPath);
         };
     }
+
+    // the avatars that plugin blocks bring; a build without plugins has none
+    partial void WireAvatars(SongDocument doc);
 }

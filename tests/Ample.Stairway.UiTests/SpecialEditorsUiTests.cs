@@ -17,7 +17,7 @@ public sealed class SpecialEditorsUiTests
         studio.Menu("View", "Templates and beats…");
         // the item shows the docked Templates panel (a card opens its form in a window): its list holds the cards of the beats of the catalogue and the templates
         AutomationElement list = studio.WaitFor("Templates list");
-        Assert.True(Retry.WhileFalse(() => list.FindAllChildren().Length > 0, TimeSpan.FromSeconds(10), TimeSpan.FromMilliseconds(200)).Result);
+        UiAssert.True(Retry.WhileFalse(() => list.FindAllChildren().Length > 0, TimeSpan.FromSeconds(10), TimeSpan.FromMilliseconds(200)).Result);
     }
 
     [UiFact]

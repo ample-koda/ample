@@ -110,7 +110,7 @@ public sealed class SampleWatcher : IDisposable
     {
         if (string.IsNullOrEmpty(relative) || ProjectPath.IsPrivate(relative)) return false;
         string ext = Path.GetExtension(relative).ToLowerInvariant();
-        if (ext is ".amplet" or ".ample" or ".ampleseq" or ".tmp" or ".part" or "") return false;
+        if (ext is ".amplet" or ".ample" or ".ampleseq" or ".tmp" or ".part" or AtomicFile.TempSuffix or "") return false;
         return FileKinds.KindOf(relative) is not null;
     }
 

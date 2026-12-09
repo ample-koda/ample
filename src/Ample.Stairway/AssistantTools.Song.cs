@@ -29,8 +29,11 @@ public sealed partial class AssistantTools
             ("path", "string", "The song, relative to the project.", true)),
         Editing(Tool(
             "ample_edit",
-            "Change a song with structured operations, all or nothing. ops is a JSON list of objects: {op:set_parameter,block,name,value}, {op:add_block,type,name},"
-                + " {op:remove_block,block}, {op:connect,from,output,to,input}, {op:disconnect,to,input}, {op:set_parts,block,parts:[{at,length,name}]}."
+            "Change a song with structured operations, all or nothing. ops is a JSON list of objects: {op:set_parameter,block,name,value,form?}, {op:add_block,type,name},"
+                + " {op:remove_block,block}, {op:connect,from,output,to,input}, {op:disconnect,to,input}, {op:set_parts,block,parts:[{at,length,name}]},"
+                + " {op:set_form,block,name,form}. Notes and drum patterns have two forms: one line (notes 1:0:1:45:100 ..., pattern kick:x...) or expanded"
+                + " (notes { note A2  at 1:0  len 1  vel 100 }, pattern { kick x... }, ample 2). An edit keeps the form the block has; give form expanded or"
+                + " compact only when the user asks for the other form."
                 + " Answers with the check of the changed song.",
             ("path", "string", "The song, relative to the project.", true),
             ("ops", "array", "The operations, applied in order.", true))),
@@ -116,6 +119,13 @@ public sealed partial class AssistantTools
             EditResult result = Operation(Parse(now), op);
             if (!result.Ok) throw new ArgumentException($"Operation {index} ({op["op"]}) was refused: {result.Error}. Nothing was changed.");
             now = Edits.Apply(now, result.Edits);
+            if (op["op"]?.GetValue<string>() == "set_parameter" && op["form"]?.GetValue<string>() is { } form)
+            {
+                // notes or a pattern in the form asked for; without "form" the block keeps the form it has
+                EditResult shaped = BlockForms.To(Parse(now), op["block"]!.GetValue<string>(), op["name"]!.GetValue<string>(), form);
+                if (!shaped.Ok) throw new ArgumentException($"Operation {index} (set_parameter) was refused: {shaped.Error}. Nothing was changed.");
+                now = Edits.Apply(now, shaped.Edits);
+            }
         }
 
         // written again through the resolve right before the write (the place cannot have turned into a link in between)
@@ -131,6 +141,7 @@ public sealed partial class AssistantTools
         return (op["op"]?.GetValue<string>() ?? string.Empty) switch
         {
             "set_parameter" => Edits.SetParameter(doc, Arg("block"), Arg("name"), Arg("value")),
+            "set_form" => BlockForms.To(doc, Arg("block"), Arg("name"), Arg("form")),
             "add_block" => Edits.AddBlock(doc, spec, Arg("type"), Arg("name")),
             "remove_block" => Edits.RemoveBlock(doc, Arg("block")),
             "connect" => Edits.Connect(doc, spec, Arg("from"), Arg("output"), Arg("to"), Arg("input")),

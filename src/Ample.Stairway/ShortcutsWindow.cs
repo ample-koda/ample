@@ -117,7 +117,7 @@ public sealed class ShortcutsWindow : Window
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
-            MessageBox.Show(this, "The file could not be written: " + ex.Message, "Keyboard shortcuts");
+            StudioMessage.Tell(this, "Keyboard shortcuts", "The file could not be written: " + ex.Message, StudioMessageKind.Warning);
         }
     }
 

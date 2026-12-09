@@ -17,7 +17,7 @@ public sealed class ShellUiTests
         using StudioApp studio = StudioApp.Start();
         studio.WaitForTab("song.amplet");
         studio.Menu("File", "Close");
-        Assert.True(Retry.WhileFalse(() => studio.DocumentTab("song.amplet") is null, Wait, Step).Result, "the tab did not close");
+        UiAssert.True(Retry.WhileFalse(() => studio.DocumentTab("song.amplet") is null, Wait, Step).Result, "the tab did not close");
         studio.Menu("File", "Reopen closed tab");
         studio.WaitForTab("song.amplet");
     }
@@ -31,7 +31,7 @@ public sealed class ShellUiTests
         AutomationElement list = Pick(studio, "Find an open file", "Open files", out AutomationElement box);
         Assert.NotNull(Row(studio, list, "song.amplet (song.amplet)"));
         box.Patterns.Value.Pattern.SetValue("zzzz");
-        Assert.True(Retry.WhileFalse(() => list.FindAllChildren().Length == 0, Wait, Step).Result);
+        UiAssert.True(Retry.WhileFalse(() => list.FindAllChildren().Length == 0, Wait, Step).Result);
     }
 
     [UiFact]
@@ -58,10 +58,10 @@ public sealed class ShellUiTests
         AutomationElement search = Retry.WhileNull(
             () => window.FindFirstDescendant(studio.By.ByName("Search the shortcuts").And(studio.By.ByControlType(ControlType.Edit))), Wait, Step).Result
             ?? throw new TimeoutException("no search box");
-        Assert.NotNull(Retry.WhileNull(() => window.FindFirstDescendant(studio.By.ByName("Command palette (every command, searchable)")), Wait, Step).Result);
+        studio.Need(Retry.WhileNull(() => window.FindFirstDescendant(studio.By.ByName("Command palette (every command, searchable)")), Wait, Step).Result);
         search.Patterns.Value.Pattern.SetValue("piano ctrl+q");
-        Assert.NotNull(Retry.WhileNull(() => window.FindFirstDescendant(studio.By.ByName("Piano roll: quantize the selection (or all notes)")), Wait, Step).Result);
-        Assert.True(Retry.WhileFalse(() => window.FindFirstDescendant(studio.By.ByName("Save")) is null, Wait, Step).Result, "the search did not filter");
+        studio.Need(Retry.WhileNull(() => window.FindFirstDescendant(studio.By.ByName("Piano roll: quantize the selection (or all notes)")), Wait, Step).Result);
+        UiAssert.True(Retry.WhileFalse(() => window.FindFirstDescendant(studio.By.ByName("Save")) is null, Wait, Step).Result, "the search did not filter");
     }
 
     [UiFact]

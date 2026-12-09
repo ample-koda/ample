@@ -21,11 +21,31 @@ public sealed class EditorSettings
     /// <summary>Gets or sets whether pressing Tab writes spaces instead of a tab character.</summary>
     public bool TabsToSpaces { get; set; } = true;
 
+    /// <summary>The seconds after which the hover of a value grows into its details, by default (the web and Remix use the same key, hoverDetailsDelay).</summary>
+    public const double DefaultHoverDetailsDelay = 0.6, MaxHoverDetailsDelay = 5;
+
+    /// <summary>Gets or sets the seconds after which the hover of a value grows into its details (0: at once).</summary>
+    public double HoverDetailsDelay { get; set; } = DefaultHoverDetailsDelay;
+
+    /// <summary>Gets or sets whether a hint follows every note of a notes line (A2 · 1 beat · v100); the text does not change.</summary>
+    public bool NoteHints { get; set; } = true;
+
+    /// <summary>Gets or sets whether a notes line wider than the editor is folded to its summary until it is unfolded.</summary>
+    public bool FoldWideNotes { get; set; } = true;
+
+    /// <summary>The most notes the ask limit can be set to.</summary>
+    public const int MaxExpandAskAbove = 100_000;
+
+    /// <summary>Gets or sets how many notes Expand notes writes without asking first.</summary>
+    public int ExpandAskAbove { get; set; } = Ample.Language.NoteLines.AskAbove;
+
     /// <summary>Holds the values inside their limits (a value from a file may be anything).</summary>
     public void Normalize()
     {
         FontSize = double.IsFinite(FontSize) ? Math.Clamp(FontSize, MinFontSize, MaxFontSize) : 13;
+        ExpandAskAbove = Math.Clamp(ExpandAskAbove, 0, MaxExpandAskAbove);
         IndentSize = Math.Clamp(IndentSize, MinIndent, MaxIndent);
+        HoverDetailsDelay = double.IsFinite(HoverDetailsDelay) ? Math.Clamp(HoverDetailsDelay, 0, MaxHoverDetailsDelay) : DefaultHoverDetailsDelay;
     }
 }
 
@@ -78,6 +98,27 @@ public sealed class AppearanceSettings
 
     /// <summary>Gets or sets whether the player strip shows the sound of the block that is selected on the board (and the whole song when none is).</summary>
     public bool PlayerFollowsSelection { get; set; } = true;
+
+    /// <summary>Gets or sets whether Play, Stop and Rec of the transport bar show their names (off: every button of the bar is an icon).</summary>
+    public bool ShowLabels { get; set; }
+
+    private string? positionFormat, positionFromOld;
+
+    /// <summary>Gets or sets how the position display of the transport counts: <see cref="PositionFormats.Time"/> (0:12.345, the default),
+    /// <see cref="PositionFormats.Bars"/> (7:1) or <see cref="PositionFormats.Steps"/> (7:1:3).</summary>
+    public string PositionFormat
+    {
+        get => PositionFormats.Known(positionFormat ?? positionFromOld);
+        set => positionFormat = PositionFormats.Known(value);
+    }
+
+    /// <summary>Reads the switch of before (true: bar:beat) from an old settings file; never written. A written format wins.</summary>
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public bool? PositionInBars
+    {
+        get => null;
+        set => positionFromOld = value == true ? PositionFormats.Bars : null;
+    }
 }
 
 /// <summary>The mouse and keyboard control settings the person can change.</summary>
@@ -109,10 +150,10 @@ public sealed class ControlSettings
 /// <summary>The playback settings the person can change.</summary>
 public sealed class PlaybackSettings
 {
-    /// <summary>Gets or sets whether Live (rebuild while the song plays) is on when the Studio starts.</summary>
+    /// <summary>Gets or sets whether Live (rebuild while the song plays) is on; the Live button and this setting are one.</summary>
     public bool LiveRebuild { get; set; } = true;
 
-    /// <summary>Gets or sets whether Loop is on when the Studio starts.</summary>
+    /// <summary>Gets or sets whether Loop is on; the Loop button and this setting are one.</summary>
     public bool LoopSong { get; set; }
 
     /// <summary>Gets or sets the id of the audio output device (empty: the default device of Windows).</summary>
@@ -370,8 +411,7 @@ public sealed class AssistantSettings
         ClaudeModel = ClaudeModel is "opus" or "haiku" ? ClaudeModel : "sonnet";
         Provider = Provider == "claude" && ClaudeAccepted ? "claude" : "codex";   // never Claude without the acceptance
         WriteOutside = string.Equals(WriteOutside, OutsideNever, StringComparison.Ordinal) ? OutsideNever : OutsideAsk;
-        Grants = [.. (Grants ?? []).Where(g => g is not null && System.IO.Path.IsPathFullyQualified(g.Project ?? string.Empty)
-                    && AssistantGrants.MayBeGranted(g.Folder)).Take(AssistantGrants.MaxGrants)];
+        Grants = [.. (Grants ?? []).Where(g => g is not null && System.IO.Path.IsPathFullyQualified(g.Project ?? string.Empty) && AssistantGrants.MayBeGranted(g.Folder)).Take(AssistantGrants.MaxGrants)];
         Effort = Effort is "low" or "medium" or "high" ? Effort : string.Empty;
         Risk = KodaRisk.Normalize(Risk);
         if (!LiveAcknowledged) Risk = KodaRisk.Safe;   // a file cannot skip the acknowledgement
@@ -403,6 +443,16 @@ public static class SettingsCatalog
             s => s.Editor.FontSize, (s, v) => { s.Editor.FontSize = Convert.ToDouble(v, System.Globalization.CultureInfo.InvariantCulture); s.Editor.Normalize(); }),
         new("Editor", "Word wrap", "Wrap long lines instead of scrolling sideways.", SettingKind.Toggle, 0, 0,
             s => s.Editor.WordWrap, (s, v) => s.Editor.WordWrap = (bool)v),
+        new("Editor", "Note hints", "A hint after every note of a notes line: pitch, length and velocity (A2 · 1 beat · v100). The text does not change.",
+            SettingKind.Toggle, 0, 0,
+            s => s.Editor.NoteHints, (s, v) => s.Editor.NoteHints = (bool)v),
+        new("Editor", "Fold wide notes lines", "A notes line wider than the editor shows its summary (4 notes · G2–A2 · bars 1–2) until it is unfolded.",
+            SettingKind.Toggle, 0, 0,
+            s => s.Editor.FoldWideNotes, (s, v) => s.Editor.FoldWideNotes = (bool)v),
+        new("Editor", "Expand notes: ask above", "Expand notes asks first when a line has more notes than this.",
+            SettingKind.Number, 0, EditorSettings.MaxExpandAskAbove,
+            s => (double)s.Editor.ExpandAskAbove,
+            (s, v) => { s.Editor.ExpandAskAbove = (int)Math.Round(Convert.ToDouble(v, System.Globalization.CultureInfo.InvariantCulture)); s.Editor.Normalize(); }),
         new("Appearance & layout", "Theme",
             "The colours of the Studio: AMPLE Neon (an 80s neon night, the default) or AMPLE Dark (the dark colours of Visual Studio). A change applies at the next start.",
             SettingKind.Choice, 0, 0,
@@ -440,6 +490,9 @@ public static class SettingsCatalog
             s => (double)s.Editor.IndentSize, (s, v) => { s.Editor.IndentSize = (int)Math.Round(Convert.ToDouble(v, System.Globalization.CultureInfo.InvariantCulture)); s.Editor.Normalize(); }),
         new("Editor", "Tab key writes spaces", "Pressing Tab writes spaces instead of a tab character.", SettingKind.Toggle, 0, 0,
             s => s.Editor.TabsToSpaces, (s, v) => s.Editor.TabsToSpaces = (bool)v),
+        new("Editor", "Hover details after", "Seconds before the hover of a value shows its details with Play and Loop. 0: at once.", SettingKind.Number, 0,
+            EditorSettings.MaxHoverDetailsDelay,
+            s => s.Editor.HoverDetailsDelay, (s, v) => { s.Editor.HoverDetailsDelay = Convert.ToDouble(v, System.Globalization.CultureInfo.InvariantCulture); s.Editor.Normalize(); }),
         new("Audio & playback", "Output device",
             "The device the song and the note preview play on. A change applies at the next play; a device that is gone falls back to the default.",
             SettingKind.Choice, 0, 0,
@@ -489,7 +542,7 @@ public static class SettingsCatalog
             SettingKind.Toggle, 0, 0, s => s.Appearance.BoardMiniMap, (s, v) => s.Appearance.BoardMiniMap = (bool)v),
         new("Appearance & layout", "Waveforms on blocks", "Show the waveform of the sound of a block on its card after a build.", SettingKind.Toggle, 0, 0,
             s => s.Appearance.BlockWaveforms, (s, v) => s.Appearance.BlockWaveforms = (bool)v),
-        new("Appearance & layout", "Play lights", "While the song plays, the blocks that sound glow on the board and the lines between them carry the signal (the Lights button).",
+        new("Appearance & layout", "Play lights", "While the song plays, the blocks that sound glow on the board and the lines between them carry the signal (Lights in the zoom bar).",
             SettingKind.Toggle, 0, 0, s => s.Appearance.PlayLights, (s, v) => s.Appearance.PlayLights = (bool)v),
         new("Appearance & layout", "Waveforms on clips", "Show the waveform of the sound of a block on its clips in the arrangement after a build.", SettingKind.Toggle, 0, 0,
             s => s.Appearance.ClipWaveforms, (s, v) => s.Appearance.ClipWaveforms = (bool)v),
@@ -501,7 +554,14 @@ public static class SettingsCatalog
             "When a block is selected on the board, the player strip shows the sound of that block (scrubbing still moves the song); with nothing selected it shows the whole song.",
             SettingKind.Toggle, 0, 0,
             s => s.Appearance.PlayerFollowsSelection, (s, v) => s.Appearance.PlayerFollowsSelection = (bool)v),
-        new("Audio & playback", "Live rebuild on start", "Build the song again while it plays, after every change (the Live button).", SettingKind.Toggle, 0, 0,
+        new("Appearance & layout", "Show labels", "Play, Stop and Rec of the transport bar show their names; off, every button of the bar is an icon.", SettingKind.Toggle, 0, 0,
+            s => s.Appearance.ShowLabels, (s, v) => s.Appearance.ShowLabels = (bool)v),
+        new("Appearance & layout", "Position format", "How the position display counts: time (0:12.345), bar:beat (7:1) or bar:beat:step (7:1:3). A click on the display goes to the next.",
+            SettingKind.Choice, 0, 0, s => s.Appearance.PositionFormat, (s, v) => s.Appearance.PositionFormat = (string)v)
+        {
+            Choices = () => PositionFormats.Choices,
+        },
+        new("Audio & playback", "Live rebuild", "Build the song again while it plays, after every change (the Live button).", SettingKind.Toggle, 0, 0,
             s => s.Playback.LiveRebuild, (s, v) => s.Playback.LiveRebuild = (bool)v),
         new("Fuse", "Maximum look-ahead (ms)",
             "The most look-ahead a live chain may have (presets 20, 50, 100, 250, 500, 1000, 2000, 4000; any value). "
@@ -638,7 +698,7 @@ public static class SettingsCatalog
             "Seconds without a change after which what you typed becomes one step, and the recovery draft of the file is written.",
             SettingKind.Number, ReduxSettings.MinTypingPause, ReduxSettings.MaxTypingPause,
             s => s.Redux.TypingPauseSeconds, (s, v) => { s.Redux.TypingPauseSeconds = Convert.ToDouble(v, System.Globalization.CultureInfo.InvariantCulture); s.Redux.Normalize(); }),
-        new("Audio & playback", "Loop on start", "Play the song again from the start when it ends (the Loop button).", SettingKind.Toggle, 0, 0,
+        new("Audio & playback", "Loop", "Play the song again from the start when it ends (the Loop button).", SettingKind.Toggle, 0, 0,
             s => s.Playback.LoopSong, (s, v) => s.Playback.LoopSong = (bool)v),
         new("Shortcuts", "Key profile", "Which keys the Studio starts with. Your own keys below win over the profile.", SettingKind.Choice, 0, 0,
             s => s.Shortcuts.Profile, (s, v) => { s.Shortcuts.Profile = (string)v; s.Shortcuts.Normalize(); })
@@ -657,9 +717,9 @@ public static class SettingsCatalog
     ]);
 
     // a category is listed once, in the order it first appears, with its settings together
-    // (a build without Perform and Pulse does not list their settings)
+    // (a build without Perform does not list its settings)
     private static List<SettingItem> ByCategory(IEnumerable<SettingItem> items) =>
-        [.. items.Where(i => Experimental.Enabled || !Experimental.SettingTitles.Contains(i.Title)).GroupBy(i => i.Category).SelectMany(g => g)];
+        [.. items.Where(i => Experimental.Perform || !Experimental.PerformSettingTitles.Contains(i.Title)).GroupBy(i => i.Category).SelectMany(g => g)];
 
     /// <summary>Gets the categories in order, each once.</summary>
     public static IReadOnlyList<string> Categories { get; } = [.. Items.Select(i => i.Category).Distinct()];

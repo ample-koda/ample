@@ -38,7 +38,7 @@ public sealed class AssistantGrantsWindow : Window
         rows.Children.Add(new TextBlock
         {
             Text = grants.Count == 0
-                ? "Nothing is allowed for good. A permission appears here after you answer \"Always for this project\" to a question of the assistant."
+                ? "No saved permissions"
                 : "The assistant may write in these folders without asking again.",
             TextWrapping = TextWrapping.Wrap,
             Margin = new Thickness(0, 0, 0, 12),

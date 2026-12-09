@@ -44,7 +44,8 @@ public sealed class MixerAccessibility : StackPanel
     private void Sync()
     {
         IReadOnlyList<MixerStripState> states = mixer.StripStates;
-        string now = string.Join('|', states.Select(s => s.Name + ":" + s.CanPan));
+        IReadOnlyList<MixerFaderState> faders = mixer.FaderStates;
+        string now = string.Join('|', states.Select(s => s.Name + ":" + s.CanPan)) + "#" + string.Join('|', faders.Select(f => f.Name));
         syncing = true;
         try
         {
@@ -53,6 +54,17 @@ public sealed class MixerAccessibility : StackPanel
                 structure = now;
                 Children.Clear();
                 for (int i = 0; i < states.Count; i++) Children.Add(Group(i, states[i]));
+                for (int i = 0; i < faders.Count; i++) Children.Add(FaderGroup(i, faders[i]));
+            }
+
+            for (int i = 0; i < faders.Count && states.Count + i < Children.Count; i++)
+            {
+                if (Children[states.Count + i] is StackPanel { Children: [Slider knob] })
+                {
+                    knob.Value = faders[i].Knob / 100.0;
+                    knob.IsEnabled = faders[i].Moving is null;   // a curve or a control moves it
+                    AutomationProperties.SetHelpText(knob, faders[i].Tip);
+                }
             }
 
             for (int i = 0; i < states.Count && i < Children.Count; i++)
@@ -85,6 +97,20 @@ public sealed class MixerAccessibility : StackPanel
         if (state.CanPan) group.Children.Add(Range(index, state.Name + " pan", "pan", -32, 32, 1, 8));
         group.Children.Add(Toggle(index, state.Name + " mute", "mute"));
         group.Children.Add(Toggle(index, state.Name + " solo", "solo"));
+        return group;
+    }
+
+    private StackPanel FaderGroup(int index, MixerFaderState state)
+    {
+        StackPanel group = new();
+        AutomationProperties.SetName(group, state.Name);
+        Slider knob = new() { Minimum = 0, Maximum = 100, SmallChange = 1, LargeChange = 10, Tag = "fader", Width = 40 };
+        AutomationProperties.SetName(knob, state.Name);
+        knob.ValueChanged += (_, e) =>
+        {
+            if (!syncing) mixer.SetFaderValue(index, (int)Math.Round(e.NewValue * 100));
+        };
+        group.Children.Add(knob);
         return group;
     }
 

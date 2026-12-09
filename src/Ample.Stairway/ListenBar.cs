@@ -2,7 +2,6 @@ using System.Globalization;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Controls.Primitives;
-using System.Windows.Media;
 using Ample.Stairway.Playback;
 
 namespace Ample.Stairway;
@@ -16,7 +15,7 @@ public sealed class ListenBar : Border
     private readonly ToggleButton listen = new() { Content = "Listen", Padding = new Thickness(10, 1, 10, 1), Margin = new Thickness(0, 0, 8, 0) };
     private readonly ComboBox target = new() { Width = 170, Margin = new Thickness(0, 0, 8, 0) };
     private readonly ComboBox silence = new() { Width = 150, Margin = new Thickness(0, 0, 8, 0), ToolTip = "Silence in a block preview" };
-    private readonly ComboBox quality = new() { Width = 92, Margin = new Thickness(0, 0, 8, 0), ToolTip = "Preview builds faster; Full is what Build makes" };
+    private readonly ComboBox quality = new() { Width = 92, Margin = new Thickness(0, 0, 8, 0), ToolTip = "Preview: faster. Full: same as Build" };
     private readonly TextBox first = new() { Text = "1", Width = 34, Margin = new Thickness(0, 0, 4, 0), VerticalContentAlignment = VerticalAlignment.Center };
     private readonly TextBox last = new() { Text = "4", Width = 34, Margin = new Thickness(4, 0, 8, 0), VerticalContentAlignment = VerticalAlignment.Center };
     private readonly StackPanel bars = new() { Orientation = Orientation.Horizontal, Visibility = Visibility.Collapsed };
@@ -42,9 +41,9 @@ public sealed class ListenBar : Border
         quality.SelectedIndex = 0;
         System.Windows.Automation.AutomationProperties.SetName(silence, "Silence in a block preview");
         System.Windows.Automation.AutomationProperties.SetName(quality, "Listen quality");
-        listen.ToolTip = "Hear what you edit: it is built again after a short pause in typing and comes in when the loop comes round";
+        listen.ToolTip = "Live: hear what you type";
         System.Windows.Automation.AutomationProperties.SetName(listen, "Listen while editing");
-        System.Windows.Automation.AutomationProperties.SetName(target, "What to listen to");
+        System.Windows.Automation.AutomationProperties.SetName(target, "Listen target");
         System.Windows.Automation.AutomationProperties.SetName(first, "First bar");
         System.Windows.Automation.AutomationProperties.SetName(last, "Last bar");
         status.SetResourceReference(TextBlock.ForegroundProperty, "Muted");
@@ -115,7 +114,7 @@ public sealed class ListenBar : Border
     /// <summary>Shows what plays or what happens.</summary>
     /// <param name="text">The line (empty: a hint when listening is off).</param>
     public void ShowStatus(string text) =>
-        status.Text = text.Length > 0 ? text : IsOn ? string.Empty : "Listen plays what you edit, in a loop, while you type.";
+        status.Text = text.Length > 0 ? text : IsOn ? string.Empty : "Live: plays in a loop";
 
     private static int Read(string text, int fallback) =>
         int.TryParse(text, NumberStyles.Integer, CultureInfo.InvariantCulture, out int v) && v >= 1 ? Math.Min(v, 9999) : fallback;

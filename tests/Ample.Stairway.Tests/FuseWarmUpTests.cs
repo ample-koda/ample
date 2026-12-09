@@ -36,4 +36,14 @@ public sealed class FuseWarmUpTests
         Assert.False(FuseWarmUp.Guarded(() => throw new ArgumentOutOfRangeException("frames")));
         Assert.True(FuseWarmUp.Guarded(() => { }));
     }
+
+    [Fact]
+    public void The_warm_up_thread_is_not_below_normal_priority()
+    {
+        // below normal, the thread waited seconds for a busy CPU and the UI thread waited with it (5 to 6 s at the start on one CPU)
+        ThreadPriority seen = ThreadPriority.Lowest;
+        Thread thread = FuseWarmUp.StartThread(() => seen = Thread.CurrentThread.Priority);
+        Assert.True(thread.Join(TimeSpan.FromSeconds(10)), "the thread ended");
+        Assert.True(seen >= ThreadPriority.Normal, $"the warm-up ran at {seen}");
+    }
 }

@@ -79,10 +79,10 @@ public sealed class DebugPanel : DockPanel
         lists.Children.Add(Captioned("Locals", variables, 1));
         AutomationProperties.SetName(watchList, "Watch list");
         AutomationProperties.SetAutomationId(watchBox, "WatchInput");
-        AutomationProperties.SetName(watchBox, "Add a watch (a variable name, then Enter)");
+        AutomationProperties.SetName(watchBox, "Add a watch (a variable or an expression, then Enter)");
         watchList.SetResourceReference(Control.BackgroundProperty, "Back");
         watchList.SetResourceReference(Control.ForegroundProperty, "Text");
-        watchBox.ToolTip = "Type the name of a variable and press Enter; Delete removes the chosen watch.";
+        watchBox.ToolTip = "Type a variable or an expression (x * 2, len(name), bar > 4) and press Enter; Delete removes the chosen watch.";
         watchBox.KeyDown += (_, e) =>
         {
             if (e.Key != System.Windows.Input.Key.Enter) return;
@@ -196,7 +196,7 @@ public sealed class DebugPanel : DockPanel
     private void ShowWatches()
     {
         watchList.Items.Clear();
-        foreach (string name in watches) watchList.Items.Add($"{name} = {DebugCondition.Value(name, shown) ?? "(not in scope)"}");
+        foreach (string name in watches) watchList.Items.Add($"{name} = {WatchExpression.Evaluate(name, shown)}");
     }
 
     private void ShowVariables(IReadOnlyList<NotePipeline.DebugVariable> list)

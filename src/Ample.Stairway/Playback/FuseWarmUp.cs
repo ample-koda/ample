@@ -29,6 +29,7 @@ public static class FuseWarmUp
     public static void StartInBackground()
     {
         if (Interlocked.Exchange(ref started, 1) != 0) return;
+        StartupTrace.Mark("Fuse warm-up started");
         StartThread(Run);
     }
 
@@ -41,7 +42,9 @@ public static class FuseWarmUp
         {
             Name = "Fuse warm-up",
             IsBackground = true,
-            Priority = ThreadPriority.BelowNormal,
+            // not below normal: on a busy machine with few cores a thread below normal waits seconds for the CPU, and the UI thread waited with it, for the start of
+            // the thread and for every lock of the runtime it held while it compiled (5 to 6 s at the start, measured with the Studio on one CPU next to two busy threads)
+            Priority = ThreadPriority.Normal,
         };
         thread.Start();
         return thread;

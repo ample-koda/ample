@@ -7,7 +7,23 @@ namespace Ample.Stairway;
 /// <param name="Label">The label.</param>
 /// <param name="Part">How far it is turned.</param>
 /// <param name="Value">The value.</param>
-public sealed record CardFaceItem(string Label, double Part, string Value);
+public sealed record CardFaceItem(string Label, double Part, string Value)
+{
+    /// <summary>Gets the property the dial turns (empty: only shown).</summary>
+    public string Property { get; init; } = string.Empty;
+
+    /// <summary>Gets the lowest value.</summary>
+    public double Min { get; init; }
+
+    /// <summary>Gets the highest value.</summary>
+    public double Max { get; init; } = 1;
+
+    /// <summary>Gets the decimals the value is written with.</summary>
+    public int Decimals { get; init; }
+
+    /// <summary>Gets whether the range is logarithmic.</summary>
+    public bool Log { get; init; }
+}
 
 /// <summary>
 /// The face of a component's card on the board (plan/native-studio-gaps.md F5, the web's card face of <c>component-ui.js</c>): the first knobs and sliders of its layout as
@@ -15,6 +31,19 @@ public sealed record CardFaceItem(string Label, double Part, string Value);
 /// </summary>
 public static class CardFace
 {
+    /// <summary>The value of a dial at a part of its turn (0 to 1), as it is written: in its range, on its decimals, logarithmic where the range is.</summary>
+    /// <param name="item">The dial.</param>
+    /// <param name="part">The part of the turn.</param>
+    /// <returns>The value as text.</returns>
+    public static string ValueAt(CardFaceItem item, double part)
+    {
+        ArgumentNullException.ThrowIfNull(item);
+        double p = Math.Clamp(double.IsFinite(part) ? part : 0, 0, 1);
+        double value = item.Log && item.Min > 0 && item.Max > item.Min ? item.Min * Math.Pow(item.Max / item.Min, p) : item.Min + ((item.Max - item.Min) * p);
+        value = Math.Clamp(Math.Round(value, Math.Clamp(item.Decimals, 0, 6)), Math.Min(item.Min, item.Max), Math.Max(item.Min, item.Max));
+        return value.ToString(CultureInfo.InvariantCulture);
+    }
+
     /// <summary>The most dials a card shows.</summary>
     public const int MaxItems = 4;
 
@@ -43,7 +72,10 @@ public static class CardFace
                     string text = written.TryGetValue(name, out string? v) ? v : p.Default ?? string.Empty;
                     double value = ComponentLayout.NumberOf(text, min);
                     double part = max > min ? (log && min > 0 && value > 0 ? Math.Log(value / min) / Math.Log(max / min) : (value - min) / (max - min)) : 0;
-                    items.Add(new CardFaceItem(n.Label ?? name, Math.Clamp(part, 0, 1), Math.Round(value, decimals).ToString(CultureInfo.InvariantCulture)));
+                    items.Add(new CardFaceItem(n.Label ?? name, Math.Clamp(part, 0, 1), Math.Round(value, decimals).ToString(CultureInfo.InvariantCulture))
+                    {
+                        Property = name, Min = min, Max = max, Decimals = decimals, Log = log,
+                    });
                 }
 
                 if (n.Children.Count > 0) Walk(n.Children);

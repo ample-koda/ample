@@ -195,8 +195,8 @@ public sealed class FuseTimeTwinTests(ITestOutputHelper output) : IAsyncLifetime
             int[] got = new int[frames * 2];
             for (int at = 0; at < frames; at += 480)
             {
-                Assert.True(SpinWait.SpinUntil(voice.Ready, 5000), "the take did not read ahead");
                 int n = Math.Min(480, frames - at);
+                Assert.True(SpinWait.SpinUntil(() => ChainWait.Holds(voice, n), 5000), "the take did not read ahead");
                 Assert.Equal(n, voice.Pull(got.AsSpan(at * 2, n * 2), n));
             }
 
@@ -237,13 +237,14 @@ public sealed class FuseTimeTwinTests(ITestOutputHelper output) : IAsyncLifetime
         int[] heard = new int[window * 2];
         for (int done = 0; done < window;)
         {
-            Assert.True(SpinWait.SpinUntil(voice.Ready, 5000), "the take did not read ahead");
             int n = Math.Min(480, window - done);
+            Assert.True(SpinWait.SpinUntil(() => ChainWait.Holds(voice, n), 5000), "the take did not read ahead");
             Assert.Equal(n, voice.Pull(heard.AsSpan(done * 2, n * 2), n));
             done += n;
         }
 
         Assert.Equal(at, voice.Position - window);
+        Assert.Equal(0, ((TakeInput)voice.Input).Padded);   // no frame of the window was silence for a take that was late (Z110)
         int diffs = Enumerable.Range(0, window).Count(i => heard[2 * i] != expected[0][at + i] || heard[(2 * i) + 1] != expected[^1][at + i]);
         double residual = Db(Rms([.. Enumerable.Range(0, window).Select(i => (short)Math.Clamp(heard[2 * i] - expected[0][at + i], -32768, 32767))])
             / Rms([.. expected[0].Skip(at).Take(window)]));
@@ -280,8 +281,8 @@ public sealed class FuseTimeTwinTests(ITestOutputHelper output) : IAsyncLifetime
             int[] got = new int[frames * 2];
             for (int at = 0; at < frames; at += 480)
             {
-                Assert.True(SpinWait.SpinUntil(voice.Ready, 5000), "the take did not read ahead");
                 int n = Math.Min(480, frames - at);
+                Assert.True(SpinWait.SpinUntil(() => ChainWait.Holds(voice, n), 5000), "the take did not read ahead");
                 Assert.Equal(n, voice.Pull(got.AsSpan(at * 2, n * 2), n));
             }
 

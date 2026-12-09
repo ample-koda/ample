@@ -15,12 +15,14 @@ public partial class MainWindow
     /// <summary>Makes the checks of the Play menu the state of the toolbar toggles.</summary>
     private void SyncPlayMenu()
     {
-        PlayMode mode = PlayModes.Of(FuseModeButton.IsChecked == true, PulseModeButton.IsChecked == true);
-        PlayModeBuildItem.IsChecked = mode == PlayMode.Build;
-        PlayModeFuseItem.IsChecked = PlayModes.FuseOn(mode);   // Pulse builds on Fuse: its radio shows Fuse on as well
-        PlayModePulseItem.IsChecked = PlayModes.PulseOn(mode);
+        PlayMode mode = playModeNow;
+        PlayModeBuildItem.IsChecked = mode == PlayMode.Build;   // one of the three, as the mode switch
+        PlayModeFuseItem.IsChecked = mode == PlayMode.Fuse;
+        PlayModePulseItem.IsChecked = mode == PlayMode.Pulse;
         PlayModePulseItem.IsEnabled = PlayModes.PulseEnabled(mode);
         PlayModePulseItem.ToolTip = PlayModes.PulseTip(mode);
+        PlayRecordItem.IsEnabled = RecordButton.IsEnabled;
+        PlayRecordItem.ToolTip = RecordButton.ToolTip;
         foreach (MenuItem item in PlayMenu.Items.OfType<MenuItem>())
         {
             if (ToggleOf(item) is { } toggle) item.IsChecked = toggle.IsChecked == true;
@@ -32,7 +34,7 @@ public partial class MainWindow
 
     private void PlayPauseMenuClick(object sender, RoutedEventArgs e) => Run("play-pause");
 
-    private void BuildOnlyMenuClick(object sender, RoutedEventArgs e) => _ = BuildAsync(ActiveSong ?? lastSong, BuildKind.Manual);
+    private void BuildOnlyMenuClick(object sender, RoutedEventArgs e) => _ = BuildAsync(ActiveSong ?? lastSong, BuildKind.Manual, play: false);
 
     private PlayMode playModeNow = PlayMode.Build;   // the one place that says which mode is on (PlayModes holds the rules)
 
@@ -44,12 +46,12 @@ public partial class MainWindow
 
     private void SetPlayMode(PlayMode mode)
     {
-        if (mode == PlayMode.Pulse && !Experimental.Enabled) mode = PlayMode.Fuse;   // Pulse is not in this build (plan/native-studio-experimental.md)
         playModeNow = mode;
-        FuseModeButton.IsChecked = PlayModes.FuseOn(mode);   // Pulse builds on Fuse: both show on in Pulse
-        PulseModeButton.IsChecked = PlayModes.PulseOn(mode);
-        PulseModeButton.IsEnabled = PlayModes.PulseEnabled(mode);   // greyed while Fuse is off
+        BuildModeButton.IsChecked = mode == PlayMode.Build;   // the mode switch shows one of the three
+        FuseModeButton.IsChecked = mode == PlayMode.Fuse;
+        PulseModeButton.IsChecked = mode == PlayMode.Pulse;
         PulseModeButton.ToolTip = PlayModes.PulseTip(mode);
+        RefreshTransport();   // the Play button names what it does in this mode
         SyncPlayMenu();
     }
 
@@ -67,6 +69,7 @@ public partial class MainWindow
         else if (ReferenceEquals(toggle, MidiInButton)) MidiInClick(toggle, e);
         else if (ReferenceEquals(toggle, MonitorButton)) MonitorClick(toggle, e);
         else if (ReferenceEquals(toggle, RecordButton)) RecordClick(toggle, e);
+        else if (ReferenceEquals(toggle, LoopToggle) || ReferenceEquals(toggle, LiveToggle)) PlaybackToggleClick(toggle, e);
         SyncPlayMenu();   // a handler may refuse (no Fuse playback for Rec): the menu shows what holds
     }
 }

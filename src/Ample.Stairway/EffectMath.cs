@@ -12,11 +12,6 @@ public static class EffectMath
     /// <summary>The six bands of the parametric eq.</summary>
     public static readonly IReadOnlyList<int> PeqBands = [1, 2, 3, 4, 5, 6];
 
-    private static readonly Dictionary<string, string> PeqBiquad = new(StringComparer.Ordinal)
-    {
-        ["peak"] = "peaking", ["lowshelf"] = "lowshelf", ["highshelf"] = "highshelf", ["notch"] = "notch", ["lowcut"] = "highpass", ["highcut"] = "lowpass",
-    };
-
     private static readonly (string Type, double Hz)[] PeqDefaults = [("lowshelf", 80), ("peak", 250), ("peak", 800), ("peak", 2500), ("peak", 6000), ("highshelf", 12000)];
 
     /// <summary>The number in a parameter text such as "-12 dB", "4760 Hz" or "50%"; the fallback when there is none (also for an automation).</summary>
@@ -108,8 +103,10 @@ public static class EffectMath
     public static int FilterPasses(string? slope) => (slope ?? "12").Trim() switch { "24" => 2, "36" => 3, "48" => 4, _ => 1 };
 
     /// <summary>The response in dB of the three-band eq at a frequency (a low shelf, a peak between the corners and a high shelf).</summary>
-    public static double EqualizerResponse(double frequency, IReadOnlyDictionary<string, string> values)
+    public static double EqualizerResponse(double frequency, IReadOnlyDictionary<string, string> values, Ample.Audio.Voice.EqPatch? patch = null)
     {
+        // an eq 2.0 (with sections) runs as biquads: the curve is the response of the same biquads the engine runs
+        if (patch is not null) return Ample.Audio.Voice.PeqResponse.Db(Ample.Audio.Voice.PeqResponse.EqBands(values, patch), frequency) + patch.OutputGainDb;
         double low = Number(values, "low_hz", 250), high = Number(values, "high_hz", 3000);
         if (low <= 0) low = 250;
         if (high <= 0) high = 3000;
@@ -135,22 +132,15 @@ public static class EffectMath
         return (Text("enabled", "on") != "off", Text("type", type), Number(values, $"band{index}_hz", hz), Number(values, $"band{index}_gain", 0), Number(values, $"band{index}_q", 1));
     }
 
-    /// <summary>True for a band type that cuts (no gain).</summary>
-    public static bool IsCut(string type) => type is "lowcut" or "highcut";
+    /// <summary>True for a band type without a gain (a cut, a notch, a band-pass).</summary>
+    public static bool IsCut(string type) => type is "lowcut" or "highcut" or "notch" or "bandpass";
 
-    /// <summary>The response in dB of the six bands together at a frequency.</summary>
-    public static double PeqResponse(double frequency, IReadOnlyDictionary<string, string> values)
-    {
-        double db = 0;
-        foreach (int index in PeqBands)
-        {
-            var b = BandOf(values, index);
-            if (!b.Enabled) continue;
-            db += BiquadMagnitude(PeqBiquad.GetValueOrDefault(b.Type, "peaking"), frequency, b.Hz, Math.Max(0.1, b.Q), b.Gain);
-        }
-
-        return db;
-    }
+    /// <summary>The response in dB of the bands together at a frequency, worked out with the biquads the engine runs (<see cref="Ample.Audio.Voice.PeqResponse"/>).</summary>
+    /// <param name="frequency">The frequency.</param>
+    /// <param name="values">The parameters as written.</param>
+    /// <param name="patch">The sections of a peq 2.0, or null.</param>
+    public static double PeqResponse(double frequency, IReadOnlyDictionary<string, string> values, Ample.Audio.Voice.PeqPatch? patch = null) =>
+        Ample.Audio.Voice.PeqResponse.Db(Ample.Audio.Voice.PeqResponse.Bands(values, patch), frequency) + (patch?.OutputGainDb ?? 0);
 
     /// <summary>The gain (0 to 1) of the duck at a step of the bar (0 to 16) for a pattern of x and dots.</summary>
     public static double DuckGain(double step, string pattern, double depthDb, double releaseSteps)
@@ -181,6 +171,33 @@ public static class EffectMath
 
     /// <summary>The level of an echo of the delay (tap 0 is the first).</summary>
     public static double DelayTapGain(double feedbackPercent, int tap) => Math.Pow(Clamp(feedbackPercent, 0, 90) / 100, Math.Max(0, tap));
+
+    /// <summary>The RT60 the reverb panel shows: the <c>room time</c> of a reverb 2.0 when it is written (seconds), else the estimate from size and decay.</summary>
+    /// <param name="sizePercent">The size.</param>
+    /// <param name="decayPercent">The flat decay.</param>
+    /// <param name="roomTime">The value of room.time as written (for example "2.8 s"), or null.</param>
+    /// <returns>Seconds.</returns>
+    public static double Rt60(double sizePercent, double decayPercent, string? roomTime)
+    {
+        if (roomTime is not null && Number(new Dictionary<string, string> { ["t"] = roomTime }, "t", double.NaN) is double t && !double.IsNaN(t)) return Math.Clamp(t, 0.1, 20);
+        return EstimatedRt60(sizePercent, decayPercent);
+    }
+
+    /// <summary>
+    /// The T60 of the measured reverb (<c>room { model nectar }</c>) as a room time ("2.58 s"), from the written <c>nectar.decay</c> and <c>nectar.size</c> or
+    /// their defaults; null when the reverb is not that model.
+    /// </summary>
+    /// <param name="sections">The written section options (path to value).</param>
+    /// <returns>The time or null.</returns>
+    public static string? NectarRoomTime(IReadOnlyDictionary<string, string> sections)
+    {
+        ArgumentNullException.ThrowIfNull(sections);
+        if (sections.GetValueOrDefault("room.model")?.Trim().Trim('"') != "nectar") return null;
+        Ample.Audio.Voice.NectarKnobs defaults = new();
+        double Knob(string name, double fallback) => sections.TryGetValue("nectar." + name, out string? text) && SectionRows.Number(text) is double v ? Math.Clamp(v, 0, 1) : fallback;
+        double seconds = Ample.Audio.Engine.NectarReverb.Seconds(Knob("decay", defaults.Decay), Knob("size", defaults.Size));
+        return seconds.ToString("0.##", System.Globalization.CultureInfo.InvariantCulture) + " s";
+    }
 
     /// <summary>An estimate of the reverb's RT60 in seconds from its size and decay.</summary>
     public static double EstimatedRt60(double sizePercent, double decayPercent) =>

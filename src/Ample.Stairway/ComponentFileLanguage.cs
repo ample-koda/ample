@@ -20,7 +20,12 @@ public static class ComponentFileLanguage
     /// <param name="text">The text.</param>
     /// <returns>The model with its diagnostics.</returns>
     public static AmpleDocument Parse(SpecData spec, string projectRoot, string text) =>
-        Parser.Parse(text ?? string.Empty, spec, new ParseOptions { RequireProjectLine = false, ReadFile = Reader(projectRoot) });
+        Parser.Parse(text ?? string.Empty, spec, new ParseOptions
+        {
+            RequireProjectLine = false,
+            ReadFile = Reader(projectRoot),
+            ProjectStrict = Ample.Engine.Modules.ModuleService.ProjectStrictAt(projectRoot),
+        });
 
     /// <summary>Reads a project file by its relative path for an import; a path that leaves the project (or a link that leads out) gives null.</summary>
     /// <param name="projectRoot">The project folder.</param>

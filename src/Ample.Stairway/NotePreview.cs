@@ -38,8 +38,15 @@ public sealed class NotePreview : IDisposable
     /// <summary>Plays a tone of about 300 ms for a MIDI pitch. A device that cannot be opened turns the preview off without an error.</summary>
     /// <param name="pitch">The MIDI pitch (0-127).</param>
     /// <param name="velocity">How loud (1-127).</param>
-    public void Play(int pitch, int velocity)
+    public void Play(int pitch, int velocity) => Play(pitch, velocity, Seconds);
+
+    /// <summary>Plays the tone for a MIDI pitch for a length (the fallback sound of a note that no instrument plays; twin: web/lib/preview-tone.mjs).</summary>
+    /// <param name="pitch">The MIDI pitch (0-127).</param>
+    /// <param name="velocity">How loud (1-127).</param>
+    /// <param name="seconds">How long, 0.05 to 30 seconds.</param>
+    public void Play(int pitch, int velocity, double seconds)
     {
+        seconds = double.IsFinite(seconds) ? Math.Clamp(seconds, 0.05, 30) : Seconds;
         lock (gate)
         {
             if (disposed || failed) return;
@@ -50,7 +57,7 @@ public sealed class NotePreview : IDisposable
                 double frequency = 440.0 * Math.Pow(2, (Math.Clamp(pitch, 0, 127) - 69) / 12.0);
                 float level = (float)(0.18 * Math.Clamp(velocity, 1, 127) / 127.0);
                 Interlocked.Increment(ref voices);
-                mixer!.AddMixerInput(new Tone(mixer.WaveFormat, frequency, level, Seconds));
+                mixer!.AddMixerInput(new Tone(mixer.WaveFormat, frequency, level, seconds));
             }
             catch (Exception ex) when (ex is COMException or InvalidOperationException or ArgumentException or NAudio.MmException)
             {
@@ -103,6 +110,20 @@ public sealed class NotePreview : IDisposable
         }
     }
 
+    /// <summary>Stops every note and sound of the preview at once (Stop of the hover of a value; one audition at a time).</summary>
+    public void StopAll()
+    {
+        lock (gate)
+        {
+            if (mixer is null) return;
+            mixer.RemoveAllMixerInputs();
+            voices = 0;
+        }
+    }
+
+    /// <summary>The name of the voice the preview plays on, so a listener of the output can tell it from the song.</summary>
+    public const string VoiceName = "note preview";
+
     /// <inheritdoc/>
     public void Dispose()
     {
@@ -152,7 +173,7 @@ public sealed class NotePreview : IDisposable
     {
         private float[] scratch = new float[16384 * mix.WaveFormat.Channels];
 
-        public string Name => "note preview";
+        public string Name => VoiceName;
 
         public bool Render(Span<float> interleaved, int frames)
         {

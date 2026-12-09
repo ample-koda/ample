@@ -154,7 +154,7 @@ public partial class MainWindow
         if (session is { } s && string.Equals(s.ProjectRoot, was.ProjectRoot, StringComparison.OrdinalIgnoreCase))
         {
             s.Upstream = null;
-            if (FuseChainHost.Shared?.Plan is not null) FuseChainHost.Shared.Stop();
+            if (FuseChainHost.Shared is { Sounding: true }) FuseChainHost.Shared.Stop();
         }
 
         was.Dispose();

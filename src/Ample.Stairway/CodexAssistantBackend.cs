@@ -41,11 +41,13 @@ public sealed class CodexAssistantBackend : IAssistantBackend, IAssistantSignIn,
     // the owner's standing rule (2026-11-28): the built-in sounds are a last resort
     private const string SoundRule = """
 
-        Sounds: AMPLE's built-in sounds are discouraged (the synth and bass blocks with their default sets such as analog-808, the built-in drum kits such as kit/tape).
+        Sounds: AMPLE's built-in sounds are discouraged (the synth and bass blocks with their default sets such as analog-808, the built-in drum kits such as ample-circuit or 808).
         Prefer real instruments: the project's own samples and SoundFonts, installed sound packs, and the General MIDI SoundFont through the gm block (drums on its drum
         channel). Use a built-in sound only when the person asks for it or nothing else can play the part, and then say which one and why.
         Two built-in instruments are characters, not stand-ins for a real instrument: the singing Delay Llama (delay-llama) and the meowing cat (miauw). You may choose
         one of them yourself when you judge that it adds something artistic to the song (humour, a character, a voice that tells the story), and then say why.
+        The kit ample-legacy-v0.1.32 exists only so old songs keep their sound. Never use it in a new or edited song and never suggest it, also not as an option, unless the
+        person names it. When ample_check reports the default kit (AMP1127), write kit ample-circuit or a real kit, never the legacy fix.
         """;
 
     private const string ToolsInstructions = """
