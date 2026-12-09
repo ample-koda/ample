@@ -32,7 +32,7 @@ public sealed class GmNoteSoundsTests : IDisposable
     private static AmpleDocument Parse(string blocks) =>
         Parser.Parse("composition \"t\" { ample 1 tempo 100 master-seed 1 }\n\n" + blocks, Spec, new ParseOptions { RequireProjectLine = false });
 
-    [Fact]
+    [RepoFileFact("docs-site/example-assets/files/piano.sf2")]
     public void A_clip_sounds_with_the_gm_block_that_plays_its_notes()
     {
         AmpleDocument doc = Parse("midi-clip c at 1 for 1 {\n  notes 1:0:1:60:96\n}\n\ngm g {\n  from c.notes -> notes\n  file piano.sf2\n  bank 0\n  program 41\n}\n");
@@ -41,14 +41,14 @@ public sealed class GmNoteSoundsTests : IDisposable
         Assert.Equal(voice, GmVoice.For(doc, "g"));   // the gm block itself
     }
 
-    [Fact]
+    [RepoFileFact("docs-site/example-assets/files/piano.sf2")]
     public void The_drum_channel_is_a_kit_and_a_gm_without_a_file_uses_the_pack()
     {
         AmpleDocument doc = Parse("midi-clip d at 1 for 1 {\n  notes 1:0:1:36:96\n}\n\ngm kit {\n  from d.notes -> notes\n  channel 9\n  program 5\n}\n");
         Assert.Equal(new GmVoice(GmVoice.DefaultFile, 0, 0, true), GmVoice.For(doc, "d"));
     }
 
-    [Fact]
+    [RepoFileFact("docs-site/example-assets/files/piano.sf2")]
     public void A_clip_that_no_gm_block_plays_has_no_voice()
     {
         AmpleDocument doc = Parse("midi-clip c at 1 for 1 {\n  notes 1:0:1:60:96\n}\n");
@@ -57,7 +57,7 @@ public sealed class GmNoteSoundsTests : IDisposable
         Assert.Null(GmVoice.For(null, "c"));
     }
 
-    [Fact]
+    [RepoFileFact("docs-site/example-assets/files/piano.sf2")]
     public async Task A_note_is_rendered_with_the_soundfont_and_kept_for_the_next_time()
     {
         GmNoteSounds sounds = new(Spec, project);
@@ -72,7 +72,7 @@ public sealed class GmNoteSoundsTests : IDisposable
         Assert.Null(sounds.Known(voice, 61));
     }
 
-    [Fact]
+    [RepoFileFact("docs-site/example-assets/files/piano.sf2")]
     public async Task Two_presses_of_one_note_render_it_once_and_a_missing_soundfont_gives_nothing()
     {
         GmNoteSounds sounds = new(Spec, project);

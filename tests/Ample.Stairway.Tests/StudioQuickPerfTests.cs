@@ -78,7 +78,7 @@ public sealed class StudioQuickPerfTests(ITestOutputHelper output)
         });
     }
 
-    [Fact]
+    [RepoFileFact("made/meowtal-kombat/song/amplet/2-meowtal-kombat.amplet")]
     public void A_parameter_help_on_a_big_song_takes_the_parse_off_the_ui_thread()
     {
         string text = BigSong() + Helper;
@@ -112,7 +112,7 @@ public sealed class StudioQuickPerfTests(ITestOutputHelper output)
         (line, col) = (at.Line, at.Column);
     }
 
-    [Fact]
+    [RepoFileFact("made/meowtal-kombat/song/amplet/2-meowtal-kombat.amplet")]
     public async Task A_keystroke_keeps_the_card_faces_until_its_parse_lands()
     {
         string project = Path.Combine(Path.GetTempPath(), "ample-faces-" + Guid.NewGuid().ToString("N")[..8]);

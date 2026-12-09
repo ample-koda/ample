@@ -146,7 +146,7 @@ public sealed class PulseMetersHeardTests : IAsyncLifetime
         return Task.CompletedTask;
     }
 
-    [Fact]
+    [AudioDeviceFact]
     public async Task A_branch_whose_notes_come_late_is_metered_as_it_is_heard()
     {
         Gate gate = await GateFor(Solo);
@@ -163,7 +163,7 @@ public sealed class PulseMetersHeardTests : IAsyncLifetime
         gate.Open();
     }
 
-    [Fact]
+    [AudioDeviceFact]
     public async Task A_first_branch_made_after_the_start_deadline_is_metered_once_it_comes_in()
     {
         Gate gate = await GateFor(Solo);
@@ -178,7 +178,7 @@ public sealed class PulseMetersHeardTests : IAsyncLifetime
         });
     }
 
-    [Fact]
+    [AudioDeviceFact]
     public async Task A_late_first_branch_inside_another_branch_is_metered_once_it_comes_in()
     {
         Gate gate = await GateFor(Deep);
@@ -192,7 +192,7 @@ public sealed class PulseMetersHeardTests : IAsyncLifetime
         });
     }
 
-    [Fact]
+    [AudioDeviceFact]
     public async Task A_branch_read_by_two_mixers_is_metered_as_it_is_heard()
     {
         Gate gate = await GateFor(Shared);
@@ -207,7 +207,7 @@ public sealed class PulseMetersHeardTests : IAsyncLifetime
         gate.Open();
     }
 
-    [Fact]
+    [AudioDeviceFact]
     public async Task A_tree_made_again_while_a_branch_of_the_old_one_waits_keeps_the_meters_of_the_new_tree()
     {
         Gate gate = await GateFor(Solo);
@@ -230,7 +230,7 @@ public sealed class PulseMetersHeardTests : IAsyncLifetime
     }
 
     // a seek while paused stays paused: only the place moves; a seek that lands late cannot undo a newer pause or resume
-    [Fact]
+    [AudioDeviceFact]
     public async Task A_seek_while_paused_stays_paused_and_a_late_seek_cannot_undo_a_newer_resume()
     {
         Gate gate = await GateFor(Solo);
@@ -279,7 +279,7 @@ public sealed class PulseMetersHeardTests : IAsyncLifetime
 
     // a pause stays a pause until the person resumes: the tree made again while paused (an edit, a remake) waits at the paused place, and resume goes on from there;
     // made again while playing it still hands over (a new voice that plays)
-    [Fact]
+    [AudioDeviceFact]
     public async Task A_remake_while_paused_keeps_the_pause_and_a_remake_while_playing_hands_over()
     {
         Gate gate = await GateFor(Solo);
@@ -312,7 +312,7 @@ public sealed class PulseMetersHeardTests : IAsyncLifetime
 
     // the time from the resume to the first sound after a seek while paused (the tree was made and warmed up at the new place while paused), against the
     // time a seek takes to make that tree (what a resume would wait for without the pre-buffer); both are written to seek-resume-timing.txt in the temp folder
-    [Fact]
+    [AudioDeviceFact]
     public async Task A_resume_after_a_paused_seek_is_heard_at_once_because_the_tree_was_made_while_paused()
     {
         Gate gate = await GateFor(Solo);
