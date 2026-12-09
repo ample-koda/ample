@@ -233,6 +233,27 @@
     "assets": []
   },
   {
+    "id": "mda-piano",
+    "name": "mda Piano",
+    "description": "The mda Piano block: soft chords and a left hand, a clearer tune with soft and loud notes, a long last chord, quiet brushes from the GM brush kit. Two settings of hardness, muffle and width side by side.",
+    "category": "Instruments",
+    "level": "Beginner",
+    "tags": [
+      "piano",
+      "mda",
+      "chords",
+      "melody",
+      "velocity",
+      "brushes",
+      "gm",
+      "reverb"
+    ],
+    "files": [
+      "song.amplet"
+    ],
+    "assets": []
+  },
+  {
     "id": "delay-llama",
     "name": "Delay Llama",
     "description": "A chant sung by a llama (a formant voice): the vowel and the mouth move over time with auto(...), notes can glide and bend.",
@@ -1469,6 +1490,7 @@
       "sampled-bass/song.amplet",
       "guitar-strum/song.amplet",
       "piano/song.amplet",
+      "mda-piano/song.amplet",
       "delay-llama/song.amplet",
       "effects-chain/song.amplet",
       "filters-lfo/song.amplet",

@@ -11,6 +11,7 @@ song.amplet (Welcome to AMPLE) is the song that opens. Every other demo is in it
 - sampled-bass/song.amplet: A sampled bass (Instruments, Intermediate)
 - guitar-strum/song.amplet: A strummed guitar (Instruments, Intermediate)
 - piano/song.amplet: The built-in piano (Instruments, Beginner)
+- mda-piano/song.amplet: mda Piano (Instruments, Beginner)
 - delay-llama/song.amplet: Delay Llama (Instruments, Intermediate)
 - effects-chain/song.amplet: An effects chain (Effects, Beginner)
 - filters-lfo/song.amplet: Filters and an LFO (Effects, Intermediate)
