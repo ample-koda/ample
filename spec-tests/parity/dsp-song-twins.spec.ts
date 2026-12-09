@@ -5,10 +5,10 @@ import { freshServerPerTest, openApp } from '../../web/tests/support';
 freshServerPerTest();
 
 // The browser twins of the synth 2.0 and sampler 2.0 engines, run as modules inside the page, against the vectors the engine made from the same song text
-// (web/lib/dsp-vectors.json, cases with a song). The files a song copies into its project are handed over as bytes.
+// (web/lib/dsp-vectors.json, cases with a song and a name of the form kind~family; the effect cases with a song are not part of it). The files a song copies into its project are handed over as bytes.
 const vectors = JSON.parse(fs.readFileSync(new URL('../../web/lib/dsp-vectors.json', import.meta.url), 'utf8'));
 const template = (name: string) => JSON.parse(fs.readFileSync(new URL(`../../spec/templates/${name}.json`, import.meta.url), 'utf8')).sections;
-const songs = Object.fromEntries(Object.entries<any>(vectors.cases).filter(([, entry]) => entry.params.song !== undefined).map(([name, entry]) => {
+const songs = Object.fromEntries(Object.entries<any>(vectors.cases).filter(([name, entry]) => entry.params.song !== undefined && name.includes('~')).map(([name, entry]) => {
   const files = Object.fromEntries(Object.entries<string>(entry.params.copyFiles ?? {}).map(([to, from]) => [to, fs.readFileSync(new URL(`../../${from}`, import.meta.url)).toString('base64')]));
   return [name, { params: entry.params, channels: entry.channels, files }];
 }));
