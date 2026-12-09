@@ -66,6 +66,7 @@ test('a new song file in an open project is the starter song too, and Listen pla
   await expect(page.locator('#lite-filename')).toHaveText('second.amplet');
   await expect(page.locator('#lite-editor .cm-content')).toContainText('A starter song');
   await page.click('#lite-listen-play');
+  await page.click('#rx-play');   // Listen is on: Play starts the loop
   await expect(page.locator('#lite-listen-status')).toContainText('hearing build #1', { timeout: 90000 });
   await page.click('#lite-listen-play');
 });

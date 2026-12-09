@@ -9,6 +9,8 @@ import { createLiteEditor } from './lite-editor.js';
 import { createRoll } from './lite-roll.js';
 import { createPlayer } from './lite-player.js';
 import { createStudio } from './studio.js';
+import { createCompact } from './remix-compact.js';
+import { createPanels } from './remix-panels.js';
 import { createRemixListen } from './lite-listen.js';
 import { songTemplate } from './lite-templates.mjs';
 import { createBuildGate, createSaver } from './lite-save.mjs';
@@ -46,9 +48,11 @@ const app = {
 // the choices of the Song log for the next builds of this page (see renderSongLog)
 const songLog = { events: [], entry: null, options: {}, builtWith: '{}', shown: new Set(LEVELS) };
 let player = null;   // the sound strip and the player controls, once the page is wired
+let compactUi = null;   // the phone layouts (remix-compact.js), once the page is wired
 const studio = createStudio({
   audio: $('#lite-output'), building: () => app.building,
   songName: () => $('#lite-projects')?.selectedOptions[0]?.textContent ?? '',
+  songText: () => (isSong(app.active) ? app.editor?.getText() ?? '' : ''),
   status: () => $('#lite-status').textContent,
   builtIn: () => /built in (\d+(?:\.\d+)?) seconds/.exec($('#lite-output-info').textContent)?.[1] ?? '',
   reportLink: () => (reportEmail() ? `mailto:${reportEmail()}?subject=${encodeURIComponent('AMPLE Remix')}` : null),
@@ -72,6 +76,7 @@ const listen = createRemixListen({
   $,
   build: (options) => build(options),
   getText: () => app.editor?.getText() ?? '',
+  playingAt: () => { const audio = $('#lite-output'); return !audio.paused && !audio.ended ? audio.currentTime : null; },
   hasSong: () => !!app.project && !!pickEntry(app.files.map((f) => f.path), app.active, app.lastBuilt),
   setMarks: (marks) => app.editor?.setPlayMarks?.(marks),
   origins: ({ text, files }) => fetchOrigins({ text, files, post }),
@@ -213,6 +218,21 @@ function renderTree() {
     }
   };
   walk(treeOf(app.files.map((f) => f.path)), '', 0);
+  renderFilePick();
+}
+
+/** The file picker of the file row on a phone: every file of the project, the open one chosen. */
+function renderFilePick() {
+  const pick = $('#rx-file-pick');
+  const paths = app.files.map((f) => f.path).sort((a, b) => a.localeCompare(b));
+  pick.replaceChildren(...paths.map((path) => {
+    const option = document.createElement('option');
+    option.value = path;
+    option.textContent = `${isSong(path) ? '♪ ' : ''}${path}`;
+    return option;
+  }));
+  pick.value = app.active && paths.includes(app.active) ? app.active : '';
+  pick.disabled = !paths.length;
 }
 
 /** The marks of the open song: what the language server says, and the files the song names that the project does not have (found in the text at once, not after a build). */
@@ -375,6 +395,7 @@ async function openText(path, text, mine = () => true) {
     return;
   }
   app.editor = editor;
+  compactUi?.applyWrap();
   await language.open(path, text);
 }
 
@@ -494,7 +515,14 @@ function renderProblems() {
   }
   const errors = items.filter((d) => d.severity === 'error').length;
   if (errors > 0 && !app.building) showConsole('problems');   // an error is what you want to see first (a build shows its log)
-  $('#lite-problem-count').textContent = items.length ? `${errors} error${errors === 1 ? '' : 's'}, ${items.length - errors} other` : 'none';
+  $('#lite-problem-count').textContent = problemCount(items);
+}
+
+/** The count on the Problems tab: "2 errors, 1 note", "1 warning", "none". */
+function problemCount(items) {
+  const count = (severity) => items.filter((d) => (severity === 'info' ? d.severity !== 'error' && d.severity !== 'warning' : d.severity === severity)).length;
+  const part = (n, word) => (n ? `${n} ${word}${n === 1 ? '' : 's'}` : '');
+  return [part(count('error'), 'error'), part(count('warning'), 'warning'), part(count('info'), 'note')].filter(Boolean).join(', ') || 'none';
 }
 
 // ---- build and play
@@ -824,6 +852,7 @@ function stopSound() {
 }
 
 function stop() {
+  if (listen.active()) listen.stop();   // the loop of Listen stops too (Listen stays on)
   const audio = $('#lite-output');
   audio.pause();
   audio.currentTime = 0;
@@ -860,7 +889,7 @@ function renderSongLog() {
   if (!rows.length) {
     const empty = document.createElement('div');
     empty.className = 'lite-dim lite-songlog-empty';
-    empty.textContent = songLog.entry ? emptyText({ events: songLog.events, level: songLog.options['logging.level'] ?? '' }) : 'Build the song to see what it logs.';
+    empty.textContent = songLog.entry ? emptyText({ events: songLog.events, level: songLog.options['logging.level'] ?? '' }) : 'No log yet';
     box.append(empty);
   }
   for (const { kind, event, count } of rows) {
@@ -1202,6 +1231,9 @@ async function start() {
   $('#lite-tab-songlog').onclick = () => { showConsole('songlog'); renderSongLog(); };
   $('#lite-log-level').onchange = (e) => { songLog.options['logging.level'] = e.target.value; renderSongLog(); syncMain(); };
   $('#lite-assertions').onchange = (e) => { songLog.options['diagnostics.assertions'] = e.target.value; renderSongLog(); syncMain(); };
+  compactUi = createCompact({ editor: () => app.editor });
+  createPanels();
+  $('#rx-file-pick').onchange = (event) => { if (event.target.value) openFile(event.target.value); };
   $('#lite-rename').onclick = renameFile;
   $('#lite-saved').onclick = () => { if (saver.failed().length) flushSave(); };   // a text that could not be saved: try again
   $('#lite-delete').onclick = deleteFile;
@@ -1209,10 +1241,13 @@ async function start() {
   for (const type of ['play', 'pause', 'ended', 'emptied']) $('#lite-output').addEventListener(type, syncMain);
   listen.wire();
   $('#lite-output').addEventListener('play', () => { if (listen.active()) listen.stop(); });   // one sound at a time
-  player = createPlayer($('#lite-output'), { songText: () => (isSong(app.active) ? app.editor?.getText() ?? '' : '') });   // the sound strip and the player controls (the audio element stays, hidden)
+  // the sound strip and the player controls (the audio element stays, hidden); while Live plays they follow the loop
+  player = createPlayer($('#lite-output'), { songText: () => (isSong(app.active) ? app.editor?.getText() ?? '' : ''), live: () => listen.position() });
+  new MutationObserver(() => { player.sync(); studio.refresh(); }).observe($('#lite-listen'), { attributes: true, attributeFilter: ['data-playing'] });
   $('#rx-play').onclick = () => {
     const audio = $('#lite-output'), fresh = $('#lite-build').dataset.fresh === '1';
     if (app.building) return;
+    if (listen.play()) return;   // Listen is on: Play starts or stops its loop
     if (!audio.paused && !audio.ended) audio.pause();
     else if (!fresh) build();
     else { if (audio.ended) audio.currentTime = 0; audio.play().catch(() => status('Press play')); }

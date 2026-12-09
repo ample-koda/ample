@@ -28,7 +28,10 @@ test('the hint comes from the nearest element up the tree that has one', () => {
 });
 
 test('the run state text', () => {
-  assert.equal(runText(), 'Ready');
+  assert.equal(runText(), 'Not built');
+  assert.equal(runText({ song: 'composition "x" { ample 1  tempo 175 }' }), 'Not built · 175 BPM');
+  assert.equal(runText({ song: 'composition "x" { tempo 96  meter 3/4 }' }), 'Not built · 96 BPM · 3/4');
+  assert.equal(runText({ length: 82.3, builtIn: '3', song: 'composition "x" { tempo 175 }' }), 'Ready · 1:22', 'after a build: the length, never "of 0:00"');
   assert.equal(runText({ building: true, progress: 0.52 }), 'Building · 52 %');
   assert.equal(runText({ building: true }), 'Building');
   assert.equal(runText({ building: true, progress: 0 }), 'Building');
@@ -38,7 +41,7 @@ test('the run state text', () => {
   assert.equal(runText({ paused: true }), 'Paused');
   assert.equal(runText({ playing: true, builtIn: '46.38' }), 'Playing \u00b7 built in 46.38 s');
   assert.equal(runText({ note: 'The build did not work.' }), 'The build did not work.');
-  assert.equal(runText({ note: 'Building... 53 s' }), 'Ready', 'an old progress line is not a message');
+  assert.equal(runText({ note: 'Building... 53 s' }), 'Not built', 'an old progress line is not a message');
   assert.equal(runText({ note: 'Stopped', builtIn: '3' }), 'Stopped');
 });
 
@@ -49,9 +52,9 @@ test('the display: time, length, tempo and meter', () => {
   assert.equal(lcdTime(-3), '0:00.000');
   assert.equal(lcdTime(59.9999), '0:59.999');
   assert.equal(clock(125.9), '2:05');
-  assert.equal(lcdInfo(10, 'composition "x" { ample 1  tempo 96 }'), 'of 0:10 · 96 BPM');
-  assert.equal(lcdInfo(10, 'composition "x" { ample 1  tempo 120.5  meter 3/4 }'), 'of 0:10 · 120.5 BPM · 3/4');
-  assert.equal(lcdInfo(0, ''), 'of 0:00');
+  assert.equal(lcdInfo(82.286), '/ 1:22.286');
+  assert.equal(lcdInfo(0), '/ —', 'nothing built: a dash, never "of 0:00"');
+  assert.equal(lcdInfo(NaN), '/ —');
   assert.deepEqual(songFacts('synth a { tempo 99 }'), { tempo: null, meter: null }, 'only the composition line counts');
 });
 

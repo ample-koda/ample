@@ -13,5 +13,6 @@
     <InternalsVisibleTo Include="Ample.Engine" />
     <EmbeddedResource Include="..\..\content\beats\beats.json" LogicalName="beats.json" />
     <EmbeddedResource Include="..\..\content\beats\mix.json" LogicalName="mix.json" />
+    <EmbeddedResource Include="Instruments\MdaPianoWaves.bin" LogicalName="MdaPianoWaves.bin" />
   </ItemGroup>
 </Project>

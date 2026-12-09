@@ -6230,6 +6230,55 @@ settings <span class="tk-p">{</span> acestep.backend server <span class="tk-p">}
   <span class="tk-k">from</span> loud.audio <span class="tk-p">-&gt;</span> audio
 <span class="tk-p">}</span></code></pre></div>
 </article>
+<article class="card" id="template-mda-piano"><h2>mda Piano <code>mda-piano</code></h2>
+<p>The mda Piano of Paul Kellett (MIT), ported sample for sample: fifteen looped piano waves at 22050 Hz with a decay envelope, a muffle filter and a stereo simulator. Needs notes; gives stereo audio. The defaults are the original&#39;s preset &quot;mda Piano&quot;.</p>
+<p><span class="badge">version 1.0</span> <span class="badge">Instruments</span> <span class="badge">provisional since 1.0</span></p>
+<p><span class="badge ok">sound source</span> This block makes a sound by itself, so its example can be rendered and heard.</p>
+<h3>Inputs</h3>
+<table><thead><tr><th>Name</th><th>Type</th><th>Required</th></tr></thead><tbody>
+<tr><td><code>notes</code></td><td>midi</td><td>yes</td></tr>
+</tbody></table>
+<h3>Outputs</h3>
+<table><thead><tr><th>Name</th><th>Type</th></tr></thead><tbody>
+<tr><td><code>audio</code></td><td>audio</td></tr>
+</tbody></table>
+<h3>Parameters</h3>
+<table><thead><tr><th>Name</th><th>Type</th><th>Default</th></tr></thead><tbody>
+<tr><td><code>enabled</code></td><td>text</td><td><code>on</code></td></tr>
+<tr><td><code>decay</code></td><td>text</td><td><code>50 %</code></td></tr>
+<tr><td><code>release</code></td><td>text</td><td><code>50 %</code></td></tr>
+<tr><td><code>hardness</code></td><td>text</td><td><code>50 %</code></td></tr>
+<tr><td><code>velocity-hardness</code></td><td>text</td><td><code>50 %</code></td></tr>
+<tr><td><code>muffle</code></td><td>text</td><td><code>80.3 %</code></td></tr>
+<tr><td><code>velocity-muffle</code></td><td>text</td><td><code>25.1 %</code></td></tr>
+<tr><td><code>sensitivity</code></td><td>text</td><td><code>37.6 %</code></td></tr>
+<tr><td><code>width</code></td><td>text</td><td><code>50 %</code></td></tr>
+<tr><td><code>polyphony</code></td><td>text</td><td><code>33 %</code></td></tr>
+<tr><td><code>tune</code></td><td>text</td><td><code>0 cents</code></td></tr>
+<tr><td><code>detune</code></td><td>text</td><td><code>24.6 %</code></td></tr>
+<tr><td><code>stretch</code></td><td>text</td><td><code>50 %</code></td></tr>
+<tr><td><code>rounding</code></td><td>text</td><td><code>truncate</code></td></tr>
+<tr><td><code>gain</code></td><td>text</td><td><code>0 dB</code></td></tr>
+</tbody></table>
+<h3>Example</h3>
+<div class="code"><span class="badge ok">example: compiles</span><button class="copy" type="button" aria-label="Copy code">Copy</button><pre><code class="language-amplet"><span class="tk-k">composition</span> <span class="tk-s">&quot;mda Piano&quot;</span> <span class="tk-p">{</span> <span class="tk-k">ample</span> <span class="tk-n">2</span>  <span class="tk-k">tempo</span> <span class="tk-n">100</span>  <span class="tk-k">master-seed</span> <span class="tk-n">1</span> <span class="tk-p">}</span>
+
+<span class="tk-t">midi-clip</span> melody <span class="tk-p">{</span>
+  notes <span class="tk-s">&quot;1:0:1:60:100 1:1:1:64:90 1:2:2:67:110&quot;</span>
+  bars <span class="tk-n">2</span>
+<span class="tk-p">}</span>
+
+<span class="tk-t">mda-piano</span> keys <span class="tk-p">{</span>
+  <span class="tk-k">from</span> melody.notes <span class="tk-p">-&gt;</span> notes
+  decay <span class="tk-n">50</span> %
+  muffle <span class="tk-n">78.4</span> %
+  <span class="tk-t">width</span> <span class="tk-n">50</span> %
+<span class="tk-p">}</span>
+
+<span class="tk-t">master</span> output <span class="tk-p">{</span>
+  <span class="tk-k">from</span> keys.audio <span class="tk-p">-&gt;</span> audio
+<span class="tk-p">}</span></code></pre></div>
+</article>
 <article class="card" id="template-meter"><h2>Meter <code>meter</code></h2>
 <p>Passes the sound on unchanged and reports its peak, RMS, integrated loudness, crest factor and clipped samples as text (the report output; ample build prints it).</p>
 <p><span class="badge">version 1.0</span> <span class="badge">Effects</span> <span class="badge">provisional since 1.0</span></p>

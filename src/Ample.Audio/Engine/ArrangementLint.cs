@@ -10,7 +10,11 @@ namespace Ample.Audio.Engine;
 /// </summary>
 public static class ArrangementLint
 {
-    private static readonly HashSet<string> SoundTypes = new(StringComparer.Ordinal) { "drums", "bass", "piano", "guitar", "sampler", "sequencer", "synth", "click", "choir", "ace-music", "ai-voice", "ambience", "gm", "import-audio", "midi-render", "scratch", "rewind" };
+    private static readonly HashSet<string> SoundTypes = new(StringComparer.Ordinal)
+    {
+        "drums", "bass", "piano", "guitar", "sampler", "mda-piano", "sequencer", "synth", "click", "choir", "ace-music", "ai-voice", "ambience", "gm",
+        "import-audio", "midi-render", "scratch", "rewind",
+    };
     private static readonly HashSet<string> HarmonyTypes = new(StringComparer.Ordinal) { "piano", "guitar", "synth", "choir" };
 
     /// <summary>Looks at one parsed song.</summary>

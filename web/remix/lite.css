@@ -134,36 +134,25 @@ dialog input[type="text"] { width: 100%; box-sizing: border-box; }
 #lite-toasts div { background: var(--panel2); border: 1px solid var(--line-strong); border-left: 4px solid var(--acc); padding: 8px 12px; border-radius: var(--r-s); box-shadow: var(--shadow-2); }
 #lite-toasts div.error { border-left-color: #f07178; }
 
-/* A phone: the page scrolls as a whole, the editor gets a real height, and Build & play floats at the bottom right where a thumb reaches it. */
-@media (max-width: 760px) {
-  html, body { height: auto; }
-  body { display: block; font-size: 15px; }
-  body { padding-bottom: 84px; }
-  #lite-bar { gap: 6px; padding: 6px 8px; }
-  #lite-build { position: fixed; right: 12px; bottom: 12px; z-index: 6; padding: 14px 22px; font-size: 17px; border-radius: 28px; box-shadow: 0 4px 16px rgba(0, 0, 0, .55); }
-  #lite-cancel { position: fixed; left: 12px; bottom: 12px; z-index: 6; padding: 14px 20px; font-size: 16px; border-radius: 28px; background: var(--panel2); box-shadow: 0 4px 16px rgba(0, 0, 0, .55); }
-  #lite-bar button, #lite-bar select { min-height: 40px; }
+/* A phone, upright or on its side: the page does not scroll, the editor takes the room that is left and scrolls on its own (studio.css lays out the bars),
+   and the file browser opens as a screen of its own. */
+@media (max-width: 760px), (min-width: 761px) and (max-height: 500px) {
+  body { font-size: 15px; }
   .lite-export-menu { min-width: min(260px, calc(100vw - 24px)); }
-  /* the round suggestions button sits at the top right of the text: Build and play floats over the bottom right */
+  /* the round suggestions button sits at the top right of the text */
   .lite-suggest { top: 10px; bottom: auto; }
   #lite-status:empty { display: none; }
-  #lite-main { display: block; }
-  #lite-files { max-height: none; border-right: 0; border-bottom: 1px solid var(--line); }
-  #lite-files #lite-tree { display: none; }
+  #lite-main { display: flex; flex-direction: column; }
+  #lite-files { display: none; }
   body.lite-files-open #lite-files { position: fixed; inset: 10px; z-index: 30; display: flex; flex-direction: column; border: 1px solid var(--line); border-radius: 14px; background: var(--panel); box-shadow: 0 0 0 100vmax rgba(0, 0, 0, .6); overflow: hidden; }
   body.lite-files-open #lite-files #lite-tree { display: block; flex: 1; min-height: 0; overflow: auto; padding: 4px 6px 12px; }
   body.lite-files-open #lite-files .lite-row { padding-top: 11px; padding-bottom: 11px; font-size: 16px; }
   body.lite-files-open #lite-usage { display: block; padding: 0 12px 8px; }
   body.lite-files-open #lite-files-close { margin: 4px 8px 8px; padding: 10px; font-size: 15px; }
+  .lite-files-bar button, .lite-files-bar .button { min-width: 44px; min-height: 44px; }
   #lite-usage { display: none; }
-  #lite-work { display: block; }
-  #lite-filebar { flex-wrap: wrap; gap: 6px; }
-  #lite-filename { flex: 1 1 100%; font-weight: 600; overflow-wrap: anywhere; }
-  #lite-filebar button { padding: 5px 9px; font-size: 13px; white-space: nowrap; }
-  #lite-filebar .lite-gap { display: none; }
-  #lite-editor { height: 58vh; min-height: 300px; flex: none; }
-  #lite-foot { display: block; }
-  #lite-foot section { max-height: 24vh; }
+  #lite-work { flex: 1 1 auto; min-height: 0; }
+  #lite-editor { flex: 1 1 auto; min-height: 0; }
   }
 
 /* the window of a shared link */
@@ -318,7 +307,10 @@ label.lite-icon { cursor: pointer; box-sizing: border-box; }
 
 /* the controls that only a phone needs (the file browser opens as a screen of its own there) */
 .lite-phone-only { display: none !important; }
-@media (max-width: 760px) { #lite-files-toggle.lite-phone-only { display: inline-flex !important; } body.lite-files-open #lite-files-close.lite-phone-only { display: block !important; } }
+@media (max-width: 760px), (min-width: 761px) and (max-height: 500px) {
+  #lite-files-toggle.lite-phone-only { display: inline-flex !important; }
+  body.lite-files-open #lite-files-close.lite-phone-only { display: block !important; }
+}
 
 .lite-suggest { position: absolute; right: 14px; bottom: 12px; z-index: 5; width: 36px; height: 36px; display: inline-flex; align-items: center; justify-content: center; padding: 0; border-radius: 50%; border: 1px solid var(--line); background: var(--panel2); color: var(--dim); cursor: pointer; opacity: .85; }
 .lite-suggest[hidden] { display: none; }

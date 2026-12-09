@@ -1,7 +1,7 @@
 import { StreamLanguage, HighlightStyle, forceParsing, indentUnit, syntaxHighlighting, syntaxTreeAvailable } from '@codemirror/language';
 import { tags, Tag } from '@lezer/highlight';
 import { EditorState, Compartment, StateEffect, StateField } from '@codemirror/state';
-import { defaultKeymap, history, historyKeymap, indentWithTab } from '@codemirror/commands';
+import { defaultKeymap, history, historyKeymap, indentMore, indentWithTab, undo } from '@codemirror/commands';
 import { highlightSelectionMatches, search, searchKeymap } from '@codemirror/search';
 import { Decoration, EditorView, GutterMarker, WidgetType, gutter, keymap } from '@codemirror/view';
 import tokens from '../../spec/tokens.json';
@@ -227,6 +227,35 @@ const lineGutter = (mirror) => gutter({
   domEventHandlers: { mousedown: (view, line) => { mirror.onGutterClick?.(view.state.doc.lineAt(line.from).number - 1); return false; } },
 });
 
+// The compact form of the same column (Remix on a phone): the number alone, right-aligned in a column as wide as the longest number (two digits at least),
+// and the mark of a problem as a small dot in front of it (class ag-<kind>), so the number never moves.
+class CompactLabel extends GutterMarker {
+  constructor(number, kind) { super(); this.number = number; this.kind = kind; }
+  eq(other) { return other.number === this.number && other.kind === this.kind; }
+  toDOM() {
+    const box = document.createElement('span');
+    const dot = document.createElement('span');
+    dot.className = `cm-ample-dot ag-${this.kind}`;
+    const number = document.createElement('span');
+    number.className = 'cm-ample-num';
+    number.textContent = this.number;
+    box.append(dot, number);
+    return box;
+  }
+}
+const digitsOf = (lines) => '9'.repeat(Math.max(2, String(lines).length));
+const compactLineGutter = (mirror) => gutter({
+  class: 'cm-ample-gutter cm-ample-gutter-compact',
+  lineMarker(view, line) {
+    const n = view.state.doc.lineAt(line.from).number, g = view.state.field(gutterField);
+    return new CompactLabel(String(n), g.notes.includes(n) ? 'note' : g.marks[n] || 'plain');
+  },
+  lineMarkerChange: (update) => update.docChanged || update.transactions.some((tr) => tr.effects.some((effect) => effect.is(setGutter))),
+  initialSpacer: (view) => new CompactLabel(digitsOf(view.state.doc.lines), 'plain'),
+  updateSpacer: (spacer, update) => (spacer.number.length === digitsOf(update.state.doc.lines).length ? spacer : new CompactLabel(digitsOf(update.state.doc.lines), 'plain')),
+  domEventHandlers: { mousedown: (view, line) => { mirror.onGutterClick?.(view.state.doc.lineAt(line.from).number - 1); return false; } },
+});
+
 // The note view of the page (web/app/note-view.js): hint chips after notes, folded notes lines and the action controls of a line. View only: the
 // text is never changed by these; a click is handed to the page (mirror.onFoldClick, mirror.onLineControl).
 const setNoteView = StateEffect.define();
@@ -310,11 +339,11 @@ const controlGutter = (mirror, field) => gutter({
 export function createAmpleEditor(host, mirror, initialText) {
   const noteView = noteViewField(mirror);
   const quickActions = () => { if (!mirror.onQuickActions) return false; mirror.onQuickActions(); return true; };
-  const editable = new Compartment();
+  const editable = new Compartment(), wrapping = new Compartment(), numbers = new Compartment();
   let parseFrame = 0;
   const view = new EditorView({
     state: EditorState.create({ doc: initialText, extensions: [
-      ampleMode, ampleColors, marksField, gutterField, lineGutter(mirror), noteView, controlGutter(mirror, noteView), history(), indentUnit.of('  '), keymap.of([{ key: 'Alt-Enter', run: quickActions }, { key: 'Mod-.', run: quickActions }, indentWithTab, ...searchKeymap, ...defaultKeymap, ...historyKeymap]), search({ top: true }), highlightSelectionMatches(),
+      ampleMode, ampleColors, marksField, gutterField, numbers.of(lineGutter(mirror)), noteView, controlGutter(mirror, noteView), history(), indentUnit.of('  '), keymap.of([{ key: 'Alt-Enter', run: quickActions }, { key: 'Mod-.', run: quickActions }, indentWithTab, ...searchKeymap, ...defaultKeymap, ...historyKeymap]), search({ top: true }), highlightSelectionMatches(),
       EditorView.updateListener.of(({ docChanged, viewportChanged, selectionSet, geometryChanged, view: updatedView }) => {
         if (selectionSet) updatedView.dom.onselectionchange?.();
         if (docChanged || geometryChanged) mirror.onViewChange?.(docChanged);
@@ -323,6 +352,7 @@ export function createAmpleEditor(host, mirror, initialText) {
         parseFrame = requestAnimationFrame(() => { parseFrame = 0; if (updatedView.dom.isConnected) forceParsing(updatedView, updatedView.viewport.to, 16); });
       }),
       editable.of(EditorView.editable.of(true)),
+      wrapping.of([]),
       EditorView.theme({
         '&': { height: '100%', backgroundColor: 'transparent', color: 'var(--text)' },
         '.cm-scroller': { overflow: 'auto', fontFamily: 'ui-monospace, Consolas, monospace', fontSize: 'var(--se-font-size, 12px)', lineHeight: 'var(--se-line-height, 18px)', tabSize: '2' },
@@ -393,6 +423,13 @@ export function createAmpleEditor(host, mirror, initialText) {
   };
   Object.defineProperties(mirror, props);
   mirror.focus = () => view.focus();
+  // long lines wrap at the edge of the editor (the Remix "Wrap lines" choice); off is the default
+  // the Tab key and Undo, for the key row of a phone (web/remix/remix-compact.js)
+  mirror.indent = () => indentMore(view);
+  mirror.undo = () => undo(view);
+  mirror.setWrap = (on) => view.dispatch({ effects: wrapping.reconfigure(on ? EditorView.lineWrapping : []) });
+  // the compact line number column of Remix on a phone, or the usual one (the default)
+  mirror.setCompactGutter = (on) => view.dispatch({ effects: numbers.reconfigure(on ? compactLineGutter(mirror) : lineGutter(mirror)) });
   mirror.setMarks = (ranges) => { const length = view.state.doc.length; view.dispatch({ effects: setMarks.of(ranges.map((r) => ({ ...r, from: Math.max(0, Math.min(r.from, length)), to: Math.max(0, Math.min(r.to, length)) }))) }); };
   mirror.addEventListener = (type, listener, options) => (type === 'blur' ? view.contentDOM : cmDom).addEventListener(type, listener, options);
   // the place of the text: the box of the editor without its gutter (the page works out columns from the left edge of the text)

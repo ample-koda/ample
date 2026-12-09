@@ -305,6 +305,23 @@ export async function createLiteEditor(host, { isCurrent = () => true, text = ''
   return {
     getText: () => view.state.doc.toString(),
     focus: () => view.focus(),
+    /** Long lines wrap at the edge of the editor, or run on (the "Wrap lines" choice). */
+    setWrap: (on) => mirror.setWrap?.(!!on),
+    /** The compact line number column of a phone (numbers right-aligned, a dot for a problem), or the usual one. */
+    setCompactGutter: (on) => mirror.setCompactGutter?.(!!on),
+    /** What the Tab key does: the line (or the selected lines) one step further in. */
+    indent: () => mirror.indent?.(),
+    undo: () => mirror.undo?.(),
+    /** Types a pair like { } or "" over the selection, the caret between the two. */
+    insertPair(open, close) {
+      const { from, to } = view.state.selection.main;
+      view.dispatch({ changes: { from, to, insert: open + close }, selection: { anchor: from + open.length }, userEvent: 'input.type', scrollIntoView: true });
+    },
+    /** Scrolls the text so the caret line ends above the given height on the screen (the key row over the keyboard). */
+    revealCaret(bottom) {
+      const box = view.coordsAtPos(view.state.selection.main.head);
+      if (box && box.bottom > bottom - 8) view.scrollDOM.scrollTop += box.bottom - bottom + 8 + 4;
+    },
     /** Opens the list of suggestions at the caret (the button, and Ctrl+Space). */
     complete: () => scheduleCompletion(true),
     /** Underlines and gutter marks for a list of {line (1-based), col (1-based), endCol, severity}. */

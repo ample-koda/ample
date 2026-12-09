@@ -1,11 +1,11 @@
 // The Studio-style layout of Remix: menus, the hint panel, the build segment, the fold of the transport bar and the theme.
 // The logic that needs no DOM is in studio.mjs (and tested there); this file only wires the elements of index.html.
-import { FOLD_ORDER, PANEL_KEY, THEME_KEY, clampPanel, firstLine, fillPercent, foldCount, hintFrom, runText, themeOf } from './studio.mjs';
+import { COMPACT_QUERY, FOLD_ORDER, PANEL_KEY, PHONE_QUERY, THEME_KEY, clampPanel, firstLine, fillPercent, foldCount, hintFrom, playLabel, runText, themeOf } from './studio.mjs';
 
 const $ = (selector, root = document) => root.querySelector(selector);
 
 /**
- * @param {{ audio: HTMLAudioElement, building: () => boolean, songName: () => string, reportLink: () => (string|null) }} host
+ * @param {{ audio: HTMLAudioElement, building: () => boolean, songName: () => string, songText?: () => string, reportLink: () => (string|null) }} host
  */
 export function createStudio(host) {
   const { audio } = host;
@@ -30,32 +30,46 @@ export function createStudio(host) {
   applyTheme(stored);
   const pickTheme = (name) => { const theme = applyTheme(name); try { localStorage.setItem(THEME_KEY, theme); } catch { /* as above */ } window.dispatchEvent(new Event('resize')); };
 
-  // ---- on a phone the Listen button and its picker sit in the bar; the status of Listen goes to the hint panel
+  // ---- on a phone (upright or on its side) Listen is the Live choice of the bar (remix-compact.js), the bars of Live sit next to it,
+  // and the status of Listen goes to the hint panel
   const listenRow = $('#lite-listen'), listenZone = $('#rx-listenzone'), listenStatus = $('#lite-listen-status');
-  const listenParts = ['#lite-listen-play', '#lite-listen-target', '#lite-listen-range'].map((selector) => $(selector));
-  const phoneQuery = matchMedia('(max-width: 760px)');
-  const listenNote = () => (phoneQuery.matches ? listenStatus.textContent : '');
+  const listenRange = $('#lite-listen-range'), listenStatusParent = listenStatus.parentElement;
+  const phoneQuery = matchMedia(COMPACT_QUERY);
+  // only while Live listens: "Stopped" says nothing that the Live choice does not show already
+  const listenNote = () => (phoneQuery.matches && $('#lite-listen-play')?.getAttribute('aria-pressed') === 'true' ? listenStatus.textContent : '');
   const placeListen = () => {
-    if (phoneQuery.matches) for (const part of listenParts) listenZone.append(part);
-    else for (const part of listenParts) listenRow.insertBefore(part, listenStatus);
+    if (phoneQuery.matches) document.getElementById('rx-rangerow')?.append(listenRange);   // a row of its own under the play row
+    else listenStatusParent.insertBefore(listenRange, listenStatus);
     listenZone.hidden = !phoneQuery.matches || listenRow.hidden;
     render();
   };
   // ---- the run state, the build segment and the hint panel
+  const livePlays = () => document.getElementById('lite-listen')?.dataset.playing === 'true';
   const playing = () => !audio.paused && !audio.ended;
   const paused = () => audio.paused && !audio.ended && audio.currentTime > 0;
-  const state = () => runText({ building: host.building(), progress, starting, playing: playing(), paused: paused(), note: host.status() || listenNote(), builtIn: host.builtIn() });
+  const hasSound = () => !!(audio.currentSrc || audio.src);
+  const length = () => (hasSound() && Number.isFinite(audio.duration) ? audio.duration : 0);
+  const state = () => runText({
+    building: host.building(), progress, starting, playing: playing(), paused: paused(), note: host.status() || listenNote(), builtIn: host.builtIn(),
+    length: length(), song: host.songText?.() ?? '',
+  });
+  const playText = $('#rx-play-label'), hintPanel = $('#rx-hint'), buildButton = $('#lite-build');
   const render = () => {
     const building = host.building();
     segment.dataset.state = starting ? 'starting' : building ? 'building' : 'idle';
     segment.style.setProperty('--rx-fill', fillPercent(progress));
     songLabel.textContent = host.songName() || 'AMPLE Remix';
-    hintLine.textContent = hovered || state();
+    const now = state();
+    hintLine.textContent = hovered || now;
+    hintPanel.dataset.state = /^Ready/.test(now) ? 'ready' : /^Not built/.test(now) ? 'idle' : 'busy';
+    // the big button of a phone says what a press does: build, play or pause (the build segment is not shown there)
+    if (playText) playText.textContent = playLabel({ building, progress, playing: playing(), live: livePlays(), fresh: buildButton?.dataset.fresh === '1' && hasSound() });
   };
   audio.addEventListener('playing', () => { starting = false; render(); });
-  for (const type of ['pause', 'ended', 'emptied']) audio.addEventListener(type, render);
+  for (const type of ['pause', 'ended', 'emptied', 'durationchange', 'loadedmetadata']) audio.addEventListener(type, render);
 
-  const hover = (event) => { hovered = hintFrom(event.target, null); render(); };
+  // a phone has no hover: a tap would put the help of a button where the state of the song belongs
+  const hover = (event) => { if (phoneQuery.matches) return; hovered = hintFrom(event.target, null); render(); };
   document.addEventListener('mouseover', hover);
   document.addEventListener('focusin', hover);
   document.addEventListener('mouseleave', () => { hovered = ''; render(); });
@@ -113,7 +127,7 @@ export function createStudio(host) {
   // moving along the bar with the arrow keys while a menu is open
   bar.ownerDocument.querySelector('#lite-bar')?.addEventListener('keydown', (event) => {
     if (event.key !== 'ArrowLeft' && event.key !== 'ArrowRight') return;
-    const order = menus.filter((menu) => buttonOf(menu) && $('.rx-drop', menu));
+    const order = menus.filter((menu) => buttonOf(menu) && $('.rx-drop', menu) && menu.closest('#lite-bar'));
     const current = order.findIndex((menu) => !$('.rx-drop', menu).hidden);
     if (current < 0) return;
     event.preventDefault();
@@ -135,7 +149,7 @@ export function createStudio(host) {
   // ---- the fold: views, then toggles, then the meter go into the » menu when the bar is too narrow
   const more = $('#rx-more-wrap'), moreMenu = $('#rx-more-menu');
   const zone = (name) => $(`[data-fold="${name}"]`, bar);
-  const phone = matchMedia('(max-width: 760px)');
+  const phone = matchMedia(PHONE_QUERY);
   let folded = 0;
   function fillMore() {
     moreMenu.textContent = '';

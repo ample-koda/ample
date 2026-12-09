@@ -360,6 +360,7 @@ public sealed class BuildEngine(Takebank bank, SpecData spec, Guid projectId, st
     private static readonly HashSet<string> SeedFree = new(StringComparer.Ordinal)
     {
         "midi-clip", "midi", "midi-render", "mixer", "bus", "master", "group", "lyrics", "mood-scene", "splitter", "synth", "click", "import-audio", "sampler", "send", "volume", "duck", "scratch", "pan", "fade", "crossfade", "sequencer",
+        "mda-piano",
     };
 
     /// <summary>Gets whether a block type never reads its seed (the plan then carries seed 0, whatever the master seed is).</summary>

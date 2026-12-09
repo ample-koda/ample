@@ -35,8 +35,11 @@ export const hintFrom = (start, root) => {
   return '';
 };
 
-/** The run state of the page as a short text: Ready, Building · 52 %, Starting, Playing or Paused. */
-export const runText = ({ building = false, progress = null, starting = false, playing = false, paused = false, note = '', builtIn = '' } = {}) => {
+/**
+ * The run state of the page as a short text: Not built, Ready · 1:22, Building · 52 %, Starting, Playing or Paused.
+ * length: the seconds of the sound that was built (0: none); song: the text of the song, for its tempo and meter while nothing is built.
+ */
+export const runText = ({ building = false, progress = null, starting = false, playing = false, paused = false, note = '', builtIn = '', length = 0, song = '' } = {}) => {
   const built = builtIn ? ` · built in ${builtIn} s` : '';
   if (starting) return 'Starting';
   if (building) return Number.isFinite(progress) && progress > 0 ? `Building · ${Math.round(Math.min(1, progress) * 100)} %` : 'Building';
@@ -44,7 +47,9 @@ export const runText = ({ building = false, progress = null, starting = false, p
   if (paused) return `Paused${built}`;
   // a message of the page (the build did not work, a click is needed) shows while nothing runs; the old progress lines of a build do not
   if (note && !/^(Building|Sending|Waiting|Playing|Paused|Ready)/.test(note)) return note;
-  return `Ready${built}`;
+  if (Number.isFinite(length) && length > 0) return `Ready · ${clock(length)}`;
+  const facts = songFacts(song);
+  return ['Not built', facts.tempo && `${facts.tempo} BPM`, facts.meter].filter(Boolean).join(' · ');
 };
 
 /** m:ss.mmm for the display (seconds may be NaN or negative: 0:00.000). */
@@ -60,14 +65,8 @@ export const clock = (seconds) => {
   return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`;
 };
 
-/** The second line of the display: the length, and the tempo and meter when the song writes them (composition "x" { tempo 96  meter 3/4 }). */
-export const lcdInfo = (length, songText) => {
-  const parts = [`of ${clock(length)}`];
-  const facts = songFacts(songText);
-  if (facts.tempo) parts.push(`${facts.tempo} BPM`);
-  if (facts.meter) parts.push(facts.meter);
-  return parts.join(' · ');
-};
+/** The second line of the display: the length of the sound, or a dash when nothing is built (the tempo is in the status line). */
+export const lcdInfo = (length) => (Number.isFinite(length) && length > 0 ? `/ ${lcdTime(length)}` : '/ —');
 
 /** Tempo and meter from the composition line of a song; null for what it does not write. */
 export const songFacts = (text) => {
@@ -76,6 +75,19 @@ export const songFacts = (text) => {
   const meter = /\bmeter\s+(\d+\/\d+)/.exec(head)?.[1] ?? null;
   return { tempo, meter };
 };
+
+/** What the big play button of a phone says: what a press does now. fresh: the sound that was built is still the song (a press plays it). */
+export const playLabel = ({ building = false, progress = null, playing = false, fresh = false, live = false } = {}) => {
+  if (building) return Number.isFinite(progress) && progress > 0 ? `Building · ${Math.round(Math.min(1, progress) * 100)} %` : 'Building';
+  if (live) return 'Stop';   // the loop of Live has no pause
+  if (playing) return 'Pause';
+  return fresh ? 'Play' : 'Build & play';
+};
+
+/** A phone held upright, a phone on its side, and either of them (the compact layouts of index.html; the same numbers as studio.css and lite.css). */
+export const PHONE_QUERY = '(max-width: 760px)';
+export const SHORT_QUERY = '(min-width: 761px) and (max-height: 500px)';
+export const COMPACT_QUERY = `${PHONE_QUERY}, ${SHORT_QUERY}`;
 
 /** The zones of the transport bar that fold into the » menu, in this order. */
 export const FOLD_ORDER = ['views', 'toggles', 'meter'];

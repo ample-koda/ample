@@ -296,7 +296,7 @@ test('the note about unsealed components is not listed, and the list says why', 
   await expect(page.locator('#lite-problems .lite-hidden-note')).toContainText('sealing is for components that are shared');
   await expect(page.locator('#lite-problems')).not.toContainText('is not sealed');
   // the demo is an ample 1 song: the note that it can be migrated (AMP1133) is listed, and nothing else
-  await expect(page.locator('#lite-problem-count')).toHaveText('0 errors, 1 other');
+  await expect(page.locator('#lite-problem-count')).toHaveText('1 note');
   await expect(page.locator('#lite-problems')).toContainText('AMP1133');
 });
 

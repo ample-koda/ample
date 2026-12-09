@@ -755,6 +755,32 @@
       "$0"
     ]
   },
+  "mda Piano": {
+    "prefix": [
+      "mda-piano"
+    ],
+    "description": "The mda Piano of Paul Kellett (MIT), ported sample for sample: fifteen looped piano waves at 22050 Hz with a decay envelope, a muffle filter and a stereo simulator. Needs notes; gives stereo audio. The defaults are the original's preset \"mda Piano\".",
+    "body": [
+      "mda-piano ${1:mda-piano} {",
+      "  enabled ${2:on}",
+      "  decay ${3:50 %}",
+      "  release ${4:50 %}",
+      "  hardness ${5:50 %}",
+      "  velocity-hardness ${6:50 %}",
+      "  muffle ${7:80.3 %}",
+      "  velocity-muffle ${8:25.1 %}",
+      "  sensitivity ${9:37.6 %}",
+      "  width ${10:50 %}",
+      "  polyphony ${11:33 %}",
+      "  tune ${12:0 cents}",
+      "  detune ${13:24.6 %}",
+      "  stretch ${14:50 %}",
+      "  rounding ${15:truncate}",
+      "  gain ${16:0 dB}",
+      "}",
+      "$0"
+    ]
+  },
   "Meter": {
     "prefix": [
       "meter"

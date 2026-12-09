@@ -84,6 +84,9 @@ public static class BlockUnits
             ("smooth", "ms")),
             ["master"] = Of(
             ("limiter", "dB")),
+            ["mda-piano"] = Of(
+            ("decay", "%"), ("release", "%"), ("hardness", "%"), ("velocity-hardness", "%"), ("muffle", "%"), ("velocity-muffle", "%"),
+            ("sensitivity", "%"), ("width", "%"), ("polyphony", "%"), ("tune", "cents"), ("detune", "%"), ("stretch", "%"), ("gain", "dB")),
             ["midi-render"] = Of(
             ("gain", "dB")),
             ["midi"] = Of(

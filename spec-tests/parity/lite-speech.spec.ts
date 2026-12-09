@@ -67,6 +67,7 @@ test('Listen in Remix lights the word that sounds in the text of the speech bloc
   await fresh(page);
   await useDemo(page, 'speech-hello');
   await page.click('#lite-listen-play');
+  await page.click('#rx-play');   // Listen is on: Play starts the loop
   await expect(page.locator('#lite-listen-status')).toContainText('hearing build', { timeout: 60000 });
   const seen = new Set<string>();
   await expect.poll(async () => {

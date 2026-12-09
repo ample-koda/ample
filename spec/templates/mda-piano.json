@@ -1,0 +1,191 @@
+{
+  "id": "mda-piano",
+  "title": "mda Piano",
+  "category": "Instruments",
+  "class": "stable",
+  "version": "1.0",
+  "dynamic": false,
+  "pulse": {
+    "realtimeClass": [
+      "history"
+    ],
+    "note": "no twin listed in StreamingInstruments.Types; same state needs as the other instruments"
+  },
+  "clientPreview": false,
+  "plugin": null,
+  "description": "The mda Piano of Paul Kellett (MIT), ported sample for sample: fifteen looped piano waves at 22050 Hz with a decay envelope, a muffle filter and a stereo simulator. Needs notes; gives stereo audio. The defaults are the original's preset \"mda Piano\".",
+  "inputs": [
+    {
+      "name": "notes",
+      "type": "midi",
+      "required": true
+    }
+  ],
+  "outputs": [
+    {
+      "name": "audio",
+      "type": "audio"
+    }
+  ],
+  "parameters": [
+    {
+      "name": "enabled",
+      "type": "text",
+      "default": "on",
+      "kind": "choice",
+      "options": [
+        "on",
+        "off"
+      ],
+      "doc": "Off makes silence."
+    },
+    {
+      "name": "decay",
+      "type": "text",
+      "default": "50 %",
+      "kind": "number",
+      "unit": "%",
+      "min": 0,
+      "max": 100,
+      "doc": "Envelope Decay: how fast a held note dies away. Higher is longer."
+    },
+    {
+      "name": "release",
+      "type": "text",
+      "default": "50 %",
+      "kind": "number",
+      "unit": "%",
+      "min": 0,
+      "max": 100,
+      "doc": "Envelope Release: how fast a note dies after it ends (notes below 94). Higher is longer."
+    },
+    {
+      "name": "hardness",
+      "type": "text",
+      "default": "50 %",
+      "kind": "number",
+      "unit": "%",
+      "min": 0,
+      "max": 100,
+      "doc": "Hardness Offset: plays the wave of a lower (harder) or higher (softer) key group, in 12 steps; 50 % is the note's own group."
+    },
+    {
+      "name": "velocity-hardness",
+      "type": "text",
+      "default": "50 %",
+      "kind": "number",
+      "unit": "%",
+      "min": 0,
+      "max": 100,
+      "doc": "Velocity to Hardness: how much a harder touch above velocity 40 moves to a harder wave."
+    },
+    {
+      "name": "muffle",
+      "type": "text",
+      "default": "80.3 %",
+      "kind": "number",
+      "unit": "%",
+      "min": 0,
+      "max": 100,
+      "doc": "Muffling Filter: the cutoff of the one-pole low pass; higher is brighter."
+    },
+    {
+      "name": "velocity-muffle",
+      "type": "text",
+      "default": "25.1 %",
+      "kind": "number",
+      "unit": "%",
+      "min": 0,
+      "max": 100,
+      "doc": "Velocity to Muffling: how much velocity opens the filter."
+    },
+    {
+      "name": "sensitivity",
+      "type": "text",
+      "default": "37.6 %",
+      "kind": "number",
+      "unit": "%",
+      "min": 0,
+      "max": 100,
+      "doc": "Velocity Sensitivity: how much louder a harder touch is."
+    },
+    {
+      "name": "width",
+      "type": "text",
+      "default": "50 %",
+      "kind": "number",
+      "unit": "%",
+      "min": 0,
+      "max": 100,
+      "doc": "Stereo Width: the pan spread by note and the comb stereo simulator."
+    },
+    {
+      "name": "polyphony",
+      "type": "text",
+      "default": "33 %",
+      "kind": "number",
+      "unit": "%",
+      "min": 0,
+      "max": 100,
+      "doc": "Polyphony: 8 voices at 0 %, 32 at 100 %; the quietest voice is taken when more notes sound."
+    },
+    {
+      "name": "tune",
+      "type": "text",
+      "default": "0 cents",
+      "kind": "number",
+      "unit": "cents",
+      "min": -50,
+      "max": 50,
+      "doc": "Fine Tuning."
+    },
+    {
+      "name": "detune",
+      "type": "text",
+      "default": "24.6 %",
+      "kind": "number",
+      "unit": "%",
+      "min": 0,
+      "max": 100,
+      "doc": "Random Detuning: a fixed detune per note (the same every time), up to 50 cents at 100 %."
+    },
+    {
+      "name": "stretch",
+      "type": "text",
+      "default": "50 %",
+      "kind": "number",
+      "unit": "%",
+      "min": 0,
+      "max": 100,
+      "doc": "Stretch Tuning above middle C; 50 % is none, 0 % and 100 % stretch down or up."
+    },
+    {
+      "name": "rounding",
+      "type": "text",
+      "default": "truncate",
+      "kind": "choice",
+      "options": [
+        "truncate",
+        "nearest"
+      ],
+      "doc": "How the original's float values become whole numbers (the playback step, hardness, polyphony). truncate: as the C source. nearest: as builds that round to nearest; the step then differs by up to 0.05 cents."
+    },
+    {
+      "name": "gain",
+      "type": "text",
+      "default": "0 dB",
+      "kind": "number",
+      "unit": "dB",
+      "min": -36,
+      "max": 24,
+      "doc": "Output level."
+    }
+  ],
+  "innerGraph": null,
+  "status": "provisional",
+  "since": "1.0",
+  "example": "composition \"mda Piano\" { ample 2  tempo 100  master-seed 1 }\n\nmidi-clip melody {\n  notes \"1:0:1:60:100 1:1:1:64:90 1:2:2:67:110\"\n  bars 2\n}\n\nmda-piano keys {\n  from melody.notes -> notes\n  decay 50 %\n  muffle 78.4 %\n  width 50 %\n}\n\nmaster output {\n  from keys.audio -> audio\n}\n",
+  "needs": [],
+  "soundSource": true,
+  "strictChoices": true
+}

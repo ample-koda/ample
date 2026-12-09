@@ -21,7 +21,7 @@ test('the hint panel follows the mouse and the focus, and falls back to the run 
   await page.setViewportSize({ width: 1440, height: 900 });
   await open(page);
   await expect(page.locator('#rx-hint')).toHaveAttribute('aria-hidden', 'true');
-  await expect(hint(page)).toHaveText('Ready');
+  await expect(hint(page)).toHaveText(/^Not built/);
   await page.hover('#lite-stop');
   await expect(hint(page)).toHaveText('Stop the sound');
   await page.hover('#rx-play');
@@ -30,9 +30,9 @@ test('the hint panel follows the mouse and the focus, and falls back to the run 
   await expect(hint(page)).toHaveText('Loop: play the sound again and again');
   await page.mouse.move(700, 500);
   await page.mouse.move(701, 505);
-  await expect(hint(page)).toHaveText('Ready');
+  await expect(hint(page)).toHaveText(/^Not built/);
   await page.focus('#rx-view-notes, #lite-demos-btn');
-  await expect(hint(page)).not.toHaveText('Ready');
+  await expect(hint(page)).not.toHaveText(/^Not built/);
   await expect(page.locator('#rx-song')).not.toHaveText('');
 });
 
@@ -117,11 +117,11 @@ test('the build segment fills with the progress of the build and the hint says w
   await page.mouse.click(box.x + box.width * 0.8, box.y + box.height / 2);
   const after = await page.evaluate(() => (document.querySelector('#lite-output') as HTMLAudioElement).currentTime);
   expect(after).toBeGreaterThan(before + 1);
-  await expect(page.locator('#rx-lcd-info')).toContainText('BPM');
+  await expect(page.locator('#rx-lcd-info')).toHaveText(/^\/ \d+:\d\d\.\d{3}$/);   // the length; the tempo is in the status line before a build
   await expect(page.locator('#rx-download')).toBeEnabled();
   await page.click('#lite-stop');
   await page.mouse.move(700, 505);
-  await expect(hint(page)).toHaveText(/^Ready/);
+  await expect(hint(page)).toHaveText(/^Ready \u00b7 \d+:\d\d$/);
 });
 
 test('the Not saved pill is short, with the full text in its tooltip', async ({ page }) => {
@@ -170,13 +170,14 @@ test('the transport bar never overflows at 900, 1280 and 1600 px, and zones fold
   }
 });
 
-test('a phone: the bar wraps, the file tree is collapsed and nothing runs past the edge', async ({ page }) => {
+test('a phone: the file tree is collapsed, the menus are behind ⋯ and nothing runs past the edge', async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
   await open(page);
   expect((await overflow(page)).page).toBeLessThanOrEqual(0);
   await expect(page.locator('#lite-tree')).toBeHidden();
-  await expect(page.locator('#lite-files-toggle')).toBeVisible();
-  for (const id of ['#rx-play', '#lite-stop', '#rx-time', '#lite-build', '#rx-logo', '#rx-file-btn', '#lite-demos-btn', '#lite-export-btn']) {
+  await expect(page.locator('#rx-files-btn')).toBeVisible();
+  await page.click('#rx-phone-menu');
+  for (const id of ['#rx-play', '#lite-stop', '#rx-time', '#rx-logo', '#rx-file-btn', '#lite-demos-btn', '#lite-export-btn']) {
     const box = await page.locator(id).boundingBox();
     expect(box, id).not.toBeNull();
     expect(box!.x + box!.width, `${id} is inside the screen`).toBeLessThanOrEqual(391);
@@ -188,81 +189,75 @@ test('a phone: the bar wraps, the file tree is collapsed and nothing runs past t
 });
 
 for (const [width, height] of [[390, 844], [360, 640]]) {
-  test(`a phone ${width}x${height}: the floating Build button is whole, covers nothing, and its label has room for descenders`, async ({ page }) => {
+  test(`a phone ${width}x${height}: the big play button is whole, nothing floats over the editor, and its label has room for descenders`, async ({ page }) => {
     await page.setViewportSize({ width, height });
     await open(page);
-    const button = page.locator('#lite-build');
-    const inside = async () => {
-      const box = (await button.boundingBox())!;
-      expect(box.x, 'left').toBeGreaterThanOrEqual(0);
-      expect(box.y, 'top').toBeGreaterThanOrEqual(0);
-      expect(box.x + box.width, 'right').toBeLessThanOrEqual(width);
-      expect(box.y + box.height, 'bottom').toBeLessThanOrEqual(height - 12 + 0.5);
-      return box;
-    };
-    await inside();
-    // the label is not clipped: no fixed height smaller than its text, and a roomy line height; checked with descenders and accents
-    const clip = await button.evaluate((element) => {
+    const button = page.locator('#rx-play');
+    const box = (await button.boundingBox())!;
+    expect(box.x, 'left').toBeGreaterThanOrEqual(0);
+    expect(box.x + box.width, 'right').toBeLessThanOrEqual(width);
+    expect(box.height).toBeGreaterThanOrEqual(55.5);
+    await expect(page.locator('#lite-build')).toBeHidden();
+    const clip = await page.locator('#rx-play-label').evaluate((element) => {
       const real = element.textContent;
       element.textContent = 'Agjpqy \u00c9\u00c5';
-      const style = getComputedStyle(element);
-      const result = {
-        clipped: element.scrollHeight > element.clientHeight + 1,
-        ratio: parseFloat(style.lineHeight) / parseFloat(style.fontSize),
-        padding: parseFloat(style.paddingTop) + parseFloat(style.paddingBottom),
-        height: element.clientHeight,
-      };
+      const style = getComputedStyle(element), button = element.parentElement!.getBoundingClientRect(), range = document.createRange();
+      range.selectNodeContents(element);
+      const text = range.getBoundingClientRect();
+      const result = { inside: text.top >= button.top && text.bottom <= button.bottom, ratio: parseFloat(style.lineHeight) / parseFloat(style.fontSize) };
       element.textContent = real;
       return result;
     });
-    expect(clip.clipped).toBe(false);
+    expect(clip.inside).toBe(true);
     expect(clip.ratio).toBeGreaterThanOrEqual(1.2);
-    expect(clip.height).toBeGreaterThanOrEqual(40);
-    // the end of the page stays above the button, and the last line of the editor can be scrolled to without the button on it
-    await page.evaluate(() => window.scrollTo(0, document.body.scrollHeight));
-    const foot = (await page.locator('#lite-foot').boundingBox())!;
-    const floating = (await button.boundingBox())!;
-    expect(foot.y + foot.height, 'the console ends above the button').toBeLessThanOrEqual(floating.y + 0.5);
-    await page.locator('#lite-editor .cm-content').click();
-    await page.keyboard.press('Control+End');
-    const last = page.locator('#lite-editor .cm-line').last();
-    await last.scrollIntoViewIfNeeded();
-    await page.evaluate(() => { const line = [...document.querySelectorAll('#lite-editor .cm-line')].pop()!; line.scrollIntoView({ block: 'center' }); });
-    const line = (await last.boundingBox())!;
-    const now = (await button.boundingBox())!;
-    const overlap = line.x < now.x + now.width && line.x + line.width > now.x && line.y < now.y + now.height && line.y + line.height > now.y;
-    expect(overlap, 'the last editor line is not under the button').toBe(false);
+    // the page does not scroll; the editor ends above the sound strip, which ends above the log bar
+    expect(await page.evaluate(() => document.scrollingElement!.scrollHeight - innerHeight)).toBeLessThanOrEqual(0);
+    const editor = (await page.locator('#lite-editor').boundingBox())!, strip = (await page.locator('#rx-wavestrip').boundingBox())!, tabs = (await page.locator('.lite-tabs').boundingBox())!;
+    expect(editor.y + editor.height).toBeLessThanOrEqual(strip.y + 1);
+    expect(strip.y + strip.height).toBeLessThanOrEqual(tabs.y + 1);
+    expect(tabs.y + tabs.height).toBeLessThanOrEqual(height + 0.5);
   });
 
-  test(`a phone ${width}: Listen and its picker are in the bar, the old row is hidden, a section plays, nothing is clipped`, async ({ page }) => {
+  test(`a phone ${width}: Live is a choice in the bar, the old row is hidden, bars play, nothing is clipped`, async ({ page }) => {
     await page.setViewportSize({ width, height: 800 });
     await open(page);
+    await page.click('#rx-phone-menu');
     await page.click('#lite-demos-btn');
     await page.locator('#lite-demo-list li[data-demo="pixel-quest"] button').click();
     await expect(page.locator('#lite-editor .cm-content')).toContainText('PIXEL QUEST');
     await expect(page.locator('#lite-listen')).toBeHidden();
-    await expect(page.locator('#rx-transport #lite-listen-play')).toBeVisible();
-    await expect(page.locator('#rx-transport #lite-listen-target')).toBeVisible();
-    await page.selectOption('#lite-listen-target', 'bars');
-    await expect(page.locator('#rx-transport #lite-listen-range')).toBeVisible();
-    await page.fill('#lite-listen-first', '1'); await page.locator('#lite-listen-first').dispatchEvent('change');
-    await page.fill('#lite-listen-last', '2'); await page.locator('#lite-listen-last').dispatchEvent('change');
-    await page.click('#lite-listen-play');
-    await page.mouse.move(200, 600);   // the hint shows the Listen status when the mouse is on nothing
+    await expect(page.locator('#rx-live')).toBeVisible();
+    await expect(page.locator('#rx-live')).toHaveValue('off');
+    // the range first (the inputs show once Live plays bars), then Live: bars
+    await page.evaluate(() => {
+      for (const [id, value] of [['#lite-listen-first', '1'], ['#lite-listen-last', '2']]) {
+        const input = document.querySelector(id) as HTMLInputElement;
+        input.value = value;
+        input.dispatchEvent(new Event('change'));
+      }
+    });
+    await page.selectOption('#rx-live', 'bars');
+    await expect(page.locator('#rx-rangerow #lite-listen-range'), 'the bars in a row under the play row').toBeVisible();
+    await expect(page.locator('#lite-listen-play'), 'the choice only arms Live').toHaveAttribute('aria-pressed', 'true');
+    await expect(page.locator('#lite-listen'), 'nothing plays yet').toHaveAttribute('data-playing', 'false');
+    await expect(page.locator('#lite-listen-status')).not.toContainText('building');
+    await page.click('#rx-play');
     await expect(hint(page)).toContainText('hearing build #1 (bars 1-2)', { timeout: 90000 });   // the Listen status is in the hint panel
     await expect(page.locator('#lite-listen')).toHaveAttribute('data-playing', 'true');
-    for (const id of ['#lite-listen-play', '#lite-listen-target', '#lite-listen-first', '#lite-listen-last']) {
+    await expect(page.locator('#rx-live')).toHaveValue('bars');
+    for (const id of ['#rx-live', '#lite-listen-first', '#lite-listen-last']) {
       const box = (await page.locator(id).boundingBox())!;
       expect(box.x, id).toBeGreaterThanOrEqual(0);
       expect(box.x + box.width, id).toBeLessThanOrEqual(width);
     }
     expect((await overflow(page)).page).toBeLessThanOrEqual(0);
-    await page.click('#lite-listen-play');   // Stop
-    await page.mouse.move(220, 620);
-    await expect(hint(page)).toHaveText('Stopped');
+    await page.selectOption('#rx-live', 'off');
+    await expect(page.locator('#lite-listen-play')).toHaveAttribute('aria-pressed', 'false');
+    await expect(hint(page)).not.toHaveText('Stopped');
     // on a wide window the row is back and the controls are in it
     await page.setViewportSize({ width: 1280, height: 800 });
     await expect(page.locator('#lite-listen #lite-listen-play')).toBeVisible();
+    await expect(page.locator('#lite-listen #lite-listen-range')).toBeAttached();
     await expect(page.locator('#lite-listen')).toBeVisible();
   });
 }
@@ -270,7 +265,7 @@ for (const [width, height] of [[390, 844], [360, 640]]) {
 test('a long build log scrolls inside the panel, the page does not scroll', async ({ page }) => {
   await page.setViewportSize({ width: 1600, height: 900 });
   await open(page);
-  await page.click('#lite-tab-log');
+  await expect(page.locator('#lite-tab-log')).toHaveAttribute('aria-selected', 'true');   // open already (a click on the open tab folds the panel)
   await page.evaluate(() => {
     const log = document.querySelector('#lite-log')!;
     for (let i = 0; i < 500; i++) { const line = document.createElement('div'); line.textContent = `+${i}.0 s  line ${i} Agjpqy ÉÅ`; log.append(line); }
@@ -326,12 +321,14 @@ for (const [width, height] of [[390, 844], [360, 640]]) {
       return r.width > 0 && r.height > 0 && getComputedStyle(e).visibility !== 'hidden' && (r.right > innerWidth + 0.5 || r.left < -0.5);
     }).map((e) => e.id || e.className));
     expect(bad).toEqual([]);
-    await page.click('#lite-tab-log');
+    await page.click('#lite-tab-log');   // on a phone the log is a drawer: the tab opens it
+    await expect(page.locator('#lite-log-pane')).toBeVisible();
     await page.evaluate(() => {
       const log = document.querySelector('#lite-log')!;
       for (let i = 0; i < 300; i++) { const line = document.createElement('div'); line.textContent = `line ${i}`; log.append(line); }
     });
     const pane = await page.evaluate(() => { const p = document.querySelector('#lite-log-pane') as HTMLElement; return p.scrollHeight > p.clientHeight; });
     expect(pane).toBe(true);
+    expect(await page.evaluate(() => document.scrollingElement!.scrollHeight - innerHeight), 'one scroll: the pane, not the page').toBeLessThanOrEqual(0);
   });
 }
