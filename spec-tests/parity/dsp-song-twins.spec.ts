@@ -8,7 +8,8 @@ freshServerPerTest();
 // (web/lib/dsp-vectors.json, cases with a song of the kinds synth and sampler; the other kinds have their own specs). The files a song copies into its project are handed over as bytes.
 const vectors = JSON.parse(fs.readFileSync(new URL('../../web/lib/dsp-vectors.json', import.meta.url), 'utf8'));
 const template = (name: string) => JSON.parse(fs.readFileSync(new URL(`../../spec/templates/${name}.json`, import.meta.url), 'utf8')).sections;
-const songs = Object.fromEntries(Object.entries<any>(vectors.cases).filter(([name, entry]) => entry.params.song !== undefined && ['synth', 'sampler'].includes(name.split('~')[0])).map(([name, entry]) => {
+const isTwinCase = (name: string, entry: any) => entry.params.song !== undefined && ['synth', 'sampler'].includes(name.split('~')[0]);
+const songs = Object.fromEntries(Object.entries<any>(vectors.cases).filter(([name, entry]) => isTwinCase(name, entry)).map(([name, entry]) => {
   const files = Object.fromEntries(Object.entries<string>(entry.params.copyFiles ?? {}).map(([to, from]) => [to, fs.readFileSync(new URL(`../../${from}`, import.meta.url)).toString('base64')]));
   return [name, { params: entry.params, channels: entry.channels, files }];
 }));
@@ -41,7 +42,8 @@ for (const [title, names] of groups) {
       for (const [name, entry] of Object.entries<any>(songs)) {
         const kind = name.split('~')[0], bytes = (text: string) => Uint8Array.from(atob(text), (ch) => ch.charCodeAt(0));
         const files = Object.fromEntries(Object.entries<string>(entry.files).map(([k, v]) => [k, bytes(v)]));
-        const rendered = kind === 'synth' ? renderSongSynth(entry.params.song, specs.synth, files, 44100, entry.params.bars ?? 1) : renderSongSampler(entry.params.song, specs.sampler, files, 44100, entry.params.bars ?? 1);
+        const bars = entry.params.bars ?? 1;
+        const rendered = kind === 'synth' ? renderSongSynth(entry.params.song, specs.synth, files, 44100, bars) : renderSongSampler(entry.params.song, specs.sampler, files, 44100, bars);
         let difference = 0, energy = 0;
         entry.channels.forEach((text: string, c: number) => {
           const ints = new Int16Array(bytes(text).buffer), candidate = rendered.channels[Math.min(c, rendered.channels.length - 1)];
