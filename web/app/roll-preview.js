@@ -9,12 +9,16 @@ import { cacheFile, cacheable, cachedVelocity, sampleKey, sharedSampleCache } fr
 import { renderPianoChannels } from '../lib/clientside-piano.mjs';
 import { renderBassChannels } from '../lib/clientside-bass.mjs';
 import { renderSamplerChannels } from '../lib/clientside-sampler.mjs';
+import { createSectionsKeys, rollSampler2 } from '../lib/clientside-sampler-two.mjs';
+import { stepParams } from '../lib/ample-steps.mjs';
+import { blockVersion, songVersion } from '../lib/drum-grid.mjs';
 import { transposeMidiEvents } from '../lib/clientside-midi-transpose.mjs';
 import { chordMidiEvents } from '../lib/clientside-midi-chord.mjs';
 import { quantizeMidiEvents } from '../lib/clientside-midi-quantize.mjs';
 import { humanizeMidiEvents } from '../lib/clientside-midi-humanize.mjs';
+import { strumMidiEvents } from '../lib/clientside-midi-strum.mjs';
 import { arpeggiateMidiEvents } from '../lib/clientside-midi-arpeggiator.mjs';
-import { createNoteCache, selectPreviewVoice } from '../lib/clientside-note-preview.mjs';
+import { createNoteCache, foldChannels, selectPreviewVoice } from '../lib/clientside-note-preview.mjs';
 import { previewGuitar, previewPitchedSampleSet } from './clientside-preview.js';
 import { liveAudioContext } from './live-play.js';
 import { llamaLive, llamaTweaks, onLlamaTweak } from './llama-live.js';
@@ -23,6 +27,11 @@ import { absolute, parse } from '../lib/notes-model.mjs';
 import { barBeats } from '../lib/meter.mjs';
 
 /** One roll owns its bounded, cancellable voice cache. Cold voices use the audible sketch fallback. */
+/** Whether a MIDI effect of the chain needs the effective seed of its block (humanize, a random arpeggio, a loose strum). */
+const usesSeed = (effect) => effect.params.enabled !== 'off' && (effect.tpl === 'midi-humanize'
+  || (effect.tpl === 'strum' && effect.params.loose === 'on')
+  || (effect.tpl === 'arpeggiator' && effect.params.pattern === 'random'));
+
 export function createRollPreview(clipId, ppq, onStatus) {
   const controller = new AbortController(), cache = createNoteCache(), pending = new Map(), failures = new Set(), waiting = [];
   // the block that sounds this clip while it is worked on (when it feeds more than one): picked in the window, remembered per clip in this browser
@@ -37,7 +46,7 @@ export function createRollPreview(clipId, ppq, onStatus) {
   const announce = (ready) => onStatus(ready ? `${route.node.title} · instrument preview (approximate)` : `${route?.node.title || 'No connected instrument'} · sketch preview (approximate)`);
   async function prepare() {
     const next = resolveRollInstrument(flat(), clipId, pick);
-    const seeded = next?.chain.some((effect) => effect.params.enabled !== 'off' && (effect.tpl === 'midi-humanize' || effect.tpl === 'arpeggiator' && effect.params.pattern === 'random'));
+    const seeded = next?.chain.some(usesSeed);
     const key = JSON.stringify({ route: next, source: seeded ? S.doc?.text : null });
     if (key === signature) { if (preparing) { try { await preparing; } catch { return; } } failures.clear(); return; }
     route = next; signature = key; seeds = {}; generation++;
@@ -45,7 +54,7 @@ export function createRollPreview(clipId, ppq, onStatus) {
     const mine = generation;
     preparing = (async () => {
       for (const effect of next?.chain || []) {
-        if (effect.params.enabled === 'off' || effect.tpl !== 'midi-humanize' && !(effect.tpl === 'arpeggiator' && effect.params.pattern === 'random')) continue;
+        if (!usesSeed(effect)) continue;
         const result = await fetch(`/api/control/seed?${new URLSearchParams({ path: S.path, block: effect.id })}`, { headers: { 'X-Ample-Token': getToken() }, signal: controller.signal });
         const seed = result.ok ? parseEffectiveGranularSeed(await result.text()) : null;
         if (seed === null) throw new Error('Effective preview seed is unavailable.');
@@ -61,16 +70,25 @@ export function createRollPreview(clipId, ppq, onStatus) {
   }
   function transform(rows) {
     let notes = rows.map((note) => ({ ...note, bar: Math.floor(note.at / (barBeats() * ppq)) + 1, beat: (note.at % (barBeats() * ppq)) / ppq, beats: note.length / ppq }));
+    const version = songVersion(S.doc?.project), bar = barBeats();   // AmpleVersions.ForBuild; the song's bar
     for (const effect of route?.chain || []) {
       const input = { notes }, params = effect.params;
       if (effect.tpl === 'transpose') notes = transposeMidiEvents(input, params).notes;
       else if (effect.tpl === 'chord') notes = chordMidiEvents(input, params).notes;
-      else if (effect.tpl === 'quantize') notes = quantizeMidiEvents(input, params).notes;
-      else if (effect.tpl === 'midi-humanize') notes = humanizeMidiEvents(input, params, seeds[effect.id] || '0').notes;
-      else if (effect.tpl === 'arpeggiator') notes = arpeggiateMidiEvents(input, params, seeds[effect.id] || '0').notes;
+      else if (effect.tpl === 'quantize') notes = quantizeMidiEvents(input, stepParams(effect.tpl, params, { version: blockVersion(effect, version) }), bar).notes;
+      else if (effect.tpl === 'midi-humanize') notes = humanizeMidiEvents(input, stepParams(effect.tpl, params, { version: blockVersion(effect, version) }), seeds[effect.id] || '0', bar).notes;
+      else if (effect.tpl === 'strum') notes = strumMidiEvents(input, stepParams(effect.tpl, params, { version: blockVersion(effect, version) }), seeds[effect.id] || '0', barBeats()).notes;
+      else if (effect.tpl === 'arpeggiator') {
+        const played = stepParams(effect.tpl, params, { version: blockVersion(effect, version) });
+        notes = arpeggiateMidiEvents(input, played, seeds[effect.id] || '0', bar).notes;
+      }
     }
     return notes.map((note) => ({ ...note, at: ((note.bar - 1) * barBeats() + note.beat) * ppq, length: Math.max(1, note.beats * ppq) }));
   }
+  // the header of a block with sections in the open song, and the text of its sections for the cache key (read once per song text)
+  const sections = createSectionsKeys();
+  const sectionHeader = (node) => (node?.hasSections ? S.doc?.blocks?.find((b) => b.name === (node.title || node.id))?.line : undefined);
+  const sectionsKey = (node) => { const header = sectionHeader(node); return header === undefined ? undefined : sections.key(S.doc.text, header); };
   async function render(ctx, note, bpm, target) {
     const params = target.params, sampleRate = ctx.sampleRate, samplesPerBar = Math.floor(barBeats() * 60 * sampleRate * 1000 / Math.round(bpm * 1000));
     const beats = note.length / ppq, bars = Math.ceil((beats + Math.max(2, Math.min(5, Number(params.release || 0) / 1000)) * bpm / 60) / 4);
@@ -108,26 +126,39 @@ export function createRollPreview(clipId, ppq, onStatus) {
     }
     if (choice.kind === 'llama') {
       // the Delay Llama sings the note in the browser with the voice of the engine
-      const { llamaNotes, llamaSettings, renderLlama } = await import('../lib/clientside-delay-llama.mjs');
-      const sung = renderLlama(llamaNotes(notes, 1, samplesPerBar), llamaSettings(params), sampleRate, bars * samplesPerBar, 1);
+      const { llamaNotes, llamaSettings, renderLlama, llamaNumberCurves } = await import('../lib/clientside-delay-llama.mjs');
+      const sung = renderLlama(llamaNotes(notes, 1, samplesPerBar), llamaSettings(params), sampleRate, bars * samplesPerBar, 1,
+        llamaNumberCurves(params, 1, samplesPerBar, sampleRate, bars * samplesPerBar));
       channels = [sung.left, sung.right];
     } else if (choice.kind === 'synth') channels = await renderSynthChannels(notes, params, sampleRate, 1, bars, samplesPerBar, controller.signal);
     else if (choice.kind === 'piano') channels = [await renderPianoChannels(notes, sampleRate, 1, bars, samplesPerBar, controller.signal)];
-    else if (choice.kind === 'bass') channels = [await renderBassChannels(notes, sampleRate, 1, bars, samplesPerBar, controller.signal)];
+    else if (choice.kind === 'bass') channels = [await renderBassChannels(notes, sampleRate, 1, bars, samplesPerBar, controller.signal, params)];
     else if (choice.kind === 'sampler') {
       const response = await fetch(`/api/project/audio?path=${encodeURIComponent(String(params.file || ''))}`, { headers: { 'X-Ample-Token': getToken() }, signal: controller.signal });
       if (!response.ok || Number(response.headers.get('content-length')) > 32 * 1024 * 1024) throw new Error('Sample is unavailable or exceeds the preview budget.');
       const data = await response.arrayBuffer();
       if (data.byteLength > 32 * 1024 * 1024) throw new Error('Sample exceeds the preview budget.');
       const decoded = await ctx.decodeAudioData(data);
-      channels = await renderSamplerChannels(Array.from({ length: decoded.numberOfChannels }, (_, i) => decoded.getChannelData(i).slice()), decoded.sampleRate, notes, params, sampleRate, 1, bars, samplesPerBar, controller.signal);
+      const sampleChannels = Array.from({ length: decoded.numberOfChannels }, (_, i) => decoded.getChannelData(i).slice());
+      const played = stepParams('sampler', params, { sections: Boolean(target.hasSections), version: blockVersion(target, songVersion(S.doc?.project)) });   // AmpleVersions.ForBuild
+      channels = await renderSamplerChannels(sampleChannels, decoded.sampleRate, notes, played, sampleRate, 1, bars, samplesPerBar, controller.signal);
+    } else if (choice.kind === 'sampler2') {
+      // a sampler 2.0 plays what this key plays in the song: its slice or its zone, through the twin of the 2.0 engine (owner 2026-12-07)
+      const header = sectionHeader(target);
+      if (header === undefined || !S.tpl?.sampler?.sections) throw new Error('The sampler 2.0 block is not in the open song.');
+      const load = async (name) => {
+        const response = await fetch(`/api/project/audio?path=${encodeURIComponent(name)}`, { headers: { 'X-Ample-Token': getToken() }, signal: controller.signal });
+        if (!response.ok || Number(response.headers.get('content-length')) > 32 * 1024 * 1024) throw new Error(`the file ${name} cannot be loaded`);
+        return new Uint8Array(await response.arrayBuffer());
+      };
+      channels = await rollSampler2({ load, lines: sections.lines(S.doc.text), header, block: target.title, specs: S.tpl.sampler.sections, note, beats,
+        rate: sampleRate, samplesPerBar, beatsPerBar: barBeats(), bars, channels: params.channels });
     } else if (choice.kind === 'guitar' || choice.kind === 'pitched-set') {
       const renderSet = choice.kind === 'guitar' ? previewGuitar : previewPitchedSampleSet;
       const result = await renderSet({ ...target, parts: [] }, ctx, controller.signal, { firstBar: 1, bars }, bars, async () => notes);
       channels = result.channels;
     } else throw new Error('No local instrument renderer.');
-    if (params.channels === 'mono' && channels.length > 1) channels = [Float32Array.from(channels[0], (v, i) => (v + channels[1][i]) * 0.5)];
-    if (params.channels === 'stereo' && channels.length === 1) channels = [channels[0], channels[0]];
+    channels = foldChannels(channels, params.channels);
     const buffer = ctx.createBuffer(channels.length, channels[0].length, sampleRate);
     channels.forEach((channel, i) => buffer.copyToChannel(channel, i));
     return buffer;
@@ -136,7 +167,7 @@ export function createRollPreview(clipId, ppq, onStatus) {
     if (!route || disposed) return null;
     note = voiceNote(note);
     if ((route.node.tpl === 'synth' || route.node.tpl === 'piano') && route.node.params.enabled !== 'off' && ctx.audioWorklet && ['synth', 'piano'].includes(selectPreviewVoice(route, note).kind)) return null;   // played live, nothing to render
-    const key = rollVoiceKey(route, seeds, note, bpm, ctx.sampleRate);
+    const key = rollVoiceKey(route, seeds, note, bpm, ctx.sampleRate, sectionsKey(route.node));
     if (cache.has(key)) return cache.get(key);
     if (failures.has(key)) return null;
     if (pending.has(key)) return pending.get(key);
@@ -179,7 +210,7 @@ export function createRollPreview(clipId, ppq, onStatus) {
       announce(true);
       return true;
     }
-    const key = route && rollVoiceKey(route, seeds, note, bpm, ctx.sampleRate), buffer = key && cache.get(key);
+    const key = route && rollVoiceKey(route, seeds, note, bpm, ctx.sampleRate, sectionsKey(route.node)), buffer = key && cache.get(key);
     lastChoice = selectPreviewVoice(route, note);
     if (!buffer) { warm(ctx, note, bpm); announce(false); return false; }
     const voice = ctx.createBufferSource(); voice.buffer = buffer; voice.connect(output); voice.start(at); announce(true); return true;
@@ -187,6 +218,8 @@ export function createRollPreview(clipId, ppq, onStatus) {
   const consumers = () => rollConsumers(flat(), clipId).map((c) => ({ id: c.node.id, title: c.node.title || c.node.id, tpl: c.node.tpl }));
   const choose = (id) => { pick = id || null; try { if (pick) localStorage.setItem(pickKey, pick); else localStorage.removeItem(pickKey); } catch { /* storage can be blocked */ } };
   const chosen = () => (resolveRollInstrument(flat(), clipId, pick)?.node.id ?? null);
-  return { prepare, transform, schedule, warm, consumers, choose, chosen, get choice() { return lastChoice; }, cached: (ctx, note, bpm) => !!route && cache.has(rollVoiceKey(route, seeds, voiceNote(note), bpm, ctx.sampleRate)), get revision() { return generation; }, dispose() {
+  return { prepare, transform, schedule, warm, consumers, choose, chosen, get choice() { return lastChoice; },
+    cached: (ctx, note, bpm) => !!route && cache.has(rollVoiceKey(route, seeds, voiceNote(note), bpm, ctx.sampleRate, sectionsKey(route.node))),
+    get revision() { return generation; }, dispose() {
     stopTweaks(); disposed = true; controller.abort(); cache.clear(); } };
 }

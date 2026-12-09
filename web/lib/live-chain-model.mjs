@@ -4,6 +4,16 @@
 import { selectPreviewVoice } from './clientside-note-preview.mjs';
 import { sequencePreviewPlan } from './clientside-sequencer.mjs';
 import { renderLinksAsAudio } from './loop-place.mjs';
+import { looksLikeExpression } from './control-expression.mjs';
+import { isAutomation } from './automation-model.mjs';
+
+/** Whether the fader of a bus or mixer moves: a curve, a connected control or an expression (the build reads it per sample, Renderers.Mixer.Faded). */
+export function movingMixFader(node, id, links) {
+  if (node.tpl !== 'bus' && node.tpl !== 'mixer') return false;
+  const text = String(node.params?.fader ?? '').trim().replace(/^"|"$/g, '');
+  return Array.isArray(node.params?.fader) || isAutomation(text) || looksLikeExpression(text)
+    || links.some((l) => l.to === id && l.type === 'control' && !l.disabled && l.inName === 'fader');
+}
 
 /** Whether the browser can play the lanes of a sequencer block itself: an inline sequence of plain tone channels (square, saw, triangle), as the build preview. */
 export function sequencerLocal(params = {}) {
@@ -25,7 +35,7 @@ export const PASS_THROUGH = new Set(['meter']);
 /** The id of the block behind a plan id (a splitter output `s:left` is the block `s`). */
 export const baseId = (id) => String(id).split(':')[0];
 /** The five note transforms between a midi-clip and an instrument; they are plain functions of the note list. */
-export const MIDI_TRANSFORMS = new Set(['transpose', 'chord', 'quantize', 'midi-humanize', 'arpeggiator']);
+export const MIDI_TRANSFORMS = new Set(['transpose', 'chord', 'quantize', 'midi-humanize', 'arpeggiator', 'strum']);
 
 /** The notes feeding an instrument: { clip, transforms: [{ id, tpl }] } (transforms from the clip towards the instrument), or null when the walk ends anywhere but a midi-clip. */
 export function midiChain(id, byId, links) {
@@ -49,6 +59,22 @@ export function midiChain(id, byId, links) {
   return null;
 }
 
+/** Whether a compressor 1.x uses the law the live worklet does not follow: mode nectar, reduction db or a knee (as usesCompressorLaw). */
+export function compressorLaw(params) {
+  const word = (v) => String(v ?? '').replace(/"/g, '').trim();
+  if (word(params.enabled) === 'off') return false;
+  return word(params.mode) === 'nectar' || word(params.reduction) === 'db' || Math.round((Number.parseFloat(word(params.knee)) || 0) * 100) > 0;
+}
+
+/**
+ * The nodes of flat() as the planner reads them: hasSections marks a 2.0 block (graph.js), which plays its built take, not a 1.x voice or live graph.
+ * onlyVoice(id): true when the sections of a drums block are all voice sections (the live drums play those); other sections are built by the server.
+ */
+export const chainNodes = (nodes, onlyVoice = () => true) => nodes.map((n) => ({
+  id: n.id, tpl: n.tpl, params: n.params, hasSections: Boolean(n.hasSections),
+  ...(n.tpl === 'drums' && n.hasSections && !onlyVoice(n.id) ? { serverSections: true } : {}),
+}));
+
 const laneOf = (name) => { if (name === 'body') return 0; if (name === 'region') return 1; const m = /^in(\d+)$/.exec(name || ''); return m ? Number(m[1]) - 1 : -1; };
 
 /**
@@ -59,6 +85,13 @@ const laneOf = (name) => { if (name === 'body') return 0; if (name === 'region')
  */
 export function planChain({ nodes, links, target: requested, takeOf }) {
   links = renderLinksAsAudio(nodes, links);   // an effect on the render port of another works on the sound of that one
+  // the effects 2.0 (delay, reverb, width) have no live graph: they play from their take, as a type without one
+  const withSections = ['delay', 'reverb', 'width', 'compressor', 'chorus', 'peq', 'eq', 'limiter', 'gate'];
+  // a filter 2.0 is a filter with a written model (FilterVersions.IsTwo): its live graph is the 1.x filter, so it plays its take too
+  const filterTwo = (node) => node.tpl === 'filter' && String(node.params?.model ?? '').replace(/^"|"$/g, '').trim() !== '';
+  nodes = nodes.map((node) => ((node.hasSections && withSections.includes(node.tpl)) || filterTwo(node) ? { ...node, tpl: `${node.tpl} 2.0` } : node));
+  // the live compressor follows only the plain law: mode nectar, reduction db or a knee play from the take (as StreamingEffects.TakeReason)
+  nodes = nodes.map((node) => (node.tpl === 'compressor' && compressorLaw(node.params || {}) ? { ...node, tpl: 'compressor law' } : node));
   const byId = new Map(nodes.map((node) => [node.id, node]));
   if (!byId.has(requested)) return { ok: false, reason: 'This block is not on the board.' };
   let target = requested;
@@ -117,16 +150,28 @@ export function planChain({ nodes, links, target: requested, takeOf }) {
     }
     if (node.tpl === 'drums') {
       if (String(params.kit || '').replace(/^"|"$/g, '').trim() !== 'builtin') return null;   // a sample kit is the server's
+      if (node.serverSections) return null;   // sections other than voice: the built take (live-local.js refuses them)
       return () => { seen.add(id); items.push({ id, kind: 'local', tpl: 'drums', inputs: [] }); };
     }
     if (node.tpl === 'sequencer') {
       if (!sequencerLocal(params)) return null;   // a sequence file, samples or other voices: the built take
       return () => { seen.add(planId); items.push({ id: planId, base: id, kind: 'local', tpl: 'sequencer', inputs: [], port: planId.split(':')[1] || 'mix' }); };
     }
+    // a sampler 2.0: the Fuse renderer is the 1.x voice with flat parameters (no play, slices or zones), so it plays its built take
+    if (node.hasSections && node.tpl === 'sampler') return null;
+    // a synth 2.0 (plan instrument-depth ID15): the twin of the 2.0 engine (clientside-synth2.mjs), the one the "Build and play preview" uses
+    if (node.hasSections && node.tpl === 'synth') {
+      const chain = midiChain(id, byId, links);
+      if (!chain || params.enabled === 'off') return null;
+      // its take, when there is one, plays where the twin refuses (synth2-take-fallback.mjs)
+      const take = takeOf(id);
+      return () => { seen.add(id); items.push({ id, kind: 'local', tpl: 'synth', inputs: [], midi: chain, voice: 'synth2', ...(take ? { take } : {}) }); };
+    }
     if (NOTE_INSTRUMENTS.has(node.tpl)) {
       const voice = selectPreviewVoice({ node }, {});
       const chain = midiChain(id, byId, links);
       if (!chain || !voice.local || voice.kind === 'fallback' || params.enabled === 'off') return null;   // humanize, a server SoundFont or a missing clip: the built take
+      if (node.tpl === 'synth' && isAutomation(params.detune)) return null;   // a curve on the detune: the built take
       return () => { seen.add(id); items.push({ id, kind: 'local', tpl: node.tpl, inputs: [], midi: chain, voice: voice.kind }); };
     }
     if (node.tpl === 'midi') {
@@ -159,13 +204,16 @@ export function planChain({ nodes, links, target: requested, takeOf }) {
     if (visiting.has(id)) return 'The blocks are connected in a loop.';
     const node = byId.get(baseId(id));
     if (!node) return `Unknown block ${id}.`;
-    const effect = CHAIN_EFFECTS.has(node.tpl), sum = SUM_TYPES.has(node.tpl);
+    // a bitcrusher with a curve on bits or downsample has no live form: its built take plays (the build follows the curve per sample)
+    const crushCurve = node.tpl === 'bitcrusher' && ['bits', 'downsample'].some((name) => isAutomation(node.params?.[name]));
+    // a bus whose gain follows a curve, or a bus or mixer whose fader moves (a curve, a control, an expression), is not summed live: its built take plays
+    const effect = CHAIN_EFFECTS.has(node.tpl) && !crushCurve, sum = SUM_TYPES.has(node.tpl) && !(node.tpl === 'bus' && isAutomation(node.params?.gain)) && !movingMixFader(node, id, links);
     if (!effect && !sum) {
       const local = localItem(node, id);
       if (local) { const problem = local(); return problem || null; }
       if (node.tpl === 'import-audio' && id !== baseId(id)) return `${baseId(id)} has no file the browser can read, so the ${id.split(':')[1]} of its loop is not heard in the Fuse chain.`;
       const take = takeOf(baseId(id));
-      if (!take) return `Build ${baseId(id)} first: the Fuse chain loops the built sound of the blocks it starts from and never builds by itself.`;
+      if (!take) return `Build ${baseId(id)} first.`;   // the Fuse chain loops built takes and never builds by itself
       // a lane of a sequencer is its own audio of the take (role lane2); the plain take is the mix of all lanes
       const lane = node.tpl === 'sequencer' && /^lane\d+$/.test(id.split(':')[1] || '') ? id.split(':')[1] : '';
       seen.add(id); items.push({ id, kind: 'source', tpl: node.tpl, take, ...(lane ? { role: lane } : {}), inputs: [] });
@@ -187,6 +235,9 @@ export function planChain({ nodes, links, target: requested, takeOf }) {
       if (problem) return problem;
       inputs.push({ from: sourceOf(link), lane: effect ? 0 : laneOf(link.inName) });
     }
+    // a fader steered by a control or an expression is the server's (Fader.cs reads ctl:fader); the live graph plays its written value
+    if (node.tpl === 'volume' && (links.some((l) => l.to === id && l.type === 'control' && !l.disabled && l.inName === 'fader')
+      || looksLikeExpression(String(node.params?.fader ?? '').trim().replace(/^"|"$/g, '')))) notes.push(`${id}: the control on fader is not heard in the Fuse chain`);
     visiting.delete(id);
     if (!inputs.length) return `${id} has no sound coming in: connect a block to its audio input first.`;
     seen.add(id); items.push({ id, kind: effect ? 'effect' : 'sum', tpl: node.tpl, inputs, ...(key ? { key } : {}) });

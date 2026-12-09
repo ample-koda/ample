@@ -1,4 +1,4 @@
-const effects = new Set(['transpose', 'chord', 'quantize', 'midi-humanize', 'arpeggiator']);
+const effects = new Set(['transpose', 'chord', 'quantize', 'midi-humanize', 'arpeggiator', 'strum']);
 const instruments = new Set(['gm', 'synth', 'piano', 'bass', 'sampler', 'guitar', 'delay-llama']);
 const disabled = (node) => !node || node.disabledBy || node.flags?.includes('disabled');
 
@@ -42,6 +42,7 @@ export function firstRollInstrument(graph, clipId) {
 }
 
 /** Include effective seeds and every instrument setting in preview cache identity. */
-export function rollVoiceKey(route, seeds, note, bpm, sampleRate) {
-  return JSON.stringify({ instrument: route.node, effects: route.chain, seeds, note, bpm, sampleRate });
+// sections: the section text of a block with sections (a slice count, a zone), which the node's flat params do not carry
+export function rollVoiceKey(route, seeds, note, bpm, sampleRate, sections) {
+  return JSON.stringify({ instrument: route.node, effects: route.chain, seeds, note, bpm, sampleRate, sections });
 }

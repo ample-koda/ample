@@ -39,10 +39,10 @@ import { renderMidiPropertyTools } from './midi-editors.js';
 import { renderTemplates } from './templates.js';
 import { initKoda, toggleKoda } from './koda.js';
 import { initKeysDock } from './keys-dock.js';
-import { buildButton, failedBadge, masterTakeOf, playButton, playingLabel, runningText, songState, stopButton } from '../lib/transport-model.mjs';
+import { blockedReason, buildButton, failedBadge, masterTakeOf, playButton, playingLabel, runningText, songState, stopButton } from '../lib/transport-model.mjs';
 import { liveActive, onLiveChange, stopLive } from './component-live.js';
 import './live-chain-ui.js';   // the bar of the Fuse chain (the chain itself starts from the Studio window of an effect)
-import { buildAndPlayClientPreview, cancelClientPreview, clientPreviewProgress, clientPreviewRunning } from './clientside-preview.js';
+import { buildAndPlayClientPreview, cancelClientPreview, clientPreviewProgress, clientPreviewRunning, subscribePreviewProgress } from './clientside-preview.js';
 import { announcement, buildState, percentOf } from '../lib/build-status.mjs';
 
 const masterTake = () => masterTakeOf(S.build.takes || {}, flat().nodes.map((n) => n.id), flat().nodes);
@@ -95,7 +95,8 @@ function renderTransport() {
   // the command lives in the More menu on a phone and in the menu of the empty canvas on a desktop (the main row keeps Build, Play and Stop): the button stays out of sight and says whether it can be used
   if (bake) bake.disabled = !(!S.peek && !S.build.running && Object.keys(S.build.status || {}).length && S.doc?.bakeableClock);
   const clientPreview = $('#btn-build-play-preview');
-  if (clientPreview) clientPreview.disabled = p.disabled || clientPreviewRunning() || !!S.peek;
+  // while a preview runs, a click starts a newer one in its place (a server build still blocks it)
+  if (clientPreview) clientPreview.disabled = !!blockedReason({ ...transportContext(), building: !!S.build.running }) || !!S.peek;
   const range = $('#btn-play-range');
   range.style.display = S.range ? '' : 'none';
   if (S.range) {
@@ -142,6 +143,12 @@ function renderHeader() {
   ['btn-cp', 'btn-promote', 'btn-fork'].forEach((id) => { $(`#${id}`).disabled = !!S.peek || !S.history; });
   $('#ro-file').textContent = S.peek?.ai ? `Proposal · ${S.peek.targetPath || S.path || 'The song'}` : S.modulePath || S.path || 'The song';
   updateBanner();
+  renderBuildProgress();
+  renderHistoryHeader();
+}
+
+/** The progress bar and its text; the preview calls it alone on every block it starts or finishes (subscribePreviewProgress). */
+function renderBuildProgress() {
   const done = S.build.completed?.size || 0;
   const total = S.build.queued?.size || 0;
   const preview = clientPreviewRunning() ? clientPreviewProgress() : null;   // the preview shows its own progress also while it waits for a server render
@@ -152,7 +159,6 @@ function renderHeader() {
     running: S.build.running, previewRunning: Boolean(preview), failed: Object.values(S.build.status || {}).filter((s) => s?.status === 'failed').length,
   }));
   $('#btxt').title = preview ? (preview.phase ? `Preview: ${preview.phase}` : `Preview: ${preview.done.size} of ${preview.total} blocks ready. Working on: ${preview.active.join(', ') || 'the next block'}${server ? '. A block is being rendered on the server.' : ''}`) : '';
-  renderHistoryHeader();
 }
 
 /** The progress readout is a progress bar with a value, and a hidden polite status says when a build starts, finishes or fails (not on every tick). */
@@ -339,6 +345,7 @@ async function start() {
   initPlayLights();
   wire();
   subscribe(renderAll);
+  subscribePreviewProgress(renderBuildProgress);
   subscribeSelection(() => { paintSelection(); renderProps(); renderMidiPropertyTools(); if ($('#pane-struct').style.display !== 'none') renderStructure(); });
   connectEvents({
     'build.progress': onBuildProgress,

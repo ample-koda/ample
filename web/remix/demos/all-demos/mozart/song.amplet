@@ -107,7 +107,6 @@ reverb chamber {
 }
 
 master master {
-  target -20 LUFS
   limiter -2 dB
   slice_from 1
   slice_to 55

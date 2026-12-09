@@ -215,7 +215,11 @@ function stripFor(node, graph) {
     while (shown > 1 && !laneOf(graph, node.id, shown - 1) && ctx.mutes[shown - 1] !== 'on' && ctx.solos[shown - 1] !== 'on') shown--;
     const hidden = n - shown, open = showEmpty.has(node.id);
     for (let i = 0; i < (open ? n : shown); i++) faders.append(laneStrip(node, i, ctx));
-    const empties = hidden === 0 ? null : el('button', { type: 'button', className: 'mixempties', textContent: open ? '− hide empty' : `+ ${hidden} empty input${hidden === 1 ? '' : 's'}`, 'aria-expanded': String(open), 'aria-label': `${node.id} ${open ? 'hide' : 'show'} ${hidden} empty inputs`, title: open ? 'Hide the empty inputs at the end' : 'Show the inputs at the end that have nothing connected' });
+    const empties = hidden === 0 ? null : el('button', { type: 'button', className: 'mixempties',
+        textContent: open ? '- hide empty' : `+ ${hidden} empty input${hidden === 1 ? '' : 's'}`,
+        'aria-expanded': String(open),
+        'aria-label': `${node.id} ${open ? 'hide' : 'show'} ${hidden} empty inputs`,
+        title: open ? 'Hide the empty inputs at the end' : 'Show the inputs at the end that have nothing connected' });
     if (empties) empties.onclick = () => { if (open) showEmpty.delete(node.id); else showEmpty.add(node.id); renderMixerView(true); };
     const clear = el('button', { type: 'button', className: 'mixclear', textContent: 'Clear solo', disabled: !ctx.anySolo, title: 'End every solo of this mixer', 'aria-label': `${node.id} clear solos` });
     clear.onclick = () => writeFlags(node, 'solos', ctx.solos.map(() => 'off'));
@@ -223,7 +227,7 @@ function stripFor(node, graph) {
     const liveButton = (el('button', { type: 'button', className: `mixlive${live ? ' on' : ''}`, textContent: live ? '■ Stop live' : '▶ Hear live', 'aria-pressed': String(live), 'aria-label': `Hear ${node.id} live`,
       title: live ? 'Stop the live mix' : 'Loop the built sounds of the inputs through this mixer in the browser: faders, pans, mutes and solos are heard while you move them (approximate, the build is the truth)',
       onclick: () => (live ? stopChain() : startChain(node.id)) }));
-    strip.append(el('div', { className: 'mixtools' }, [clear, liveButton, ...(empties ? [empties] : [])]), faders);
+    strip.append(el('div', { className: 'mixtools' }, [clear, liveButton, ...busFlags(node), ...(empties ? [empties] : [])]), faders);
   } else {
     // bus, volume and master: its own fader (the gain of the block, written into the song like the inputs) and a meter of what the block gives
     // a master block has no gain: its level is the ceiling of its limiter (-12..0 dB, the default is -1); the other strips have a gain
@@ -255,6 +259,24 @@ function stripFor(node, graph) {
     strip.append(open);
   }
   return strip;
+}
+
+// a bus has its own mute and solo (the `mute` and `solo` of the block, written into the song): M and S on its strip
+function busFlags(node) {
+  if (node.tpl !== 'bus') return [];
+  const flag = (name, label, onTip, offTip) => {
+    const on = String(node.params[name] ?? 'off').replace(/"/g, '') === 'on';
+    const b = el('button', {
+      type: 'button', className: `mix${name}${on ? ' on' : ''} mixbusflag`, textContent: label, title: on ? onTip : offTip,
+      'aria-pressed': String(on), 'aria-label': `${node.id} bus ${name}`,
+    });
+    b.onclick = () => edit([{ type: 'setParameter', block: node.id, name, value: on ? 'off' : 'on' }]);
+    return b;
+  };
+  return [
+    flag('mute', 'M', 'Unmute this bus', 'Mute this bus (its output stays connected)'),
+    flag('solo', 'S', 'End the solo of this bus', 'Solo this bus: every other bus of the song is muted'),
+  ];
 }
 
 /** The level of the song that is playing (the player reads it from the output): two bars that follow it. */

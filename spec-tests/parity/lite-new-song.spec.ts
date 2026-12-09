@@ -31,6 +31,7 @@ const heard = (page: Page) => page.evaluate(async () => {
 
 test('a new project starts with a song that has chords, a bass, a beat, a mixer and a master, and it plays', async ({ page }) => {
   await fresh(page);
+  await page.click('#rx-file-btn');
   await page.click('#lite-new-project');
   await page.fill('#lite-dialog-field', 'My first song');
   await page.click('#lite-dialog-ok');

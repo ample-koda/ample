@@ -2,6 +2,7 @@
 // "bar:beat:length:pitch:velocity ..."). Pure text work with offsets, so the page can replace just that value and nothing else in the file.
 
 import { barBeats, setBarBeatsFromText } from '../lib/meter.mjs';
+import { collapse, rewrite } from '../lib/note-lines.mjs';
 
 const HEADER = /^(\s*)midi-clip\s+("[^"]*"|\S+)(?:\s+(?:stable|pinned|live)(?:@\S+)?)?(?:\s+at\s+(\d+)\s+for\s+(\d+))?\s*\{\s*$/;   // the class word is the pre-release form
 const NOTES = /^(\s*)notes(\s+)(.*)$/;
@@ -27,7 +28,8 @@ export function findClips(text) {
     let depth = 1;
     for (let j = i + 1; j < lines.length && depth > 0; j++) {
       const body = lines[j].replace(/\r$/, '');
-      if (/\{\s*$/.test(body)) depth++;
+      const opens = /\{\s*$/.test(body);   // counted after the notes line is read: `notes {` is a line of the clip itself
+      if (opens && !(depth === 1 && NOTES.test(body))) depth++;
       if (/^\s*\}\s*$/.test(body)) { depth--; continue; }
       const bars = BARS.exec(body);
       if (bars) clip.bars = Number(bars[1]);
@@ -40,7 +42,15 @@ export function findClips(text) {
         if (/^[A-Za-z_][\w-]*\.notes\b/.test(notes[3].trim())) { clip.composed = true; clip.why = 'These notes are built from other clips: the roll shows them, edit the clips they are built from.'; }
         else if (/^\s*\{/.test(notes[3]) || notes[3].trim() === '') { clip.why = 'These notes are written in the expanded form: edit them as text.'; }
         else { clip.rollable = true; clip.why = ''; }
+        const block = notes[3].trim() === '{' ? blockFrom(lines, j) : null;
+        const one = block && collapse(block);
+        if (one) {   // notes one to a line: the roll edits the notes, the block keeps a line per note
+          const eol = lines[j].endsWith('\r') ? '\r\n' : '\n';   // the block is written back with the line ends of the file
+          Object.assign(clip, { from: starts[j], to: starts[j + block.length - 1] + block[block.length - 1].length, eol });
+          Object.assign(clip, { value: one.trim().slice('notes '.length), block, rollable: true, why: '' });
+        }
       }
+      if (opens && notes && depth === 1) depth++;
       if (/^\s*(chords|melody)\s/.test(body) && depth === 1 && !clip.hasNotes) clip.why = 'This clip is written with chords or a melody: edit it as text.';
     }
     clips.push(clip);
@@ -109,5 +119,28 @@ export function tempoOf(text) {
 
 /** The text with the value of one clip's notes line replaced; the rest of the file stays as it is. */
 export function withNotes(text, clip, value) {
-  return text.slice(0, clip.from) + value + text.slice(clip.to);
+  return text.slice(0, clip.from) + notesText(clip, value) + text.slice(clip.to);
+}
+
+/**
+ * The text that takes the place of a clip's notes for a new value: the value itself, or for notes one to a line the block with a line per note (the lines
+ * of the notes that stay are kept). The clip remembers the new block for the next edit.
+ */
+export function notesText(clip, value) {
+  if (!clip.block) return value;
+  const lines = rewrite(clip.block, value);
+  if (!lines) return value;
+  clip.block = lines;
+  return lines.join(clip.eol ?? '\n');
+}
+
+// the lines of a block of one-line notes from its `notes {` line to its `}`, without carriage returns, or null when it does not close
+function blockFrom(lines, head) {
+  const block = [lines[head].replace(/\r$/, '')];
+  for (let k = head + 1; k < lines.length; k++) {
+    const line = lines[k].replace(/\r$/, '');
+    block.push(line);
+    if (line.trim() === '}') return block;
+  }
+  return null;
 }

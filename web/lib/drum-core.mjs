@@ -1,6 +1,6 @@
-// The built-in drum voice as hits (plan local-preview F2). The offline renderer (clientside-drums-worker.js) and the live chain share this file: the song's pattern is a list of hits
+// The built-in drum voice as hits (plan local-preview F2). The offline renderer (clientside-drums-worker.js) and the Fuse chain share this file: the song's pattern is a list of hits
 // (kick, snare, hat) with a start, a length and an amplitude; every hit is rendered once, exactly (the integer maths of the server's built-in kit), and the noise of a hit
-// comes from a position in the seeded stream, so the same hit always sounds the same. The offline render adds the hits up; the live chain triggers them on the audio clock.
+// comes from a position in the seeded stream, so the same hit always sounds the same. The offline render adds the hits up; the Fuse chain triggers them on the audio clock.
 import { StableRng } from './stable-rng.mjs';
 
 const clip = (value) => Math.max(-32768, Math.min(32767, value));
@@ -70,5 +70,5 @@ export function assembleDrums(plan, seed) {
   return output;
 }
 
-/** A hit as audio for the live chain: float samples in -1..1 (the same scaling as the offline render). */
+/** A hit as audio for the Fuse chain: float samples in -1..1 (the same scaling as the offline render). */
 export const hitAudio = (samples) => Float32Array.from(samples, (sample) => (sample < 0 ? sample / 32768 : sample / 32767));

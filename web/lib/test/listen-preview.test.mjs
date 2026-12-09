@@ -121,7 +121,7 @@ test('stop cancels the running build, stops the sound, and a late build is not p
 test('bars: built from bar 1 to one bar past the range (decision 13); a fast draft builds the range alone, also one bar past', () => {
   assert.deepEqual(rangeBuild({ firstBar: 17, bars: 4 }), { build: { firstBar: 1, bars: 21 }, takeFirstBar: 1, before: 16, method: 'from-start' });
   assert.deepEqual(rangeBuild({ firstBar: 1, bars: 4 }), { build: { firstBar: 1, bars: 5 }, takeFirstBar: 1, before: 0, method: 'from-start' });
-  assert.deepEqual(rangeBuild({ firstBar: 17, bars: 4 }, { fastDraft: true }), { build: { firstBar: 17, bars: 5 }, takeFirstBar: 17, before: 0, method: 'fast-draft' });
+  assert.deepEqual(rangeBuild({ firstBar: 17, bars: 4 }, { fastDraft: true }), { build: { firstBar: 17, bars: 4 }, takeFirstBar: 17, before: 0, method: 'fast-draft', preRoll: 2 });
   assert.deepEqual(barsLoop({ firstBar: 17, bars: 4 }, 2, 15), { start: 4, end: 12 });
   assert.deepEqual(barsLoop({ firstBar: 17, bars: 4 }, 2), { start: 32, end: 40 });
 });
@@ -274,7 +274,9 @@ test('melody: markers take no time, rests mark nothing, a note stops at its bar 
   assert.deepEqual(cut(melodyMarks(words, span, 1.6)), []);   // beat 2..3: the rest
   assert.deepEqual(cut(melodyMarks(words, span, 1.8)), ['d4']);
   assert.deepEqual(cut(melodyMarks(words, span, 2.1)), ['e4:3']);
-  assert.deepEqual(cut(melodyMarks(words, span, 2.8)), ['g4:1/8']);   // "1/8" is no number for the engine: one beat
+  assert.deepEqual(cut(melodyMarks(words, span, 2.8)), ['g4:1/8']);   // "1/8" is a note value: half a beat (bar 2.75 to 2.875)
+  assert.deepEqual(cut(melodyMarks(words, span, 2.9)), []);
+  assert.deepEqual(cut(melodyMarks(words, span, 2.9, 1, 4, true)), ['g4:1/8']);   // legacy lengths: a fraction is one beat
   assert.deepEqual(cut(melodyMarks(words, span, 3.5)), []);   // after the melody: nothing, no repeat
   assert.deepEqual(cut(melodyMarks(words, span, 3.1, 3)), ['c4:2']);   // a frame that starts at bar 3 (the function is pure; Live Preview passes first 1, plan 6.4)
   const marks = playbackMarks({ text: words, target: 'tune', songBar: 1.6 });
@@ -308,4 +310,64 @@ test('auto: the two points around the playhead, in bars (with decimals) or secon
 test('the frame of a block that is not placed: its bars count from its origin', () => {
   const marks = playbackMarks({ text: words, target: 'prog', songBar: 6.5, frame: () => ({ first: 1, offset: 4 }) });   // origin bar 5: song bar 6.5 is its bar 2.5
   assert.ok(marks.some((m) => m.cls === 'lp-now' && words.slice(m.from, m.to) === 'G'));
+});
+
+test('playback marks read a melody fraction as one beat in an ample 1 song and as a note value in ample 2 (AmpleVersions)', () => {
+  const lit = (text) => playbackMarks({ text, target: 'tune', songBar: 2.9 }).filter((m) => m.cls === 'lp-now').map((m) => text.slice(m.from, m.to));
+  assert.ok(lit(words).includes('g4:1/8'));   // ample 1: the note lasts a beat
+  assert.ok(!lit(words.replace('{ ample 1  ', '{ ample 2  ')).includes('g4:1/8'));   // ample 2: half a beat, over at 2.875
+});
+
+test('drums: a step with a strength (x7) is one step in ample 2 and two in ample 1; the mark covers the whole step (shared grid reader)', () => {
+  const song = (v) => `composition "d" { ample ${v}  tempo 120  master-seed 1 }\n\ndrums kit at 1 for 1 {\n  pattern "kick:x7..x?30%.x9_..o<.x..r3x..."\n}\n`;
+  const marks = (v, bar) => { const t = song(v); return drumMarks(t, blockSpan(t, 'kit'), bar).map((m) => t.slice(m.from, m.to)); };
+  // ample 2: x7 . . x?30% . x9_ . . o< . x . . r3 x . . . = 19 steps in a bar of 16: longer than a bar, no step marks
+  assert.deepEqual(marks(2, 1.0), []);
+  const two = (v) => `composition "d" { ample ${v}  tempo 120  master-seed 1 }\n\ndrums kit at 1 for 1 {\n  pattern "kick:x7..x?30%.x9_..o<.x..r3x."\n}\n`;
+  const at = (v, bar) => { const t = two(v); return drumMarks(t, blockSpan(t, 'kit'), bar).map((m) => t.slice(m.from, m.to)); };
+  // ample 2, 16 steps: x7 . . x?30% . x9_ . . o< . x . . r3 x .
+  assert.deepEqual(at(2, 1.0), ['x7']);
+  assert.deepEqual(at(2, 1 + 3 / 16), ['x?30%']);
+  assert.deepEqual(at(2, 1 + 5 / 16), ['x9_']);
+  assert.deepEqual(at(2, 1 + 8 / 16), ['o<']);
+  assert.deepEqual(at(2, 1 + 13 / 16), ['r3']);
+  assert.deepEqual(at(2, 1 + 14 / 16), ['x']);
+  // ample 1: x7 is two steps (x, then 7), so the 17 steps run past the bar
+  assert.deepEqual(at(1, 1.0), []);
+  const one = `composition "d" { ample 1  tempo 120  master-seed 1 }\n\ndrums kit at 1 for 1 {\n  pattern "kick:x7..x7..x7..x7.."\n}\n`;
+  const lit = (bar) => drumMarks(one, blockSpan(one, 'kit'), bar).map((m) => one.slice(m.from, m.to));
+  assert.deepEqual(lit(1.0), ['x']);
+  assert.deepEqual(lit(1 + 1 / 16), ['7']);
+  assert.deepEqual(lit(1 + 4 / 16), ['x']);
+});
+
+test('a fast draft plays first and the exact take of the same job replaces it; a change meanwhile builds the change', async () => {
+  const log = [], pending = [];
+  const s = createListenSession({
+    build: (job) => new Promise((resolve) => { log.push(`build ${job.text} ${job.fastDraft ? 'draft' : 'exact'}`); pending.push({ job, resolve }); }),
+    cancelBuild() {}, stopPlayback() {}, setTimer: (fn) => { pending.timer = fn; return 1; }, clearTimer() {},
+    play: async (result, n) => { log.push(`play #${n} ${result.take}`); },
+  });
+  const done = async () => {
+    const b = pending.shift();
+    b.resolve({ take: `${b.job.fastDraft ? 'draft' : 'exact'}:${b.job.text}`, upgrade: b.job.fastDraft ? { ...b.job, fastDraft: false } : null });
+    await new Promise((r) => setTimeout(r, 0));
+  };
+  const started = s.start({ text: 'a', fastDraft: true });
+  await done();   // the draft
+  await done();   // the exact take, built after it without a new request
+  await started;
+  assert.deepEqual(log, ['build a draft', 'play #1 draft:a', 'build a exact', 'play #2 exact:a']);
+  assert.equal(pending.length, 0, 'the exact take is built once');
+
+  // a change while the exact take is built: the stale exact take is not played, the change is built as a draft and then made exact
+  log.length = 0;
+  const again = s.buildNow();
+  await done();   // draft of a
+  s.setJob({ text: 'b', fastDraft: true }); s.buildNow();
+  await done();   // exact of a (stale, not played)
+  await done();   // draft of b
+  await done();   // exact of b
+  await again;
+  assert.deepEqual(log, ['build a draft', 'play #3 draft:a', 'build a exact', 'build b draft', 'play #5 draft:b', 'build b exact', 'play #6 exact:b']);
 });

@@ -132,13 +132,16 @@ test('a let, a var, a parameter and a loop variable show the type that was worke
   await expect(tip).toContainText('from a list of notes');
   await expect(tip.locator('.dt-badge')).toHaveText('let');
   await page.mouse.move(5, 5);
+  await expect(page.locator('#se-doctip')).toBeHidden();   // the tip has a grace to let the pointer in: the next hover starts from a closed tip
   tip = await hover(page, 'amount', 0);
   await expect(tip).toContainText('var amount: Int | Float');
   await expect(tip).toContainText('Potential types');
   await page.mouse.move(5, 5);
+  await expect(page.locator('#se-doctip')).toBeHidden();   // the tip has a grace to let the pointer in: the next hover starts from a closed tip
   tip = await hover(page, 'step', 1);
   await expect(tip).toContainText('loop variable step: Int');
   await page.mouse.move(5, 5);
+  await expect(page.locator('#se-doctip')).toBeHidden();   // the tip has a grace to let the pointer in: the next hover starts from a closed tip
   tip = await hover(page, 'let motif');
   await expect(tip).toContainText('Declares motif: Notes');
 });

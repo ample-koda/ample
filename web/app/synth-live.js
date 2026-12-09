@@ -2,7 +2,7 @@
 // audition and playback of a clip that feeds a synth block. @ample:synth
 const loaded = new WeakMap();
 
-/** { noteOn({ pitch, velocity, duration, pan, fine }, at), set(params), allOff(), connect(destination) } for an audio context (a promise; the first call loads the worklet). */
+/** { noteOn({ pitch, velocity, duration, pan, fine }, at), set(params, stereo), allOff(), connect(destination) } for an audio context (a promise; the first call loads the worklet). */
 export function synthLive(ctx) {
   if (!loaded.has(ctx)) {
     loaded.set(ctx, ctx.audioWorklet.addModule('/lib/synth-worklet.mjs').then(() => {
@@ -12,7 +12,7 @@ export function synthLive(ctx) {
       const send = (message) => node.port.postMessage(message);
       return {
         node,
-        set(params) { const text = JSON.stringify(params); if (text !== last) { last = text; send({ type: 'settings', params }); } },
+        set(params, stereo = false) { const text = JSON.stringify([params, stereo]); if (text !== last) { last = text; send({ type: 'settings', params, stereo }); } },
         noteOn({ pitch, velocity = 96, duration = .5, pan = 0, fine = 0 }, at = 0) { send({ type: 'on', at, pitch, velocity, duration, pan, fine }); },
         allOff() { send({ type: 'all-off' }); },
         /** The synth plays into one place at a time (the latest): the notes that still ring follow it. */

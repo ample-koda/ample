@@ -3,6 +3,8 @@ import { panPoints } from './live-pan-auto.mjs';
 import { bendChannels } from './clientside-autotune.mjs';
 import { absolute, parse } from './notes-model.mjs';
 import { barBeats } from './meter.mjs';
+import { pitchChannel } from './pitch-core.mjs';
+import { hundredths } from './fixed-math.mjs';
 export function pitchWorkingSetBytes(frames, channels, method) { return frames * channels * (method === 'wsola' ? 20 : 16); }
 
 /**
@@ -13,9 +15,13 @@ export function pitchCurve(text, rangeText, sampleRate, tempo, firstBar, length)
   const samplesPerBar = Math.floor(barBeats() * 60 * sampleRate * 1000 / Math.round(tempo * 1000));
   const points = panPoints(text, samplesPerBar, sampleRate, true);
   if (!points) throw new Error('Only a pitch curve with points is previewed here.');
-  const range = Math.min(48, Math.max(0, Number.parseInt(String(rangeText ?? '').replace(/^"|"$/g, ''), 10) || 0));
-  // the engine joins the points in hundredths of a semitone (whole numbers)
-  const cents = points.map((p) => ({ at: p.sample, value: range > 0 ? Math.max(-100, Math.min(100, p.value)) * range : Math.max(-48, Math.min(48, p.value)) * 100 }));
+  // as Effects.cs: the range in hundredths of a semitone (1.5 is 150), each point in hundredths (rounded half away from zero), with a range a percent of it (truncated)
+  const range = Math.min(4800, Math.max(0, hundredths(rangeText ?? '', 0)));
+  const cents = points.map((p) => {
+    // Point: decimal value * 100, half away from zero (the 1e-9 keeps 1.005 at 101 as the decimal text gives it)
+    const value = Math.sign(p.value) * Math.floor(Math.abs(p.value) * 100 + 0.5 + 1e-9);
+    return { at: p.sample, value: range > 0 ? Math.trunc(Math.max(-10000, Math.min(10000, value)) * range / 10000) : Math.max(-4800, Math.min(4800, value)) };
+  });
   const curve = new Float64Array(length);
   let segment = 0;
   for (let i = 0; i < length; i++) {
@@ -23,9 +29,24 @@ export function pitchCurve(text, rangeText, sampleRate, tempo, firstBar, length)
     while (segment + 1 < cents.length && absolute >= cents[segment + 1].at) segment++;
     if (absolute < cents[0].at || segment + 1 >= cents.length) { curve[i] = (absolute < cents[0].at ? cents[0].value : cents.at(-1).value) / 100; continue; }
     const a = cents[segment], b = cents[segment + 1];
-    curve[i] = Math.trunc(a.value + (b.value - a.value) * (absolute - a.at) / Math.max(1, b.at - a.at)) / 100;
+    // Automation.CurveFrom: the start plus the truncated step (truncating the sum gave one less on a falling segment)
+    curve[i] = (a.value + Math.trunc((b.value - a.value) * (absolute - a.at) / Math.max(1, b.at - a.at))) / 100;
   }
   return curve;
+}
+
+/** A float channel as the 16-bit values the worker reads. */
+const pcm16 = (input) => {
+  const pcm = new Int16Array(input.length);
+  for (let i = 0; i < input.length; i++) pcm[i] = Math.round(Math.max(-1, Math.min(1, input[i])) * (input[i] < 0 ? 32768 : 32767));
+  return pcm;
+};
+
+/** The fixed move without a worker (the conformance render): the same values and steps as the worker path of processPitchChannels. */
+export function pitchChannelsHere(inputChannels, sampleRate, params) {
+  const method = String(params.method || 'wsola').toLowerCase(), semitones = Number(params.semitones ?? '0');
+  if (!Number.isFinite(semitones)) throw new Error('Pitch semitones must be a finite number.');
+  return inputChannels.map((input) => pitchChannel(pcm16(input), Math.round(semitones * 100), sampleRate, method));
 }
 
 export async function processPitchChannels(inputChannels, sampleRate, params, signal, { tempo = 120, firstBar = 1 } = {}) {
@@ -47,11 +68,7 @@ export async function processPitchChannels(inputChannels, sampleRate, params, si
       signal?.addEventListener('abort', abort, { once: true });
       worker.onmessage = ({ data }) => data.error ? reject(new Error(data.error)) : resolve(data.channels.map((channel) => new Float32Array(channel)));
       worker.onerror = (event) => reject(new Error(event.message || 'The local pitch preview failed.'));
-      const channels = inputChannels.map((input) => {
-        const pcm = new Int16Array(input.length);
-        for (let i = 0; i < input.length; i++) pcm[i] = Math.round(Math.max(-1, Math.min(1, input[i])) * (input[i] < 0 ? 32768 : 32767));
-        return pcm;
-      });
+      const channels = inputChannels.map(pcm16);
       worker.postMessage({ channels: channels.map((channel) => channel.buffer), cents: Math.round(semitones * 100), method, sampleRate }, channels.map((channel) => channel.buffer));
     });
   } finally { signal?.removeEventListener('abort', abort); worker.terminate(); }

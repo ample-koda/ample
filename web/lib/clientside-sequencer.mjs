@@ -1,8 +1,38 @@
 import { parseLanes, parseSeq, rowsOf, sourceBar } from './seq-model.mjs';
 import { pause } from './yield-slice.mjs';
+import { gainCurvePlan } from './gain-curve.mjs';
+import { hundredths } from './drum-kit-play.mjs';
+import { gainFromCentiDb, phaseIncrement } from './fixed-math.mjs';
 
 const MAX_NOTES = 20000;
 const MAX_FRAMES = 16 * 1024 * 1024;
+/** Sequencer.PlayTone's timing: the first frame of a note from bar firstBar and its held length (at least 10 ms); the release (50 ms) follows. */
+const toneFrames = (note, firstBar, samplesPerBar, rate) => ({
+  start: (note.bar - firstBar) * samplesPerBar + Math.trunc(note.beatMicro * samplesPerBar / 4_000_000),
+  length: Math.max(Math.trunc(rate / 100), Math.trunc(note.lengthMicro * samplesPerBar / 4_000_000)),
+});
+const toneRelease = (rate) => Math.max(1, Math.trunc(rate * 50 / 1000));
+
+/**
+ * The first bar to plan for a range from firstBar: back as far as the longest note of the patterns, with its release, can still sound at the range start
+ * (a note is timed as renderSequenceChannels plays it). The range render starts there and cuts the range out (#1813).
+ */
+export function sequencePlanFirst(text, firstBar, samplesPerBar, rate) {
+  const parsed = parseSeq(text);
+  if (parsed.error) return firstBar;
+  let reach = 0;
+  for (const pattern of parsed.seq.patterns) {
+    for (const row of Object.values(rowsOf(parsed.seq, pattern))) {
+      for (const token of String(row).trim().split(/\s+/)) {
+        const match = /^\d+:(\d+(?:\.\d{1,6})?):(\d+(?:\.\d{1,6})?):/.exec(token);
+        if (!match) continue;
+        const { start, length } = toneFrames({ bar: 1, beatMicro: micro(match[1]), lengthMicro: micro(match[2]) }, 1, samplesPerBar, rate);
+        reach = Math.max(reach, Math.floor((start + length + toneRelease(rate)) / samplesPerBar));
+      }
+    }
+  }
+  return Math.max(1, firstBar - reach);
+}
 
 export function sequencePreviewPlan(text, laneText, firstBar, bars) {
   const parsed = parseSeq(text);
@@ -15,6 +45,7 @@ export function sequencePreviewPlan(text, laneText, firstBar, bars) {
   const channels = [];
   for (const channel of seq.channels) {
     if (channel.settings.mute === 'on' || solo && channel.settings.solo !== 'on') continue;
+    if (channel.settings.ppq !== undefined) return null;   // rows in ticks of an imported MIDI file: built by the server
     const shift = Number(channel.settings.shift ?? (channel.type === 'bass' ? '-12' : '0'));
     const pan = Number(channel.settings.pan ?? '0');
     const volume = Number.parseFloat(String(channel.settings.vol ?? '0').replace(/dB/gi, ''));
@@ -33,7 +64,10 @@ export function sequencePreviewPlan(text, laneText, firstBar, bars) {
           if (!match) return null;
           const [, noteBar, beat, beats, pitch, velocity] = match;
           if (Number(noteBar) !== patternBar + 1) continue;
-          notes.push({ bar, beat: Number(beat), beats: Number(beats), pitch: Number(pitch) + shift, velocity: Number(velocity), pan: Math.round(Math.max(-32, Math.min(32, pan)) * 100 / 32) });
+          notes.push({
+            bar, beat: Number(beat), beats: Number(beats), pitch: Number(pitch) + shift, velocity: Number(velocity), pan: Math.round(Math.max(-32, Math.min(32, pan)) * 100 / 32),
+            beatMicro: micro(beat), lengthMicro: micro(beats),
+          });
           if (notes.length > MAX_NOTES) return null;
         }
       }
@@ -47,31 +81,92 @@ export function sequencerWorkingSetBytes(frames, laneCount) {
   return Math.ceil(frames) * Float32Array.BYTES_PER_ELEMENT * 2 * (laneCount + 2);
 }
 
-export async function renderSequenceChannels(plan, params, renderNotes, sampleRate, firstBar, bars, samplesPerBar, signal) {
+/**
+ * The audio of a sequence of built-in tone channels, sample for sample as the build makes it (Sequencer.cs RenderAsync, RenderChannel, PlayTone, Encode):
+ * every channel is a 16-bit mono buffer of integer waves, panned and scaled by its vol in Q15, summed, then scaled by the block gain and clipped to 16 bits.
+ * Outputs are { mix, lane1.. }, each { sampleRate, channels } with the 16-bit values / 32768.
+ */
+export async function renderSequenceChannels(plan, params, sampleRate, firstBar, bars, samplesPerBar, signal) {
   const frames = bars * samplesPerBar;
   if (frames > MAX_FRAMES || sequencerWorkingSetBytes(frames, plan.lanes.length) > 128 * 1024 * 1024) throw new Error('The local sequencer preview exceeds its memory budget.');
-  const outputs = new Map([['mix', [new Float32Array(frames), new Float32Array(frames)]]]);
-  for (const lane of plan.lanes) outputs.set(`lane${lane}`, [new Float32Array(frames), new Float32Array(frames)]);
+  // a curve on the gain: the channels play at the default gain and the curve scales every output (GainCurve.cs); a flat curve is its value
+  const gainPlan = gainCurvePlan('sequencer', params, { samplesPerBar, rate: sampleRate, firstBar, length: frames });
+  params = gainPlan.params;
+  const outputs = new Map([['mix', [new Int32Array(frames), new Int32Array(frames)]]]);
+  for (const lane of plan.lanes) outputs.set(`lane${lane}`, [new Int32Array(frames), new Int32Array(frames)]);
   for (const { channel, notes, lanes } of plan.channels) {
     signal.throwIfAborted();
     if (!notes.length) continue;
-    const defaultWave = channel.type === 'bass' ? 'saw' : channel.type === 'piano' ? 'triangle' : 'square';
-    const volume = Number.parseFloat(String(channel.settings.vol ?? '0').replace(/dB/gi, '')) || 0;
-    const gain = Math.max(-36, Math.min(48, Number.parseFloat(String(params.gain ?? '0').replace(/dB/gi, '')) + volume - 26));
-    const audioChannels = await renderNotes(notes, { wave: channel.settings.wave || defaultWave, attack: 4, decay: 1, sustain: 100, release: 50, cutoff: 20000, gain: String(gain) }, sampleRate, firstBar, bars, samplesPerBar, signal);
-    const sourceLeft = audioChannels?.[0], sourceRight = audioChannels?.[1] || sourceLeft;
-    if (!sourceLeft) throw new Error(`The local tone renderer returned no audio for sequencer channel “${channel.name}”.`);
+    const wave = channel.settings.wave || (channel.type === 'bass' ? 'saw' : channel.type === 'piano' ? 'triangle' : 'square');
+    const mono = new Int16Array(frames);
+    for (const note of notes) {
+      // a note planned before the range (sequencePlanFirst) starts before 0: playTone runs its phase from the note start and writes only the range
+      const { start, length } = toneFrames(note, firstBar, samplesPerBar, sampleRate);
+      playTone(mono, wave, Math.max(0, Math.min(127, note.pitch)), note.velocity, start, length, sampleRate);
+      await pause();
+    }
+    const gain = gainFromCentiDb(Math.max(-6000, Math.min(1200, hundredths(channel.settings.vol, 0))));
+    const pan = Math.max(-3200, Math.min(3200, hundredths(channel.settings.pan, 0)));
+    const left = Math.floor(gain * panGain(PAN_TABLE.left, pan) / 32768), right = Math.floor(gain * panGain(PAN_TABLE.right, pan) / 32768);
     for (const name of ['mix', ...lanes.map((lane) => `lane${lane}`)]) {
       const target = outputs.get(name);
       if (!target) throw new Error(`The local sequencer has no buffer for output “${name}”.`);
-      for (let start = 0; start < frames; start += 32768) {
+      for (let begin = 0; begin < frames; begin += 32768) {
         signal.throwIfAborted();
-        const end = Math.min(frames, start + 32768);
-        for (let i = start; i < end; i++) { target[0][i] += sourceLeft[i] || 0; target[1][i] += sourceRight[i] || 0; }
+        const end = Math.min(frames, begin + 32768);
+        for (let i = begin; i < end; i++) {
+          if (mono[i] === 0) continue;
+          target[0][i] += Math.floor(mono[i] * left / 32768); target[1][i] += Math.floor(mono[i] * right / 32768);
+        }
         await pause();
       }
     }
   }
+  const master = gainFromCentiDb(Math.max(-6000, Math.min(1200, hundredths(params.gain ?? '', 0))));
+  const encode = (sum) => Float32Array.from(sum, (v) => clip16(Math.floor(v * master / 32768)) / 32768);
   const count = params.channels === 'mono' ? 1 : 2;
-  return Object.fromEntries([...outputs].map(([name, channels]) => [name, { sampleRate, channels: count === 1 ? [Float32Array.from(channels[0], (value, index) => (value + channels[1][index]) * 0.5)] : channels }]));
+  const made = (channels) => (count === 1 ? [Float32Array.from(channels[0], (value, index) => (value + channels[1][index]) * 0.5)] : channels);
+  return Object.fromEntries([...outputs].map(([name, channels]) => [name, { sampleRate, channels: gainPlan.apply(made(channels.map(encode))) }]));
+}
+
+// --- the integer helpers of the build (FixedAudio, PanTable in Audio.cs and PanTable.cs) ---
+
+const micro = (text) => { const [whole, part = ''] = String(text).split('.'); return Number(whole) * 1_000_000 + Number(part.padEnd(6, '0')); };
+const clip16 = (v) => (v > 32767 ? 32767 : v < -32768 ? -32768 : v);
+const roundAway = (x) => Math.sign(x) * Math.floor(Math.abs(x) + 0.5);
+const STEP = 1.1220184543019634355910389464;
+// BuildGains: the build sums these in decimal; the doubles give the same whole numbers (every entry checked against the build)
+const GAINS = Array.from({ length: 109 }, (_, i) => roundAway(32768 * STEP ** (i - 60)));
+const PAN_TABLE = (() => {
+  const isqrt = (value) => { let x = 0n; for (let bit = 1n << 30n; bit > 0n; bit >>= 1n) if ((x + bit) * (x + bit) <= value) x += bit; return Number(x); };
+  const left = [], right = [];
+  for (let i = 0; i <= 64; i++) { left.push(isqrt(BigInt(64 - i) << 24n)); right.push(isqrt(BigInt(i) << 24n)); }
+  return { left, right };
+})();
+
+/** FixedAudio.Increment: the 32-bit phase step of a MIDI note at a rate (the cast to uint wraps). */
+export { phaseIncrement };
+
+export { gainFromCentiDb } from './fixed-math.mjs';
+
+/** PanTable.LeftGainCenti / RightGainCenti. */
+export function panGain(table, centiPan) {
+  const at = Math.max(-3200, Math.min(3200, centiPan)) + 3200, low = Math.floor(at / 100), part = at % 100;
+  return part === 0 ? table[low] : table[low] + Math.trunc((table[low + 1] - table[low]) * part / 100);
+}
+export { PAN_TABLE };
+
+/** Sequencer.PlayTone: a built-in wave with a 4 ms attack and a 50 ms release, added into the 16-bit buffer with clipping. */
+function playTone(buf, wave, midi, velocity, start, length, rate) {
+  const inc = phaseIncrement(midi, rate), attack = Math.max(1, Math.trunc(rate * 4 / 1000)), release = toneRelease(rate), total = length + release;
+  const amp = Math.max(1, Math.min(127, velocity)) * 90;
+  let phase = 0;
+  for (let i = 0; i < total && start + i < buf.length; i++) {
+    phase = (phase + inc) % 4294967296;
+    if (start + i < 0) continue;
+    const x = Math.floor(phase / 65536);
+    const shape = wave === 'saw' ? x - 32768 : wave === 'triangle' ? (x < 32768 ? x * 2 - 32768 : (65535 - x) * 2 - 32768) : phase < 0x80000000 ? 20000 : -20000;
+    const env = i < attack ? Math.trunc(i * 32768 / attack) : i < length ? 32768 : Math.trunc((total - i) * 32768 / release);
+    buf[start + i] = clip16(buf[start + i] + Math.trunc(Math.floor(shape * amp / 32768) * env / 32768) * 4);
+  }
 }

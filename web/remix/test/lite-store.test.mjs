@@ -16,7 +16,7 @@ test('a project keeps text and binary files and gives them back', async () => {
   assert.equal(kick.kind, 'binary');
   assert.equal(kick.size, 4);
   assert.equal(kick.mime, 'audio/wav');
-  assert.deepEqual(new Uint8Array(await kick.blob.arrayBuffer()), new Uint8Array([1, 2, 3, 4]));
+  sameSamples(new Uint8Array(await kick.blob.arrayBuffer()), new Uint8Array([1, 2, 3, 4]));
 });
 
 test('changes, new files and deletes survive a new store over the same data (a reload)', async () => {
@@ -115,6 +115,7 @@ test('data from another schema is refused with a clear message so that Reset can
 });
 
 import { idbKv } from '../lite-kv.mjs';
+import { sameSamples } from '../../lib/test/sample-compare.mjs';
 
 test('a browser storage that never answers becomes an error with a hint, not a page that waits for ever', async () => {
   // a database whose transaction never completes (a frozen tab holds it)

@@ -5,12 +5,12 @@
 // at the cutoff with the same Q (the same tan() warping). Web Audio reads the Q of a low pass and high pass in dB, of a band pass and notch as a plain number.
 const PAIR_LOW = 1.554, PAIR_HIGH = 0.644, PAIR_Q = 0.5;
 const PASSES = { 24: 2, 36: 3, 48: 4 };
+import { unitNumber } from './unit-values.mjs';
 const number = (value, fallback) => { const n = Number.parseFloat(String(value ?? '').replace('%', '')); return Number.isFinite(n) ? n : fallback; };
 
 /** The cutoff of a filter block in Hz, read like the render (clientside-filter.mjs): "800", "800 Hz", "1.2 kHz"; 20..20000; 1000 when it is not a number (an expression). */
 export function cutoffHz(value) {
-  const text = String(value ?? '').trim(), parsed = Number.parseFloat(text.replace(/kHz/i, '')) * (/kHz/i.test(text) ? 1000 : 1);
-  return Math.max(20, Math.min(20000, Number.isFinite(parsed) ? parsed : 1000));
+  return Math.max(20, Math.min(20000, unitNumber(value, 'Hz', 1000)));
 }
 
 /** The sections of a filter block: { kind, passes, scale (times the cutoff), q (value for BiquadFilterNode.Q of `kind`), pair (the server's plain pair of one-poles: the live graph runs it in a worklet) }. */

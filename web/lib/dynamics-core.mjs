@@ -26,7 +26,7 @@ export const followGain = (gain, wanted, releaseSamples) => (wanted < gain ? wan
 
 /** AMPLE linked-channel gate: peak envelope, hold counter and an attack/release ramp of the gain. */
 export class GateCore {
-  constructor(sampleRate) { this.rate = sampleRate; this.gain = 0; this.envelope = 0; this.open = 0; this.configure({}); }
+  constructor(sampleRate) { this.rate = sampleRate; this.gain = 0; this.envelope = 0; this.open = 0; this.curves = null; this.configure({}); }
 
   configure(params) {
     const rate = this.rate;
@@ -40,32 +40,51 @@ export class GateCore {
   process(ins, outs, from, to) {
     if (this.legacy) { this.processWhole(ins, outs, from, to); return; }
     let { gain, envelope, open } = this;
+    const c = this.curves;
+    let { threshold, attack, hold, release } = this;
     for (let i = from; i < to; i++) {
+      if (c) ({ threshold, attack, hold, release } = this.valuesAt(i, threshold, attack, hold, release));
       let level = 0;
       for (const channel of ins) level = Math.max(level, Math.abs(channel[i]));
-      envelope = followPeak(envelope, level, this.release);
-      if (envelope > this.threshold) open = this.hold;
+      envelope = followPeak(envelope, level, release);
+      if (envelope > threshold) open = hold;
       else if (open > 0) open--;
-      const target = open > 0 || envelope > this.threshold ? 1 : 0;
-      gain += target > gain ? Math.max(1 / 32768, (target - gain) / this.attack) : (target - gain) / this.release;
+      const target = open > 0 || envelope > threshold ? 1 : 0;
+      gain += target > gain ? Math.max(1 / 32768, (target - gain) / attack) : (target - gain) / release;
       gain = clamp(gain, 0, 1);
       for (let c = 0; c < ins.length; c++) outs[c][i] = ins[c][i] * gain;
     }
     this.gain = gain; this.envelope = envelope; this.open = open;
   }
 
+  /** The values of sample i when threshold (dB), attack, hold and release (ms) follow curves (curves step 8); a value without a curve keeps what it had. */
+  valuesAt(i, threshold, attack, hold, release) {
+    const c = this.curves, rate = this.rate;
+    return {
+      threshold: c.threshold ? 10 ** (clamp(c.threshold[i], -80, 0) / 20) : threshold,
+      attack: c.attack ? Math.max(1, Math.trunc(clamp(c.attack[i], 1, 200) * rate / 1000)) : attack,
+      hold: c.hold ? Math.trunc(clamp(c.hold[i], 0, 1000) * rate / 1000) : hold,
+      release: c.release ? Math.max(1, Math.trunc(clamp(c.release[i], 5, 2000) * rate / 1000)) : release,
+    };
+  }
+
   // legacy: envelope and gain in whole steps with truncating division, so a small step is lost (the envelope stays above a quiet sound, the gate does not close)
   processWhole(ins, outs, from, to) {
-    const threshold = wholeThreshold(this.threshold), fall = Math.max(1, Math.trunc(this.release / 4));
+    const c = this.curves;
+    let { attack, hold, release } = this, threshold = wholeThreshold(this.threshold), fall = Math.max(1, Math.trunc(release / 4));
     let envelope = Math.trunc(this.envelope), gain = Math.trunc(this.gain * 32768), { open } = this;
     for (let i = from; i < to; i++) {
+      if (c) {
+        const v = this.valuesAt(i, threshold / 32768, attack, hold, release);
+        threshold = wholeThreshold(v.threshold); attack = v.attack; hold = v.hold; release = v.release; fall = Math.max(1, Math.trunc(release / 4));
+      }
       let level = 0;
       for (const channel of ins) level = Math.max(level, Math.abs(Math.round(channel[i] * 32768)));
       envelope = level > envelope ? level : envelope - Math.trunc(envelope / fall);
-      if (envelope > threshold) open = this.hold;
+      if (envelope > threshold) open = hold;
       else if (open > 0) open--;
       const target = open > 0 || envelope > threshold ? 32768 : 0;
-      gain += target > gain ? Math.max(1, Math.trunc((target - gain) / this.attack)) : Math.trunc((target - gain) / this.release);
+      gain += target > gain ? Math.max(1, Math.trunc((target - gain) / attack)) : Math.trunc((target - gain) / release);
       gain = clamp(gain, 0, 32768);
       for (let c = 0; c < ins.length; c++) outs[c][i] = ins[c][i] * (gain / 32768);
     }
@@ -87,11 +106,20 @@ export class DeesserCore {
     this.attack = Math.max(1, Math.floor(rate / 2000)); this.release = Math.max(1, Math.floor(rate / 50));
   }
 
+  /** The frequency of the split along a curve (Hz per sample, or null): the coefficient again every 32 samples, as the server's DeEssCurved (curves step 5). */
+  setCurve(hzCurve) { this.hzCurve = hzCurve; }
+
+  /** Threshold (dB) and ratio along curves (per sample, or null), in the hundredths of the fixed values, as the server's DeEssCurved. */
+  setLevelCurves(thresholdCurve, ratioCurve) { this.thresholdCurve = thresholdCurve; this.ratioCurve = ratioCurve; }
+
   process(ins, outs, from, to) {
     const low = this.low;
     while (low.length < ins.length) low.push(0);
     let envelope = this.envelope;
     for (let i = from; i < to; i++) {
+      if (this.hzCurve && i % 32 === 0) this.coefficient = cutoffAlpha(clamp(this.hzCurve[Math.min(i, this.hzCurve.length - 1)], 2000, this.rate / 2 - 100), this.rate);
+      if (this.thresholdCurve) this.threshold = 10 ** (clamp(Math.round(this.thresholdCurve[i] * 100), -6000, 0) / 2000);
+      if (this.ratioCurve) this.ratio = clamp(Math.round(this.ratioCurve[i] * 100), 100, 2000) / 100;
       let level = 0;
       for (let c = 0; c < ins.length; c++) {
         low[c] += this.coefficient * (ins[c][i] - low[c]);
@@ -191,6 +219,7 @@ export class CompressorCore {
     this.legacy = String(params.envelope ?? '').replace(/"/g, '') === 'legacy';   // compressor 1.0 (server: Envelopes)
     this.keyHz = clamp(readNumber(params.keyFilter, 0, /db|ms|hz/gi), 0, 8000);
     this.alpha = cutoffAlpha(this.keyHz, this.keyRate);
+    this.curves = null;   // { ratio, attack (ms), release (ms), makeup (dB) } per sample, set by the offline preview for a curve on them
   }
 
   /** The sample rate of the key when it differs from the program (the filter then follows the key's own rate, as the offline render always did). */
@@ -214,12 +243,16 @@ export class CompressorCore {
       } else for (const channel of ins) level = Math.max(level, Math.abs(channel[i]));
       // legacy: the server of version 1.0 keeps the envelope in whole 16-bit steps and divides with truncation: a step smaller than the attack or release time in samples is lost, so the
       // envelope stops that far from the level (about -12 dBFS on the way down at a 180 ms release) and the compression is held. Float math here made the live sound 2.3 dB louder.
-      const step = (Math.round(level * 32768) - envelope) / (Math.round(level * 32768) > envelope ? this.attack : this.release);
+      const c = this.curves;
+      const attackNow = c?.attack ? Math.max(1, Math.trunc(c.attack[i] * this.rate / 1000)) : this.attack;
+      const releaseNow = c?.release ? Math.max(1, Math.trunc(c.release[i] * this.rate / 1000)) : this.release;
+      const step = (Math.round(level * 32768) - envelope) / (Math.round(level * 32768) > envelope ? attackNow : releaseNow);
       envelope += this.legacy ? Math.trunc(step) : step;   // precise (1.1): nothing is lost
       const heard = Math.floor(envelope);
       const limit = limits ? limits[i] : Math.trunc(this.threshold * 32767);
-      const gain = heard > limit && heard > 0 ? Math.trunc((limit + Math.trunc((heard - limit) / this.ratio)) * 32768 / heard) / 32768 : 1;
-      for (let c = 0; c < ins.length; c++) outs[c][i] = ins[c][i] * gain * this.makeup;
+      const gain = heard > limit && heard > 0 ? Math.trunc((limit + Math.trunc((heard - limit) / (c?.ratio ? c.ratio[i] : this.ratio))) * 32768 / heard) / 32768 : 1;
+      const makeupNow = c?.makeup ? 10 ** (c.makeup[i] / 20) : this.makeup;
+      for (let ch = 0; ch < ins.length; ch++) outs[ch][i] = ins[ch][i] * gain * makeupNow;
     }
     this.envelope = envelope;
   }

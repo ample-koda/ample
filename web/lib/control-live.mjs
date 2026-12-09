@@ -1,4 +1,4 @@
-// Controls in the live chain (plan local-preview 2.8): a `curve` block (and `map` blocks after it) steers a parameter of a block in the chain while it plays. The numbers are those of the
+// Controls in the Fuse chain (plan local-preview 2.8): a `curve` block (and `map` blocks after it) steers a parameter of a block in the chain while it plays. The numbers are those of the
 // server (ControlBlocks.cs and ControlCurve.cs): a control holds per mille (a general control 0 to 1000, a typed one its unit times 1000), a connected general control is scaled to the
 // range of the parameter, a typed one is the value itself. Pure (no audio), tested in node. `follow` (a level measured from a sound) and `fire` (notes) are not made live here.
 import { AUTOMATABLE, automationValueAt, parseAuto } from './automation-model.mjs';
@@ -40,7 +40,7 @@ export function mapLevel(params, input) {
 
 /**
  * The controls that steer the parameters of blocks: [{ target, param, chain: [block ids from the curve to the last map] }] for every control link whose source is a curve (through maps).
- * nodes: [{ id, tpl, params }], links: flat().links, targets: a function (id, param) => whether the block is in the live chain and the parameter moves live.
+ * nodes: [{ id, tpl, params }], links: flat().links, targets: a function (id, param) => whether the block is in the Fuse chain and the parameter moves live.
  */
 export function controlTargets(nodes, links, targets) {
   const byId = new Map(nodes.map((n) => [n.id, n]));

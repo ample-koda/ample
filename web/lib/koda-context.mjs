@@ -71,6 +71,7 @@ export const songSubject = ({ path = '', name = '' } = {}) => ({ kind: 'song', p
 export const arrangementSubject = ({ bar = 0 } = {}) => ({ kind: 'arrangement', bar: Number(bar) || 0 });
 
 import { HEADER_TAIL } from './block-header.mjs';
+import { enclosingHeader } from './sections.mjs';
 
 const HEADER = new RegExp(String.raw`^\s*([A-Za-z][\w-]*)\s+([A-Za-z][\w-]*)` + HEADER_TAIL);
 
@@ -80,11 +81,10 @@ export function codeSubject(text, from, to) {
   const before = String(text ?? '').slice(0, from);
   const startLine = before.split('\n').length - 1;
   const endLine = startLine + String(text ?? '').slice(from, to).split('\n').length - 1;
-  let block = null;
-  for (let i = startLine; i >= 0; i--) {
-    const m = HEADER.exec(all[i]);
-    if (m) { block = { type: m[1], name: m[2], line: i + 1 }; break; }
-  }
+  // the outermost header still open at the line: a section inside a block (voice kick {, plan instrument-depth D1) is not a block
+  const at = enclosingHeader(all, startLine, (line) => HEADER.test(line));
+  const m = at >= 0 ? HEADER.exec(all[at]) : null;
+  const block = m ? { type: m[1], name: m[2], line: at + 1 } : null;
   return { kind: 'code', text: clip(String(text ?? '').slice(from, to), 2000), startLine: startLine + 1, endLine: endLine + 1, block };
 }
 

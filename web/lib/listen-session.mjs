@@ -20,7 +20,7 @@ export function createListenSession(deps) {
   const clearTimer = deps.clearTimer ?? ((id) => clearTimeout(id));
   const S = {
     active: false, status: 'idle', job: null, timer: null, running: false, again: false, generation: 0, next: 1, building: null, playing: null, error: null,
-    lastResult: null, token: { cancelled: false },
+    lastResult: null, token: { cancelled: false }, upgrade: null, stale: false,
   };
   // Stop and a new Listen end the session of the old token: its tasks see `cancelled` after every await and change nothing any more
   const endSession = () => { S.token.cancelled = true; S.token = { cancelled: false }; };
@@ -42,8 +42,9 @@ export function createListenSession(deps) {
     const generation = S.generation, token = S.token;
     try {
       do {
-        S.again = false;
-        const number = S.next++, job = S.job, signal = token;
+        S.again = false; S.stale = false;
+        const number = S.next++, job = S.upgrade ?? S.job, signal = token;   // the exact take after a draft is built once, for the job of the draft
+        S.upgrade = null;
         S.building = number; S.status = 'building'; S.error = null; emit();
         let result = null;
         try {
@@ -59,6 +60,7 @@ export function createListenSession(deps) {
         S.building = null;
         if (!result) { S.status = S.playing !== null ? 'playing' : 'idle'; emit(); continue; }   // cancelled by the store
         if (S.again) continue;   // a newer change came in: build that one before anything is heard
+        if (S.stale) { S.status = S.playing !== null ? 'playing' : 'idle'; emit(); break; }   // the job changed while it built: not played; the typing pause builds the new job
         S.lastResult = result;
         S.status = S.playing !== null ? 'playing' : 'idle'; emit();   // the build is done: the player loads the new take now (its own state says so)
         try {
@@ -71,6 +73,8 @@ export function createListenSession(deps) {
 
         if (generation !== S.generation || !S.active) return;
         S.playing = number; S.status = 'playing'; emit();
+        // a fast draft plays first; the exact take of the same job is built next and comes in the same way (a change meanwhile builds the change instead)
+        if (result.upgrade && !S.again) { S.upgrade = result.upgrade; S.again = true; }
       } while (S.again && S.active && generation === S.generation);
     } finally {
       if (generation === S.generation) S.running = false;
@@ -84,7 +88,7 @@ export function createListenSession(deps) {
     start(job, readyResult = null) {
       endSession();
       S.generation++; S.running = false; S.again = false;
-      S.active = true; S.job = job; S.playing = null; S.error = null; S.status = 'idle'; ready = readyResult;
+      S.active = true; S.job = job; S.playing = null; S.error = null; S.status = 'idle'; ready = readyResult; S.upgrade = null;
       return run();
     },
     /** The target changed in a way that needs no new build (another range of the same render): only the job that the next build and the status use. */
@@ -93,7 +97,7 @@ export function createListenSession(deps) {
     recover(number) { if (!S.active) return; S.error = null; S.playing = number; if (S.status === 'error') S.status = 'playing'; emit(); },
     /** The target or its settings changed: a new build after the pause (or at once when `now`). */
     setJob(job, now = false) {
-      S.job = job;
+      S.job = job; S.upgrade = null; S.stale = true;   // a build that is running now is for the old job
       if (!S.active) return Promise.resolve();
       return now ? run() : (this.changed(), Promise.resolve());
     },

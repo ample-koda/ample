@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
+import { shippedTemplateIds } from '../../../tools/shipped-templates.mjs';
 import { FX_KINDS, activity, fxKind, inParts, knownTypes, levelAt, linkKey, localBar, secondsPerBar, songBar, takeTime } from '../block-activity.mjs';
 
 const node = (id, tpl, parts = [], extra = {}) => ({ id, tpl, parts, flags: [], disabledBy: null, ...extra });
@@ -128,7 +129,7 @@ test('the bar of a block counts from its own first bar, through its parts one af
 
 test('every block type of the templates has a visual character, and every character is a known one', () => {
   const dir = new URL('../../../spec/templates/', import.meta.url);
-  const names = fs.readdirSync(dir).filter((f) => f.endsWith('.json')).map((f) => f.slice(0, -5));
+  const names = shippedTemplateIds();   // a private block (release-paths.txt) is not in the public tables
   assert.ok(names.length > 50);
   const missing = names.filter((n) => !knownTypes().includes(n));
   assert.deepEqual(missing, []);

@@ -10,7 +10,9 @@ import { api } from './api.js';
 import { numberField } from './numfield.js';
 import { rangeOf } from '../lib/numfield-model.js';
 import { layerHint, missingLine, regionRows } from '../lib/setinfo.js';
-import { stepsPerBar } from '../lib/meter.mjs';
+import { barBeats, stepsPerBar } from '../lib/meter.mjs';
+import { effectivePattern, evaluateLines, linesOf } from '../lib/drum-helpers.mjs';
+import { blockVersion, songVersion } from '../lib/drum-grid.mjs';
 import { stepsOfBlock, stepsPerBeat, DRUM_CYCLE, VELOCITY_CYCLE, NAMED, STRUM_CYCLE, beatOf, cycleCell, formatChoke, formatDrums, formatStrum, missingVoices, nameOf, next, parseChoke, parseDrums, parseStrum, parseVoiceMap, toggleSolo, velocityOf, voiceSamplePath, withLength, withVelocity } from '../lib/stepseq-model.js';
 import { MAIN, addPattern, deletePattern, duplicatePattern, formatPatterns, formatSong, parsePatterns, parseSong, renamePattern, sectionNames, setGrid, uniqueName } from '../lib/pattern-model.mjs';
 import { sectionTimeline } from './section-timeline.js';
@@ -134,14 +136,36 @@ export async function renderDrumGrid(pad, n, locked) {
   if (current !== MAIN && !defined.some((x) => x.name === current)) current = MAIN;
   selectedPattern.set(n.id, current);
   const gridText = current === MAIN ? param(n, 'pattern', 'beat-A') : defined.find((x) => x.name === current).grid;
-  const parsed = parseDrums(gridText, W);
+  const version = blockVersion(n, songVersion(S.doc?.project));   // the grids are read and written in the song's version
+  const parsed = parseDrums(gridText, W, version);
   if (parsed.error) {
     box.append(el('p', { className: 'seqerr', textContent: `The pattern cannot be shown as a grid: ${parsed.error}. Fix it in the field below or reset it.` }), el('button', { textContent: 'Reset to beat-A', disabled: locked, onclick: () => edit([{ type: 'setParameter', block: n.id, name: 'pattern', value: 'beat-A' }]) }));
     return;
   }
+  // NT12: voice lines (hat = every(1/8) | chance(85%)) are programmed; they are shown read-only with the steps they make, and "Bake to grid" writes them into the
+  // pattern as plain grids and removes the lines, in one edit (one undo step)
+  const voiceLines = current === MAIN ? linesOf(Object.entries(n.params).map(([name, value]) => ({ name, value: String(value) }))) : [];
+  if (voiceLines.length) {
+    const lineBox = el('div', { className: 'seqlines', 'aria-label': 'Programmed voices' });
+    // the lines are evaluated together, as the build does: a line may follow another line's voice
+    const shown = evaluateLines(param(n, 'pattern', 'beat-A'), voiceLines, W, barBeats(), version);
+    voiceLines.forEach((line, i) => {
+      const made = shown[i];
+      lineBox.append(el('p', { className: made.error ? 'seqerr' : 'seqline', textContent: `${line.voice} = ${line.expression}  →  ${made.error ?? made.grid} (generated)` }));
+    });
+    const bake = () => {
+      const result = effectivePattern(param(n, 'pattern', 'beat-A'), voiceLines, W, barBeats(), version);
+      if (result.errors.length) { toast(`Cannot bake: ${result.errors.map((e) => `${e.voice}: ${e.error}`).join('; ')}`); return; }
+      const lineNames = Object.keys(n.params).filter((name) => voiceLines.some((l) => l.voice === name.toLowerCase()));
+      edit([{ type: 'setParameter', block: n.id, name: 'pattern', value: result.pattern }, ...lineNames.map((name) => ({ type: 'removeParameter', block: n.id, name }))]);
+    };
+    const bakeTitle = 'Write the programmed voices into the pattern as plain steps and remove their lines';
+    lineBox.append(el('button', { type: 'button', id: 'seq-bake', textContent: 'Bake to grid', disabled: locked, title: bakeTitle, onclick: bake }));
+    box.append(lineBox);
+  }
   const setText = (name, value) => (value === '' ? { type: 'removeParameter', block: n.id, name } : { type: 'setParameter', block: n.id, name, value });
   const writeGrid = (grid) => edit([current === MAIN ? { type: 'setParameter', block: n.id, name: 'pattern', value: grid } : setText('patterns', formatPatterns(setGrid(defined, current, grid)))]);
-  const write = (voices) => writeGrid(current === MAIN ? (nameOf(voices, W) ?? formatDrums(voices, W)) : formatDrums(voices));
+  const write = (voices) => writeGrid(current === MAIN ? (nameOf(voices, W) ?? formatDrums(voices, W, version)) : formatDrums(voices, undefined, version));
   const writeSet = (nextPatterns, nextSong) => edit([setText('patterns', formatPatterns(nextPatterns)), setText('song', formatSong(nextSong))]);
   // X02: a listen button per voice (the same path a replaced or kit-sourced voice would actually play, see X01's
   // voiceMapField) and a "closed by" field writing the choke parameter text (SFZ03/X01's choke mechanism), both

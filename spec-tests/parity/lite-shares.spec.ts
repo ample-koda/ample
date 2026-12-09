@@ -26,6 +26,7 @@ const typeAtEnd = async (page: Page, text: string) => { await page.locator('#lit
 
 async function ownSong(page: Page) {
   await fresh(page);
+  await page.click('#rx-file-btn');
   await page.click('#lite-new-project');
   await page.fill('#lite-dialog input', 'My little tune');
   await page.click('#lite-dialog-ok');

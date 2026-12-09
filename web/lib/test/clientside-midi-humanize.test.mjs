@@ -14,3 +14,15 @@ test('humanize bypass preserves the notes and metadata', () => {
   const input = { marker: 1, notes: [{ beat: 0.5, velocity: 90, tick: 12 }] };
   assert.deepEqual(humanizeMidiEvents(input, { enabled: 'off', velocity: '10', timing: '20' }, '1'), input);
 });
+
+test('a humanize leaves the piece of a tied note in place and the note keeps its end unless ties restrike', async () => {
+  const { stepParams } = await import('../ample-steps.mjs');
+  const pieces = [60, 64, 67].flatMap((pitch) => [{ bar: 1, beat: 2, beats: 2, pitch, velocity: 100 }, { bar: 2, beat: 0, beats: 2, pitch, velocity: 100, tie: true }]);
+  const held = humanizeMidiEvents({ notes: pieces }, { timing: '150' }, '7').notes;
+  assert.ok(held.filter((n) => n.bar === 2).every((n) => n.beat === 0 && n.velocity === 100));
+  assert.ok(held.filter((n) => n.bar === 1).every((n) => Math.abs(n.beat + n.beats - 4) < 1e-9));
+  assert.ok(held.some((n) => n.bar === 1 && n.beat !== 2));
+  const old = stepParams('midi-humanize', { timing: '150' }, { version: 1 });
+  assert.equal(old.ties, 'restrike');
+  assert.ok(humanizeMidiEvents({ notes: pieces }, old, '7').notes.some((n) => n.bar === 2 && (n.beat !== 0 || n.velocity !== 100)));
+});

@@ -68,6 +68,17 @@ button:disabled, .button[aria-disabled="true"] { opacity: .45; cursor: default; 
 .lite-tip-error { border-left: 3px solid #f07178; }
 .lite-tip-warning { border-left: 3px solid #f5c542; }
 .lite-tip-live { pointer-events: auto; }
+/* the details of a value (web/app/value-details.js): a title, label and value rows, Play and Loop */
+.lite-tip-grown { max-width: 440px; padding: 9px 12px; white-space: normal; }
+.lite-tip .vh-title { margin: 0 0 7px; padding-block: .1em; font-size: 13.5px; font-weight: 600; line-height: 1.35; }
+.lite-tip .vh-rows { display: grid; grid-template-columns: auto 1fr; gap: 3px 14px; line-height: 1.45; }
+.lite-tip .vh-label { color: var(--dim, #8d97c4); }
+.lite-tip .vh-value { overflow-wrap: anywhere; }
+.lite-tip .vh-buttons { display: flex; gap: 6px; margin-top: 10px; }
+.lite-tip .vh-buttons button { padding: 3px 11px; font: inherit; line-height: 1.4; color: var(--text); background: var(--panel);
+  border: 1px solid var(--line-strong); border-radius: var(--r-s); cursor: pointer; }
+.lite-tip .vh-buttons button[aria-pressed="true"] { background: var(--accent-soft, #1d3a5c); }
+.lite-tip .vh-buttons button[aria-disabled="true"] { opacity: .5; cursor: default; }
 .lite-tip-fix { display: block; margin-top: 7px; padding: 3px 9px; font: inherit; font-weight: 600; color: var(--text); background: var(--accent-soft,
   rgba(79, 168, 255, .18)); border: 1px solid var(--accent, #4fa8ff); border-radius: var(--r-s); cursor: pointer; }
 .lite-tip-fix:hover { background: var(--accent, #4fa8ff); color: #05070c; }
@@ -129,28 +140,10 @@ dialog input[type="text"] { width: 100%; box-sizing: border-box; }
   body { display: block; font-size: 15px; }
   body { padding-bottom: 84px; }
   #lite-bar { gap: 6px; padding: 6px 8px; }
-  .lite-brand { order: 1; font-size: 15px; }
-  .lite-project { order: 3; flex: 1 1 calc(100% - 110px); min-width: 0; }
-  .lite-project select { width: 100%; }
   #lite-build { position: fixed; right: 12px; bottom: 12px; z-index: 6; padding: 14px 22px; font-size: 17px; border-radius: 28px; box-shadow: 0 4px 16px rgba(0, 0, 0, .55); }
   #lite-cancel { position: fixed; left: 12px; bottom: 12px; z-index: 6; padding: 14px 20px; font-size: 16px; border-radius: 28px; background: var(--panel2); box-shadow: 0 4px 16px rgba(0, 0, 0, .55); }
-  /* the bar reads in rows: the name with Export at its right; the project with New project; then Demos, Share, Stop and last Reset */
-  /* the buttons of the hamburger menu (Export as, New project, Share, Reset workspace) are not in the bar; the menu presses them */
-  #lite-export-btn, #lite-new-project, #lite-share, #lite-reset { display: none !important; }
-  #lite-export-wrap { order: 2; margin: 0; }
-  #lite-export-wrap .lite-export-menu { position: fixed; top: 54px; right: 8px; }
-  #lite-menu-wrap.lite-phone-only { display: inline-flex !important; order: 2; margin-left: auto; }
-  #lite-menu-btn { width: 44px; padding: 0; display: inline-flex; align-items: center; justify-content: center; }
-  #lite-menu { position: fixed; top: 54px; right: 8px; }
-  #lite-menu [role=menuitem] { min-height: 46px; font-size: 15px; }
-  /* Demos is the call to action beside the name */
-  #lite-demos-btn { order: 1; padding: 6px 16px; border-radius: 20px; border-color: var(--acc); color: var(--acc); font-weight: 600; background: color-mix(in srgb, var(--acc) 14%, transparent); box-shadow: 0 0 0 1px color-mix(in srgb, var(--acc) 30%, transparent) inset; }
   #lite-bar button, #lite-bar select { min-height: 40px; }
-  #lite-stop { order: 7; padding: 6px 12px; font-size: 13px; }
   .lite-export-menu { min-width: min(260px, calc(100vw - 24px)); }
-  #lite-bar .lite-gap { display: none; }
-  #lite-status { order: 9; flex: 1 1 100%; min-width: 0; text-align: left; font-size: 12px; }
-  #lite-notice { order: 10; }
   /* the round suggestions button sits at the top right of the text: Build and play floats over the bottom right */
   .lite-suggest { top: 10px; bottom: auto; }
   #lite-status:empty { display: none; }
@@ -171,9 +164,7 @@ dialog input[type="text"] { width: 100%; box-sizing: border-box; }
   #lite-editor { height: 58vh; min-height: 300px; flex: none; }
   #lite-foot { display: block; }
   #lite-foot section { max-height: 24vh; }
-  #lite-output-pane { max-height: none; }
-  #lite-output { width: 100%; }
-}
+  }
 
 /* the window of a shared link */
 #lite-tour { width: min(560px, 94vw); }

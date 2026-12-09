@@ -68,7 +68,7 @@ export function tempoFit(bpm, tempo) {
   if (bpm >= tempo.min && bpm <= tempo.max) return { kind: 'in range', text: `${bpm} bpm is in the range of this beat (${tempo.min}-${tempo.max}).` };
   if (bpm * 2 >= tempo.min && bpm * 2 <= tempo.max) return { kind: 'double', text: `At ${bpm} bpm this feels like double time: it fits at ${bpm * 2} bpm played with half the hits.` };
   if (bpm / 2 >= tempo.min && bpm / 2 <= tempo.max) return { kind: 'half', text: `At ${bpm} bpm this feels like half time: it fits at ${bpm / 2} bpm.` };
-  return { kind: 'outside', text: `${bpm} bpm is outside the range of this beat (${tempo.min}-${tempo.max}). It still plays, it just may not feel right.` };
+  return { kind: 'outside', text: `${bpm} bpm is outside the range of this beat (${tempo.min}-${tempo.max}). It still plays; the feel may be off.` };
 }
 
 /**

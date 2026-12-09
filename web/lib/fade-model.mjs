@@ -9,7 +9,7 @@ export const isFade = (text) => /^\s*fade(in|out)\(/.test(String(text ?? ''));
 export const FADEABLE = { volume: ['gain'], delay: ['mix'], reverb: ['mix'], chorus: ['mix'], flanger: ['mix'], phaser: ['mix'], bitcrusher: ['mix'] };
 export const fadeable = (type, name) => !!FADEABLE[type]?.includes(name);
 
-const POSITION = /^(\d{1,6})(?:\.(\d{1,6}))?\s*(s)?$/;
+const POSITION = /^(\d{1,6})(?:\.(\d{1,6}))?\s*(?:(s)|bars?)?$/;
 
 function position(text) {
   const m = POSITION.exec(String(text).trim());
@@ -29,9 +29,12 @@ export function parseFade(text) {
   return { fadeIn: m[1] === 'fadein', start, length, shape };
 }
 
-/** Writes a fade: numbers as given, seconds with an s. */
+/** A position with its unit: seconds with an s, bars with bar or bars (5 bars, 1 bar). */
+export const positionText = (value, seconds) => `${value}${seconds ? 's' : Number(value) === 1 ? ' bar' : ' bars'}`;
+
+/** Writes a fade: numbers as given, with their unit. */
 export function formatFade({ fadeIn, start, length, shape = 'lin' }) {
-  const pos = (p) => `${String(p.value).replace(/^(\d+)\.0+$/, '$1')}${p.seconds ? 's' : ''}`;
+  const pos = (p) => positionText(String(p.value).replace(/^(\d+)\.0+$/, '$1'), p.seconds);
   return `${fadeIn ? 'fadein' : 'fadeout'}(${pos(start)}, ${pos(length)}, ${shape})`;
 }
 

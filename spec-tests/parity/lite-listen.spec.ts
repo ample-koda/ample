@@ -149,6 +149,7 @@ test('another song, or another project, ends the listening', async ({ page }) =>
   await expect(page.locator('.cm-content .lp-now')).toHaveCount(0);
   await page.click('#lite-listen-play');   // listen to the new song
   await expect(status(page)).toContainText('hearing build', { timeout: 90000 });
+  await page.click('#rx-file-btn');
   await page.click('#lite-new-project');
   await page.fill('#lite-dialog-field', 'Another project');
   await page.click('#lite-dialog-ok');

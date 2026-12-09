@@ -21,10 +21,12 @@ const offsetAt = (view, { line, character }) => { const l = view.state.doc.line(
  * offered after `file`), hover({line, character}) -> markdown|null, definition({line, character}) -> {path?, line, character}|null, openAt(target).
  */
 import { installKeyboardGuard, installTouchMenu } from '../app/editor-touch-menu.js';
+import { attachNoteView, placeQuickList, showQuickList } from '../app/note-view.js';
 import { diagnosticsAt, tipClass, tipText } from './lite-diagnostic-tip.mjs';
 import { fileChoices, fileValueContext } from './lite-missing-files.mjs';
+import { detailsView, hoverDetailsDelay, placePopup, stopValuePlay } from '../app/value-details.js';
 
-export async function createLiteEditor(host, { isCurrent = () => true, text = '', readOnly = false, onChange = () => {}, complete = null, hover = null, definition = null, files = () => [], onOpenTarget = () => {} } = {}) {
+export async function createLiteEditor(host, { isCurrent = () => true, text = '', readOnly = false, onChange = () => {}, complete = null, hover = null, definition = null, files = () => [], onOpenTarget = () => {}, audition = null, codeActions = null } = {}) {
   const { createAmpleEditor } = await loadBundle();
   if (!isCurrent()) return null;   // the page asked for another file meanwhile: this host belongs to that one now
   host.textContent = '';
@@ -50,7 +52,24 @@ export async function createLiteEditor(host, { isCurrent = () => true, text = ''
   }, 160);
 
   const closePopup = () => { popup?.remove(); popup = null; };
-  const hideTip = () => { tip?.remove(); tip = null; overTip = false; };
+  let tipKey = '', detailsTimer = 0, closeTimer = 0, tipToken = null, pointer = null;
+  const hideTip = () => { clearTimeout(detailsTimer); clearTimeout(closeTimer); stopValuePlay(); tip?.remove(); tip = null; overTip = false; tipKey = ''; };
+  const onToken = () => !!tipToken && !!pointer && pointer.x >= tipToken.left - 2 && pointer.x <= tipToken.right + 2 && pointer.y >= tipToken.top
+    && pointer.y <= tipToken.bottom;
+  // off the token (not into the tip): it closes after a short grace; back on the token or into the tip keeps it
+  const hideTipSoon = () => {
+    if (!tip || pinned) return;
+    clearTimeout(closeTimer);
+    closeTimer = setTimeout(() => { if (!overTip && !pinned && !onToken()) hideTip(); }, 250);
+  };
+  // the word at an offset and its line as boxes in the window (the tip never covers them: tip-place.mjs)
+  function anchorAt(offset) {
+    const word = view.state.wordAt(offset) ?? { from: offset, to: Math.min(view.state.doc.length, offset + 1) };
+    const a = view.coordsAtPos(word.from, 1), b = view.coordsAtPos(word.to, -1) ?? a;
+    if (!a) return null;
+    const token = { left: a.left, right: Math.max(a.left + 1, b.right), top: a.top, bottom: a.bottom };
+    return { key: `${word.from}:${word.to}`, anchor: { line: { top: a.top, bottom: a.bottom }, token } };
+  }
 
   function place(element, coords) {
     const box = host.getBoundingClientRect();
@@ -154,6 +173,19 @@ export async function createLiteEditor(host, { isCurrent = () => true, text = ''
   installTouchMenu(view);
   // and selecting text on a touch screen brings no keyboard and closes the suggestions
   const guard = installKeyboardGuard(view, closePopup);
+  // notes: hints, folds, the controls in the gutter and the quick actions (Alt+Enter, Ctrl+.); the text changes are code actions of the language server
+  const applyAction = (action) => {
+    const edits = Object.values(action.edit?.changes ?? {}).flat();
+    const changes = edits.map((e) => ({ from: offsetAt(view, e.range.start), to: offsetAt(view, e.range.end), insert: e.newText }));
+    view.dispatch({ changes, userEvent: 'input.action', scrollIntoView: true });
+    view.focus();
+  };
+  const noteView = attachNoteView(mirror, {
+    text: () => view.state.doc.toString(),
+    codeActions: (line, character) => (codeActions ? codeActions({ line, character }, view.state.doc.toString()) : Promise.resolve([])),
+    apply: applyAction,
+    readOnly: () => readOnly,
+  });
 
   /** The quick fix of a diagnostic, applied to the text as one change: the marked stretch is replaced by `fix.text`. */
   function applyFix(d) {
@@ -163,8 +195,11 @@ export async function createLiteEditor(host, { isCurrent = () => true, text = ''
     view.focus();
   }
 
-  /** The tip at a place (left and top in the page): what is wrong, the help of the language server, and a button for each quick fix. A tip with a fix stays while the pointer is on it. */
-  function showTip(left, top, hits, markdown) {
+  /**
+   * The tip of a token (anchor: its line and its box in the window): what is wrong, the help of the language server, a button for each quick fix, and the
+   * details of a value (title, rows, Play and Loop) after the delay of the setting. It stays while the pointer is on the token or inside it.
+   */
+  function showTip(place, hits, markdown, detail = null) {
     hideTip();
     if (!markdown && !hits.length) return;
     tip = document.createElement('div');
@@ -183,41 +218,56 @@ export async function createLiteEditor(host, { isCurrent = () => true, text = ''
       tip.append(button);
     }
 
-    if (fixes.length) { tip.classList.add('lite-tip-live'); tip.onmouseenter = () => { overTip = true; }; tip.onmouseleave = () => { overTip = false; if (!pinned) hideTip(); }; }
+    let grow = detail?.title ? () => {
+      clearTimeout(detailsTimer);
+      if (!grow || !tip) return;
+      const grown = detailsView(detail, audition);
+      grow = null;
+      body.replaceWith(grown);
+      tip.classList.add('lite-tip-grown');
+      placePopup(tip, place.anchor);
+    } : null;
+    tip.classList.add('lite-tip-live');
+    tip.onmouseenter = () => { overTip = true; clearTimeout(closeTimer); grow?.(); };
+    tip.onmouseleave = () => { overTip = false; hideTipSoon(); };
+    tip.style.position = 'fixed';
     host.append(tip);
-    const box = host.getBoundingClientRect();
-    tip.style.left = `${Math.max(4, Math.min(left - box.left, box.width - 340))}px`;
-    tip.style.top = `${top - box.top}px`;
+    tipKey = place.key;
+    tipToken = place.anchor.token;
+    placePopup(tip, place.anchor);
+    if (grow) { const delay = hoverDetailsDelay(); if (delay <= 0) grow(); else detailsTimer = setTimeout(() => grow?.(), delay * 1000); }
   }
 
   /** The menu of the right mouse button over a marked place that has a quick fix: one entry for each fix. A place without a fix keeps the menu of the browser. */
   let fixMenu = null;
   const closeFixMenu = () => { fixMenu?.remove(); fixMenu = null; };
-  view.dom.addEventListener('contextmenu', (event) => {
+  view.dom.addEventListener('contextmenu', async (event) => {
     const offset = view.posAtCoords({ x: event.clientX, y: event.clientY });
-    if (offset === null || readOnly) return;
-    const fixes = diagnosticsAt(diagnostics, position(view, offset)).filter((d) => d.fix);
-    if (!fixes.length) return;
+    if (offset === null) return;
     event.preventDefault();
     closeFixMenu(); hideTip();
-    fixMenu = document.createElement('div');
-    fixMenu.className = 'lite-fixmenu';
-    fixMenu.setAttribute('role', 'menu');
-    for (const d of fixes) {
-      const item = document.createElement('button');
-      item.type = 'button';
-      item.setAttribute('role', 'menuitem');
-      item.textContent = d.fix.label;
-      item.onclick = () => applyFix(d);
-      fixMenu.append(item);
-    }
-
-    host.append(fixMenu);
-    const box = host.getBoundingClientRect();
-    fixMenu.style.left = `${Math.max(4, Math.min(event.clientX - box.left, box.width - 240))}px`;
-    fixMenu.style.top = `${event.clientY - box.top}px`;
-    const away = (e) => { if (!fixMenu?.contains(e.target)) { closeFixMenu(); document.removeEventListener('pointerdown', away, true); } };
-    setTimeout(() => document.addEventListener('pointerdown', away, true), 0);
+    const at = position(view, offset);
+    const fixes = readOnly ? [] : diagnosticsAt(diagnostics, at).filter((d) => d.fix).map((d) => ({ label: d.fix.label, run: () => applyFix(d) }));
+    const quick = await noteView.quickItems(at.line, at.character);
+    const seen = new Set(fixes.map((x) => x.label));
+    const items = [...fixes, ...quick.filter((x) => !seen.has(x.label))];
+    const { from, to } = view.state.selection.main;
+    const selected = view.state.sliceDoc(from, to);
+    const clipboard = [
+      { label: 'Cut', run: async () => { await navigator.clipboard.writeText(selected); view.dispatch({ changes: { from, to, insert: '' } }); }, off: readOnly || !selected },
+      { label: 'Copy', run: () => navigator.clipboard.writeText(selected), off: !selected },
+      { label: 'Paste', run: async () => { view.dispatch({ changes: { from, to, insert: await navigator.clipboard.readText() } }); }, off: readOnly },
+    ].filter((x) => !x.off);
+    const row = view.coordsAtPos(view.lineBlockAt(offset).from);   // the list opens under the line, never over it
+    const box = { top: row ? row.top : event.clientY, bottom: row ? row.bottom : event.clientY, left: event.clientX, right: event.clientX };
+    fixMenu = showQuickList([...items, ...clipboard], box, () => view.focus());
+    fixMenu.classList.add('lite-fixmenu');
+    const head = document.createElement('div');
+    head.className = 'qa-empty';
+    head.textContent = items.length ? 'Quick actions' : 'No quick actions';
+    fixMenu.prepend(head);
+    if (clipboard.length && items.length) fixMenu.children[items.length].after(document.createElement('hr'));
+    placeQuickList(fixMenu, box);   // taller now: placed again, so it never lies over the line
   });
   view.dom.addEventListener('keydown', (event) => { if (event.key === 'Escape') { closeFixMenu(); pinned = false; hideTip(); } });
   // a click or a key in the text lets go of a tip that was opened on a problem
@@ -227,17 +277,23 @@ export async function createLiteEditor(host, { isCurrent = () => true, text = ''
     clearTimeout(hoverTimer);
     if (pinned) return;
     const { clientX: x, clientY: y } = event;
+    pointer = { x, y };
+    if (tip && onToken()) { clearTimeout(closeTimer); return; }   // still on the token: the tip stays as it is
+    hideTipSoon();
     hoverTimer = setTimeout(async () => {
       const offset = view.posAtCoords({ x, y });
-      if (offset === null) { hideTip(); return; }
+      if (offset === null) return;
+      const place = anchorAt(offset);
+      if (!place || (tip && place.key === tipKey)) return;
       const at = position(view, offset);
       const hits = diagnosticsAt(diagnostics, at);   // a marked place says what is wrong, before the help of the language server
-      const markdown = hover ? await hover(at).catch(() => null) : null;
+      const answer = hover ? await hover(at).catch(() => null) : null;
       if (overTip || pinned) return;
-      showTip(x, y + 18, hits, markdown);
+      const markdown = typeof answer === 'string' ? answer : answer?.text ?? null;
+      if (markdown || hits.length) showTip(place, hits, markdown, typeof answer === 'string' ? null : answer?.ample ?? null);
     }, 380);
   });
-  view.dom.addEventListener('mouseleave', () => { clearTimeout(hoverTimer); setTimeout(() => { if (!overTip && !pinned) hideTip(); }, 220); });
+  view.dom.addEventListener('mouseleave', () => { clearTimeout(hoverTimer); pointer = null; hideTipSoon(); });
   view.dom.addEventListener('click', async (event) => {
     if (!(event.ctrlKey || event.metaKey) || !definition) return;
     const offset = view.posAtCoords({ x: event.clientX, y: event.clientY });
@@ -280,10 +336,10 @@ export async function createLiteEditor(host, { isCurrent = () => true, text = ''
       const at = { line: d.line - 1, character: Math.max(0, (d.col || 1) - 1) };
       const here = diagnosticsAt(diagnostics, at);
       const hits = here.length ? here : [d];
-      const coords = view.coordsAtPos(offsetAt(view, at));
-      if (!coords) return;
+      const place = anchorAt(offsetAt(view, at));
+      if (!place) return;
       pinned = true; overTip = false;
-      showTip(coords.left, coords.bottom + 6, hits, null);
+      showTip(place, hits, null);
     },
     /** Puts the caret at a place and shows it (1-based line, 1-based column). */
     goto(line, col = 1) {
@@ -294,6 +350,8 @@ export async function createLiteEditor(host, { isCurrent = () => true, text = ''
     /** Replaces a stretch of the text (offsets) and keeps the change in the undo history of the editor. */
     replaceRange(from, to, insert) { view.dispatch({ changes: { from, to, insert }, userEvent: 'input.replace' }); },
     gotoPosition(target) { this.goto((target.line ?? 0) + 1, (target.character ?? 0) + 1); },
+    /** The note view: hints on or off, the settings. */
+    noteView,
     destroy() { guard(); clearInterval(watch); clearTimeout(completionTimer); clearTimeout(hoverTimer); closePopup(); hideTip(); editor.destroy(); },
   };
 }

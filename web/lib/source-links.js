@@ -9,7 +9,8 @@
  */
 import { HEADER_TAIL } from './block-header.mjs';
 
-const BLOCK_HEAD = new RegExp(String.raw`^(\s*[\w-]+\s+)("(?:[^"\\]|\\.)*"|[\w.-]+)` + HEADER_TAIL);
+// a block header starts at the start of the line: an indented line with a brace is a section inside a block (voice kick {, plan instrument-depth D1)
+const BLOCK_HEAD = new RegExp(String.raw`^([\w-]+\s+)("(?:[^"\\]|\\.)*"|[\w.-]+)` + HEADER_TAIL);
 
 export function linksIn(line, blockNames, filePaths) {
   const out = [];

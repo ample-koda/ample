@@ -5,8 +5,10 @@
 //  - points joined per sample (Automation.CurveAt) and the dry/wet blend of an automated mix (Effects.cs Blend).
 // Pure, tested in node (web/lib/test/clientside-control-curves.test.mjs).
 import { panPoints } from './live-pan-auto.mjs';
+import { isRandomCurve, randomCurvePoints } from './random-curves.mjs';
 import { volumeCurve } from './volume-auto.mjs';
 import { expressionToInt } from './control-expression.mjs';
+import { curvePerSample } from './curve-reader.mjs';
 
 export const CONTROL_RATE = 1000;
 const unquote = (text) => String(text ?? '').trim().replace(/^"|"$/g, '');
@@ -62,15 +64,15 @@ export function curveAt(points, firstBar, samplesPerBar, length, valueOf = (v) =
 export function curveControl(params, firstBar, barCount, samplesPerBar, rate) {
   const length = barCount * samplesPerBar, count = Math.floor(length * CONTROL_RATE / rate) + 1, typed = unitOf(params) !== null;
   const values = new Int32Array(count), text = unquote(params?.value);
-  const points = params?.enabled !== 'off' ? panPoints(text, samplesPerBar, rate) : null;
+  const points = params?.enabled !== 'off' ? (randomCurvePoints(text, samplesPerBar, rate) ?? panPoints(text, samplesPerBar, rate)) : null;
   if (points) {
     const perSample = curveAt(points, firstBar, samplesPerBar, length);
     for (let k = 0; k < count; k++) {
       const at = Math.min(perSample.length - 1, Math.floor(k * rate / CONTROL_RATE));
       values[k] = perSample.length === 0 ? 0 : typed ? perSample[at] * 1000 : perSample[at];
     }
-  } else if (/^\s*(auto|lfo|env)\(/.test(text) && params?.enabled !== 'off') return null;   // a curve text this port does not read: the server makes it
-  else values.fill(params?.enabled === 'off' && /^\s*(auto|lfo|env)\(/.test(text) ? 0 : fixed(text, 0));
+  } else if ((/^\s*(auto|lfo|env)\(/.test(text) || isRandomCurve(text)) && params?.enabled !== 'off') return null;   // a curve text this port does not read: the server makes it
+  else values.fill(params?.enabled === 'off' && (/^\s*(auto|lfo|env)\(/.test(text) || isRandomCurve(text)) ? 0 : fixed(text, 0));
   return { firstBar, unit: unitOf(params), values };
 }
 
@@ -174,9 +176,9 @@ export function suggestFollow(mono, rate) {
 
 /**
  * The follow block (FollowRenderer) on a mono sound of whole numbers: { level, gate } controls. A setting that is `auto` (band, attack, release, baseline_window) comes from
- * the recording (suggestFollow), as on the server.
+ * the recording (suggestFollow), as on the server. samplesPerBar places a threshold curve (curves step 8) on the song's bars; mono starts at firstBar.
  */
-export function followControl(params, mono, rate, firstBar) {
+export function followControl(params, mono, rate, firstBar, samplesPerBar = rate * 2) {
   const text = (name) => unquote(params?.[name]), isAuto = (name) => text(name).toLowerCase() === 'auto';
   const count = Math.floor(mono.length * CONTROL_RATE / rate) + 1, unit = unitOf(params);
   if (text('enabled') === 'off') return { level: { firstBar, unit, values: new Int32Array(count) }, gate: { firstBar, unit: null, values: new Int32Array(count) } };
@@ -205,10 +207,15 @@ export function followControl(params, mono, rate, firstBar) {
     fractions[k] = f;
     values[k] = low + idiv(f * (high - low), 1000);
   }
-  const threshold = Math.max(0, Math.min(1000, fixed(text('threshold') || '0.3', 300))), hold = milliseconds(text('hold') || '500 ms', 500);
+  let threshold = Math.max(0, Math.min(1000, fixed(text('threshold') || '0.3', 300)));
+  const hold = milliseconds(text('hold') || '500 ms', 500), curve = curvePerSample(text('threshold'), samplesPerBar, rate, firstBar, mono.length, 1, 100);
   const gate = new Int32Array(count);
   let lastAbove = null;
-  for (let k = 0; k < count; k++) { if (fractions[k] >= threshold) lastAbove = k; gate[k] = lastAbove !== null && k - lastAbove <= hold ? 1000 : 0; }
+  for (let k = 0; k < count; k++) {
+    if (curve?.length) threshold = Math.max(0, Math.min(1000, Math.round(curve[Math.min(curve.length - 1, Math.floor(k * rate / CONTROL_RATE))] * 10)));
+    if (fractions[k] >= threshold) lastAbove = k;
+    gate[k] = lastAbove !== null && k - lastAbove <= hold ? 1000 : 0;
+  }
   return { level: { firstBar, unit, values }, gate: { firstBar, unit: null, values: gate } };
 }
 

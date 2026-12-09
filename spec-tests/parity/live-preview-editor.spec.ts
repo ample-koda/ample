@@ -21,7 +21,7 @@ master out {
 }
 `;
 
-type Build = { only?: string; range?: { firstBar: number; bars: number }; intent?: string };
+type Build = { only?: string; range?: { firstBar: number; bars: number }; intent?: string; preRoll?: number };
 
 async function openSource(page: Page) {
   await openApp(page, { reset: false });
@@ -134,9 +134,12 @@ test('bars are built from bar 1 (one bar past), only the chosen bars are downloa
   await page.locator('.lp-more > summary').click();
   await page.selectOption('#lp-bars-method', 'fast-draft');
   await page.click('#lp-play');
-  await expect(status(page)).toContainText('FAST DRAFT: bars 3-4 built alone, not an exact preview', { timeout: 30000 });
-  expect(builds[builds.length - 1]).toMatchObject({ range: { firstBar: 3, bars: 3 } });
-  await expect(status(page)).toHaveClass(/draft/);
+  await expect(status(page)).toContainText('FAST DRAFT: bars 3-4 with 2 bars before, not exact', { timeout: 30000 });
+  expect(builds).toContainEqual(expect.objectContaining({ range: { firstBar: 3, bars: 2 }, preRoll: 2 }));
+  // the exact take of the same bars is built next and replaces the draft
+  await expect(status(page)).toContainText('bars 3-4 as in the whole song', { timeout: 30000 });
+  await expect(status(page)).not.toHaveClass(/draft/);
+  expect(builds[builds.length - 1]).toMatchObject({ range: { firstBar: 1, bars: 5 } });
   await page.click('#lp-play');
 });
 

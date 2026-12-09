@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { LlamaStream } from '../llama-stream.mjs';
 import { detectPitch } from '../clientside-autotune.mjs';
+import { sameSamples } from './sample-compare.mjs';
 
 const RATE = 22050;
 const run = (stream, seconds, from = 0) => {
@@ -37,7 +38,7 @@ test('vowel and mouth can be turned while it sings, unison is stereo, and the sa
   const make = () => { const s = new LlamaStream(RATE, 5); s.settings({ unison: 3 }); s.noteOn(60, 100, 0); return s; };
   const a = make(), b = make();
   const ra = run(a, 0.5), rb = run(b, 0.5);
-  assert.deepEqual([...ra.left.subarray(0, 200)], [...rb.left.subarray(0, 200)]);
+  sameSamples([...ra.left.subarray(0, 200)], [...rb.left.subarray(0, 200)]);
   assert.notDeepEqual([...ra.left.subarray(8000, 8100)], [...ra.right.subarray(8000, 8100)]);
   const before = run(a, 0.3, 0.5).left;
   a.settings({ vowel: 0.0, mouth: 1 });

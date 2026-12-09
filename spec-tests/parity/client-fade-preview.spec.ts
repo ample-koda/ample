@@ -13,7 +13,7 @@ fade fade_in {
   direction in
   start 0s
   length 1s
-  shape linear
+  shape lin
   from source.audio -> audio
 }
 

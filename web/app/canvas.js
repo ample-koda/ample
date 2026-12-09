@@ -507,7 +507,10 @@ function nodeEl(n) {
   fitBlockTitle(title, n.title, baseWidth(n) - 50);
   title.ondblclick = (event) => { event.preventDefault(); event.stopPropagation(); inlineRename(n, title, event); };
   const status = statOf(n);
-  const statusButton = el('button', { type: 'button', className: `node-status ${status.bad ? status.cls === 'blocked' ? 'blocked' : 'invalid' : status.cls}`, textContent: status.bad ? '!' : n.disabledBy || n.flags.includes('disabled') ? '−' : '', title: `${status.txt}${status.tip ? ` — ${status.tip}` : ''}`, 'aria-label': `${n.title}: ${status.txt}${status.tip ? ` — ${status.tip}` : ''}` });
+  const statusButton = el('button', { type: 'button', className: `node-status ${status.bad ? status.cls === 'blocked' ? 'blocked' : 'invalid' : status.cls}`,
+      textContent: status.bad ? '!' : n.disabledBy || n.flags.includes('disabled') ? '-' : '',
+      title: `${status.txt}${status.tip ? ` — ${status.tip}` : ''}`,
+      'aria-label': `${n.title}: ${status.txt}${status.tip ? ` — ${status.tip}` : ''}` });
   statusButton.onpointerdown = (event) => event.stopPropagation();
   statusButton.ondblclick = (event) => event.stopPropagation();
   statusButton.onclick = (event) => { event.stopPropagation(); if (status.bad) showBlockStatusError(n.id, status.diagnostic); };
@@ -628,7 +631,11 @@ function nodeEl(n) {
   d.append(head);
   for (let i = 0; i < rows; i++) {
     const r = el('div', { className: 'nrow' });
-    for (const pt of [n.ins[i], n.outs[i]]) r.append(el('span', { textContent: (pt && portSpec(n, pt, pt === n.ins[i] ? 'inputs' : 'outputs')?.title) || (pt ? ['splitter', 'volume'].includes(n.tpl) && ['left', 'right', 'mixed'].includes(pt[0]) ? `audio ${pt[0] === 'left' ? 'L' : pt[0] === 'right' ? 'R' : 'mixed'}` : ['audio', 'render'].includes(pt[1]) && n.tpl !== 'sequencer' && !n.isGroup && !n.proxy ? pt[1] : pt[0] : ''), title: (pt && portSpec(n, pt, pt === n.ins[i] ? 'inputs' : 'outputs')?.description) || (pt ? `${pt[0]} (${pt[1]})` : '') }));
+    for (const pt of [n.ins[i], n.outs[i]]) {
+      const side = pt === n.ins[i] ? 'inputs' : 'outputs';
+      const tip = (pt && portSpec(n, pt, side)?.description) || (pt ? `${pt[0]} (${pt[1]})` : '');
+      r.append(el('span', { textContent: portLabel(n, pt, side), title: tip }));
+    }
     d.append(r);
   }
   const port = (pt, i, dir) => {
@@ -947,6 +954,18 @@ function whenVisible(element, run) {
 
 /** The template's own description of a port (a friendly title and a tooltip text), when it has one. */
 const portSpec = (n, pt, side) => (tplOf(n)?.[side] || []).find((p) => p.name === pt[0]);
+
+/** The label of a port on a block: the template's title, else the name a song writes (a sequencer's main output is `audio`, its lanes `laneN`). */
+function portLabel(n, pt, side) {
+  if (!pt) return '';
+  const spec = portSpec(n, pt, side);
+  if (spec?.title) return spec.title;
+  if (['splitter', 'volume'].includes(n.tpl) && ['left', 'right', 'mixed'].includes(pt[0])) {
+    return `audio ${pt[0] === 'left' ? 'L' : pt[0] === 'right' ? 'R' : 'mixed'}`;
+  }
+  if (n.tpl === 'sequencer') return spec?.stream || pt[0];
+  return ['audio', 'render'].includes(pt[1]) && !n.isGroup && !n.proxy ? pt[1] : pt[0];
+}
 
 // a name wider than its room is drawn smaller (down to 60 %) so it shows whole; the style keeps the room as its width and cuts only past that
 function fitCrumbs(c) {

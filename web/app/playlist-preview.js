@@ -43,7 +43,8 @@ setExternalPlayer({ playing: () => playing !== null, loading: () => pending, tak
 // a song really opened (not a mere request: a declined confirm keeps the audition) ends it; the check before the source starts covers a song changed in another way
 document.addEventListener('ample:song-opened', () => stopMix());
 
-// decoded takes live in the shared byte-budgeted cache (evicts the least recently used), under the key the live chain uses for the same take (data ids are content hashes, so no project id is needed), so one take is decoded once
+// decoded takes live in the shared byte-budgeted cache (evicts the least recently used), under the key the Fuse chain uses for the
+// same take (data ids are content hashes, so no project id is needed), so one take is decoded once
 const bufferOf = (takeId) => takeCache.getDecoded(`chain:${takeId}`, async () => {
   context ||= getContext();
   const dataId = await audioDataId(takeId);

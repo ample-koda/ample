@@ -125,7 +125,9 @@ export function renderArrangement() {
   const ctl = el('div', { className: 'row', id: 'arr-ctl' });
   ctl.append(el('button', { type: 'button', className: 'arr-info', textContent: 'i', title: 'The arrangement shows the same project as bars on a timeline, with seconds beneath. It is generated from the blocks; the source text remains authoritative. Drag over the ruler to select bars, then preview that range.', 'aria-label': 'About the arrangement' }));
   ctl.append(playlistEntry());
-  ctl.append(el('button', { textContent: '−', title: 'Narrower bars', 'aria-label': 'Narrower bars', onclick: () => { bw = Math.max(16, bw - 8); renderArrangement(); } }), el('span', { id: 'arr-bw', textContent: `${bw} px/bar` }), el('button', { textContent: '+', title: 'Wider bars', 'aria-label': 'Wider bars', onclick: () => { bw = Math.min(96, bw + 8); renderArrangement(); } }));
+  ctl.append(el('button', { textContent: '-', title: 'Narrower bars', 'aria-label': 'Narrower bars', onclick: () => { bw = Math.max(16, bw - 8); renderArrangement(); } }),
+    el('span', { id: 'arr-bw', textContent: `${bw} px/bar` }),
+    el('button', { textContent: '+', title: 'Wider bars', 'aria-label': 'Wider bars', onclick: () => { bw = Math.min(96, bw + 8); renderArrangement(); } }));
   const clearRange = () => { S.range = null; renderArrangement(); notify(); };   // the header button of the range goes too (issue 104)
   // said aloud when the selected bars change (they can be chosen with the keyboard on the ruler)
   const status = el('span', { id: 'arr-range-status', className: 'sr-only', role: 'status', 'aria-live': 'polite' });

@@ -44,7 +44,7 @@ midi-clip pianoPart at 1 for 32 {
 }
 midi-clip celloPart at 9 for 24 {
   # bars 9-16, a rest while the flute sings (17-24), and bars 25-32 again
-  notes phrase(tune.notes, -1) |> concat(phrase(tune.notes, -1) |> shift(8bars))
+  notes phrase(tune.notes, -1) |> concat(phrase(tune.notes, -1) |> shift(6bars))
 }
 midi-clip flutePart at 17 for 16 {
   notes phrase(tune.notes, 1) |> repeat(2)
@@ -109,8 +109,8 @@ reverb hall {
 }
 fade night at 29 for 4 {
   direction out
-  start 29
-  length 4
+  start 29 bars
+  length 4 bars
   shape exp
   from hall.audio -> audio
 }

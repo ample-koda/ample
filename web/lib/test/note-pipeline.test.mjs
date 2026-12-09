@@ -13,13 +13,18 @@ for (const file of fs.readdirSync(dir).filter((f) => f.endsWith('.json') && f !=
   for (const c of corpus.cases) {
     test(`${file}: ${c.id}`, () => {
       const sources = { ...corpus.defaults.sources, ...(c.sources || {}) };
-      const r = evaluate(c.expr, { sources, tempo: c.tempo ?? corpus.defaults.tempo, master: BigInt(c.master ?? corpus.defaults.master ?? '0'), streams: c.streams || null, ...(c.limit ? { limit: c.limit } : {}) });
+      const master = BigInt(c.master ?? corpus.defaults.master ?? '0');
+      const r = evaluate(c.expr, {
+        sources, tempo: c.tempo ?? corpus.defaults.tempo, master, streams: c.streams || null,
+        ...(c.limit ? { limit: c.limit } : {}), ...(c.version ? { version: c.version } : {}),
+      });
       const expect = c.expect;
       assert.deepEqual(r.errors.map((e) => e.id), expect.errors || [], `errors of ${c.expr}: ${JSON.stringify(r.errors)}`);
       assert.deepEqual(r.warnings.map((w) => w.id), expect.warnings || []);
       if (expect.errors) { assert.equal(r.notes, null); return; }
       assert.equal(r.notes, expect.notes);
       assert.equal(r.span, expect.span);
+      if (expect.steps) assert.deepEqual(r.noteSteps, expect.steps, 'the step of every written note');
     });
   }
 }

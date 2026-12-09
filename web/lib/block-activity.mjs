@@ -9,11 +9,15 @@ const SIGNAL_TYPES = new Set(['audio', 'midi', 'render', 'midi-sequence']);
 export const FX_KINDS = ['pulse', 'low', 'note', 'wave', 'sweep', 'echo', 'squash', 'merge', 'master', 'quiet'];
 
 const KIND_OF = {
-  pulse: ['drums', 'sampler', 'scratch', 'click'],
+  pulse: ['drums', 'drum-voice', 'sampler', 'scratch', 'click'],
   low: ['bass'],
-  note: ['midi-clip', 'midi', 'arpeggiator', 'chord', 'quantize', 'transpose', 'midi-humanize', 'piano', 'guitar', 'gm', 'synth', 'delay-llama', 'midi-render', 'fire', 'miauw'],
+  note: ['midi-clip', 'midi', 'arpeggiator', 'strum', 'chord', 'quantize', 'transpose', 'midi-humanize', 'piano', 'guitar', 'gm', 'synth', 'delay-llama', 'midi-render', 'fire', 'miauw'],
   wave: ['ace-music', 'ai-voice', 'choir', 'voice-clone', 'speech', 'import-audio', 'ambience', 'granular'],
-  sweep: ['trim', 'follow', 'curve', 'map', 'rewind', 'filter', 'eq', 'peq', 'deesser', 'denoise', 'gate', 'tremolo', 'phaser', 'flanger', 'chorus', 'pitch', 'autotune', 'vocoder', 'chop', 'shift', 'stretch', 'reverse', 'bitcrusher', 'distortion', 'normalize', 'fade', 'cut', 'crossfade', 'width', 'pan', 'volume', 'meter'],
+  sweep: [
+    'trim', 'follow', 'curve', 'map', 'rewind', 'filter', 'eq', 'peq', 'deesser', 'denoise', 'gate', 'tremolo', 'ringmod',
+    'phaser', 'flanger', 'chorus', 'pitch', 'autotune', 'vocoder', 'chop', 'shift', 'stretch', 'reverse', 'bitcrusher',
+    'distortion', 'normalize', 'fade', 'cut', 'crossfade', 'width', 'pan', 'volume', 'meter'
+  ],
   echo: ['delay', 'reverb', 'convolution'],
   squash: ['compressor', 'limiter', 'duck'],
   merge: ['mixer', 'bus', 'join', 'region-merge', 'send', 'splitter', 'sequencer', 'variants'],

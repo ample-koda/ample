@@ -4,18 +4,18 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { cliBuild, describeBuild } from '../../tools/cli-build.mjs';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const ample = path.resolve(here, '..', '..');
 
+/** The newest of the Debug and Release CLI builds (or AMPLE_CLI_DLL); refused when missing or older than any source it is built from (tools/cli-build.mjs). */
 function cliDll(): string {
-  if (process.env.AMPLE_CLI_DLL) return process.env.AMPLE_CLI_DLL;
-  for (const cfg of ['Debug', 'Release']) {
-    const p = path.join(ample, 'src', 'Ample.Cli', 'bin', cfg, 'net9.0', 'Ample.Cli.dll');
-    if (fs.existsSync(p)) return p;
-  }
-  throw new Error('Build the solution first: dotnet build ample/Ample.sln');
+  const build = cliBuild({ root: ample });
+  if (!cliAnnounced) { cliAnnounced = true; console.log(`ample serve uses ${describeBuild(build)}`); }
+  return build.dll;
 }
+let cliAnnounced = false;
 
 export const demoSong = () => fs.readFileSync(path.join(here, 'fixtures', 'demo.amplet'), 'utf8');
 
@@ -30,6 +30,8 @@ export interface ServerOptions {
   env?: Record<string, string>;
   /** Keep the first-time setup wizard of the project pending (the specs of the wizard); every other spec starts with it done. */
   firstRun?: boolean;
+  /** Start as the public Lite does (serve --lite-only): only the Lite page and its static allowlist exist. */
+  liteOnly?: boolean;
 }
 
 /** The audio packs of this user (the General MIDI bank among them): every server gets its own empty home, so without this the packs of the PC
@@ -59,7 +61,8 @@ export async function startServer(options: ServerOptions = {}): Promise<{ launch
     const r = spawnSync('dotnet', [dll, ...args], { encoding: 'utf8', env });
     if (r.status !== 0) throw new Error(`ample ${args.join(' ')} failed: ${r.stdout}${r.stderr}`);
   }, folder);
-  const child: ChildProcess = spawn('dotnet', [dll, 'serve', '--project', folder, '--root', ample, '--no-browser'], { stdio: ['ignore', 'pipe', 'pipe'], env });
+  const serveArgs = [dll, 'serve', '--project', folder, '--root', ample, '--no-browser', ...(options.liteOnly ? ['--lite-only'] : [])];
+  const child: ChildProcess = spawn('dotnet', serveArgs, { stdio: ['ignore', 'pipe', 'pipe'], env });
   const launch: string = await new Promise((resolve, reject) => {
     let out = '';
     const timer = setTimeout(() => reject(new Error(`ample serve did not start: ${out}`)), 30000);

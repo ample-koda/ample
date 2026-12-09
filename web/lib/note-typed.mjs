@@ -25,9 +25,9 @@ export function noteNameToPitch(text) {
 export function typedValue(param, node) {
   const type = NOTE_TYPES[param.type];
   if (node.kind === 'quantity') {
-    if (param.type === 'Interval' && node.unit === 'st') return { ...node, unit: null };
-    if (param.type === 'Interval' && node.unit === 'oct') return { ...node, unit: null, value: mul(node.value, rat(12n)) };
-    if (param.type === 'Interval' && node.unit === 'cents') return { ...node, unit: null, value: mul(node.value, rat(1n, 100n)) };
+    if (['Interval', 'Transposition'].includes(param.type) && node.unit === 'st') return { ...node, unit: null };
+    if (['Interval', 'Transposition'].includes(param.type) && node.unit === 'oct') return { ...node, unit: null, value: mul(node.value, rat(12n)) };
+    if (['Interval', 'Transposition'].includes(param.type) && node.unit === 'cents') return { ...node, unit: null, value: mul(node.value, rat(1n, 100n)) };
     if (node.unit === '%' && type?.percent) return { ...node, unit: null, value: mul(node.value, rat(1n, 100n)) };
   }
   if (node.kind === 'word' && type?.noteNames) {
@@ -41,25 +41,28 @@ export function typedValue(param, node) {
   return node;
 }
 
-function typedCall(node) {
-  if (node.name === 'randomSeed') node = { ...node, name: 'random-seed' };
-  const sig = NOTE_SIGNATURES[node.name];
+// a call of a helper of the file is the helper's: it keeps its name and is not read by the signature of the step with that name
+function typedCall(node, isHelper) {
+  const helper = isHelper(node.name);
+  if (node.name === 'randomSeed' && !helper) node = { ...node, name: 'random-seed' };
+  const sig = helper ? null : NOTE_SIGNATURES[node.name];
   const args = node.args.map((a, i) => {
     const param = !sig ? null : a.kind === 'named' ? sig.params.find((p) => p.name === a.name) : sig.params[i];
     const inner = a.kind === 'named' ? a.value : a;
-    const converted = param ? typedValue(param, typed(inner)) : typed(inner);
+    const converted = param ? typedValue(param, typed(inner, isHelper)) : typed(inner, isHelper);
     return a.kind === 'named' ? { ...a, value: converted } : converted;
   });
   return { ...node, args };
 }
 
 /** Rewrites the typed spellings to the plain ones the evaluator knows, so that +7 and +7st (25% and 0.25, C2 and 36) are the same expression with the same recipe. */
-export function typed(node) {
+export function typed(node, isHelper = () => false) {
+  const again = (n) => typed(n, isHelper);
   switch (node?.kind) {
-    case 'pipeline': return { ...node, source: typed(node.source), steps: node.steps.map(typed) };
-    case 'call': return typedCall(node);
-    case 'named': return { ...node, value: typed(node.value) };
-    case 'method': return { ...node, target: typed(node.target), args: node.args.map(typed) };
+    case 'pipeline': return { ...node, source: again(node.source), steps: node.steps.map(again) };
+    case 'call': return typedCall(node, isHelper);
+    case 'named': return { ...node, value: again(node.value) };
+    case 'method': return { ...node, target: again(node.target), args: node.args.map(again) };
     default: return node;
   }
 }

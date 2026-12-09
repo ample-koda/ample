@@ -8,13 +8,15 @@ import { CATEGORIES, demoFiles, entryOf, filterDemos, isUnchangedDemo, loadCatal
 import { createLiteEditor } from './lite-editor.js';
 import { createRoll } from './lite-roll.js';
 import { createPlayer } from './lite-player.js';
+import { createStudio } from './studio.js';
 import { createRemixListen } from './lite-listen.js';
 import { songTemplate } from './lite-templates.mjs';
 import { createBuildGate, createSaver } from './lite-save.mjs';
-import { findClips, tempoOf } from './lite-roll-source.mjs';
+import { findClips, notesText, tempoOf } from './lite-roll-source.mjs';
+import { liteAudition } from './lite-tone.js';
 import { createLanguage, post } from './lite-language.js';
 import { fetchOrigins } from './lite-origins.mjs';
-import { setReportEmail, showReportEmail } from './lite-contact.mjs';
+import { setReportEmail, showReportEmail, reportEmail } from './lite-contact.mjs';
 import { idbKv, memoryKv, setStoreName, storeName } from './lite-kv.mjs';
 import { createImporter } from './lite-import.js';
 import { readZip } from './lite-unzip.mjs';
@@ -43,6 +45,14 @@ const app = {
   texts: new Map(), saveTimer: 0, live: [], built: [], lastBuilt: null, building: false, outputUrl: '', filter: { query: '', category: '' }, binaryUrl: '' };
 // the choices of the Song log for the next builds of this page (see renderSongLog)
 const songLog = { events: [], entry: null, options: {}, builtWith: '{}', shown: new Set(LEVELS) };
+let player = null;   // the sound strip and the player controls, once the page is wired
+const studio = createStudio({
+  audio: $('#lite-output'), building: () => app.building,
+  songName: () => $('#lite-projects')?.selectedOptions[0]?.textContent ?? '',
+  status: () => $('#lite-status').textContent,
+  builtIn: () => /built in (\d+(?:\.\d+)?) seconds/.exec($('#lite-output-info').textContent)?.[1] ?? '',
+  reportLink: () => (reportEmail() ? `mailto:${reportEmail()}?subject=${encodeURIComponent('AMPLE Remix')}` : null),
+});
 
 // ---- small helpers
 
@@ -53,7 +63,7 @@ function toast(text, kind = 'info') {
   $('#lite-toasts').append(box);
   setTimeout(() => box.remove(), kind === 'error' ? 9000 : 4500);
 }
-const status = (text) => { $('#lite-status').textContent = text; };
+const status = (text) => { $('#lite-status').textContent = text; studio.refresh(); };
 // a test seam: with ?hooks=1 the tests reach the state of the page (they delay the store with it); nothing else reads it
 if (new URLSearchParams(location.search).has('hooks')) window.__remixTest = { app };
 
@@ -242,6 +252,7 @@ async function refreshProjects() {
   $('#lite-share').hidden = !app.project;
   $('#lite-empty').hidden = list.length > 0 && !!app.project;
   select.hidden = list.length === 0;
+  studio.refresh();
 }
 
 async function openProject(id) {
@@ -349,6 +360,8 @@ async function openText(path, text, mine = () => true) {
     complete: (position, current) => language.complete(position, current),
     files: () => app.files,
     hover: (position) => language.hover(position),
+    audition: liteAudition(() => tempoOf(app.editor?.getText() ?? text)),
+    codeActions: (position, current) => language.codeActions(position, current),
     definition: async (position) => rollTarget(position) ?? await language.definition(position),
     onOpenTarget: async (target) => {
       if (target.roll) { app.roll.open(target.roll); return; }
@@ -460,7 +473,9 @@ function renderProblems() {
   const list = $('#lite-problems');
   list.textContent = '';
   const all = [...app.live.map((d) => ({ ...d, here: true })), ...app.built.filter((d) => d.line === 0 || d.code === 'AMPL920' || (!app.live.length && d.file === app.active))];
-  const hidden = all.filter((d) => d.code === HIDDEN_CODE);
+  // the live check does not read the components, so the build's notes count too, also when the live check has its own (an ample 1 song has AMP1133)
+  const hidden = [...all, ...app.built].filter((d, i, list) => d.code === HIDDEN_CODE
+    && list.findIndex((o) => o.code === HIDDEN_CODE && o.line === d.line && (o.file ?? app.active) === (d.file ?? app.active)) === i);
   const items = all.filter((d) => d.code !== HIDDEN_CODE);
   for (const d of items.slice(0, 100)) {
     const li = document.createElement('li');
@@ -529,8 +544,10 @@ const logLine = (text, started) => {
   const log = $('#lite-log');
   const line = document.createElement('div');
   line.textContent = `+${((performance.now() - started) / 1000).toFixed(1)} s  ${text}`;
+  const pane = log.parentElement;   // the pane scrolls: follow the end unless the reader scrolled up
+  const atEnd = pane.scrollHeight - pane.scrollTop - pane.clientHeight < 24;
   log.append(line);
-  log.scrollTop = log.scrollHeight;
+  if (atEnd) pane.scrollTop = pane.scrollHeight;
 };
 
 /** Reads the lines (JSON, one per line) of a streaming build; calls onLine for each. */
@@ -581,10 +598,12 @@ async function build(options = {}) {
   $('#lite-build').disabled = true;
   $('#lite-build').textContent = 'Building...';
   $('#lite-build').dataset.mode = 'build';
+  $('#lite-build').dataset.fresh = '0';
   $('#lite-cancel').hidden = false;
   const started = performance.now();
   const bar = $('#lite-progress');
   bar.hidden = false; bar.value = 0;
+  studio.progress(0);
   $('#lite-log').textContent = '';
   // whoever watches the Song log comes back to it when the build is done (the build log shows the progress meanwhile)
   const backToSongLog = $('#lite-tab-songlog')?.getAttribute('aria-selected') === 'true';
@@ -615,6 +634,7 @@ async function build(options = {}) {
       onProgress: (sent, total) => {
         if (!total) return;
         bar.value = sent / total;
+        studio.progress(0.25 * (sent / total));   // the bar of the segment runs once: sending is the first quarter, the build the rest
         status(`Sending... ${Math.round((100 * sent) / total)}%`);
         tour?.uploaded(sent, total, sizeText(sent), sizeText(total));
       },
@@ -634,13 +654,18 @@ async function build(options = {}) {
     let result = null;
     await readLines(response, (message) => {
       if (message.t === 'log' || message.t === 'queue') tour?.step('build');
-      if (message.t === 'log') { logLine(message.text, started); if (message.fraction >= 0) bar.value = message.fraction; tour?.line(message.text); tour?.progress(message.fraction); }
+      if (message.t === 'log') { logLine(message.text, started); if (message.fraction >= 0) {
+        bar.value = message.fraction;
+        studio.progress(0.25 + 0.75 * message.fraction);
+      }
+      tour?.line(message.text); tour?.progress(message.fraction); }
       else if (message.t === 'queue') { logLine(`Waiting in the queue: place ${message.place} of ${message.total}.`, started); status(`Waiting in the queue (${message.place} of ${message.total})...`); tour?.line(`Waiting in the queue: place ${message.place} of ${message.total}.`); }
       else if (message.t === 'error') throw waitError(message.message, message.retryAfter);
       else if (message.t === 'result') result = message.result;
     });
     if (!result) throw new Error('The build ended without an answer.');
     bar.value = 1;
+    if (!options.listen) studio.starting(true);   // built: the band moves until the sound really starts
     app.built = (result.diagnostics ?? []).map((d) => ({ ...d, file: entry }));
     songLog.events = result.observations ?? [];
     songLog.entry = entry;
@@ -673,6 +698,8 @@ async function build(options = {}) {
   } finally {
     clearInterval(ticker);
     release();
+    studio.starting(false);
+    studio.progress(null);
     app.uploading = false;
     syncMain();
     $('#lite-build').disabled = $('#lite-build').dataset.wait === '1';
@@ -777,6 +804,7 @@ async function playOutput(result, entry, { play = true } = {}) {
   link.hidden = false;
   link.removeAttribute('aria-disabled');
   $('#lite-output-info').textContent = `${entry}: ${result.audioSeconds} seconds, built in ${result.seconds} seconds.`;
+  studio.refresh();
   $('#lite-stop').disabled = false;
   if (!play) { status(''); return { blob }; }   // Live Preview plays it itself
   if (app.tour) { status('Ready'); app.tour.ready(); return { blob }; }   // the window's Play button starts the sound (a click is what a browser needs)
@@ -868,10 +896,13 @@ function syncMain() {
   const entry = app.project ? pickEntry(app.files.map((f) => f.path), app.active, app.lastBuilt) : null;
   // a new choice of log level or assertions makes the sound that was built an old one too: the next press builds
   const fresh = !!app.outputId && app.builtRev === app.rev && app.builtProject === app.project?.id && entry === app.outputEntry && JSON.stringify(songLog.options) === songLog.builtWith;   // a different song than the one that was built is not fresh
-  button.textContent = fresh ? (playing ? '\u25A0 Stop' : '\u25B6 Play from start') : 'Build & play';
-  button.title = fresh ? (playing ? 'Stop the sound' : 'Play the sound from the start (Ctrl+Enter builds it again)') : 'Build the song and play it (Ctrl+Enter)';
-  button.dataset.mode = fresh ? (playing ? 'stop' : 'play') : 'build';
-  $('#lite-stop').hidden = fresh || !playing;   // the Stop of the sound of an older build stays when the project has changed since
+  // the segment is about the build only: Play, Pause and Stop have their own buttons
+  button.textContent = fresh ? 'Build' : 'Build & play';
+  button.title = fresh ? 'Build the song again and play it (Ctrl+Enter)' : 'Build the song and play it (Ctrl+Enter)';
+  button.dataset.mode = 'build';
+  button.dataset.fresh = fresh ? '1' : '0';
+  studio.refresh();
+  player?.redraw();   // the tempo of the display follows the song
   listen.paint();
 }
 
@@ -1153,7 +1184,12 @@ async function start() {
   importer.enableDrop();
   $('#lite-export').onclick = () => importer.exportZip();
   $('#lite-upload').onchange = (event) => { const files = [...event.target.files]; event.target.value = ''; importer.pick(files); };
-  app.roll = createRoll({ read: () => findClips(app.editor?.getText() ?? ''), write: (clip, value) => app.editor?.replaceRange(clip.from, clip.to, value), tempo: () => tempoOf(app.editor?.getText() ?? ''), goto: (line) => app.editor?.goto(line + 1), stopMain: () => stop() });
+  // notes one to a line are written back as a block (notesText); the roll learns the length of what was written
+  const writeNotes = (clip, value) => { const text = notesText(clip, value); app.editor?.replaceRange(clip.from, clip.to, text); return text; };
+  app.roll = createRoll({
+    read: () => findClips(app.editor?.getText() ?? ''), write: writeNotes, tempo: () => tempoOf(app.editor?.getText() ?? ''),
+    goto: (line) => app.editor?.goto(line + 1), stopMain: () => stop(),
+  });
   $('#lite-notes').onclick = () => {
     const clips = findClips(app.editor?.getText() ?? '');
     if (!app.roll.open()) toast(clips.length ? (clips.find((c) => !c.rollable)?.why ?? 'No clip with a notes line.') : 'This song has no midi-clip with a notes line yet. Write one, for example: notes 1:0:1:60:100 1:1:1:64:100', 'error');
@@ -1169,11 +1205,19 @@ async function start() {
   $('#lite-rename').onclick = renameFile;
   $('#lite-saved').onclick = () => { if (saver.failed().length) flushSave(); };   // a text that could not be saved: try again
   $('#lite-delete').onclick = deleteFile;
-  $('#lite-build').onclick = () => { const mode = $('#lite-build').dataset.mode; if (mode === 'stop') stop(); else if (mode === 'play') playFromStart(); else build(); };
+  $('#lite-build').onclick = () => build();
   for (const type of ['play', 'pause', 'ended', 'emptied']) $('#lite-output').addEventListener(type, syncMain);
   listen.wire();
   $('#lite-output').addEventListener('play', () => { if (listen.active()) listen.stop(); });   // one sound at a time
-  createPlayer($('#lite-output'));   // the waveform player of the Output pane (the audio element stays, hidden)
+  player = createPlayer($('#lite-output'), { songText: () => (isSong(app.active) ? app.editor?.getText() ?? '' : '') });   // the sound strip and the player controls (the audio element stays, hidden)
+  $('#rx-play').onclick = () => {
+    const audio = $('#lite-output'), fresh = $('#lite-build').dataset.fresh === '1';
+    if (app.building) return;
+    if (!audio.paused && !audio.ended) audio.pause();
+    else if (!fresh) build();
+    else { if (audio.ended) audio.currentTime = 0; audio.play().catch(() => status('Press play')); }
+  };
+  $('#rx-download').onclick = () => { const link = $('#lite-download'); if (link.hidden) toast('Build a song first.', 'error'); else link.click(); };
   $('#lite-cancel').onclick = () => app.abort?.abort();
   $('#lite-download-flac').onclick = () => downloadEncoded('flac');
   $('#lite-download-mp3').onclick = () => downloadEncoded('mp3');
@@ -1194,34 +1238,6 @@ async function start() {
   }
   $('#lite-stop').onclick = stop;
   $('#lite-reset').onclick = resetLite;
-  // a phone has no room for these buttons in the bar: one menu (the hamburger) holds Export as, New project, Share and Reset workspace; each item presses the real button
-  { const btn = $('#lite-menu-btn'), menu = $('#lite-menu');
-    const entries = [
-      { label: 'Export as…', run: () => setTimeout(() => $('#lite-export-btn').click(), 0) },
-      { label: 'New project', run: () => $('#lite-new-project').click() },
-      { label: 'Share', run: () => $('#lite-share').click(), skip: () => $('#lite-share').hidden },
-      { label: 'Reset workspace', run: () => $('#lite-reset').click(), danger: true },
-    ];
-    const close = () => { menu.hidden = true; btn.setAttribute('aria-expanded', 'false'); };
-    btn.onclick = (e) => {
-      e.stopPropagation();
-      const open = menu.hidden;
-      menu.textContent = '';
-      for (const entry of entries) {
-        if (entry.skip?.()) continue;
-        const item = document.createElement('button');
-        item.type = 'button'; item.setAttribute('role', 'menuitem'); item.textContent = entry.label;
-        if (entry.danger) item.className = 'danger';
-        item.onclick = () => { close(); entry.run(); };
-        menu.append(item);
-      }
-      menu.hidden = !open;
-      btn.setAttribute('aria-expanded', String(open));
-      if (open) menu.querySelector('[role=menuitem]')?.focus();
-    };
-    document.addEventListener('click', (e) => { if (!menu.hidden && !e.target.closest('#lite-menu-wrap')) close(); });
-    document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && !menu.hidden) { close(); btn.focus(); } });
-  }
   $('#lite-share').onclick = shareDemo;
   initInfo();
   addEventListener('hashchange', () => { const id = sharedDemoId(location.hash); if (id) runShared(id); });
@@ -1252,7 +1268,9 @@ async function start() {
     app.store = createLiteStore(app.kv, { limits: app.limits });
     await app.store.init();
     const notice = $('#lite-notice');
-    notice.textContent = 'Not saved: this browser does not let Remix keep files, so your work is gone when you close the page. Download what you want to keep. (Close other Remix tabs and reload to save again.)';
+    notice.textContent = 'Not saved \u00b7 download to keep';
+    notice.title = 'Not saved: this browser does not let Remix keep files, so your work is gone when you close the page. '
+      + 'Download what you want to keep. (Close other Remix tabs and reload to save again.)';
     notice.hidden = false;
     failure = null;
   }

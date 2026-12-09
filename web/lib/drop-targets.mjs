@@ -2,6 +2,7 @@
 // The code editor lights the targets while a file is dragged; the same edit is used by the menu entries and the keyboard command. Pure: text in, text out. @ample:drop-targets
 
 import { blockText, blocksFor, formatValue, freeBlockName, kindOf, paramAccepts } from './file-kinds.mjs';
+import { braceBalance, sectionStart } from './sections.mjs';
 
 import { HEADER_TAIL } from './block-header.mjs';
 
@@ -21,7 +22,9 @@ export function scanBlocks(text) {
     while (end < lines.length && !/^\}/.test(lines[end])) end++;
     if (end >= lines.length) break;   // not closed: leave it to the diagnostics
     const params = [];
+    let inSection = 0;   // the lines of a section (voice kick { ... }, plan instrument-depth D1) are options of the section, not parameters of the block
     for (let j = i + 1; j < end; j++) {
+      if (inSection > 0 || sectionStart(lines[j].trim())) { inSection = Math.max(0, inSection + braceBalance(lines[j])); continue; }
       const m = PARAM.exec(lines[j]);
       if (!m || m[2] === 'from') continue;
       const valueStart = lines[j].indexOf(m[3], m[1].length + m[2].length);

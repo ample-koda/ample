@@ -1,11 +1,12 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { processScratchBuffer, scratchWorkingSetBytes } from '../clientside-scratch.mjs';
+import { sameSamples } from './sample-compare.mjs';
 
 test('untouched scratch steps preserve decoded PCM values', () => {
   const input = Float32Array.of(.25, -.5, .75, -.125), output = processScratchBuffer([input], { pattern: '................' }, 48000, 12000, 1)[0];
   const expected = [...input].map((sample) => Math.round(sample * (sample < 0 ? 32768 : 32767)) / 32768);
-  assert.deepEqual([...output], expected);
+  sameSamples([...output], expected);
 });
 
 test('forward scratch moves the read point through the source', () => {

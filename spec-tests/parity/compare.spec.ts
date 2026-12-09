@@ -44,7 +44,7 @@ test('compare shows the changed files and the changed lines between two states',
   await expect(song.locator('.compare-hunk')).toContainText('@@ -');
   const extra = page.locator('.compare-file').filter({ has: page.locator('.compare-path', { hasText: lyrics.path }) });
   if (!(await extra.evaluate((element) => (element as HTMLDetailsElement).open))) await extra.locator('summary').click();
-  await expect(extra.locator('.compare-stats')).toHaveText('+2 −0');
+  await expect(extra.locator('.compare-stats')).toHaveText('+2 -0');
   await expect(extra.locator('.compare-line.added')).toHaveCount(2);
   await expect(extra.locator('.compare-line.added').filter({ hasText: 'new line' }).first()).toBeVisible();
   await page.locator('#dlg-btns button', { hasText: 'Close' }).click();

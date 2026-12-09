@@ -436,7 +436,7 @@ function render() {
       el('button', { id: 'sq-play', className: 'primary', textContent: '▶ Play', title: Q.stale || !Q.builtTake ? 'Build what changed, then play (Space). It starts at the first of the chosen bars, or at the bar you clicked on the ruler, or at bar 1.' : 'Play (Space). It starts at the first of the chosen bars, or at the bar you clicked on the ruler, or at bar 1.', onclick: () => playNow().catch((e) => { setStatus(''); toast(e.message || String(e)); }) }),
       el('button', { id: 'sq-stop', textContent: '■ Stop', title: 'Stop playing', disabled: !(loopState().playing || Q.preparing), onclick: () => stopNow() }),
       el('button', { id: 'sq-repeat', className: Q.repeat ? 'on' : '', textContent: '⟳ Loop', 'aria-pressed': String(Q.repeat), title: 'On: when it reaches the end it starts again (the chosen bars, or the whole song when none are chosen). Off: it plays once and stops.', onclick: () => { Q.repeat = !Q.repeat; setLoopRange(loopSeconds(), Q.repeat).catch(() => {}); render(); } }),
-      el('button', { id: 'sq-live', className: Q.live ? 'on' : '', textContent: '● Live', 'aria-pressed': String(Q.live), title: 'On: a change you make while it plays is built in the background and you hear it the next time the loop comes round. Off: changes are heard the next time you press Play.', onclick: () => { Q.live = !Q.live; if (!Q.live) { clearTimeout(liveTimer); Q.liveAgain = false; } render(); } }),
+      el('button', { id: 'sq-live', className: Q.live ? 'on' : '', textContent: '● Live', 'aria-pressed': String(Q.live), title: 'On: changes play next loop. Off: on next Play.', onclick: () => { Q.live = !Q.live; if (!Q.live) { clearTimeout(liveTimer); Q.liveAgain = false; } render(); } }),
       el('span', { id: 'sq-pos', className: 'sqpos', textContent: `bar ${Q.cursor}` }),
       rangeFields(),
       el('span', { id: 'sq-scope', className: 'sqrangelabel', textContent: scopeText({ mode: Q.playMode, pattern: Q.pattern, range: Q.range, repeat: Q.repeat, savedLoop: Q.seq.loop }) }),
@@ -659,8 +659,8 @@ function paintPlayhead() {
   if (stop) stop.disabled = !(st.playing || Q.preparing);
   const version = $('#sq-version');   // which version of the edits is heard (issue 264)
   if (version) version.textContent = versionState({ playing: st.playing, preparing: Boolean(Q.preparing || Q.busy || Q.liveBusy), pending: Boolean(st.pending), stale: Q.stale });
-  if (st.playing && st.pending) { const status = $('#sq-status'); if (status && !status.textContent) status.textContent = 'the change plays when the loop comes round'; }
-  if (!st.pending && Q.status === 'the change plays when the loop comes round' && st.playing) setStatus('');
+  if (st.playing && st.pending) { const status = $('#sq-status'); if (status && !status.textContent) status.textContent = 'change plays next loop'; }
+  if (!st.pending && Q.status === 'change plays next loop' && st.playing) setStatus('');
 }
 
 // ---------- the channel rack ----------
@@ -1036,7 +1036,10 @@ function paintPlaylist(host, locked) {
   const total = Math.max(16, songBars(Q.seq) + 4);
   const px = Q.barPx;
   const box = el('div', { className: 'sqplaylist', id: 'sq-playlist', role: 'region', tabIndex: 0, 'aria-label': 'Sequencer playlist' });
-  const zoom = el('span', { className: 'row', style: 'margin:0' }, [el('b', { textContent: 'Playlist' }), el('span', { className: 'note', style: 'margin:0 6px', textContent: 'drag over the bar numbers to choose a part to repeat · click a number to start there' }), el('button', { textContent: '−', title: 'Zoom out', onclick: () => { Q.barPx = Math.max(4, Q.barPx - 6); render(); } }), el('button', { textContent: '+', title: 'Zoom in', onclick: () => { Q.barPx = Math.min(80, Q.barPx + 6); render(); } }),
+  const zoom = el('span', { className: 'row', style: 'margin:0' }, [el('b', { textContent: 'Playlist' }),
+    el('span', { className: 'note', style: 'margin:0 6px', textContent: 'drag over the bar numbers to choose a part to repeat · click a number to start there' }),
+    el('button', { textContent: '-', title: 'Zoom out', onclick: () => { Q.barPx = Math.max(4, Q.barPx - 6); render(); } }),
+    el('button', { textContent: '+', title: 'Zoom in', onclick: () => { Q.barPx = Math.min(80, Q.barPx + 6); render(); } }),
     el('button', { id: 'sq-zoom-fit', textContent: 'Fit', title: 'Zoom so that the whole song is in view', onclick: () => { const room = ($('#sq-playlist .sqscroll')?.clientWidth || 600) - 4; Q.barPx = Math.max(4, Math.min(80, Math.floor(room / total))); render(); } }),
     el('button', { id: 'sq-add-section', textContent: '+ Section', disabled: locked, onclick: () => sectionDialog(-1) }),
     el('button', { id: 'sq-add-marker', textContent: '+ Marker', disabled: locked, onclick: () => markerDialog(-1) }),

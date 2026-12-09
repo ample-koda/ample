@@ -1,5 +1,5 @@
 // The one AudioContext of the page (local-preview chunk 1.2).
-// Everything that plays or measures live (Jam, keys, note audition, the live chain, the take player's meters)
+// Everything that plays or measures live (Jam, keys, note audition, the Fuse chain, the take player's meters)
 // shares this context, so there is one clock, one output and one latency to report.
 // Cases that must own a context (recording at the microphone's rate, a context that is closed after a one-off decode) still create their own.
 

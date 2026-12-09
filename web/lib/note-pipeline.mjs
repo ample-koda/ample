@@ -3,8 +3,11 @@
 // number of micro-beats (1 beat = 1_000_000, 1 bar = 4 beats), seconds convert with the song tempo and round half to even. @ample:note-pipeline
 
 import { typed } from './note-typed.mjs';
+import { CURVE_LANES, isCurveKey, parseCurve, scaleCurveExt } from './note-curves.mjs';
+import { noteSwing, noteValue } from './swing.mjs';
+import { chordDrop, chordInversion, chordVoicing } from './chord-voicings.mjs';
 import { buildHelperTable, limitsFrom, needsLang, runLang } from './note-lang.mjs';
-import { SCALES, UNIT_DENOMINATOR, below, drawBits, explicitKey, forkKey, hex, stableKey, tryChord, tryRoot, unitNumerator } from './note-random.mjs';
+import { SCALES, UNIT_DENOMINATOR, below, chanceHit, drawBits, snapDelta, stepPitch, explicitKey, forkKey, hex, stableKey, tryChord, tryRoot, unitNumerator } from './note-random.mjs';
 
 export const BEAT = 1_000_000, MAX_EVENTS = 1_000_000;
 
@@ -39,6 +42,193 @@ function parseDecimal(text) {
 /** Micro-beats in one bar: 4 beats, or the beats of the song's meter during an evaluate() call with beatsPerBar (the twin of NotePipeline.UseMeter). */
 export let BAR = 4 * BEAT;
 
+/** The most repeats one note can be split into by ratchet (twin of NotePipeline.MaxRatchet). */
+export const MAX_RATCHET = 32;
+/**
+ * The one rule of a ratchet (twin of NotePipeline.Ratchet): a note is split into count even repeats inside its length; piece i starts at
+ * at + floor(len*i/count), has velocity vel + i*velocityStep (1..127) and no tie. A note shorter than count micro-beats stays as it is.
+ */
+export const ratchetNote = (note, count, velocityStep) => {
+  if (count <= 1 || note.len < count) return [note];
+  const ext = copyMarks(note.ext);
+  const pieces = [];
+  for (let i = 0; i < count; i++) {
+    const from = Math.floor((note.len * i) / count), to = Math.floor((note.len * (i + 1)) / count);
+    // the curves of the note are squeezed into the repeat: a position x becomes x * length / note.len (rounded half up)
+    const length = to - from, pieceExt = scaleCurveExt(ext, (x) => Number((BigInt(x) * BigInt(length) * 2n + BigInt(note.len)) / (2n * BigInt(note.len))));
+    pieces.push({ ...note, step: `ratchet ${i + 1}/${count}`, at: note.at + from, len: length, vel: Math.max(1, Math.min(127, note.vel + i * velocityStep)), ext: pieceExt });
+  }
+  return pieces;
+};
+/**
+ * The one rule of a strum (twin of NotePipeline.StrumDelays): how late each note of a chord starts, by rank of pitch (lowest first).
+ * The first note of the strum is not delayed, the last one is delayed by spread, the others evenly in between (rounded down). With a key
+ * every note but the first moves by a seeded amount of up to a quarter of the gap either way, never before the first note.
+ */
+export const strumDelays = (count, spread, lowFirst, key, address) => {
+  const delays = new Array(count).fill(0);
+  if (count < 2 || spread <= 0) return delays;
+  const gap = Math.floor(spread / (count - 1));
+  for (let p = 1; p < count; p++) {
+    let delay = Math.floor((spread * p) / (count - 1));
+    if (key !== null && key !== undefined) delay += Number(drawBits(key, 'strum', `${address}:${p}`) % BigInt(Math.floor(gap / 2) + 1)) - Math.floor(gap / 4);
+    delays[lowFirst ? p : count - 1 - p] = Math.max(0, delay);
+  }
+  return delays;
+};
+/**
+ * The one rule of unique (twin of NotePipeline.Unique): notes with the same start, pitch and length are one note; the loudest stays (the first of them when equally
+ * loud) with its own marks, the others go, and the survivors keep their order.
+ */
+export const uniqueNotes = (notes) => {
+  const best = new Map();
+  notes.forEach((n, i) => {
+    const key = `${n.at}:${n.pitch}:${n.len}`, at = best.get(key);
+    if (at === undefined || n.vel > notes[at].vel) best.set(key, i);
+  });
+  return notes.filter((n, i) => best.get(`${n.at}:${n.pitch}:${n.len}`) === i);
+};
+/**
+ * The one rule for two notes of a chord that land on the same pitch (twin of NotePipeline.ResolveCollisions): keep leaves them, drop keeps the loudest (the first of
+ * the equally loud), next moves a later note (by original pitch) up to the next free tone of the scale, and drops it when there is none (past 127).
+ */
+export const resolveCollisions = (before, after, root, degrees, mode) => {
+  if (mode === 'keep') return [...after];
+  const gone = new Array(after.length).fill(false), result = [...after], chords = new Map();
+  after.forEach((n, i) => { if (!chords.has(groupKey(n))) chords.set(groupKey(n), []); chords.get(groupKey(n)).push(i); });
+  for (const members of chords.values()) {
+    const order = [...members].sort((a, b) => before[a].pitch - before[b].pitch || a - b), taken = new Set();
+    for (const i of order) {
+      let pitch = after[i].pitch;
+      if (mode === 'drop') {
+        const best = order.filter((j) => after[j].pitch === pitch).reduce((a, b) => (after[b].vel > after[a].vel ? b : a));
+        if (best !== i) gone[i] = true;
+        continue;
+      }
+      while (taken.has(pitch) && pitch <= 127) pitch += 1 + snapDelta(pitch + 1, root, degrees, 'up');
+      if (pitch > 127) gone[i] = true;
+      else { taken.add(pitch); result[i] = { ...after[i], pitch }; }
+    }
+  }
+  return result.filter((n, i) => !gone[i]);
+};
+/** A whole number with its sign (+2, -1, +0), as the step texts of the note provenance write it. */
+const signed = (n) => (n < 0 ? String(n) : `+${n}`);
+/**
+ * The marks of a note: the ;key=value pairs after a note entry (twin of NoteMarks in src/Ample.Language/NoteMarks.cs). One table says which marks are known, in which order they are written and what
+ * a copy of a note (an echo repeat, a ratchet piece, a repeat lap) does with them: keep, drop (a tie) or renumber (a chord). A mark that is not in the table survives every step that only moves
+ * or changes notes and goes with a copy.
+ */
+export const NOTE_MARKS = [['pan', 'keep'], ['fine', 'keep'], ['rel', 'keep'], ['cut', 'keep'], ['slide', 'keep'], ['port', 'keep'], ['bend', 'keep'], ['x', 'keep'], ['y', 'keep'], ['pressure', 'keep'], ['timbre', 'keep'], ['gain', 'keep'],
+  ['pitchcurve', 'keep'], ['xcurve', 'keep'], ['ycurve', 'keep'], ['pressurecurve', 'keep'], ['timbrecurve', 'keep'], ['chord', 'renumber'], ['tie', 'drop']];
+export const markOrder = (key) => { const i = NOTE_MARKS.findIndex(([k]) => k === key); return i < 0 ? Infinity : i; };
+export const markPairs = (ext) => ext.split(';').filter(Boolean).map((x) => { const eq = x.indexOf('='); return eq < 0 ? [x, ''] : [x.slice(0, eq), x.slice(eq + 1)]; });
+const markText = (pairs) => pairs.map(([k, v]) => `;${k}=${v}`).join('');
+/** Sets or removes a mark (value null removes it); the other marks stay as they were, a new one goes to its place in the written order. */
+export const withMark = (ext, key, value) => {
+  const pairs = markPairs(ext).filter(([k]) => k !== key);
+  if (value !== null) {
+    const at = pairs.findIndex(([k]) => markOrder(k) > markOrder(key));
+    pairs.splice(at < 0 ? pairs.length : at, 0, [key, String(value)]);
+  }
+  return markText(pairs);
+};
+/** The marks of a copy of a note: the ones that do not go with a copy (a tie) are taken away. */
+export const copyMarks = (ext) => markText(markPairs(ext).filter(([k]) => !NOTE_MARKS.some(([n, c]) => n === k && c === 'drop')));
+/** The chord a note belongs to (1 or more), or 0 when it has no chord mark. */
+export const chordOf = (note) => { const found = markPairs(note.ext).find(([k]) => k === 'chord'); return found && /^[0-9]+$/.test(found[1]) && Number(found[1]) > 0 ? Number(found[1]) : 0; };
+/** The key that says which notes belong together for a step that works on chords: the chord mark, or the start when there is none. */
+export const groupKey = (note) => (chordOf(note) > 0 ? `c${chordOf(note)}` : `t${note.at}`);
+const tieOf = (note) => markPairs(note.ext).find(([k]) => k === 'tie')?.[1];
+/**
+ * The indexes of the pieces of a tied note that continue an earlier piece (the same ;tie= id and pitch, ending where the piece starts); from ample 2,
+ * strum and humanize with ties join leave such a piece where it is (twin of TiedPieces in NotePipeline.cs).
+ */
+export function tiedPieces(events) {
+  const pieces = new Set();
+  const ends = new Set(events.filter((e) => tieOf(e) !== undefined).map((e) => `${tieOf(e)}|${e.pitch}|${e.at + e.len}`));
+  events.forEach((e, i) => { if (tieOf(e) !== undefined && ends.has(`${tieOf(e)}|${e.pitch}|${e.at}`)) pieces.add(i); });
+  return pieces;
+}
+export const maxChord = (notes) => notes.reduce((m, n) => Math.max(m, chordOf(n)), 0);
+/** The entry rule: notes without a chord mark that start together (two or more) become a chord, numbered in the order of their start after the highest number there is. */
+export const assignChords = (notes) => {
+  const result = [...notes], groups = new Map();
+  let next = maxChord(notes) + 1;
+  notes.forEach((n, i) => { if (chordOf(n) === 0) { if (!groups.has(n.at)) groups.set(n.at, []); groups.get(n.at).push(i); } });
+  for (const at of [...groups.keys()].sort((a, b) => a - b)) {
+    if (groups.get(at).length < 2) continue;
+    for (const i of groups.get(at)) result[i] = { ...notes[i], ext: withMark(notes[i].ext, 'chord', next) };
+    next++;
+  }
+  return result;
+};
+/** Moves the chord numbers of notes up, so that two sources never share a chord (merge, concat, replace, the laps of a repeat). */
+export const shiftChords = (notes, offset) => notes.map((n) => (chordOf(n) > 0 && offset !== 0 ? { ...n, ext: withMark(n.ext, 'chord', chordOf(n) + offset) } : n));
+export const chordIds = (notes) => [...new Set(notes.map(chordOf).filter((id) => id > 0))].sort((a, b) => a - b);
+/** The chord number of copy number copy (1 or more) of a chord: the copies of all chords come after the highest number there was, copy by copy, each copy in the order of the chords. */
+export const copyChordId = (ids, id, copy) => (ids.length ? ids[ids.length - 1] : 0) + (copy - 1) * ids.length + ids.indexOf(id) + 1;
+/**
+ * The chord steps (inversion, drop, voicing; twin of ChordVoicings.Apply): voice gets the pitches of a chord from low to high (a doubled pitch in the
+ * order of the list) and gives the new pitches in that order, or null; a chord of one tone is left; a tied piece takes the move of the first note of
+ * its tie; a tone moved outside 0..127 stays where it was.
+ */
+export const voiceChords = (notes, voice) => {
+  const delta = notes.map(() => 0), order = notes.map((_, i) => i).sort((a, b) => notes[a].at - notes[b].at || a - b);
+  const headOfTie = new Map(), follows = notes.map(() => -1);
+  for (const i of order) {
+    const tie = markPairs(notes[i].ext).find(([k]) => k === 'tie');
+    if (!tie) continue;
+    if (headOfTie.has(tie[1])) follows[i] = headOfTie.get(tie[1]);
+    else headOfTie.set(tie[1], i);
+  }
+  const chords = new Map();
+  for (const i of order) {
+    if (follows[i] >= 0) continue;
+    const key = groupKey(notes[i]);
+    if (!chords.has(key)) chords.set(key, []);
+    chords.get(key).push(i);
+  }
+  for (const members of chords.values()) {
+    if (members.length < 2) continue;
+    const tones = [...members].sort((a, b) => notes[a].pitch - notes[b].pitch || a - b), pitches = tones.map((i) => notes[i].pitch);
+    const moved = voice([...pitches]);
+    if (!moved || moved.length !== pitches.length) continue;
+    tones.forEach((i, k) => { delta[i] = moved[k] >= 0 && moved[k] <= 127 ? moved[k] - pitches[k] : 0; });
+  }
+  for (const i of order) if (follows[i] >= 0) delta[i] = delta[follows[i]];
+  return notes.map((n, i) => (delta[i] === 0 || n.pitch + delta[i] < 0 || n.pitch + delta[i] > 127 ? n : { ...n, pitch: n.pitch + delta[i] }));
+};
+export const withoutChord = (note) => (chordOf(note) > 0 ? { ...note, ext: withMark(note.ext, 'chord', null) } : note);
+/** The most repeats echo adds after a note (twin of NotePipeline.MaxEchoCount). */
+export const MAX_ECHO_COUNT = 64;
+/**
+ * The one rule of a note echo (twin of NotePipeline.Echo): the repeats of a note, not the note itself. Repeat k (1 to count) starts k * time later,
+ * lasts at most one time, has the velocity of the one before times decay (a fraction num/den, rounded half up, never below 1) and sounds
+ * k * transposeStep semitones higher (0..127).
+ */
+export const echoNotes = (note, time, count, decayNum, decayDen, transposeStep, scale = null) => {
+  const repeats = [];
+  let vel = BigInt(note.vel);
+  for (let k = 1; k <= count; k++) {
+    vel = (vel * BigInt(decayNum) * 2n + BigInt(decayDen)) / (2n * BigInt(decayDen));
+    const shown = vel < 1n ? 1n : vel > 127n ? 127n : vel;
+    repeats.push({
+      ...note,
+      step: `echo#${k}`,
+      at: note.at + k * time,
+      len: Math.min(note.len, time),
+      vel: Number(shown),
+      pitch: Math.max(0, Math.min(127, scale ? stepPitch(note.pitch, scale.root, scale.degrees, k * transposeStep) : note.pitch + k * transposeStep)),
+      ext: copyMarks(note.ext),
+    });
+    if (vel < 1n) vel = 1n;
+  }
+  return repeats;
+};
+/** Whether a ratchet pattern picks the note with this place (twin of NotePipeline.RatchetPicks). */
+export const ratchetPicks = (pattern, rank) => !pattern || pattern[rank % pattern.length] === 'x' || pattern[rank % pattern.length] === 'X';
+
 /** A quantity in micro-beats (a whole number, rounded half to even). */
 function toMicro(q, unit, tempo) {
   const per = { bar: rat(BigInt(BAR)), bars: rat(BigInt(BAR)), beat: rat(BigInt(BEAT)), beats: rat(BigInt(BEAT)), ticks: rat(1n), tick: rat(1n) };
@@ -67,7 +257,7 @@ export function stripComments(text) {
 /** Whether the value of a notes parameter is an expression (it starts with a word or a parenthesis) and not a plain note literal. */
 export const isExpression = (value) => { const v = stripComments(value).trim().replace(/^"|"$/g, '').trim(); return /^([A-Za-z(]|__c_)/.test(v); };
 
-const ENTRY = /\d+:\d+(?:\.\d+)?:\d+(?:\.\d+)?:\d+:\d+(?::\d+){0,4}(?:;[a-z]+=-?\d+)*/y;
+const ENTRY = /\d+:\d+(?:\.\d+)?:\d+(?:\.\d+)?:\d+:\d+(?::\d+){0,4}(?:;[a-z]+=(?:-?\d+|auto\([-0-9.:,]{1,250}\)))*/y;
 const NUMBER = /[+-]?\d+(?:\.\d+)?/y;
 const UNIT = /[A-Za-z]+/y;
 const IDENT = /[A-Za-z_][A-Za-z0-9_-]*(?:#[A-Za-z0-9_-]*)?/y;
@@ -611,7 +801,7 @@ export function parseExpression(source, options = {}) {
     if (options.declaration) return { ast: declaration(), errors };
     const ast = pipeline();
     if (p < tokens.length) fail('Unexpected input after the expression', peek());
-    return { ast: typed(ast), errors };
+    return { ast: typed(ast, options.isHelper), errors };
   } catch (e) {
     if (e === errors) return { ast: null, errors };
     throw e;
@@ -629,7 +819,12 @@ export const helperTableFrom = (sources, syntaxFeatures) => buildHelperTable(
 // ---------- the values
 
 const SELECT = new Set(['bars', 'beats', 'time']);
-const names = ['bars', 'beats', 'time', 'mask', 'remove', 'cut', 'replace', 'transpose', 'shift', 'concat', 'merge', 'reverse', 'stretch', 'legato', 'quantize', 'humanize', 'repeat', 'arp', 'where', 'euclid', 'randomize', 'thin', 'scramble', 'clamp', 'fold', 'snap', 'keep', 'avoid', 'walk', 'chords', 'scale', 'set'];
+const names = [
+  'bars', 'beats', 'time', 'mask', 'remove', 'cut', 'replace', 'transpose', 'shift', 'concat', 'merge',
+  'reverse', 'stretch', 'legato', 'quantize', 'humanize', 'repeat', 'arp', 'ratchet', 'echo', 'strum', 'unique', 'swing', 'where', 'euclid',
+  'randomize', 'thin', 'chance', 'scramble', 'clamp', 'fold', 'snap', 'keep', 'avoid', 'walk', 'chords',
+  'scale', 'set', 'inversion', 'drop', 'voicing',
+];
 
 function nearest(word, list) {
   const dist = (a, b) => { const row = Array.from({ length: b.length + 1 }, (_, i) => i); for (let i = 1; i <= a.length; i++) { let prev = row[0]; row[0] = i; for (let j = 1; j <= b.length; j++) { const keep = row[j]; row[j] = Math.min(row[j] + 1, row[j - 1] + 1, prev + (a[i - 1] === b[j - 1] ? 0 : 1)); prev = keep; } } return row[b.length]; };
@@ -638,17 +833,25 @@ function nearest(word, list) {
   return best;
 }
 
-const entryOf = /^(\d+):(\d+(?:\.\d+)?):(\d+(?:\.\d+)?):(\d+):(\d+)((?::\d+){0,4})((?:;[a-z]+=-?\d+)*)$/;
+const entryOf = /^(\d+):(\d+(?:\.\d+)?):(\d+(?:\.\d+)?):(\d+):(\d+)((?::\d+){0,4})((?:;[a-z]+=(?:-?\d+|auto\([-0-9.:,]{1,250}\)))*)$/;
+
+/** The fields of one note entry as written ({ bar, beat, length, pitch, velocity, tail, ext }, all text), or null when it is not a note. The one reading
+ * of an entry: readNotes and the hover of a note (value-hover.mjs) call it. Twin of NotePipeline.ReadEntry. */
+export function readEntry(word) {
+  const m = entryOf.exec(String(word));
+  return m ? { bar: m[1], beat: m[2], length: m[3], pitch: m[4], velocity: m[5], tail: m[6], ext: m[7] } : null;
+}
 
 /** Compact notes text -> events (exact micro-beats); the routing fields and the `;key=value` suffixes ride along untouched. Entries it cannot read are errors. */
 export function readNotes(text, errors, where = null) {
   const events = [];
   for (const word of String(text || '').trim().split(/\s+/).filter(Boolean)) {
-    const m = entryOf.exec(word);
-    if (!m) { errors.push({ id: 'bad-notes', message: `Not a note: ${word}`, ...(where || {}) }); continue; }
-    const bar = Number(m[1]), beat = parseDecimal(m[2]), len = parseDecimal(m[3]);
+    const e = readEntry(word);
+    if (!e) { errors.push({ id: 'bad-notes', message: `Not a note: ${word}`, ...(where || {}) }); continue; }
+    const bar = Number(e.bar), beat = parseDecimal(e.beat), len = parseDecimal(e.length);
     if (bar < 1) { errors.push({ id: 'bad-notes', message: `Bar must be 1 or more: ${word}`, ...(where || {}) }); continue; }
-    events.push({ at: (bar - 1) * BAR + Number(roundHalfEven(mul(beat, rat(BigInt(BEAT))))), len: Math.max(1, Number(roundHalfEven(mul(len, rat(BigInt(BEAT)))))), pitch: Number(m[4]), vel: Number(m[5]), tail: m[6], ext: m[7] });
+    const at = (bar - 1) * BAR + Number(roundHalfEven(mul(beat, rat(BigInt(BEAT)))));
+    events.push({ at, len: Math.max(1, Number(roundHalfEven(mul(len, rat(BigInt(BEAT)))))), pitch: Number(e.pitch), vel: Number(e.velocity), tail: e.tail, ext: e.ext });
   }
   return events;
 }
@@ -664,9 +867,12 @@ function formatMicro(micro) {
 
 const TIE_BASE = 1000000, MAX_TIE = 2000000;
 const hasTie = (e) => e.ext.includes(';tie=') || (e.tail.match(/:/g) || []).length >= 4;
-const EXT_ORDER = ['pan', 'fine', 'rel', 'cut', 'slide', 'port', 'bend', 'tie'];
-const EXT_DEFAULT = { pan: 0, fine: 0, rel: -1, cut: 100, slide: 0, port: 0, bend: 0 };
-const SET_RANGE = { pitch: [0, 127], velocity: [1, 127], pan: [-100, 100], fine: [-100, 100], rel: [-1, 5000], cut: [0, 100], slide: [0, 1], port: [0, 2000], bend: [-2400, 2400], channel: [-1, 15], bank: [0, 16383], program: [0, 127] };
+const EXT_DEFAULT = { pan: 0, fine: 0, rel: -1, cut: 100, slide: 0, port: 0, bend: 0, x: 0, y: 0, pressure: 0, timbre: 50, gain: 0 };
+const SET_RANGE = {
+  pitch: [0, 127], velocity: [1, 127], pan: [-100, 100], fine: [-100, 100], rel: [-1, 5000], cut: [0, 100], slide: [0, 1], port: [0, 2000], bend: [-2400, 2400],
+  x: [0, 100], y: [0, 100], pressure: [0, 100], timbre: [0, 100], gain: [-240, 120],
+  channel: [-1, 15], bank: [0, 16383], program: [0, 127],
+};
 const setTail = (tail, key, value) => {
   // channel -1 takes the routing away (the note plays with the channel, bank and program of the block)
   if (key === 'channel' && value < 0) return '';
@@ -675,16 +881,21 @@ const setTail = (tail, key, value) => {
   parts[key === 'channel' ? 0 : key === 'bank' ? 1 : 2] = String(value);
   return ':' + parts.join(':');
 };
+const setCurveExt = (ext, key, text) => {
+  const pairs = ext.split(';').filter(Boolean).map((x) => { const eq = x.indexOf('='); return [x.slice(0, eq), x.slice(eq + 1)]; }).filter((x) => x[0] !== key);
+  if (text !== 'off') pairs.push([key, text]);
+  return pairs.map((x, i) => ({ x, i, at: markOrder(x[0]) })).sort((a, b) => (a.at === b.at ? a.i - b.i : a.at - b.at)).map((y) => `;${y.x[0]}=${y.x[1]}`).join('');
+};
 const setExt = (ext, key, value) => {
   let pairs = ext.split(';').filter(Boolean).map((x) => { const eq = x.indexOf('='); return [x.slice(0, eq), x.slice(eq + 1)]; }).filter((x) => x[0] !== key);
   if (!(key in EXT_DEFAULT) || EXT_DEFAULT[key] !== value) pairs.push([key, String(value)]);
   // known keys in a fixed order, so that the same settings always give the same text
-  pairs = pairs.map((x, i) => ({ x, i, at: EXT_ORDER.indexOf(x[0]) < 0 ? Infinity : EXT_ORDER.indexOf(x[0]) })).sort((a, b) => (a.at === b.at ? a.i - b.i : a.at - b.at)).map((y) => y.x);
+  pairs = pairs.map((x, i) => ({ x, i, at: markOrder(x[0]) })).sort((a, b) => (a.at === b.at ? a.i - b.i : a.at - b.at)).map((y) => y.x);
   return pairs.map((x) => `;${x[0]}=${x[1]}`).join('');
 };
 
 /** Events -> compact text: canonical order, a note that crosses a bar line is written as consecutive pieces that share a tie id. */
-export function writeNotes(events) {
+export function writeNotes(events, steps = null) {
   const ordered = events.map((e, i) => ({ e, i })).sort((a, b) => a.e.at - b.e.at || a.e.pitch - b.e.pitch || a.i - b.i).map((x) => x.e);
   const out = [];
   let tie = 0;
@@ -694,6 +905,7 @@ export function writeNotes(events) {
     const tied = left > BAR - (start % BAR) && !hasTie(e) && TIE_BASE + tie <= MAX_TIE ? `;tie=${TIE_BASE + tie++}` : '';
     while (left > 0) {
       const take = Math.min(left, BAR - (start % BAR));
+      if (steps) steps.push(e.step ?? '');
       out.push(`${Math.floor(start / BAR) + 1}:${formatMicro(start % BAR)}:${formatMicro(take)}:${e.pitch}:${e.vel}${e.tail}${e.ext}${tied}`);
       start += take; left -= take;
     }
@@ -714,9 +926,9 @@ export function evaluate(text, options = {}) {
 
 function evaluateCore(text, {
   sources = {}, tempo = 120, limit = MAX_EVENTS, guard = new Set(), master = 0, streams: streamDefinitions = null, helpers = null,
-  limits = null, clock = null, osRandom = null, capabilities = null, environment = null, assertions = false,
+  limits = null, clock = null, osRandom = null, capabilities = null, environment = null, assertions = false, version = 2,
 } = {}) {
-  const parsed = parseExpression(text);
+  const parsed = parseExpression(text, { isHelper: (name) => !!helpers?.helper(name) });
   const errors = [...parsed.errors], warnings = [];
   if (!parsed.ast) return { notes: null, span: null, warnings, errors, value: null };
   const bpm = parseDecimal(String(tempo)) || rat(120n);
@@ -731,14 +943,16 @@ function evaluateCore(text, {
       if (src && typeof src === 'object' && typeof src.notes === 'string' && isExpression(src.notes)) {
         if (guard.has(key)) { problem(errors, 'reference-cycle', `"${key}" reads itself through its notes`, node); return null; }
         guard.add(key);
-        const inner = evaluate(src.notes, { sources, tempo, limit, guard, master, streams: src.streams || null, helpers, limits, clock, osRandom, capabilities, environment, assertions });
+        const inner = evaluate(src.notes, {
+          sources, tempo, limit, guard, master, streams: src.streams || null, helpers, limits, clock, osRandom, capabilities, environment, assertions, version,
+        });
         guard.delete(key);
         if (inner.errors.length) { problem(errors, 'unknown-reference', `The notes of "${key}" have problems`, node); return null; }
         cache.set(key, { events: inner.value.events, span: inner.span });
       } else if (typeof src === 'string' && isExpression(src)) {
         if (guard.has(key)) { problem(errors, 'reference-cycle', `"${key}" reads itself through its notes`, node); return null; }
         guard.add(key);
-        const inner = evaluate(src, { sources, tempo, limit, guard, master, helpers, limits, clock, osRandom, capabilities, environment, assertions });
+        const inner = evaluate(src, { sources, tempo, limit, guard, master, helpers, limits, clock, osRandom, capabilities, environment, assertions, version });
         guard.delete(key);
         if (inner.errors.length) { problem(errors, 'unknown-reference', `The notes of "${key}" have problems`, node); return null; }
         cache.set(key, { events: inner.value.events, span: inner.span });
@@ -951,7 +1165,8 @@ function evaluateCore(text, {
     }
     const p = positional[0];
     if (positional.length !== 1 || p.kind !== 'quantity' || p.unit || p.value.n < 0n || p.value.n > p.value.d) { problem(errors, 'bad-argument', 'chance takes a probability from 0 to 1, like chance(0.25, seed=...)', c); return null; }
-    const hit = draw(use, 'chance', address) * p.value.d < p.value.n * (1n << 64n);
+    use.draws++;
+    const hit = chanceHit(use.key, 'chance', address, p.value.n, p.value.d);
     return quant(rat(hit ? 1n : 0n), null, c);
   };
   const streamNext = (w, m) => {
@@ -1022,6 +1237,187 @@ function evaluateCore(text, {
       return r;
     }), span: value.span };
   };
+  /** chance(p, seed=, per=note|step|chord): keeps every note (or step, or chord) with probability p; the decision is chanceHit (twin of NoteRandom.ChanceHit). */
+  const chance = (value, node) => {
+    const m = argMap(node, ['p', 'seed', 'per'], 1);
+    if (!m) return null;
+    const p = m.p;
+    if (p.kind !== 'quantity' || p.unit || p.value.n < 0n || p.value.n > p.value.d) {
+      problem(errors, 'bad-argument', 'chance takes the chance to keep a note, from 0 to 1, like chance(0.8, seed=...)', p);
+      return null;
+    }
+    let per = 'note';
+    if (m.per) {
+      if (m.per.kind === 'word' && ['note', 'step', 'chord'].includes(m.per.text)) per = m.per.text;
+      else { problem(errors, 'bad-argument', 'per is note, step or chord', m.per); return null; }
+    }
+    const use = seedArg(m, node, 'chance');
+    if (!use) return null;
+    const address = addresses(value.events), decided = new Map(), chordStart = new Map();
+    for (const e of value.events) chordStart.set(groupKey(e), Math.min(chordStart.get(groupKey(e)) ?? Infinity, e.at));
+    return { events: value.events.filter((e, i) => {
+      const where = per === 'step' ? `step:${Math.floor(e.at / (BEAT / 4))}` : per === 'chord' ? `chord:${chordStart.get(groupKey(e))}` : address[i];
+      if (!decided.has(where)) { use.draws++; decided.set(where, chanceHit(use.key, 'chance.note', where, p.value.n, p.value.d)); }
+      return decided.get(where);
+    }).map((e) => ({ ...e, step: 'chance kept' })), span: value.span };
+  };
+  /** ratchet(n, where=, velocity=): splits the picked notes into n even repeats (see ratchetNote). */
+  const ratchet = (value, node) => {
+    const m = argMap(node, ['n', 'where', 'velocity'], 1);
+    if (!m) return null;
+    const n = whole(m.n, 'n', 1, MAX_RATCHET);
+    if (n === null) return null;
+    let step = 0;
+    if (m.velocity) {
+      const v = m.velocity;
+      if (v.kind !== 'quantity' || v.unit || !isInt(v.value) || v.value.n < -126n || v.value.n > 126n) {
+        problem(errors, 'bad-argument', 'velocity must be a whole number from -126 to 126', v);
+        return null;
+      }
+      step = Number(v.value.n);
+    }
+    let pattern = null;
+    if (m.where) {
+      pattern = wordOf(m.where);
+      if (pattern === null || pattern.length === 0 || pattern.length > 64 || /[^xX.-]/.test(pattern)) {
+        problem(errors, 'bad-argument', 'where is a pattern of x (ratchet this note) and . (leave it), like where="x." for every second note', m.where);
+        return null;
+      }
+    }
+    const picked = value.events.filter((e, i) => ratchetPicks(pattern, i)).length;
+    if (value.events.length + picked * (n - 1) > limit) {
+      problem(errors, 'cap-events', `ratchet(${n}) would make more than ${limit} notes`, node);
+      return null;
+    }
+    const events = value.events;
+    const order = events.map((e, i) => i).sort((a, b) => events[a].at - events[b].at || events[a].pitch - events[b].pitch || a - b);
+    const rank = new Array(order.length);
+    order.forEach((index, r) => { rank[index] = r; });
+    const out = [];
+    const ids = chordIds(events);
+    events.forEach((e, i) => {
+      if (!ratchetPicks(pattern, rank[i])) { out.push(e); return; }
+      const pieces = ratchetNote(e, n, step), chord = chordOf(e);
+      out.push(...pieces.map((p, k) => (chord > 0 && pieces.length > 1 ? { ...p, ext: withMark(p.ext, 'chord', copyChordId(ids, chord, k + 1)) } : p)));
+    });
+    return grown({ events: out, span: value.span });
+  };
+  /** unique(): notes with the same start, pitch and length become one, the loudest (see uniqueNotes). */
+  const unique = (value, node) => {
+    if (!arity(node, 0)) return null;
+    return { events: uniqueNotes(value.events), span: value.span };
+  };
+  // ties=join|restrike of strum and humanize (twin of TiesArg): without the word ample 2 joins and an older song restrikes, as before
+  const tiesArg = (m) => {
+    if (!m.ties) return version >= 2;
+    if (m.ties.kind === 'word' && ['join', 'restrike'].includes(m.ties.text)) return m.ties.text === 'join';
+    problem(errors, 'bad-argument', 'ties is join (a tied piece stays with its note) or restrike (it is moved like any other note)', m.ties);
+    return null;
+  };
+  /** strum(spread, direction=down|up|alternate, seed=, ties=join|restrike): staggers the notes of every chord (see strumDelays). */
+  const strum = (value, node) => {
+    const m = argMap(node, ['spread', 'direction', 'seed', 'ties'], 1);
+    if (!m) return null;
+    const keep = tiesArg(m);
+    if (keep === null) return null;
+    const spread = lengthOf(m.spread);
+    if (spread === null) return null;
+    if (spread < 0 || spread > 4 * BEAT) { problem(errors, 'bad-argument', 'The spread must be from 0 to 4 beats', m.spread); return null; }
+    let direction = 'down';
+    if (m.direction) {
+      if (m.direction.kind === 'word' && ['down', 'up', 'alternate'].includes(m.direction.text)) direction = m.direction.text;
+      else { problem(errors, 'bad-argument', 'direction is down (lowest note first), up (highest first) or alternate', m.direction); return null; }
+    }
+    let use = null;
+    if (m.seed) { use = seedArg(m, node, 'strum'); if (!use) return null; }
+    const events = value.events.map((e) => ({ ...e }));
+    const chords = new Map(), pieces = keep ? tiedPieces(events) : new Set();   // ties join: a tied piece is no new chord, it stays with its note
+    events.forEach((e, i) => { if (pieces.has(i)) return; if (!chords.has(groupKey(e))) chords.set(groupKey(e), []); chords.get(groupKey(e)).push(i); });
+    const firstAt = (members) => Math.min(...members.map((i) => events[i].at));
+    let chordIndex = 0;
+    for (const members of [...chords.values()].sort((a, b) => firstAt(a) - firstAt(b))) {
+      const at = firstAt(members), ranked = members.sort((a, b) => events[a].pitch - events[b].pitch || a - b);
+      const lowFirst = direction === 'down' || (direction === 'alternate' && chordIndex % 2 === 0);
+      if (use) use.draws += Math.max(0, ranked.length - 1);
+      const delays = strumDelays(ranked.length, spread, lowFirst, use ? use.key : null, `c:${at}`);
+      ranked.forEach((index, r) => {
+        const e = events[index];
+        events[index] = { ...e, at: e.at + delays[r], len: Math.max(1, e.len - delays[r]), step: delays[r] > 0 ? `strum +${delays[r]}µb` : e.step };
+      });
+      if (ranked.length > 1) chordIndex++;
+    }
+    return grown({ events, span: value.span });
+  };
+  /** swing(amount, grid): a note on an odd step of the grid comes later by the amount (twin of SwingStep in NotePipeline.cs; the rule is swingOffset). */
+  const swing = (value, node) => {
+    const m = argMap(node, ['amount', 'grid'], 1);
+    if (!m) return null;
+    const a = m.amount;
+    if (a?.kind !== 'quantity' || a.unit || a.value.n < 0n || a.value.n * 10n > a.value.d * 6n) {
+      problem(errors, 'bad-argument', 'swing takes an amount from 0 to 60%, like swing(30%, 1/16)', a);
+      return null;
+    }
+    let stepNum = BigInt(BEAT / 4), stepDen = 1n;   // the step as a fraction of micro-beats: a 1/12 note is 4,000,000/12
+    if (m.grid) {
+      const g = m.grid;
+      if (g.kind === 'quantity' && !g.unit && g.value.n > 0n) {
+        const note = noteValue(g.value.n, g.value.d);
+        if (!note) { problem(errors, 'bad-argument', 'The grid is a note value like 1/16 or 1/12', g); return null; }
+        stepNum = 4n * BigInt(BEAT) * note[0];
+        stepDen = note[1];
+      } else { const grid = lengthOf(g); if (grid === null) return null; stepNum = BigInt(grid); }
+      if (stepNum <= 0n) { problem(errors, 'bad-argument', 'The grid must be longer than zero', g); return null; }
+    }
+    const hundredths = Number((a.value.n * 10000n) / a.value.d);
+    const events = value.events.map((e) => ({ ...e, at: e.at + noteSwing(e.at, stepNum, stepDen, hundredths) }));
+    return { events, span: value.span };
+  };
+  /** echo(time, count, decay=, transpose=): adds count repeats after every note (see echoNotes). */
+  const echo = (value, node) => {
+    const m = argMap(node, ['time', 'count', 'decay', 'transpose', 'key', 'mode'], 2);
+    if (!m) return null;
+    const time = lengthOf(m.time);
+    if (time === null) return null;
+    if (time <= 0) { problem(errors, 'bad-argument', 'The time must be longer than zero', m.time); return null; }
+    const count = whole(m.count, 'count', 1, MAX_ECHO_COUNT);
+    if (count === null) return null;
+    let decayNum = 3n, decayDen = 5n;
+    if (m.decay) {
+      const d = m.decay;
+      if (d.kind !== 'quantity' || d.unit || d.value.n < 0n || d.value.n > d.value.d) {
+        problem(errors, 'bad-argument', 'decay is the part of the velocity that is kept per repeat, from 0 to 1 (or 0% to 100%), like decay=60%', d);
+        return null;
+      }
+      decayNum = d.value.n;
+      decayDen = d.value.d;
+    }
+    let step = 0, scale = null;
+    const t = m.transpose, inSteps = t?.kind === 'quantity' && (t.unit === 'step' || t.unit === 'steps');
+    if (inSteps) {
+      if (!isInt(t.value) || t.value.n < -48n || t.value.n > 48n) { problem(errors, 'bad-argument', 'transpose must be a whole number of steps from -48 to 48', t); return null; }
+      step = Number(t.value.n);
+      if (!m.key || !m.mode) { problem(errors, 'bad-argument', 'transpose in steps needs the scale: key=C, mode=major', node); return null; }
+      scale = scaleArgs({ root: m.key, scale: m.mode });
+      if (!scale) return null;
+    } else {
+      if (m.key || m.mode) { problem(errors, 'bad-argument', 'key and mode go with a transpose in steps, like transpose=1step', node); return null; }
+      if (t) {
+        if (t.kind !== 'quantity' || t.unit || !isInt(t.value) || t.value.n < -48n || t.value.n > 48n) {
+          problem(errors, 'bad-argument', 'transpose must be a whole number from -48 to 48', t);
+          return null;
+        }
+        step = Number(t.value.n);
+      }
+    }
+    if (value.events.length * (count + 1) > limit) { problem(errors, 'cap-events', `echo(${count}) would make more than ${limit} notes`, node); return null; }
+    const events = [];
+    const ids = chordIds(value.events);
+    for (const e of value.events) {
+      const chord = chordOf(e);
+      events.push(e, ...echoNotes(e, time, count, decayNum, decayDen, step, scale).map((r, k) => (chord > 0 ? { ...r, ext: withMark(r.ext, 'chord', copyChordId(ids, chord, k + 1)) } : r)));
+    }
+    return grown({ events, span: value.span });
+  };
   const thin = (value, node) => {
     const m = argMap(node, ['p', 'seed', 'per'], 1);
     if (!m) return null;
@@ -1032,7 +1428,7 @@ function evaluateCore(text, {
     const use = seedArg(m, node, 'thin');
     if (!use) return null;
     const address = addresses(value.events);
-    return { events: value.events.filter((e, i) => !(draw(use, 'thin', per === 'bar' ? `bar:${Math.floor(e.at / BAR)}` : address[i]) * p.value.d < p.value.n * (1n << 64n))), span: value.span };
+    return { events: value.events.filter((e, i) => !(use.draws++, chanceHit(use.key, 'thin', per === 'bar' ? `bar:${Math.floor(e.at / BAR)}` : address[i], p.value.n, p.value.d))), span: value.span };
   };
   /** set(pitch="38 50 45", velocity=100, pan=...): puts a value, or a cycle of values, on every note in the order of the notes (start, then pitch). */
   const setValues = (key, n) => {
@@ -1060,12 +1456,21 @@ function evaluateCore(text, {
     return found;
   };
   const setFields = (value, node) => {
-    const names = ['pitch', 'velocity', 'pan', 'fine', 'rel', 'cut', 'slide', 'port', 'bend', 'channel', 'bank', 'program'];
+    const names = ['pitch', 'velocity', 'pan', 'fine', 'rel', 'cut', 'slide', 'port', 'bend', 'x', 'y', 'pressure', 'timbre', 'gain', 'channel', 'bank', 'program', ...CURVE_LANES.map((l) => l.key)];
     const m = argMap(node, names, 0);
     if (!m) return null;
     if (Object.keys(m).length === 0) { problem(errors, 'bad-argument', `set needs at least one of: ${names.join(', ')}`, node); return null; }
-    const lists = [];
+    const lists = [], curves = [];
     for (const key of names.filter((k) => k in m)) {
+      if (isCurveKey(key)) {
+        const lane = CURVE_LANES.find((l) => l.key === key), text = wordOf(m[key]);
+        if (text === null || text === undefined || (text !== 'off' && !parseCurve(text, lane.min, lane.max))) {
+          problem(errors, 'bad-argument', `${key} takes a curve like "auto(0:0,1:100)" (positions in beats from the note start, values ${lane.min} to ${lane.max}) or "off"`, m[key]);
+          return null;
+        }
+        curves.push([key, text]);
+        continue;
+      }
       const values = setValues(key, m[key]);
       if (!values) return null;
       lists.push([key, values]);
@@ -1078,6 +1483,7 @@ function evaluateCore(text, {
         const v = values[rank % values.length];
         e = key === 'pitch' ? { ...e, pitch: v } : key === 'velocity' ? { ...e, vel: v } : key === 'channel' || key === 'bank' || key === 'program' ? { ...e, tail: setTail(e.tail, key, v) } : { ...e, ext: setExt(e.ext, key, v) };
       }
+      for (const [key, text] of curves) e = { ...e, ext: setCurveExt(e.ext, key, text) };
       result[index] = e;
     });
     return { events: result, span: value.span };
@@ -1095,23 +1501,47 @@ function evaluateCore(text, {
     return { events: result, span: value.span };
   };
   const snapKeepAvoid = (value, node) => {
-    const m = argMap(node, ['root', 'scale'], 2);
+    const m = argMap(node, node.name === 'snap' ? ['root', 'scale', 'collide'] : ['root', 'scale'], 2);
     const found = m && scaleArgs(m);
     if (!found) return null;
+    const collide = collideArg(m);
+    if (collide === null) return null;
     const { root, degrees } = found, inScale = (pitch) => degrees.includes((((pitch - root) % 12) + 12) % 12);
     if (node.name === 'keep') return { events: value.events.filter((e) => inScale(e.pitch)), span: value.span };
     if (node.name === 'avoid') return { events: value.events.filter((e) => !inScale(e.pitch)), span: value.span };
-    return { events: value.events.map((e) => {
-      const rel = (((e.pitch - root) % 12) + 12) % 12;
-      let best = 0, bestDistance = Infinity;
-      for (const d of degrees) {
-        let delta = d - rel;
-        if (delta > 6) delta -= 12;
-        if (delta <= -6) delta += 12;
-        if (Math.abs(delta) < bestDistance || (Math.abs(delta) === bestDistance && delta < best)) { best = delta; bestDistance = Math.abs(delta); }
-      }
-      return { ...e, pitch: Math.max(0, Math.min(127, e.pitch + best)) };
-    }), span: value.span };
+    const snapped = value.events.map((e) => {
+      const to = Math.max(0, Math.min(127, e.pitch + snapDelta(e.pitch, root, degrees, 'nearest')));
+      return { ...e, pitch: to, step: to === e.pitch ? e.step : `snap ${signed(to - e.pitch)}` };
+    });
+    return { events: resolveCollisions(value.events, snapped, root, degrees, collide), span: value.span };
+  };
+  /** The collide= argument of snap and scale: keep, drop or next; null (with a problem) otherwise. */
+  const collideArg = (m) => {
+    if (!m.collide) return 'keep';
+    if (m.collide.kind === 'word' && ['keep', 'drop', 'next'].includes(m.collide.text)) return m.collide.text;
+    problem(errors, 'bad-argument', 'collide is keep (as it is), drop (keep the loudest) or next (move to the next free tone up)', m.collide);
+    return null;
+  };
+  /** scale(root, mode, snap=nearest|up|down) as a step: puts every note on a tone of the scale; a note pushed out of 0..127 moves an octave back, so it stays on the scale. */
+  const scaleStep = (value, node) => {
+    const m = argMap(node, ['root', 'scale', 'snap', 'collide'], 2);
+    const found = m && scaleArgs(m);
+    if (!found) return null;
+    const collide = collideArg(m);
+    if (collide === null) return null;
+    let direction = 'nearest';
+    if (m.snap) {
+      if (m.snap.kind === 'word' && ['nearest', 'up', 'down'].includes(m.snap.text)) direction = m.snap.text;
+      else { problem(errors, 'bad-argument', 'snap is nearest, up or down', m.snap); return null; }
+    }
+    const place = (pitch) => {
+      let p = pitch + snapDelta(pitch, found.root, found.degrees, direction);
+      while (p > 127) p -= 12;
+      while (p < 0) p += 12;
+      return p;
+    };
+    const placed = value.events.map((e) => ({ ...e, pitch: place(e.pitch), step: place(e.pitch) === e.pitch ? e.step : `scale ${signed(place(e.pitch) - e.pitch)}` }));
+    return { events: resolveCollisions(value.events, placed, found.root, found.degrees, collide), span: value.span };
   };
   const clampFold = (value, node) => {
     if (!arity(node, 1)) return null;
@@ -1149,7 +1579,10 @@ function evaluateCore(text, {
     for (let i = 0; i < symbols.length; i++) {
       const chord = tryChord(symbols[i]);
       if (!chord) { problem(errors, 'bad-argument', `"${symbols[i]}" is not a chord symbol (examples: C, Am, F#m7, Bbmaj7, Gsus4, E7)`, g); return null; }
-      for (const interval of chord.intervals) events.push({ at: i * length, len: length, pitch: Math.max(0, Math.min(127, 12 * (octave + 1) + chord.root + interval)), vel: velocity, tail: '', ext: '' });
+      for (const interval of chord.intervals) {
+        const pitch = Math.max(0, Math.min(127, 12 * (octave + 1) + chord.root + interval));
+        events.push({ at: i * length, len: length, pitch, vel: velocity, tail: '', ext: `;chord=${i + 1}` });
+      }
     }
     return { events, span: spanFor(symbols.length, length) };
   };
@@ -1195,18 +1628,26 @@ function evaluateCore(text, {
     return walk(g);
   };
   const humanize = (value, node) => {
-    const m = argMap(node, ['timing', 'velocity', 'seed'], 0);
+    const m = argMap(node, ['timing', 'velocity', 'seed', 'ties'], 0);
     if (!m) return null;
+    const keep = tiesArg(m);
+    if (keep === null) return null;
     let timing = 0, velocity = 0;
     if (m.timing) { timing = lengthOf(m.timing); if (timing === null || timing < 0) return null; }
     if (m.velocity && (velocity = whole(m.velocity, 'velocity', 0, 127)) === null) return null;
     const use = seedArg(m, node, 'humanize');
     if (!use) return null;
     const address = addresses(value.events);
+    // ample 2: a tied piece stays (tiedPieces) and the piece before it keeps its end, so the note is held; the draws stay the same
+    const pieces = keep ? tiedPieces(value.events) : new Set();
+    const continued = new Set([...pieces].map((i) => `${tieOf(value.events[i])}|${value.events[i].pitch}|${value.events[i].at}`));
     return grown({ events: value.events.map((e, i) => {
       const dt = timing > 0 ? Number(below(draw(use, 'humanize.timing', address[i]), 2 * timing + 1)) - timing : 0;
       const dv = velocity > 0 ? Number(below(draw(use, 'humanize.velocity', address[i]), 2 * velocity + 1)) - velocity : 0;
-      return { ...e, at: Math.max(0, e.at + dt), vel: Math.max(1, Math.min(127, e.vel + dv)) };
+      if (pieces.has(i)) return e;
+      const at = Math.max(0, e.at + dt);
+      const head = continued.size > 0 && tieOf(e) !== undefined && continued.has(`${tieOf(e)}|${e.pitch}|${e.at + e.len}`);
+      return { ...e, at, len: head ? Math.max(1, e.len - (at - e.at)) : e.len, vel: Math.max(1, Math.min(127, e.vel + dv)) };
     }), span: value.span });
   };
   const finish = () => {
@@ -1248,7 +1689,7 @@ function evaluateCore(text, {
       const w = rangeArg(node.args[0]), other = notesArg(node.args[1]);
       if (!w || !other) return null;
       const kept = value.events.filter((e) => e.at < w[0] || e.at >= w[1]);
-      return grown({ events: [...kept, ...other.events.map((e) => ({ ...e, at: e.at + w[0] }))], span: value.span });
+      return grown({ events: [...kept, ...shiftChords(other.events, maxChord(kept)).map((e) => ({ ...e, at: e.at + w[0] }))], span: value.span });
     }
     if (name === 'transpose') {
       if (!arity(node, 1)) return null;
@@ -1256,6 +1697,28 @@ function evaluateCore(text, {
       if (a.kind !== 'quantity' || !isInt(a.value) || a.unit) { problem(errors, 'bad-argument', 'transpose takes whole semitones, like +12', a); return null; }
       const semitones = Math.max(-48, Math.min(48, Number(a.value.n)));
       return { events: value.events.map((e) => ({ ...e, pitch: Math.max(0, Math.min(127, e.pitch + semitones)) })), span: value.span };
+    }
+    if (name === 'inversion') {
+      if (!arity(node, 1)) return null;
+      const times = whole(node.args[0], 'inversion', -12, 12);
+      if (times === null) return null;
+      return { events: voiceChords(value.events, (p) => chordInversion(p, times)), span: value.span };
+    }
+    if (name === 'drop') {
+      if (node.args.length < 1 || node.args.length > 2) { problem(errors, 'bad-argument', 'drop takes one or two places from the top, like drop(2) or drop(2, 4)', node); return null; }
+      const from = [];
+      for (const arg of node.args) {
+        const k = whole(arg, 'drop', 2, 8);
+        if (k === null) return null;
+        from.push(k);
+      }
+      return { events: voiceChords(value.events, (p) => chordDrop(p, from)), span: value.span };
+    }
+    if (name === 'voicing') {
+      if (!arity(node, 1)) return null;
+      const a = node.args[0];
+      if (a.kind !== 'word' || (a.text !== 'close' && a.text !== 'open')) { problem(errors, 'bad-argument', 'voicing is close or open', a); return null; }
+      return { events: voiceChords(value.events, (p) => chordVoicing(p, a.text)), span: value.span };
     }
     if (name === 'shift') {
       if (!arity(node, 1)) return null;
@@ -1274,7 +1737,7 @@ function evaluateCore(text, {
       const q = node.args[0];
       if (q.kind !== 'quantity' || q.unit || q.value.n <= 0n || q.value.n * 64n < q.value.d || q.value.n > 64n * q.value.d) { problem(errors, 'bad-argument', 'stretch takes a factor between 1/64 and 64, like 2 (twice as slow) or 0.5', q); return null; }
       const scale = (x) => Number(roundHalfEven(mul(rat(BigInt(x)), q.value)));
-      return grown({ events: value.events.map((e) => ({ ...e, at: scale(e.at), len: Math.max(1, scale(e.len)) })), span: scale(value.span) });
+      return grown({ events: value.events.map((e) => ({ ...e, at: scale(e.at), len: Math.max(1, scale(e.len)), ext: scaleCurveExt(e.ext, scale) })), span: scale(value.span) });
     }
     if (name === 'legato') {
       if (!arity(node, 0)) return null;
@@ -1294,10 +1757,17 @@ function evaluateCore(text, {
     if (name === 'humanize') return humanize(value, node);
     if (name === 'randomize') return randomize(value, node);
     if (name === 'thin') return thin(value, node);
+    if (name === 'ratchet') return ratchet(value, node);
+    if (name === 'echo') return echo(value, node);
+    if (name === 'strum') return strum(value, node);
+    if (name === 'unique') return unique(value, node);
+    if (name === 'swing') return swing(value, node);
+    if (name === 'chance') return chance(value, node);
     if (name === 'scramble') return scramble(value, node);
     if (name === 'set') return setFields(value, node);
     if (name === 'clamp' || name === 'fold') return clampFold(value, node);
     if (name === 'snap' || name === 'keep' || name === 'avoid') return snapKeepAvoid(value, node);
+    if (name === 'scale') return scaleStep(value, node);
     if (name === 'repeat') {
       if (!arity(node, 1)) return null;
       const times = whole(node.args[0], 'times', 1, 1024);
@@ -1305,7 +1775,12 @@ function evaluateCore(text, {
       if (value.events.length * times > limit) { problem(errors, 'cap-events', `repeat(${times}) would make ${value.events.length * times} notes; the limit is ${limit}`, node); return null; }
       const copies = [];
       const lapSpan = 1 + value.events.reduce((m, e) => Math.max(m, e.origin?.lap ?? 0), 0);   // laps of a repeat of a repeat stay apart
-      for (let k = 0; k < times; k++) for (const e of value.events) copies.push({ ...e, at: e.at + k * value.span, ...(e.origin ? { origin: { ...e.origin, lap: e.origin.lap + k * lapSpan } } : {}) });
+      const top = maxChord(value.events);
+      for (let k = 0; k < times; k++) {
+        for (const e of shiftChords(value.events, k * top)) {
+          copies.push({ ...e, at: e.at + k * value.span, ...(e.origin ? { origin: { ...e.origin, lap: e.origin.lap + k * lapSpan } } : {}) });
+        }
+      }
       return { events: copies, span: value.span * times };
     }
     if (name === 'arp') {
@@ -1315,14 +1790,15 @@ function evaluateCore(text, {
       if (rate === null) return null;
       if (rate <= 0) { problem(errors, 'bad-argument', 'The rate must be longer than zero', node); return null; }
       const groups = new Map();
-      for (const e of value.events) { if (!groups.has(e.at)) groups.set(e.at, []); groups.get(e.at).push(e); }
+      for (const e of value.events) { if (!groups.has(groupKey(e))) groups.set(groupKey(e), []); groups.get(groupKey(e)).push(e); }
       const events = [];
-      for (const at of [...groups.keys()].sort((a, b) => a - b)) {
-        const chord = groups.get(at).map((e, i) => ({ e, i })).sort((a, b) => a.e.pitch - b.e.pitch || a.i - b.i).map((x) => x.e);
+      for (const members of [...groups.values()].sort((a, b) => Math.min(...a.map((e) => e.at)) - Math.min(...b.map((e) => e.at)))) {
+        const at = Math.min(...members.map((e) => e.at));
+        const chord = members.map((e, i) => ({ e, i })).sort((a, b) => a.e.pitch - b.e.pitch || a.i - b.i).map((x) => x.e);
         if (chord.length < 2) { events.push(...chord); continue; }
         const length = Math.max(...chord.map((e) => e.len)), slots = Math.max(1, Math.floor(length / rate));
         if (events.length + slots > limit) { problem(errors, 'cap-events', `arp would make more than ${limit} notes`, node); return null; }
-        for (let k = 0; k < slots; k++) events.push({ ...chord[k % chord.length], at: at + k * rate, len: Math.min(rate, length - k * rate) });
+        for (let k = 0; k < slots; k++) events.push(withoutChord({ ...chord[k % chord.length], at: at + k * rate, len: Math.min(rate, length - k * rate) }));
       }
       return grown({ events, span: value.span });
     }
@@ -1340,13 +1816,14 @@ function evaluateCore(text, {
       if (!p || !v) return null;
       return { events: value.events.filter((e) => e.pitch >= p[0] && e.pitch <= p[1] && e.vel >= v[0] && e.vel <= v[1]), span: value.span };
     }
-    if (['euclid', 'walk', 'chords', 'scale'].includes(name)) { problem(errors, 'bad-argument', `${name}(...) makes notes, it does not work on notes: start a pipeline with it`, node); return null; }
+    if (['euclid', 'walk', 'chords'].includes(name)) { problem(errors, 'bad-argument', `${name}(...) makes notes, it does not work on notes: start a pipeline with it`, node); return null; }
     if (name === 'concat' || name === 'merge') {
       if (!arity(node, 1)) return null;
       const other = notesArg(node.args[0]);
       if (!other) return null;
-      if (name === 'concat') return { events: [...value.events, ...other.events.map((e) => ({ ...e, at: e.at + value.span }))], span: value.span + other.span };
-      return grown({ events: [...value.events, ...other.events], span: Math.max(value.span, other.span) });
+      const offset = maxChord(value.events);   // the chords of the other notes get numbers of their own
+      if (name === 'concat') return { events: [...value.events, ...shiftChords(other.events, offset).map((e) => ({ ...e, at: e.at + value.span }))], span: value.span + other.span };
+      return grown({ events: [...value.events, ...shiftChords(other.events, offset)], span: Math.max(value.span, other.span) });
     }
     return null;
   };
@@ -1367,6 +1844,7 @@ function evaluateCore(text, {
     else if (node.kind === 'literal') { const events = readNotes(node.entries.join(' '), errors, { start: node.start, end: node.end }); value = { events, span: spanOfEvents(events) }; }
     else if (node.kind === 'pipeline') {
       value = evalNode(node.source);
+      if (value) value = { events: assignChords(value.events), span: value.span };   // notes that start together are a chord from here on
       let from = 0;
       node.steps.forEach((s, i) => { if (s.kind === 'bake' && s.stage.hasBody && (s.stage.notes !== null || s.stage.file)) from = i + 1; });
       if (value && from > 0) {
@@ -1419,7 +1897,8 @@ function evaluateCore(text, {
     ? { dynamic: lang.dynamic, tainted: lang.tainted, bakedDynamic: lang.bakedDynamic, dynamicInputs: lang.dynamicInputs, fuel: lang.fuel }
     : { dynamic: false, tainted: false, bakedDynamic: false, dynamicInputs: [], fuel: 0 };
   if (errors.length || !value) return { notes: null, span: null, warnings, errors, value: null, ...provenance(), ...langInfo };
-  return { notes: writeNotes(value.events), span: value.span, warnings, errors, value, ...provenance(), ...langInfo };
+  const noteSteps = [];
+  return { notes: writeNotes(value.events, noteSteps), noteSteps, span: value.span, warnings, errors, value, ...provenance(), ...langInfo };
 }
 
 /** The hand-written editable { } pieces of an expression in the order they stand: { start, end, entries }. */
