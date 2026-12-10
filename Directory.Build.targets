@@ -11,7 +11,7 @@
       <AppPluginsFile Include="$(MSBuildThisFileDirectory)plugins/**" Exclude="$(AppFolderExclude)" />
       <AppContentFile Include="$(MSBuildThisFileDirectory)content/**" Exclude="$(AppFolderExclude)" />
     </ItemGroup>
-    <!-- release-paths.txt next to spec/: the spec marker leaves out the files it marks private (spec/templates/plugin-instrument.json), and the check reads the same list. -->
+    <!-- release-paths.txt next to spec/: the spec marker leaves out the files it marks private, and the check reads the same list. -->
     <Copy SourceFiles="$(MSBuildThisFileDirectory)release-paths.txt" DestinationFolder="$(OutDir)" SkipUnchangedFiles="true" Condition="Exists('$(MSBuildThisFileDirectory)release-paths.txt')" />
     <Copy SourceFiles="@(AppSpecFile)" DestinationFiles="@(AppSpecFile->'$(OutDir)spec/%(RecursiveDir)%(Filename)%(Extension)')" SkipUnchangedFiles="true" />
     <Copy SourceFiles="@(AppDocsFile)" DestinationFiles="@(AppDocsFile->'$(OutDir)docs/%(RecursiveDir)%(Filename)%(Extension)')" SkipUnchangedFiles="true" />
