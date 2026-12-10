@@ -1,7 +1,7 @@
 #Requires -Version 7.0
-# Makes the .NET runtime bundle: a "dotnet root" folder with the two runtimes that the Windows studio (Stairway) and the tray hub need (Microsoft.NETCore.App and
+# Makes the .NET runtime bundle: a "dotnet root" folder with the two runtimes that the Windows studio (Serendipity) and the tray hub need (Microsoft.NETCore.App and
 # Microsoft.WindowsDesktop.App, win-x64) and the host that finds them. It is meant to sit as the folder "runtime" next to the programs: they look there first
-# (AppHostRelativeDotNet in Ample.Stairway.csproj and Ample.Hub.csproj) and then in the runtime that is installed on the computer. The Tune-up offers it to a person
+# (AppHostRelativeDotNet in Ample.Serendipity.csproj and Ample.Hub.csproj) and then in the runtime that is installed on the computer. The Tune-up offers it to a person
 # who has no .NET 9 Desktop Runtime and no administrator permission to install one.
 #
 #   pwsh install/msi/build-runtime-bundle.ps1 -Out dist/runtime -Version 9.0.19      (downloads the runtimes with Microsoft's dotnet-install script)

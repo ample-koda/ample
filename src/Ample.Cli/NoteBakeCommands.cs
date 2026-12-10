@@ -14,7 +14,7 @@ internal static class NoteBakeCommands
         Option<string?> stage = new("--stage") { Description = "The bake stage to bake (default: the last one; a stage called baked is added when there is none)." };
         Option<string?> file = new("--file") { Description = "Keep the notes in this project file instead of in the stage." };
         Option<bool> detach = new("--detach") { Description = "Turn the pipeline into plain notes instead of baking it." };
-        Option<string?> root = new("--root") { Description = "The AMPLE folder (default: found from the current folder upwards)." };
+        Option<string?> root = new("--root") { Description = "Old name of --app (works for one more release, with a warning)." };
         Command command = new("bake-notes", "Bakes the note pipeline of a midi-clip: stores its notes, signed, in a bake stage (or in a file).") { song, block, stage, file, detach, root };
         command.SetAction(parse =>
         {
@@ -28,7 +28,7 @@ internal static class NoteBakeCommands
                     if (Directory.Exists(Path.Combine(up, ".ample"))) { folder = up; break; }
                 }
 
-                SpecData spec = (parse.GetValue(root) is { } r ? SpecRoot.At(r) : SpecRoot.Find(Directory.GetCurrentDirectory())).LoadSpecData();
+                SpecData spec = (parse.GetValue(root) is { } r ? SpecRoot.At(r) : SpecRoot.Find()).LoadSpecData();
                 string? Read(string relative)
                 {
                     try
@@ -66,14 +66,14 @@ internal static class NoteBakeCommands
         });
         Argument<string> seedSong = new("song") { Description = "The .amplet file." };
         Option<bool> pick = new("--pick") { Description = "Replace every random-seed() by a number chosen once from OS randomness." };
-        Option<string?> seedRoot = new("--root") { Description = "The AMPLE folder (default: found from the current folder upwards)." };
+        Option<string?> seedRoot = new("--root") { Description = "Old name of --app (works for one more release, with a warning)." };
         Command seeds = new("seeds", "Lists the stable random namespaces of a song with how often each is used and the seeds of every note pipeline; with --pick it writes a number for every random-seed().") { seedSong, pick, seedRoot };
         seeds.SetAction(parse =>
         {
             try
             {
                 string path = Path.GetFullPath(parse.GetValue(seedSong)!);
-                SpecData spec = (parse.GetValue(seedRoot) is { } r ? SpecRoot.At(r) : SpecRoot.Find(Directory.GetCurrentDirectory())).LoadSpecData();
+                SpecData spec = (parse.GetValue(seedRoot) is { } r ? SpecRoot.At(r) : SpecRoot.Find()).LoadSpecData();
                 string text = File.ReadAllText(path);
                 if (parse.GetValue(pick))
                 {

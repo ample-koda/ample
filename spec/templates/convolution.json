@@ -5,6 +5,13 @@
   "class": "stable",
   "version": "1.0",
   "dynamic": false,
+  "pulse": {
+    "realtimeClass": [
+      "history",
+      "not-yet"
+    ],
+    "note": "partitioned convolution; long IR"
+  },
   "livePreview": true,
   "clientPreview": true,
   "plugin": null,
@@ -79,8 +86,9 @@
       "kind": "number",
       "min": 0,
       "max": 100,
-      "doc": "How much of the convolved sound is mixed with the dry sound.",
-      "unit": "%"
+      "doc": "How much of the convolved sound is mixed with the dry sound. Can be a curve (auto, lfo, env), followed at every sample.",
+      "unit": "%",
+      "follows": "sample"
     },
     {
       "name": "predelay",
@@ -110,8 +118,9 @@
       "kind": "number",
       "min": -24,
       "max": 12,
-      "doc": "Level of the convolved sound before mixing.",
-      "unit": "dB"
+      "doc": "Level of the convolved sound before mixing. Can be a curve (auto, lfo, env), followed at every sample.",
+      "unit": "dB",
+      "follows": "sample"
     },
     {
       "name": "normalize",
@@ -139,7 +148,7 @@
   "innerGraph": null,
   "status": "provisional",
   "since": "1.0",
-  "example": "composition \"Convolution preview\" { ample 1  tempo 96 master-seed 17 }\n\nmidi-clip phrase {\n  chords C Am F G\n  bars 4\n}\n\nsynth source {\n  wave triangle\n  gain -9 dB\n  from phrase.notes -> notes\n}\n\nconvolution room {\n  ir room\n  mix 30 %\n  predelay 20 ms\n  length 3 s\n  level 0 dB\n  normalize on\n  from source.audio -> audio\n}\n\nmaster master {\n  from room.audio -> audio\n}\n",
+  "example": "composition \"Convolution preview\" { ample 2  tempo 96 master-seed 17 }\n\nmidi-clip phrase {\n  chords C Am F G\n  bars 4\n}\n\nsynth source {\n  wave triangle\n  gain -9 dB\n  from phrase.notes -> notes\n}\n\nconvolution room {\n  ir room\n  mix 30 %\n  predelay 20 ms\n  length 3 s\n  level 0 dB\n  normalize on\n  from source.audio -> audio\n}\n\nmaster master {\n  tail off\n  from room.audio -> audio\n}\n",
   "needs": [
     "An impulse response WAV file of the project (parameter file)."
   ]

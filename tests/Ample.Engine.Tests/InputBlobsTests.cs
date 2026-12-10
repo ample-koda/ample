@@ -75,4 +75,23 @@ public sealed class InputBlobsTests
 
         Assert.Equal([5], ok);
     }
+
+    [Fact]
+    public async Task Dropping_a_project_lets_go_of_its_bytes_only()
+    {
+        InputBlobs blobs = new(1024);
+        await blobs.GetAsync("/a|take-1", () => Task.FromResult<byte[]>(new byte[100]));
+        await blobs.GetAsync("/a|take-2", () => Task.FromResult<byte[]>(new byte[50]));
+        byte[] other = await blobs.GetAsync("/b|take-1", () => Task.FromResult<byte[]>(new byte[10]));
+        Assert.Equal(160, blobs.HeldBytes);
+
+        Assert.Equal(150, blobs.DropProject("/a"));
+
+        Assert.Equal(10, blobs.HeldBytes);
+        Assert.Same(other, await blobs.GetAsync("/b|take-1", () => Task.FromResult<byte[]>(new byte[10])));   // the other project's bytes are still shared
+        byte[] again = await blobs.GetAsync("/a|take-1", () => Task.FromResult<byte[]>(new byte[100]));   // a dropped one is only loaded again
+        Assert.Equal(100, again.Length);
+        Assert.Equal(110, blobs.HeldBytes);
+        Assert.Equal(0, blobs.DropProject("/nothing"));
+    }
 }

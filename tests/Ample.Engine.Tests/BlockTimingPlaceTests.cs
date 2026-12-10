@@ -76,6 +76,52 @@ public sealed class BlockTimingPlaceTests
         }
     }
 
+    // a stream that cannot seek, so the streamed cut reads forward only (as a take from the bank may)
+    private sealed class ForwardOnly(byte[] bytes) : MemoryStream(bytes)
+    {
+        public override bool CanSeek => false;
+    }
+
+    [Fact]
+    public async Task The_streamed_cut_of_a_take_is_the_same_as_the_cut_in_memory()
+    {
+        Random random = new(13);
+        int checkedCases = 0;
+        foreach (int length in Lengths)
+        {
+            short[] clip = Noise(random, length), left = Noise(random, length), right = Noise(random, length);
+            byte[] mono = Wav.Encode(clip, 8000), stereo = StereoWav.Encode(new StereoBuffer(left, right), 44100);
+            foreach ((int origin, BarRange range, int samplesPerBar) in Cases())
+            {
+                foreach (bool seekable in new[] { true, false })
+                {
+                    Stream monoRead = seekable ? new MemoryStream(mono) : new ForwardOnly(mono);
+                    (short[] placed, int rate) = Wav.Decode(await BlockTiming.PlaceAsync(monoRead, origin, range, samplesPerBar, CancellationToken.None));
+                    Assert.Equal(Expected(clip, origin, range, samplesPerBar), placed);
+                    Assert.Equal(8000, rate);
+                    Stream stereoRead = seekable ? new MemoryStream(stereo) : new ForwardOnly(stereo);
+                    (StereoBuffer both, int stereoRate) = ChannelAudio.Decode(await BlockTiming.PlaceAsync(stereoRead, origin, range, samplesPerBar, CancellationToken.None));
+                    Assert.Equal(Expected(left, origin, range, samplesPerBar), both.Left);
+                    Assert.Equal(Expected(right, origin, range, samplesPerBar), both.Right);
+                    Assert.Equal(44100, stereoRate);
+                    checkedCases++;
+                }
+            }
+        }
+
+        Assert.True(checkedCases > 1000);
+    }
+
+    [Fact]
+    public async Task The_streamed_cut_reads_only_up_to_the_end_of_the_range()
+    {
+        short[] clip = new short[1000];
+        byte[] audio = Wav.Encode(clip, 8000);
+        ForwardOnly read = new(audio);
+        await BlockTiming.PlaceAsync(read, 1, new BarRange(2, 1), 100, CancellationToken.None);   // frames 100 to 199 of 1000
+        Assert.True(read.Position <= audio.Length - (800 * 2), $"read {read.Position} of {audio.Length} bytes");
+    }
+
     [Fact]
     public void A_clip_that_starts_after_the_range_or_ends_before_it_gives_silence()
     {

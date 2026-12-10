@@ -11,7 +11,7 @@ internal static class DocsCommands
 
     internal static Command CreateDocs(TextWriter output)
     {
-        Option<string?> rootOption = new("--root") { Description = "The AMPLE folder (default: found from the current folder upwards)." };
+        Option<string?> rootOption = new("--root") { Description = "Old name of --app (works for one more release, with a warning)." };
         Option<string?> outOption = new("--out") { Description = "Output file for the help page (default: docs/help/help.html in the AMPLE folder)." };
 
         Command build = new("build", "Generates the offline help.html from the spec, docs and command tree.") { rootOption, outOption };
@@ -64,7 +64,7 @@ internal static class DocsCommands
 
     internal static Command CreateHelp(TextWriter output)
     {
-        Option<string?> rootOption = new("--root") { Description = "The AMPLE folder (default: found from the current folder upwards)." };
+        Option<string?> rootOption = new("--root") { Description = "Old name of --app (works for one more release, with a warning)." };
         Argument<string?> topic = new("topic") { Description = "A page id or part of a title; without it the topics are listed.", Arity = ArgumentArity.ZeroOrOne };
         Command help = new("help", "Shows help topics in the terminal (the same sources as help.html).") { rootOption, topic };
         help.SetAction(parse =>
@@ -112,5 +112,5 @@ internal static class DocsCommands
         return help;
     }
 
-    private static SpecRoot Locate(string? explicitRoot) => explicitRoot is null ? SpecRoot.Find(Directory.GetCurrentDirectory()) : SpecRoot.At(explicitRoot);
+    private static SpecRoot Locate(string? explicitRoot) => explicitRoot is null ? SpecRoot.Find() : SpecRoot.At(explicitRoot);
 }

@@ -28,5 +28,11 @@
  "volume~fadeout": -81.8,
  "volume~fadein": -78.5,
  "volume~lfo": -73.6,
- "volume~fractional": -71.1
+ "volume~fractional": -71.1,
+ "basskit": -233.8,
+ "basskit~inverted": -232.5,
+ "orbitkick": -228.5,
+ "orbitkick~brief": -232.5,
+ "galactic": -216.1,
+ "galactic~small-dark": -221.7
 }

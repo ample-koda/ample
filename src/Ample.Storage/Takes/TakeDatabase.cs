@@ -57,7 +57,18 @@ internal static class TakeDatabase
           BEGIN SELECT RAISE(ABORT, 'AMP5224: take data references are immutable'); END;
         CREATE TRIGGER IF NOT EXISTS take_data_no_delete BEFORE DELETE ON take_data
           BEGIN SELECT RAISE(ABORT, 'AMP5224: take data references are never deleted'); END;
+        CREATE TABLE IF NOT EXISTS segment_blobs (
+          segment_key TEXT NOT NULL,
+          start_frame INTEGER NOT NULL,
+          end_frame INTEGER NOT NULL,
+          data_id TEXT NOT NULL REFERENCES data(data_id),
+          channels INTEGER NOT NULL,
+          created_at TEXT NOT NULL,
+          last_used INTEGER NOT NULL,
+          PRIMARY KEY (segment_key, start_frame, end_frame));
+        CREATE INDEX IF NOT EXISTS segment_blobs_data ON segment_blobs(data_id);
         INSERT OR IGNORE INTO schema_parts (part, version) VALUES ('takebank', 1);
+        INSERT OR IGNORE INTO schema_parts (part, version) VALUES ('segment_blobs', 1);
         """;
 
     internal static SqliteConnection Open(string path)

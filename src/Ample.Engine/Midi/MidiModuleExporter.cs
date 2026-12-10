@@ -12,7 +12,8 @@ public sealed record MidiModuleExport(byte[] Bytes, IReadOnlyList<string> Warnin
 public static class MidiModuleExporter
 {
     private const int MaximumModuleCharacters = 64 * 1024 * 1024;
-    private sealed record ExportNote(long Start, long End, int Pitch, int Velocity, int Channel, int Bank, int Program, int TieId, int Pan, int Fine, int Rel, int Cut, int Slide, int Port);
+    private sealed record ExportNote(long Start, long End, int Pitch, int Velocity, int Channel, int Bank, int Program, int TieId, int Pan, int Fine, int Rel, int Cut, int Slide, int Port,
+        int Timbre = 50, int Pressure = 0, string Curves = "");
     private sealed record SlideRamp(long Start, long End, int Pitch, int FromPitch, int Channel, int Velocity, long BaseEnd, long ParentStart, int ParentPitch);
 
     /// <summary>Regenerates an SMF from a generated module's current midi-clip text and retained source-event comments.</summary>
@@ -33,7 +34,8 @@ public static class MidiModuleExporter
         }
 
         if (meterNumerator is < 1 or > 16 || meterDenominator is not (2 or 4 or 8 or 16)) (meterNumerator, meterDenominator) = (4, 4);
-        AmpleDocument document = Parser.Parse("composition \"midi-export\" { ample 1  tempo 100  meter " + meterNumerator.ToString(CultureInfo.InvariantCulture) + "/" + meterDenominator.ToString(CultureInfo.InvariantCulture) + "  master-seed 1 }\n" + definition.Body, spec);
+        string meter = meterNumerator.ToString(CultureInfo.InvariantCulture) + "/" + meterDenominator.ToString(CultureInfo.InvariantCulture);
+        AmpleDocument document = Parser.Parse("composition \"midi-export\" { ample 2  tempo 100  meter " + meter + "  master-seed 1 }\n" + definition.Body, spec);
         if (document.Diagnostics.Any(d => d.Severity == Severity.Error)) throw new AmpleException("AMP5504", "The MIDI module contains language errors.");
 
         string? header = text.Replace("\r\n", "\n", StringComparison.Ordinal).Split('\n').FirstOrDefault(line => line.StartsWith("# midi-source ", StringComparison.Ordinal));
@@ -76,6 +78,9 @@ public static class MidiModuleExporter
                 occupiedChannels.UnionWith(channelNotes.Where(n => n.Channel >= 0).Select(n => n.Channel));
         }
         Dictionary<(int Track, int Channel, int Pan, int Fine, int Rel, int Cut, int Port), int> expressionChannels = [];
+        // the member channels in use, over all tracks: a channel of the file is one channel whatever track its events are in
+        List<(int Channel, long Start, long End)> memberUse = [];
+        IReadOnlyList<IReadOnlyList<SmfEvent>> allEvents = [.. Enumerable.Range(0, trackCount).Select(t => retained.TryGetValue(t, out List<SmfEvent>? own) ? own : [])];
         for (int track = 0; track < trackCount; track++)
         {
             if (!retained.TryGetValue(track, out List<SmfEvent>? sourceEvents)) sourceEvents = [];
@@ -103,26 +108,51 @@ public static class MidiModuleExporter
                 merged[parent] = voice with { End = Math.Max(voice.End, slide.End) };
                 merged.Remove(slide);
             }
+            IReadOnlyList<SmfEvent> scope = MpeExpression.Scope(allEvents, format, track);
+            bool sourceIsMpe = MpeExpression.IsMpe(scope);
+            MpeExpression sourceExpression = new(scope, sourceIsMpe);
+            // pressure as key pressure on the channel of the note: only where the track has no MPE zone and the clip asks for it
+            bool keyPressure = !sourceIsMpe && clip.Parameters.FirstOrDefault(p => p.Name == "pressure_events")?.Value == "key";
+            HashSet<ExportNote> retainedNotes = [];
+            HashSet<ExportNote> memberNotes = [];
+            bool anyMember = merged.Any(n => NeedsMember(n, keyPressure));
             for (int i = 0; i < merged.Count; i++)
             {
                 ExportNote note = merged[i];
                 bool glides = ramps.Any(r => r.ParentStart == note.Start && r.ParentPitch == note.Pitch && r.Channel == note.Channel);
-                bool expressionAlreadyRetained = !glides && ExpressionMatches(sourceEvents, note);
-                if (expressionAlreadyRetained) continue;
-                bool isolated = glides || note.Port > 0;
-                if (note.Pan == 0 && note.Fine == 0 && note.Rel < 0 && note.Cut == 100 && note.Port == 0 && !glides) continue;
+                bool expressive = Expressive(note);
+                bool expressionAlreadyRetained = !glides && ExpressionMatches(sourceEvents, note, sourceExpression, sourceIsMpe, ppq);
+                if (expressionAlreadyRetained) { retainedNotes.Add(note); continue; }
+                bool member = NeedsMember(note, keyPressure);
+                bool isolated = glides || note.Port > 0 || member;
+                if (note.Pan == 0 && note.Fine == 0 && note.Rel < 0 && note.Cut == 100 && note.Port == 0 && !glides && !member) continue;
+                if (member)
+                {
+                    int memberChannel = Enumerable.Range(1, 14)
+                        .FirstOrDefault(c => c != 9 && !occupiedChannels.Contains(c) && !memberUse.Any(u => u.Channel == c && u.Start < note.End && note.Start < u.End), -1);
+                    if (memberChannel < 0) throw new AmpleException("AMP5504", "MIDI export needs a free member channel for each note that sounds at the same time with its own expression.");
+                    memberUse.Add((memberChannel, note.Start, note.End));
+                    MoveRamps(ramps, note, memberChannel);
+                    merged[i] = note with { Channel = memberChannel };
+                    memberNotes.Add(merged[i]);
+                    continue;
+                }
+
                 var key = (track, note.Channel, note.Pan, note.Fine, note.Rel, note.Cut, note.Port);
                 int expressionChannel;
                 if (isolated || !expressionChannels.TryGetValue(key, out expressionChannel))
                 {
-                    int? free = Enumerable.Range(0, 16).Where(candidate => candidate != 9 && !occupiedChannels.Contains(candidate)).Cast<int?>().FirstOrDefault();
+                    // a channel a member note uses (in any track) is never also the channel of another expression
+                    int? free = Enumerable.Range(0, 16)
+                        .Where(candidate => candidate != 9 && !occupiedChannels.Contains(candidate) && !memberUse.Any(u => u.Channel == candidate))
+                        .Cast<int?>().FirstOrDefault();
                     if (free is null) throw new AmpleException("AMP5504", "MIDI export needs a free channel for each distinct note expression.");
                     expressionChannel = free.Value;
                     if (!isolated) expressionChannels.Add(key, expressionChannel);
                     occupiedChannels.Add(expressionChannel);
                 }
                 merged[i] = note with { Channel = expressionChannel };
-                for (int ramp = 0; ramp < ramps.Count; ramp++) if (ramps[ramp].Channel == note.Channel && ramps[ramp].ParentStart == note.Start && ramps[ramp].ParentPitch == note.Pitch) ramps[ramp] = ramps[ramp] with { Channel = expressionChannel };
+                MoveRamps(ramps, note, expressionChannel);
             }
             List<(long Tick, int Priority, int Order, SmfEvent Event)> ordered = [];
             int order = 0;
@@ -134,14 +164,27 @@ public static class MidiModuleExporter
                 if (item.Kind == SmfEventKind.Meta && item.MetaType == 0x2F) continue;
                 ordered.Add((item.Tick, 1, order++, item));
             }
+            if (anyMember && !sourceIsMpe)
+            {
+                foreach ((int number, int value) in new[] { (101, 0), (100, 6), (6, 14), (101, 127), (100, 127) })
+                    ordered.Add((0, 1, order++, new SmfEvent(0, SmfEventKind.ControlChange, 0, number, value, null, [])));
+            }
+
             foreach (var note in merged.OrderBy(n => n.Start).ThenBy(n => n.Pitch))
             {
                 ordered.Add((note.Start, 2, order++, new SmfEvent(note.Start, SmfEventKind.ControlChange, note.Channel, 0, note.Bank / 128, null, [])));
                 ordered.Add((note.Start, 2, order++, new SmfEvent(note.Start, SmfEventKind.ControlChange, note.Channel, 32, note.Bank % 128, null, [])));
                 ordered.Add((note.Start, 2, order++, new SmfEvent(note.Start, SmfEventKind.ProgramChange, note.Channel, note.Program, 0, null, [])));
                 void Control(int number, int value) => ordered.Add((note.Start, 2, order++, new SmfEvent(note.Start, SmfEventKind.ControlChange, note.Channel, number, value, null, [])));
+                // a member channel carries one note after another (in any track): reset what the note before left (pan, release, cut, fine bend)
+                if (memberNotes.Contains(note)) Control(121, 0);
                 if (note.Pan != 0) Control(10, (int)(64 + (long)note.Pan * (note.Pan < 0 ? 64 : 63) / 100));
-                if (note.Fine != 0 || ramps.Any(r => r.Channel == note.Channel && r.Start >= note.Start && r.End <= note.End))
+                if (Expressive(note) && !retainedNotes.Contains(note))
+                {
+                    foreach (SmfEvent e in ExpressionEvents(note, ppq, keyPressure, NeedsMember(note, keyPressure))) ordered.Add((e.Tick, 2, order++, e));
+                }
+
+                if ((note.Fine != 0 && !note.Curves.Contains("pitchcurve=", StringComparison.Ordinal)) || ramps.Any(r => r.Channel == note.Channel && r.Start >= note.Start && r.End <= note.End))
                 {
                     int range = ramps.Any(r => r.Channel == note.Channel && r.Start >= note.Start && r.End <= note.End) ? 48 : 1;
                     Control(101, 0); Control(100, 0); Control(6, range); Control(38, 0); Control(101, 127); Control(100, 127);
@@ -152,9 +195,14 @@ public static class MidiModuleExporter
                     }
                 }
                 if (note.Rel >= 0) Control(72, (int)((long)note.Rel * 127 / 5000));
-                if (note.Cut != 100) Control(74, note.Cut * 127 / 100);
+                if (note.Cut != 100) { Control(71, note.Cut * 127 / 100); warnings.Add("cut is written as CC71 (resonance, sound controller 2); CC74 carries timbre"); }
                 if (note.Port > 0) { Control(65, 127); Control(5, Math.Clamp(note.Port * 127 / 2000, 0, 127)); }
             }
+            if (anyMember && !sourceIsMpe)
+            {
+                foreach (SmfEvent e in ManagerBend(clip, ppq, (long)Math.Round(4.0 * meterNumerator / meterDenominator * ppq), warnings, track)) ordered.Add((e.Tick, 2, order++, e));
+            }
+
             foreach (SlideRamp ramp in ramps)
             {
                 for (int step = 0; step <= 32; step++)
@@ -182,13 +230,21 @@ public static class MidiModuleExporter
         catch (SmfFormatException ex) { throw new AmpleException("AMP5504", ex.Message); }
     }
 
+    // the slide ramps of a note go to the channel the note moved to
+    private static void MoveRamps(List<SlideRamp> ramps, ExportNote note, int channel)
+    {
+        for (int i = 0; i < ramps.Count; i++)
+            if (ramps[i].Channel == note.Channel && ramps[i].ParentStart == note.Start && ramps[i].ParentPitch == note.Pitch)
+                ramps[i] = ramps[i] with { Channel = channel };
+    }
+
     private static List<ExportNote> MergeTies(IReadOnlyList<StructuredMidiNote> notes, int ppq, int fallbackChannel, long barTicks)
     {
         List<ExportNote> merged = [];
-        foreach (ExportNote note in notes.Select(n => new ExportNote(checked((long)(n.Bar - 1) * barTicks + n.BeatTicks), checked((long)(n.Bar - 1) * barTicks + n.BeatTicks + n.LengthTicks), n.Pitch, n.Velocity, n.Channel < 0 ? fallbackChannel : n.Channel, n.Bank < 0 ? 0 : n.Bank, n.Program < 0 ? 0 : n.Program, n.TieId, n.Pan, n.Fine, n.Rel, n.Cut, n.Slide, n.Port)).OrderBy(n => n.Start).ThenBy(n => n.Pitch))
+        foreach (ExportNote note in notes.Select(n => new ExportNote(checked((long)(n.Bar - 1) * barTicks + n.BeatTicks), checked((long)(n.Bar - 1) * barTicks + n.BeatTicks + n.LengthTicks), n.Pitch, n.Velocity, n.Channel < 0 ? fallbackChannel : n.Channel, n.Bank < 0 ? 0 : n.Bank, n.Program < 0 ? 0 : n.Program, n.TieId, n.Pan, n.Fine, n.Rel, n.Cut, n.Slide, n.Port, n.Timbre, n.Pressure, n.Curves)).OrderBy(n => n.Start).ThenBy(n => n.Pitch))
         {
             int previous = note.TieId < 0 ? -1 : merged.FindLastIndex(n => n.TieId == note.TieId);
-            if (previous >= 0 && merged[previous].End == note.Start && merged[previous] with { Start = note.Start, End = note.End } == note)
+            if (previous >= 0 && merged[previous].End == note.Start && merged[previous] with { Start = note.Start, End = note.End, Curves = note.Curves } == note)
                 merged[previous] = merged[previous] with { End = note.End };
             else merged.Add(note);
         }
@@ -206,10 +262,120 @@ public static class MidiModuleExporter
         return note with { Bank = bank, Program = program };
     }
 
-    private static bool ExpressionMatches(IReadOnlyList<SmfEvent> events, ExportNote note)
+    // the bend curve of the clip as the bend of the manager channel of the zone (percent of bend_range, 100 is all the way up)
+    private static List<SmfEvent> ManagerBend(BlockNode clip, int ppq, long barTicks, List<string> warnings, int track)
     {
-        var source = MidiModuleConverter.ExpressionAt(new SmfTrack(events), new MidiNoteSpan(note.Start, note.End, note.Pitch, note.Velocity, note.Channel, note.Bank, note.Program));
-        return (note.Pan, note.Fine, note.Rel, note.Cut, note.Port) == source;
+        string text = clip.Parameters.FirstOrDefault(p => p.Name == "bend")?.Value ?? string.Empty;
+        if (!text.TrimStart().StartsWith("auto(", StringComparison.Ordinal)) return [];
+        IReadOnlyList<(int Bar, int Value)> points;
+        try { points = Ample.Audio.Engine.Automation.Parse(text); }
+        catch (AmpleException) { warnings.Add($"track {track} has a bend curve that cannot be read; it is not written as manager bend"); return []; }
+        if (Ample.Audio.Engine.Automation.HasShapes(text)) warnings.Add($"track {track} has a bend curve with segment shapes; the manager bend joins its points with straight lines");
+        int range = int.TryParse(clip.Parameters.FirstOrDefault(p => p.Name == "bend_range")?.Value, NumberStyles.None, CultureInfo.InvariantCulture, out int parsed) ? Math.Clamp(parsed, 1, 48) : 2;
+        List<SmfEvent> events = [];
+        foreach ((int number, int value) in new[] { (101, 0), (100, 0), (6, range), (38, 0), (101, 127), (100, 127) })
+            events.Add(new SmfEvent(0, SmfEventKind.ControlChange, 0, number, value, null, []));
+        long last = -1;
+        for (int i = 0; i < points.Count; i++)
+        {
+            int steps = i + 1 < points.Count ? 16 : 1;
+            for (int s = 0; s < steps; s++)
+            {
+                long tick = ((points[i].Bar - 1L) * barTicks) + (i + 1 < points.Count ? (points[i + 1].Bar - points[i].Bar) * barTicks * s / steps : 0);
+                double percent = i + 1 < points.Count ? points[i].Value + ((points[i + 1].Value - (double)points[i].Value) * s / steps) : points[i].Value;
+                int bend = (int)Math.Clamp(8192 + Math.Round(Math.Clamp(percent, -100, 100) * 8192 / 100, MidpointRounding.AwayFromZero), 0, 16383);
+                if (tick == last) continue;
+                last = tick;
+                events.Add(new SmfEvent(tick, SmfEventKind.PitchBend, 0, bend & 127, bend >> 7, null, []));
+            }
+        }
+
+        return events;
+    }
+
+    private static bool Expressive(ExportNote note) => note.Timbre != 50 || note.Pressure != 0 || note.Curves.Length > 0;
+
+    // a note needs a member channel of its own for the pitch and the timbre, and for the pressure unless that is written as key pressure
+    private static bool NeedsMember(ExportNote note, bool keyPressure) => note.Timbre != 50
+        || note.Curves.Contains("pitchcurve=", StringComparison.Ordinal) || note.Curves.Contains("timbrecurve=", StringComparison.Ordinal)
+        || (!keyPressure && (note.Pressure != 0 || note.Curves.Contains("pressurecurve=", StringComparison.Ordinal)));
+
+    private static bool ExpressionMatches(IReadOnlyList<SmfEvent> events, ExportNote note, MpeExpression expression, bool mpe, int ppq)
+    {
+        MidiNoteSpan span = new(note.Start, note.End, note.Pitch, note.Velocity, note.Channel, note.Bank, note.Program);
+        var source = MidiModuleConverter.ExpressionAt(new SmfTrack(events), span, mpe);
+        return (note.Pan, note.Fine, note.Rel, note.Cut, note.Port) == source && (note.Timbre, note.Pressure, note.Curves) == expression.At(span, ppq);
+    }
+
+    private static List<(long Micro, int Value)> CurveOf(string curves, string key)
+    {
+        foreach (string pair in curves.Split(';', StringSplitOptions.RemoveEmptyEntries))
+        {
+            if (!pair.StartsWith(key + "=", StringComparison.Ordinal)) continue;
+            if (NoteCurves.TryParse(pair[(key.Length + 1)..], int.MinValue, int.MaxValue, out List<(long Micro, int Value)> points)) return points;
+        }
+
+        return [];
+    }
+
+    // the events of one expressive note on its member channel: a bend range of 48 semitones, then the curves as events (a straight piece is cut into at most 32 steps).
+    // A member channel carries one note after another and keeps what the note before left, so a member note sets every lane at its start: a curve holds its first
+    // value before its first point, a lane the note does not move gets the value AMPLE reads as none (no bend, timbre 50 %, no pressure).
+    private static IEnumerable<SmfEvent> ExpressionEvents(ExportNote note, int ppq, bool keyPressure, bool member)
+    {
+        int channel = note.Channel;
+        List<(long Micro, int Value)> pitch = CurveOf(note.Curves, "pitchcurve"), pressure = CurveOf(note.Curves, "pressurecurve"), timbre = CurveOf(note.Curves, "timbrecurve");
+        if (pressure.Count == 0 && note.Pressure != 0) pressure = [(0, note.Pressure)];
+        if (timbre.Count == 0 && note.Timbre != 50) timbre = [(0, note.Timbre)];
+        foreach (List<(long Micro, int Value)> lane in new[] { pitch, pressure, timbre })
+            if (lane.Count > 0 && lane[0].Micro > 0) lane.Insert(0, (0, lane[0].Value));
+        bool bends = pitch.Count > 0;
+        if (member)
+        {
+            if (pitch.Count == 0) pitch = [(0, 0)];
+            if (timbre.Count == 0) timbre = [(0, 50)];
+            if (pressure.Count == 0 && !keyPressure) pressure = [(0, 0)];
+        }
+        if (bends)
+        {
+            foreach ((int number, int value) in new[] { (101, 0), (100, 0), (6, 48), (38, 0), (101, 127), (100, 127) })
+                yield return new SmfEvent(note.Start, SmfEventKind.ControlChange, channel, number, value, null, []);
+        }
+
+        foreach ((long tick, int value) in Steps(pitch, note, ppq))
+        {
+            int bend = (int)Math.Clamp(8192 + Math.Round(value * 8192.0 / 4800, MidpointRounding.AwayFromZero), 0, 16383);
+            yield return new SmfEvent(tick, SmfEventKind.PitchBend, channel, bend & 127, bend >> 7, null, []);
+        }
+
+        foreach ((long tick, int value) in Steps(pressure, note, ppq))
+            yield return keyPressure
+                ? new SmfEvent(tick, SmfEventKind.PolyphonicPressure, channel, note.Pitch, ((value * 127) + 50) / 100, null, [])
+                : new SmfEvent(tick, SmfEventKind.ChannelPressure, channel, ((value * 127) + 50) / 100, 0, null, []);
+        foreach ((long tick, int value) in Steps(timbre, note, ppq))
+            yield return new SmfEvent(tick, SmfEventKind.ControlChange, channel, 74, ((value * 127) + 50) / 100, null, []);
+    }
+
+    private static IEnumerable<(long Tick, int Value)> Steps(List<(long Micro, int Value)> points, ExportNote note, int ppq)
+    {
+        if (points.Count == 0) yield break;
+        long TickOf(long micro) => note.Start + (((micro * ppq) + 500_000) / StructuredMidiNotes.MicrobeatsPerBeat);
+        int last = int.MinValue;
+        for (int i = 0; i < points.Count; i++)
+        {
+            long from = TickOf(points[i].Micro);
+            if (from >= note.End && i > 0) yield break;
+            int steps = 1;
+            if (i + 1 < points.Count) steps = (int)Math.Clamp((TickOf(points[i + 1].Micro) - from) / Math.Max(1, ppq / 8), 1, 32);
+            for (int s = 0; s < steps; s++)
+            {
+                long tick = i + 1 < points.Count ? from + ((TickOf(points[i + 1].Micro) - from) * s / steps) : from;
+                int value = i + 1 < points.Count ? (int)Math.Round(points[i].Value + ((points[i + 1].Value - (double)points[i].Value) * s / steps), MidpointRounding.AwayFromZero) : points[i].Value;
+                if (tick >= note.End || value == last) continue;
+                last = value;
+                yield return (tick, value);
+            }
+        }
     }
 
     private static Dictionary<string, string> ParseFields(string text)

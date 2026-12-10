@@ -57,11 +57,34 @@ public static class NoteRandom
     /// <returns>64 random bits.</returns>
     public static ulong Draw(ulong key, string purpose, string address) => Hash64("draw", Hex(key), purpose, address);
 
+    /// <summary>The one keep-or-drop decision of the language: true when the draw falls inside the chance <c>num/den</c> (0 never, 1 always).
+    /// Used by the <c>chance</c> value and step, by <c>thin</c> and by the question-mark step of a drums pattern, so they all decide the same way.
+    /// The JavaScript twin is <c>chanceHit</c> in web/lib/note-random.mjs.</summary>
+    /// <param name="key">The seed.</param>
+    /// <param name="purpose">What is drawn (chance, thin, ...).</param>
+    /// <param name="address">Where: a round, a note, a step or a chord.</param>
+    /// <param name="num">The numerator of the chance.</param>
+    /// <param name="den">The denominator of the chance (positive).</param>
+    /// <returns>True when the draw hits.</returns>
+    public static bool ChanceHit(ulong key, string purpose, string address, BigInteger num, BigInteger den) =>
+        new BigInteger(Draw(key, purpose, address)) * den < num * (BigInteger.One << 64);
+
     /// <summary>A whole number below <paramref name="n"/> from 64 random bits (the modulo bias is below 2^-40 for any n a song can ask).</summary>
     /// <param name="bits">The bits.</param>
     /// <param name="n">The bound (positive).</param>
     /// <returns>The number.</returns>
     public static BigInteger Below(ulong bits, BigInteger n) => new BigInteger(bits) % n;
+
+    /// <summary>The one seeded step generator (plan instrument-depth ID04): the whole number below <paramref name="count"/> of step <paramref name="index"/> of a
+    /// stream. The random curves (<c>random()</c>, <c>walk()</c>) and the sample-and-hold and smooth-random LFOs of the voice engine all draw their steps here.
+    /// JavaScript twin: <c>seededStep</c> in web/lib/note-random.mjs.</summary>
+    /// <param name="key">The seed.</param>
+    /// <param name="purpose">The stream (curve.random, curve.walk, lfo.random, ...).</param>
+    /// <param name="index">The step.</param>
+    /// <param name="count">The bound (positive).</param>
+    /// <returns>The number.</returns>
+    public static long Step(ulong key, string purpose, long index, long count) =>
+        (long)Below(Draw(key, purpose, index.ToString(CultureInfo.InvariantCulture)), count);
 
     /// <summary>The numerator of a number in [0, 1) as a fraction of 2^53 (the top 53 bits).</summary>
     /// <param name="bits">The bits.</param>
@@ -95,6 +118,55 @@ public static class NoteTheory
         ["diminished-hw"] = [0, 1, 3, 4, 6, 7, 9, 10],
         ["chromatic"] = [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11],
     };
+
+    /// <summary>
+    /// The one rule that puts a pitch on a scale: the semitone move (negative = down) to the tone chosen by <paramref name="direction"/>.
+    /// nearest takes the closest tone (a tie goes down), up the first tone at or above the pitch, down the first at or below.
+    /// Used by snap and by the scale step. JavaScript twin: <c>snapDelta</c> in web/lib/note-random.mjs.
+    /// </summary>
+    /// <param name="pitch">The pitch (any number, only its place against the root counts).</param>
+    /// <param name="root">The root, 0 to 11.</param>
+    /// <param name="degrees">The scale, ascending semitone offsets from the root.</param>
+    /// <param name="direction">nearest, up or down.</param>
+    /// <returns>The move in semitones.</returns>
+    public static int SnapDelta(int pitch, int root, int[] degrees, string direction)
+    {
+        int rel = (((pitch - root) % 12) + 12) % 12, best = 0, bestDistance = int.MaxValue;
+        foreach (int d in degrees)
+        {
+            int delta = d - rel;
+            if (direction == "up") { if (delta < 0) delta += 12; }
+            else if (direction == "down") { if (delta > 0) delta -= 12; }
+            else
+            {
+                if (delta > 6) delta -= 12;
+                if (delta <= -6) delta += 12;
+            }
+
+            if (Math.Abs(delta) < bestDistance || (Math.Abs(delta) == bestDistance && delta < best)) { best = delta; bestDistance = Math.Abs(delta); }
+        }
+
+        return best;
+    }
+
+    /// <summary>
+    /// Moves a pitch by whole steps of a scale (the rule of a transpose in steps, as in <c>echo(..., transpose=1step, key=C, mode=major)</c>): the pitch first goes to the
+    /// nearest tone of the scale (a tie goes down), then up or down by the number of tones; the octave follows (a scale of 7 tones: 7 steps are an octave).
+    /// The result may pass 0..127: the caller clamps it. JavaScript twin: <c>stepPitch</c> in web/lib/note-random.mjs.
+    /// </summary>
+    /// <param name="pitch">The pitch.</param>
+    /// <param name="root">The root, 0 to 11.</param>
+    /// <param name="degrees">The scale.</param>
+    /// <param name="steps">The number of tones to move (negative: down).</param>
+    /// <returns>The new pitch.</returns>
+    public static int StepPitch(int pitch, int root, int[] degrees, int steps)
+    {
+        int base0 = pitch + SnapDelta(pitch, root, degrees, "nearest");
+        int octave = (int)Math.Floor((base0 - root) / 12.0), index = Array.IndexOf(degrees, (((base0 - root) % 12) + 12) % 12);
+        int total = (octave * degrees.Length) + index + steps;
+        int newOctave = (int)Math.Floor(total / (double)degrees.Length), newIndex = (((total % degrees.Length) + degrees.Length) % degrees.Length);
+        return root + (12 * newOctave) + degrees[newIndex];
+    }
 
     // longest suffix first, so that "m7b5" is not read as "m"
     private static readonly (string Suffix, int[] Intervals)[] Qualities =

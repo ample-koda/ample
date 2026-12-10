@@ -1,4 +1,4 @@
-composition "Lanterns on the Water" { ample 1  tempo 84  meter 3/4  master-seed 1408 }
+composition "Lanterns on the Water" { ample 2  tempo 84  meter 3/4  master-seed 1408 }
 
 # LANTERNS ON THE WATER: a slow waltz in A minor, 32 bars of 3/4 at 84 BPM (about 70 seconds).
 #
@@ -44,7 +44,7 @@ midi-clip pianoPart at 1 for 32 {
 }
 midi-clip celloPart at 9 for 24 {
   # bars 9-16, a rest while the flute sings (17-24), and bars 25-32 again
-  notes phrase(tune.notes, -1) |> concat(phrase(tune.notes, -1) |> shift(8bars))
+  notes phrase(tune.notes, -1) |> concat(phrase(tune.notes, -1) |> shift(6bars))
 }
 midi-clip flutePart at 17 for 16 {
   notes phrase(tune.notes, 1) |> repeat(2)
@@ -55,6 +55,8 @@ midi-clip stringPart at 17 for 16 {
 
 # a little breath in the piano: no two notes exactly on the grid
 midi-humanize touch {
+  meter ample-legacy-v0.1.32
+  ties restrike
   timing 12
   velocity 8
   from pianoPart.notes -> notes
@@ -62,24 +64,28 @@ midi-humanize touch {
 
 # ---- the instruments (General MIDI) ---------------------------------------------------------------
 gm piano at 1 for 32 {
+  ties ample-legacy-v0.1.32
   file pack:musescore-general
   program 0
   gain -6 dB
   from touch.notes -> notes
 }
 gm cello at 9 for 24 {
+  ties ample-legacy-v0.1.32
   file pack:musescore-general
   program 42
   gain -7 dB
   from celloPart.notes -> notes
 }
 gm flute at 17 for 16 {
+  ties ample-legacy-v0.1.32
   file pack:musescore-general
   program 73
   gain -9 dB
   from flutePart.notes -> notes
 }
 gm strings at 17 for 16 {
+  ties ample-legacy-v0.1.32
   file pack:musescore-general
   program 49
   gain -13 dB
@@ -109,11 +115,12 @@ reverb hall {
 }
 fade night at 29 for 4 {
   direction out
-  start 29
-  length 4
+  start 29 bars
+  length 4 bars
   shape exp
   from hall.audio -> audio
 }
 master out {
+  tail off
   from night.audio -> audio
 }

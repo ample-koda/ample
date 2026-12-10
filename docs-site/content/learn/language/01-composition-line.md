@@ -5,12 +5,12 @@ lead: Every song starts with one line that names the song and fixes its tempo, i
 ---
 ## The line
 
-`composition "porch song" { ample 1  tempo 90  meter 3/4  master-seed 20261017 }`
+`composition "porch song" { ample 2  tempo 90  meter 3/4  master-seed 20261017 }`
 
 | Part | What it says |
 |---|---|
 | `composition "name"` | The name of the song (the word `project` also works). |
-| `ample 1` | The language version the song was written for. Optional. |
+| `ample 2` | The language version the song was written for. Optional. |
 | `tempo 90` | Quarter notes per minute, from 20 to 300. Always counts quarter notes, in every meter. |
 | `meter 3/4` | The time signature. Optional, 4/4 without it. |
 | `master-seed 20261017` | The seed that every random choice in the song comes from. |
@@ -22,7 +22,7 @@ lead: Every song starts with one line that names the song and fixes its tempo, i
 A bar has the beats of its meter: 3/4 and 6/8 have three quarter-note beats, 5/4 has five, 7/8 has three and a half. The top number can be 1 to 16 and the bottom number 2, 4, 8 or 16. Anything else is reported as AMP1120 and the song stays in 4/4. Notes then use beat 0 up to the beats of the bar, so in 3/4 the beats are 0, 1 and 2.
 
 {{amplet A waltz in 3/4: two bars, a low note and two high ones in each}}
-composition "waltz" { ample 1  tempo 96  meter 3/4  master-seed 20261017 }
+composition "waltz" { ample 2  tempo 96  meter 3/4  master-seed 20261017 }
 
 midi-clip waltz at 1 for 2 {
   notes 1:0:1:48:100 1:1:1:64:70 1:2:1:67:70 2:0:1:43:100 2:1:1:64:70 2:2:1:67:70
@@ -36,6 +36,7 @@ synth voice at 1 for 2 {
 }
 
 master out {
+  tail off
   from voice.audio -> audio
 }
 {{/amplet}}

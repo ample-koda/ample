@@ -37,6 +37,14 @@ public sealed class EngineLinkEscapeTests : IDisposable
     {
         if (!linked) return;   // no junction or link could be made here (reported by the next test)
         string P(string file) => string.Format(System.Globalization.CultureInfo.InvariantCulture, spelling, file);
+        if (spelling.StartsWith("LINKED", StringComparison.Ordinal) && !Directory.Exists(Path.Combine(project, "LINKED")))
+        {
+            // a case-sensitive file system: LINKED is another folder, which does not exist, and not the link; no link is crossed and nothing outside can be read through it
+            Assert.False(File.Exists(Path.Combine(project, P("a.wav"))));
+            Assert.False(File.Exists(EngineFiles.Resolve(project, P("a.wav"))));
+            return;
+        }
+
         Assert.Equal("AMP5203", Code(() => EngineFiles.Resolve(project, P("a.wav"))));
         Refused(() => ImportAudioRenderer.FileOf(project, Block("import-audio", "file", P("a.wav"))));
         Refused(() => ImportAudioRenderer.FileOf(project, Block("sampler", "file", P("a.wav"))));

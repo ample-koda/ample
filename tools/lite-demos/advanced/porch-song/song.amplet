@@ -112,8 +112,8 @@ mixer mix {
 # start and length are bars of the song: the last two bars fade away
 fade away at 23 for 2 {
   direction out
-  start 23
-  length 2
+  start 23 bars
+  length 2 bars
   shape equal
   from mix.audio -> audio
 }

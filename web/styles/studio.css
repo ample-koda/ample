@@ -157,3 +157,19 @@ dialog.studio-dialog[data-window="max"] .mls-collapse{display:none}
 .studio-strip-value{font:600 11px ui-monospace,Consolas,monospace;min-width:6em;text-align:right}
 .denoise-fields{display:flex;flex-wrap:wrap;align-items:center;gap:8px;padding:4px 0}
 .denoise-field{width:5em}
+
+/* the drum voice editor: the layers and the pitch on one row each, the waveform and the spectrum in the accent colour */
+.drum-voice-layers{display:flex;flex-wrap:wrap;gap:6px 22px;align-items:center;margin:6px 0}
+.drum-voice-layers label{display:inline-flex;align-items:center;gap:8px}
+.drum-voice-pitch{display:flex;align-items:center;gap:8px;margin:6px 0}
+.drum-voice-pitch input{width:5.5em}
+.drum-voice-steps{display:flex;flex-wrap:wrap;gap:4px;align-items:center;margin:8px 0}
+.drum-voice-steps .drum-voice-step{min-width:2.2em;padding:4px 0;line-height:1.4}
+.drum-voice-steps .drum-voice-step[aria-pressed="true"]{background:var(--acc);color:#fff}
+.drum-voice-steps .drum-voice-step:nth-child(4n):not(:last-child){margin-right:10px}
+.drum-voice-off{opacity:.5}
+.drum-voice-floor{fill:var(--acc);opacity:.12}
+.drum-voice-tick{stroke:currentColor;opacity:.2;stroke-width:1}
+.drum-voice-axis{fill:currentColor;opacity:.9;font-size:12px}
+.studio-graph-line{fill:none;stroke:var(--acc);stroke-width:1.6}
+.studio-graph-curve{fill:none;stroke:var(--fx-eq);stroke-width:1.6}

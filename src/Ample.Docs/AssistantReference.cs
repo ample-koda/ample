@@ -62,6 +62,8 @@ public static class AssistantReference
         (["automation", "automate", "change over time", "over the song", "ramp", "increase", "gradually", "lfo", "envelope", "env", "curve"], "Values that change over the song (automation)",
             "A parameter can follow a curve: auto(bar:value, bar:value, ...) with whole bar numbers from 1 and whole values; between two "
                 + "points it moves in a straight line, before the first point it is the first value and after the last the last value. "
+                + "A value holds only until the next point: to keep a level and fade later, put a point where the fade starts "
+                + "(gain auto(1:0, 104:0, 105:-60) holds 0 dB to bar 104 and falls over bar 104). "
                 + "Example: gain auto(1:-60, 5:0, 33:0, 37:-60). lfo(period, low, high) is a triangle between low and high with a period "
                 + "of an even number of bars. env(start, rise, hold, fall, low, high) rises, holds and falls in bars. fadein(start, "
                 + "length, shape) and fadeout(start, length, shape) (start and length in bars like 5 or 5.5, or seconds like 12s; shape "
@@ -190,6 +192,29 @@ public static class AssistantReference
                 + "over three bars; points may be in seconds, 2.5s) or with range 12 and values in percent (auto(1:0, 4:100)); method "
                 + "voice keeps the colour of a voice, the others move it like a tape; the length stays. A steady move is semitones 3. " +
             "In Jam the clip shows a pitch bend lane (click to draw the curve, right-click for the range) and B bends the selected notes; the pitch block draws its curve in the automation editor."),
+        (["rhodes", "electric piano", "e-piano", "epiano", "e.piano", "fender rhodes", "stage piano", "fl keys", "mda epiano", "mda-epiano"],
+            "Electric piano (the mda-epiano block)",
+            "The mda-epiano block is a Rhodes-style electric piano with its own built-in waves (no sample set): from chords.notes -> notes. "
+                + "preset classic, bright, mellow, autopan or tremolo picks a program of the original; any knob written in the block wins over the "
+                + "preset (modulation 50 % is no LFO, below it autopan, above it tremolo; lfo-rate 65 % is 4.2 Hz; overdrive for a dirty sound). "
+                + "Chords can clip at gain 0 dB: write gain -6 dB. For an acoustic piano use mda-piano or piano."),
+        (["fm synth", "fm synthesis", "dx7", "dx10", "dx-7", "mda dx10", "mda-dx10", "fm piano", "fm bass", "fm bell", "two operator", "2-op"],
+            "FM synth (the mda-dx10 block)",
+            "The mda-dx10 block is a two-operator FM synth: from chords.notes -> notes. preset picks one of 32 programs of the original "
+                + "(bright-e-piano, jazz-e-piano, e-piano-pad, harpsichord, funk-clav, chiff-organ, trumpet, horn, violin, e-bass, sine-bass, "
+                + "upright-bass-1, steel-drum, syn-tom and more); any knob written in the block wins over the preset. coarse and fine set the ratio, "
+                + "mod-init and mod-sustain the brightness, octave shifts whole octaves. Eight voices, mono."),
+        (["leslie", "rotary", "rotary speaker", "rotating speaker", "organ speaker", "chorale", "mda leslie", "mda-leslie"],
+            "Rotary speaker (the mda-leslie block)",
+            "The mda-leslie block is a Leslie cabinet: put it after an organ or an electric piano (from keys.audio -> audio); the output is always stereo. "
+                + "speed slow is the chorale, fast the tremolo, stop lets the rotors run down; the rotors take a second or two to change speed, as a "
+                + "real cabinet. hi-depth is the pitch wobble of the horn, lo-throb and hi-throb the level movement, crossover where drum and horn split. "
+                + "To switch speed in a song, use two mda-leslie blocks on two parts of the song, each with its own speed."),
+        (["loudness contour", "equal loudness", "fletcher munson", "mda loudness", "mda-loudness", "quiet listening", "bass at low volume"],
+            "Equal-loudness contour (the mda-loudness block)",
+            "The mda-loudness block puts back the lows (and some highs) the ear loses when music is played quieter than it was mixed: loudness 20 dB "
+                + "for music heard 20 dB quieter; a negative loudness takes them out instead. link on turns the level down by the boost, so the whole "
+                + "does not get louder. It is not a loudness meter or normalizer: for a target level use normalize."),
         (["vocoder", "vocodex", "fruity vocoder", "talking synth", "talk box", "talkbox", "robot voice", "daft punk",
             "make a chord speak", "make the synth talk"], "Vocoder (a voice makes another sound speak)",
             "The vocoder block makes ONE sound speak with another: connect a voice (a recording, a sample, an ai-voice) to its modulator "

@@ -1,12 +1,16 @@
 # The AMPLE documentation site
 
-The static site behind https://ample-koda.dev: a music course, a guide to using the language, and a page for every block. No framework and no server logic: the build writes plain files, and routes are hash routes (`#/learn/music/basic/chords`), so any web server can serve them.
+The static site for AMPLE (Assisted Music Programming Language Experience) behind https://ample-koda.dev: a music course, a guide to using the language, and a page for every block. No framework and no server logic: the build writes plain files, and routes are hash routes (`#/learn/music/basic/chords`), so any web server can serve them.
 
 ## Source of truth
 
 This folder, `docs-site/` in the repository, is the only source of the documentation site. The old workspace `workspaces/docs-mockup` (outside git) is not used any more and must be ignored: do not edit it, do not build from it and do not copy files back from it (owner decision, 2026-11-13). Pages, the build, the pictures and the sounds all live here; a release builds from this folder (`node build.mjs`) and uploads `site/`.
 
 Pictures of AMPLE on a page: `{{shot name | what it shows | caption}}` shows `get-site/assets/shots/<name>.png` (made by `tools/screenshots`, one copy). The build copies them to `site/shots/` and stops with MISSING PICTURES when a page names one that does not exist.
+
+## Deploying
+
+Build with `node docs-site/build.mjs`, pack `docs-site/site/` as a tar.gz with a `sha256sum` list of its files, upload both to the server and run `tools/remote/webroot-deploy.sh <webroot> <site.tar.gz> <site.sha256>` there as root. The script sets the owner and the modes itself (root:root, folders 755, files 644), checks the files against the list and fails if anything below the web root is writable by others; do not unpack the archive by hand (a tar made on Windows carries 777 and a Windows owner).
 
 ## What is here
 

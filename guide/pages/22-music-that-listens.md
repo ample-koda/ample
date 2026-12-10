@@ -15,7 +15,7 @@ follow traffic {
   baseline on
   attack 100 ms
   release 900 ms
-  from street.mix -> in
+  from street.audio -> audio
 }
 ```
 
@@ -35,7 +35,7 @@ The control has two outputs: `level` and `gate` (on while the sound is above the
 ```
 reverb space {
   mix 10 + 60 * traffic.level
-  from opens.out -> in
+  from opens.audio -> audio
 }
 ```
 

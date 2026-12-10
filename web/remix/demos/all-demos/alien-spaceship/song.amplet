@@ -1,0 +1,26 @@
+composition "alien spaceship" { ample 2  tempo 84  master-seed 2604 }
+
+# The alien-spaceship model of the reverb (Airwindows kAlienSpaceship, MIT): a huge metal hall of 81 delay lines. Derez and filter run the room at a
+# lower rate, so its tail gets darker and grainier; position picks where you stand. Turn regen for a longer tail, or wet for more room.
+# Measured: -16.5 LUFS, true peak -2.5 dBFS.
+
+midi-clip chords at 1 for 4 {
+  chords Dm7 Bbmaj7 Gm7 A7
+  bars 4
+}
+
+piano keys at 1 for 4 {
+  gain 2
+  from chords.notes -> notes
+}
+
+reverb hall {
+  room { model alien-spaceship }
+  alien-spaceship { regen 0.6  derez 0.8  filter 0.6  early 0.5  position 0.4  wet 0.35 }
+  from keys.audio -> audio
+}
+
+master out {
+  tail off
+  from hall.audio -> audio
+}

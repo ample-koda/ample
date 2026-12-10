@@ -1,4 +1,4 @@
-composition "Clean up a voice" { ample 1  tempo 84  master-seed 71 }
+composition "Clean up a voice" { ample 2  tempo 84  master-seed 71 }
 
 # A voice with a hiss behind it (here the built-in llama and a noise synth, so no recording is needed), cleaned up by two components
 # that ship with AMPLE. They need no import line: their names are known in every song. Mute the clean block to hear the hiss.
@@ -47,5 +47,6 @@ ample.voice.clean clean at 1 for 8 {
 }
 
 master out {
+  tail off
   from clean.audio -> audio
 }

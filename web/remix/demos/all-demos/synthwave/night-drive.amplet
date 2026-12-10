@@ -1,4 +1,4 @@
-composition "synthwave" { ample 1  tempo 100  master-seed 100 }
+composition "synthwave" { ample 2  tempo 100  master-seed 100 }
 
 # SYNTHWAVE: retro synthwave, 56 bars at 100 BPM (2:14), made of custom components.
 #
@@ -211,5 +211,6 @@ koda.synthwave.master finish {
 }
 
 master out {
+  tail off
   from finish.audio -> audio
 }

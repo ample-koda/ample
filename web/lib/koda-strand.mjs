@@ -24,7 +24,7 @@ export const strandPath = (a, b, s) => {
 };
 
 /** Where a line ends on a rectangle: the middle of the side that faces the point it comes from (the centre when the point is inside), so a line to a row or a block ends level with its middle. */
-export function nearestOnRect(rect, p) {
+export function nearestOnRect(rect, p, keep = null) {
   const cx = (rect.left + rect.right) / 2, cy = (rect.top + rect.bottom) / 2;
   const w = Math.max(1, rect.right - rect.left), h = Math.max(1, rect.bottom - rect.top);
   const inside = p.x > rect.left && p.x < rect.right && p.y > rect.top && p.y < rect.bottom;
@@ -32,6 +32,8 @@ export function nearestOnRect(rect, p) {
   // a long thin box (a row of a list): the end is level with its middle on the side that faces the point, never on its top or bottom edge, which is the line between two rows
   if (w > 6 * h) return { x: p.x > cx ? rect.right : rect.left, y: cy };
   const dx = (p.x - cx) / w, dy = (p.y - cy) / h;
-  if (Math.abs(dx) >= Math.abs(dy)) return { x: dx > 0 ? rect.right : rect.left, y: cy };
-  return { x: cx, y: dy > 0 ? rect.bottom : rect.top };
+  // hysteresis: near the diagonal the side the line already ends on stays, so the end does not flip while blocks move a little
+  const side = Math.abs(Math.abs(dx) - Math.abs(dy)) < 0.15 && keep ? keep : (Math.abs(dx) >= Math.abs(dy) ? 'x' : 'y');
+  const end = side === 'x' ? { x: dx > 0 ? rect.right : rect.left, y: cy } : { x: cx, y: dy > 0 ? rect.bottom : rect.top };
+  return Object.defineProperty(end, 'side', { value: side, enumerable: false });
 }

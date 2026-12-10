@@ -1,0 +1,88 @@
+{
+  "id": "strum",
+  "title": "Strum",
+  "category": "MIDI effects",
+  "class": "stable",
+  "version": "1.0",
+  "dynamic": false,
+  "pulse": {
+    "realtimeClass": [
+      "live"
+    ]
+  },
+  "plugin": null,
+  "description": "Spreads the notes of every chord over a short time, like a strummed guitar or a harp: down starts with the lowest note, up with the highest. It takes notes between a clip and an instrument and gives notes back.",
+  "inputs": [
+    {
+      "name": "notes",
+      "type": "midi",
+      "required": false
+    }
+  ],
+  "outputs": [
+    {
+      "name": "notes",
+      "type": "midi"
+    }
+  ],
+  "parameters": [
+    {
+      "name": "enabled",
+      "type": "text",
+      "default": "on",
+      "kind": "choice",
+      "options": [
+        "on",
+        "off"
+      ],
+      "doc": "Off passes the notes through untouched (bypass)."
+    },
+    {
+      "name": "spread",
+      "type": "text",
+      "default": "120",
+      "kind": "number",
+      "min": 0,
+      "max": 4000,
+      "doc": "The time from the first to the last note of a chord, in thousandths of a beat."
+    },
+    {
+      "name": "direction",
+      "type": "text",
+      "default": "down",
+      "kind": "choice",
+      "options": [
+        "down",
+        "up",
+        "alternate"
+      ],
+      "doc": "down starts with the lowest note, up with the highest, alternate swaps at every chord."
+    },
+    {
+      "name": "loose",
+      "type": "text",
+      "default": "off",
+      "kind": "choice",
+      "options": [
+        "off",
+        "on"
+      ],
+      "doc": "On moves every note a little by chance (from the seed of the block), so the strum sounds played by hand; the same song always gives the same strum."
+    },
+    {
+      "name": "ties",
+      "type": "text",
+      "default": "join",
+      "kind": "choice",
+      "options": [
+        "join",
+        "restrike"
+      ],
+      "doc": "A note tied over a bar line. join: the piece after the bar line stays with its note, so the note is held. restrike: the piece is strummed again as a chord of its own (AMPLE 1)."
+    }
+  ],
+  "innerGraph": null,
+  "status": "provisional",
+  "since": "1.0",
+  "example": "composition \"Strummed chords\" { ample 2  tempo 96  master-seed 17 }\n\nmidi-clip chords {\n  bars 2\n  notes 1:0:2:48:96 1:0:2:55:96 1:0:2:60:96 1:0:2:64:96 2:0:2:45:96 2:0:2:52:96 2:0:2:57:96 2:0:2:60:96\n}\n\nstrum guitar_hand {\n  spread 90\n  direction alternate\n  from chords.notes -> notes\n}\n\nsynth instrument {\n  ties ample-legacy-v0.1.32\n  wave triangle\n  gain -9 dB\n  from guitar_hand.notes -> notes\n}\n\nmaster master {\n  tail off\n  from instrument.audio -> audio\n}\n"
+}

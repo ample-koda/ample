@@ -1,0 +1,276 @@
+{
+ "$comment": "A strum over tied notes (P2-4). With ties join a tied chain is one note: the attack moves by the strum delay and the note keeps its end; a piece the delay passes completely is dropped, and the piece the delay lands in becomes the attack, shortened (in the block it is no longer a tie). The restrike lists are the output of ties restrike as it was before, a golden that guards that sound. block: the strum block, each note [pitch, bar, beat, beats] with a 1 at the end for a tied piece; direction down. steps: the strum() step, the source in the note text form with ;tie= marks. Read by web/lib/test/clientside-midi-strum.test.mjs, web/lib/test/note-pipeline.test.mjs, tests/Ample.Engine.Tests/MidiEffectsTests.cs and tests/Ample.Language.Tests/StrumTiesTests.cs.",
+ "block": [
+  {
+   "id": "4/4, the delay inside the first piece",
+   "beatsPerBar": 4,
+   "spread": "120",
+   "notes": [
+    [60, 1, 3.5, 0.5],
+    [64, 1, 3.5, 0.5],
+    [60, 2, 0, 2, 1],
+    [64, 2, 0, 2, 1]
+   ],
+   "join": [
+    [60, 1, 3.5, 0.5],
+    [64, 1, 3.62, 0.38],
+    [60, 2, 0, 2, 1],
+    [64, 2, 0, 2, 1]
+   ],
+   "restrike": [
+    [60, 1, 3.5, 0.5],
+    [64, 1, 3.62, 0.38],
+    [60, 2, 0, 2, 1],
+    [64, 2, 0.12, 1.88, 1]
+   ]
+  },
+  {
+   "id": "4/4, the delay past one piece",
+   "beatsPerBar": 4,
+   "spread": "120",
+   "notes": [
+    [60, 1, 3.95, 0.05],
+    [64, 1, 3.95, 0.05],
+    [60, 2, 0, 2, 1],
+    [64, 2, 0, 2, 1]
+   ],
+   "join": [
+    [60, 1, 3.95, 0.05],
+    [60, 2, 0, 2, 1],
+    [64, 2, 0.07, 1.93]
+   ],
+   "restrike": [
+    [60, 1, 3.95, 0.05],
+    [64, 2, 0.07, 0.000001],
+    [60, 2, 0, 2, 1],
+    [64, 2, 0.12, 1.88, 1]
+   ]
+  },
+  {
+   "id": "4/4, the delay past two pieces",
+   "beatsPerBar": 4,
+   "spread": "120",
+   "notes": [
+    [60, 1, 3.95, 0.05],
+    [64, 1, 3.95, 0.05],
+    [60, 2, 0, 0.05, 1],
+    [64, 2, 0, 0.05, 1],
+    [60, 2, 0.05, 2, 1],
+    [64, 2, 0.05, 2, 1]
+   ],
+   "join": [
+    [60, 1, 3.95, 0.05],
+    [60, 2, 0, 0.05, 1],
+    [60, 2, 0.05, 2, 1],
+    [64, 2, 0.07, 1.98]
+   ],
+   "restrike": [
+    [60, 1, 3.95, 0.05],
+    [64, 2, 0.07, 0.000001],
+    [60, 2, 0, 0.05, 1],
+    [64, 2, 0.12, 0.000001, 1],
+    [60, 2, 0.05, 2, 1],
+    [64, 2, 0.17, 1.88, 1]
+   ]
+  },
+  {
+   "id": "4/4, the delay ends exactly on the end of the first piece",
+   "beatsPerBar": 4,
+   "spread": "120",
+   "notes": [
+    [60, 1, 3.88, 0.12],
+    [64, 1, 3.88, 0.12],
+    [60, 2, 0, 2, 1],
+    [64, 2, 0, 2, 1]
+   ],
+   "join": [
+    [60, 1, 3.88, 0.12],
+    [60, 2, 0, 2, 1],
+    [64, 2, 0, 2]
+   ],
+   "restrike": [
+    [60, 1, 3.88, 0.12],
+    [64, 2, 0, 0.000001],
+    [60, 2, 0, 2, 1],
+    [64, 2, 0.12, 1.88, 1]
+   ]
+  },
+  {
+   "id": "4/4, three notes: the middle one stays in its first piece, the top one passes it",
+   "beatsPerBar": 4,
+   "spread": "120",
+   "notes": [
+    [60, 1, 3.9, 0.1],
+    [64, 1, 3.9, 0.1],
+    [67, 1, 3.9, 0.1],
+    [60, 2, 0, 1, 1],
+    [64, 2, 0, 1, 1],
+    [67, 2, 0, 1, 1]
+   ],
+   "join": [
+    [60, 1, 3.9, 0.1],
+    [64, 1, 3.96, 0.04],
+    [60, 2, 0, 1, 1],
+    [64, 2, 0, 1, 1],
+    [67, 2, 0.02, 0.98]
+   ],
+   "restrike": [
+    [60, 1, 3.9, 0.1],
+    [64, 1, 3.96, 0.04],
+    [67, 2, 0.02, 0.000001],
+    [60, 2, 0, 1, 1],
+    [64, 2, 0.06, 0.94, 1],
+    [67, 2, 0.12, 0.88, 1]
+   ]
+  },
+  {
+   "id": "7/8, the delay inside the first piece",
+   "beatsPerBar": 3.5,
+   "spread": "120",
+   "notes": [
+    [60, 1, 3, 0.5],
+    [64, 1, 3, 0.5],
+    [60, 2, 0, 2, 1],
+    [64, 2, 0, 2, 1]
+   ],
+   "join": [
+    [60, 1, 3, 0.5],
+    [64, 1, 3.12, 0.38],
+    [60, 2, 0, 2, 1],
+    [64, 2, 0, 2, 1]
+   ],
+   "restrike": [
+    [60, 1, 3, 0.5],
+    [64, 1, 3.12, 0.38],
+    [60, 2, 0, 2, 1],
+    [64, 2, 0.12, 1.88, 1]
+   ]
+  },
+  {
+   "id": "7/8, the delay past one piece",
+   "beatsPerBar": 3.5,
+   "spread": "120",
+   "notes": [
+    [60, 1, 3.45, 0.05],
+    [64, 1, 3.45, 0.05],
+    [60, 2, 0, 2, 1],
+    [64, 2, 0, 2, 1]
+   ],
+   "join": [
+    [60, 1, 3.45, 0.05],
+    [60, 2, 0, 2, 1],
+    [64, 2, 0.07, 1.93]
+   ],
+   "restrike": [
+    [60, 1, 3.45, 0.05],
+    [64, 2, 0.07, 0.000001],
+    [60, 2, 0, 2, 1],
+    [64, 2, 0.12, 1.88, 1]
+   ]
+  },
+  {
+   "id": "7/8, the delay past two pieces",
+   "beatsPerBar": 3.5,
+   "spread": "120",
+   "notes": [
+    [60, 1, 3.45, 0.05],
+    [64, 1, 3.45, 0.05],
+    [60, 2, 0, 0.05, 1],
+    [64, 2, 0, 0.05, 1],
+    [60, 2, 0.05, 2, 1],
+    [64, 2, 0.05, 2, 1]
+   ],
+   "join": [
+    [60, 1, 3.45, 0.05],
+    [60, 2, 0, 0.05, 1],
+    [60, 2, 0.05, 2, 1],
+    [64, 2, 0.07, 1.98]
+   ],
+   "restrike": [
+    [60, 1, 3.45, 0.05],
+    [64, 2, 0.07, 0.000001],
+    [60, 2, 0, 0.05, 1],
+    [64, 2, 0.12, 0.000001, 1],
+    [60, 2, 0.05, 2, 1],
+    [64, 2, 0.17, 1.88, 1]
+   ]
+  },
+  {
+   "id": "7/8, a 4 beat spread past two pieces over two bar lines",
+   "beatsPerBar": 3.5,
+   "spread": "4000",
+   "notes": [
+    [60, 1, 3.45, 0.05],
+    [64, 1, 3.45, 0.05],
+    [60, 2, 0, 3.5, 1],
+    [64, 2, 0, 3.5, 1],
+    [60, 3, 0, 1, 1],
+    [64, 3, 0, 1, 1]
+   ],
+   "join": [
+    [60, 1, 3.45, 0.05],
+    [60, 2, 0, 3.5, 1],
+    [60, 3, 0, 1, 1],
+    [64, 3, 0.45, 0.55]
+   ],
+   "restrike": [
+    [60, 1, 3.45, 0.05],
+    [64, 3, 0.45, 0.000001],
+    [60, 2, 0, 3.5, 1],
+    [64, 3, 0.5, 0.000001, 1],
+    [60, 3, 0, 1, 1],
+    [64, 4, 0.5, 0.000001, 1]
+   ]
+  }
+ ],
+ "steps": [
+  {
+   "id": "4/4, the delay inside the first piece",
+   "beatsPerBar": 4,
+   "spread": "0.12beat",
+   "source": "1:3.5:0.5:60:100;tie=1 1:3.5:0.5:64:100;tie=2 2:0:2:60:100;tie=1 2:0:2:64:100;tie=2",
+   "join": { "notes": "1:3.5:0.5:60:100;chord=1;tie=1 1:3.62:0.38:64:100;chord=1;tie=2 2:0:2:60:100;chord=2;tie=1 2:0:2:64:100;chord=2;tie=2", "span": 8000000 },
+   "restrike": { "notes": "1:3.5:0.5:60:100;chord=1;tie=1 1:3.62:0.38:64:100;chord=1;tie=2 2:0:2:60:100;chord=2;tie=1 2:0.12:1.88:64:100;chord=2;tie=2", "span": 8000000 }
+  },
+  {
+   "id": "4/4, the delay past one piece",
+   "beatsPerBar": 4,
+   "spread": "0.12beat",
+   "source": "1:3.95:0.05:60:100;tie=1 1:3.95:0.05:64:100;tie=2 2:0:2:60:100;tie=1 2:0:2:64:100;tie=2",
+   "join": { "notes": "1:3.95:0.05:60:100;chord=1;tie=1 2:0:2:60:100;chord=2;tie=1 2:0.07:1.93:64:100;chord=2;tie=2", "span": 8000000 },
+   "restrike": { "notes": "1:3.95:0.05:60:100;chord=1;tie=1 2:0:2:60:100;chord=2;tie=1 2:0.07:0.000001:64:100;chord=1;tie=2 2:0.12:1.88:64:100;chord=2;tie=2", "span": 8000000 }
+  },
+  {
+   "id": "4/4, the delay past two pieces",
+   "beatsPerBar": 4,
+   "spread": "0.12beat",
+   "source": "1:3.95:0.05:60:100;tie=1 1:3.95:0.05:64:100;tie=2 2:0:0.05:60:100;tie=1 2:0:0.05:64:100;tie=2 2:0.05:2:60:100;tie=1 2:0.05:2:64:100;tie=2",
+   "join": { "notes": "1:3.95:0.05:60:100;chord=1;tie=1 2:0:0.05:60:100;chord=2;tie=1 2:0.05:2:60:100;chord=3;tie=1 2:0.07:1.98:64:100;chord=3;tie=2", "span": 8000000 },
+   "restrike": { "notes": "1:3.95:0.05:60:100;chord=1;tie=1 2:0:0.05:60:100;chord=2;tie=1 2:0.05:2:60:100;chord=3;tie=1 2:0.07:0.000001:64:100;chord=1;tie=2 2:0.12:0.000001:64:100;chord=2;tie=2 2:0.17:1.88:64:100;chord=3;tie=2", "span": 8000000 }
+  },
+  {
+   "id": "7/8, the delay inside the first piece",
+   "beatsPerBar": 3.5,
+   "spread": "0.12beat",
+   "source": "1:3:0.5:60:100;tie=1 1:3:0.5:64:100;tie=2 2:0:2:60:100;tie=1 2:0:2:64:100;tie=2",
+   "join": { "notes": "1:3:0.5:60:100;chord=1;tie=1 1:3.12:0.38:64:100;chord=1;tie=2 2:0:2:60:100;chord=2;tie=1 2:0:2:64:100;chord=2;tie=2", "span": 7000000 },
+   "restrike": { "notes": "1:3:0.5:60:100;chord=1;tie=1 1:3.12:0.38:64:100;chord=1;tie=2 2:0:2:60:100;chord=2;tie=1 2:0.12:1.88:64:100;chord=2;tie=2", "span": 7000000 }
+  },
+  {
+   "id": "7/8, the delay past one piece",
+   "beatsPerBar": 3.5,
+   "spread": "0.12beat",
+   "source": "1:3.45:0.05:60:100;tie=1 1:3.45:0.05:64:100;tie=2 2:0:2:60:100;tie=1 2:0:2:64:100;tie=2",
+   "join": { "notes": "1:3.45:0.05:60:100;chord=1;tie=1 2:0:2:60:100;chord=2;tie=1 2:0.07:1.93:64:100;chord=2;tie=2", "span": 7000000 },
+   "restrike": { "notes": "1:3.45:0.05:60:100;chord=1;tie=1 2:0:2:60:100;chord=2;tie=1 2:0.07:0.000001:64:100;chord=1;tie=2 2:0.12:1.88:64:100;chord=2;tie=2", "span": 7000000 }
+  },
+  {
+   "id": "7/8, a 4 beat spread past two pieces over two bar lines",
+   "beatsPerBar": 3.5,
+   "spread": "4beat",
+   "source": "1:3.45:0.05:60:100;tie=1 1:3.45:0.05:64:100;tie=2 2:0:3.5:60:100;tie=1 2:0:3.5:64:100;tie=2 3:0:1:60:100;tie=1 3:0:1:64:100;tie=2",
+   "join": { "notes": "1:3.45:0.05:60:100;chord=1;tie=1 2:0:3.5:60:100;chord=2;tie=1 3:0:1:60:100;chord=3;tie=1 3:0.45:0.55:64:100;chord=3;tie=2", "span": 10500000 },
+   "restrike": { "notes": "1:3.45:0.05:60:100;chord=1;tie=1 2:0:3.5:60:100;chord=2;tie=1 3:0:1:60:100;chord=3;tie=1 3:0.45:0.000001:64:100;chord=1;tie=2 3:0.5:0.000001:64:100;chord=2;tie=2 4:0.5:0.000001:64:100;chord=3;tie=2", "span": 14000000 }
+  }
+ ]
+}

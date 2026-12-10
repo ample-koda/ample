@@ -7,6 +7,10 @@ import { cutoffCoefficient } from './one-pole.mjs';
 // The comb and all-pass lengths of the classic Freeverb (samples at 44.1 kHz); the right channel is a little longer.
 const COMBS = [1116, 1188, 1277, 1356, 1422, 1491, 1557, 1617], ALLPASSES = [556, 441, 341, 225], SPREAD = 23, DAMPING = 9830;
 const MAX_SIZE_FACTOR = (60 + 100) / 110;
+/** How many samples a comb keeps one length when the size follows a curve, and fades to the next in (twin of AudioEffects.RoomFade). */
+export const ROOM_FADE = 512;
+// the length of a comb for a size in hundredths of a percent, whole samples (twin of AudioEffects.CombLength)
+const combLength = (base, rate, size) => Math.max(1, Math.floor(base * rate * (6000 + size) / (44100 * 11000)));
 
 const clamp = (input, minimum, maximum) => Math.max(minimum, Math.min(maximum, input));
 const value = (input, fallback) => { const parsed = Number.parseFloat(input); return Number.isFinite(parsed) ? parsed : fallback; };
@@ -49,6 +53,56 @@ export class ReverbStream {
     this.state = 0;
     for (const comb of this.combs) { comb.ring.fill(0); comb.at = 0; comb.store = 0; }
     for (const allpass of this.allpasses) { allpass.ring.fill(0); allpass.at = 0; }
+  }
+
+  /**
+   * Curves step 9: the room follows a size and/or a decay curve (percent per sample, or null for the configured value), as AudioEffects.ReverbCurved, sample for sample:
+   * the decay sets the feedback every sample, the size the length of each comb at the start of every ROOM_FADE samples, and a comb whose length changed fades from its old
+   * tap to the new one. Call it once before the first processCurved; it starts the room empty.
+   */
+  useCurves(sizes, decays, params) {
+    this.reset();
+    const decay = Math.round(clamp(value(params.decay, 60), 0, 95) * 100), size = Math.round(clamp(value(params.size, 50), 1, 100) * 100);
+    this.curved = { sizes, decays, fixedSize: size, fixedDecay: decay, lastDecay: -1, write: 0, fade: 0, taps: COMBS.map(() => 0), next: COMBS.map(() => 0), i: 0 };
+  }
+
+  /** One sample in (-1..1), one sample out, on the curves of useCurves. */
+  processCurved(input) {
+    const c = this.curved, i = c.i++;
+    const at = (curve, fallback, min, max) => (curve ? Math.max(min, Math.min(max, Math.round(curve[Math.min(i, curve.length - 1)] * 100))) : fallback);
+    const size = at(c.sizes, c.fixedSize, 100, 10000), decay = at(c.decays, c.fixedDecay, 0, 9500);
+    if (decay !== c.lastDecay) {
+      c.lastDecay = decay;
+      this.feedback = 22938 + Math.floor(9175 * decay / 9500);
+      const g = this.feedback / 32768;
+      this.gain = Math.round(32768 * Math.sqrt(0.5 * (1 - (g * g)) / COMBS.length));
+    }
+    if (i % ROOM_FADE === 0) {
+      COMBS.forEach((base, k) => { const length = combLength(base + this.spread, this.rate, size); c.taps[k] = i === 0 ? length : c.next[k]; c.next[k] = length; });
+      c.fade = 0;
+    }
+    const pcm = inputPcm(input), raised = pcm * this.unit;
+    this.state += Math.floor(this.low * (raised - this.state) / 32768);
+    const feed = Math.floor((raised - this.state) * this.gain / 32768);
+    let wet = 0;
+    this.combs.forEach((comb, k) => {
+      const ring = comb.ring, n = ring.length;
+      let delayed = ring[(c.write - c.taps[k] + n) % n];
+      if (c.next[k] !== c.taps[k]) delayed += Math.floor((ring[(c.write - c.next[k] + n) % n] - delayed) * c.fade / ROOM_FADE);
+      comb.store = Math.floor(((delayed * (32768 - DAMPING)) + (comb.store * DAMPING)) / 32768);
+      ring[c.write % n] = feed + Math.floor(comb.store * this.feedback / 32768);
+      wet += delayed;
+    });
+    c.write++; c.fade++;
+    for (const allpass of this.allpasses) {
+      const delayed = allpass.ring[allpass.at], current = wet;
+      wet = delayed - current;
+      allpass.ring[allpass.at] = current + Math.floor(delayed / 2);
+      allpass.at = allpass.at + 1 === allpass.length ? 0 : allpass.at + 1;
+    }
+    if (this.unit > 1) wet = Math.floor((wet + this.unit / 2) / this.unit);
+    const sample = clamp(pcm + Math.trunc(wet * this.mix / 100), -32768, 32767);
+    return sample < 0 ? sample / 32768 : sample / 32767;
   }
 
   /** One sample in (-1..1), one sample out. */

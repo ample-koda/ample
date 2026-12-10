@@ -52,6 +52,7 @@ test('two chains of one melody: coloured notes per chain, a used-by row, hover i
   test.setTimeout(180000);
   await openChainSong(page);
   await page.click('#lite-listen-play');
+  await page.click('#rx-play');   // Listen is on: Play starts the loop
   await expect(page.locator('#lite-listen-status')).toContainText('hearing build #1', { timeout: 90000 });
   const row = page.locator('#lite-listen-users');
   await expect(row).toBeVisible();

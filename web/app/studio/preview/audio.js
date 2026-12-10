@@ -1,7 +1,7 @@
 import { getToken } from '../../api.js';
 import { filterLaw, cutoffHz } from '../../../lib/live-filter-law.mjs';
 import { serverDb } from '../../../lib/server-int.mjs';
-import { gainQ15Wide, volumeCurve } from '../../../lib/volume-auto.mjs';
+import { faderGain, gainQ15Wide, volumeCurve } from '../../../lib/volume-auto.mjs';
 import { panPoints, panCurve } from '../../../lib/live-pan-auto.mjs';
 import { gateLevel } from '../../../lib/trance-gate.mjs';
 import { barBeats } from '../../../lib/meter.mjs';
@@ -11,7 +11,10 @@ import { createClockGate, duckStepEvents, gateStepEvents } from '../../../lib/li
 import { takeCache } from '../../../lib/take-cache.mjs';
 import { whyNot } from '../../../lib/caps.mjs';
 import { panGains, linearMix, additiveMix, softShape } from '../../../lib/mix-laws.mjs';
-import { triangleWave, phaserWave, filterWave, tremoloWave, fillWave } from '../../../lib/live-lfo.mjs';
+import { triangleWave, phaserWave, filterWave, tremoloWave, autopanWave, fillWave } from '../../../lib/live-lfo.mjs';
+import { syncedPeriod } from '../../../lib/clientside-tremolo.mjs';
+import { curvePerSample } from '../../../lib/curve-reader.mjs';
+import { BUILD_RATE, buildImpulseScale } from '../../../lib/clientside-convolution.mjs';
 
 const effectTypes = new Set(['eq', 'peq', 'filter', 'compressor', 'duck', 'distortion', 'delay', 'reverb', 'volume', 'chorus', 'tremolo']);   // the offline approximate render (effectGraph); the live graph below knows more types
 const FILTER_CYCLES = { '1/1': 1, '1/2': 2, '1/4': 4, '1/8': 8, '1/16': 16, '1/32': 32, '1/4t': 6, '1/8t': 12, '1/16t': 24 };   // oscillator cycles per bar of the filter LFO (as clientside-filter.mjs)
@@ -40,12 +43,17 @@ const peqBand = (params, n) => {
 
 // AudioWorklet blocks (the exact reverb): the module is loaded once per audio context; a graph built before it is ready falls back to the Web Audio nodes.
 const worklets = new WeakMap();
+const WORKLET_NAMES = ['reverb', 'freeverb', 'kcybercity', 'alien', 'dynamics', 'distortion', 'lufs', 'bitcrusher', 'filter-pair', 'fx', 'basskit', 'orbitkick', 'nectar',
+  'galactic', 'mda-leslie', 'mda-loudness', 'tape', 'ensemble', 'talkbox'];
+const WORKLET_MODULES = WORKLET_NAMES.map((name) => `/lib/${name}-worklet.mjs`);
 /** Loads the worklets of the live effects into an audio context (resolves true when they are ready; callers await it before building a chain). */
 export function prepareWorklets(context) {
   if (!context?.audioWorklet) return Promise.resolve(false);
   if (!worklets.has(context)) {
     const entry = { ready: false };
-    entry.promise = Promise.all(['/lib/reverb-worklet.mjs', '/lib/dynamics-worklet.mjs', '/lib/distortion-worklet.mjs', '/lib/lufs-worklet.mjs', '/lib/bitcrusher-worklet.mjs', '/lib/filter-pair-worklet.mjs', '/lib/fx-worklet.mjs'].map((url) => context.audioWorklet.addModule(url))).then(() => { entry.ready = true; return true; }).catch(() => false);
+    // a module that fails to load (an import that does not exist in the worklet scope) leaves its processor unregistered: say which one, once
+    const load = (url) => context.audioWorklet.addModule(url).catch((error) => { console.warn(`worklet module ${url} did not load:`, error?.message ?? error); throw error; });
+    entry.promise = Promise.all(WORKLET_MODULES.map(load)).then(() => { entry.ready = true; return true; }).catch(() => false);
     worklets.set(context, entry);
   }
   return worklets.get(context).promise;
@@ -98,7 +106,9 @@ export function liveEffectGraph(context, source, output, type, initial, tempo, i
   // the first value of a knob is its value at once: smoothing it from the default (a depth of 1 = 1 s of chorus sweep, 600 cents of filter wobble) made the start of every graph wrong for ~50 ms
   const first = new WeakSet();
   const set = (param, value) => { if (!first.has(param)) { first.add(param); param.value = value; return; } param.cancelScheduledValues(context.currentTime); param.setTargetAtTime(value, context.currentTime, .01); };
-  let suspendHook = null, updateEffect, updateMix = () => {}, replaceImpulse = null, oscillators = [], latency = 0, keyInput = null, setKey = null, loudness = null;   // latency in seconds (a limiter looks ahead)
+  // latency in seconds (a limiter looks ahead)
+  let suspendHook = null, updateEffect, updateMix = () => {}, replaceImpulse = null, oscillators = [], latency = 0, keyInput = null, setKey = null, loudness = null;
+  let setVoiceGain = null;   // a talkbox: the level of its whole voice
   const disposers = [];
   if (type === 'volume') {
     const splitter = node(context.createChannelSplitter(2)), merger = node(context.createChannelMerger(2));
@@ -113,12 +123,25 @@ export function liveEffectGraph(context, source, output, type, initial, tempo, i
     updateEffect = (params) => {
       const rate = context.sampleRate, samplesPerBar = Math.floor(barBeats() * 60 * rate / Math.max(1, Number(tempo) || 120)), firstBar = clock?.firstBar?.() ?? 1, text = String(params.gain ?? '').trim();
       const automation = curve && volumeCurve(text, samplesPerBar, rate, firstBar);
-      if (automation) { set(stage.gain, 0); automated = true; curve.set({ key: `vol:${text}:${firstBar}:${samplesPerBar}:${rate}`, wave: () => volumeCurve(text, samplesPerBar, rate, firstBar) }); }
+      // the fader (Fader.cs): fixed, it scales the gain; moving (or with an automated gain), it rides in the curve, in Q15 as the server
+      const faderText = String(params.fader ?? '').trim(), faderCurve = String(params['fader-curve'] ?? '').trim();
+      let fader = null;
+      try { fader = faderGain(faderText, faderCurve, samplesPerBar, rate, firstBar); } catch { fader = null; }
+      const moving = typeof fader === 'function', still = typeof fader === 'number' ? fader : 32768;
+      const wave = () => {
+        const a = volumeCurve(text, samplesPerBar, rate, firstBar), m = faderGain(faderText, faderCurve, samplesPerBar, rate, firstBar);
+        const q = (i) => (typeof m === 'function' ? m(i) : still);
+        return a ? (i) => Math.trunc(Math.round(a(i) * 32768) * q(i) / 32768) / 32768 : (i) => q(i) / 32768;
+      };
+      if (automation || (curve && moving)) {
+        set(stage.gain, 0); automated = true;
+        curve.set({ key: `vol:${text}:${faderText}:${faderCurve}:${firstBar}:${samplesPerBar}:${rate}`, wave });
+      }
       else { if (automated) { curve.clear(); automated = false; } set(stage.gain, 1); }
       // the gain in whole dB from the table of the server (-12.041 is -12); the written value of an automation is not a number: the curve above carries it
       // gain_precise (set by the preview of a curve being drawn, automation-preview.js) reads the decimal dB, the server's whole dB would step
       const level0 = params.gain_precise === 'on' ? 10 ** (clamp(number(params, 'gain', 0), -60, 48) / 20) : gainQ15Wide(clamp(serverDb(params.gain, 0), -60, 48)) / 32768;
-      const gain = automation ? 1 : level0, mono = params.mono === 'on';
+      const gain = automation ? 1 : level0 * (automated ? 1 : still / 32768), mono = params.mono === 'on';
       paths.forEach((path, index) => { const sourceChannel = Math.floor(index / 2), outputChannel = index % 2, channel = outputChannel ? 'right' : 'left';
         set(path.gain, params[channel] === 'off' ? 0 : gain * gainQ15Wide(clamp(serverDb(params[`${channel}_gain`], 0), -60,
         48)) / 32768 * (mono ? .5 : sourceChannel === outputChannel ? 1 : 0));
@@ -182,6 +205,15 @@ export function liveEffectGraph(context, source, output, type, initial, tempo, i
     input.connect(compressor).connect(wet); key.connect(compressor, 0, 1);
     keyInput = key; setKey = (on) => compressor.port.postMessage({ key: Boolean(on) });
     updateEffect = (params) => compressor.port.postMessage({ params });
+  } else if (type === 'talkbox' && workletReady(context)) {
+    // the talkbox (talkbox-stream.mjs) in an AudioWorklet: input 0 is the carrier, input 1 the voice (the chain connects the modulator to keyInput and calls
+    // setKey(true)); setVoiceGain(gain) gives it the level of the whole voice measured on the modulator's take, without it the level is estimated
+    const options = { numberOfInputs: 2, numberOfOutputs: 1, outputChannelCount: [2], channelCount: 2, channelCountMode: 'explicit', processorOptions: { params: initial, voiceGain: 'estimate' } };
+    const box = node(new AudioWorkletNode(context, 'ample-talkbox', options)), key = node(context.createGain());
+    input.connect(box).connect(wet); key.connect(box, 0, 1);
+    keyInput = key; setKey = (on) => box.port.postMessage({ key: Boolean(on) });
+    setVoiceGain = (gain) => box.port.postMessage({ voiceGain: gain === undefined ? 'estimate' : gain });
+    updateEffect = (params) => box.port.postMessage({ params });
   } else if (type === 'compressor') {
     const compressor = node(context.createDynamicsCompressor()), makeup = node(context.createGain()); input.connect(compressor).connect(makeup).connect(wet);
     updateEffect = (params) => {
@@ -200,10 +232,25 @@ export function liveEffectGraph(context, source, output, type, initial, tempo, i
     disposers.push(gate.dispose);
   } else if (type === 'tremolo') {
     // shape gate: the gain follows the step pattern from the playhead, queued on the audio clock; the other shapes are an LFO on the gain
+    // autopan: a gain per side, each the build's curve of that side (law, depth) from a looping buffer on the song's clock; a stereo input is narrowed first (width)
+    const pan = initial.mode === 'autopan';
     const gain = node(context.createGain()), lfo = lfoNode(context, clock), lfoGain = node(context.createGain());
     lfo.connect(lfoGain); lfoGain.connect(gain.gain); disposers.push(lfo.dispose);
     const gateGain = node(context.createGain());   // the gate has its own gain so the LFO and the step pattern never fight over one param
-    input.connect(gateGain).connect(gain).connect(wet);
+    input.connect(gateGain).connect(gain);
+    let sides = null, narrow = null;
+    if (pan) {
+      const splitter = node(context.createChannelSplitter(2)), merger = node(context.createChannelMerger(2));
+      gain.channelCount = 2; gain.channelCountMode = 'explicit'; gain.connect(splitter);
+      narrow = Array.from({ length: 4 }, () => node(context.createGain()));   // L' = aL + bR, R' = bL + aR with a = 1/2 + w/2, b = 1/2 - w/2
+      sides = [0, 1].map(() => ({ gain: node(context.createGain()), lfo: clock ? lfoNode(context, clock) : null, swing: node(context.createGain()) }));
+      narrow.forEach((g, k) => { splitter.connect(g, Math.floor(k / 2)); g.connect(sides[k % 2].gain); });
+      sides.forEach((side, k) => {
+        side.gain.connect(merger, 0, k);
+        if (side.lfo) { side.lfo.connect(side.gain.gain); disposers.push(side.lfo.dispose); } else { lfo.connect(side.swing); side.swing.connect(side.gain.gain); }
+      });
+      merger.connect(wet);
+    } else gain.connect(wet);
     let params = initial;
     const gate = createClockGate(context, gateGain.gain, {
       clock: () => (params.shape === 'gate' ? playerClock() : { playing: false }),
@@ -214,9 +261,23 @@ export function liveEffectGraph(context, source, output, type, initial, tempo, i
     updateEffect = (values) => {
       params = values;
       const isGate = values.shape === 'gate', depth = clamp(number(values, 'depth', 50), 0, 100) / 100, division = liveStepDivision(values);
-      const hz = values.sync && values.sync !== 'off' ? division * Math.max(1, Number(tempo) || 120) / (4 * 60) : clamp(number(values, 'rate', 4), .05, 40);
-      const shape = values.shape === 'square' ? 'square' : values.shape === 'triangle' ? 'triangle' : 'sine', phase = number(values, 'phase', 0);
-      lfo.set({ hz, type: shape, key: `trem:${shape}:${hz}:${phase}`, wave: () => tremoloWave(shape, hz, context.sampleRate, phase) });
+      const hz = syncedPeriod(values.sync, 1) !== null ? division * Math.max(1, Number(tempo) || 120) / (4 * 60) : clamp(number(values, 'rate', 4), .05, 40);
+      const shape = ['square', 'triangle', 'saw-up', 'saw-down'].includes(values.shape) ? values.shape : 'sine', phase = number(values, 'phase', 0);
+      const type = shape.startsWith('saw') ? 'sawtooth' : shape;   // without the clock: an oscillator (saw-down plays as a rising saw there)
+      const rate = context.sampleRate, samplesPerBar = Math.floor(barBeats() * 60 * rate / Math.max(1, Number(tempo) || 120));
+      const origin = ((clock?.firstBar?.() ?? 1) - 1) * samplesPerBar, wave = tremoloWave(shape, hz, rate, phase, origin);
+      if (pan) {
+        const equalPower = values.law === 'equal-power', width = clamp(number(values, 'width', 100), 0, 100) / 100;
+        narrow.forEach((g, k) => set(g.gain, Math.floor(k / 2) === k % 2 ? .5 + width / 2 : .5 - width / 2));
+        set(gain.gain, 1); set(lfoGain.gain, 0);
+        lfo.set({ hz, type, key: `trem:${shape}:${hz}:${phase}:${origin}`, wave: () => wave });
+        sides.forEach((side, k) => {
+          if (side.lfo) { set(side.gain.gain, 0); side.lfo.set({ key: `pan:${k}:${shape}:${hz}:${phase}:${origin}:${depth}:${equalPower}`, wave: () => autopanWave(k, wave, depth, equalPower) }); }
+          else { set(side.gain.gain, 1 - depth / 2); set(side.swing.gain, k === 0 ? depth / 2 : -depth / 2); }   // linear law only without the clock
+        });
+        return;
+      }
+      lfo.set({ hz, type, key: `trem:${shape}:${hz}:${phase}:${origin}`, wave: () => wave });
       set(lfoGain.gain, isGate ? 0 : depth / 2);
       set(gain.gain, isGate ? 1 : 1 - depth / 2);
       gate.reset(); if (isGate) gate.tick(); else { gateGain.gain.cancelScheduledValues(context.currentTime); gateGain.gain.setValueAtTime(1, context.currentTime); }
@@ -286,6 +347,36 @@ export function liveEffectGraph(context, source, output, type, initial, tempo, i
       set(feedback.gain, clamp(number(params, 'feedback', 50), 0, 90) / 100);
     };
     updateMix = (params) => { const amount = clamp(number(params, 'mix', 50), 0, 100) / 100; set(dry.gain, 1 - amount); set(wet.gain, amount); };
+  } else if (type === 'basskit' && workletReady(context)) {
+    // the exact basskit: the core of the offline render (basskit-core.mjs, the engine's bass enhancer) in an AudioWorklet; a knob keeps the state
+    const stage = node(new AudioWorkletNode(context, 'ample-basskit', {
+      numberOfInputs: 1, numberOfOutputs: 1, outputChannelCount: [2], channelCount: 2, channelCountMode: 'explicit', processorOptions: { params: initial },
+    }));
+    input.connect(stage).connect(wet);
+    updateEffect = (params) => stage.port.postMessage({ params });
+    set(dry.gain, 0);
+  } else if (type === 'orbitkick' && workletReady(context)) {
+    // the exact orbitkick: the core of the offline render (orbitkick-core.mjs, the engine's kick synth) in an AudioWorklet; a knob keeps the state
+    const stage = node(new AudioWorkletNode(context, 'ample-orbitkick', {
+      numberOfInputs: 1, numberOfOutputs: 1, outputChannelCount: [2], channelCount: 2, channelCountMode: 'explicit', processorOptions: { params: initial },
+    }));
+    input.connect(stage).connect(wet);
+    updateEffect = (params) => stage.port.postMessage({ params });
+    set(dry.gain, 0);
+  } else if (type === 'galactic' && workletReady(context)) {
+    // the exact galactic: the core of the offline render (galactic-core.mjs, the engine's reverb sample for sample) in an AudioWorklet, the mix inside; a knob keeps the lines (the tail rings on)
+    const stage = node(new AudioWorkletNode(context, 'ample-galactic', {
+      numberOfInputs: 1, numberOfOutputs: 1, outputChannelCount: [2], channelCount: 2, channelCountMode: 'explicit', processorOptions: { params: initial },
+    }));
+    input.connect(stage).connect(wet);
+    updateEffect = (params) => stage.port.postMessage({ params });
+  } else if (type === 'tape' && workletReady(context)) {
+    // the exact tape: ToTape9 and TapeDust of the offline render (tape-core.mjs) in an AudioWorklet; a knob keeps the flutter, the head bump and the grain
+    const stage = node(new AudioWorkletNode(context, 'ample-tape', {
+      numberOfInputs: 1, numberOfOutputs: 1, outputChannelCount: [2], channelCount: 2, channelCountMode: 'explicit', processorOptions: { params: initial },
+    }));
+    input.connect(stage).connect(wet);
+    updateEffect = (params) => stage.port.postMessage({ params });
   } else if (type === 'bitcrusher' && workletReady(context)) {
     // the exact bitcrusher: the core of the offline render (bitcrusher-core.mjs), one held value per channel, the mix inside (issue 74)
     const stage = node(new AudioWorkletNode(context, 'ample-bitcrusher', { numberOfInputs: 1, numberOfOutputs: 1, outputChannelCount: [2], channelCount: 2, channelCountMode: 'explicit', processorOptions: { params: initial } }));
@@ -346,14 +437,69 @@ export function liveEffectGraph(context, source, output, type, initial, tempo, i
     loudness = { read: () => ({ ...last }), reset: () => { meter.port.postMessage({ reset: true }); Object.assign(last, { momentary: -Infinity, shortTerm: -Infinity, integrated: -Infinity }); } };
     updateEffect = (params) => limiter.port.postMessage({ params: masterLimiter(params) });
     latency = Math.max(1, Math.trunc(5 * context.sampleRate / 1000)) / context.sampleRate;
-  } else if (WORKLET_DYNAMICS.has(type)) {
-    // gate, limiter and de-esser run on the cores of the offline renders (dynamics-core.mjs) in an AudioWorklet; the limiter delays the sound by its look-ahead
+  } else if (WORKLET_DYNAMICS.has(type) || (type === 'pitch' && String(initial.method ?? '').trim() === 'repsycho')) {
+    // gate, limiter and de-esser run on the cores of the offline renders (dynamics-core.mjs) in an AudioWorklet; the limiter delays the sound by its look-ahead.
+    // The pitch block with method repsycho (the mda RePsycho!) runs its exact twin there too (kind repsycho).
     if (!workletReady(context)) throw new Error(`The live ${type}: ${whyNot('worklet') || 'the audio worklets are not ready yet, try again in a moment.'}`);
-    const options = { numberOfInputs: 1, numberOfOutputs: 1, outputChannelCount: [2], channelCount: 2, channelCountMode: 'explicit', processorOptions: { kind: type, params: initial } };
+    const kind = type === 'pitch' ? 'repsycho' : type;
+    const options = { numberOfInputs: 1, numberOfOutputs: 1, outputChannelCount: [2], channelCount: 2, channelCountMode: 'explicit', processorOptions: { kind, params: initial } };
     const dynamics = node(new AudioWorkletNode(context, 'ample-dynamics', options));
     input.connect(dynamics).connect(wet);
     updateEffect = (params) => dynamics.port.postMessage({ params });
     if (type === 'limiter') latency = Math.max(1, Math.trunc(clamp(number(initial, 'lookahead', 5), 1, 20) * context.sampleRate / 1000)) / context.sampleRate;
+  } else if (type === 'reverb nectar' && workletReady(context)) {
+    // the measured room (room { model nectar }): the rooms of the offline render (nectar-stage.mjs) in an AudioWorklet, the dry and wet levels inside; the lines move on the song clock
+    // from the start of the loop (free-running from there: a movement of 0 is the build's sample for sample)
+    const barFrames = Math.floor(4 * 60 * context.sampleRate * 1000 / Math.round((Number(tempo) || 120) * 1000)), origin = ((clock?.firstBar?.() || 1) - 1) * barFrames;
+    const room = node(new AudioWorkletNode(context, 'ample-nectar', {
+      numberOfInputs: 1, numberOfOutputs: 1, outputChannelCount: [2], channelCount: 2, channelCountMode: 'explicit', processorOptions: { nectar: initial.$nectar, origin },
+    }));
+    input.connect(room).connect(wet);
+    updateEffect = (params) => room.port.postMessage({ nectar: params.$nectar });
+    set(dry.gain, 0);
+  } else if (type === 'chorus ensemble') {
+    // the Airwindows StereoEnsemble (voices { model stereo-ensemble }): the core of the offline render in a worklet; it mixes its own dry sound
+    if (!workletReady(context)) throw new Error(`The live StereoEnsemble: ${whyNot('worklet') || 'the audio worklets are not ready yet, try again in a moment.'}`);
+    const values = (params) => params.$ensemble || { depth: 0.5, level: 1 };
+    const shape = { numberOfInputs: 1, numberOfOutputs: 1, outputChannelCount: [2], channelCount: 2, channelCountMode: 'explicit' };
+    const stage = node(new AudioWorkletNode(context, 'ample-ensemble', { ...shape, processorOptions: { ensemble: values(initial) } }));
+    input.connect(stage).connect(wet);
+    updateEffect = (params) => stage.port.postMessage({ ensemble: values(params) });
+    set(dry.gain, 0);
+  } else if (type === 'reverb alien') {
+    // the Airwindows kAlienSpaceship (room { model alien-spaceship }): the plugin's loop in a worklet, as the offline render; the plugin mixes its own dry sound
+    if (!workletReady(context)) throw new Error(`The live AlienSpaceship room: ${whyNot('worklet') || 'the audio worklets are not ready yet, try again in a moment.'}`);
+    const knobs = (params) => params.$freeverb?.alien || { regen: 0.5, derez: 0.5, filter: 0.5, early: 0.5, position: 0.5, wet: 0.5 };
+    const shape = { numberOfInputs: 1, numberOfOutputs: 1, outputChannelCount: [2], channelCount: 2, channelCountMode: 'explicit' };
+    const room = node(new AudioWorkletNode(context, 'ample-alien', { ...shape, processorOptions: { knobs: knobs(initial) } }));
+    input.connect(room).connect(wet);
+    updateEffect = (params) => room.port.postMessage({ knobs: knobs(params) });
+    set(dry.gain, 0);
+    let suspendTimer = 0;
+    suspendHook = (off) => {
+      clearTimeout(suspendTimer);
+      if (off) suspendTimer = setTimeout(() => room.port.postMessage({ suspended: true }), 150);
+      else room.port.postMessage({ suspended: false });
+    };
+    disposers.push(() => clearTimeout(suspendTimer));
+  } else if (type === 'reverb freeverb' || type === 'reverb kcybercity') {
+    const city = type === 'reverb kcybercity';   // Airwindows kCyberCity (room { model kcybercity }): the same worklet shape, its own frame model
+    // Jezar's Freeverb (room { model freeverb }): the frame model of the offline render in a worklet; the original mixes its own dry sound
+    if (!workletReady(context)) throw new Error(`The live ${city ? 'kCyberCity' : 'Freeverb'} room: ${whyNot('worklet') || 'the audio worklets are not ready yet, try again in a moment.'}`);
+    const cityKnobs = (params) => params.$kcybercity || { regen: 0.5, position: 1, dryWet: 0.5 };
+    const values = (params) => (city ? cityKnobs(params) : params.$freeverb) || { knobs: { roomSize: 0.5, damping: 0.5, width: 1, wet: 0.333, dry: 0.5 }, freeze: 0 };
+    const shape = { numberOfInputs: 1, numberOfOutputs: 1, outputChannelCount: [2], channelCount: 2, channelCountMode: 'explicit' };
+    const room = node(new AudioWorkletNode(context, city ? 'ample-kcybercity' : 'ample-freeverb', { ...shape, processorOptions: values(initial) }));
+    input.connect(room).connect(wet);
+    updateEffect = (params) => room.port.postMessage(values(params));
+    set(dry.gain, 0);
+    let suspendTimer = 0;
+    suspendHook = (off) => {
+      clearTimeout(suspendTimer);
+      if (off) suspendTimer = setTimeout(() => room.port.postMessage({ suspended: true }), 150);
+      else room.port.postMessage({ suspended: false });
+    };
+    disposers.push(() => clearTimeout(suspendTimer));
   } else if (type === 'reverb' && workletReady(context)) {
     // the exact room: the integer recurrence of the server (reverb-stream.mjs), also run by the offline render; the dry sound and the mix are inside it
     const room = node(new AudioWorkletNode(context, 'ample-reverb', { numberOfInputs: 1, numberOfOutputs: 1, outputChannelCount: [2], channelCount: 2, channelCountMode: 'explicit', processorOptions: { size: initial.size, decay: initial.decay, mix: initial.mix } }));
@@ -411,6 +557,15 @@ export function liveEffectGraph(context, source, output, type, initial, tempo, i
       clearTimeout(clearTimer); clearTimer = setTimeout(() => { if (active !== old) convolvers[old].buffer = null; }, 400);
     };
     disposers.push(() => { clearTimeout(clearTimer); clearTimeout(pending); });
+    // a curve on mix (percent) or level (dB) is the render's value per sample (ExtraConvolution.cs), played from looping buffers into the gains (as the volume)
+    const curves = clock ? { dry: lfoNode(context, clock), wet: lfoNode(context, clock), level: lfoNode(context, clock) } : null;
+    if (curves) { curves.dry.connect(dry.gain); curves.wet.connect(wet.gain); curves.level.connect(level.gain); disposers.push(...Object.values(curves).map((c) => c.dispose)); }
+    const curveOf = (text, min, max) => {
+      const rate = context.sampleRate, samplesPerBar = Math.floor(barBeats() * 60 * rate / Math.max(1, Number(tempo) || 120)), firstBar = clock?.firstBar?.() ?? 1;
+      const length = Math.max(2, Math.round(Math.max(.05, clock?.loop() || 1) * rate));
+      const values = curves && curvePerSample(text, samplesPerBar, rate, firstBar, length, min, max);
+      return values && { key: `${text}:${firstBar}:${samplesPerBar}:${rate}:${length}`, at: (i) => values[Math.min(i, values.length - 1)] };
+    };
     updateEffect = (params) => {
       const key = `${params.length}:${params.normalize}`;
       if (key !== impulseKey) {
@@ -421,10 +576,34 @@ export function liveEffectGraph(context, source, output, type, initial, tempo, i
         else swapImpulse(params);
       }
       set(predelay.delayTime, clamp(number(params, 'predelay', 0) / 1000, 0, .5));
-      set(level.gain, 10 ** (number(params, 'level', 0) / 20));
+      const levelCurve = curveOf(params.level, -24, 12);
+      if (levelCurve) { set(level.gain, 0); curves.level.set({ key: 'level:' + levelCurve.key, wave: () => (i) => 10 ** (levelCurve.at(i) / 20) }); }
+      else { curves?.level.clear(); set(level.gain, 10 ** (number(params, 'level', 0) / 20)); }
     };
     replaceImpulse = (next, params) => { currentImpulse = next; impulseKey = ''; updateEffect(params); };
-    updateMix = (params) => { const amount = clamp(number(params, 'mix', 30), 0, 100) / 100; set(dry.gain, 1 - amount); set(wet.gain, amount); };
+    updateMix = (params) => {
+      const mixCurve = params.enabled === 'off' ? null : curveOf(params.mix, 0, 100);
+      if (mixCurve) {
+        set(dry.gain, 0); set(wet.gain, 0);
+        curves.dry.set({ key: 'dry:' + mixCurve.key, wave: () => (i) => 1 - mixCurve.at(i) / 100 });
+        curves.wet.set({ key: 'wet:' + mixCurve.key, wave: () => (i) => mixCurve.at(i) / 100 });
+        return;
+      }
+      curves?.dry.clear(); curves?.wet.clear();
+      const amount = clamp(number(params, 'mix', 30), 0, 100) / 100; set(dry.gain, 1 - amount); set(wet.gain, amount);
+    };
+  } else if (type === 'mda-leslie' && workletReady(context)) {
+    // the mda Leslie of the build (mda-leslie-core.mjs) in an AudioWorklet: a turned knob keeps the rotors where they are; without the worklet it passes the sound
+    const options = { numberOfInputs: 1, numberOfOutputs: 1, outputChannelCount: [2], channelCount: 2, channelCountMode: 'explicit', processorOptions: { params: initial } };
+    const stage = node(new AudioWorkletNode(context, 'ample-mda-leslie', options));
+    input.connect(stage).connect(wet);
+    updateEffect = (params) => stage.port.postMessage({ params });
+  } else if (type === 'mda-loudness' && workletReady(context)) {
+    // the mda Loudness of the build (mda-loudness-core.mjs) in an AudioWorklet: a turned knob keeps the filter memories; without the worklet it passes the sound
+    const options = { numberOfInputs: 1, numberOfOutputs: 1, outputChannelCount: [2], channelCount: 2, channelCountMode: 'explicit', processorOptions: { params: initial } };
+    const stage = node(new AudioWorkletNode(context, 'ample-mda-loudness', options));
+    input.connect(stage).connect(wet);
+    updateEffect = (params) => stage.port.postMessage({ params });
   } else { input.connect(wet); updateEffect = () => {}; }
   const update = (params) => {
     updateEffect(params); set(dry.gain, 0); set(wet.gain, 1); updateMix(params);
@@ -440,13 +619,13 @@ export function liveEffectGraph(context, source, output, type, initial, tempo, i
     oscillators.forEach((value) => value.stop());
     nodes.forEach((value) => value.disconnect());
   };
-  return { update, replaceImpulse, suspends: Boolean(suspendHook), keyInput, setKey, loudness, get latency() { return latency; }, dispose };
+  return { update, replaceImpulse, suspends: Boolean(suspendHook), keyInput, setKey, setVoiceGain, loudness, get latency() { return latency; }, dispose };
 }
 
-/** Steps (or cycles) per whole note (four beats) of the tremolo, in any meter: the sync value (1/8 is 8), 16 when sync is off (a gate step is a sixteenth then). */
+/** Steps (or cycles) per whole note (four beats) of the tremolo, in any meter: the sync value (1/8 is 8, 1/8d 16/3, 1/8t 12), 16 when sync is off (a gate step is a sixteenth then). */
 export function liveStepDivision(params) {
-  const division = Number.parseInt(String(params.sync || '').split('/')[1], 10);
-  return Number.isFinite(division) && division > 0 ? division : 16;
+  const wholeNotes = syncedPeriod(params.sync, 1);
+  return wholeNotes === null ? 16 : 1 / wholeNotes;
 }
 
 export function convolutionImpulse(context, input, params) {
@@ -460,7 +639,10 @@ export function convolutionImpulse(context, input, params) {
     for (const channel of data) samples[index] += (channel[first] * (1 - fraction) + channel[next] * fraction) / channels;
     energy += samples[index] * samples[index];
   }
-  if (params.normalize !== 'off' && energy > 0) {
+  // the impulse at the build's rate (decodeImpulseBlob) gives the build's wet level at the rate of this context; without it: unit energy here
+  const build = params.normalize !== 'off' && input.buildChannels ? buildImpulseScale(input.buildChannels, { length: String(number(params, 'length', 3)) }, context.sampleRate) : null;
+  if (build !== null) for (let index = 0; index < length; index++) samples[index] *= build;
+  else if (params.normalize !== 'off' && energy > 0) {
     const scale = 1 / Math.sqrt(energy);
     for (let index = 0; index < length; index++) samples[index] *= scale;
   }
@@ -640,6 +822,16 @@ async function loadInput(takeId, source) {
 }
 
 export const decodedInput = loadInput;
+
+/** An impulse response for the live graph: decoded at the rate of the page, with its channels at the build's rate as `buildChannels` (see convolutionImpulse). */
+export async function decodeImpulseBlob(blob) {
+  const buffer = await decodePreviewBlob(blob);
+  try {
+    const decoded = await new OfflineAudioContext(1, 1, BUILD_RATE).decodeAudioData(await blob.arrayBuffer());
+    buffer.buildChannels = Array.from({ length: decoded.numberOfChannels }, (_, c) => decoded.getChannelData(c));
+  } catch { /* no decoder at that rate: unit energy at the page's rate */ }
+  return buffer;
+}
 
 export async function decodePreviewBlob(blob) {
   if (!(blob instanceof Blob) || blob.size === 0) throw new Error('The renderer returned no preview audio.');

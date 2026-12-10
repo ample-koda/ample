@@ -85,4 +85,4 @@ master out {
 `;
 
 /** The text of a new song: the composition line and the starter body. */
-export const songTemplate = (name, { tempo = 100, seed = 1 } = {}) => `composition "${name}" { ample 1  tempo ${tempo}  master-seed ${seed} }\n${STARTER_BODY}`;
+export const songTemplate = (name, { tempo = 100, seed = 1 } = {}) => `composition "${name}" { ample 2  tempo ${tempo}  master-seed ${seed} }\n${STARTER_BODY}`;

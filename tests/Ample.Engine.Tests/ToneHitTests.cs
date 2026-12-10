@@ -46,15 +46,22 @@ public sealed class ToneHitTests
     [Theory]
     [InlineData("pattern beat-A", 4.0, "986248018f4ca8dc")]
     [InlineData("pattern beat-B|swing 30|humanize 60", 4.0, "b7c8952c224abf07")]
-    [InlineData("pattern beat-A", 3.0, "7ceb2e785c3b5ce6")]
+    // #2309: a drums block without steps has four steps per beat in ample 2 (12 in 3/4); with steps 16 written, 3/4 keeps the old bytes
+    [InlineData("pattern beat-A|steps 16", 3.0, "7ceb2e785c3b5ce6")]
+    [InlineData("pattern beat-A", 3.0, "58ffdccc858746fd")]
     [InlineData("pattern beat-B|steps 12", 4.0, "d6a6bb118599bf96")]
     [InlineData(
         "pattern \"kick:X..x..x. snare:....X..o hat:xxxxxxxxxxxxxxxx open:..x...x.@l-3 tom-low:...x@s20 clap:9...5... rim:x@m crash:x...............\"|choke open:hat|humanize 40|swing 20",
         4.0,
         "3d5b7fc71d49bdda")]
     [InlineData("pattern \"kick:x.x.x.x.x.x.x.x.x.x.x.x.x.x.x.x. ride:X.X.X.X.\"|steps 10", 4.0, "87a00a4aa9c0ee03")]
+    [InlineData("pattern \"kick:x.x.x.x. hat:xxxxxxxxxxxxxxxx@s45\"|swing 30", 4.0, "d373fe529a6f746e")]   // NT3: swing moved into one shared function
+    [InlineData("pattern \"hat:xxxxxxxxxxxxxxxx snare:.x.x.x.x@s12.5\"|swing 17.5", 4.0, "9b8004285347ee49")]
+    [InlineData("pattern \"hat:xxxxxxxxxxxx\"|swing 55|humanize 30|steps 16", 3.0, "b8e0271b75d62b90")]
+    [InlineData("pattern \"hat:xxxxxxxxxxxx\"|swing 55|humanize 30", 3.0, "56c005386e565603")]
+    [InlineData("pattern beat-A|swing 60", 4.0, "986248018f4ca8dc")]   // a named beat keeps its own feel: swing does not move it
     public async Task The_drums_render_the_same_bytes_as_before_the_shared_stepper(string parameters, double beatsPerBar, string expected) =>
-        Assert.Equal(expected, await Digest("drums", parameters, new Dictionary<string, byte[]>(StringComparer.Ordinal), beatsPerBar));
+        Assert.Equal(expected, await Digest("drums", "kit ample-legacy-v0.1.32|" + parameters, new Dictionary<string, byte[]>(StringComparer.Ordinal), beatsPerBar));
 
     [Theory]
     [InlineData(false, "root 57", "6e5d270f797dbcc9")]

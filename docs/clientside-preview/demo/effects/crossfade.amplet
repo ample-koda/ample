@@ -18,8 +18,8 @@ synth second {
 }
 
 crossfade transition {
-  start 1
-  length 2
+  start 1 bar
+  length 2 bars
   shape equal
   from first.audio -> a
   from second.audio -> b

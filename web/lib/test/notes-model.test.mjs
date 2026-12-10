@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import * as fs from 'node:fs';
 import * as path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { moveNotes, absolute, addNote, keyToPitch, pasteNotes, recordedToNotes, entryText, format, moveNote, parse, parseEntry, quantizeNotes, removeNote, resizeNote, setVelocity, transposeNotes, updateNote } from '../notes-model.mjs';
+import { moveNotes, absolute, addNote, keyToPitch, pasteNotes, recordedToNotes, entryText, format, moveNote, parse, parseEntry, quantizeNotes, removeNote, resizeNote, setVelocity, transposeNotes, updateNote, whyNoteText, whyNoteTip } from '../notes-model.mjs';
 
 const SAMPLES = [
   '1:0:1:60:96 1:1:1:64:96 2:0:4:67:100',
@@ -229,4 +229,53 @@ test('PR06: a known key out of range makes the whole entry raw (not repaired)', 
 
 test('PR06: a duplicate known key makes the whole entry raw', () => {
   assert.equal(parseEntry('1:0:1:60:96;pan=10;pan=20', 1_000_000), null);
+});
+
+test('NT18: the status of one selected note of a pipeline says which step made it', () => {
+  const steps = ['', 'echo#2', 'ratchet 3/8'];
+  assert.equal(whyNoteText(steps, new Set([1])), ' · made by echo#2');
+  assert.equal(whyNoteText(steps, new Set([0])), ' · from the source (no step changed it)');
+  assert.equal(whyNoteText(steps, new Set([1, 2])), '');
+  assert.equal(whyNoteText(null, new Set([1])), '');
+});
+
+test('NT19b: select chord picks the notes of the same chord mark, or the notes that start together', async () => {
+  const { chordIndexes } = await import('../notes-model.mjs');
+  const model = parse('1:0:2:60:100;chord=1 1:0:2:64:100;chord=1 1:2:2:65:100;chord=2 1:2:2:69:100;chord=2 2:0:1:50:90 2:0:1:55:90 2:1:1:57:90', 1);
+  assert.deepEqual([...chordIndexes(model, [0])].sort(), [0, 1]);
+  assert.deepEqual([...chordIndexes(model, [3])].sort(), [2, 3]);
+  assert.deepEqual([...chordIndexes(model, [4])].sort(), [4, 5]);
+  assert.deepEqual([...chordIndexes(model, [0, 6])].sort(), [0, 1, 6]);
+});
+
+test('NT18: the hover tip of a note of a pipeline names the note and its step', () => {
+  const steps = ['', 'echo#1'];
+  assert.equal(whyNoteTip(steps, 1, 'E3'), 'E3 · made by echo#1');
+  assert.equal(whyNoteTip(steps, 0, 'C3'), 'C3 · from the source (no step changed it)');
+  assert.equal(whyNoteTip(null, 0, 'C3'), null);
+  assert.equal(whyNoteTip(steps, 5, 'C3'), null);
+});
+
+test('ID07: x, y, pressure, timbre and gain are read, range-checked and written in a fixed order, and their defaults are never written', () => {
+  const text = '1:0:1:60:96;gain=-35;x=10;timbre=80;y=60;pressure=25 1:1:1:62:96;x=0;y=0;pressure=0;timbre=50;gain=0';
+  const model = parse(text);
+  assert.equal(model.representable, true);
+  assert.deepEqual(model.notes.map((n) => [n.note.x, n.note.y, n.note.pressure, n.note.timbre, n.note.gain]), [[10, 60, 25, 80, -35], [0, 0, 0, 50, 0]]);
+  assert.equal(entryText(model.notes[0].note, 1_000_000), '1:0:1:60:96;x=10;y=60;pressure=25;timbre=80;gain=-35');
+  assert.equal(entryText(model.notes[1].note, 1_000_000), '1:1:1:62:96');
+  for (const bad of ['x=101', 'y=-1', 'pressure=101', 'timbre=101', 'gain=121', 'gain=-241', 'x=1;x=2']) {
+    assert.equal(parse(`1:0:1:60:96;${bad}`).notes.length === 0 || parse(`1:0:1:60:96;${bad}`).items[0].kind === 'raw', true, bad);
+  }
+});
+
+test('NT19 part 2: a chord action changes the chords of the selection only (the cases of NoteMarksRollTests)', async () => {
+  const { voicedPitches } = await import('../notes-model.mjs');
+  const model = parse('1:0:2:60:100;chord=1 1:0:2:64:100;chord=1 1:2:2:65:100;chord=2;tie=3 2:0:1:50:90 2:0:1:55:90 2:1:1:57:90', 1);
+  assert.deepEqual(voicedPitches(model, [0], 'inversion-up'), [72, 64, 65, 50, 55, 57]);
+  assert.deepEqual(voicedPitches(model, [1], 'open'), [60, 76, 65, 50, 55, 57]);
+  assert.deepEqual(voicedPitches(model, [3], 'inversion-down'), [60, 64, 65, 50, 43, 57]);
+  assert.deepEqual(voicedPitches(model, [4], 'drop2'), [60, 64, 65, 38, 55, 57]);
+  assert.deepEqual(voicedPitches(model, [2], 'inversion-up'), [60, 64, 65, 50, 55, 57]);
+  assert.deepEqual(voicedPitches(model, [0, 3], 'inversion-up'), [72, 64, 65, 62, 55, 57]);
+  assert.deepEqual(voicedPitches(parse('1:0:1:48:100 1:0:1:64:100 1:0:1:79:100', 1), [0], 'close'), [48, 52, 55]);
 });

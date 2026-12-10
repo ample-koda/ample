@@ -1,4 +1,4 @@
-// Spectrum and scope maths for the live chain (local-preview chunk 5.3). Pure, so the shapes can be tested without a browser.
+// Spectrum and scope maths for the Fuse chain (local-preview chunk 5.3). Pure, so the shapes can be tested without a browser.
 
 /** Log-spaced centre frequencies from `low` to `high` Hz. */
 export function bandCentres(count = 96, low = 20, high = 20000) {

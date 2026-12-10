@@ -1,0 +1,10 @@
+[
+  {
+    "code": "AMP1144",
+    "severity": "error",
+    "line": 1,
+    "col": 38,
+    "endCol": 41,
+    "message": "strict yes is not a value of strict: it is on or off."
+  }
+]

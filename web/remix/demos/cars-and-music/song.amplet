@@ -1,4 +1,4 @@
-composition "cars passing the music" { ample 1  tempo 90  master-seed 31 }
+composition "cars passing the music" { ample 2  tempo 90  master-seed 31 }
 
 # CARS PASSING THE MUSIC: 24 bars at 90 BPM (64 seconds) in which a street answers the music.
 #
@@ -102,6 +102,7 @@ fire hit {
 }
 
 synth thump at 1 for 24 {
+  ties ample-legacy-v0.1.32
   wave sine
   attack 5 ms
   release 500 ms
@@ -119,6 +120,7 @@ arpeggiator run {
 }
 
 synth pluck at 1 for 24 {
+  ties ample-legacy-v0.1.32
   wave square
   attack 5 ms
   decay 180 ms
@@ -157,5 +159,6 @@ mixer music {
 }
 
 master out {
+  tail off
   from music.audio -> audio
 }

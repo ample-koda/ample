@@ -39,7 +39,8 @@ public sealed record Related(int Line, string Message);
 /// <param name="Hint">What to do, may be empty.</param>
 /// <param name="Fix">Quick fix, if any.</param>
 /// <param name="Related">Related place, if any.</param>
-public sealed record Diagnostic(string Code, Severity Severity, int Line, int Col, int EndCol, string Message, string Hint, Fix? Fix, Related? Related);
+/// <param name="Alternatives">Other quick fixes for the same problem (the editor lists them after <c>Fix</c>), if any.</param>
+public sealed record Diagnostic(string Code, Severity Severity, int Line, int Col, int EndCol, string Message, string Hint, Fix? Fix, Related? Related, IReadOnlyList<Fix>? Alternatives = null);
 
 /// <summary>A placed part of a block on the timeline.</summary>
 /// <param name="At">First bar (1-based).</param>
@@ -60,8 +61,17 @@ public sealed record Parameter(string Name, string Value, int Line)
     /// <summary>Gets the last source line of a parameter that spans several lines.</summary>
     public int EndLine { get; init; } = Line;
 
+    /// <summary>Gets the other lines of a parameter written on several lines of its own (the choke rules of a drums block, DrumChoke): the value joins them.</summary>
+    public IReadOnlyList<int> MoreLines { get; init; } = [];
+
     /// <summary>Gets the column (0-based) where the value starts on its first line; only set for a note expression, whose text can span several lines.</summary>
     public int ValueColumn { get; init; }
+
+    /// <summary>Gets the value as the song writes it when the parser took its quotes off (ample 2: quotes around a value are not part of it), or null.</summary>
+    public string? Written { get; init; }
+
+    /// <summary>Gets the text of the value in the song: <see cref="Written"/> when set, else <see cref="Value"/>.</summary>
+    public string Source => Written ?? Value;
 
     /// <summary>Gets the value as a number when it is one.</summary>
     public double? Number => double.TryParse(Plain, System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out double d) && NumberLike(Plain) ? d : null;
@@ -102,6 +112,9 @@ public sealed class BlockNode
     /// <summary>Gets or sets the length a block without a placement and without <c>bars</c> takes from the longer music that feeds it; null: the usual rule.</summary>
     public int? AutoBars { get; set; }
 
+    /// <summary>Gets or sets the ample version of the module or component file the block was written in (its own <c>ample N</c> line; none: 1); null: the song's version.</summary>
+    public int? AmpleVersion { get; set; }
+
     /// <summary>Gets or sets the block type (first header word).</summary>
     public string Type { get; set; } = string.Empty;
 
@@ -129,6 +142,10 @@ public sealed class BlockNode
     /// <summary>Gets the parameters in source order.</summary>
     public List<Parameter> Parameters { get; } = [];
 
+    /// <summary>Gets the sections of the block (plan instrument-depth D1), next to the flat parameters, which stay as they were; empty for every block whose template takes none.
+    /// A header copy shares them (they are read-only after the parse).</summary>
+    public List<SectionNode> Sections { get; init; } = [];
+
     /// <summary>Gets the observation options of a component instance (<c>logging.level trace</c>), apart from the parameters.</summary>
     public List<BlockDirective> Directives { get; } = [];
 
@@ -155,9 +172,15 @@ public sealed class BlockNode
     /// the lists it needs. One copy for every place that makes a changed block, so a new property is never lost on the way (a test compares every property).
     /// </summary>
     /// <returns>The copy, with empty lists.</returns>
-    public BlockNode CopyHeader() => new()
+    public BlockNode CopyHeader() => CopyHeader(Sections);
+
+    /// <summary>The same copy of the header, with other sections (a block whose section options were normalized).</summary>
+    /// <param name="sections">The sections of the copy.</param>
+    /// <returns>The copy.</returns>
+    public BlockNode CopyHeader(List<SectionNode> sections) => new()
     {
         AutoBars = AutoBars,
+        AmpleVersion = AmpleVersion,
         Type = Type,
         Name = Name,
         RawName = RawName,
@@ -167,6 +190,7 @@ public sealed class BlockNode
         Line = Line,
         CloseLine = CloseLine,
         Skipped = Skipped,
+        Sections = sections,
     };
 }
 
@@ -222,13 +246,17 @@ public sealed record PropertyBinding(string Block, string Name, string Expressio
 /// <param name="Tempo">Tempo.</param>
 /// <param name="MasterSeed">Master seed.</param>
 /// <param name="Line">0-based line.</param>
-/// <param name="Ample">The AMPLE version the song says it was written for (<c>ample N</c>), or null when it says nothing (read as the current one).</param>
+/// <param name="Ample">The AMPLE version the song says it was written for (<c>ample N</c>), or null when it says nothing (read as <see cref="AmpleVersions.Unstated"/>).</param>
 /// <param name="MeterNumerator">The top number of the meter (beats per bar), 1 to 16; 4 without a meter.</param>
 /// <param name="MeterDenominator">The bottom number of the meter (the note that gets a beat): 2, 4, 8 or 16; 4 without a meter.</param>
-public sealed record ProjectInfo(string Name, double Tempo, ulong MasterSeed, int Line, int? Ample = null, int MeterNumerator = 4, int MeterDenominator = 4)
+/// <param name="FloatTakes">The song asks for float takes (<c>takes float</c>, ample 2 on): a mixer, bus, volume and a synth with sections keep float.</param>
+public sealed record ProjectInfo(string Name, double Tempo, ulong MasterSeed, int Line, int? Ample = null, int MeterNumerator = 4, int MeterDenominator = 4, bool FloatTakes = false)
 {
     /// <summary>Gets the length of a bar in quarter notes: 4 for 4/4, 3 for 3/4 or 6/8, 5 for 5/4, 3.5 for 7/8.</summary>
     public double BeatsPerBar => 4.0 * MeterNumerator / MeterDenominator;
+
+    /// <summary>Gets what the song says about strict (<c>strict on</c> or <c>strict off</c>), or null when it says nothing (the project decides).</summary>
+    public bool? Strict { get; init; }
 }
 
 /// <summary>A parsed and analysed song file. The text is kept verbatim, so the tree is lossless.</summary>
@@ -252,8 +280,22 @@ public sealed class AmpleDocument
     /// <summary>Gets the lint level overrides from the lint line.</summary>
     public IReadOnlyDictionary<string, string> Lint { get; init; } = new Dictionary<string, string>();
 
+    private IReadOnlyList<BlockNode> blocks = [];
+
     /// <summary>Gets the blocks that were recognised (including blocks with semantic errors).</summary>
-    public IReadOnlyList<BlockNode> Blocks { get; init; } = [];
+    public IReadOnlyList<BlockNode> Blocks { get => blocks; init => blocks = value; }
+
+    /// <summary>Gets the AMPLE version the blocks were carried to by <see cref="AmpleVersions.ForBuild"/>, or null when they are as the song writes them.</summary>
+    public int? BlocksVersion { get; private set; }
+
+    /// <summary>A copy of this document with other blocks (the text, the lines and the diagnostics stay); only <see cref="AmpleVersions.ForBuild"/> makes one.</summary>
+    internal AmpleDocument WithBlocks(IReadOnlyList<BlockNode> upgraded, int version)
+    {
+        AmpleDocument copy = (AmpleDocument)MemberwiseClone();
+        copy.blocks = upgraded;
+        copy.BlocksVersion = version;
+        return copy;
+    }
 
     /// <summary>Gets the module instances (<c>use</c> statements).</summary>
     public IReadOnlyList<UseNode> Uses { get; init; } = [];

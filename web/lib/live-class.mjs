@@ -4,21 +4,31 @@
 // sampled (needs a SoundFont or sample render), server (generation or analysis only the server does), data (shapes other values, no audio), visual (display only).
 // Kept here, not in spec/templates: it describes the browser, not the language.
 
-const live = ['volume', 'eq', 'peq', 'filter', 'compressor', 'duck', 'distortion', 'delay', 'reverb', 'chorus', 'convolution', 'tremolo', 'flanger', 'phaser', 'pan', 'width', 'gate', 'limiter', 'deesser', 'bitcrusher'];
+const live = ['volume', 'eq', 'peq', 'filter', 'compressor', 'duck', 'distortion', 'delay', 'reverb', 'chorus', 'convolution',
+  'tremolo', 'flanger', 'phaser', 'pan', 'width', 'gate', 'limiter', 'deesser', 'bitcrusher', 'basskit', 'orbitkick', 'galactic', 'mda-leslie', 'mda-loudness', 'tape', 'talkbox'];
 const T = {};
 for (const id of live) T[id] = ['live', ''];
 const add = (cls, reason, ids) => { for (const id of ids.split(' ')) T[id] = [cls, reason]; };
 
-add('offline', 'Previews from a browser render when you stop moving; a live version is planned.', 'pitch stretch granular denoise autotune chop vocoder');
+add('offline', 'Previews from a browser render when you stop moving; a live version is planned.', 'stretch granular denoise autotune chop vocoder ringmod');
+add('offline', 'Previews from a browser render when you stop moving; method repsycho plays live (the mda RePsycho! twin), the other methods later.', 'pitch');
 T['delay-llama'] = ['live', ''];
+T['mda-epiano'] = ['live', ''];   // live notes from the engine of the build in a worklet (epiano-live.js); the build preview renders it too
+T['mda-dx10'] = ['live', ''];   // the same (dx10-live.js)
 add('offline', 'Plays from a render of the built sources; live moves are planned.', 'meter normalize');
 add('buffer', 'An edit of the decoded take; heard after a short re-render, live moves are planned.', 'cut fade shift join crossfade reverse splitter trim silence rewind scratch');
-add('source', 'A source: it plays the take it makes, there is nothing to move live.', 'import-audio ambience click');
-add('offline', 'A voice that plays from a browser render; live notes are planned.', 'synth bass piano sampler drums guitar sequencer');
-add('midi', 'Changes notes; you hear it through the instrument after it.', 'transpose chord quantize midi-humanize arpeggiator midi-clip');
+add('source', 'A source: it plays the take it makes, there is nothing to move live.', 'import-audio ambience click drum-voice');
+add('offline', 'A voice that plays from a browser render; live notes are planned.', 'synth bass piano sampler drums guitar sequencer macro');
+// modal: the piano roll and the keyboard play it live (modal-worklet.mjs, the module of the build); a range still previews from a browser render
+T.modal = ['live', ''];
+add('midi', 'Changes notes; you hear it through the instrument after it.', 'transpose chord quantize midi-humanize arpeggiator strum midi-clip');
 add('server', 'The cat is made on the server; the browser plays the built take.', 'miauw');
-add('sampled', 'Needs the SoundFont render of the server; the browser plays the built take.', 'gm midi-render midi');
+add('sampled', 'Needs the SoundFont render of the server; the browser plays the built take.', 'midi-render midi');
+add('offline', 'Plays from a browser render of the twin of the build\'s SoundFont player (bit for bit); send, chorus and controller lanes play the take.', 'gm');
 add('server', 'Made by a model on the server; the browser plays the built take, the generation itself is never live.', 'ace-music ai-voice voice-clone choir');
+T['physical'] = ['live', ''];   // the STK models play live in a worklet (physical-worklet.mjs), the same samples as the build
+// mda-piano: the piano roll and the keyboard play it live (mda-piano-worklet.mjs, the stepper of the build)
+T['mda-piano'] = ['live', ''];
 add('server', 'The voice is made by the speech renderer of the server and never approximated in the browser; the browser plays the built take.', 'speech');
 add('visual', 'Display only: it analyses or selects, it makes no sound of its own.', 'scorer variants mood-scene lyrics');
 add('data', 'Shapes other values over time; it carries no audio.', 'curve fire follow map');
@@ -34,8 +44,9 @@ export const liveClassOf = (id) => (T[id] || ['unknown', ''])[0];
 /** The one-line reason a block does not play live, or '' when it does. */
 export const whyNotLive = (id) => (T[id] || ['unknown', ''])[1];
 
-// Blocks that play live but whose window has its own preview path (the parametric EQ draws and plays itself, Delay Llama has its own live engine), and blocks without a live graph
+// Blocks that play live but whose window has its own preview path (the parametric EQ draws and plays itself, Delay Llama and the mda ePiano have
+// their own live engine), and blocks without a live graph
 // that the Advanced window still previews from a browser render of the input (denoise, and the master with its limiter and meter).
-const OWN_PREVIEW = new Set(['peq', 'delay-llama']), RENDERED_LOCALLY = new Set(['denoise', 'master']);
+const OWN_PREVIEW = new Set(['peq', 'delay-llama', 'physical', 'modal', 'mda-epiano', 'mda-dx10', 'mda-piano']), RENDERED_LOCALLY = new Set(['denoise', 'master']);
 /** Whether the Advanced window previews this block in the browser on the take that feeds it (replaces the hard-coded set of the window, local-preview chunk 8.4). */
 export const hasLocalPreview = (id) => (liveClassOf(id) === 'live' && !OWN_PREVIEW.has(id)) || RENDERED_LOCALLY.has(id);

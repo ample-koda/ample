@@ -5,6 +5,12 @@
   "class": "stable",
   "version": "1.0",
   "dynamic": false,
+  "pulse": {
+    "realtimeClass": [
+      "history"
+    ],
+    "note": "uncertain: no twin listed in StreamingInstruments.Types; same state needs as the other instruments"
+  },
   "plugin": null,
   "description": "An advanced block: channels, patterns and a playlist from a .ampleseq file or kept in the song, mixed into one output and into up to eight lanes that name the channels they carry. It can read a sequence file and gives audio.",
   "inputs": [],
@@ -76,7 +82,8 @@
       "unit": "dB",
       "min": -60,
       "max": 12,
-      "doc": "Output gain of the mix and of every lane."
+      "doc": "Output gain of the mix and of every lane. Can be a curve (auto, lfo, env), followed at every sample.",
+      "follows": "sample"
     },
     {
       "name": "sequence",
@@ -100,7 +107,7 @@
   "innerGraph": null,
   "status": "provisional",
   "since": "1.0",
-  "example": "composition \"Local sequencer preview\" { ample 1  tempo 104  master-seed 5 }\n\nsequencer sq at 1 for 8 {\n  lanes lane1=bass lane2=lead\n  sequence {\n    sequencer 1\n    channel bass bass vol=-6\n    channel lead notes wave=triangle vol=-10\n    pattern verse bars=2\n      bass 1:0:1:45:100 1:2:1:45:90 2:0:1:43:100 2:2:1:43:90\n      lead 1:0:1:69:96 1:1:1:72:96 1:2:2:76:96 2:0:2:74:96\n    pattern chorus bars=2\n      bass 1:0:2:41:100 2:0:2:48:100\n      lead 1:0:1:77:100 1:1:1:76:96 1:2:2:72:96 2:0:2:69:96\n    playlist\n      clip verse track=1 at=1 for=4\n      clip chorus track=1 at=5 for=4\n  }\n}\n\nreverb space {\n  from sq.lane2 -> audio\n  mix 25\n}\n\nmixer mix {\n  from sq.lane1 -> audio1\n  from space.audio -> audio2\n}\n\nmaster master bake {\n  from mix.audio -> audio\n}\n",
+  "example": "composition \"Local sequencer preview\" { ample 2  tempo 104  master-seed 5 }\n\nsequencer sq at 1 for 8 {\n  lanes lane1=bass lane2=lead\n  sequence {\n    sequencer 1\n    channel bass bass vol=-6\n    channel lead notes wave=triangle vol=-10\n    pattern verse bars=2\n      bass 1:0:1:45:100 1:2:1:45:90 2:0:1:43:100 2:2:1:43:90\n      lead 1:0:1:69:96 1:1:1:72:96 1:2:2:76:96 2:0:2:74:96\n    pattern chorus bars=2\n      bass 1:0:2:41:100 2:0:2:48:100\n      lead 1:0:1:77:100 1:1:1:76:96 1:2:2:72:96 2:0:2:69:96\n    playlist\n      clip verse track=1 at=1 for=4\n      clip chorus track=1 at=5 for=4\n  }\n}\n\nreverb space {\n  from sq.lane2 -> audio\n  mix 25\n}\n\nmixer mix {\n  from sq.lane1 -> audio1\n  from space.audio -> audio2\n}\n\nmaster master bake {\n  tail off\n  from mix.audio -> audio\n}\n",
   "needs": [
     "Optionally a .ampleseq file (parameter file); the sequence can also be kept in the song."
   ],

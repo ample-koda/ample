@@ -1,0 +1,18 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>net9.0-windows</TargetFramework>
+    <UseWPF>true</UseWPF>
+    <IsTestProject>true</IsTestProject>
+  </PropertyGroup>
+  <ItemGroup>
+    <PackageReference Include="Microsoft.NET.Test.Sdk" />
+    <PackageReference Include="xunit" />
+    <PackageReference Include="xunit.runner.visualstudio" PrivateAssets="all" />
+    <!-- the tests cover Perform too, so the Studio is built with it (src/Ample.Serendipity/Experimental.cs) -->
+    <ProjectReference Include="../../src/Ample.Serendipity/Ample.Serendipity.csproj" AdditionalProperties="Experimental=true" />
+    <!-- W41: the remote Fuse tests start an AMPLE server in this process -->
+    <ProjectReference Include="../../src/Ample.Server/Ample.Server.csproj" />
+    <Compile Include="..\Ample.Audio.Tests\Instruments\Sf2Fixture.cs" Link="Shared\Sf2Fixture.cs" />
+    <Compile Include="..\Ample.Audio.Tests\Instruments\Sf2Songs.cs" Link="Shared\Sf2Songs.cs" />
+  </ItemGroup>
+</Project>

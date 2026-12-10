@@ -32,7 +32,7 @@ export function readEmbedded(text, headerLine) {
 
 const asPart = (seqText, indent) => {
   const pad = ' '.repeat(indent);
-  return [`${pad}sequence {`, ...String(seqText).replace(/\s+$/, '').split('\n').map((line) => (line ? `${' '.repeat(indent + 2)}${line}` : '')), `${pad}}`];
+  return [`${pad}sequence {`, ...String(seqText).replace(/\s+$/, '').split('\n').map((line) => line.replace(/\r$/, '')).map((line) => (line ? `${' '.repeat(indent + 2)}${line}` : '')), `${pad}}`];
 };
 
 /** The song text with the sequence kept in the block replaced by this one (added at the end of the block when there was none). */

@@ -12,9 +12,10 @@ line        = blank | comment | composition | features | settings | lint | layou
 blank       = eol ;
 comment     = "#" , { any-char } , eol ;
 ignore      = "#" , "ample-ignore" , rule-code , { [ "," ] , rule-code } , eol ;
+check       = "#" , "ample-check:" , ( "disable" | "enable" | "disable-line" | "disable-next-line" ) , rule-code , { "," , rule-code } , [ "--" , { any-char } ] , eol ;
 
 composition = ( "composition" | "project" ) , string , "{" , { setting } , "}" , eol ;   (* "project" is the old word: still read, with AMP1117 *)
-setting     = "ample" , integer | "tempo" , number | "meter" , integer , "/" , integer | "master-seed" , integer ;   (* any order; tempo and master-seed once each, ample and meter at most once *)
+setting     = "ample" , integer | "tempo" , number | "meter" , integer , "/" , integer | "master-seed" , integer | "takes" , "float" | "strict" , ( "on" | "off" ) ;   (* any order; tempo and master-seed once each, ample and meter at most once *)
 features    = "features" , "{" , { feature-pair } , "}" , eol ;
 feature-pair = module , ( "on" | "off" ) | "assist" , assist-level ;
 module      = "quality" | "credits" | "signing" | "secrets" | "lyrics" | "git-mirror" ;
@@ -49,15 +50,21 @@ placement   = "at" , part , { "," , part } ;
 part        = integer , "for" , ( integer | "auto" ) , [ "as" , name ] ;
 flag        = "bake" | "lock" | "refresh" | "disabled" ;
 freeze      = "freeze" , ( "seeds" | "plan" ) ;
-block-line  = blank | comment | parameter | from | expanded-midi-notes | notes-expression | random-stream | embedded-sequence ;
-expanded-midi-notes = "notes" , "{" , eol , { comment | midi-note } , "}" , eol ;
+block-line  = blank | comment | parameter | from | expanded-midi-notes | notes-expression | random-stream | embedded-sequence | drum-pattern ;
+expanded-midi-notes = "notes" , "{" , eol , { comment | midi-note | note-line } , "}" , eol ;
 notes-expression = "notes" , expression-text , eol , { { blank | comment } , "|>" , expression-text , eol } ;   (* a note pipeline: docs/language/12-note-pipelines.md; a pipe line continues the expression, so do braces and parentheses that are still open *)
 expression-text = { any-char-except-eol } ;
 random-stream = "random-stream" , whitespace , identifier , whitespace , expression-text , eol ;   (* a named random cursor of a clip: docs/language/13-randomness.md *)
 embedded-sequence = "sequence" , "{" , eol , { sequence-line } , "}" , eol ;
 sequence-line = { any-char-except-eol } , eol ;
+drum-pattern = "pattern" , "{" , eol , { blank | comment | pattern-line } , "}" , eol ;   (* a drums block, ample 2: DrumPatternBlock *)
+pattern-line = pattern-voice , { ";" , pattern-voice } , [ comment ] , eol ;
+pattern-voice = identifier , step-group , { ( whitespace | [ whitespace ] , "|" , [ whitespace ] ) , step-group } , { whitespace , voice-option } ;
+step-group  = step-char , { step-char } ;   (* x X o f r . the digits < > ? _ % + -: drum-grid steps *)
+voice-option = "muted" | ( "level" | "pan" | "swing" | "tune" ) , whitespace , value-text ;
 midi-note   = "note" , "{" , eol , { comment | midi-note-field } , "}" , eol ;
 midi-note-field = identifier , value-text , eol ;
+note-line   = "note" , value-text , eol ;   (* ample 2, one note with named fields: note A2  at 1:0  len 1  vel 100; NoteLines *)
 parameter   = identifier , value-text , eol ;
 from        = "from" , name , "." , name , "->" , name , eol ;
 
@@ -123,7 +130,7 @@ assert-args      = expression , [ "," , expression ] ;
 ## Statements
 | Statement | Shape | Notes |
 | --- | --- | --- |
-| composition | `composition "name" { ample 1  tempo 92  master-seed 424242 }` | required exactly once; missing is `AMP1001`. `ample N` is the AMPLE version the song was written for (see below); the old word `project` is still read, with the warning `AMP1117` and a quick fix |
+| composition | `composition "name" { ample 2  tempo 92  master-seed 424242 }` | required exactly once; missing is `AMP1001`. `ample N` is the AMPLE version the song was written for (see below); the old word `project` is still read, with the warning `AMP1117` and a quick fix |
 | features | `features { quality off  lyrics on  assist diff }` | modules are on/off, `assist` is `off diff button auto` |
 | lint | `lint { L004 error  L005 info }` | only entries that differ from the default; levels `off info warning error` |
 | settings | `settings { acestep.synthModel sft  acestep.vocalIsolation ace }` | plugin settings of this song, pairs of `plugin.name` and a value (text with spaces in quotes); part of the plan of the blocks of that plugin, so changing one makes a new take; at most one line; malformed is `AMP1112`. Project-level settings are only the starting point for new songs |
@@ -147,7 +154,26 @@ drums beats at 1 for 8 as intro, 9 for 8 as outro lock {
 - **Flags:** `bake` (the take is stored and used), `lock` (the value is kept), `refresh` (always fetch again), `disabled` (the block produces no take). A connected block that requires a disabled block is implicitly disabled with the warning AMP5253; an unconnected disabled block is simply omitted. `lock` with `refresh` is contradictory (L003).
 - **Freeze:** `freeze seeds` or `freeze plan` ([06](06-seeds-and-determinism.md)).
 - **Body lines:** a **parameter** is `name value` (the value is the rest of the line, free text, validated by the template); a **from** line is `from <block>.<output> -> <input>`. A parameter name appears once per block.
-- The closing `}` is alone on its line.
+- The closing `}` is alone on its line in `ample 1`; from `ample 2` on, text after it on the same line is the next statement.
+
+### Several statements on a line
+A `;` ends a statement: `mix 30 %; size 0.5` is `mix 30 %` and `size 0.5` on two lines. This holds in a block body, a `use` body, a section (`osc 1 { wave saw; level -6 dB }`) and the composition line; a `;` at the end is allowed. A `;` only ends a statement when a space, a tab, `}`, another `;` or the end of the line follows it, and it is outside quotes, outside a `( )`, `[ ]` or `{ }` that opens on the same line, and not in a comment.
+
+From `ample 2` on a `}` ends a statement too: `osc 1 { wave saw }  osc 2 { wave sine }` is two sections, `}  gain -3 dB` closes the section and sets `gain`, and `}  reverb r {` closes a block and opens the next. In `ample 1` the text after the `}` of a section is not read (warning `AMP1140`, with a quick fix that puts it on a line of its own); migrating writes it as a comment, so the song sounds the same.
+
+Where a `;` does not end a statement:
+
+| Where | Why |
+| --- | --- |
+| `60:100;tie=1`, `;port=5`, `;bend=-300` in notes | a mark of a note: no space after the `;` |
+| `map 36=kick;38=snare` | the separator of the map: no space after the `;` |
+| in quotes: `text "a; b"` | part of the text |
+| note expressions (`notes ... \|>`), helpers, `let`, `type`, components | the note language has its own `;` |
+| `notes { }`, `sequence { }`, `scratch { }`, `pattern { }` | read as written by their own readers |
+| `features { }`, `settings { }`, `lint { }` and the composition line | inside one `{ }` on the line, where `;` already separates the pairs |
+| free text in `ample 1` | `direction`, `music_direction`, `voice`, `text`, `phonemes`, `lexicon`, `spell`, `events`, `fixes`, `settings`, files, sample sets, patterns and voice maps take the rest of their line; in `ample 2` write such text in quotes when it holds a `;` (migrating does it) |
+
+The formatter and the editors write one statement per line.
 
 ### Expanded MIDI notes
 
@@ -175,6 +201,59 @@ midi-clip verse {
 
 `bar` is one-based. `start` and `length` use quarter-note beats (up to six decimal places) when `ppq` is absent or uses the legacy million-unit scale; otherwise they use integer ticks at the clip's `ppq`. `pitch` is 0–127 and `velocity` is 1–127. `channel`, `bank` and `program` are optional as a complete set; `tie-id` is optional and identifies bar-split segments. The clip remains in 4/4 for note placement; imported meter events stay available in the MIDI event source. `#` comments are retained verbatim and ignored when building note data.
 
+### Notes one to a line (ample 2)
+
+From `ample 2` a `notes` body can also hold one note per line. Each field of a compact entry has a name, so both forms hold the same notes:
+
+```ample
+midi-clip bass {
+  notes {
+    note A2  at 1:0  len 1  vel 100
+    note A2  at 1:2  len 1  vel 90  ch 0  bank 0  prog 33  pan=20
+  }
+}
+```
+
+is `notes 1:0:1:45:100 1:2:1:45:90:0:0:33;pan=20`. `note` takes a pitch name (`A2`, `C#4`, `Bb3`; C4 is 60) or a number; `at` is
+`bar:beat`, `len` the length in beats and `vel` the velocity, as written in the compact entry. The routing fields `ch`, `bank`, `prog` and
+`tie` follow in that order (`tie` only after `prog`, as the ninth field); a mark (`pan=20`, `tie=1000000`, `pitchcurve=auto(...)`) comes last
+as `name=value`. Fields may come in any order before the marks. A note line in an `ample 1` song is the error AMP1147.
+
+The editors offer **Expand notes** on a notes line (the `+` in the gutter, or the quick actions: Alt+Enter, Ctrl+.) and **Collapse notes**
+inside the block (`-`). Collapsing gives the line back with one space between the notes; quoted notes come back without quotes (the same
+value in ample 2). Expanding more than 32 notes asks first (the limit is a setting of the editor). The editors also show a hint after each
+note (`A2 · 1 beat · v100`) and fold a notes line to a summary (`4 notes · G2–A2 · bars 1–2`); both are views and leave the text alone.
+
+### Expanded drum pattern
+
+From `ample 2` on, the `pattern` of a `drums` block can be written over several lines. It is the same pattern as the one-line form and builds the same:
+
+```ample
+drums beat {
+  pattern {
+    #      1    2    3    4
+    kick   x... .... x... ....  level -2 dB
+    snare  ....|x...|....|x...
+    hat    x.x.  x.x.  x.x.  x.x.  level -8dB  pan -10
+    clap   .... x... | .... x... ; rim ..x. .... ..x. ....  pan 20
+  }
+}
+```
+
+is `pattern kick:x.......x.......@l-2 snare:....x.......x... hat:x.x.x.x.x.x.x.x.@l-8,p-10 clap:....x.......x... rim:..x.......x.....@p20`.
+
+- A line is a voice: its name (no colon), its steps and its options. `;` starts another voice on the same line.
+- The steps are the steps of the one-line form (`x X o f r3-10 x7 x?30% < > _` and `.`), in groups. Spaces or one `|` between the groups have
+  no meaning; two or more `|` in a row are an error (`AMP1145`, the quick fix writes one).
+- The options are words after the steps: `level` (dB, the `l` of the one-line form), `pan` (`p`), `swing` (%, `s`), `tune` (st, `t`) and `muted`
+  (`m`). A unit may follow the number with or without a space (`-8 dB`, `-8dB`).
+- `#` starts a comment as everywhere; the header over the beats is a comment.
+- A line that cannot be read, an empty pattern and a pattern without its `}` are `AMP1146`; in an `ample 1` song `pattern { }` is `AMP1148`.
+- A grid that does not fill whole bars gets the same warning as the one-line form (`AMP2095`), on the line of its voice.
+- Voice lines of the drum helpers (`hat = every(1/8)`) stay lines of the block, next to `pattern { }`.
+- The editors expand the one-line form (a group per beat, the header, the options as words) and collapse it back to the same text. The beat
+  separator can be switched between spaces and `|`; the line keeps its length, so the header stays over its beats.
+
 ## Error recovery (normative)
 A conforming parser **never stops at the first error** and never throws on any input. Required behaviour:
 1. A line that is not any statement reports `AMP1100` and parsing continues with the next line.
@@ -187,14 +266,28 @@ A conforming parser **never stops at the first error** and never throws on any i
 The recovery corpus (`../../spec-tests/recovery/`) fixes the expected blocks and codes for broken inputs.
 
 ## Modules (use and module files)
-`use <module>[@version] as <name> { ... }` puts an instance of a reusable module into the song. The body gives the module's parameters (`name value`) and connects its inputs (`from block.output -> input`, where the last word is the **module's** input name). Other blocks read the instance like a block: `from intro.audio -> mix`, where `audio` is one of the module's outputs. The parser only checks the shape; the module is found and expanded when the song is built (`ample modules expand`, [07](07-references-and-modules.md)).
+`use <module>[@version] as <name> { ... }` puts an instance of a reusable module into the song. The body gives the module's parameters (`name value`) and connects its inputs (`from block.output -> input`, where the last word is the **module's** input name). Other blocks read the instance like a block: `from intro.audio -> audio`, where `audio` is one of the module's outputs. The parser only checks the shape; the module is found and expanded when the song is built (`ample modules expand`, [07](07-references-and-modules.md)).
 
 ## AMPLE versions
 `ample N` says which version of the language and of the built-in blocks a file was written for. It is a whole number that goes up only when a change could alter how an existing song sounds or reads; it is not the number of the program.
 
-- **In the composition line:** `composition "name" { ample 1  tempo 92  master-seed 424242 }`. A song that says nothing is read as the current version and gets the info `AMP1118` with a quick fix that adds it. A number this AMPLE does not know (`0`, or higher than it reads) is the error `AMP1119`.
+- **In the composition line:** `composition "name" { ample 2  tempo 92  master-seed 424242 }`. The current version is 2; new songs write it. A song that says nothing is read as AMPLE 1 and gets the warning `AMP1118`, whose quick fix migrates it (further fixes state `ample 1` or add `# ample-ignore AMP1118` above the composition line). A song that says `ample 1` gets the warning `AMP1133` the same way. Both are most likely a mistake; the song plays as before, and the warnings never fail `ample check`, also under `strict`. A number this AMPLE does not know (`0`, or higher than it reads) is the error `AMP1119`.
 - **In a definition, not in a song:** the definition of a built-in block (and of a component) says since which AMPLE version it reads the same (`"stableSince"` in the template, 1 when it says nothing). A song cannot claim that for its own blocks. When a block was changed after the version a song was written for, that block is shown read-only (with its migrated values) until the song is migrated.
-- **Never upgraded by itself:** an older song is carried to the current version in memory, step by step (`AmpleVersions.Upgrade`), and the text on disk only changes when its author migrates it. Every step must keep the sound: where a default or a name changed, the step writes the old value explicitly.
+- **Never upgraded by itself:** an older song plays as it always did. The build, Pulse, the live chain and the browser preview carry its blocks to the current version in memory, step by step (`AmpleVersions.ForBuild`); the text on disk only changes when its author migrates it. Every step keeps the sound: where a reading, a default or a name changed, the step writes the old meaning explicitly. A step changes values of parameters or adds parameters; it never moves or removes a line.
+- **Migrating:** `ample migrate <file>` shows the steps and the changed lines and writes them with `--write`; the editors offer the same as the quick fix "Migrate to ample 2" (`AMP1118` on a song without a version, `AMP1133` on every ample 1 song). Migrating writes those blocks in the new form and sets `ample 2`; the song sounds the same before and after.
+- **Modules and components:** a module or component file states its own version on a line of its own (`ample 2`); a file without it is ample 1. Its blocks are read in that version, whatever the version of the song that uses it, and migrating the song leaves the module file as it is. New module files are written with `ample 2`.
+- **From ample 1 to ample 2:** in a drum grid (`pattern`, `patterns` of `drums` and `drum-voice`) a digit right after `x`, `X`, `o` or `f` is the strength of that step in ample 2 (`x7` is one step at level 7). In ample 1 it is a step of its own, as in AMPLE 0.1.32 (`x7` is a hit and then a step at level 7). Migrating writes such a digit as `x` and the digit: `kick:x7..` becomes `kick:xx7..`. The step editors read and write a grid in the version of its song. Voice lines (`kick = euclid(5, 16)`) came after ample 1 and read the same in both versions.
+- **Humanize and quantize in other meters:** in ample 2 a moved note stays inside the song's bar (three beats in 3/4); in ample 1 it stays inside four beats, as in 0.1.32. The song's version decides it; migrating writes `meter ample-legacy-v0.1.32` into `midi-humanize` and `quantize` only when the song's bar is not four beats.
+- **Choice words:** in ample 2 every block refuses a word that a choice does not take (`AMP2104`, with the nearest word). In ample 1 such a word plays as in 0.1.32 (`direction inn` of a fade is `out`, `shape linear` is `lin`, an unknown `wave` of a synth is `saw`); a word 0.1.32 refused stays an error. Migrating writes the choice it was read as. The rules are in `spec/old-choices.json`.
+- **Steps of a bar in other meters:** a `drums` or `guitar` block without `steps` has four steps for every beat in ample 2 (12 in 3/4 and 6/8, as the grid above says). In ample 1 it had 16 in every meter (the template default); migrating writes `steps 16` into such a block of a song whose bar is not four beats, so the song sounds the same.
+- **Sampler and piano ties:** a sampler and a piano (built-in or a sample set) join the pieces of a note tied over a bar line in ample 2 (one strike); in ample 1 every piece strikes again, as in 0.1.32; the song's version decides it; migrating writes `ties restrike` only into a sampler or piano without `ties` that a note over a bar line can reach. A synth joins a tied piece that starts within two samples of the note's end in ample 2 (a note that starts off the beat holds), only on the exact sample in ample 1, and so does a tied slide (synth, sample set, gm, midi-render); migrating writes `ties ample-legacy-v0.1.32` into a synth, gm or midi-render that a note tied from after the first beat of its bar can reach (a note from the first beat ends exactly on the bar line), and `ties restrike` into a bass that a tie can reach (a sample-set bass with slides holds a tied note in ample 2). An arpeggiator takes a tied note as one held note in ample 2 (the run goes on over the bar line, every step is struck); in ample 1, and with `ties join`, the steps of a tied piece carry the tie, as in 0.1.32; migrating writes `ties join` into an arpeggiator that a tie can reach. A strum and a humanize leave the piece of a tied note with its note in ample 2 (the note is held); in ample 1, and with `ties restrike`, they move the piece like any other note, as in 0.1.32; migrating writes `ties restrike` into a strum or humanize that a tie can reach.
+- **Units:** a number takes the unit of its parameter or none (`-3` and `-3 dB`); a parameter without a unit takes the number alone. In ample 2 another unit is the error `AMP2113` (`pan 60 %`: write `pan 60`); in ample 1 it is the warning `AMP2099` and the unit is ignored. Migrating writes the number that was played (`pan 32`). A value that takes more than one kind of unit (a fade start in bars or seconds, a delay time in ms or a note value) reads a number without a unit in its first unit, with the warning `AMP2116` and a fix that writes it (`start 5 bars`). The import-audio `offset` also takes beats and its `crossfade` beats and bars (`offset 2 beats`, `crossfade 1 bar`).
+- **Text after a number:** in ample 2 a number is the whole value (`pan 20 30` is the error `AMP2114`); in ample 1 the rest is ignored (`AMP2115`). Options of sections follow the same unit and text rules. Migrating writes the number that was played.
+- **1.x ranges:** a compressor, chorus, gate or limiter without sections refuses a value outside its 1.x range in ample 2 (build error `AMP5351`); in ample 1 the value is cut to the nearest limit with the warning `AMP2021`, as in 0.1.32, and migrating writes that limit (`ratio 30` becomes `ratio 20`).
+- **Melody lengths:** a fraction after a melody note is a note value in ample 2 (`c4:1/8` is half a beat) and one beat in ample 1, as in 0.1.32; migrating writes `melody-lengths ample-legacy-v0.1.32` into a midi-clip whose melody has a fraction that is not one beat.
+- **Drum self choke:** a voice that names itself in `choke` (`crash:crash`) is cut by its own next hit in ample 2; in ample 1 a kit (a folder, a set, a kit of voices) skipped that name and the sound of 0.1.32 cut it; migrating leaves the self name out of the choke of a kit (`crash:crash,hat` becomes `crash:hat`).
+- **Drum kit:** a drums block without `kit` (and without `set`) plays `ample-circuit` in ample 2 (info `AMP1127`) and the sound of 0.1.32 in ample 1; migrating writes `kit ample-legacy-v0.1.32` into such a block.
+- **Kit names:** `ample-circuit`, `808` and `909` without a name play `classic` cymbals in ample 1 and `modern` ones in ample 2; migrating writes the name (`kit 808` becomes `kit 808 classic`, also in `fallback` and `map`).
 - **Files that import another file** keep that file's own number: a component imported with `use` is read as the version its own file states, never as the importing song's.
 
 ## Controls
@@ -244,9 +337,22 @@ The two forms may be mixed in one chain and nested inside each other, and both m
 
 A mistake in the head is one error at its place: a `(` that is never closed (`if (value > 5 {`), a `)` without a `(`, no condition at all (`if {`), empty parentheses (`else if () {`) or a missing `{`. In the process of a component these are `AMP2231`; a condition that is there but cannot be calculated (`if value > {`) is `AMP2232`, as before.
 
+## Take format
+
+`composition "song" { ample 2  takes float  tempo 120  master-seed 7 }`: the optional `takes float` asks for float takes. Without it every take is 16-bit, also
+under `ample 2`. With it the takes of `mixer`, `bus`, `volume` and a `synth` with sections are 32-bit float: no 16-bit step and no clipping between those
+blocks, the mixer and bus add in float without the soft knee, and the master rounds the float mix to 16 bits once with TPDF dither. A block that reads 16 bits
+reads a float take as the nearest step. Float takes are twice as large on disk. `takes float` needs `ample 2` (AMP1143); float is the only take format
+(AMP1142).
+
+## Strict
+
+`composition "song" { ample 2  strict on  tempo 120  master-seed 7 }`: the optional `strict on` makes every warning of the song an error; `strict off`
+keeps warnings as warnings, also in a project whose settings say `"strict": true`. See [08](08-diagnostics.md#check-directives-and-strict).
+
 ## Meter
 
-`composition "waltz" { ample 1  tempo 96  meter 3/4  master-seed 7 }`: the optional `meter` may stand anywhere in the braces (the settings come in any order; `ample fmt` writes ample, tempo, meter, master-seed). Without it a song is in 4/4. The top number is the beats of a bar (1 to 16), the bottom number the note that gets a beat (2, 4, 8 or 16); anything else is AMP1120 and the song stays in 4/4.
+`composition "waltz" { ample 2  tempo 96  meter 3/4  master-seed 7 }`: the optional `meter` may stand anywhere in the braces (the settings come in any order; `ample fmt` writes ample, takes, tempo, meter, master-seed). Without it a song is in 4/4. The top number is the beats of a bar (1 to 16), the bottom number the note that gets a beat (2, 4, 8 or 16); anything else is AMP1120 and the song stays in 4/4.
 
 What follows from it, for the whole song: a bar lasts `4 x top / bottom` quarter-note beats (3/4 and 6/8: three, 5/4: five, 7/8: three and a half); `at 3 for 2` still counts bars; the beat of a note (`bar:beat:length:pitch:velocity`) runs from 0 up to the beats of the bar; `1bar` in the note language is one such bar; the grid of a `drums` pattern and of a sequencer row is sixteenth notes, so a bar has 12 steps in 3/4 (a pattern of 16 characters is cut after 12 in a 3/4 song, write 12); `chords Am.F` shares a bar between two chords; a note value such as `1/16` stays a fraction of a whole note (four beats) in every meter; the tempo is quarter notes per minute in every meter, so 6/8 at 120 is a bar of three quarter notes (1.5 seconds).
 

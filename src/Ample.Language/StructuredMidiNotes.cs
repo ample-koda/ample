@@ -21,9 +21,16 @@ namespace Ample.Language;
 /// <param name="Cut">Low-pass cutoff of this note, 0 through 100 percent; 100 (no filter) when not written (PR06).</param>
 /// <param name="Slide">Whether this is a slide/porta note (PR08): 1 glides the previous note's voice to this pitch, 0 (default) does not.</param>
 /// <param name="Port">Portamento time into this note from the previous note of the clip, in milliseconds, 0 through 2000 (PR06).</param>
+/// <param name="X">Per-note expression X, 0 through 100 percent; 0 when not written (a mod source of the synth).</param>
+/// <param name="Y">Per-note expression Y, 0 through 100 percent; 0 when not written.</param>
+/// <param name="Pressure">Per-note pressure, 0 through 100 percent; 0 when not written.</param>
+/// <param name="Timbre">Per-note timbre, 0 through 100 percent; 50 (the middle, no change) when not written.</param>
+/// <param name="Gain">Level of this note in tenths of a dB, -240 through 120; 0 when not written.</param>
+/// <param name="Curves">The curve marks of this note as written (<c>;xcurve=auto(0:0,1:100)</c>, in the order of <see cref="NoteCurves.Lanes"/>), or empty.</param>
 /// <param name="Bend">Pitch bend of this note in cents, -2400 through 2400: a glide from its own pitch at the start to that much higher (or lower) at its end; 0 when not written.</param>
 public sealed record StructuredMidiNote(int Bar, int BeatMicrobeats, int LengthMicrobeats, int Pitch, int Velocity, int TicksPerQuarter, long BeatTicks, long LengthTicks, int Channel, int Bank, int Program, int TieId,
-    int Pan = 0, int Fine = 0, int Rel = -1, int Cut = 100, int Slide = 0, int Port = 0, int Bend = 0);
+    int Pan = 0, int Fine = 0, int Rel = -1, int Cut = 100, int Slide = 0, int Port = 0, int Bend = 0,
+    int X = 0, int Y = 0, int Pressure = 0, int Timbre = 50, int Gain = 0, string Curves = "");
 
 /// <summary>Parses and validates the space-separated structured MIDI note syntax.</summary>
 public static class StructuredMidiNotes
@@ -83,9 +90,14 @@ public static class StructuredMidiNotes
                 beat = checked((int)(beatTicks * MicrobeatsPerBeat / ticksPerQuarter));
                 length = checked((int)(lengthTicks * MicrobeatsPerBeat / ticksPerQuarter));
             }
-            int pan = 0, fine = 0, rel = -1, cut = 100, slide = 0, port = 0, bend = 0;
-            if (semicolon >= 0 && !TryExtensions(entry[(semicolon + 1)..], ref pan, ref fine, ref rel, ref cut, ref slide, ref port, ref bend, ref tieId)) return false;
-            parsed.Add(new StructuredMidiNote(bar, beat, length, pitch, velocity, ticksPerQuarter, beatTicks, lengthTicks, channel, bank, program, tieId, pan, fine, rel, cut, slide, port, bend));
+            int pan = 0, fine = 0, rel = -1, cut = 100, slide = 0, port = 0, bend = 0, x = 0, y = 0, pressure = 0, timbre = 50, gain = 0;
+            string curves = string.Empty;
+            if (semicolon >= 0 && !TryExtensions(
+                entry[(semicolon + 1)..], ref pan, ref fine, ref rel, ref cut, ref slide, ref port, ref bend, ref tieId, ref x, ref y, ref pressure, ref timbre, ref gain, ref curves))
+                return false;
+            parsed.Add(new StructuredMidiNote(
+                bar, beat, length, pitch, velocity, ticksPerQuarter, beatTicks, lengthTicks, channel, bank, program, tieId, pan, fine, rel, cut, slide, port, bend,
+                x, y, pressure, timbre, gain, curves));
         }
         notes = parsed;
         return true;
@@ -93,14 +105,23 @@ public static class StructuredMidiNotes
 
     /// <summary>Reads the `;key=value` extension pairs after a note entry (PR06). A known key with an out-of-range or non-integer value fails the whole
     /// entry (never repaired silently); an unknown key is accepted and ignored here (the JS lossless model is what keeps it byte-exact in the source text).</summary>
-    private static bool TryExtensions(string text, ref int pan, ref int fine, ref int rel, ref int cut, ref int slide, ref int port, ref int bend, ref int tieId)
+    private static bool TryExtensions(string text, ref int pan, ref int fine, ref int rel, ref int cut, ref int slide, ref int port, ref int bend, ref int tieId,
+        ref int x, ref int y, ref int pressure, ref int timbre, ref int gain, ref string curves)
     {
+        Dictionary<string, string> found = [];
         foreach (string pair in text.Split(';'))
         {
             int eq = pair.IndexOf('=');
             if (eq <= 0) return false;
             string key = pair[..eq];
-            bool isKnown = key is "pan" or "fine" or "rel" or "cut" or "slide" or "port" or "bend" or "tie";
+            if (NoteCurves.Lanes.FirstOrDefault(l => l.Key == key) is { Key: not null } lane)
+            {
+                if (found.ContainsKey(key) || !NoteCurves.TryParse(pair[(eq + 1)..], lane.Min, lane.Max, out _)) return false;
+                found[key] = pair;
+                continue;
+            }
+
+            bool isKnown = key is "pan" or "fine" or "rel" or "cut" or "slide" or "port" or "bend" or "tie" or "x" or "y" or "pressure" or "timbre" or "gain";
             if (!int.TryParse(pair[(eq + 1)..], NumberStyles.AllowLeadingSign, CultureInfo.InvariantCulture, out int value))
             {
                 if (isKnown) return false;
@@ -116,9 +137,16 @@ public static class StructuredMidiNotes
                 case "slide": if (value is < 0 or > 1) return false; slide = value; break;
                 case "port": if (value is < 0 or > 2000) return false; port = value; break;
                 case "bend": if (value is < -2400 or > 2400) return false; bend = value; break;
+                case "x": if (value is < 0 or > 100) return false; x = value; break;
+                case "y": if (value is < 0 or > 100) return false; y = value; break;
+                case "pressure": if (value is < 0 or > 100) return false; pressure = value; break;
+                case "timbre": if (value is < 0 or > 100) return false; timbre = value; break;
+                case "gain": if (value is < -240 or > 120) return false; gain = value; break;
                 default: break;   // unknown key: a valid integer value, just not one the engine reads
             }
         }
+
+        curves = string.Concat(NoteCurves.Lanes.Where(l => found.ContainsKey(l.Key)).Select(l => ";" + found[l.Key]));
         return true;
     }
 

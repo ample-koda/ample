@@ -1,4 +1,4 @@
-composition "trance" { ample 1  tempo 138  master-seed 138 }
+composition "trance" { ample 2  tempo 138  master-seed 138 }
 
 # TRANCE: uplifting trance, 72 bars at 138 BPM (2:05), made of custom components.
 #
@@ -224,5 +224,6 @@ koda.trance.master finish {
 }
 
 master out {
+  tail off
   from finish.audio -> audio
 }

@@ -168,7 +168,7 @@ internal static class BackupCommands
             {
                 try
                 {
-                    Ample.Language.SpecData spec = Ample.Docs.SpecRoot.Find(Directory.GetCurrentDirectory()).LoadSpecData();
+                    Ample.Language.SpecData spec = Ample.Docs.SpecRoot.Find().LoadSpecData();
                     Ample.Engine.Credits.CreditsService.Refresh(path, open.Manifest.Name, spec, Clock, null);
                 }
                 catch (Exception ex) when (ex is IOException or AmpleException or DirectoryNotFoundException or InvalidOperationException)

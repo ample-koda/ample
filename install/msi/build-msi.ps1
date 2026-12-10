@@ -42,7 +42,7 @@ try {
   $licenseText = (Get-Content -LiteralPath $License -Raw -Encoding utf8).TrimEnd()
   $rtf = '{\rtf1\ansi\deff0{\fonttbl{\f0\fswiss Segoe UI;}}\f0\fs18' + "`n" + (ConvertTo-Rtf $licenseText) + '\par\par' + "`n" +
     '{\b The General MIDI SoundFont} that this installer can fetch (MuseScore General) has its own licence (MIT) and is downloaded from its own source, checked against a fixed SHA-256.\par\par' + "`n" +
-    $(if ($StudioDir) { '{\b The native Studio} comes with libmp3lame.64.dll (LAME, LGPL-2.1) for the MP3 export: a separate file next to Ample.Stairway.exe that you may replace with another build of the same library. Its licence text is LICENSES/lgpl-2.1.txt in the install folder.\par\par' + "`n" } else { '' }) +
+    $(if ($StudioDir) { '{\b The native Studio} comes with libmp3lame.64.dll (LAME, LGPL-2.1) for the MP3 export: a separate file next to Ample.Serendipity.exe that you may replace with another build of the same library. Its licence text is LICENSES/lgpl-2.1.txt in the install folder.\par\par' + "`n" } else { '' }) +
     '{\b AMPLE is beta:} it works, and anything may still change, including the file formats, the sign-in and the server set-up.\par' + "`n}"
   [IO.File]::WriteAllText((Join-Path $stage 'license.rtf'), $rtf, (New-Object Text.ASCIIEncoding))
   $caOut = Join-Path $stage 'ca'
@@ -63,7 +63,7 @@ try {
   $hasNative = 0
   $studioSource = Join-Path $stage 'studio'
   if ($StudioDir) {
-    foreach ($need in 'Ample.Stairway.exe', 'libmp3lame.64.dll', 'NAudio.Lame.dll') {
+    foreach ($need in 'Ample.Serendipity.exe', 'libmp3lame.64.dll', 'NAudio.Lame.dll') {
       if (-not (Test-Path -LiteralPath (Join-Path $StudioDir $need))) { throw "$need was not found in '$StudioDir' (build it with install/msi/build-studio.ps1)." }
     }
     $studioRoot = (Resolve-Path -LiteralPath $StudioDir).Path.TrimEnd('\', '/')

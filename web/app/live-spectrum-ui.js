@@ -1,4 +1,4 @@
-// The before/after view of one block of the live chain: a log-frequency spectrum (before gray, after accent, peak hold) or a scope. Opened from a block chip of the live chain bar,
+// The before/after view of one block of the Fuse chain: a log-frequency spectrum (before gray, after accent, peak hold) or a scope. Opened from a block chip of the Fuse chain bar,
 // drawn by one requestAnimationFrame loop that runs only while the view is visible and the tab is shown. @ample:live-spectrum
 import { el } from './ui.js';
 import { chainSpectrum, chainScope, onChain } from './live-chain.js';

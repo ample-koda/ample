@@ -1,11 +1,16 @@
+import { unitNumber } from './unit-values.mjs';
 import { pause } from './yield-slice.mjs';
 import { barBeats } from './meter.mjs';
 import { cutoffAlpha } from './one-pole.mjs';
 import { panPoints } from './live-pan-auto.mjs';
 import { curveAt } from './clientside-control-curves.mjs';
+import { createFilter } from './voice-filters.mjs';
+import { curvePerSample, curveValueAt } from './curve-reader.mjs';
+
+/** How many samples share one drive, gain and vowel when they follow curves in the filter 2.0 (twin of AudioEffects.FilterCurveBlock). */
+export const FILTER_CURVE_BLOCK = 32;
 const number = (value, fallback, min, max) => {
-  const text = String(value ?? '').trim();
-  const parsed = Number.parseFloat(text.replace(/kHz/i, '')) * (/kHz/i.test(text) ? 1000 : 1);
+  const parsed = unitNumber(value, 'Hz', Number.NaN);
   return Math.max(min, Math.min(max, Number.isFinite(parsed) ? parsed : fallback));
 };
 const cyclesPerBar = { '1/1': 1, '1/2': 2, '1/4': 4, '1/8': 8, '1/16': 16, '1/32': 32, '1/4t': 6, '1/8t': 12, '1/16t': 24 };
@@ -23,12 +28,45 @@ export async function filterAudio(audio, params, tempo, firstBar, signal) {
     return points ? curveAt(points, Math.max(1, firstBar), barsamples, audio.channels[0]?.length || 0, (v) => Math.max(lo, Math.min(hi, v))) : null;
   };
   const cutoffs = perSample(params.cutoff, 20, 20000), resonances = perSample(params.resonance, 0, 100);
+  // curves step 5: the depth of the wobble, and the drive, gain and vowel of the filter 2.0, follow curves (read as the server's CurveReader)
+  const length = audio.channels[0]?.length || 0, curve = (name, lo, hi) => curvePerSample(params[name], barsamples, rate, Math.max(1, firstBar), length, lo, hi);
+  const depths = curve('lfo_depth', 0, 8), drives = curve('drive', 0, 100), gains = curve('gain', -24, 24), vowels = curve('vowel', 0, 4);
   if (!['sine', 'triangle', 'saw', 'square'].includes(shape)) throw new Error(`Unsupported filter LFO shape “${shape}”.`);
   const type = params.type || 'lowpass', highpass = type === 'highpass', kind = ['bandpass', 'notch'].includes(type) ? type : '';
   const passes = { 24: 2, 36: 3, 48: 4 }[String(params.slope ?? '12').trim()] || 1, channels = [];
   const automatedResonance = Array.isArray(params.resonance) || /^\s*(auto|lfo|env)\(/.test(String(params.resonance ?? ''));
   const resonance = automatedResonance ? 0 : number(String(params.resonance ?? '').replace('%', ''), 0, 0, 100), q = 10 ** (resonance * 0.18 / 20);
   let k = 1 / q;
+  // the cutoff of a sample: the written or automated cutoff, lifted by the LFO (the same law for 1.x and 2.0)
+  const cutoffAt = (i) => {
+    if (!(cycles > 0 && (depth > 0 || depths))) return cutoffs ? cutoffs[i] : base;
+    const phase = (((origin + i) / barsamples * cycles) % 1 + 1) % 1;
+    const wave = shape === 'triangle' ? phase < 0.5 ? phase * 2 : 2 - phase * 2
+      : shape === 'saw' ? phase : shape === 'square' ? phase < 0.5 ? 0 : 1 : 0.5 - 0.5 * Math.cos(2 * Math.PI * phase);
+    return Math.max(20, Math.min(20000, (cutoffs ? cutoffs[i] : base) * 2 ** (curveValueAt(depths, i, depth) * wave)));
+  };
+  const model = String(params.model ?? '').trim();
+  if (model) {
+    // the filter 2.0 (ID03): the filters of the voice engine (web/lib/voice-filters.mjs), as Effects.FilterTwo on the server
+    const spec = {
+      type, model, slope: Number.parseInt(String(params.slope ?? '12'), 10) || 12, resonance,
+      drive: number(String(params.drive ?? '').replace('%', ''), 0, 0, 100), gainDb: number(params.gain, 0, -24, 24), vowel: number(params.vowel, 0, 0, 4),
+    };
+    for (const source of audio.channels) {
+      const filter = createFilter(spec, rate), output = new Float32Array(source.length);
+      for (let start = 0; start < source.length; start += 65536) {
+        signal?.throwIfAborted();
+        const end = Math.min(source.length, start + 65536);
+        for (let i = start; i < end; i++) {
+          if ((drives || gains || vowels) && i % FILTER_CURVE_BLOCK === 0) filter.set(curveValueAt(drives, i, spec.drive), curveValueAt(gains, i, spec.gainDb), curveValueAt(vowels, i, spec.vowel));
+          output[i] = filter.process(source[i], cutoffAt(i), resonances ? resonances[i] : resonance);
+        }
+        await pause();
+      }
+      channels.push(output);
+    }
+    return { sampleRate: rate, channels };
+  }
   for (const source of audio.channels) {
     let input = source;
     for (let pass = 0; pass < passes; pass++) {
@@ -37,14 +75,8 @@ export async function filterAudio(audio, params, tempo, firstBar, signal) {
       signal?.throwIfAborted();
       const end = Math.min(source.length, start + 65536);
       for (let i = start; i < end; i++) {
-        let cutoff = cutoffs ? cutoffs[i] : base;
+        const cutoff = cutoffAt(i);
         if (resonances) k = 1 / 10 ** (resonances[i] * 0.18 / 20);
-        if (cycles > 0 && depth > 0) {
-          const phase = (((origin + i) / barsamples * cycles) % 1 + 1) % 1;
-          const wave = shape === 'triangle' ? phase < 0.5 ? phase * 2 : 2 - phase * 2
-            : shape === 'saw' ? phase : shape === 'square' ? phase < 0.5 ? 0 : 1 : 0.5 - 0.5 * Math.cos(2 * Math.PI * phase);
-          cutoff = Math.max(20, Math.min(20000, (cutoffs ? cutoffs[i] : base) * 2 ** (depth * wave)));
-        }
         if (resonance > 0 || resonances || kind || passes > 1) {
           // two-pole state-variable filter, the same as the server (resonance 0 keeps the two one-pole stages)
           const g = Math.tan(Math.PI * Math.min(cutoff, rate * 0.45) / rate), a1 = 1 / (1 + g * (g + k)), a2 = g * a1, a3 = g * a2;

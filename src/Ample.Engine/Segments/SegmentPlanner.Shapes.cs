@@ -1,0 +1,304 @@
+using System.Globalization;
+using System.Text;
+using Ample.Audio.Engine;
+using Ample.Audio.Streaming;
+using Ample.Engine.Engine;
+using Ample.Language;
+
+namespace Ample.Engine.Segments;
+
+internal sealed partial class SegmentPlanner
+{
+    /// <summary>Gets how many times a block's range was really made (a memoised fan-out range counts once), by block name.</summary>
+    public System.Collections.Concurrent.ConcurrentDictionary<string, int> Computed => shared.Stats.Computed;
+
+    // the blocks that two or more blocks read: a range of such a block is made once while one top-level range is planned
+    private readonly HashSet<string> fanOut;   // immutable once the planner is made: shared by every front without a lock
+
+    private static HashSet<string> FanOutOf(AmpleDocument doc) => [.. doc.Blocks.SelectMany(b => b.Froms.Where(f => !f.Disabled).Select(f => (Consumer: b.Name, f.Block))).Distinct()
+        .GroupBy(x => x.Block).Where(g => g.Count() >= 2).Select(g => g.Key)];
+
+    // the fan-out memo and the depth are the request's (PlanContext): two requests never see each other's ranges
+    private short[][] Compute(PlanContext ctx, string name, long a, long b)
+    {
+        ctx.Check();
+        if (fanOut.Contains(name) && ctx.FanMemo.TryGetValue((name, a, b), out short[][]? held)) return held;
+        if (ctx.Adaptive is null) Computed.AddOrUpdate(name, 1, static (_, n) => n + 1);   // Adaptive Live is counted on its own run
+        ctx.Depth++;
+        try
+        {
+            short[][] made = ComputeCore(ctx, name, a, b);
+            if (fanOut.Contains(name)) ctx.FanMemo[(name, a, b)] = made;
+            return made;
+        }
+        finally
+        {
+            if (--ctx.Depth == 0) ctx.FanMemo.Clear();   // the memo lives for one top-level range: a later range may be asked with other state
+        }
+    }
+
+    /// <summary>The key input of a compressor (its sidechain) or the voice of a talkbox (its modulator, read at the same frames as a key), or null.</summary>
+    internal static FromLine? KeyOf(BlockNode block) => block.Type switch
+    {
+        "compressor" => block.Froms.FirstOrDefault(f => !f.Disabled && f.Input == "key"),
+        "talkbox" => block.Froms.FirstOrDefault(f => !f.Disabled && f.Input == "modulator"),
+        _ => null,
+    };
+
+    // the key's frames [a, b) as two interleaved channels, `count` frames long: the same take frames as the sound that reaches the keyed twin;
+    // frames from `limit` on (the input's end) and from the key's own end are 0, as Build's keyed render reads them
+    internal int[]? KeyFrames(FromLine? key, long a, long b, int count, long limit) => KeyFrames(new PlanContext(), key, a, b, count, limit);
+
+    internal int[]? KeyFrames(PlanContext ctx, FromLine? key, long a, long b, int count, long limit)
+    {
+        if (key is null) return null;
+        short[][] heard = Range(ctx, key.Block, a, b);
+        long end = Math.Min(limit, Length(key.Block));
+        int[] y = new int[2 * count];
+        for (int f = 0; f < count; f++)
+        {
+            if (a + f >= end) break;
+            y[2 * f] = heard[0][f];
+            y[(2 * f) + 1] = heard[1][f];
+        }
+
+        return y;
+    }
+
+    // the bar where an input of a timeline block starts (BuildEngine.PlacedAt), in frames; 0 for an input that is padded to the song
+    private long PlacedShift(BlockNode owner, FromLine from)
+    {
+        int placed = BuildEngine.PlacedAt(doc, spec, owner, from);
+        return placed > 0 ? (long)(placed - 1) * Bar : 0;
+    }
+
+    /// <summary>
+    /// Build's <see cref="BuildEngine.InputShift"/> in frames, counted as <c>Shift</c> counts them (input frame = own frame - shift):
+    /// a placed effect that starts at another bar than its input reads its input from its own first bar and only over its own bars.
+    /// 0 for every other block. A shape whose inputs Build moves and the planner cannot follow (several inputs, a key, a time
+    /// mapping, a whole-take measure) is refused, not guessed.
+    /// </summary>
+    private long EffectShift(BlockNode block)
+    {
+        if (BlockTiming.IsTimeline(block) || StreamingInstruments.Types.Contains(block.Type)) return 0;
+        long shift = 0;
+        foreach (FromLine f in block.Froms.Where(f => !f.Disabled))
+        {
+            int bars = BuildEngine.InputShift(doc, spec, block, f);
+            if (bars == 0) continue;
+            bool plain = f.Input == "in" && KeyOf(block) is null
+                && block.Type is not ("crossfade" or "vocoder" or "reverse" or "convolution" or "follow");
+            if (!plain)
+            {
+                string what = $"a placed {block.Type} whose input '{f.Input}' starts at another bar";
+                throw new NotSupportedException($"{block.Name}: {what} is built, not live");
+            }
+            shift = -(long)bars * Bar;
+        }
+
+        return shift;
+    }
+
+    // the input of a shifted effect as Build gives it (BuildEngine.InputShift): cut at the effect's own end, silence from there;
+    // `first` is the own frame of heard[.][0]
+    private short[][] CutAtEnd(BlockNode block, short[][] heard, long first)
+    {
+        if (EffectShift(block) == 0) return heard;
+        long end = Length(block.Name), from = Math.Max(0, end - first);
+        if (from >= heard[0].LongLength) return heard;
+        // heard may be a memoised range of the input: never write into it
+        short[][] cut = [(short[])heard[0].Clone(), (short[])heard[1].Clone()];
+        for (int c = 0; c < 2; c++) Array.Clear(cut[c], (int)from, cut[c].Length - (int)from);
+        return cut;
+    }
+
+    /// <summary>What a block's input state is valid for: its one input (and key), or every input of a mixer with where it sits and the mixer's own values.</summary>
+    private string InputsIdentity(BlockNode block)
+    {
+        StringBuilder key = new();
+        if (IsSumming(block)) return MixIdentity(block, f => ChainIdentity(f.Block));
+
+        key.Append("\ninput=").Append(ChainIdentity(Input(block).Block));
+        if (KeyOf(block) is { } keyFrom) key.Append("\nkey=").Append(ChainIdentity(keyFrom.Block));
+        return key.ToString();
+    }
+
+    /// <summary>Whether the block sums or blends several inputs frame by frame, with no memory and no look-ahead (a mixer, a bus, a crossfade).</summary>
+    private static bool IsSumming(BlockNode block) => block.Type is "mixer" or "bus" or "crossfade";
+
+    // the shape the planner plays: no control on it, and only the inputs it knows (a mixer's in1..in16, a crossfade's a and b); anything else is refused, not guessed
+    private static void RefuseMixShape(BlockNode block)
+    {
+        if (block.Type == "crossfade")
+        {
+            if (block.ControlRefs.Count > 0) throw new NotSupportedException($"{block.Name}: the planner takes no control on a crossfade");
+            string[] known = ["a", "b"];
+            if (block.Froms.Any(f => !f.Disabled && !known.Contains(f.Input))) throw new NotSupportedException($"{block.Name}: a crossfade has only the inputs a and b");
+            return;
+        }
+
+        if (block.ControlRefs.Count > 0) throw new NotSupportedException($"{block.Name}: the planner takes no control on a mixer");
+        if (block.Type == "bus" && Automation.Is(block.Parameters.FirstOrDefault(p => p.Name == "gain")?.Value.Trim().Trim('"') ?? string.Empty))
+            throw new NotSupportedException($"{block.Name}: the planner takes no curve on the gain of a bus");
+        // a fader curve (auto, lfo, env) is read per song frame as Build reads it (MovingFader); a control on the fader is not
+        if (MixFader.Fixed(Text(block, "fader"), Text(block, "fader-curve")) is null && !FaderMoves(block))
+            throw new NotSupportedException($"{block.Name}: the planner takes no control on the fader");
+        foreach (FromLine f in block.Froms.Where(f => !f.Disabled)) MixLane(block, f);
+    }
+
+    private static string? Text(BlockNode block, string name) => block.Parameters.FirstOrDefault(p => p.Name == name)?.Value;
+
+    // the fader of a bus or mixer that moves along a curve, as Build's mixer reads it (Fader, at the song's samples per bar); null when it is fixed or a control
+    private Fader? MovingFader(BlockNode block) =>
+        FaderMoves(block) ? Fader.Of(FaderText(block), (Text(block, "fader-curve") ?? string.Empty).Trim().Trim('"'), Bar, Rate) : null;
+
+    private static bool FaderMoves(BlockNode block) => Automation.Is(FaderText(block));
+
+    private static string FaderText(BlockNode block) => (Text(block, "fader") ?? string.Empty).Trim().Trim('"').Trim();
+
+    // the lane number of a mixer input ("in3" is 3), or a refusal
+    private static int MixLane(BlockNode block, FromLine f)
+    {
+        if (!f.Input.StartsWith("in", StringComparison.Ordinal) || !int.TryParse(f.Input.AsSpan(2), NumberStyles.None, CultureInfo.InvariantCulture, out int k) || k is < 1 or > 16)
+        {
+            throw new NotSupportedException($"{block.Name}: the input '{f.Input}' is not one of the mixer's sound inputs");
+        }
+
+        return k;
+    }
+
+    // where an input is read: a mixer or bus input sits at its placement on the song's time, a crossfade reads both at the same frames (Mix and Crossfade below)
+    private long ReadShift(BlockNode owner, FromLine from) => owner.Type == "crossfade" ? 0 : PlacedShift(owner, from);
+
+    /// <summary>
+    /// Everything a summing block's output depends on apart from the sound of its inputs: the song-wide bus solo applied, its placed parts, every value, and each input with
+    /// its place; <paramref name="input"/> says what to record of each input (its chain identity for a state, its key over the span for a segment).
+    /// </summary>
+    private string MixIdentity(BlockNode block, Func<FromLine, string> input)
+    {
+        block = BuildEngine.ApplyBusSolo(block, doc);   // a bus muted by the song's solo has other state than the same bus alone
+        StringBuilder key = new();
+        foreach (Part part in block.Parts) key.Append("\npart=").Append(part.At).Append(':').Append(part.Length);   // a placed crossfade has its length from it
+        foreach (var p in block.Parameters.OrderBy(p => p.Name, StringComparer.Ordinal)) key.Append('\n').Append(p.Name).Append('=').Append(p.Value);
+        foreach (FromLine f in block.Froms.Where(f => !f.Disabled).OrderBy(f => f.Input, StringComparer.Ordinal))
+        {
+            key.Append("\nin:").Append(f.Input).Append('@').Append(PlacedShift(block, f)).Append('=').Append(input(f));
+        }
+
+        return key.ToString();
+    }
+
+    /// <summary>
+    /// Frames [a, b) of a mixer exactly as Build's mixer makes them: every input is read at its place on the song's time, scaled by its pan (a table) and gain (a
+    /// Q15 factor; muted, or not soloed while another is), added as <c>sample * gain / 32768</c> in 64 bits, and the sum is limited to 16 bits.
+    /// </summary>
+    private short[][] Mix(PlanContext ctx, BlockNode block, long a, long b)
+    {
+        block = BuildEngine.ApplyBusSolo(block, doc);   // the song-wide bus solo, by Build's own function (the mute on the built copy)
+        RefuseMixShape(block);
+        string? Text(string name) => block.Parameters.FirstOrDefault(p => p.Name == name)?.Value;
+        bool mono = Text("channels")?.Trim().Trim('"') == "mono";
+        bool bus = block.Type == "bus";
+        int busGain = bus && Text("mute")?.Trim().Trim('"') == "on" ? 0 : bus ? FixedAudio.GainFromCentiDb(Decibels.Hundredths(Text("gain"), 0)) : 0;
+        // a fixed fader (Fader, as Build) times the bus gain; a mixer has no gain, so the fader alone; a moving one is read per frame of the song below
+        Fader? moving = MovingFader(block);
+        int fader = moving is null ? MixFader.Fixed(Text("fader"), Text("fader-curve")) ?? 32768 : 32768;
+        bool scaled = bus || fader != 32768 || moving is not null;
+        if (scaled) busGain = (int)((long)(bus ? busGain : 32768) * fader / 32768);
+        string[] gains = (Text("gains") ?? "0 0 0 0").Trim('"').Split(' ', StringSplitOptions.RemoveEmptyEntries);
+        string[] pans = (Text("pan") ?? "c").Trim('"').Split(' ', StringSplitOptions.RemoveEmptyEntries);
+        string[] mutes = (Text("mutes") ?? string.Empty).Trim('"').Split(' ', StringSplitOptions.RemoveEmptyEntries);
+        string[] solos = (Text("solos") ?? string.Empty).Trim('"').Split(' ', StringSplitOptions.RemoveEmptyEntries);
+        bool On(string[] list, int k) => k - 1 < list.Length && list[k - 1].Equals("on", StringComparison.OrdinalIgnoreCase);
+        bool anySolo = Enumerable.Range(1, 16).Any(k => On(solos, k));
+        int PanOf(int k) => k - 1 < pans.Length
+            ? pans[k - 1].ToLowerInvariant() switch
+            {
+                "l" or "left" => -(PanTable.Range * 100),
+                "r" or "right" => PanTable.Range * 100,
+                "c" or "centre" or "center" => 0,
+                var text => Math.Clamp(Decibels.Hundredths(text, 0), -(PanTable.Range * 100), PanTable.Range * 100),
+            }
+            : 0;
+        int count = (int)(b - a);
+        long[][] sum = [new long[count], new long[count]];
+        FromLine[] lines = [.. block.Froms.Where(f => !f.Disabled)];
+        short[][][]? ahead = ctx.Adaptive is { Parallelism: > 1 } run && lines.Length > 1 ? AdaptiveInputs(ctx, run, block, lines, a, b) : null;   // the inputs are independent chains
+        for (int index = 0; index < lines.Length; index++)
+        {
+            FromLine f = lines[index];
+            int k = MixLane(block, f);
+            int db = k - 1 < gains.Length ? Decibels.Hundredths(gains[k - 1], 0) : 0;
+            int gain = On(mutes, k) || (anySolo && !On(solos, k)) ? 0 : FixedAudio.GainFromCentiDb(db);
+            int pan = PanOf(k);
+            int[] scale =
+            [
+                pan == 0 ? 32768 : (int)Math.Min(32768, (long)PanTable.LeftGainCenti(pan) * 32768 / PanTable.LeftGain(0)),
+                pan == 0 ? 32768 : (int)Math.Min(32768, (long)PanTable.RightGainCenti(pan) * 32768 / PanTable.RightGain(0)),
+            ];
+            long shift = ReadShift(block, f);
+            short[][] x = ahead is not null ? ahead[index] : Range(ctx, f.Block, a - shift, b - shift);
+            for (int c = 0; c < 2; c++)
+            {
+                for (int i = 0; i < count; i++) sum[c][i] += (long)PanTable.Apply(x[c][i], scale[c]) * gain / 32768;
+            }
+        }
+
+        if (scaled)
+        {
+            // after the sum, before the mean and the limiter, as Build; a moving fader is a gain per frame: the bus gain times the knob at that frame of the song
+            for (int i = 0; i < count; i++)
+            {
+                long g = moving is null ? busGain : (int)((long)busGain * moving.At(a + i) / 32768);
+                sum[0][i] = sum[0][i] * g / 32768;
+                sum[1][i] = sum[1][i] * g / 32768;
+            }
+        }
+
+        if (mono)
+        {
+            for (int i = 0; i < count; i++) sum[0][i] = (sum[0][i] + sum[1][i]) / 2;
+            sum[1] = sum[0];
+        }
+
+        return [[.. sum[0].Select(v => FixedAudio.Limit(v, true))], [.. sum[1].Select(v => FixedAudio.Limit(v, true))]];
+    }
+
+    // the length Build gives a crossfade (it is no timeline block): BuildEngine.EffectiveBars, the one definition
+    private int CrossfadeBars(BlockNode block) => BuildEngine.EffectiveBars(block, doc, _ => null, spec);
+
+    private long CrossfadeInputLength(BlockNode block, string port) =>
+        block.Froms.FirstOrDefault(f => !f.Disabled && f.Input == port) is { } from ? Length(from.Block) : 0;
+
+    /// <summary>
+    /// Frames [a, b) of a crossfade block as Build makes them: a fades out and b fades in (Fades.Amount at the absolute frames of the whole take), a
+    /// missing input or a frame past an input's end is silence, and the take is as long as the longest input or the song.
+    /// </summary>
+    private short[][] Crossfade(PlanContext ctx, BlockNode block, long a, long b)
+    {
+        RefuseMixShape(block);
+        string Value(string name) => block.Parameters.FirstOrDefault(p => p.Name == name)?.Value.Trim().Trim('"')
+            ?? (spec.Templates[block.Type].Parameters.GetValueOrDefault(name) ?? string.Empty);
+        long length = Length(block.Name);
+        int count = (int)(b - a);
+        short[][] first = Side("a"), second = Side("b");
+        short[][] Side(string port)
+        {
+            FromLine? from = block.Froms.FirstOrDefault(f => !f.Disabled && f.Input == port);
+            return from is null ? [new short[count], new short[count]] : Range(ctx, from.Block, a, b);
+        }
+
+        // the amounts of the whole take, as Build makes them; the range reads them at its absolute frames (an amount depends only on the frame)
+        FadeSpec Spec(bool fadeIn) => Fades.Parse(Fades.Expression(fadeIn, Value("start"), Value("length"), Value("shape")));
+        int[] outAmount = Fades.Amount(Spec(false), Rate, Bar, 1, checked((int)length));
+        int[] inAmount = Fades.Amount(Spec(true), Rate, Bar, 1, checked((int)length));
+        short[][] y = [new short[count], new short[count]];
+        for (int c = 0; c < 2; c++)
+        {
+            for (int i = 0; i < count; i++) y[c][i] = CrossfadeRenderer.Mix(first[c][i], outAmount[a + i], second[c][i], inAmount[a + i]);
+        }
+
+        return y;
+    }
+
+}

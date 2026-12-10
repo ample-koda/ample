@@ -1,4 +1,4 @@
-composition "mixed-dream-piano" { ample 1  tempo 100  master-seed 10 }
+composition "mixed-dream-piano" { ample 2  tempo 100  master-seed 10 }
 
 # A component with Notes in and Audio out: the piano is inside it. The melody goes in, sound comes out, and the next block reads that sound like any other.
 import "components/dream-piano.amplec"
@@ -13,5 +13,5 @@ koda.fx.dreamPiano voice at 1 for 2 {
 }
 
 limiter safety {
-  from voice.audio -> in
+  from voice.audio -> audio
 }

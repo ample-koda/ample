@@ -1,4 +1,4 @@
-composition "lo-fi" { ample 1  tempo 80  master-seed 80 }
+composition "lo-fi" { ample 2  tempo 80  master-seed 80 }
 
 # LO-FI: lo-fi chill, 44 bars at 80 BPM (2:12), made of custom components.
 #
@@ -169,5 +169,6 @@ koda.lofi.master finish {
 }
 
 master out {
+  tail off
   from finish.audio -> audio
 }

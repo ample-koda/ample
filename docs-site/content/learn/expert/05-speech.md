@@ -9,13 +9,14 @@ The `speech` block turns text into a voice. It needs no account, no download and
 There are three voices. `humanico` is the default and the one to start with. `retro` is an older, thinner voice that stays available. `flite` is a classic diphone voice that reads any English text. Pick one with `engine "retro"` or `engine "flite"`.
 
 {{amplet Speak a sentence}}
-composition "hello speech" { ample 1  tempo 120  master-seed 7 }
+composition "hello speech" { ample 2  tempo 120  master-seed 7 }
 
 speech voice at 1 for 1 {
   text "I am a robot."
 }
 
 master master {
+  tail off
   from voice.audio -> audio
 }
 {{/amplet}}
@@ -27,7 +28,7 @@ A new speech block in the Studio starts with this sentence, so it builds at once
 `flite` is a translation of Flite, the small speech synthesizer of Carnegie Mellon University, to C#, with its voice kal16 (a male American voice built from recordings of Alan W Black and Kevin Lenzo). It sounds closer to the text-to-speech of older systems than Humanico does, and it reads every word: numbers, dates, money and abbreviations are spoken, and a word it does not know is spelled out by letter-to-sound rules. A text of several sentences is spoken a sentence at a time. Like the other voices it needs no download and no internet, and the same song gives the same sound on every machine.
 
 {{amplet Speak with the Flite voice}}
-composition "flite speech" { ample 1  tempo 120  master-seed 7 }
+composition "flite speech" { ample 2  tempo 120  master-seed 7 }
 
 speech narrator at 1 for 2 {
   engine "flite"
@@ -35,6 +36,7 @@ speech narrator at 1 for 2 {
 }
 
 master master {
+  tail off
   from narrator.audio -> audio
 }
 {{/amplet}}
@@ -47,7 +49,7 @@ What you can set on a Flite block:
 - `lead_trim "on"` removes the quiet that the voice puts before its first word (about a fifth of a second), so a line starts on the beat. `pause_scale` from 0 to 4 scales the pauses between words (0 removes them, 2 doubles them). `brightness` from 0 to 12 dB lifts the high end of the 16 kHz voice.
 
 {{amplet A tighter Flite line}}
-composition "flite tight" { ample 1  tempo 120  master-seed 7 }
+composition "flite tight" { ample 2  tempo 120  master-seed 7 }
 
 speech narrator at 1 for 2 {
   engine "flite"
@@ -57,6 +59,7 @@ speech narrator at 1 for 2 {
 }
 
 master master {
+  tail off
   from narrator.audio -> audio
 }
 {{/amplet}}
@@ -69,7 +72,7 @@ Your own pronunciations and spelling (Flite only):
 The voice reads a list of letters that it cannot pronounce ("gpu", "usb") letter by letter by itself. Give such a word an entry in `lexicon` and it is said with your phones instead.
 
 {{amplet Own pronunciations}}
-composition "flite lexicon" { ample 1  tempo 120  master-seed 7 }
+composition "flite lexicon" { ample 2  tempo 120  master-seed 7 }
 
 speech narrator at 1 for 2 {
   engine "flite"
@@ -79,6 +82,7 @@ speech narrator at 1 for 2 {
 }
 
 master master {
+  tail off
   from narrator.audio -> audio
 }
 {{/amplet}}
@@ -94,7 +98,7 @@ Shaping single words in the text (Flite, text mode):
 The tags are not spoken and add no words. Tags may be nested. Write `&lt;`, `&gt;` and `&amp;` for the characters themselves; a `<` that is not followed by a letter or a slash is an ordinary character ("5 < 6"). In Live Preview the lit word is marked in the text as you wrote it, tags included. Tags work in text mode only: in words mode every word has its note.
 
 {{amplet Words that stand out}}
-composition "flite markup" { ample 1  tempo 120  master-seed 7 }
+composition "flite markup" { ample 2  tempo 120  master-seed 7 }
 
 speech narrator at 1 for 2 {
   engine "flite"
@@ -102,6 +106,7 @@ speech narrator at 1 for 2 {
 }
 
 master master {
+  tail off
   from narrator.audio -> audio
 }
 {{/amplet}}
@@ -130,13 +135,14 @@ Give the block `text` or `phonemes`, never both, and never an empty one. A line 
 Numbers and abbreviations are spoken as words. To control the pronunciation exactly, write phonemes: the CMU symbols, separated by spaces, with a stress digit on the vowels (0 none, 1 main, 2 second).
 
 {{amplet Exact pronunciation with phonemes}}
-composition "phonemes" { ample 1  tempo 120  master-seed 7 }
+composition "phonemes" { ample 2  tempo 120  master-seed 7 }
 
 speech voice at 1 for 1 {
   phonemes "HH AH0 L OW1  W ER1 L D"
 }
 
 master master {
+  tail off
   from voice.audio -> audio
 }
 {{/amplet}}
@@ -150,13 +156,14 @@ master master {
 In `words` mode the voice does not read a sentence: it says **one word per note**. Connect a Notes block (a MIDI clip, a melody) to the `notes` input. The first note says the first word, the second note the second word, and so on; the pitch of each note sets the pitch of its word. Chords are played in order of pitch; extra notes are silent, and a text with fewer words than the song has notes stops after its last word.
 
 {{amplet A word on every note}}
-composition "sing" { ample 1  tempo 100  master-seed 7 }
+composition "sing" { ample 2  tempo 100  master-seed 7 }
 
 midi-clip tune at 1 for 2 {
   notes "1:0:0.5:60:100 1:1:0.5:62:100 1:2:0.5:64:100 1:3:0.5:67:100"
 }
 
 speech voice at 1 for 2 {
+  tuning voice
   mode "words"
   text "Get down get funky"
   duration_policy "fit"
@@ -165,6 +172,7 @@ speech voice at 1 for 2 {
 }
 
 master master {
+  tail off
   from voice.audio -> audio
 }
 {{/amplet}}

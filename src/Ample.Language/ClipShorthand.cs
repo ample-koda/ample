@@ -61,20 +61,55 @@ public static class ClipShorthand
         return parts.Select((p, i) => (ChordTones(p), i * each, each));
     }
 
+    // a clip that does not say its length: a loop of N plays or until bar N makes it that long (both at most 512); `loop on` has no end of its own, so it repeats the
+    // melody to the melody's own length (MelodyBeats, trailing rests included), that is once, never up to int.MaxValue bars
+    private static int UnsaidBars(string melody, double beatsPerBar, ClipLoop? loop, bool legacyLengths) =>
+        loop is { Plays: int.MaxValue, Until: int.MaxValue } ? (int)Math.Max(1, Math.Ceiling(MelodyBeats(melody, legacyLengths) / beatsPerBar)) : int.MaxValue;
+
+    /// <summary>The value of the <c>melody-lengths</c> option that keeps the old reading of a fraction as a melody length (one beat), as AMPLE 0.1.32 and before.</summary>
+    public const string LegacyLengths = "ample-legacy-v0.1.32";
+
+    /// <summary>Whether the <c>melody-lengths</c> option of a clip asks for the old reading (<see cref="LegacyLengths"/>).</summary>
+    /// <param name="option">The text of the option, or null.</param>
+    public static bool IsLegacyLengths(string? option) => string.Equals((option ?? string.Empty).Trim().Trim('"').Trim(), LegacyLengths, StringComparison.Ordinal);
+
+    /// <summary>
+    /// The length word of a melody note (<c>c4:1/8</c>) in beats. A fraction is a note value, a part of a whole note:
+    /// 1/4 is one beat, 1/8 half a beat, 1/2 two, 3/8 one and a half; a plain number is beats.
+    /// A word that is not a positive number or fraction is one beat; with <paramref name="legacyLengths"/> a fraction is one beat as well (AMPLE 0.1.32 and before).
+    /// </summary>
+    /// <param name="word">The text after the first colon.</param>
+    /// <param name="legacyLengths">Read a fraction as one beat.</param>
+    public static double LengthBeats(string word, bool legacyLengths = false)
+    {
+        int slash = word.IndexOf('/', StringComparison.Ordinal);
+        if (slash > 0)
+        {
+            int top = 0, bottom = 0;
+            bool read = int.TryParse(word[..slash], NumberStyles.None, CultureInfo.InvariantCulture, out top)
+                && int.TryParse(word[(slash + 1)..], NumberStyles.None, CultureInfo.InvariantCulture, out bottom)
+                && top > 0 && bottom > 0;
+            return !read || legacyLengths ? 1 : 4.0 * top / bottom;
+        }
+
+        return double.TryParse(word, NumberStyles.Float, CultureInfo.InvariantCulture, out double b) && b > 0 ? b : 1;
+    }
+
     /// <summary>
     /// The notes a midi-clip written with <c>melody</c> or <c>chords</c> plays, as compact note text (<c>bar:beat:length:pitch:velocity</c>, bars of the clip from 1), the same notes
     /// the midi-clip renderer makes for a clip that is not placed: a melody wins over chords, a melody stops at the end of the clip, chords repeat bar by bar over the clip.
     /// <paramref name="bars"/> is the length of the clip in bars, or null when the clip does not say it (a melody then runs to its end, chords play their list once).
     /// Null when the clip has neither (a clip with notes is read as notes).
     /// </summary>
-    public static string? ClipNotes(string? melody, string? chords, int? bars, double beatsPerBar = 4.0)
+    public static string? ClipNotes(string? melody, string? chords, int? bars, double beatsPerBar = 4.0, ClipLoop? loop = null, bool legacyLengths = false)
     {
         static string N(double v) => v.ToString("0.######", CultureInfo.InvariantCulture);
         List<string> entries = [];
         string tune = (melody ?? string.Empty).Trim().Trim('"');
         if (tune.Length > 0)
         {
-            foreach ((int bar, int pitch, double beat, double beats, int velocity) in MelodyWithVelocity(tune, 1, bars ?? int.MaxValue, beatsPerBar))
+            int length = bars ?? UnsaidBars(tune, beatsPerBar, loop, legacyLengths);
+            foreach ((int bar, int pitch, double beat, double beats, int velocity) in MelodyLooped(tune, 1, length, beatsPerBar, loop, legacyLengths))
             {
                 entries.Add($"{bar}:{N(beat)}:{N(beats)}:{pitch}:{velocity}");
             }
@@ -82,10 +117,11 @@ public static class ClipShorthand
             return string.Join(' ', entries);
         }
 
-        List<string> list = [.. (chords ?? string.Empty).Trim().Trim('"').Split(' ', StringSplitOptions.RemoveEmptyEntries)];
+        List<string> list = ChordList(chords);
         if (list.Count == 0) return null;
         for (int bar = 1; bar <= (bars ?? list.Count); bar++)
         {
+            if (loop is not null && !loop.Value.Allows(bar - 1, list.Count)) continue;
             foreach ((int[] notes, double beat, double beats) in ChordsOfBar(list, bar, beatsPerBar))
             {
                 entries.AddRange(notes.Select(pitch => $"{bar}:{N(beat)}:{N(beats)}:{pitch}:96"));
@@ -95,14 +131,61 @@ public static class ClipShorthand
         return string.Join(' ', entries);
     }
 
+    /// <summary>
+    /// The melody of a clip with its <c>loop</c> option (<see cref="ClipLoop"/>): null plays it once, as before; otherwise it repeats from its own length in bars as the option
+    /// says, inside the clip.
+    /// </summary>
+    public static IEnumerable<(int Bar, int Pitch, double Beat, double Beats, int Velocity)> MelodyLooped(
+        string text, int firstBar, int barCount, double beatsPerBar, ClipLoop? loop, bool legacyLengths = false)
+    {
+        if (loop is null)
+        {
+            foreach (var note in MelodyWithVelocity(text, firstBar, barCount, beatsPerBar, legacyLengths)) yield return note;
+            yield break;
+        }
+
+        int period = (int)Math.Max(1, Math.Ceiling(MelodyBeats(text, legacyLengths) / beatsPerBar));
+        List<(int Bar, int Pitch, double Beat, double Beats, int Velocity)> one = [.. MelodyWithVelocity(text, firstBar, period, beatsPerBar, legacyLengths)];
+        for (int k = 0; k < loop.Value.Plays && (long)k * period < barCount && k * period < loop.Value.Until; k++)
+        {
+            foreach (var note in one)
+            {
+                int relative = note.Bar - firstBar + (k * period);
+                if (relative < barCount && relative < loop.Value.Until) yield return (note.Bar + (k * period), note.Pitch, note.Beat, note.Beats, note.Velocity);
+            }
+        }
+    }
+
+    /// <summary>
+    /// The chord symbols of a <c>chords</c> value, in order: the quotes around the value are not part of the first and last symbol (<c>"Am F G"</c> and <c>Am F G</c> are the same).
+    /// The one reading, for the renderer and the note pipeline.
+    /// </summary>
+    /// <param name="chords">The value of the option.</param>
+    /// <returns>The symbols.</returns>
+    public static List<string> ChordList(string? chords) => [.. (chords ?? string.Empty).Trim().Trim('"').Split(' ', StringSplitOptions.RemoveEmptyEntries)];
+
     /// <summary>Parses a melody such as <c>c4:1 d4:1 e4:2 r:1</c> (note name, optional # or b, octave, then beats; r is a rest, 1 beat when no length is given) into notes per bar. A note stops at the end of its bar.</summary>
-    public static IEnumerable<(int Bar, int Pitch, double Beat, double Beats)> Melody(string text, int firstBar, int barCount, double beatsPerBar = 4.0) =>
-        MelodyWithVelocity(text, firstBar, barCount, beatsPerBar).Select(n => (n.Bar, n.Pitch, n.Beat, n.Beats));
+    public static IEnumerable<(int Bar, int Pitch, double Beat, double Beats)> Melody(string text, int firstBar, int barCount, double beatsPerBar = 4.0, bool legacyLengths = false) =>
+        MelodyWithVelocity(text, firstBar, barCount, beatsPerBar, legacyLengths).Select(n => (n.Bar, n.Pitch, n.Beat, n.Beats));
+
+    /// <summary>Whether a melody has a length that the two readings read differently (<c>c4:1/8</c>: half a beat, or one beat with <see cref="LegacyLengths"/>).</summary>
+    /// <param name="text">The melody.</param>
+    /// <returns>True when a fraction is not one beat.</returns>
+    public static bool HasFractionLengths(string? text)
+    {
+        foreach (string token in (text ?? string.Empty).Trim().Trim('"').Split(' ', StringSplitOptions.RemoveEmptyEntries))
+        {
+            string[] parts = token.Split(':');
+            if (parts.Length > 1 && LengthBeats(parts[1]) != LengthBeats(parts[1], legacyLengths: true)) return true;
+        }
+
+        return false;
+    }
 
     /// <summary>
     /// The length of a melody in beats, rests included (a trailing rest is part of the melody: <c>c4:1 r:3</c> is 4 beats long). Dynamic markers and hairpins take no time. Not cut at a clip length.
     /// </summary>
-    public static double MelodyBeats(string text)
+    public static double MelodyBeats(string text, bool legacyLengths = false)
     {
         double at = 0;
         foreach (string token in (text ?? string.Empty).Trim().Trim('"').Split(' ', StringSplitOptions.RemoveEmptyEntries))
@@ -110,7 +193,7 @@ public static class ClipShorthand
             string[] parts = token.Split(':');
             string name = parts[0].ToLowerInvariant();
             if (parts.Length == 1 && (DynamicMarkers.ContainsKey(name) || name is "<" or ">")) continue;
-            at += parts.Length > 1 && double.TryParse(parts[1], NumberStyles.Float, CultureInfo.InvariantCulture, out double b) && b > 0 ? b : 1;
+            at += parts.Length > 1 ? LengthBeats(parts[1], legacyLengths) : 1;
         }
 
         return at;
@@ -120,7 +203,8 @@ public static class ClipShorthand
     public static readonly IReadOnlyDictionary<string, int> DynamicMarkers = new Dictionary<string, int>(StringComparer.Ordinal) { ["pp"] = 32, ["p"] = 48, ["mp"] = 64, ["mf"] = 80, ["f"] = 96, ["ff"] = 112 };
 
     /// <summary>Like <see cref="Melody"/>, with a MIDI velocity (1 to 127, default 96). A note can carry its own as a third field (<c>c4:1:110</c>); a marker word (<c>pp p mp mf f ff</c>, see <see cref="DynamicMarkers"/>) sets the velocity of the notes after it; <c>&lt;</c> (crescendo) or <c>&gt;</c> (decrescendo) ramps the notes after it, by their place in time, to the next marker word (to <c>ff</c> or <c>pp</c> at the end of the melody when none follows). A note with its own velocity is never changed by a marker. Markers take no time.</summary>
-    public static IEnumerable<(int Bar, int Pitch, double Beat, double Beats, int Velocity)> MelodyWithVelocity(string text, int firstBar, int barCount, double beatsPerBar = 4.0)
+    public static IEnumerable<(int Bar, int Pitch, double Beat, double Beats, int Velocity)> MelodyWithVelocity(
+        string text, int firstBar, int barCount, double beatsPerBar = 4.0, bool legacyLengths = false)
     {
         List<(int Bar, int Pitch, double Beat, double Beats, int Velocity)> result = [];
         List<double> starts = [];
@@ -164,7 +248,7 @@ public static class ClipShorthand
                 continue;
             }
 
-            double beats = parts.Length > 1 && double.TryParse(parts[1], NumberStyles.Float, CultureInfo.InvariantCulture, out double b) && b > 0 ? b : 1;
+            double beats = parts.Length > 1 ? LengthBeats(parts[1], legacyLengths) : 1;
             int barIndex = (int)(at / beatsPerBar);
             if (barIndex >= barCount)
             {
@@ -194,4 +278,72 @@ public static class ClipShorthand
         if (hairDir != 0) Resolve(hairDir > 0 ? 112 : 32, at);
         return result;
     }
+}
+
+/// <summary>
+/// The <c>loop</c> option of a midi-clip: <c>off</c> plays the written part once, <c>on</c> repeats it to the end of the clip, <c>N</c> plays it N times, <c>until N</c> repeats it up to
+/// the end of bar N of the clip. The part is the melody, the chord list or the notes (up to their last bar).
+/// Without the option a clip does what it always did: chords repeat, melody and notes play once.
+/// </summary>
+/// <param name="Plays">How many times the part plays (<see cref="int.MaxValue"/>: to the end).</param>
+/// <param name="Until">The first bar offset (0 based) that stays silent (<see cref="int.MaxValue"/>: none).</param>
+public readonly record struct ClipLoop(int Plays, int Until)
+{
+    /// <summary>Reads the option text; null or empty gives no loop and true, a text that is not <c>off</c>, <c>on</c>, a whole number from 1 to 512 or <c>until N</c> gives false.</summary>
+    /// <param name="text">The option text.</param>
+    /// <param name="loop">The loop, or null for none.</param>
+    public static bool TryParse(string? text, out ClipLoop? loop)
+    {
+        loop = null;
+        string t = (text ?? string.Empty).Trim().Trim('"').Trim().ToLowerInvariant();
+        if (t.Length == 0) return true;
+        if (t == "off") { loop = new ClipLoop(1, int.MaxValue); return true; }
+        if (t == "on") { loop = new ClipLoop(int.MaxValue, int.MaxValue); return true; }
+        string[] words = t.Split(' ', StringSplitOptions.RemoveEmptyEntries);
+        bool until = words.Length == 2 && words[0] == "until";
+        bool shaped = words.Length == 1 || until;
+        if (shaped && int.TryParse(words[^1], NumberStyles.None, CultureInfo.InvariantCulture, out int n) && n is >= 1 and <= 512)
+        {
+            loop = until ? new ClipLoop(int.MaxValue, n) : new ClipLoop(n, int.MaxValue);
+            return true;
+        }
+
+        return false;
+    }
+
+    /// <summary>
+    /// The notes of a clip with their <c>loop</c> applied: the part is the notes up to their last bar, it is copied as the loop says, and a note of a copy that falls outside the clip
+    /// (or after "until") is left out. The one rule for structured notes: the renderer and the note pipeline (NoteFlow) both call it, so what is heard is what other blocks read.
+    /// </summary>
+    /// <typeparam name="T">A note.</typeparam>
+    /// <typeparam name="TResult">What is made of a note in a copy.</typeparam>
+    /// <param name="notes">The notes of the clip (copy 0).</param>
+    /// <param name="barOf">The bar of a note counted from the start of the clip (0 based).</param>
+    /// <param name="barCount">The length of the clip in bars.</param>
+    /// <param name="make">Makes the note of a copy from the note, the copy number and the offset in bars.</param>
+    /// <param name="maxNotes">The most notes made (default: the pipeline cap); the copies stop there.</param>
+    /// <returns>The notes, copy by copy.</returns>
+    public IEnumerable<TResult> Apply<T, TResult>(IReadOnlyList<T> notes, Func<T, int> barOf, int barCount, Func<T, int, int, TResult> make, int maxNotes = NotePipeline.MaxEvents)
+    {
+        ArgumentNullException.ThrowIfNull(notes);
+        ArgumentNullException.ThrowIfNull(barOf);
+        ArgumentNullException.ThrowIfNull(make);
+        int period = notes.Count == 0 ? 1 : notes.Max(barOf) + 1;
+        int limit = Math.Min(barCount, Until);
+        int made = 0;
+        for (int copy = 0; copy < Plays && (long)copy * period < limit; copy++)
+        {
+            foreach (T note in notes)
+            {
+                if (barOf(note) + (copy * period) >= limit) continue;   // the first play stops at `until` too
+                if (made++ >= maxNotes) yield break;   // the pipeline's own cap (NotePipeline.MaxEvents)
+                yield return make(note, copy, copy * period);
+            }
+        }
+    }
+
+    /// <summary>Whether the bar at this offset from the start of the clip plays, for a part of <paramref name="length"/> bars.</summary>
+    /// <param name="offset">Bars since the start of the clip (0 based).</param>
+    /// <param name="length">Bars of the part.</param>
+    public bool Allows(int offset, int length) => offset < Until && (Plays == int.MaxValue || (long)offset < (long)length * Plays);
 }

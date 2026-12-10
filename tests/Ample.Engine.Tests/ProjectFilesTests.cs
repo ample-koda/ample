@@ -44,6 +44,7 @@ public sealed class ProjectFilesTests
         Assert.Empty(module.Problems);
         Assert.Equal("Groove-box", module.Name);
         Assert.Single(module.Outputs);
+        Assert.Equal(AmpleVersions.Current, module.Ample);   // a new module states the current version (V3 of the review of #2021)
     }
 
     [Fact]

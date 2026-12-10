@@ -1,0 +1,205 @@
+{
+  "id": "mda-epiano",
+  "title": "mda ePiano",
+  "category": "Instruments",
+  "class": "stable",
+  "version": "1.0",
+  "dynamic": false,
+  "pulse": {
+    "realtimeClass": [
+      "history"
+    ],
+    "note": "streaming twin (StreamingInstruments.Mda, the engine of the build); its state is saved at a bar (MdaStream.SaveState)"
+  },
+  "clientPreview": true,
+  "plugin": null,
+  "description": "The mda ePiano of Paul Kellett (MIT), a Rhodes-style electric piano ported sample for sample: looped waves at 32 kHz in three velocity layers, a soft overdrive, a treble shelf and an LFO for tremolo or autopan. Needs notes; gives stereo audio. The waves are built in: no sample set is needed. The defaults are the original's program \"Default\"; preset picks another.",
+  "inputs": [
+    {
+      "name": "notes",
+      "type": "midi",
+      "required": true
+    }
+  ],
+  "outputs": [
+    {
+      "name": "audio",
+      "type": "audio"
+    }
+  ],
+  "parameters": [
+    {
+      "name": "enabled",
+      "type": "text",
+      "default": "on",
+      "kind": "choice",
+      "options": [
+        "on",
+        "off"
+      ],
+      "doc": "Off makes silence."
+    },
+    {
+      "name": "preset",
+      "type": "text",
+      "default": "classic",
+      "kind": "choice",
+      "options": [
+        "classic",
+        "bright",
+        "mellow",
+        "autopan",
+        "tremolo"
+      ],
+      "doc": "A program of the original as the starting point; every knob the block writes itself wins over the preset. classic: the original's \"Default\". bright: hardness 100 %, treble 80 %, overdrive 50 %. mellow: hardness 0 %, treble 0 %. autopan: the LFO pans (modulation 25 %). tremolo: the LFO moves the level (modulation 75 %). mellow, autopan and tremolo have detune 24.6 %."
+    },
+    {
+      "name": "decay",
+      "type": "text",
+      "default": "50 %",
+      "kind": "number",
+      "unit": "%",
+      "min": 0,
+      "max": 100,
+      "doc": "Envelope Decay: how fast a held note dies away. Higher is longer."
+    },
+    {
+      "name": "release",
+      "type": "text",
+      "default": "50 %",
+      "kind": "number",
+      "unit": "%",
+      "min": 0,
+      "max": 100,
+      "doc": "Envelope Release: how fast a note dies after it ends. Higher is longer."
+    },
+    {
+      "name": "hardness",
+      "type": "text",
+      "default": "50 %",
+      "kind": "number",
+      "unit": "%",
+      "min": 0,
+      "max": 100,
+      "doc": "Hardness: plays the wave of a lower (harder) or higher (softer) key group, up to 6 keys either way; 50 % is the note's own group."
+    },
+    {
+      "name": "treble",
+      "type": "text",
+      "default": "50 %",
+      "kind": "number",
+      "unit": "%",
+      "min": 0,
+      "max": 100,
+      "doc": "Treble Boost: a shelf above 5 kHz (14 kHz above 50 %); 50 % is flat, 0 % cuts, 100 % boosts."
+    },
+    {
+      "name": "modulation",
+      "type": "text",
+      "default": "50 %",
+      "kind": "number",
+      "unit": "%",
+      "min": 0,
+      "max": 100,
+      "doc": "Modulation: the LFO depth; 50 % is none, below 50 % autopan (0 % is full), above 50 % tremolo (100 % is full)."
+    },
+    {
+      "name": "lfo-rate",
+      "type": "text",
+      "default": "65 %",
+      "kind": "number",
+      "unit": "%",
+      "min": 0,
+      "max": 100,
+      "doc": "LFO Rate: exp(6.22 x - 2.61) Hz, from 0.07 Hz at 0 % to 36.6 Hz at 100 %; 65 % is 4.2 Hz."
+    },
+    {
+      "name": "sensitivity",
+      "type": "text",
+      "default": "25 %",
+      "kind": "number",
+      "unit": "%",
+      "min": 0,
+      "max": 100,
+      "doc": "Velocity Sense: how much louder a harder touch is. The velocity also picks one of three recorded layers (above 48 and above 80)."
+    },
+    {
+      "name": "width",
+      "type": "text",
+      "default": "50 %",
+      "kind": "number",
+      "unit": "%",
+      "min": 0,
+      "max": 100,
+      "doc": "Stereo Width: the pan spread by note."
+    },
+    {
+      "name": "polyphony",
+      "type": "text",
+      "default": "50 %",
+      "kind": "number",
+      "unit": "%",
+      "min": 0,
+      "max": 100,
+      "doc": "Polyphony: 1 voice at 0 %, 32 at 100 % (16 at 50 %); the quietest voice is taken when more notes sound."
+    },
+    {
+      "name": "tune",
+      "type": "text",
+      "default": "0 cents",
+      "kind": "number",
+      "unit": "cents",
+      "min": -50,
+      "max": 50,
+      "doc": "Fine Tuning."
+    },
+    {
+      "name": "detune",
+      "type": "text",
+      "default": "14.6 %",
+      "kind": "number",
+      "unit": "%",
+      "min": 0,
+      "max": 100,
+      "doc": "Random Tuning: a fixed detune per note (the same every time), up to 50 cents at 100 %."
+    },
+    {
+      "name": "overdrive",
+      "type": "text",
+      "default": "0 %",
+      "kind": "number",
+      "unit": "%",
+      "min": 0,
+      "max": 100,
+      "doc": "Overdrive: a soft clip of the positive half of each voice; 100 % is the strongest."
+    },
+    {
+      "name": "rounding",
+      "type": "text",
+      "default": "truncate",
+      "kind": "choice",
+      "options": [
+        "truncate",
+        "nearest"
+      ],
+      "doc": "How the original's float values become whole numbers (the playback step, hardness, polyphony). truncate: as the C source. nearest: as builds that round to nearest."
+    },
+    {
+      "name": "gain",
+      "type": "text",
+      "default": "0 dB",
+      "kind": "number",
+      "unit": "dB",
+      "min": -36,
+      "max": 24,
+      "doc": "Output level. 0 dB is the level of the original plugin; a full chord can clip, so use -6 to -9 dB for chords."
+    }
+  ],
+  "innerGraph": null,
+  "status": "provisional",
+  "since": "1.0",
+  "example": "composition \"mda ePiano\" { ample 2  tempo 92  master-seed 1 }\n\nmidi-clip chords {\n  notes \"1:0:2:57:90 1:0:2:60:80 1:0:2:64:85 1:2:2:55:70 1:2:2:59:75 1:2:2:62:80\"\n  bars 2\n}\n\nmda-epiano keys {\n  from chords.notes -> notes\n  preset tremolo\n  gain -6 dB\n}\n\nmaster output {\n  from keys.audio -> audio\n}\n",
+  "needs": [],
+  "soundSource": true,
+  "strictChoices": true
+}

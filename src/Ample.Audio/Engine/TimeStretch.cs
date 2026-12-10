@@ -101,6 +101,9 @@ internal static class TimeStretch
         return y;
     }
 
+    /// <summary>Makes the sound a given number of samples long and keeps its pitch (the wsola grains).</summary>
+    internal static int[] ToLength(int[] x, int outputLength, int rate) => StretchWsola(x, outputLength, x.Length * 65536L / outputLength, rate);
+
     private static int[] Stretch(int[] x, int outputLength, long speedQ16, int rate)
     {
         int grain = Math.Max(64, rate / 20), hopOut = grain / 2;

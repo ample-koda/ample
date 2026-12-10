@@ -1,10 +1,10 @@
 [
   {
     "code": "AMP1118",
-    "severity": "info",
+    "severity": "warning",
     "line": 1,
     "col": 1,
     "endCol": 12,
-    "message": "The song does not say which AMPLE version it was written for: it is read as the current one (1)."
+    "message": "The song does not say which AMPLE version it was written for: it is read as AMPLE 1, most likely by mistake. Migrate to ample 2 (`ample migrate`), or add `# ample-ignore AMP1118` above the composition line to keep it on purpose."
   }
 ]

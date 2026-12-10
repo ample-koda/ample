@@ -1,0 +1,6 @@
+composition "demo" { ample 2  tempo 92  master-seed 1 }
+lint { L001 off L002 off }
+#ample-check: disabel AMP2021
+volume v {
+  gain 54 dB
+}

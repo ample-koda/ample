@@ -34,11 +34,11 @@ bass bass at 1 for 8 {
   from chords.notes -> notes
 }
 mixer mix {
-  from beat.audio -> in1
-  from bass.audio -> in2
+  from beat.audio -> audio1
+  from bass.audio -> audio2
 }
 master master {
-  from mix.mix -> mix
+  from mix.audio -> audio
 }
 ```
 
@@ -54,7 +54,7 @@ What you see is the **take** of each block: the audio that block made. It is sto
 
 ## Listen
 
-Press **Play**. The master block plays from the start. You can also press the small ▶ on any block to hear that block alone, which is a great way to find out what each part contributes.
+Press **Play**. The master block plays from the start. You can also press the small ▶ on any block to hear that block alone.
 
 > **Tip** The space bar plays and stops. Ctrl+B builds.
 

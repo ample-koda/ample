@@ -962,6 +962,7 @@ export async function build(only, range, intent, forceRender, options = {}) {
     const body = { path: S.path, buildId };
     if (only) body.only = only;
     if (range) body.range = range;
+    if (range && options.preRoll) body.preRoll = options.preRoll;   // a fast draft of the range (listen-segments.mjs rangeBuild)
     if (intent) body.intent = intent;
     if (forceRender === true) body.forceRender = true;
     if (options.separate) body.listen = true;   // the server leaves the song clock, the preview-build flag and the build statistics alone (plan/live-preview 6.2)

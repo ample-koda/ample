@@ -5,6 +5,11 @@
   "class": "stable",
   "version": "1.0",
   "dynamic": false,
+  "pulse": {
+    "realtimeClass": [
+      "history"
+    ]
+  },
   "livePreview": true,
   "clientPreview": true,
   "plugin": null,
@@ -45,7 +50,7 @@
         "tremolo",
         "autopan"
       ],
-      "doc": "tremolo moves the level; autopan moves the sound between left and right (a mono input becomes stereo)."
+      "doc": "tremolo moves the level; autopan moves the sound between left and right (a mono input becomes stereo; a stereo input keeps its sides, each side gets quieter in turn, see width and law)."
     },
     {
       "name": "rate",
@@ -54,9 +59,10 @@
       "kind": "number",
       "min": 0.05,
       "max": 40,
-      "doc": "How fast it moves, in cycles per second. Ignored when sync is not off.",
+      "doc": "How fast it moves, in cycles per second. Ignored when sync is not off. Can be a curve (auto, lfo, env), followed at every sample: the phase adds up the rate from the start of the song, so the pulse speeds up and slows down without a jump.",
       "unit": "Hz",
-      "step": 0.05
+      "step": 0.05,
+      "follows": "sample"
     },
     {
       "name": "sync",
@@ -69,9 +75,18 @@
         "1/2",
         "1/4",
         "1/8",
-        "1/16"
+        "1/16",
+        "1/32",
+        "1/2d",
+        "1/4d",
+        "1/8d",
+        "1/16d",
+        "1/2t",
+        "1/4t",
+        "1/8t",
+        "1/16t"
       ],
-      "doc": "Locks the rate to the tempo: one cycle per note value (1/4 is one per quarter note)."
+      "doc": "Locks the rate to the tempo: one cycle per note value (1/4 is one per quarter note, 1/8d a dotted eighth, 1/8t an eighth triplet), in any meter."
     },
     {
       "name": "depth",
@@ -80,8 +95,9 @@
       "kind": "number",
       "min": 0,
       "max": 100,
-      "doc": "How far it moves: 0 changes nothing, 100 goes to silence (tremolo) or fully to one side (autopan).",
-      "unit": "%"
+      "doc": "How far it moves: 0 changes nothing, 100 goes to silence (tremolo) or fully to one side (autopan). Can be a curve (auto, lfo, env), followed at every sample.",
+      "unit": "%",
+      "follows": "sample"
     },
     {
       "name": "shape",
@@ -92,9 +108,11 @@
         "sine",
         "triangle",
         "square",
+        "saw-up",
+        "saw-down",
         "gate"
       ],
-      "doc": "The shape of the movement. gate is a trance gate: the level follows the step pattern (see pattern) in time with the tempo, with a very short fade (2 ms) at every change so it does not click."
+      "doc": "The shape of the movement. sine starts in the middle and rises, triangle starts at its top, square is at its top for the first half of the cycle, saw-up rises from bottom to top and saw-down falls from top to bottom. The top is full level (tremolo) or the left side (autopan). gate is a trance gate: the level follows the step pattern (see pattern) in time with the tempo, with a very short fade (2 ms) at every change so it does not click."
     },
     {
       "name": "pattern",
@@ -109,8 +127,31 @@
       "kind": "number",
       "min": 0,
       "max": 360,
-      "doc": "Where in the cycle it starts.",
-      "unit": "deg"
+      "doc": "Where in the cycle it starts, counted from the start of the song (a build of a range has the phase of the whole song at that point). Can be a curve (auto, lfo, env), followed at every sample.",
+      "unit": "deg",
+      "follows": "sample"
+    },
+    {
+      "name": "law",
+      "type": "text",
+      "default": "linear",
+      "kind": "choice",
+      "options": [
+        "linear",
+        "equal-power"
+      ],
+      "doc": "Only for autopan: how the two sides share the sound. linear: the gains of the two sides add up to the same total over the cycle (at depth 100 each side is -6 dB in the middle). equal-power: the square root of the linear gains, so the power stays the same over the cycle (at depth 100 each side is -3 dB in the middle, the sine/cosine law); the sound does not dip in the middle."
+    },
+    {
+      "name": "width",
+      "type": "text",
+      "default": "100",
+      "kind": "number",
+      "min": 0,
+      "max": 100,
+      "unit": "%",
+      "follows": "sample",
+      "doc": "Only for autopan with a stereo input: the width of the input before it moves. 100 keeps it, 50 halves the difference between the sides, 0 sums it to mono first so the whole sound moves. A mono input does not change. Can be a curve (auto, lfo, env), followed at every sample."
     },
     {
       "name": "channels",
@@ -127,5 +168,5 @@
   "innerGraph": null,
   "status": "provisional",
   "since": "1.0",
-  "example": "composition \"Trance gate preview\" { ample 1  tempo 128  master-seed 17 }\n\nmidi-clip phrase {\n  chords Am F C G\n  bars 4\n}\n\nsynth pad {\n  wave saw\n  gain -12 dB\n  from phrase.notes -> notes\n}\n\ntremolo trance {\n  shape gate\n  sync 1/16\n  pattern \"xdx.bxdx.xdx.x\"\n  depth 100\n  from pad.audio -> audio\n}\n\nmaster master {\n  from trance.audio -> audio\n}\n"
+  "example": "composition \"Trance gate preview\" { ample 2  tempo 128  master-seed 17 }\n\nmidi-clip phrase {\n  chords Am F C G\n  bars 4\n}\n\nsynth pad {\n  wave saw\n  gain -12 dB\n  from phrase.notes -> notes\n}\n\ntremolo trance {\n  shape gate\n  sync 1/16\n  pattern \"xdx.bxdx.xdx.x\"\n  depth 100\n  from pad.audio -> audio\n}\n\nmaster master {\n  tail off\n  from trance.audio -> audio\n}\n"
 }

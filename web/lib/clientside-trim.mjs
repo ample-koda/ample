@@ -9,20 +9,33 @@ function fadeLength(text, length, rate) {
   return Math.min(length, Math.trunc(ms(t, 0) * rate / 1000));
 }
 
-export function trimAudio(audio, params) {
+import { curvePerSample } from './curve-reader.mjs';
+import { barBeats } from './meter.mjs';
+
+/** tempo and firstBar place a threshold curve (curves step 8) on the song's bars. */
+export function trimAudio(audio, params, tempo = 120, firstBar = 1) {
   const rate = audio.sampleRate, left = audio.channels[0], right = audio.channels[1] || left, stereo = audio.channels.length > 1;
   if (params.enabled === 'off') return { audio, report: '' };
   const thresholdDb = num(params.threshold, -45), amplitude = Math.min(32767, Math.max(1, Math.trunc(32768 * 10 ** (thresholdDb / 20))));
   const gapMs = Math.max(1, ms(params.gap, 400)), paddingMs = Math.max(0, ms(params.padding, 50)), mode = String(params.sections || 'warn').replace(/^"|"$/g, '');
   const perMs = Math.max(1, Math.trunc(rate / 1000)), count = Math.ceil(left.length / perMs), active = new Uint8Array(count);
-  for (let i = 0; i < left.length; i++) if (!active[Math.trunc(i / perMs)] && (Math.abs(Math.trunc(left[i] * 32768)) > amplitude || Math.abs(Math.trunc(right[i] * 32768)) > amplitude)) active[Math.trunc(i / perMs)] = 1;
+  const samplesPerBar = Math.floor(rate * (barBeats() * 60) / (Number(tempo) || 120));
+  const curve = curvePerSample(params.threshold, samplesPerBar, rate, firstBar, left.length, -90, -6);
+  let level = amplitude, lastCenti = null;
+  for (let i = 0; i < left.length; i++) {
+    if (curve) {
+      const centi = Math.round(curve[i] * 100);
+      if (centi !== lastCenti) { lastCenti = centi; level = Math.min(32767, Math.max(1, Math.trunc(32768 * 10 ** (centi / 2000)))); }
+    }
+    if (!active[Math.trunc(i / perMs)] && (Math.abs(Math.trunc(left[i] * 32768)) > level || Math.abs(Math.trunc(right[i] * 32768)) > level)) active[Math.trunc(i / perMs)] = 1;
+  }
   const sections = []; let start = -1, lastActive = -1;
   for (let k = 0; k < count; k++) {
     if (active[k]) { if (start < 0) start = k; lastActive = k; } else if (start >= 0 && k - lastActive >= gapMs) { sections.push([start, lastActive]); start = -1; }
   }
   if (start >= 0) sections.push([start, lastActive]);
   const seconds = (v) => (v / 1000).toFixed(2);
-  if (!sections.length) return { audio, report: `trim: no sound above ${Number(thresholdDb.toFixed(1))} dB in this recording, nothing was cut.` };
+  if (!sections.length) return { audio, report: `trim: no sound above ${curve ? 'the threshold curve' : Number(thresholdDb.toFixed(1)) + ' dB'} in this recording, nothing was cut.` };
   const [first, last] = mode === 'first' ? sections[0] : mode === 'last' ? sections[sections.length - 1] : [sections[0][0], sections[sections.length - 1][1]];
   const from = Math.max(0, first * perMs - paddingMs * perMs), to = Math.min(left.length, (last + 1) * perMs + paddingMs * perMs);
   const cut = audio.channels.map((c) => c.slice(from, to)), length = cut[0].length;

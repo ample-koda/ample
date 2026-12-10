@@ -1,6 +1,9 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { buildGuide, loadSources, parseGlossary, parsePage } from './build.mjs';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { buildGuide, expectedOutput, loadSources, parseGlossary, parsePage, staleFiles } from './build.mjs';
 import { inline, render, termMatcher } from './md.mjs';
 
 const terms = parseGlossary(`# Dictionary
@@ -97,4 +100,26 @@ test('the code of the guide uses the v1 block header: no stable@ or live@ tag (a
     for (const m of String(text).matchAll(/\b(?:stable|live)@\d+(?:\.\d+)*/g)) old.push(`${page.slug ?? page.file ?? '?'}: ${m[0]}`);
   }
   assert.deepEqual(old, []);
+});
+
+test('the check finds a built guide that is missing, extra, changed or stale, and ignores CRLF', () => {
+  const built = buildGuide(loadSources());
+  const out = fs.mkdtempSync(path.join(os.tmpdir(), 'guide-out-'));
+  try {
+    const want = expectedOutput(built);
+    for (const [name, bytes] of want) {
+      fs.mkdirSync(path.dirname(path.join(out, name)), { recursive: true });
+      fs.writeFileSync(path.join(out, name), bytes);
+    }
+    assert.deepEqual(staleFiles(built, out), []);
+    const page = [...want.keys()].find((n) => n.endsWith('.html'));
+    fs.writeFileSync(path.join(out, page), want.get(page).toString('utf8').replace(/\n/g, '\r\n'));
+    assert.deepEqual(staleFiles(built, out), [], 'CRLF line ends are the same page');
+    fs.appendFileSync(path.join(out, 'guide.css'), 'x');
+    fs.writeFileSync(path.join(out, 'img', 'extra.png'), 'x');
+    fs.rmSync(path.join(out, page));
+    assert.deepEqual(staleFiles(built, out), ['guide.css', 'img/extra.png', page].sort());
+  } finally {
+    fs.rmSync(out, { recursive: true, force: true });
+  }
 });

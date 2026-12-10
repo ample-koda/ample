@@ -147,23 +147,61 @@ export function loadSources(srcDir = SRC) {
   return { pages, terms, images, media };
 }
 
+// Every file docs/guide must hold, by path under docs/guide (forward slashes): the built pages, the assets, the media and the screenshots.
+export function expectedOutput(built, src = SRC) {
+  const files = new Map();
+  for (const [name, html] of built.files) files.set(name, Buffer.from(html, 'utf8'));
+  for (const asset of ['guide.css', 'guide.js']) files.set(asset, fs.readFileSync(path.join(src, 'assets', asset)));
+  const copy = (folder, keep) => {
+    const dir = path.join(src, folder);
+    if (!fs.existsSync(dir)) return;
+    for (const f of fs.readdirSync(dir).filter(keep).sort()) files.set(`${folder}/${f}`, fs.readFileSync(path.join(dir, f)));
+  };
+  copy('media', () => true);
+  if (built.stats.images) copy('img', (f) => f.endsWith('.png'));
+  return files;
+}
+
+function listFiles(dir, base = '') {
+  if (!fs.existsSync(dir)) return [];
+  return fs.readdirSync(dir, { withFileTypes: true }).flatMap((e) => (e.isDirectory()
+    ? listFiles(path.join(dir, e.name), `${base}${e.name}/`)
+    : [`${base}${e.name}`]));
+}
+
+// The files in docs/guide that are missing, extra or not what guide/ builds. Text files are compared without regard to CRLF/LF.
+export function staleFiles(built, out = OUT, src = SRC) {
+  const want = expectedOutput(built, src);
+  const isText = (name) => /\.(html|css|js)$/.test(name);
+  const text = (b) => b.toString("utf8").replace(/\r\n/g, "\n");
+  const same = (name, a, b) => (isText(name) ? text(a) === text(b) : a.equals(b));
+  const stale = [];
+  for (const [name, bytes] of want) {
+    const file = path.join(out, name);
+    if (!fs.existsSync(file) || !same(name, fs.readFileSync(file), bytes)) stale.push(name);
+  }
+  for (const name of listFiles(out)) if (!want.has(name)) stale.push(name);
+  return stale.sort();
+}
+
 function main() {
   const check = process.argv.includes('--check');
   const built = buildGuide(loadSources());
   for (const p of built.problems) console.log(`${p.level === 'error' ? 'ERROR' : 'warning'}: ${p.message}`);
   const errors = built.problems.filter((p) => p.level === 'error').length;
   if (check) {
-    console.log(`guide check: ${built.stats.pages} pages, ${built.stats.terms} terms, ${built.stats.images} screenshots, ${errors} error(s), ${built.problems.length - errors} warning(s)`);
-    process.exit(errors ? 1 : 0);
+    const stale = staleFiles(built);
+    for (const name of stale) console.log(`ERROR: docs/guide/${name} is missing, extra or not what guide/ builds (run npm run guide:build)`);
+    const total = errors + stale.length;
+    console.log(`guide check: ${built.stats.pages} pages, ${built.stats.terms} terms, ${built.stats.images} screenshots, ${total} error(s), ${built.problems.length - errors} warning(s)`);
+    process.exit(total ? 1 : 0);
   }
   if (errors) { console.log('Fix the errors above first.'); process.exit(1); }
   fs.rmSync(OUT, { recursive: true, force: true });
-  fs.mkdirSync(path.join(OUT, 'img'), { recursive: true });
-  for (const [name, html] of built.files) fs.writeFileSync(path.join(OUT, name), html);
-  for (const asset of ['guide.css', 'guide.js']) fs.copyFileSync(path.join(SRC, 'assets', asset), path.join(OUT, asset));
-  const mediaOut = path.join(SRC, 'media');
-  if (fs.existsSync(mediaOut)) { fs.mkdirSync(path.join(OUT, 'media'), { recursive: true }); for (const f of fs.readdirSync(mediaOut)) fs.copyFileSync(path.join(mediaOut, f), path.join(OUT, 'media', f)); }
-  for (const img of built.stats.images ? fs.readdirSync(path.join(SRC, 'img')).filter((f) => f.endsWith('.png')) : []) fs.copyFileSync(path.join(SRC, 'img', img), path.join(OUT, 'img', img));
+  for (const [name, bytes] of expectedOutput(built)) {
+    fs.mkdirSync(path.dirname(path.join(OUT, name)), { recursive: true });
+    fs.writeFileSync(path.join(OUT, name), bytes);
+  }
   console.log(`guide built: ${built.stats.pages} pages, ${built.stats.terms} terms, ${built.stats.images} screenshots -> docs/guide/`);
 }
 

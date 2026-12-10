@@ -78,6 +78,20 @@ export const RULES = [
     use: 'ProjectPath.Resolve(fs, root, path) (see TxImport.SafeDestination)',
   },
   {
+    id: 'stored-path-combined',
+    // a path stored as text (a bundle.json, a manifest) joined onto its folder: '..' or an absolute path in the file reads anywhere (finding 119)
+    pattern: /Path\.Combine\([^;]*\.(File|Path)\.Replace\(\s*'\/'/,
+    only: /(^|\/)src\//,
+    use: 'EngineFiles.Resolve(folder, path) (resolves, stays inside, no link out)',
+  },
+  {
+    id: 'private-folder-text-copy',
+    // a copy of the private-folder rule on the text drifts (backslashes, '.ample.', AMPLE~1 got through; finding 119)
+    pattern: /\.Any\(\s*\w+\s*=>[^;]*\.Equals\("\.ample"/,
+    only: /(^|\/)src\//,
+    use: 'ProjectPath.IsPrivate(path) or ProjectPath.IsPrivate(path, anyDepth: true)',
+  },
+  {
     id: 'plugin-from-project',
     // a plugin manifest names the program to run: only the installed folders count, never a folder inside a project
     pattern: /PluginHost\.Discover\([^;]*(?<![A-Za-z])(?:s\.Root|Root)\s*,\s*"plugins"/,
@@ -132,6 +146,13 @@ export const RULES = [
     pattern: /Guid\.TryParseExact\([^,]+,\s*"N"[^)]*\)(?![^;\n]*\.Length\s*!=\s*32)/,
     only: /(^|\/)(src|editors)\//,
     use: 'also check id.Length != 32 on the same line (a "N" id has exactly 32 characters)',
+  },
+  {
+    id: 'windows-message-box',
+    // plan/native-studio-dialogs.md SD3: the Windows message box is grey and unthemed; the Studio has one styled box
+    pattern: /\bMessageBox\.Show\(/,
+    only: /(^|\/)src\/Ample\.Serendipity\//,
+    use: 'StudioMessage.Ask, Confirm or Tell (only the crash handler may keep the Windows box, with "// security-ok: <reason>")',
   },
 ];
 

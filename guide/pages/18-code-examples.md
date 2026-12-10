@@ -41,10 +41,10 @@ bass bass {
   from chords.notes -> notes
 }
 mixer mix {
-  from bass.audio -> in1
+  from bass.audio -> audio1
 }
 master master {
-  from mix.mix -> mix
+  from mix.audio -> audio
 }
 ```
 
@@ -101,13 +101,13 @@ delay echo {
   time 375 ms
   feedback 35%
   mix 28%
-  from dull.out -> in
+  from dull.audio -> audio
 }
 reverb room {
   size 45%
   decay 50%
   mix 22%
-  from echo.out -> in
+  from echo.audio -> audio
 }
 ```
 
@@ -152,4 +152,4 @@ What it can complete, depending on where the cursor is:
 - **Check** in the Source view lists the problems of the text; lines with problems are underlined.
 - The complete examples of the project are in the folder `docs/examples`: a hello song, a remix, a lyrics song, an effects showcase, a drum map, fades, sections and a sequencer. Open one and read it from top to bottom.
 
-You can now read the text of a song. Ready for a whole one? Build a full band song in Make a song: Rooftop Light. To look up a word, use the dictionary.
+Build a full band song in Make a song: Rooftop Light. To look up a word, use the dictionary.

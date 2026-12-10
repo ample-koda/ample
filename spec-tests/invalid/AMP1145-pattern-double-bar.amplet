@@ -1,0 +1,7 @@
+composition "demo" { ample 2  tempo 92  master-seed 1 }
+drums d {
+  kit ample-circuit
+  pattern {
+    snare ....||x...|....|x...
+  }
+}

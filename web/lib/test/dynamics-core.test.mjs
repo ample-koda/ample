@@ -9,10 +9,11 @@ import { gateAudio as gateNow } from '../clientside-gate.mjs';
 import { limiterAudio as limiterNow } from '../clientside-limiter.mjs';
 import { deesserAudio as deesserNow } from '../clientside-deesser.mjs';
 import { dynamicsCore } from '../dynamics-core.mjs';
+import { sameChannels } from './sample-compare.mjs';
 
 const burst = (frames, seed) => { const out = new Float32Array(frames); let x = seed; for (let i = 0; i < frames; i++) { x = (x * 1664525 + 1013904223) >>> 0; out[i] = ((x / 2 ** 32) * 2 - 1) * (Math.floor(i / 7000) % 2 ? 1.3 : .02) * Math.sin(i / 3 + seed); } return out; };
 const audio = (rate) => ({ sampleRate: rate, channels: [burst(40000, 3), burst(40000, 4)] });
-const same = (a, b) => assert.deepEqual(a.channels.map((c) => [...c]), b.channels.map((c) => [...c]));
+const same = (a, b) => sameChannels(a.channels, b.channels);
 
 const cases = {
   gate: [gateAudio, gateNow, [{ threshold: '-30 dB', attack: '5 ms', hold: '40 ms', release: '100 ms' }, { threshold: '-60', attack: '1', hold: '0', release: '5' }]],

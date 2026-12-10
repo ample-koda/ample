@@ -1,0 +1,13 @@
+Freeverb - Free, studio-quality reverb SOURCE CODE in the public domain
+Written by Jezar at Dreampoint, June 2000 - http://www.dreampoint.co.uk
+
+The source files of Freeverb (revmodel.cpp, revmodel.hpp, comb.cpp, comb.hpp, allpass.cpp, allpass.hpp, tuning.h,
+denormals.h) each say: "This code is public domain".
+
+From the readme.txt of Freeverb:
+
+"Feel free to use the source code for Freeverb in any of your own products, whether they are also available for
+free, or even if they are commercial - I really don't mind. You may do with the code whatever you wish."
+
+"This software and source code is given away for free, without any warranties of any kind. It has been given away
+to the internet community as a free gift, so please treat it in the same spirit."

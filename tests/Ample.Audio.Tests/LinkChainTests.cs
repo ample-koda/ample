@@ -13,8 +13,26 @@ public sealed class LinkChainTests : IDisposable
 
     public void Dispose()
     {
-        foreach (string link in LinkWalk.FolderLinks(folder)) Directory.Delete(link);   // a link goes first, so the delete never enters it
-        Directory.Delete(folder, true);
+        foreach (string link in LinkWalk.FolderLinks(folder))
+        {
+            // a link goes first, so the delete never enters it; one that led through a link already removed points nowhere now (Linux) and goes with the recursive delete below
+            TryDeleteLink(link);
+        }
+
+        if (Directory.Exists(folder)) Directory.Delete(folder, true);
+    }
+
+    // a missing path is not an error: on Linux deleting an outer link removes what an inner link saw
+    private static void TryDeleteLink(string link)
+    {
+        try
+        {
+            if (Directory.Exists(link)) Directory.Delete(link);
+        }
+        catch (DirectoryNotFoundException)
+        {
+            // already gone with the link it went through
+        }
     }
 
     [Fact]

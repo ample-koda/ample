@@ -1,0 +1,260 @@
+{
+  "id": "mda-dx10",
+  "title": "mda DX10",
+  "category": "Instruments",
+  "class": "stable",
+  "version": "1.0",
+  "dynamic": false,
+  "pulse": {
+    "realtimeClass": [
+      "history"
+    ],
+    "note": "streaming twin (StreamingInstruments.Mda, the engine of the build); its state is saved at a bar (MdaStream.SaveState)"
+  },
+  "clientPreview": true,
+  "plugin": null,
+  "description": "The mda DX10 of Paul Kellett (MIT), a two-operator FM synthesizer ported sample for sample: a sine modulator with its own envelope bends the phase of a carrier, with vibrato. Eight voices, mono. Needs notes; gives audio. The 32 programs of the original (electric pianos, clav, organ, bells, brass, reeds, basses, drums) are its preset; the defaults are its first program, Bright E.Piano.",
+  "inputs": [
+    {
+      "name": "notes",
+      "type": "midi",
+      "required": true
+    }
+  ],
+  "outputs": [
+    {
+      "name": "audio",
+      "type": "audio"
+    }
+  ],
+  "parameters": [
+    {
+      "name": "enabled",
+      "type": "text",
+      "default": "on",
+      "kind": "choice",
+      "options": [
+        "on",
+        "off"
+      ],
+      "doc": "Off makes silence."
+    },
+    {
+      "name": "preset",
+      "type": "text",
+      "default": "bright-e-piano",
+      "kind": "choice",
+      "options": [
+        "bright-e-piano",
+        "jazz-e-piano",
+        "e-piano-pad",
+        "fuzzy-e-piano",
+        "soft-chimes",
+        "harpsichord",
+        "funk-clav",
+        "sitar",
+        "chiff-organ",
+        "tinkle",
+        "space-pad",
+        "koto",
+        "harp",
+        "jazz-guitar",
+        "steel-drum",
+        "log-drum",
+        "trumpet",
+        "horn",
+        "reed-1",
+        "reed-2",
+        "violin",
+        "chunky-bass",
+        "e-bass",
+        "clunk-bass",
+        "thick-bass",
+        "sine-bass",
+        "square-bass",
+        "upright-bass-1",
+        "upright-bass-2",
+        "harmonics",
+        "scratch",
+        "syn-tom"
+      ],
+      "doc": "One of the 32 programs of the original as the starting point (its own names: Bright E.Piano is bright-e-piano, Reed 1 is reed-1); every knob the block writes itself wins over the preset. The defaults shown for the knobs are those of bright-e-piano."
+    },
+    {
+      "name": "attack",
+      "type": "text",
+      "default": "0 %",
+      "kind": "number",
+      "unit": "%",
+      "min": 0,
+      "max": 100,
+      "doc": "Attack of the carrier (the sound you hear): 0 % is instant, higher is slower."
+    },
+    {
+      "name": "decay",
+      "type": "text",
+      "default": "65 %",
+      "kind": "number",
+      "unit": "%",
+      "min": 0,
+      "max": 100,
+      "doc": "Decay of the carrier: how long a held note lasts. Above 98 % a held note does not die away (an organ)."
+    },
+    {
+      "name": "release",
+      "type": "text",
+      "default": "44.1 %",
+      "kind": "number",
+      "unit": "%",
+      "min": 0,
+      "max": 100,
+      "doc": "Release of the carrier: how long a note rings after it ends. Higher is longer."
+    },
+    {
+      "name": "coarse",
+      "type": "text",
+      "default": "84.2 %",
+      "kind": "number",
+      "unit": "%",
+      "min": 0,
+      "max": 100,
+      "doc": "Coarse ratio of the modulator to the carrier: the whole part of the ratio, floor(40.1 x value squared), 0 to 40."
+    },
+    {
+      "name": "fine",
+      "type": "text",
+      "default": "32.9 %",
+      "kind": "number",
+      "unit": "%",
+      "min": 0,
+      "max": 100,
+      "doc": "Fine ratio: below 50 % a small detune of the ratio (up to +0.05); from 50 % the steps 1/4, 1/3, 1/2, 2/3 and 3/4 are added to it."
+    },
+    {
+      "name": "mod-init",
+      "type": "text",
+      "default": "23 %",
+      "kind": "number",
+      "unit": "%",
+      "min": 0,
+      "max": 100,
+      "doc": "Modulator level at the start of a note: how bright the attack is."
+    },
+    {
+      "name": "mod-decay",
+      "type": "text",
+      "default": "80 %",
+      "kind": "number",
+      "unit": "%",
+      "min": 0,
+      "max": 100,
+      "doc": "How fast the modulator level moves from its start to its sustain level. Higher is slower."
+    },
+    {
+      "name": "mod-sustain",
+      "type": "text",
+      "default": "5 %",
+      "kind": "number",
+      "unit": "%",
+      "min": 0,
+      "max": 100,
+      "doc": "Modulator level while the note is held: how bright the held sound is."
+    },
+    {
+      "name": "mod-release",
+      "type": "text",
+      "default": "80 %",
+      "kind": "number",
+      "unit": "%",
+      "min": 0,
+      "max": 100,
+      "doc": "How fast the modulator level falls after the note ends. Higher is slower."
+    },
+    {
+      "name": "mod-velocity",
+      "type": "text",
+      "default": "90 %",
+      "kind": "number",
+      "unit": "%",
+      "min": 0,
+      "max": 100,
+      "doc": "How much the velocity changes the modulator level (brightness). 50 % is the original's middle."
+    },
+    {
+      "name": "vibrato",
+      "type": "text",
+      "default": "0 %",
+      "kind": "number",
+      "unit": "%",
+      "min": 0,
+      "max": 100,
+      "doc": "Depth of the vibrato from the sine LFO."
+    },
+    {
+      "name": "octave",
+      "type": "text",
+      "default": "0",
+      "kind": "number",
+      "min": -3,
+      "max": 3,
+      "doc": "Octave shift, -3 to 3 whole octaves."
+    },
+    {
+      "name": "tune",
+      "type": "text",
+      "default": "0 cents",
+      "kind": "number",
+      "unit": "cents",
+      "min": -100,
+      "max": 100,
+      "doc": "Fine tuning in cents, -100 to 100."
+    },
+    {
+      "name": "waveform",
+      "type": "text",
+      "default": "44.7 %",
+      "kind": "number",
+      "unit": "%",
+      "min": 0,
+      "max": 100,
+      "doc": "Shape of the carrier: 0 % is close to a sine, higher is richer and the level is turned down to match."
+    },
+    {
+      "name": "mod-thru",
+      "type": "text",
+      "default": "0 %",
+      "kind": "number",
+      "unit": "%",
+      "min": 0,
+      "max": 100,
+      "doc": "How much of the modulator itself is mixed into the output."
+    },
+    {
+      "name": "lfo-rate",
+      "type": "text",
+      "default": "41.4 %",
+      "kind": "number",
+      "unit": "%",
+      "min": 0,
+      "max": 100,
+      "doc": "Rate of the vibrato LFO: 25 x value squared Hz (41.4 % is about 4.3 Hz)."
+    },
+    {
+      "name": "gain",
+      "type": "text",
+      "default": "0 dB",
+      "kind": "number",
+      "unit": "dB",
+      "min": -36,
+      "max": 24,
+      "doc": "Output level. 0 dB is the level of the original plugin; eight loud voices can clip, so use -6 dB for full chords."
+    }
+  ],
+  "innerGraph": null,
+  "status": "provisional",
+  "since": "1.0",
+  "example": "composition \"mda DX10\" { ample 2  tempo 100  master-seed 1 }\n\nmidi-clip chords {\n  notes \"1:0:2:57:90 1:0:2:60:80 1:0:2:64:85 1:2:2:55:70 1:2:2:59:75 1:2:2:62:80\"\n  bars 2\n}\n\nmda-dx10 keys {\n  from chords.notes -> notes\n  preset jazz-e-piano\n  gain -6 dB\n}\n\nmaster output {\n  from keys.audio -> audio\n}\n",
+  "needs": [],
+  "soundSource": true,
+  "strictChoices": true
+}

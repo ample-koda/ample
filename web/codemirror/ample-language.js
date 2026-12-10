@@ -1,9 +1,9 @@
 import { StreamLanguage, HighlightStyle, forceParsing, indentUnit, syntaxHighlighting, syntaxTreeAvailable } from '@codemirror/language';
 import { tags, Tag } from '@lezer/highlight';
 import { EditorState, Compartment, StateEffect, StateField } from '@codemirror/state';
-import { defaultKeymap, history, historyKeymap, indentWithTab } from '@codemirror/commands';
+import { defaultKeymap, history, historyKeymap, indentMore, indentWithTab, undo } from '@codemirror/commands';
 import { highlightSelectionMatches, search, searchKeymap } from '@codemirror/search';
-import { Decoration, EditorView, GutterMarker, gutter, keymap } from '@codemirror/view';
+import { Decoration, EditorView, GutterMarker, WidgetType, gutter, keymap } from '@codemirror/view';
 import tokens from '../../spec/tokens.json';
 import { NOTE_SIGNATURES, NOTE_TYPES } from '../lib/note-catalog.mjs';
 
@@ -98,7 +98,7 @@ const ampleWordTag = Tag.define();
 const ampleMode = StreamLanguage.define({
   name: 'ample',
   tokenTable: { 'ample-word': ampleWordTag },
-  startState: () => ({ inComment: false, depth: 0, exprLine: false, prev: 'op', afterDot: false, afterPipe: false, pendingUnit: false, declName: false, inBlock: false, header: false, expectName: false, lineStart: true, lineHasToken: false, patternLine: false, expectValue: false, connectionStage: '' }),
+  startState: () => ({ inComment: false, depth: 0, exprLine: false, prev: 'op', afterDot: false, afterPipe: false, pendingUnit: false, declName: false, inBlock: false, blockDepth: 0, header: false, expectName: false, lineStart: true, lineHasToken: false, patternLine: false, expectValue: false, connectionStage: '' }),
   blankLine: (state) => { state.lineStart = true; state.lineHasToken = false; state.patternLine = false; state.expectValue = false; state.connectionStage = ''; },
   token(stream, state) {
     if (state.inComment) return blockComment(stream, state);
@@ -129,8 +129,9 @@ const ampleMode = StreamLanguage.define({
     if (stream.match('->')) { state.connectionStage = 'input'; state.lineStart = false; state.lineHasToken = true; return 'operator'; }
     if (stream.match(/[{}.,@]/)) {
       const punctuation = stream.current();
-      if (punctuation === '{') state.inBlock = true;
-      if (punctuation === '}') state.inBlock = false;
+      // a section inside a block (plan instrument-depth D1) has braces of its own: the block ends with the brace that closes it, not with the first }
+      if (punctuation === '{') { state.blockDepth = (state.blockDepth || 0) + 1; state.inBlock = true; }
+      if (punctuation === '}') { state.blockDepth = Math.max(0, (state.blockDepth || 0) - 1); state.inBlock = state.blockDepth > 0; }
       if (punctuation === '.' && state.connectionStage === 'source-dot') state.connectionStage = 'port';
       state.lineStart = false; state.lineHasToken = true;
       return 'punctuation';
@@ -144,7 +145,7 @@ const ampleMode = StreamLanguage.define({
       else if (state.lineStart && COMPONENT_WORDS.has(word) && COMPONENT_LINE.test(stream.string)) { style = 'keyword'; }
       else if (!state.lineStart && COMPONENT_WORDS.has(word) && /^\s*component\s/.test(stream.string)) style = 'keyword';   // version, current, deprecated after the name
       else if (state.lineStart) {
-        if (blockHeader.exec(stream.string)?.[1] === word) { style = 'typeName'; state.header = true; state.expectName = true; }
+        if (!state.blockDepth && blockHeader.exec(stream.string)?.[1] === word) { style = 'typeName'; state.header = true; state.expectName = true; }
         else if (keywordSet.has(word)) { style = 'keyword'; if (word === 'from') state.connectionStage = 'source'; }
         else if (state.inBlock) style = 'propertyName';
       } else if (state.connectionStage === 'source') { style = 'variableName'; state.connectionStage = 'source-dot'; }
@@ -226,19 +227,132 @@ const lineGutter = (mirror) => gutter({
   domEventHandlers: { mousedown: (view, line) => { mirror.onGutterClick?.(view.state.doc.lineAt(line.from).number - 1); return false; } },
 });
 
+// The compact form of the same column (Remix on a phone): the number alone, right-aligned in a column as wide as the longest number (two digits at least),
+// and the mark of a problem as a small dot in front of it (class ag-<kind>), so the number never moves.
+class CompactLabel extends GutterMarker {
+  constructor(number, kind) { super(); this.number = number; this.kind = kind; }
+  eq(other) { return other.number === this.number && other.kind === this.kind; }
+  toDOM() {
+    const box = document.createElement('span');
+    const dot = document.createElement('span');
+    dot.className = `cm-ample-dot ag-${this.kind}`;
+    const number = document.createElement('span');
+    number.className = 'cm-ample-num';
+    number.textContent = this.number;
+    box.append(dot, number);
+    return box;
+  }
+}
+const digitsOf = (lines) => '9'.repeat(Math.max(2, String(lines).length));
+const compactLineGutter = (mirror) => gutter({
+  class: 'cm-ample-gutter cm-ample-gutter-compact',
+  lineMarker(view, line) {
+    const n = view.state.doc.lineAt(line.from).number, g = view.state.field(gutterField);
+    return new CompactLabel(String(n), g.notes.includes(n) ? 'note' : g.marks[n] || 'plain');
+  },
+  lineMarkerChange: (update) => update.docChanged || update.transactions.some((tr) => tr.effects.some((effect) => effect.is(setGutter))),
+  initialSpacer: (view) => new CompactLabel(digitsOf(view.state.doc.lines), 'plain'),
+  updateSpacer: (spacer, update) => (spacer.number.length === digitsOf(update.state.doc.lines).length ? spacer : new CompactLabel(digitsOf(update.state.doc.lines), 'plain')),
+  domEventHandlers: { mousedown: (view, line) => { mirror.onGutterClick?.(view.state.doc.lineAt(line.from).number - 1); return false; } },
+});
+
+// The note view of the page (web/app/note-view.js): hint chips after notes, folded notes lines and the action controls of a line. View only: the
+// text is never changed by these; a click is handed to the page (mirror.onFoldClick, mirror.onLineControl).
+const setNoteView = StateEffect.define();
+class HintWidget extends WidgetType {
+  constructor(text) { super(); this.text = text; }
+  eq(other) { return other.text === this.text; }
+  // the text is drawn by the style (::after), so it is not part of the text that is selected, copied or read as the line
+  toDOM() { const span = document.createElement('span'); span.className = 'cm-ample-hint'; span.dataset.hint = this.text; return span; }
+  ignoreEvent() { return false; }
+}
+class FoldWidget extends WidgetType {
+  constructor(text, line, mirror) { super(); this.text = text; this.line = line; this.mirror = mirror; }
+  eq(other) { return other.text === this.text && other.line === this.line; }
+  toDOM() {
+    const span = document.createElement('span');
+    span.className = 'cm-ample-fold';
+    span.textContent = this.text;
+    span.title = 'Unfold line';
+    span.setAttribute('role', 'button');
+    span.onmousedown = (event) => { event.preventDefault(); this.mirror.onFoldClick?.(this.line); };
+    return span;
+  }
+  ignoreEvent() { return true; }
+}
+const noteViewField = (mirror) => StateField.define({
+  create: () => ({ decorations: Decoration.none, controls: {} }),
+  update(value, tr) {
+    let { decorations, controls } = value;
+    decorations = decorations.map(tr.changes);
+    for (const effect of tr.effects) {
+      if (!effect.is(setNoteView)) continue;
+      const length = tr.state.doc.length, ranges = [];
+      for (const h of effect.value.hints || []) if (h.pos <= length) ranges.push(Decoration.widget({ widget: new HintWidget(h.text), side: 1 }).range(h.pos));
+      for (const f of effect.value.folds || []) {
+        if (f.to <= length && f.to > f.from) ranges.push(Decoration.replace({ widget: new FoldWidget(f.text, f.line, mirror) }).range(f.from, f.to));
+      }
+      decorations = Decoration.set(ranges, true);
+      controls = effect.value.controls || {};
+    }
+    return { decorations, controls };
+  },
+  provide: (field) => EditorView.decorations.from(field, (value) => value.decorations),
+});
+class Controls extends GutterMarker {
+  constructor(items) { super(); this.items = items; }
+  eq(other) { return JSON.stringify(other.items) === JSON.stringify(this.items); }
+  toDOM() {
+    const box = document.createElement('span');
+    for (const item of this.items) {
+      const b = document.createElement('span');
+      b.className = 'cm-ample-control';
+      b.dataset.kind = item.kind;
+      b.textContent = item.glyph;
+      b.title = item.tooltip;
+      b.setAttribute('role', 'button');
+      b.setAttribute('aria-label', item.tooltip);
+      box.append(b);
+    }
+    return box;
+  }
+}
+const controlGutter = (mirror, field) => gutter({
+  class: 'cm-ample-actions',
+  lineMarker(view, line) {
+    const items = view.state.field(field).controls[view.state.doc.lineAt(line.from).number];
+    return items?.length ? new Controls(items) : null;
+  },
+  lineMarkerChange: (update) => update.transactions.some((tr) => tr.effects.some((effect) => effect.is(setNoteView))),
+  initialSpacer: () => new Controls([{ kind: 'x', glyph: '▸+', tooltip: '' }]),
+  domEventHandlers: {
+    mousedown: (view, line, event) => {
+      const kind = event.target?.dataset?.kind;
+      if (!kind) return false;
+      event.preventDefault();
+      mirror.onLineControl?.(view.state.doc.lineAt(line.from).number - 1, kind);
+      return true;
+    },
+  },
+});
+
 export function createAmpleEditor(host, mirror, initialText) {
-  const editable = new Compartment();
+  const noteView = noteViewField(mirror);
+  const quickActions = () => { if (!mirror.onQuickActions) return false; mirror.onQuickActions(); return true; };
+  const editable = new Compartment(), wrapping = new Compartment(), numbers = new Compartment();
   let parseFrame = 0;
   const view = new EditorView({
     state: EditorState.create({ doc: initialText, extensions: [
-      ampleMode, ampleColors, marksField, gutterField, lineGutter(mirror), history(), indentUnit.of('  '), keymap.of([indentWithTab, ...searchKeymap, ...defaultKeymap, ...historyKeymap]), search({ top: true }), highlightSelectionMatches(),
-      EditorView.updateListener.of(({ docChanged, viewportChanged, selectionSet, view: updatedView }) => {
+      ampleMode, ampleColors, marksField, gutterField, numbers.of(lineGutter(mirror)), noteView, controlGutter(mirror, noteView), history(), indentUnit.of('  '), keymap.of([{ key: 'Alt-Enter', run: quickActions }, { key: 'Mod-.', run: quickActions }, indentWithTab, ...searchKeymap, ...defaultKeymap, ...historyKeymap]), search({ top: true }), highlightSelectionMatches(),
+      EditorView.updateListener.of(({ docChanged, viewportChanged, selectionSet, geometryChanged, view: updatedView }) => {
         if (selectionSet) updatedView.dom.onselectionchange?.();
+        if (docChanged || geometryChanged) mirror.onViewChange?.(docChanged);
         if ((!docChanged && !viewportChanged) || syntaxTreeAvailable(updatedView.state, updatedView.viewport.to)) return;
         if (parseFrame) cancelAnimationFrame(parseFrame);
         parseFrame = requestAnimationFrame(() => { parseFrame = 0; if (updatedView.dom.isConnected) forceParsing(updatedView, updatedView.viewport.to, 16); });
       }),
       editable.of(EditorView.editable.of(true)),
+      wrapping.of([]),
       EditorView.theme({
         '&': { height: '100%', backgroundColor: 'transparent', color: 'var(--text)' },
         '.cm-scroller': { overflow: 'auto', fontFamily: 'ui-monospace, Consolas, monospace', fontSize: 'var(--se-font-size, 12px)', lineHeight: 'var(--se-line-height, 18px)', tabSize: '2' },
@@ -246,6 +360,28 @@ export function createAmpleEditor(host, mirror, initialText) {
         '.cm-line': { padding: '0' },
         '.cm-gutters': { backgroundColor: 'transparent', color: 'var(--dim)', border: 'none' },   // the base theme of CodeMirror paints the gutter light grey
         '&.cm-focused': { outline: 'none' },
+        // the note view: a hint chip after a note, the summary of a folded line, the controls of a line (padding keeps descenders inside)
+        '.cm-ample-hint': {
+          fontFamily: 'system-ui, sans-serif',
+          fontSize: '0.85em',
+          color: 'var(--dim)',
+          backgroundColor: 'color-mix(in srgb,var(--acc) 12%,transparent)',
+          borderRadius: '3px',
+          padding: '0.05em 0.35em 0.12em',
+          margin: '0 0.45em 0 0.3em',
+        },
+        '.cm-ample-hint::after': { content: 'attr(data-hint)' },
+        '.cm-ample-fold': {
+          fontFamily: 'system-ui, sans-serif',
+          color: 'var(--dim)',
+          border: '1px solid color-mix(in srgb,var(--acc) 40%,transparent)',
+          borderRadius: '3px',
+          padding: '0 0.4em 0.1em',
+          cursor: 'pointer',
+        },
+        '.cm-ample-actions .cm-gutterElement': { padding: '0 2px', userSelect: 'none' },
+        '.cm-ample-control': { cursor: 'pointer', display: 'inline-block', minWidth: '1.1em', textAlign: 'center', color: 'var(--dim)' },
+        '.cm-ample-control:hover': { color: 'var(--text)', backgroundColor: 'color-mix(in srgb,var(--acc) 25%,transparent)', borderRadius: '3px' },
         // Ctrl+F: the search panel of CodeMirror in the colours of the app
         '.cm-panels': { backgroundColor: 'var(--panel, var(--bg))', color: 'var(--text)', borderColor: 'var(--border, var(--dim))' },
         '.cm-panel.cm-search': { padding: '4px 6px', fontSize: '12px', fontFamily: 'system-ui, sans-serif' },
@@ -287,11 +423,34 @@ export function createAmpleEditor(host, mirror, initialText) {
   };
   Object.defineProperties(mirror, props);
   mirror.focus = () => view.focus();
+  // long lines wrap at the edge of the editor (the Remix "Wrap lines" choice); off is the default
+  // the Tab key and Undo, for the key row of a phone (web/remix/remix-compact.js)
+  mirror.indent = () => indentMore(view);
+  mirror.undo = () => undo(view);
+  mirror.setWrap = (on) => view.dispatch({ effects: wrapping.reconfigure(on ? EditorView.lineWrapping : []) });
+  // the compact line number column of Remix on a phone, or the usual one (the default)
+  mirror.setCompactGutter = (on) => view.dispatch({ effects: numbers.reconfigure(on ? compactLineGutter(mirror) : lineGutter(mirror)) });
   mirror.setMarks = (ranges) => { const length = view.state.doc.length; view.dispatch({ effects: setMarks.of(ranges.map((r) => ({ ...r, from: Math.max(0, Math.min(r.from, length)), to: Math.max(0, Math.min(r.to, length)) }))) }); };
   mirror.addEventListener = (type, listener, options) => (type === 'blur' ? view.contentDOM : cmDom).addEventListener(type, listener, options);
   // the place of the text: the box of the editor without its gutter (the page works out columns from the left edge of the text)
   mirror.getBoundingClientRect = () => { const r = scroller.getBoundingClientRect(), w = view.dom.querySelector('.cm-gutters')?.offsetWidth || 0; return new DOMRect(r.left + w, r.top, Math.max(0, r.width - w), r.height); };
   mirror.setGutter = (value) => view.dispatch({ effects: setGutter.of(value) });
+  // { hints: [{ pos, text }], folds: [{ from, to, text, line }], controls: { [line number]: [{ kind, glyph, tooltip }] } }
+  mirror.setNoteView = (value) => view.dispatch({ effects: setNoteView.of(value) });
+  mirror.coordsAt = (pos) => view.coordsAtPos(pos);
+  mirror.posAt = (x, y) => view.posAtCoords({ x, y });
+  // how many characters fit across the text (a notes line longer than this is folded when the page asks for it)
+  mirror.columns = () => {
+    const gutters = view.dom.querySelector('.cm-gutters')?.offsetWidth || 0;
+    const columns = Math.floor((view.scrollDOM.clientWidth - gutters - 16) / Math.max(1, view.defaultCharacterWidth));
+    return columns > 0 ? columns : Infinity;   // not laid out yet: nothing is wider than the editor
+  };
+  // a size change that CodeMirror does not see as an update (the editor put in the page, a panel resized) also redraws the note view
+  if (typeof ResizeObserver === 'function') new ResizeObserver(() => mirror.onViewChange?.(false)).observe(view.scrollDOM);
+  mirror.lineBox = (line) => {
+    const l = view.state.doc.line(Math.min(line + 1, view.state.doc.lines));
+    return view.coordsAtPos(Math.min(Math.max(view.state.selection.main.head, l.from), l.to)) || view.coordsAtPos(l.from);
+  };
   mirror.setSelectionRange = (from, to) => view.dispatch({ selection: { anchor: from, head: to } });
   mirror.select = () => mirror.setSelectionRange(0, view.state.doc.length);
   mirror.setRangeText = (text, from, to, mode = 'preserve') => {

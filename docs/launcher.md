@@ -13,6 +13,6 @@ The Windows installer (MSI) also installs the tray hub, `Ample.Hub.exe` (a WinFo
 The optional `--song` value is validated by the CLI, but the web UI does not yet consume a song deep link.
 # Packs and ACE-Step settings
 
-AMPLE looks for installed packs in this order: `AMPLE_PACKS`, `packsFolder` in `%LOCALAPPDATA%\ample\settings.json`, `%LOCALAPPDATA%\ample\audio-packs`, the AMPLE root supplied to `serve --root`, then ancestors of the executable and project. `ample packs list` shows that order; `ample packs where` explains a missing General MIDI bank; `ample packs link <folder>` creates a junction instead of copying an existing `audio-packs` folder.
+AMPLE looks for installed packs in this order: `AMPLE_PACKS`, `packsFolder` in `%LOCALAPPDATA%\ample\settings.json`, `%LOCALAPPDATA%\ample\audio-packs`, the AMPLE root supplied to `serve --app`, then `audio-packs` next to the executable and in the project folder itself (no folder above either is searched); `--packs <folder>` adds one for a single build, searched first. `ample packs list` shows that order; `ample packs where` explains a missing General MIDI bank; `ample packs link <folder>` creates a junction instead of copying an existing `audio-packs` folder.
 
 The fetch commands install into `%LOCALAPPDATA%\ample\audio-packs` by default. Add `--into` to retain the repository `audio-packs` layout. The same settings file can contain `ace.exe`, `ace.models` and `ace.port`; `tools/start-ace-server.bat` reads those values or the `ACE_EXE`, `ACE_MODELS` and `ACE_PORT` environment variables.

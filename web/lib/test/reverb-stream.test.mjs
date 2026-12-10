@@ -3,6 +3,7 @@ import test from 'node:test';
 import { ReverbStream } from '../reverb-stream.mjs';
 import { cutoffCoefficient } from '../one-pole.mjs';
 import { processReverbBuffer } from '../clientside-reverb.mjs';
+import { sameSamples, sameChannels } from './sample-compare.mjs';
 
 
 // The comb and all-pass lengths of the classic Freeverb (samples at 44.1 kHz), as on the server (Effects.cs Reverb); the right channel is a little longer.
@@ -68,7 +69,7 @@ test('rounding legacy is bit-identical to the batch algorithm of version 1.0', (
   for (const params of [{ size: '50', decay: '60', mix: '25' }, { size: '7', decay: '95', mix: '100' }, { size: '100', decay: '0', mix: '0' }]) {
     for (const rate of [44100, 48000]) {
       const old = referenceReverb(channels, params, rate), now = processReverbBuffer(channels, { ...params, rounding: 'legacy' }, rate);
-      assert.deepEqual(now.map((c) => [...c]), old.map((c) => [...c]), `${JSON.stringify(params)} at ${rate}`);
+      sameChannels(now, old, `${JSON.stringify(params)} at ${rate}`);
     }
   }
 });
@@ -78,7 +79,7 @@ test('the stream in blocks of 128 samples gives the same samples as one pass', (
   const stream = new ReverbStream(48000, 0); stream.configure({ size: 63, decay: 80, mix: 40 });
   const out = new Float32Array(input.length);
   for (let start = 0; start < input.length; start += 128) for (let i = start; i < Math.min(input.length, start + 128); i++) out[i] = stream.process(input[i]);
-  assert.deepEqual([...out], [...whole]);
+  sameSamples([...out], [...whole]);
 });
 
 test('turning size and decay while it runs stays finite and keeps ringing', () => {

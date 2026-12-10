@@ -1,4 +1,4 @@
-composition "audio-dream-echo" { ample 1  tempo 100  master-seed 6 }
+composition "audio-dream-echo" { ample 2  tempo 100  master-seed 6 }
 
 # An Audio component used like any effect block: piano -> dream echo (a delay and a reverb inside).
 import "comp-audio/components/dream-echo.amplec"

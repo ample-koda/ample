@@ -3,12 +3,17 @@
   "title": "Equalizer",
   "category": "Effects",
   "class": "stable",
-  "version": "1.1",
+  "version": "2.0",
   "dynamic": false,
+  "pulse": {
+    "realtimeClass": [
+      "history"
+    ]
+  },
   "livePreview": true,
   "clientPreview": true,
   "plugin": null,
-  "description": "Boosts or cuts the low, middle and high parts of a sound, with the two crossover frequencies you choose. Takes audio and gives audio.",
+  "description": "Boosts or cuts the low, middle and high parts of a sound, with the two crossover frequencies you choose. In version 2.0 each band also has a Q, and the mid band a frequency of its own. Takes audio and gives audio. 2.0 with sections.",
   "inputs": [
     {
       "name": "audio",
@@ -79,7 +84,8 @@
       "unit": "dB",
       "min": -12,
       "max": 12,
-      "doc": "Bass level; the low band is everything below low_hz."
+      "doc": "Bass level; the low band is everything below low_hz. Can be a curve (auto, lfo, env): the level follows it sample by sample.",
+      "follows": "sample"
     },
     {
       "name": "mid",
@@ -89,7 +95,8 @@
       "unit": "dB",
       "min": -12,
       "max": 12,
-      "doc": "Middle level."
+      "doc": "Middle level. Can be a curve (auto, lfo, env): the level follows it sample by sample.",
+      "follows": "sample"
     },
     {
       "name": "high",
@@ -99,7 +106,8 @@
       "unit": "dB",
       "min": -12,
       "max": 12,
-      "doc": "Treble level; the high band is everything above high_hz."
+      "doc": "Treble level; the high band is everything above high_hz. Can be a curve (auto, lfo, env): the level follows it sample by sample.",
+      "follows": "sample"
     },
     {
       "name": "low_hz",
@@ -109,7 +117,8 @@
       "unit": "Hz",
       "min": 40,
       "max": 2000,
-      "doc": "Where the bass ends."
+      "doc": "Where the bass ends. Can be a curve (auto, lfo, env): the corner follows it, read every 32 samples.",
+      "follows": "block"
     },
     {
       "name": "high_hz",
@@ -119,7 +128,8 @@
       "unit": "Hz",
       "min": 1000,
       "max": 12000,
-      "doc": "Where the treble starts."
+      "doc": "Where the treble starts. Can be a curve (auto, lfo, env): the corner follows it, read every 32 samples.",
+      "follows": "block"
     },
     {
       "name": "channels",
@@ -136,5 +146,95 @@
   "innerGraph": null,
   "status": "provisional",
   "since": "1.0",
-  "example": "composition \"EQ preview\" { ample 1  tempo 96  master-seed 17 }\n\nmidi-clip phrase {\n  chords C Am F G\n  bars 4\n}\n\nsynth source {\n  wave triangle\n  gain -12 dB\n  from phrase.notes -> notes\n}\n\neq tone {\n  low 4 dB\n  mid -2 dB\n  high 3 dB\n  low_hz 250 Hz\n  high_hz 3000 Hz\n  from source.audio -> audio\n}\n\nmaster master {\n  from tone.audio -> audio\n}\n"
+  "example": "composition \"EQ preview\" { ample 2  tempo 96  master-seed 17 }\n\nmidi-clip phrase {\n  chords C Am F G\n  bars 4\n}\n\nsynth source {\n  wave triangle\n  gain -12 dB\n  from phrase.notes -> notes\n}\n\neq tone {\n  low 4 dB\n  mid -2 dB\n  high 3 dB\n  low_hz 250 Hz\n  high_hz 3000 Hz\n  from source.audio -> audio\n}\n\nmaster master {\n  tail off\n  from tone.audio -> audio\n}\n",
+  "sectionsSince": "2.0",
+  "sections": [
+    {
+      "kind": "low",
+      "label": "none",
+      "options": [
+        {
+          "name": "gain",
+          "kind": "text",
+          "default": "",
+          "doc": "The gain, -12 to 12 dB. Empty: the option low. Takes a curve (auto, lfo, env)."
+        },
+        {
+          "name": "hz",
+          "kind": "text",
+          "default": "",
+          "doc": "The corner of the low shelf, 40 to 2000 Hz. Empty: the option low_hz. Takes a curve (auto, lfo, env)."
+        },
+        {
+          "name": "q",
+          "kind": "text",
+          "default": "",
+          "doc": "How steep or narrow the band is, 0.1 to 18. Empty: 0.7071. Takes a curve (auto, lfo, env)."
+        }
+      ]
+    },
+    {
+      "kind": "mid",
+      "label": "none",
+      "options": [
+        {
+          "name": "gain",
+          "kind": "text",
+          "default": "",
+          "doc": "The gain, -12 to 12 dB. Empty: the option mid. Takes a curve (auto, lfo, env)."
+        },
+        {
+          "name": "hz",
+          "kind": "text",
+          "default": "",
+          "doc": "The centre of the mid band, 20 to 20000 Hz. Empty: halfway between the two corners on a log scale. Takes a curve (auto, lfo, env)."
+        },
+        {
+          "name": "q",
+          "kind": "text",
+          "default": "",
+          "doc": "How steep or narrow the band is, 0.1 to 18. Empty: 0.8. Takes a curve (auto, lfo, env)."
+        }
+      ]
+    },
+    {
+      "kind": "high",
+      "label": "none",
+      "options": [
+        {
+          "name": "gain",
+          "kind": "text",
+          "default": "",
+          "doc": "The gain, -12 to 12 dB. Empty: the option high. Takes a curve (auto, lfo, env)."
+        },
+        {
+          "name": "hz",
+          "kind": "text",
+          "default": "",
+          "doc": "The corner of the high shelf, 1000 to 12000 Hz. Empty: the option high_hz. Takes a curve (auto, lfo, env)."
+        },
+        {
+          "name": "q",
+          "kind": "text",
+          "default": "",
+          "doc": "How steep or narrow the band is, 0.1 to 18. Empty: 0.7071. Takes a curve (auto, lfo, env)."
+        }
+      ]
+    },
+    {
+      "kind": "output",
+      "label": "none",
+      "options": [
+        {
+          "name": "gain",
+          "kind": "number",
+          "unit": "dB",
+          "min": -24,
+          "max": 24,
+          "default": "0 dB",
+          "doc": "The level after the bands."
+        }
+      ]
+    }
+  ]
 }

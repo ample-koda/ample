@@ -259,7 +259,7 @@ public sealed class DotnetRuntimeInstallTests : IDisposable
     }
 
     /// <summary>
-    /// A real child process (pwsh) that loads a managed dll from a fake bundle, as Stairway or the tray hub load hostfxr.dll from the runtime folder. An open FileStream does not
+    /// A real child process (pwsh) that loads a managed dll from a fake bundle, as Serendipity or the tray hub load hostfxr.dll from the runtime folder. An open FileStream does not
     /// model this: Windows lets a folder with a loaded dll be renamed, and only the later delete fails.
     /// </summary>
     private sealed class LoadedBundle : IDisposable
@@ -365,6 +365,108 @@ public sealed class DotnetRuntimeInstallTests : IDisposable
         using StringWriter output = new();
         Assert.Equal(0, DotnetRuntimeInstall.Remove(output, Into));
         Assert.Equal(["runtime.other"], Leftovers().Select(Path.GetFileName));
+    }
+
+    [Fact]
+    public async Task When_the_new_bundle_cannot_be_put_in_place_the_old_one_is_put_back()
+    {
+        if (!CanRun) return;
+        string release = Release(GoodEntries());
+        string oldFile = Path.Combine(Into, "host", "fxr", "9.0.1", "hostfxr.dll");
+        Directory.CreateDirectory(Path.GetDirectoryName(oldFile)!);
+        File.WriteAllText(oldFile, "old");
+        DotnetRuntimeInstall.BeforeMoveIntoPlace.Value = (_, _) => throw new IOException("injected: the move failed");
+        try
+        {
+            (int code, string text) = await Run(release);
+            Assert.Equal(1, code);
+            Assert.Contains("injected", text, StringComparison.Ordinal);
+            Assert.Equal("old", File.ReadAllText(oldFile));
+            Assert.Empty(Leftovers());
+        }
+        finally
+        {
+            DotnetRuntimeInstall.BeforeMoveIntoPlace.Value = null;
+        }
+    }
+
+    [Fact]
+    public void A_moved_aside_bundle_without_a_bundle_in_place_is_put_back_and_not_deleted()
+    {
+        if (!CanRun) return;
+        string aside = Path.Combine(Programs, "runtime.old-2000000000");
+        Bundle(aside, "{}");
+        DotnetRuntimeInstall.CleanLeftovers(Programs);
+        Assert.Equal("{}", File.ReadAllText(Path.Combine(Into, "bundle.json")));
+        Assert.Empty(Leftovers());
+
+        // with a bundle in place, a moved-aside one is a leftover and goes
+        Directory.CreateDirectory(aside);
+        DotnetRuntimeInstall.CleanLeftovers(Programs);
+        Assert.Empty(Leftovers());
+        Assert.True(File.Exists(Path.Combine(Into, "bundle.json")));
+    }
+
+    [Fact]
+    public void Every_moved_aside_bundle_is_kept_while_none_can_be_put_back()
+    {
+        if (!CanRun) return;
+        string older = Path.Combine(Programs, "runtime.old-2000000001"), newer = Path.Combine(Programs, "runtime.old-2000000002");
+        Bundle(older, "older");
+        Bundle(newer, "newer");
+        Directory.SetCreationTimeUtc(older, DateTime.UtcNow.AddHours(-2));
+        Directory.SetCreationTimeUtc(newer, DateTime.UtcNow.AddHours(-1));
+
+        // an open file in each stands for a scanner that holds them: the put-back fails
+        using (FileStream holdOlder = new(Path.Combine(older, "bundle.json"), FileMode.Open, FileAccess.Read, FileShare.None))
+        using (FileStream holdNewer = new(Path.Combine(newer, "bundle.json"), FileMode.Open, FileAccess.Read, FileShare.None))
+        {
+            DotnetRuntimeInstall.CleanLeftovers(Programs);
+        }
+
+        Assert.True(Whole(older), "the older bundle was deleted while no bundle was in place");
+        Assert.True(Whole(newer), "the newer bundle was deleted while no bundle was in place");
+
+        // the next run can put the newest back, and then the other one goes
+        DotnetRuntimeInstall.CleanLeftovers(Programs);
+        Assert.Equal("newer", File.ReadAllText(Path.Combine(Into, "bundle.json")));
+        Assert.Empty(Leftovers());
+    }
+
+    [Fact]
+    public void An_incomplete_moved_aside_bundle_is_never_put_in_place()
+    {
+        if (!CanRun) return;
+        string older = Path.Combine(Programs, "runtime.old-2000000001"), broken = Path.Combine(Programs, "runtime.old-2000000002");
+        Bundle(older, "older");
+        Directory.CreateDirectory(broken);
+        File.WriteAllText(Path.Combine(broken, "bundle.json"), "broken");   // what a delete that stopped half way can leave
+        Directory.SetCreationTimeUtc(older, DateTime.UtcNow.AddHours(-2));
+        Directory.SetCreationTimeUtc(broken, DateTime.UtcNow.AddHours(-1));
+        DotnetRuntimeInstall.CleanLeftovers(Programs);
+        Assert.Equal("older", File.ReadAllText(Path.Combine(Into, "bundle.json")));
+        Assert.Empty(Leftovers());
+
+        // only an incomplete one: nothing is put in place, and it is kept
+        Directory.Delete(Into, true);
+        Directory.CreateDirectory(broken);
+        File.WriteAllText(Path.Combine(broken, "bundle.json"), "broken");
+        DotnetRuntimeInstall.CleanLeftovers(Programs);
+        Assert.False(Directory.Exists(Into));
+        Assert.True(Directory.Exists(broken));
+    }
+
+    private static bool Whole(string dir) => GoodEntries().All(name => File.Exists(Path.Combine(dir, name.Replace('/', Path.DirectorySeparatorChar))));
+
+    /// <summary>A complete bundle folder (the files the zip check asks for) whose bundle.json holds <paramref name="note"/>.</summary>
+    private static void Bundle(string dir, string note)
+    {
+        foreach (string name in GoodEntries())
+        {
+            string file = Path.Combine(dir, name.Replace('/', Path.DirectorySeparatorChar));
+            Directory.CreateDirectory(Path.GetDirectoryName(file)!);
+            File.WriteAllText(file, name == "bundle.json" ? note : "x");
+        }
     }
 
     private string BigZip(string name, bool lie)

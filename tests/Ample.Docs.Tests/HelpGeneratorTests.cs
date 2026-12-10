@@ -8,7 +8,7 @@ public sealed partial class HelpGeneratorTests
 {
     private static readonly CliCommandInfo Cli = new("ample", "Test tool.", ["--version: Shows the version."], [new CliCommandInfo("docs", "Docs commands.", [], [new CliCommandInfo("build", "Builds.", ["--out: Output file."], [])])]);
 
-    private static SpecRoot Root => SpecRoot.Find(AppContext.BaseDirectory);
+    private static SpecRoot Root => SpecRoot.Find();
 
     private static HelpResult Build() => HelpGenerator.Build(Root, Cli, "0.0.0-test");
 
@@ -64,7 +64,11 @@ public sealed partial class HelpGeneratorTests
     [Fact]
     public void The_real_sources_have_no_problems()
     {
-        Assert.Empty(Build().Problems);
+        // the links go from docs/ to plan/ and guide/, which an install does not carry: this one test reads the repository (a test helper, not the product)
+        DirectoryInfo? repo = new(AppContext.BaseDirectory);
+        while (repo is not null && !Directory.Exists(Path.Combine(repo.FullName, "src", "Ample.Docs"))) repo = repo.Parent;
+        Assert.NotNull(repo);
+        Assert.Empty(HelpGenerator.Build(SpecRoot.At(repo.FullName), Cli, "0.0.0-test").Problems);
     }
 
     [Fact]

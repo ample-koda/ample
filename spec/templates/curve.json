@@ -5,6 +5,11 @@
   "class": "stable",
   "version": "1.0",
   "dynamic": false,
+  "pulse": {
+    "realtimeClass": [
+      "live"
+    ]
+  },
   "clientPreview": true,
   "plugin": null,
   "description": "A control that you write as a curve over the song (auto, lfo or env, like a parameter) so that one curve can steer several parameters.",
@@ -23,7 +28,7 @@
       "type": "text",
       "default": "auto(1:0, 5:1000)",
       "kind": "text",
-      "doc": "The curve: auto(bar:value, ...), lfo(period, low, high) or env(...). Values are in the unit of the control; without a unit the control is a level from 0 to 1000 (per mille)."
+      "doc": "The curve: auto(bar:value, ...), lfo(period, low, high), env(...), random(rate, low, high, seed=7) (a new random value every rate bars or seconds, held until the next) or walk(rate, low, high, step, seed=7) (a wandering value that moves by at most step every rate; low, high and step are whole numbers). Values are in the unit of the control; without a unit the control is a level from 0 to 1000 (per mille)."
     },
     {
       "name": "unit",
@@ -45,5 +50,5 @@
   "innerGraph": null,
   "status": "provisional",
   "since": "1.0",
-  "example": "composition \"Curve\" { ample 1  tempo 96  master-seed 17 }\n\nmidi-clip phrase {\n  chords C Am F G\n  bars 4\n}\n\nsynth source {\n  wave triangle\n  gain -9 dB\n  from phrase.notes -> notes\n}\n\ncurve swell {\n  value auto(1:0, 5:1000)\n}\n\nvolume fadeIn {\n  gain -30 dB + 30 dB * swell.level\n  from source.audio -> audio\n}\n\nmaster output {\n  from fadeIn.audio -> audio\n}\n"
+  "example": "composition \"Curve\" { ample 2  tempo 96  master-seed 17 }\n\nmidi-clip phrase {\n  chords C Am F G\n  bars 4\n}\n\nsynth source {\n  wave triangle\n  gain -9 dB\n  from phrase.notes -> notes\n}\n\ncurve swell {\n  value auto(1:0, 5:1000)\n}\n\nvolume fadeIn {\n  gain -30 dB + 30 dB * swell.level\n  from source.audio -> audio\n}\n\nmaster output {\n  tail off\n  from fadeIn.audio -> audio\n}\n"
 }

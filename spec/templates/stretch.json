@@ -5,6 +5,13 @@
   "class": "stable",
   "version": "1.0",
   "dynamic": false,
+  "pulse": {
+    "realtimeClass": [
+      "lookahead",
+      "not-yet"
+    ],
+    "note": "windowed algorithm; stretch exact needs the whole input (uncertain)"
+  },
   "clientPreview": true,
   "plugin": null,
   "description": "Plays the sound faster or slower, cut or padded to the same length.",
@@ -84,5 +91,5 @@
   "innerGraph": null,
   "status": "provisional",
   "since": "1.0",
-  "example": "composition \"Stretch preview\" { ample 1  tempo 96 master-seed 31 }\n\nmidi-clip phrase {\n  melody C4:1/2 E4:1/2 G4:1/2 C5:1/2\n  bars 4\n}\n\nsynth source {\n  wave triangle\n  gain -9 dB\n  from phrase.notes -> notes\n}\n\nstretch faster at 1 for 4 {\n  speed 200\n  from source.audio -> audio\n}\n\nmaster master {\n  from faster.audio -> audio\n}\n"
+  "example": "composition \"Stretch preview\" { ample 2  tempo 96 master-seed 31 }\n\nmidi-clip phrase {\n  melody-lengths ample-legacy-v0.1.32\n  melody C4:1/2 E4:1/2 G4:1/2 C5:1/2\n  bars 4\n}\n\nsynth source {\n  wave triangle\n  gain -9 dB\n  from phrase.notes -> notes\n}\n\nstretch faster at 1 for 4 {\n  speed 200\n  from source.audio -> audio\n}\n\nmaster master {\n  tail off\n  from faster.audio -> audio\n}\n"
 }

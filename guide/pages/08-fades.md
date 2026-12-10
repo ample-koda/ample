@@ -43,8 +43,8 @@ Choose **Fade out** or **Fade in**, the start, the length and the shape, and the
 crossfade change {
   from groove-a.audio -> a
   from groove-b.audio -> b
-  start 5
-  length 1
+  start 5 bars
+  length 1 bar
   shape equal
 }
 ```

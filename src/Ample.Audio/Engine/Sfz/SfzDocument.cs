@@ -1,3 +1,4 @@
+using System.Globalization;
 using Ample.Core.Abstractions;
 
 namespace Ample.Audio.Engine.Sfz;
@@ -11,7 +12,7 @@ namespace Ample.Audio.Engine.Sfz;
 public static class SfzDocument
 {
     /// <summary>One resolved region: its effective opcodes, lower-cased names, last value of a name at the same scope wins.</summary>
-    public sealed record SfzRegion(IReadOnlyDictionary<string, string> Opcodes);
+    public sealed record SfzRegion(IReadOnlyDictionary<string, string> Opcodes, IReadOnlyDictionary<int, double[]>? Curves = null);
 
     /// <summary>
     /// Parses <paramref name="text"/>. <paramref name="resolveInclude"/> turns an <c>#include</c> path (as written in the
@@ -24,7 +25,8 @@ public static class SfzDocument
         ArgumentNullException.ThrowIfNull(resolveInclude);
         Dictionary<string, string> defines = [];
         string expanded = ExpandIncludesAndDefines(text, resolveInclude, defines, 0, new ExpansionBudget());
-        return ParseExpanded(expanded);
+        List<SfzRegion> regions = ParseExpanded(expanded, out Dictionary<int, double[]> curves);
+        return curves.Count == 0 ? regions : [.. regions.Select(r => r with { Curves = curves })];
     }
 
     private const int MaxIncludeDepth = 32;
@@ -166,9 +168,11 @@ public static class SfzDocument
 
     private static readonly string[] Headers = ["<global>", "<master>", "<group>", "<region>", "<control>", "<curve>", "<effect>"];
 
-    private static List<SfzRegion> ParseExpanded(string text)
+    private static List<SfzRegion> ParseExpanded(string text, out Dictionary<int, double[]> curves)
     {
         List<SfzRegion> regions = [];
+        curves = [];
+        List<Dictionary<string, string>> curveBlocks = [];
         Dictionary<string, string> global = [];
         Dictionary<string, string> master = [];
         Dictionary<string, string> group = [];
@@ -194,6 +198,7 @@ public static class SfzDocument
                 string header = text[i..(close + 1)].ToLowerInvariant();
                 i = close + 1;
                 FlushPending(regions, currentHeader, current, global, master, group);
+                if (currentHeader == "<curve>" && current is not null) curveBlocks.Add(current);
                 switch (header)
                 {
                     case "<global>":
@@ -212,6 +217,10 @@ public static class SfzDocument
                         currentHeader = header;
                         break;
                     case "<region>":
+                        current = [];
+                        currentHeader = header;
+                        break;
+                    case "<curve>":
                         current = [];
                         currentHeader = header;
                         break;
@@ -247,7 +256,37 @@ public static class SfzDocument
         }
 
         FlushPending(regions, currentHeader, current, global, master, group);
+        if (currentHeader == "<curve>" && current is not null) curveBlocks.Add(current);
+        foreach (Dictionary<string, string> block in curveBlocks)
+        {
+            if (CurveOf(block) is { } curve && int.TryParse(block.GetValueOrDefault("curve_index"), NumberStyles.None, CultureInfo.InvariantCulture, out int index)) curves[index] = curve;
+        }
+
         return regions;
+    }
+
+    // the 128 points of a <curve> block: the points it gives (v000 to v127), between two of them linear, before the first and after the last the nearest one
+    private static double[]? CurveOf(Dictionary<string, string> block)
+    {
+        SortedDictionary<int, double> given = [];
+        foreach ((string key, string value) in block)
+        {
+            if (key.Length == 4 && key[0] == 'v' && int.TryParse(key.AsSpan(1), NumberStyles.None, CultureInfo.InvariantCulture, out int at) && at <= 127
+                && double.TryParse(value, NumberStyles.Float, CultureInfo.InvariantCulture, out double v) && double.IsFinite(v)) given[at] = Math.Clamp(v, -1, 1);
+        }
+
+        if (given.Count == 0) return null;
+        int[] at2 = [.. given.Keys];
+        double[] points = new double[128];
+        for (int i = 0; i < 128; i++)
+        {
+            int after = Array.FindIndex(at2, k => k >= i);
+            if (after < 0) points[i] = given[at2[^1]];
+            else if (at2[after] == i || after == 0) points[i] = given[at2[after]];
+            else points[i] = given[at2[after - 1]] + ((given[at2[after]] - given[at2[after - 1]]) * (i - at2[after - 1]) / (at2[after] - at2[after - 1]));
+        }
+
+        return points;
     }
 
     private static void FlushPending(List<SfzRegion> regions, string? header, Dictionary<string, string>? current, Dictionary<string, string> global, Dictionary<string, string> master, Dictionary<string, string> group)

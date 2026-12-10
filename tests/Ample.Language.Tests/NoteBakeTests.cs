@@ -90,6 +90,22 @@ public sealed class NoteBakeTests
         Assert.Equal("1:0:1:63:100 1:1:1:65:100 1:2:1:67:100", notes.Value);
     }
 
+    [Theory]
+    [InlineData("3")]
+    [InlineData("2")]
+    [InlineData("until 3")]
+    [InlineData("on")]
+    public void Detach_of_a_looping_clip_writes_the_part_once_and_plays_the_same(string loop)
+    {
+        // the loop line stays, so the plain notes are the part, not the part already looped (that would loop it twice)
+        string song = Header + Source + $"midi-clip b at 2 for 8 {{\n  notes a.notes |> transpose(+3)\n  loop {loop}\n}}\n";
+        static string? Played(string text) => NoteFlow.Analyze(Parser.Parse(text, Corpus.Spec).Blocks, "120", 100_000, null)["b"].Result.Notes;
+        string text = NoteBake.Detach(song, Corpus.Spec, "b", null, 100_000).Text;
+        Parameter notes = Parser.Parse(text, Corpus.Spec).Blocks.Single(b => b.Name == "b").Parameters.Single(p => p.Name == "notes");
+        Assert.Equal("1:0:1:63:100 1:1:1:65:100 1:2:1:67:100", notes.Value);
+        Assert.Equal(Played(song), Played(text));
+    }
+
     [Fact]
     public void A_bake_can_keep_its_notes_in_a_file()
     {

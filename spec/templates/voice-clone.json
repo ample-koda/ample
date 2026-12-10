@@ -5,6 +5,12 @@
   "class": "live",
   "version": "1.0",
   "dynamic": true,
+  "pulse": {
+    "realtimeClass": [
+      "cannot"
+    ],
+    "note": "external AI: not a function of the song in a time budget; the newest compatible take plays"
+  },
   "plugin": "voice-clone",
   "description": "Speaks the text in a selected voice using a reference recording. The chosen voice sample is not connected to the song's audible mix.",
   "inputs": [],
@@ -115,7 +121,7 @@
   ],
   "status": "provisional",
   "since": "1.0",
-  "example": "# Voice clone uses the configured Python/model runtime; the reference recording is intentionally not included.\ncomposition \"Voice clone hybrid preview\" { ample 1  tempo 96  master-seed 20261017 }\n\nvoice-clone spoken {\n  file recordings/reference.wav\n  text \"We can find our way together.\"\n  model xtts\n  language en\n  auto_detect off\n  channels stereo\n}\n\nreverb local_space {\n  size 30 %\n  mix 20 %\n  from spoken.audio -> audio\n}\n\nmaster output {\n  from local_space.audio -> audio\n}\n",
+  "example": "# Voice clone uses the configured Python/model runtime; the reference recording is intentionally not included.\ncomposition \"Voice clone hybrid preview\" { ample 2  tempo 96  master-seed 20261017 }\n\nvoice-clone spoken {\n  file recordings/reference.wav\n  text \"\\\"We can find our way together.\\\"\"\n  model xtts\n  language en\n  auto_detect off\n  channels stereo\n}\n\nreverb local_space {\n  size 30 %\n  mix 20 %\n  from spoken.audio -> audio\n}\n\nmaster output {\n  tail off\n  from local_space.audio -> audio\n}\n",
   "needs": [
     "A reference recording of the voice (parameter file).",
     "The voice-clone plugin and its model."

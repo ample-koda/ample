@@ -37,6 +37,9 @@ public sealed record ComponentExpansion(string Text, IReadOnlyList<ModuleDiagnos
     /// <summary>Gets the original process sites of imported Notes component helpers.</summary>
     public IReadOnlyDictionary<string, SourceSite> ObservationHelperSites { get; init; } = new Dictionary<string, SourceSite>();
 
+    /// <summary>Gets the ample version of every block written from an imported component file, by block name (the file's own <c>ample N</c> line; none: 1).</summary>
+    public IReadOnlyDictionary<string, int> BlockVersions { get; init; } = new Dictionary<string, int>();
+
     /// <summary>Gets the events that the expansion made (the warnings of audio processes), produced through an observation sink with its budgets.</summary>
     public IReadOnlyList<LogEvent> Observations { get; init; } = [];
 }
@@ -156,6 +159,16 @@ public static partial class ComponentExpander
             }
         }
 
+        // a block written from an imported component file follows that file's own ample version, not the song's (owner, V3 of #2021)
+        Dictionary<string, int> blockVersions = new(StringComparer.Ordinal);
+        foreach (BlockNode b in instances.Where(b => resolved.ContainsKey(b.Name)))
+        {
+            if (home.GetValueOrDefault(resolved[b.Name]) is not { } file) continue;   // declared in the song itself: the song's version
+            int version = AmpleVersions.OfFile(file.Text);
+            blockVersions[b.Name] = version;
+            if (audioPlans.TryGetValue(b.Name, out AudioPlan? planned)) foreach (AudioNode node in planned.Graph.Nodes) blockVersions[b.Name + "__" + node.Id] = version;
+        }
+
         // an audio instance becomes the blocks of its processors; they are written once every plan is known, because instances can feed each other
         foreach (BlockNode b in instances.Where(b => audioPlans.ContainsKey(b.Name))) replacement[b.Line] = LowerAudio(b, audioPlans[b.Name], audioPlans, lines[b.Line], diagnostics, name => doc.Blocks.FirstOrDefault(x => x.Name == name) is { } source ? PlacementOf(lines[source.Line]) : string.Empty);
         Dictionary<int, string> audioRewrite = AudioConsumers(doc, audioPlans, replacement, diagnostics);
@@ -211,7 +224,7 @@ public static partial class ComponentExpander
             origin.Add(first);
             foreach (string line in source.Text.Replace("\r\n", "\n", StringComparison.Ordinal).Split('\n'))
             {
-                output.Add(line);
+                output.Add(line.StartsWith('a') && AmpleVersions.FileLine(line.Trim()) is not null ? string.Empty : line);   // the file's version is in BlockVersions
                 origin.Add(first);
             }
         }
@@ -220,7 +233,7 @@ public static partial class ComponentExpander
             b => (IReadOnlyList<BlockDirective>)[.. b.Directives], StringComparer.Ordinal);
         return new ComponentExpansion(string.Join('\n', output), diagnostics, [.. used.Values.OrderBy(u => u.Name,
             StringComparer.Ordinal).ThenBy(u => u.Version, StringComparer.Ordinal)], origin)
-        { Directives = directives, ObservationHelperSites = observationSites, Observations = sink.Events };
+        { Directives = directives, ObservationHelperSites = observationSites, Observations = sink.Events, BlockVersions = blockVersions };
     }
 
     /// <summary>The hashes of what the process of a component uses, from the helper table of the file the component lives in, and of the components it calls.</summary>

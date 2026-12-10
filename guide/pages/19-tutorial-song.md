@@ -100,7 +100,7 @@ The playlist puts the patterns in order: the intro, a verse of 8 bars (the 4-bar
 
 ### The lanes
 
-The sequencer sends everything to the output called **mix**, but we want to treat every group differently, so each group gets its own **lane**.
+The sequencer sends everything to the output called **audio**, but we want to treat every group differently, so each group gets its own **lane**.
 
 ![[shot:tut-lanes|Five lanes: the kick alone, the snare and toms, the hats, the bass, the guitar.]]
 
@@ -186,7 +186,7 @@ compressor choir_duck {
   ratio 3
   attack 6 ms
   release 220 ms
-  from choir_hall.out -> in
+  from choir_hall.audio -> audio
   from band.lane1 -> key
 }
 ```
@@ -203,10 +203,10 @@ The four groups (drums, bass, guitar, choir) go into one mixer. Every input has 
 
 ```
 mixer mix {
-  from drum_glue.out -> in1
-  from bass_even.out -> in2
-  from gtr_room.out -> in3
-  from choir_in.out -> in4
+  from drum_glue.audio -> audio1
+  from bass_even.audio -> audio2
+  from gtr_room.audio -> audio3
+  from choir_in.audio -> audio4
   gains 6 4 2 1
   pan c c c c
 }
@@ -215,16 +215,16 @@ mixer mix {
 Then three things make it a finished song:
 
 - a gentle **compressor** over the whole mix (threshold -18 dB, ratio 2.2, makeup 6 dB) brings the average level up without taking the life out of it,
-- a **volume** block with `gain fadeout(38, 3, exp)` fades the song away from bar 38 over three bars,
+- a **volume** block with `gain fadeout(38 bars, 3 bars, exp)` fades the song away from bar 38 over three bars,
 - the **master** has a limiter that keeps the peaks under -1 dB.
 
 ```
 volume finale {
-  from mastercomp.out -> in
-  gain fadeout(38, 3, exp)
+  from mastercomp.audio -> audio
+  gain fadeout(38 bars, 3 bars, exp)
 }
 master master {
-  from finale.mixed -> mix
+  from finale.audio -> audio
 }
 ```
 

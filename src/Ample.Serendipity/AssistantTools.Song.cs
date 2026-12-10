@@ -1,0 +1,180 @@
+using System.Globalization;
+using System.IO;
+using System.Text;
+using System.Text.Json.Nodes;
+using Ample.Audio.IO;
+using Ample.Language;
+
+namespace Ample.Serendipity;
+
+/// <summary>
+/// The song tools of the assistant (todo R1, the web's arrangement, analyse and structured edit): <c>ample_arrangement</c> shows the timing, the blocks with their
+/// parts and the connections of a song of the copy; <c>ample_analyse</c> sums it up (length, parts, what nothing reads, what has no placement, the problems);
+/// <c>ample_edit</c> changes a song of the copy with a list of structured operations, all or nothing, through the same <see cref="Edits"/> the board uses, and
+/// answers with the check of the result. Only songs (.amplet) of the copy; paths through <see cref="ProjectPath"/>; at most <see cref="MaxOperations"/> per call.
+/// </summary>
+public sealed partial class AssistantTools
+{
+    /// <summary>The most operations one edit takes.</summary>
+    public const int MaxOperations = 50;
+
+    /// <summary>The largest song the song tools read.</summary>
+    public const int MaxSongBytes = 2 * 1024 * 1024;
+
+    private static IEnumerable<JsonObject> SongTools() =>
+    [
+        Tool("ample_arrangement", "Show the arrangement of a song: tempo and meter, every block with its type, its parts (bar, length, name) and what feeds it.",
+            ("path", "string", "The song, relative to the project, for example song.amplet.", true)),
+        Tool("ample_analyse", "Sum up a song: its length in bars and seconds, the parts per block, blocks nothing reads, blocks without a placement, and the problems.",
+            ("path", "string", "The song, relative to the project.", true)),
+        Editing(Tool(
+            "ample_edit",
+            "Change a song with structured operations, all or nothing. ops is a JSON list of objects: {op:set_parameter,block,name,value,form?}, {op:add_block,type,name},"
+                + " {op:remove_block,block}, {op:connect,from,output,to,input}, {op:disconnect,to,input}, {op:set_parts,block,parts:[{at,length,name}]},"
+                + " {op:set_form,block,name,form}. Notes and drum patterns have two forms: one line (notes 1:0:1:45:100 ..., pattern kick:x...) or expanded"
+                + " (notes { note A2  at 1:0  len 1  vel 100 }, pattern { kick x... }, ample 2). An edit keeps the form the block has; give form expanded or"
+                + " compact only when the user asks for the other form."
+                + " Answers with the check of the changed song.",
+            ("path", "string", "The song, relative to the project.", true),
+            ("ops", "array", "The operations, applied in order.", true))),
+    ];
+
+    // an editing tool is not read-only: Codex treats it as a change of its copy
+    private static JsonObject Editing(JsonObject tool)
+    {
+        tool["annotations"] = new JsonObject { ["readOnlyHint"] = false, ["destructiveHint"] = false, ["openWorldHint"] = false };
+        if (tool["inputSchema"]?["properties"]?["ops"] is JsonObject ops) ops["items"] = new JsonObject { ["type"] = "object" };
+        return tool;
+    }
+
+    private string? CallSongTool(string name, JsonObject arguments) => name switch
+    {
+        "ample_arrangement" => Arrangement(arguments["path"]?.GetValue<string>() ?? string.Empty),
+        "ample_analyse" => Analyse(arguments["path"]?.GetValue<string>() ?? string.Empty),
+        "ample_edit" => Edit(arguments["path"]?.GetValue<string>() ?? string.Empty, arguments["ops"]),
+        _ => null,
+    };
+
+    // a song of the copy: refused when it is private, outside, not a song, missing or too big
+    private (string Full, string Text) Song(string path)
+    {
+        if (string.IsNullOrWhiteSpace(path)) throw new ArgumentException("Give the path of a song, for example song.amplet.");
+        if (ProjectPath.IsPrivate(path)) throw new ArgumentException("That is the private folder of the project.");
+        string full = ProjectPath.Resolve(new PhysicalFileSystem(), root, path);
+        if (!string.Equals(Path.GetExtension(full), ".amplet", StringComparison.OrdinalIgnoreCase)) throw new ArgumentException("The song tools take a song (.amplet).");
+        if (!File.Exists(full)) throw new ArgumentException($"There is no song '{path}' in the project.");
+        if (new FileInfo(full).Length > MaxSongBytes) throw new ArgumentException("That song is too big for this tool (over 2 MB).");
+        return (full, File.ReadAllText(full));
+    }
+
+    private AmpleDocument Parse(string text) => Parser.Parse(text, spec);
+
+    private string Arrangement(string path)
+    {
+        (_, string text) = Song(path);
+        AmpleDocument doc = Parse(text);
+        StringBuilder answer = new();
+        answer.AppendLine(Timing(doc));
+        foreach (BlockNode block in doc.Blocks.Take(1000))
+        {
+            string parts = block.Parts.Count == 0 ? "no parts (plays through the song)" : string.Join(", ", block.Parts.Select(PartText));
+            string feeds = block.Froms.Count == 0 ? string.Empty : "; from " + string.Join(", ", block.Froms.Select(f => $"{f.Block}.{f.Output} -> {f.Input}"));
+            answer.AppendLine($"{block.Name} ({block.Type}{(block.Flags.Contains("disabled") ? ", disabled" : string.Empty)}): {parts}{feeds}");
+        }
+
+        return answer.ToString();
+    }
+
+    private string Analyse(string path)
+    {
+        (_, string text) = Song(path);
+        AmpleDocument doc = Parse(text);
+        int lastBar = doc.Blocks.SelectMany(b => b.Parts).Select(p => p.At + p.Length - 1).DefaultIfEmpty(0).Max();
+        HashSet<string> read = [.. doc.Blocks.SelectMany(b => b.Froms).Select(f => f.Block)];
+        string[] unread = [.. doc.Blocks.Where(b => !read.Contains(b.Name) && b.Type != "master").Select(b => b.Name)];
+        string[] unplaced = [.. doc.Blocks.Where(b => b.Parts.Count == 0 && b.Type != "master").Select(b => b.Name)];
+        double seconds = doc.Project is { Tempo: > 0 } p ? lastBar * p.BeatsPerBar * 60 / p.Tempo : 0;
+        StringBuilder answer = new();
+        answer.AppendLine(Timing(doc));
+        answer.AppendLine($"{doc.Blocks.Count} blocks; " + string.Join(", ", doc.Blocks.GroupBy(b => b.Type).OrderByDescending(g => g.Count()).Take(20).Select(g => $"{g.Count()} {g.Key}")));
+        answer.AppendLine(lastBar == 0 ? "No block has parts, so the length is what the blocks give." : $"Length: {lastBar} bars, about {seconds.ToString("0", CultureInfo.InvariantCulture)} s.");
+        answer.AppendLine("Read by nothing (not the master): " + (unread.Length == 0 ? "none" : string.Join(", ", unread.Take(50))));
+        answer.AppendLine("Without parts: " + (unplaced.Length == 0 ? "none" : string.Join(", ", unplaced.Take(50))));
+        int errors = doc.Diagnostics.Count(d => d.Severity == Severity.Error);
+        answer.AppendLine($"Problems: {errors} error(s), {doc.Diagnostics.Count - errors} other (ample_check lists them).");
+        return answer.ToString();
+    }
+
+    private string Edit(string path, JsonNode? ops)
+    {
+        (string full, string text) = Song(path);
+        if (ops is not JsonArray list || list.Count == 0) throw new ArgumentException("Give ops: a list of operations.");
+        if (list.Count > MaxOperations) throw new ArgumentException($"At most {MaxOperations} operations in one call.");
+        string now = text;
+        int index = 0;
+        foreach (JsonNode? node in list)
+        {
+            index++;
+            if (node is not JsonObject op) throw new ArgumentException($"Operation {index} is not an object; nothing was changed.");
+            EditResult result = Operation(Parse(now), op);
+            if (!result.Ok) throw new ArgumentException($"Operation {index} ({op["op"]}) was refused: {result.Error}. Nothing was changed.");
+            now = Edits.Apply(now, result.Edits);
+            if (op["op"]?.GetValue<string>() == "set_parameter" && op["form"]?.GetValue<string>() is { } form)
+            {
+                // notes or a pattern in the form asked for; without "form" the block keeps the form it has
+                EditResult shaped = BlockForms.To(Parse(now), op["block"]!.GetValue<string>(), op["name"]!.GetValue<string>(), form);
+                if (!shaped.Ok) throw new ArgumentException($"Operation {index} (set_parameter) was refused: {shaped.Error}. Nothing was changed.");
+                now = Edits.Apply(now, shaped.Edits);
+            }
+        }
+
+        // written again through the resolve right before the write (the place cannot have turned into a link in between)
+        string target = ProjectPath.Resolve(new PhysicalFileSystem(), root, path);
+        if (!string.Equals(target, full, StringComparison.OrdinalIgnoreCase)) throw new ArgumentException("The song moved while it was edited; nothing was changed.");
+        File.WriteAllText(target, now, new UTF8Encoding(false));
+        return $"Applied {list.Count} operation(s) to {path}.\n" + Check(path);
+    }
+
+    private EditResult Operation(AmpleDocument doc, JsonObject op)
+    {
+        string Arg(string name) => op[name]?.GetValue<string>() ?? throw new ArgumentException($"The operation {op["op"]} needs '{name}'.");
+        return (op["op"]?.GetValue<string>() ?? string.Empty) switch
+        {
+            "set_parameter" => Edits.SetParameter(doc, Arg("block"), Arg("name"), Arg("value")),
+            "set_form" => BlockForms.To(doc, Arg("block"), Arg("name"), Arg("form")),
+            "add_block" => Edits.AddBlock(doc, spec, Arg("type"), Arg("name")),
+            "remove_block" => Edits.RemoveBlock(doc, Arg("block")),
+            "connect" => Edits.Connect(doc, spec, Arg("from"), Arg("output"), Arg("to"), Arg("input")),
+            "disconnect" => Edits.Disconnect(doc, Arg("to"), Arg("input")),
+            "set_parts" => Edits.SetParts(doc, Arg("block"), Parts(op["parts"])),
+            string other => throw new ArgumentException($"There is no operation '{other}'."),
+        };
+    }
+
+    // parts from the JSON of an operation: whole bars from 1, a length of at least 1, a name of plain text; numbers are read with TryGetValue, never parsed from text
+    private static List<Part> Parts(JsonNode? node)
+    {
+        if (node is not JsonArray list || list.Count == 0 || list.Count > 64) throw new ArgumentException("parts must be a list of 1 to 64 objects {at, length, name}.");
+        List<Part> parts = [];
+        foreach (JsonNode? item in list)
+        {
+            if (item is not JsonObject part || part["at"] is not JsonValue at || !at.TryGetValue(out int start) || part["length"] is not JsonValue size
+                || !size.TryGetValue(out int length) || start < 1 || length < 1 || start > TimelineEdits.MaxBar || length > TimelineEdits.MaxBar)
+            {
+                throw new ArgumentException($"A part needs a whole 'at' and 'length' from 1 to {TimelineEdits.MaxBar}.");
+            }
+
+            string name = part["name"]?.GetValue<string>() ?? string.Empty;
+            if (name.Length > 40 || name.Any(c => char.IsControl(c) || c == '"')) throw new ArgumentException("A part name is plain text of at most 40 characters.");
+            parts.Add(new Part(start, length, name));
+        }
+
+        return parts;
+    }
+
+    private static string Timing(AmpleDocument doc) => doc.Project is { } p
+        ? $"Tempo {p.Tempo.ToString("0.##", CultureInfo.InvariantCulture)} BPM, meter {p.MeterNumerator}/{p.MeterDenominator}."
+        : "The song has no composition line.";
+
+    private static string PartText(Part p) => $"bar {p.At} for {p.Length}" + (p.Name.Length > 0 ? $" as {p.Name}" : string.Empty);
+}

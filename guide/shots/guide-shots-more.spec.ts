@@ -5,16 +5,16 @@ import { annotate, boxOf, built, fit, open, shot, unmark } from './lib';
 test.use({ viewport: { width: 1500, height: 900 }, deviceScaleFactor: 1 });
 test.setTimeout(150000);
 
-const FOOT = `mixer mix stable@1.1 {
-  from beat.audio -> in1
+const FOOT = `mixer mix {
+  from beat.audio -> audio1
 }
-master master live@1.3 {
-  from mix.mix -> mix
+master master {
+  from mix.audio -> audio
 }
 `;
 
 const SECTIONS = `composition "sections" { ample 1  tempo 100  master-seed 3 }
-drums beat stable@1.2 at 1 for 12 {
+drums beat at 1 for 12 {
   kit samples/kit
   pattern kick:x...x...x...x... snare:....x.......x... hat:x.x.x.x.x.x.x.x.
   patterns verse=kick:x.......x....... snare:....x.......x... hat:x.x.x.x.x.x.x.x. / fill=kick:xxxxxxxxxxxxxxxx snare:x.x.x.x.xxxxxxxx hat:xxxxxxxxxxxxxxxx / chorus=kick:x...x...x...x... snare:....x.......x..x hat:xxxxxxxxxxxxxxxx
@@ -23,50 +23,50 @@ drums beat stable@1.2 at 1 for 12 {
 ${FOOT}`;
 
 const BAND = `composition "band" { ample 1  tempo 96  master-seed 42 }
-midi-clip chords stable@1.0 at 1 for 8 {
+midi-clip chords at 1 for 8 {
   chords Am F C G
 }
-drums beat stable@1.2 at 1 for 8 {
+drums beat at 1 for 8 {
   kit samples/kit
   pattern kick:x.......x....... snare:....x.......x... hat:x.x.x.x.x.x.x.x.
 }
-bass bass stable@1.0 at 1 for 8 {
+bass bass at 1 for 8 {
   from chords.notes -> notes
 }
-mixer mix stable@1.1 {
-  from beat.audio -> in1
-  from bass.audio -> in2
+mixer mix {
+  from beat.audio -> audio1
+  from bass.audio -> audio2
 }
-master master live@1.3 {
-  from mix.mix -> mix
+master master {
+  from mix.audio -> audio
 }
 `;
 
 const FADES = `composition "fades" { ample 1  tempo 100  master-seed 7 }
-drums groove-a stable@1.2 at 1 for 8 {
+drums groove-a at 1 for 8 {
   kit samples/kit
   pattern kick:x...x...x...x... snare:....x.......x... hat:x.x.x.x.x.x.x.x.
 }
-drums groove-b stable@1.2 at 1 for 8 {
+drums groove-b at 1 for 8 {
   kit samples/kit
   pattern kick:x..x..x...x.x... snare:....x.......x..x hat:xxxxxxxxxxxxxxxx
 }
-crossfade change stable@1.0 {
+crossfade change {
   from groove-a.audio -> a
   from groove-b.audio -> b
-  start 5
-  length 1
+  start 5 bars
+  length 1 bar
   shape equal
 }
-volume ending stable@1.0 {
-  from change.out -> in
+volume ending {
+  from change.audio -> audio
   gain fadeout(7, 6s, exp)
 }
-mixer mix stable@1.1 {
-  from ending.mixed -> in1
+mixer mix {
+  from ending.audio -> audio1
 }
-master master live@1.3 {
-  from mix.mix -> mix
+master master {
+  from mix.audio -> audio
 }
 `;
 
@@ -99,22 +99,22 @@ playlist
 `;
 
 const SEQUENCER = `composition "sequencer" { ample 1  tempo 104  master-seed 5 }
-sequencer sq stable@1.0 at 1 for 8 {
+sequencer sq at 1 for 8 {
   file sequences/groove.seq
   lanes lane1=kick lane2=snare+hat lane3=bass+lead lane4=pad
 }
-volume drums-bus stable@1.0 {
-  from sq.lane2 -> in
+volume drums-bus {
+  from sq.lane2 -> audio
   gain -2 dB
 }
-mixer mix stable@1.1 {
-  from sq.lane1 -> in1
-  from drums-bus.mixed -> in2
-  from sq.lane3 -> in3
-  from sq.lane4 -> in4
+mixer mix {
+  from sq.lane1 -> audio1
+  from drums-bus.audio -> audio2
+  from sq.lane3 -> audio3
+  from sq.lane4 -> audio4
 }
-master master live@1.3 {
-  from mix.mix -> mix
+master master {
+  from mix.audio -> audio
 }
 `;
 
@@ -182,15 +182,19 @@ test('the sequencer', async ({ page }) => {
     await fit(page);
     await built(page);
     await shot(page, 'sequencer-block', await boxOf(page, '#cv'));
+    // the workspace is taller than the block view: a taller window keeps the playlist (frame 3) and the lanes in the picture
+    await page.setViewportSize({ width: 1500, height: 1500 });
     await page.locator('.node[data-id="sq"]').click({ position: { x: 20, y: 36 } });
     await page.locator('#open-sequencer').click();
     await page.waitForTimeout(900);
-    await annotate(page, [{ selector: '#sq-rack', n: 1 }, { selector: '#sq-patterns', n: 2 }, { selector: '#sq-playlist', n: 3 }]);
-    await shot(page, 'sequencer-workspace', await boxOf(page, '#sq'));
+    await annotate(page, [{ selector: '#sq-rack', n: 1, right: true }, { selector: '#sq-patterns', n: 2 }, { selector: '#sq-playlist', n: 3 }]);
+    // the picture ends under the playlist (frame 3): the lanes have a picture of their own
+    const sq = await boxOf(page, '#sq'), list = await boxOf(page, '#sq-playlist');
+    await shot(page, 'sequencer-workspace', { ...sq, height: list.y + list.height + 12 - sq.y });
     await unmark(page);
-    await page.locator('#sq .sqmain').evaluate((m) => { m.scrollTop = m.scrollHeight; });
+    await page.locator('#sq-lanes').scrollIntoViewIfNeeded();
     await page.waitForTimeout(300);
-    await shot(page, 'sequencer-lanes', await boxOf(page, '#sq-lanes', 8));
+    await shot(page, 'sequencer-lanes', await boxOf(page, '#sq-lanes', 3));
   } finally { await server.stop(); }
 });
 
@@ -222,48 +226,48 @@ test('library bundles', async ({ page }) => {
 });
 
 const MELODY = `composition "melody" { ample 1  tempo 100  master-seed 11 }
-midi-clip lead stable@1.0 at 1 for 4 {
+midi-clip lead at 1 for 4 {
   notes "1:0:1:57:96 1:1:1:60:96 1:2:2:64:96 2:0:1:67:96 2:1:1:64:96 2:2:2:60:96 3:0:1:55:96 3:1:1:59:96 3:2:2:62:96 4:0:4:57:90"
 }
-piano keys stable@1.0 at 1 for 4 {
+piano keys at 1 for 4 {
   from lead.notes -> notes
 }
-mixer mix stable@1.1 {
-  from keys.audio -> in1
+mixer mix {
+  from keys.audio -> audio1
 }
-master master live@1.3 {
-  from mix.mix -> mix
+master master {
+  from mix.audio -> audio
 }
 `;
 
 const EFFECTS = `composition "effects" { ample 1  tempo 100  master-seed 5 }
-midi-clip chords stable@1.0 at 1 for 8 {
+midi-clip chords at 1 for 8 {
   chords Am F C G
 }
-bass bass stable@1.0 at 1 for 8 {
+bass bass at 1 for 8 {
   from chords.notes -> notes
 }
-eq tone stable@1.0 {
+eq tone {
   low 4 dB
-  from bass.audio -> in
+  from bass.audio -> audio
 }
-delay echo stable@1.0 {
+delay echo {
   time 375 ms
   feedback 35%
   mix 28%
-  from tone.out -> in
+  from tone.audio -> audio
 }
-reverb room stable@1.0 {
+reverb room {
   size 45%
   decay 50%
   mix 22%
-  from echo.out -> in
+  from echo.audio -> audio
 }
-mixer mix stable@1.1 {
-  from room.out -> in1
+mixer mix {
+  from room.audio -> audio1
 }
-master master live@1.3 {
-  from mix.mix -> mix
+master master {
+  from mix.audio -> audio
 }
 `;
 

@@ -1,0 +1,454 @@
+{
+ "$comment": "Drum helpers (plan note-tools NT12): the expressions of drums voice lines and what they make. Generated once by the JS twin and checked by both: web/lib/test/drum-helpers.test.mjs and tests/Ample.Language.Tests/DrumHelpersTests.cs. voices are the written grids a line may follow; stepsPerBar 16 and beatsPerBar 4 unless a case says otherwise. A block may list shown: what each line makes when the lines are evaluated together (null for an error), as the step editors show it.",
+ "voices": {
+  "snare": "....x.......x...",
+  "kick": "x...x...x...x...",
+  "hat": "x.x.x.x.x.x.x.x."
+ },
+ "cases": [
+  {
+   "expr": "euclid(5, 16)",
+   "grid": "x...x..x..x..x..",
+   "swing": -1
+  },
+  {
+   "expr": "euclid(3, 8, rotate=2)",
+   "grid": ".x..x.x.",
+   "swing": -1
+  },
+  {
+   "expr": "euclid(0, 4)",
+   "grid": "....",
+   "swing": -1
+  },
+  {
+   "expr": "every(1/8)",
+   "grid": "x.x.x.x.x.x.x.x.",
+   "swing": -1
+  },
+  {
+   "expr": "every(3 steps)",
+   "grid": "x..x..x..x..x..x",
+   "swing": -1
+  },
+  {
+   "expr": "every(1 beat)",
+   "grid": "x...x...x...x...",
+   "swing": -1
+  },
+  {
+   "expr": "on(1, 3)",
+   "grid": "x.......x.......",
+   "swing": -1
+  },
+  {
+   "expr": "off()",
+   "grid": "..x...x...x...x.",
+   "swing": -1
+  },
+  {
+   "expr": "grid(\"x..x?30%r3.f5\")",
+   "grid": "x..x?30%r3.f5",
+   "swing": -1
+  },
+  {
+   "expr": "snare | rotate(1)",
+   "grid": ".....x.......x..",
+   "swing": -1
+  },
+  {
+   "expr": "snare | rotate(-3)",
+   "grid": ".x.......x......",
+   "swing": -1
+  },
+  {
+   "expr": "snare | shift(1/16)",
+   "grid": ".....x.......x..",
+   "swing": -1
+  },
+  {
+   "expr": "snare | shift(1 beat)",
+   "grid": "x.......x.......",
+   "swing": -1
+  },
+  {
+   "expr": "kick | reverse()",
+   "grid": "...x...x...x...x",
+   "swing": -1
+  },
+  {
+   "expr": "kick | invert()",
+   "grid": ".xxx.xxx.xxx.xxx",
+   "swing": -1
+  },
+  {
+   "expr": "hat | invert",
+   "grid": ".x.x.x.x.x.x.x.x",
+   "swing": -1
+  },
+  {
+   "expr": "every(1/16) | density(50%, seed=4)",
+   "grid": "x.xxxxx...xx....",
+   "swing": -1
+  },
+  {
+   "expr": "every(1/16) | density(0.25, seed=9)",
+   "grid": "x.x....x.xxx....",
+   "swing": -1
+  },
+  {
+   "expr": "kick | mutate(50%, seed=2)",
+   "grid": "x.....x...xx....",
+   "swing": -1
+  },
+  {
+   "expr": "every(1/8) | humanize(60%, seed=5)",
+   "grid": "x.x>.x>.x.x<.x<.x<.x.",
+   "swing": -1
+  },
+  {
+   "expr": "every(1/8) | accent(every 4)",
+   "grid": "X.x.x.x.X.x.x.x.",
+   "swing": -1
+  },
+  {
+   "expr": "every(1/8) | accent(2)",
+   "grid": "X.x.X.x.X.x.X.x.",
+   "swing": -1
+  },
+  {
+   "expr": "every(1/8) | accent(\"x..\")",
+   "grid": "X.x.x.X.x.x.X.x.",
+   "swing": -1
+  },
+  {
+   "expr": "every(1/8) | strength(2)",
+   "grid": "x2.x2.x2.x2.x2.x2.x2.x2.",
+   "swing": -1
+  },
+  {
+   "expr": "every(1/8) | crescendo",
+   "grid": "x3.x3.x4.x5.x6.x7.x8.x9.",
+   "swing": -1
+  },
+  {
+   "expr": "every(1/8) | decrescendo",
+   "grid": "x9.x9.x8.x7.x6.x5.x4.x3.",
+   "swing": -1
+  },
+  {
+   "expr": "snare | swing(30%)",
+   "grid": "....x.......x...",
+   "swing": 30
+  },
+  {
+   "expr": "every(1/8) | chance(85%)",
+   "grid": "x?85%.x?85%.x?85%.x?85%.x?85%.x?85%.x?85%.x?85%.",
+   "swing": -1
+  },
+  {
+   "expr": "every(1/8) | ratchet(3, where=\"x...\")",
+   "grid": "r3.x.x.x.r3.x.x.x.",
+   "swing": -1
+  },
+  {
+   "expr": "every(1/8) | ratchet(2)",
+   "grid": "r2.r2.r2.r2.r2.r2.r2.r2.",
+   "swing": -1
+  },
+  {
+   "expr": "snare | flam(\"x.\")",
+   "grid": "....f.......x...",
+   "swing": -1
+  },
+  {
+   "expr": "grid(\"7...5...\") | flam",
+   "grid": "f7...f5...",
+   "swing": -1
+  },
+  {
+   "expr": "kick + snare",
+   "grid": "x...x...x...x...",
+   "swing": -1
+  },
+  {
+   "expr": "kick + grid(\"..x.\")",
+   "grid": "x.x.x.x.x.x.x.x.",
+   "swing": -1
+  },
+  {
+   "expr": "kick then snare",
+   "grid": "x...x...x...x.......x.......x...",
+   "swing": -1
+  },
+  {
+   "expr": "roll(snare, 1/32)",
+   "grid": "....r2.......r2...",
+   "swing": -1
+  },
+  {
+   "expr": "roll(snare, 1/64) | crescendo",
+   "grid": "....r4.......r4...",
+   "swing": -1
+  },
+  {
+   "expr": "choose(kick, snare, hat, seed=1)",
+   "grid": "x...x...x...x...",
+   "swing": -1
+  },
+  {
+   "expr": "choose(kick, snare, hat, seed=2)",
+   "grid": "x...x...x...x...",
+   "swing": -1
+  },
+  {
+   "expr": "kick | every(4 bars, snare)",
+   "grid": "x...x...x...x...x...x...x...x...x...x...x...x.......x.......x...",
+   "swing": -1
+  },
+  {
+   "expr": "kick | variation(3, seed=7)",
+   "grid": "x...x...x...x...x...x..x....x...x....x..x...x...",
+   "swing": -1
+  },
+  {
+   "expr": "(kick + snare) | reverse()",
+   "grid": "...x...x...x...x",
+   "swing": -1
+  },
+  {
+   "expr": "snare | shift(1/16) | strength(2) | density(40%, seed=4)",
+   "grid": ".....x2..........",
+   "swing": -1
+  },
+  {
+   "expr": "euclid(9, 4)",
+   "error": true
+  },
+  {
+   "expr": "bogus(1)",
+   "error": true
+  },
+  {
+   "expr": "kick | euclid(3, 8)",
+   "error": true
+  },
+  {
+   "expr": "every(1/8) | chance(0%)",
+   "error": true
+  },
+  {
+   "expr": "every(1/8) | swing(70%)",
+   "error": true
+  },
+  {
+   "expr": "tom",
+   "error": true
+  },
+  {
+   "expr": "every(1/8) | density(50%)",
+   "error": true
+  },
+  {
+   "expr": "grid(\"xyz\")",
+   "error": true
+  },
+  {
+   "expr": "euclid(5, 16",
+   "error": true
+  },
+  {
+   "expr": "every(1/3)",
+   "error": true
+  },
+  {
+   "expr": "roll(snare, 1/16)",
+   "error": true
+  },
+  {
+   "expr": "every(1/8) | ratchet(40)",
+   "error": true
+  },
+  {
+   "expr": "kick | every(2, snare)",
+   "error": true
+  },
+  {
+   "expr": "kick | rotate(1.5)",
+   "error": true
+  },
+  {
+   "expr": "every(1/8)",
+   "stepsPerBar": 12,
+   "beatsPerBar": 3,
+   "grid": "x.x.x.x.x.x.",
+   "swing": -1
+  },
+  {
+   "expr": "on(1, 2, 3)",
+   "stepsPerBar": 12,
+   "beatsPerBar": 3,
+   "grid": "x...x...x...",
+   "swing": -1
+  },
+  {
+   "expr": "off()",
+   "stepsPerBar": 12,
+   "beatsPerBar": 3,
+   "grid": "..x...x...x.",
+   "swing": -1
+  },
+  {
+   "expr": "every(1 beat) | accent(every 3)",
+   "stepsPerBar": 12,
+   "beatsPerBar": 3,
+   "grid": "X...x...x...",
+   "swing": -1
+  },
+  {
+   "expr": "every(1/8) | chance(50%) | chance(50%)",
+   "grid": "x?25%.x?25%.x?25%.x?25%.x?25%.x?25%.x?25%.x?25%.",
+   "swing": -1
+  },
+  {
+   "expr": "grid(\"x?30%x?xr3.\") | chance(50%)",
+   "grid": "x?15%x?25%x?r3?.",
+   "swing": -1
+  },
+  {
+   "expr": "every(1/4) | chance(5%) | chance(5%)",
+   "grid": "x?1%...x?1%...x?1%...x?1%...",
+   "swing": -1
+  },
+  {
+   "expr": "every(1/8) | ratchet(3, velocity=-10)",
+   "grid": "r3-10.r3-10.r3-10.r3-10.r3-10.r3-10.r3-10.r3-10.",
+   "swing": -1
+  },
+  {
+   "expr": "every(1/4) | ratchet(2, where=\"x.\", velocity=20)",
+   "grid": "r2+20...x...r2+20...x...",
+   "swing": -1
+  }
+ ],
+ "blocks": [
+  {
+   "pattern": "kick:x...x...x...x... snare:....x.......x...@l-3,s20 ghosts:.....x2.......x2..@s20",
+   "written": "kick:x...x...x...x... snare:....x.......x...@l-3",
+   "lines": [
+    {
+     "voice": "snare",
+     "expression": "snare | swing(20%)"
+    },
+    {
+     "voice": "ghosts",
+     "expression": "snare | shift(1/16) | strength(2)"
+    }
+   ],
+   "errors": []
+  },
+  {
+   "pattern": "kick:x.......x....... snare:....x.......x... hat:XxxxXxxxXxxxXxxx",
+   "written": "beat-A",
+   "lines": [
+    {
+     "voice": "hat",
+     "expression": "every(1/16) | accent(every 4)"
+    }
+   ],
+   "errors": []
+  },
+  {
+   "pattern": "kick:x... c:...x",
+   "written": "kick:x...",
+   "lines": [
+    {
+     "voice": "a",
+     "expression": "b"
+    },
+    {
+     "voice": "b",
+     "expression": "a"
+    },
+    {
+     "voice": "c",
+     "expression": "kick | reverse"
+    }
+   ],
+   "errors": [
+    "a",
+    "b"
+   ]
+  },
+  {
+   "pattern": "kick:x... kick:..x. hat:x.x.x.x.x.x.x.x.",
+   "written": "kick:x... kick:..x.",
+   "lines": [
+    {
+     "voice": "hat",
+     "expression": "every(1/8)"
+    }
+   ],
+   "errors": []
+  },
+  {
+   "pattern": "kick:x...x...x...x...@l-3 snare:....",
+   "written": "Kick:x...@l-3 snare:.... kick:..x.",
+   "lines": [
+    {
+     "voice": "kick",
+     "expression": "every(1/4)"
+    }
+   ],
+   "errors": []
+  },
+  {
+   "pattern": "kick:x... kick:..x.",
+   "written": "kick:x... KICK:..x.",
+   "lines": [
+    {
+     "voice": "ghost",
+     "expression": "kick | shift(1/16)"
+    }
+   ],
+   "errors": [
+    "ghost"
+   ],
+   "shown": [
+    null
+   ]
+  },
+  {
+   "pattern": "kick:x...",
+   "written": "kick:x...",
+   "lines": [
+    {
+     "voice": "ghost",
+     "expression": "constructor"
+    }
+   ],
+   "errors": [
+    "ghost"
+   ]
+  },
+  {
+   "pattern": "hat:x.x.x.x.x.x.x.x. kick:x... ghost:.x.x.x.x.x.x.x.x",
+   "written": "hat:x... kick:x...",
+   "lines": [
+    {
+     "voice": "ghost",
+     "expression": "hat | shift(1/16)"
+    },
+    {
+     "voice": "hat",
+     "expression": "every(1/8)"
+    }
+   ],
+   "errors": [],
+   "shown": [
+    ".x.x.x.x.x.x.x.x",
+    "x.x.x.x.x.x.x.x."
+   ]
+  }
+ ]
+}

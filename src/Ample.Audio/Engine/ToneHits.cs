@@ -1,4 +1,6 @@
+using System.Numerics;
 using Ample.Audio.Random;
+using Ample.Audio.Voice;
 
 namespace Ample.Audio.Engine;
 
@@ -29,6 +31,17 @@ internal abstract class ToneHit(long start, int total, int pitch)
     /// <summary>The next sample of the hit.</summary>
     /// <returns>The sample to add.</returns>
     public int Step() => Sample(i++);
+
+    /// <summary>Adds the next samples of the hit onto a running sum, clipped at each add: the same as one <see cref="Step"/> and clip per sample.</summary>
+    /// <param name="sum">The sums, one per sample; no longer than what the hit has left.</param>
+    public virtual void AddTo(Span<int> sum)
+    {
+        for (int s = 0; s < sum.Length; s++) sum[s] = FixedAudio.Clip((long)sum[s] + Step());
+    }
+
+    /// <summary>Moves on past samples an override of <see cref="AddTo"/> has added itself.</summary>
+    /// <param name="samples">How many.</param>
+    protected void Passed(int samples) => i += samples;
 
     /// <summary>Puts the hit back to before its first sample (a loop of the streaming twin).</summary>
     public void Reset()
@@ -136,6 +149,32 @@ internal sealed class DrumHit(long start, int length, bool tonal, int amp, Stabl
 /// <summary>One note of the sampler: the (pitch-shifted) file from its start, at the note's level, a held sample fading out at the end of the note.</summary>
 internal sealed class SamplerHit(long start, short[] pitched, int length, long noteGain, bool hold, int fade, int pitch) : ToneHit(start, length, pitch)
 {
+    /// <summary>The same note with a playhead of its own, on the same samples (the base keeps how far a note has played, so two twins never share one).</summary>
+    /// <returns>The copy; take it from a note that was never played.</returns>
+    public SamplerHit Copy() => (SamplerHit)MemberwiseClone();
+
+    /// <inheritdoc/>
+    public override void AddTo(Span<int> sum)
+    {
+        // many samples at once, before the fade of a held note, when the product fits in an int (a gain of at most twice full scale)
+        int at = Steps, plain = hold ? (int)Math.Clamp((long)Total - fade + 1 - at, 0, sum.Length) : sum.Length, s = 0;
+        if (Vector.IsHardwareAccelerated && noteGain is >= 0 and <= 65535)
+        {
+            ReadOnlySpan<short> source = pitched.AsSpan(at, plain);
+            Vector<int> gain = new((int)noteGain), low = new(short.MinValue), high = new(short.MaxValue);
+            for (; s + Vector<short>.Count <= plain; s += Vector<short>.Count)
+            {
+                Vector.Widen(new Vector<short>(source.Slice(s, Vector<short>.Count)), out Vector<int> first, out Vector<int> second);
+                Span<int> a = sum.Slice(s, Vector<int>.Count), b = sum.Slice(s + Vector<int>.Count, Vector<int>.Count);
+                Vector.Min(Vector.Max(new Vector<int>(a) + Vector.ShiftRightArithmetic(first * gain, 15), low), high).CopyTo(a);
+                Vector.Min(Vector.Max(new Vector<int>(b) + Vector.ShiftRightArithmetic(second * gain, 15), low), high).CopyTo(b);
+            }
+        }
+
+        Passed(s);
+        base.AddTo(sum[s..]);
+    }
+
     protected override int Sample(int step)
     {
         long v = (long)pitched[step] * noteGain >> 15;
@@ -146,6 +185,34 @@ internal sealed class SamplerHit(long start, short[] pitched, int length, long n
     protected override void Restart()
     {
     }
+}
+
+/// <summary>A note of the sampler 2.0: the sample at the note's level, shaped by the envelope of the voice engine.</summary>
+internal sealed class EnvelopeSamplerHit(long start, short[] pitched, long noteGain, EnvelopeSpec amp, long gate, int rate, int velocity, int pitch)
+    : ToneHit(start, Length(pitched.Length, amp, gate, rate), pitch)
+{
+    // a held note ends after its release (key scaling can make that up to 4 times longer below middle C), never after the sample
+    private static int Length(int samples, EnvelopeSpec amp, long gate, int rate) =>
+        gate == long.MaxValue ? samples : (int)Math.Min(samples, gate + (long)Math.Ceiling(amp.Release * 4 * rate / 1000.0));
+
+    protected override int Sample(int step) =>
+        (int)Math.Round(((long)pitched[step] * noteGain >> 15) * Envelope.Level(amp, step, gate, rate, velocity, Pitch));
+
+    protected override void Restart()
+    {
+    }
+}
+
+/// <summary>A hit that a choke cuts: it falls to silence in a straight line from a place on, and ends.</summary>
+internal sealed class ChokedHit(ToneHit inner, int cutAt, int fade) : ToneHit(inner.Start, (int)Math.Min(inner.Total, (long)cutAt + fade), inner.Pitch)
+{
+    protected override int Sample(int step)
+    {
+        int value = inner.Step();
+        return step < cutAt ? value : (int)((long)value * (fade - (step - cutAt)) / fade);
+    }
+
+    protected override void Restart() => inner.Reset();
 }
 
 /// <summary>

@@ -12,7 +12,7 @@ lead: A control is a number that changes over time. It can steer almost any para
 {{blocks curve; follow; map; fire; variants}}
 
 {{amplet A filter that opens while its resonance grows}}
-composition "Opening filter" { ample 1  tempo 120  master-seed 20261017 }
+composition "Opening filter" { ample 2  tempo 120  master-seed 20261017 }
 
 midi-clip chords at 1 for 4 {
   chords Am F C G
@@ -33,6 +33,7 @@ filter sweep at 1 for 4 {
 }
 
 master out {
+  tail off
   from sweep.audio -> audio
 }
 {{/amplet}}

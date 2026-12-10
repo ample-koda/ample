@@ -1,4 +1,4 @@
-composition "space" { ample 1  tempo 96  master-seed 13 }
+composition "space" { ample 2  tempo 96  master-seed 13 }
 
 midi-clip tune at 1 for 4 {
   melody "e5:0.5 r:1.5 g5:0.5 r:1.5 a5:0.5 r:1.5 e5:0.5 r:1.5 d5:0.5 r:1.5 b4:0.5 r:1.5 c5:4"
@@ -33,5 +33,6 @@ mixer mix {
 }
 
 master out {
+  tail off
   from mix.audio -> audio
 }

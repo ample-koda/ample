@@ -62,6 +62,10 @@ export function initHelpMenu() {
   zoom.setAttribute('role', 'menuitem');
   menu.append(zoom);
   zoom.onclick = () => import('./board-zoom.js').then((m) => m.showBoardZoomSettings());
+  const hover = el('button', { type: 'button', textContent: 'Hover details…', title: 'When the hover of a value in the code shows its details' });
+  hover.setAttribute('role', 'menuitem');
+  menu.append(hover);
+  hover.onclick = () => import('./value-details.js').then((m) => m.showHoverDetailsSettings());
   const playlist = $('#btn-playlist-view');
   if (playlist) {
     const sync = () => document.querySelectorAll('[data-playlist-view-state]').forEach((item) => item.setAttribute('aria-checked', String(localStorage.getItem('ample.playlist.on') === '1')));

@@ -1,4 +1,4 @@
-composition "Welcome to AMPLE" { ample 1  tempo 175  master-seed 175175 }
+composition "Welcome to AMPLE" { ample 2  tempo 175  master-seed 175175 }
 
 # WELCOME TO AMPLE: the demo song every project starts with. 60 bars at 175 BPM (about 1:22).
 # Play it, change it, break it: this file can be edited as much as you like. For now it cannot be deleted (a project always has a song to open).
@@ -26,10 +26,11 @@ midi-clip piano_stabs at 1 for 8 {
   bars 8
 }
 midi-clip piano_notes at 1 for 60 {
-  notes piano_held8.notes |> shift(0bars) |> merge(piano_stabs.notes |> shift(8bars)) |> merge(piano_stabs.notes |> shift(16bars)) |> merge(piano_stabs.notes |> shift(24bars)) |> merge(piano_held8.notes |> shift(32bars)) |> merge(piano_stabs.notes |> shift(40bars)) |> merge(piano_stabs.notes |> shift(48bars)) |> merge(piano_held8.notes |> shift(56bars))
+  notes piano_held8.notes |> shift(0bars) |> merge(piano_stabs.notes |> shift(8bars)) |> merge(piano_stabs.notes |> shift(16bars)) |> merge(piano_stabs.notes |> shift(24bars)) |> merge(piano_held8.notes |> shift(32bars)) |> merge(piano_stabs.notes |> shift(40bars)) |> merge(piano_stabs.notes |> shift(48bars)) |> merge(piano_held8.notes |> bars(1..5) |> shift(56bars))
 }
 
 gm piano at 1 for 60 {
+  ties ample-legacy-v0.1.32
   file pack:musescore-general
   program 0
   gain -10 dB
@@ -43,10 +44,11 @@ midi-clip pad_held8 at 1 for 8 {
   bars 8
 }
 midi-clip pad_notes at 1 for 60 {
-  notes pad_held8.notes |> shift(0bars) |> merge(pad_held8.notes |> shift(16bars)) |> merge(pad_held8.notes |> shift(24bars)) |> merge(pad_held8.notes |> shift(32bars)) |> merge(pad_held8.notes |> shift(40bars)) |> merge(pad_held8.notes |> shift(48bars)) |> merge(pad_held8.notes |> shift(56bars))
+  notes pad_held8.notes |> shift(0bars) |> merge(pad_held8.notes |> shift(16bars)) |> merge(pad_held8.notes |> shift(24bars)) |> merge(pad_held8.notes |> shift(32bars)) |> merge(pad_held8.notes |> shift(40bars)) |> merge(pad_held8.notes |> shift(48bars)) |> merge(pad_held8.notes |> bars(1..5) |> shift(56bars))
 }
 
 synth pad at 1 for 60 {
+  ties ample-legacy-v0.1.32
   wave triangle
   attack 120 ms
   release 400 ms
@@ -66,6 +68,7 @@ midi-clip stab_notes at 1 for 60 {
 }
 
 synth stab at 1 for 60 {
+  ties ample-legacy-v0.1.32
   wave saw
   detune 14
   attack 2 ms
@@ -88,6 +91,7 @@ midi-clip bass_notes at 1 for 60 {
 }
 
 synth bass at 1 for 60 {
+  ties ample-legacy-v0.1.32
   wave saw
   attack 2 ms
   decay 90 ms
@@ -119,6 +123,7 @@ midi-clip lead_notes at 1 for 60 {
 }
 
 synth lead at 1 for 60 {
+  ties ample-legacy-v0.1.32
   wave square
   detune 8
   attack 6 ms
@@ -154,6 +159,7 @@ midi-clip drum_notes at 1 for 60 {
 }
 
 gm drums at 1 for 60 {
+  ties ample-legacy-v0.1.32
   file pack:musescore-general
   program 0
   channel 9
@@ -208,6 +214,7 @@ limiter safe {
 
 # master "out": what reaches the master is what you hear. Every song has exactly one.
 master out {
+  tail off
   from safe.audio -> audio
 }
 

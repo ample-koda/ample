@@ -1,4 +1,4 @@
-composition "audio-voice-clean" { ample 1  tempo 100  master-seed 13 }
+composition "audio-voice-clean" { ample 2  tempo 100  master-seed 13 }
 
 # The two components for voice recordings ship with AMPLE: no import line, they are known by name in every song.
 # A piano stands in for a recording here: any audio goes through them.

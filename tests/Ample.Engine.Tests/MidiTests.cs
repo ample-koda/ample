@@ -253,7 +253,7 @@ public sealed class MidiTests
         Assert.Contains(events, e => e.Channel == note.Channel && e.Kind == SmfEventKind.ControlChange && e.Data1 == 6 && e.Data2 == 1);
         Assert.Contains(events, e => e.Channel == note.Channel && e.Kind == SmfEventKind.PitchBend && e.Data2 > 64);
         Assert.Contains(events, e => e.Channel == note.Channel && e.Kind == SmfEventKind.ControlChange && e.Data1 == 72);
-        Assert.Contains(events, e => e.Channel == note.Channel && e.Kind == SmfEventKind.ControlChange && e.Data1 == 74);
+        Assert.Contains(events, e => e.Channel == note.Channel && e.Kind == SmfEventKind.ControlChange && e.Data1 == 71);
         Assert.Contains(events, e => e.Channel == note.Channel && e.Kind == SmfEventKind.ControlChange && e.Data1 == 65 && e.Data2 == 127);
         Assert.Contains(events, e => e.Channel == note.Channel && e.Kind == SmfEventKind.ControlChange && e.Data1 == 5);
         Assert.Contains(events, e => e.Kind == SmfEventKind.NoteOff && e.Channel == note.Channel);

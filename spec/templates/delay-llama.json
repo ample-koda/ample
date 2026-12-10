@@ -5,6 +5,11 @@
   "class": "stable",
   "version": "1.0",
   "dynamic": false,
+  "pulse": {
+    "realtimeClass": [
+      "history"
+    ]
+  },
   "clientPreview": true,
   "plugin": null,
   "description": "A singing voice made of formants (FOF synthesis), in the spirit of the classic Delay Lama: notes in, a chanting, humming, oohing and aahing voice out. Vowel, voice (the size of the singer) and mouth can be curves over the song; glide slides between notes that touch, vibrato wobbles, unison stacks detuned voices, echo adds the classic stereo echo. The pitch bend of the notes is sung by the voice itself.",
@@ -63,42 +68,46 @@
     {
       "name": "glide",
       "type": "text",
+      "follows": "note",
       "default": "60 ms",
       "kind": "number",
       "unit": "ms",
       "min": 0,
       "max": 2000,
-      "doc": "How long the voice slides from one note to the next when they touch or overlap (legato); 0 jumps."
+      "doc": "How long the voice slides from one note to the next when they touch or overlap (legato); 0 jumps. Can be a curve (auto, lfo, env): it is read at the start of each note, so it changes through the song and not inside one note."
     },
     {
       "name": "vibrato",
       "type": "text",
+      "follows": "sample",
       "default": "30%",
       "kind": "number",
       "unit": "%",
       "min": 0,
       "max": 100,
-      "doc": "How deep the vibrato is; it comes in over the first 300 ms of a note, and a small wobble is always there."
+      "doc": "How deep the vibrato is; it comes in over the first 300 ms of a note, and a small wobble is always there. Can be a curve (auto, lfo, env), followed at every sample."
     },
     {
       "name": "vibrato_rate",
       "type": "text",
+      "follows": "sample",
       "default": "5.5 Hz",
       "kind": "number",
       "unit": "Hz",
       "min": 0.5,
       "max": 12,
-      "doc": "How fast the vibrato is (it wanders a little around this, like a real voice)."
+      "doc": "How fast the vibrato is (it wanders a little around this, like a real voice). Can be a curve (auto, lfo, env), followed at every sample."
     },
     {
       "name": "breath",
       "type": "text",
+      "follows": "sample",
       "default": "50%",
       "kind": "number",
       "unit": "%",
       "min": 0,
       "max": 100,
-      "doc": "How much breath (air) is in the voice."
+      "doc": "How much breath (air) is in the voice. Can be a curve (auto, lfo, env), followed at every sample."
     },
     {
       "name": "unison",
@@ -112,92 +121,101 @@
     {
       "name": "detune",
       "type": "text",
+      "follows": "sample",
       "default": "12",
       "kind": "number",
       "unit": "cents",
       "min": 0,
       "max": 100,
-      "doc": "How far the unison voices are apart, in cents."
+      "doc": "How far the unison voices are apart, in cents. Can be a curve (auto, lfo, env), followed at every sample."
     },
     {
       "name": "spread",
       "type": "text",
+      "follows": "sample",
       "default": "60%",
       "kind": "number",
       "unit": "%",
       "min": 0,
       "max": 100,
-      "doc": "How wide the unison voices are spread over left and right."
+      "doc": "How wide the unison voices are spread over left and right. Can be a curve (auto, lfo, env), followed at every sample."
     },
     {
       "name": "attack",
       "type": "text",
+      "follows": "note",
       "default": "20 ms",
       "kind": "number",
       "unit": "ms",
       "min": 0,
       "max": 5000,
-      "doc": "Time to reach full level."
+      "doc": "Time to reach full level. Can be a curve (auto, lfo, env): it is read at the start of each note, so it changes through the song and not inside one note."
     },
     {
       "name": "decay",
       "type": "text",
+      "follows": "note",
       "default": "200 ms",
       "kind": "number",
       "unit": "ms",
       "min": 0,
       "max": 5000,
-      "doc": "Time from full level to the sustain level."
+      "doc": "Time from full level to the sustain level. Can be a curve (auto, lfo, env): it is read at the start of each note, so it changes through the song and not inside one note."
     },
     {
       "name": "sustain",
       "type": "text",
+      "follows": "note",
       "default": "85%",
       "kind": "number",
       "unit": "%",
       "min": 0,
       "max": 100,
-      "doc": "The level while a note is held."
+      "doc": "The level while a note is held. Can be a curve (auto, lfo, env): it is read at the start of each note, so it changes through the song and not inside one note."
     },
     {
       "name": "release",
       "type": "text",
+      "follows": "note",
       "default": "180 ms",
       "kind": "number",
       "unit": "ms",
       "min": 0,
       "max": 8000,
-      "doc": "Time to fade out after a note ends."
+      "doc": "Time to fade out after a note ends. Can be a curve (auto, lfo, env): it is read at the start of each note, so it changes through the song and not inside one note."
     },
     {
       "name": "echo",
       "type": "text",
+      "follows": "sample",
       "default": "0%",
       "kind": "number",
       "unit": "%",
       "min": 0,
       "max": 100,
-      "doc": "The classic stereo echo of the Delay Lama (two taps, about 310 and 398 ms, with feedback): how much of the voice goes into it. 0 is dry."
+      "doc": "The classic stereo echo of the Delay Lama (two taps, about 310 and 398 ms, with feedback): how much of the voice goes into it. 0 is dry. Can be a curve (auto, lfo, env), followed at every sample."
     },
     {
       "name": "leveler",
       "type": "text",
+      "follows": "sample",
       "default": "50%",
       "kind": "number",
       "unit": "%",
       "min": 0,
       "max": 100,
-      "doc": "Keeps the voice from jumping out: what gets louder than about -10 dBFS (a low note, an open mouth, three llamas in unison) is turned down, slowly, and never turned up. 0% is off, 100% holds everything to that level. Use gain for the overall level."
+      "doc": "Keeps the voice from jumping out: what gets louder than about -10 dBFS (a low note, an open mouth, three llamas in unison) is turned down, slowly, and never turned up. 0% is off, 100% holds everything to that level. Use gain for the overall level. Can be a curve (auto, lfo, env), followed at every sample."
     },
     {
       "name": "gain",
       "type": "text",
+      "follows": "sample",
       "default": "-6 dB",
       "kind": "number",
       "unit": "dB",
       "min": -48,
       "max": 12,
-      "doc": "The level of the voice."
+      "doc": "The level of the voice. Can be a curve (auto, lfo, env), followed at every sample."
     },
     {
       "name": "character",
@@ -214,6 +232,6 @@
   "innerGraph": null,
   "status": "provisional",
   "since": "1.0",
-  "example": "composition \"Delay Llama\" { ample 1  tempo 84  master-seed 20261025 }\n\nmidi-clip chant at 1 for 4 {\n  bars 4\n  notes 1:0:2:57:92 1:2:2:60:96 2:0:3:64:104 3:0:4:60:100 4:0:2:57:92 4:2:2:55:90\n}\n\ndelay-llama llama {\n  vowel auto(1:100, 3:30, 5:0)\n  mouth auto(1:15, 3:85, 5:40)\n  voice 40\n  glide 120 ms\n  echo 0%\n  gain -4 dB\n  from chant.notes -> notes\n}\n\nmaster output {\n  from llama.audio -> audio\n}\n",
+  "example": "composition \"Delay Llama\" { ample 2  tempo 84  master-seed 20261025 }\n\nmidi-clip chant at 1 for 4 {\n  bars 4\n  notes 1:0:2:57:92 1:2:2:60:96 2:0:3:64:104 3:0:4:60:100 4:0:2:57:92 4:2:2:55:90\n}\n\ndelay-llama llama {\n  vowel auto(1:100, 3:30, 5:0)\n  mouth auto(1:15, 3:85, 5:40)\n  voice 40\n  glide 120 ms\n  echo 0%\n  gain -4 dB\n  from chant.notes -> notes\n}\n\nmaster output {\n  tail off\n  from llama.audio -> audio\n}\n",
   "soundSource": true
 }

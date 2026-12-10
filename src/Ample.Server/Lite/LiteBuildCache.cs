@@ -21,7 +21,9 @@ internal sealed class LiteBuildCache
     public static readonly Guid CachedProjectId = new("6c1d5e0a-2b7f-7c3a-9d41-5a0f3e8b7c11");
 
     private const string IndexName = "index.json";
+    private const int YieldMs = 40;
     private static readonly SemaphoreSlim Gate = new(1, 1);
+    private static readonly AsyncLocal<Action?> BeforeTakeFlow = new();
     private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web);
     private readonly string folder;
     private readonly string root;
@@ -72,10 +74,11 @@ internal sealed class LiteBuildCache
     /// <summary>
     /// Gets the cache bank to read from at the start of a build, after the entries that ran out of time are removed (null when there is none).
     /// </summary>
+    /// <param name="cancellationToken">Cancelled when the build stops.</param>
     /// <returns>A read-only takebank, or null.</returns>
-    public Takebank? OpenForRead()
+    public async Task<Takebank?> OpenForReadAsync(CancellationToken cancellationToken = default)
     {
-        using IDisposable? held = Acquire();
+        using IDisposable? held = await AcquireAsync(cancellationToken).ConfigureAwait(false);
         if (held is null || !Directory.Exists(folder)) return null;
         Expire(Load());
         string database = Path.Combine(folder, ".ample", "history.db");
@@ -90,7 +93,10 @@ internal sealed class LiteBuildCache
         }
     }
 
-    /// <summary>Copies the finished takes of a build into the cache (the ones the cache has get a new time of use), within the limits. Nothing is ever written past a limit.</summary>
+    /// <summary>
+    /// Copies the finished takes of a build into the cache (the ones the cache has get a new time of use), within the limits. Nothing is ever written past a limit. The lock is
+    /// taken for one take at a time (the check of the room and the write of that take are one step under it), so a build that starts meanwhile can read the cache.
+    /// </summary>
     /// <param name="source">The takebank of the build.</param>
     /// <param name="cancellationToken">Cancelled when the copy has to stop.</param>
     /// <returns>How many takes were added.</returns>
@@ -98,17 +104,30 @@ internal sealed class LiteBuildCache
     {
         ArgumentNullException.ThrowIfNull(source);
         long totalCap = limits.CacheTotalMegabytes * 1024L * 1024;
-        using IDisposable? held = Acquire();
-        if (held is null) return 0;
-        EnsureFolder(folder);
-        SweepStale();
-        Index index = Load();
-        Expire(index);
+        using (IDisposable? opened = await AcquireAsync(cancellationToken).ConfigureAwait(false))
+        {
+            if (opened is null) return 0;
+            EnsureFolder(folder);
+            SweepStale();
+            Expire(Load());
+        }
+
         int added = 0;
-        Takebank? bank = null;
+        bool wrote = false;
         foreach (TakeRecord take in source.ListTakes().Where(t => !t.Tombstoned))
         {
+            // a pause after a take was written lets a build that waits for the lock in (the semaphore lets the releasing thread take it again at once, and another
+            // process tries the lock file every 25 ms)
+            if (wrote) await Task.Delay(YieldMs, cancellationToken).ConfigureAwait(false);
+            wrote = false;
             cancellationToken.ThrowIfCancellationRequested();
+            using IDisposable? held = await AcquireAsync(cancellationToken).ConfigureAwait(false);
+            if (held is null) return added;
+            BeforeTake?.Invoke();
+            EnsureFolder(folder);
+            // read again under this hold: another build may have changed the index since the last take
+            Index index = Load();
+            Takebank? bank = null;
             if (index.Entries.FirstOrDefault(e => e.Plan == take.PlanId) is { } known)
             {
                 // an entry whose take cannot be found any more (dropped, or its data gone) is made again below instead of being counted for nothing
@@ -116,10 +135,12 @@ internal sealed class LiteBuildCache
                 if (bank.FindTakeForPlan(take.PlanId) is not null)
                 {
                     known.Used = now().Ticks;
+                    Save(index);
                     continue;
                 }
 
                 index.Entries.Remove(known);
+                Save(index);
             }
 
             if (!Takebank.IsId(take.PlanId) || take.Data.Any(d => !Takebank.IsId(d.DataId))) continue;
@@ -139,6 +160,7 @@ internal sealed class LiteBuildCache
                 long actual = kept.Data.Select(d => d.DataId).Distinct(StringComparer.Ordinal).Sum(bank.DiskSizeOfData);
                 index.Entries.Add(new Entry { Plan = take.PlanId, Take = kept.TakeId, Used = now().Ticks, Bytes = Math.Max(bytes, actual) });
                 added++;
+                wrote = true;
                 MakeRoom(index, 0, totalCap);   // the real size may be a little above the estimate: the cap holds all the same
             }
             finally
@@ -149,15 +171,24 @@ internal sealed class LiteBuildCache
             Save(index);
         }
 
-        Save(index);
         return added;
+    }
+
+    /// <summary>
+    /// Called under the lock before each take is stored: a test seam to slow the copy down or to watch the order, null in the product. It follows the async flow that set it (a
+    /// build started there, and the tail it hands its copy to), so tests that run at the same time do not see it.
+    /// </summary>
+    internal static Action? BeforeTake
+    {
+        get => BeforeTakeFlow.Value;
+        set => BeforeTakeFlow.Value = value;
     }
 
     /// <summary>The bytes the cache holds, as counted (an entry counts the bytes of all its data, also when two entries share a blob, so the count is never too low).</summary>
     /// <returns>The bytes.</returns>
-    public long TotalBytes()
+    public async Task<long> TotalBytesAsync()
     {
-        using IDisposable? held = Acquire();
+        using IDisposable? held = await AcquireAsync(CancellationToken.None).ConfigureAwait(false);
         return held is null ? 0 : Load().Entries.Sum(e => e.Bytes);
     }
 
@@ -273,10 +304,11 @@ internal sealed class LiteBuildCache
     }
 
     // the one lock of the cache: in this process a semaphore,
-    // between processes a file that only one holder may open; null when it is not free in time (a cache is a help, never a reason to fail a build)
-    private Held? Acquire()
+    // between processes a file that only one holder may open; null when it is not free in time (a cache is a help, never a reason to fail a build). The waits are
+    // asynchronous, so a build that waits for the lock holds no pool thread.
+    private async Task<Held?> AcquireAsync(CancellationToken cancellationToken)
     {
-        if (!Gate.Wait(TimeSpan.FromSeconds(20))) return null;
+        if (!await Gate.WaitAsync(TimeSpan.FromSeconds(20), cancellationToken).ConfigureAwait(false)) return null;
         try
         {
             EnsureFolder(root);
@@ -291,7 +323,7 @@ internal sealed class LiteBuildCache
                 }
                 catch (IOException) when (DateTime.UtcNow < until)
                 {
-                    Thread.Sleep(25);
+                    await Task.Delay(25, cancellationToken).ConfigureAwait(false);
                 }
             }
         }
@@ -299,6 +331,11 @@ internal sealed class LiteBuildCache
         {
             Gate.Release();
             return null;
+        }
+        catch (OperationCanceledException)
+        {
+            Gate.Release();
+            throw;
         }
     }
 

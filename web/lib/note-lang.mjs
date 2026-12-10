@@ -385,6 +385,8 @@ export function needsLang(ast, table, operatorNames) {
   const nodes = [ast, ...descendants(ast)];
   return nodes.some((n) => ['binary', 'unary', 'list', 'bool', 'field', 'rangeexpr', 'bakevalue'].includes(n.kind)
     || (n.kind === 'call' && !operatorNames.includes(n.name) && !['random', 'choose', 'chance', 'stable', 'random-seed'].includes(n.name))
+    // a helper of the file wins over a built-in step of the same name (twin of NotePipeline.NeedsLang)
+    || (n.kind === 'call' && table && table.helper(n.name))
     || (n.kind === 'word' && table && table.constant(n.text)));
 }
 
@@ -866,7 +868,9 @@ export function runLang(ast, kit) {
 
   const argNode = (prm, value, env) => {
     if (prm && prm.type === 'RandomSource') return seed(value, env).node;
-    if (value.kind === 'call' && ['bars', 'beats', 'time'].includes(value.name) && value.args.length === 1) return { ...value, args: [argNode(prm, value.args[0], env)] };
+    // bars(...), beats(...) and time(...) are a range here, unless the song has a helper of that name
+    const isWindow = value.kind === 'call' && ['bars', 'beats', 'time'].includes(value.name) && value.args.length === 1 && !kit.table.helper(value.name);
+    if (isWindow) return { ...value, args: [argNode(prm, value.args[0], env)] };
     const v = evalNode(value, env);
     argTaint = argTaint || deepTainted(v);
     const plain = nodeOf(v, value);
@@ -888,7 +892,11 @@ export function runLang(ast, kit) {
     const operandTaint = argTaint || !!piped?.tainted;
     argTaint = outerTaint;
     const call = { ...c, args: nodes };
-    if (sig.receiver === null) { const generated = kit.generate(call); if (!generated) throw new Failure('reported', '', c); return withTaint(produced(generated, c), operandTaint); }
+    if (sig.receiver === null && !(piped?.k === 'notes' && (c.name === 'chance' || c.name === 'scale'))) {
+      const generated = kit.generate(call);
+      if (!generated) throw new Failure('reported', '', c);
+      return withTaint(produced(generated, c), operandTaint);
+    }
     const stepped = kit.step({ events: [...piped.v.events], span: piped.v.span }, call);
     if (!stepped) throw new Failure('reported', '', c);
     return withTaint(produced(stepped, c), operandTaint);
@@ -1346,7 +1354,8 @@ export function runLang(ast, kit) {
       return callHelper(c, h, env, piped);
     }
     const sig = NOTE_SIGNATURES[c.name];
-    if (sig && !['random', 'choose', 'chance', 'stable', 'random-seed', 'bake'].includes(c.name)) return catalogCall(c, sig, env, piped);
+    const valueOnly = ['random', 'choose', 'stable', 'random-seed', 'bake'].includes(c.name) || (c.name === 'chance' && piped?.k !== 'notes');
+    if (sig && !valueOnly) return catalogCall(c, sig, env, piped);
     if (table.isErrorType?.(c.name)) return constructError(c, env);
     const built = builtin(c, c.name, env, piped);
     if (built) return built;

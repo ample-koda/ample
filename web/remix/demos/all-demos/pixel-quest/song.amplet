@@ -1,4 +1,4 @@
-composition "Pixel Quest" { ample 1  tempo 150  master-seed 8088 }
+composition "Pixel Quest" { ample 2  tempo 150  master-seed 8088 }
 
 # PIXEL QUEST: an 8-bit adventure tune, 32 bars at 150 BPM (about 51 seconds), made the way old game consoles did it:
 # a square-wave lead, a triangle bass and a noise channel for the drums. No samples at all.
@@ -71,6 +71,7 @@ midi-clip drumPart at 1 for 32 {
 
 # ---- the console: three oscillators and a noise channel ------------------------------------------
 synth lead at 1 for 32 {
+  ties ample-legacy-v0.1.32
   wave square
   attack 2 ms
   decay 120 ms
@@ -81,6 +82,7 @@ synth lead at 1 for 32 {
   from leadPart.notes -> notes
 }
 synth sparkle at 1 for 32 {
+  ties ample-legacy-v0.1.32
   wave square
   attack 1 ms
   decay 60 ms
@@ -91,6 +93,7 @@ synth sparkle at 1 for 32 {
   from arps.notes -> notes
 }
 synth bass at 1 for 32 {
+  ties ample-legacy-v0.1.32
   wave triangle
   attack 2 ms
   decay 100 ms
@@ -100,6 +103,7 @@ synth bass at 1 for 32 {
   from bassPart.notes -> notes
 }
 synth noiseDrums at 1 for 32 {
+  ties ample-legacy-v0.1.32
   wave noise
   attack 1 ms
   decay 90 ms
@@ -127,5 +131,6 @@ mixer console {
 }
 
 master out {
+  tail off
   from console.audio -> audio
 }

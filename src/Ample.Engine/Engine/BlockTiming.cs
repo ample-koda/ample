@@ -71,6 +71,13 @@ internal static class BlockTiming
 
     internal static byte[] Place(byte[] audio, int origin, BarRange range, int samplesPerBar)
     {
+        if (FloatTake.Is(audio))
+        {
+            // a float take (ample 2) stays float: placing it moves samples, it does not round them
+            (float[] left, float[] right, bool stereo, int floatRate) = FloatTake.Decode(audio);
+            return FloatTake.Encode(PlaceSamples(left, origin, range, samplesPerBar), stereo ? PlaceSamples(right, origin, range, samplesPerBar) : null, floatRate);
+        }
+
         if (ChannelAudio.IsStereo(audio))
         {
             (StereoBuffer buffer, int sampleRate) = ChannelAudio.Decode(audio);
@@ -80,9 +87,92 @@ internal static class BlockTiming
         return Wav.Encode(PlaceSamples(samples, origin, range, samplesPerBar), rate);
     }
 
-    private static short[] PlaceSamples(short[] samples, int origin, BarRange range, int samplesPerBar)
+    /// <summary>
+    /// The same as <see cref="Place(byte[], int, BarRange, int)"/> for a WAV that is read from a stream: only the frames of the range are read and kept,
+    /// so a range cut of a long take does not hold the whole take in memory. The header (format and other chunks) is kept as it is.
+    /// </summary>
+    /// <param name="wav">The WAV, read from its start.</param>
+    /// <param name="origin">The bar the WAV starts at.</param>
+    /// <param name="range">The bars wanted.</param>
+    /// <param name="samplesPerBar">Frames per bar.</param>
+    /// <param name="cancellationToken">Cancels the read.</param>
+    /// <returns>A WAV of exactly the range, silent where the source has no frames.</returns>
+    internal static async Task<byte[]> PlaceAsync(Stream wav, int origin, BarRange range, int samplesPerBar, CancellationToken cancellationToken)
     {
-        short[] placed = new short[checked(range.Bars * samplesPerBar)];
+        MemoryStream header = new();
+        byte[] riff = await ReadExactlyAsync(wav, 12, cancellationToken).ConfigureAwait(false);
+        if (riff[0] != 'R' || riff[1] != 'I' || riff[2] != 'F' || riff[3] != 'F' || riff[8] != 'W' || riff[9] != 'A' || riff[10] != 'V' || riff[11] != 'E')
+        {
+            throw new InvalidDataException("The take is not a WAV.");
+        }
+
+        header.Write(riff);
+        int align = 0;
+        long dataSize;
+        while (true)
+        {
+            byte[] chunk = await ReadExactlyAsync(wav, 8, cancellationToken).ConfigureAwait(false);
+            uint size = BitConverter.ToUInt32(chunk, 4);
+            if (chunk[0] == 'd' && chunk[1] == 'a' && chunk[2] == 't' && chunk[3] == 'a')
+            {
+                dataSize = size;
+                break;
+            }
+
+            if (size > 1 << 20) throw new InvalidDataException("A WAV chunk before the samples is too large.");
+            byte[] body = await ReadExactlyAsync(wav, (int)size + (int)(size % 2), cancellationToken).ConfigureAwait(false);
+            if (chunk[0] == 'f' && chunk[1] == 'm' && chunk[2] == 't' && chunk[3] == ' ' && size >= 16) align = BitConverter.ToUInt16(body, 12);
+            header.Write(chunk);
+            header.Write(body);
+        }
+
+        if (align <= 0) throw new InvalidDataException("The take has no format before its samples.");
+        long frames = dataSize / align;
+        long wanted = checked((long)range.Bars * samplesPerBar);
+        long offset = (long)(origin - range.FirstBar) * samplesPerBar;   // where the source's first frame lands in the range
+        long source = Math.Min(frames, Math.Max(0, -offset)), target = Math.Min(wanted, Math.Max(0, offset));
+        long count = Math.Max(0, Math.Min(frames - source, wanted - target));
+        long outBytes = checked(wanted * align);
+        if (outBytes > int.MaxValue - header.Length - 8) throw new InvalidDataException("The range is too long for one take.");
+        byte[] result = new byte[header.Length + 8 + outBytes];
+        header.ToArray().CopyTo(result, 0);
+        int dataAt = (int)header.Length + 8;
+        "data"u8.CopyTo(result.AsSpan(dataAt - 8));
+        BitConverter.TryWriteBytes(result.AsSpan(dataAt - 4), (uint)outBytes);
+        BitConverter.TryWriteBytes(result.AsSpan(4), (uint)(result.Length - 8));
+        await SkipAsync(wav, source * align, cancellationToken).ConfigureAwait(false);
+        if (count > 0) await wav.ReadExactlyAsync(result.AsMemory(dataAt + (int)(target * align), (int)(count * align)), cancellationToken).ConfigureAwait(false);
+        return result;
+    }
+
+    private static async Task<byte[]> ReadExactlyAsync(Stream stream, int length, CancellationToken cancellationToken)
+    {
+        byte[] bytes = new byte[length];
+        await stream.ReadExactlyAsync(bytes, cancellationToken).ConfigureAwait(false);
+        return bytes;
+    }
+
+    private static async Task SkipAsync(Stream stream, long bytes, CancellationToken cancellationToken)
+    {
+        if (bytes <= 0) return;
+        if (stream.CanSeek)
+        {
+            stream.Seek(bytes, SeekOrigin.Current);
+            return;
+        }
+
+        byte[] buffer = new byte[81920];
+        while (bytes > 0)
+        {
+            int read = await stream.ReadAsync(buffer.AsMemory(0, (int)Math.Min(buffer.Length, bytes)), cancellationToken).ConfigureAwait(false);
+            if (read == 0) throw new EndOfStreamException();
+            bytes -= read;
+        }
+    }
+
+    private static T[] PlaceSamples<T>(T[] samples, int origin, BarRange range, int samplesPerBar)
+    {
+        T[] placed = new T[checked(range.Bars * samplesPerBar)];
         long offset = (long)(origin - range.FirstBar) * samplesPerBar;
         int source = (int)Math.Min(samples.Length, Math.Max(0, -offset));
         int target = (int)Math.Min(placed.Length, Math.Max(0, offset));

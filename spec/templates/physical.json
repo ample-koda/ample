@@ -1,0 +1,506 @@
+{
+  "id": "physical",
+  "title": "Physical",
+  "category": "Instruments",
+  "class": "stable",
+  "version": "1.0",
+  "dynamic": false,
+  "pulse": {
+    "realtimeClass": [
+      "history"
+    ]
+  },
+  "clientPreview": false,
+  "plugin": null,
+  "description": "Physical models of the Synthesis ToolKit (STK, Perry R. Cook and Gary P. Scavone), ported to C#: a clarinet, a plucked stiff string, shakers, winds (flute, saxofony, brass, recorder, bottle, blowhole, whistle), a bowed string and plucked strings (plucked, sitar, mandolin, guitar), the FM instruments of STK, struck bars, banded waveguides, a formant voice, a 2D mesh and a noise resonator. Needs notes: each note is a note-on of its pitch and velocity, the end of the note its note-off. Gives the same sound on both sides. Runs at the song rate; the noise is seeded, so a render repeats.",
+  "inputs": [
+    {
+      "name": "notes",
+      "type": "midi",
+      "required": true
+    }
+  ],
+  "outputs": [
+    {
+      "name": "audio",
+      "type": "audio"
+    }
+  ],
+  "parameters": [
+    {
+      "name": "enabled",
+      "type": "text",
+      "default": "on",
+      "kind": "choice",
+      "options": [
+        "on",
+        "off"
+      ],
+      "doc": "Off makes silence."
+    },
+    {
+      "name": "model",
+      "type": "text",
+      "default": "clarinet",
+      "kind": "choice",
+      "options": [
+        "clarinet",
+        "stifkarp",
+        "flute",
+        "saxofony",
+        "brass",
+        "recorder",
+        "blowbotl",
+        "blowhole",
+        "whistle",
+        "bowed",
+        "plucked",
+        "mandolin",
+        "sitar",
+        "guitar",
+        "shakers",
+        "rhodey",
+        "wurley",
+        "tubebell",
+        "beethree",
+        "hevymetl",
+        "percflut",
+        "fmvoices",
+        "modalbar",
+        "bandedwg",
+        "voicform",
+        "mesh2d",
+        "resonate"
+      ],
+      "doc": "clarinet: a reed on a bore (STK Clarinet). stifkarp: a plucked string with stiffness (STK StifKarp). flute, saxofony, brass, recorder, blowbotl (a bottle), blowhole (a clarinet with a tonehole and a vent), whistle: winds of STK, blown while the note is held. bowed: a bowed string. plucked (Karplus-Strong), sitar, mandolin (two strings plucked by a recorded body), guitar (strings that share a body; notes go to the strings in turn, voices is the number of strings): plucked strings. shakers: many small objects shaken in a shell (STK Shakers, PhISEM); the note pitch is not used, the instrument option picks the sound. FM (STK, four operators): rhodey: Fender Rhodes. wurley: Wurlitzer. tubebell: tubular bell. beethree: Hammond-like organ. hevymetl: distorted FM. percflut: percussive flute. fmvoices: a sung vowel. modalbar: a struck bar on four modes (STK ModalBar; the preset option picks marimba, vibraphone and others). bandedwg: banded waveguides, a bar, glass or bowl, plucked or bowed (STK BandedWG; up to 1568 Hz). voicform: a sung voice, a pulse and noise through four formant filters (STK VoicForm). mesh2d: a struck 2D waveguide mesh, a drum head (STK Mesh2D); the note pitch is not used. resonate: noise through a resonance at the note pitch (STK Resonate)."
+    },
+    {
+      "name": "voices",
+      "type": "text",
+      "default": "8",
+      "kind": "number",
+      "min": 1,
+      "max": 16,
+      "doc": "Notes that sound at the same time. A new note takes a free voice, or the one that started longest ago."
+    },
+    {
+      "name": "release",
+      "type": "text",
+      "default": "50 %",
+      "kind": "number",
+      "unit": "%",
+      "min": 0,
+      "max": 100,
+      "doc": "The velocity of the end of a note. clarinet: how fast the breath stops. stifkarp: how hard the string is damped (100 %: hardest). shakers: not used (the end of the note stops the shaking). A voice stops 0.2 s after the end of its note. Winds: how fast the breath stops. bowed: higher is a faster stop. plucked, sitar: how hard the string is damped. mandolin: not used. guitar: how hard the string is damped."
+    },
+    {
+      "name": "pressure",
+      "type": "text",
+      "default": "velocity",
+      "kind": "text",
+      "doc": "The breath of the winds and the bow of bowed (clarinet, flute, saxofony, brass, recorder, blowbotl, blowhole, whistle, bowed). velocity: each note blows as STK's note-on does, from its velocity. A percent: every note blows to that pressure. A curve (auto, lfo, env): the pressure of every held note follows it (STK control 128). Not used by the other models. bandedwg: velocity plucks; a percent bows with that pressure (STK control 2; 0 % plucks)."
+    },
+    {
+      "name": "reed",
+      "type": "text",
+      "default": "auto",
+      "kind": "text",
+      "doc": "The reed, a percent. clarinet and blowhole: stiffness (reed slope -0.44 + 0.26 x value). saxofony: stiffness (reed slope 0.1 + 0.4 x value). auto: the model's own (clarinet 54 %, saxofony 50 %, blowhole 53.8 %, the STK defaults)."
+    },
+    {
+      "name": "noise",
+      "type": "text",
+      "default": "auto",
+      "kind": "text",
+      "doc": "Breath noise, a percent. clarinet, flute, saxofony, blowhole: noise gain 0.4 x value. recorder: noise gain = value. blowbotl: 30 x value. whistle: 0.25 x value. auto: the model's own (clarinet 50 %, flute 37.5 %, saxofony 50 %, recorder 20 %, blowbotl 66.7 %, blowhole 50 %, whistle 50 %). voicform: the noise in the voice (STK control 2: voiced 1 - value, noise 0.01 x value); auto: the vowel's own."
+    },
+    {
+      "name": "vibrato",
+      "type": "text",
+      "default": "auto",
+      "kind": "text",
+      "doc": "Vibrato depth, a percent. clarinet, saxofony: vibrato gain 0.5 x value. flute, brass, recorder, blowbotl, bowed: 0.4 x value. auto: the model's own (clarinet 20 %, saxofony 20 %, flute 12.5 %, the others 0 %). FM models: STK control 1 (rhodey, wurley, tubebell: tremolo depth; percflut, fmvoices own 0.5 %). modalbar: STK control 1, an amplitude vibrato (vibraphone 66.7 %, others 0 %). voicform: STK control 1 (own 20 %)."
+    },
+    {
+      "name": "vibrato-rate",
+      "type": "text",
+      "default": "auto",
+      "kind": "text",
+      "doc": "Vibrato speed in Hz (0 to 20). auto: the model's own (clarinet and saxofony 5.735 Hz, flute and blowbotl 5.925 Hz, brass 6.137 Hz, recorder 4 Hz, bowed 6.127 Hz). FM models: the speed of their vibrato or tremolo (own 6 Hz; wurley 8, tubebell 2, hevymetl 5.5). modalbar, voicform: own 6 Hz."
+    },
+    {
+      "name": "pickup",
+      "type": "text",
+      "default": "40 %",
+      "kind": "number",
+      "unit": "%",
+      "min": 0,
+      "max": 100,
+      "doc": "stifkarp, mandolin, guitar: where along the string it is heard (0 %: at the end, 50 %: the middle)."
+    },
+    {
+      "name": "sustain",
+      "type": "text",
+      "default": "83.3 %",
+      "kind": "number",
+      "unit": "%",
+      "min": 0,
+      "max": 100,
+      "doc": "stifkarp, mandolin: how long the string rings (loop gain 0.97 + 0.03 x value, plus 0.000005 x the frequency)."
+    },
+    {
+      "name": "stiffness",
+      "type": "text",
+      "default": "0 %",
+      "kind": "number",
+      "unit": "%",
+      "min": 0,
+      "max": 100,
+      "doc": "stifkarp: stiffness of the string: higher partials go sharp (stretch 0.9 + 0.1 x (1 - value))."
+    },
+    {
+      "name": "jet",
+      "type": "text",
+      "default": "50 %",
+      "kind": "number",
+      "unit": "%",
+      "min": 0,
+      "max": 100,
+      "doc": "flute: the length of the jet against the bore (jet delay 0.08 + 0.48 x value; 50 % is the STK default of 0.32). Lower overblows."
+    },
+    {
+      "name": "aperture",
+      "type": "text",
+      "default": "50 %",
+      "kind": "number",
+      "unit": "%",
+      "min": 0,
+      "max": 100,
+      "doc": "saxofony: the opening of the reed (reed offset 0.4 + 0.6 x value; 50 % is the STK default of 0.7)."
+    },
+    {
+      "name": "blow-position",
+      "type": "text",
+      "default": "20 %",
+      "kind": "number",
+      "unit": "%",
+      "min": 0,
+      "max": 100,
+      "doc": "saxofony: where along the bore the reed sits (0 %: the end; 20 % is the STK default)."
+    },
+    {
+      "name": "lip",
+      "type": "text",
+      "default": "50 %",
+      "kind": "number",
+      "unit": "%",
+      "min": 0,
+      "max": 100,
+      "doc": "brass: the lip tension: the lip resonates at the note's frequency x 4^(2 x value - 1) (50 %: the note itself)."
+    },
+    {
+      "name": "slide",
+      "type": "text",
+      "default": "50 %",
+      "kind": "number",
+      "unit": "%",
+      "min": 0,
+      "max": 100,
+      "doc": "brass: the length of the bore: the note's length x (0.5 + value) (50 %: the note itself)."
+    },
+    {
+      "name": "softness",
+      "type": "text",
+      "default": "50 %",
+      "kind": "number",
+      "unit": "%",
+      "min": 0,
+      "max": 100,
+      "doc": "recorder: how soft the jet is (psi 2 x value; 50 % is the STK default of 1)."
+    },
+    {
+      "name": "breath-cutoff",
+      "type": "text",
+      "default": "500 Hz",
+      "kind": "number",
+      "unit": "Hz",
+      "min": 0,
+      "max": 2000,
+      "doc": "recorder: the upper edge of the breath noise."
+    },
+    {
+      "name": "tonehole",
+      "type": "text",
+      "default": "100 %",
+      "kind": "number",
+      "unit": "%",
+      "min": 0,
+      "max": 100,
+      "doc": "blowhole: the tonehole, 0 %: closed, 100 %: open (the STK default)."
+    },
+    {
+      "name": "vent",
+      "type": "text",
+      "default": "0 %",
+      "kind": "number",
+      "unit": "%",
+      "min": 0,
+      "max": 100,
+      "doc": "blowhole: the register vent, 0 %: closed (the STK default), 100 %: open."
+    },
+    {
+      "name": "fipple-pitch",
+      "type": "text",
+      "default": "50 %",
+      "kind": "number",
+      "unit": "%",
+      "min": 0,
+      "max": 100,
+      "doc": "whistle: how much the pea in the whistle moves the pitch."
+    },
+    {
+      "name": "fipple-gain",
+      "type": "text",
+      "default": "50 %",
+      "kind": "number",
+      "unit": "%",
+      "min": 0,
+      "max": 100,
+      "doc": "whistle: how much the pea in the whistle moves the level."
+    },
+    {
+      "name": "blow-pitch",
+      "type": "text",
+      "default": "50 %",
+      "kind": "number",
+      "unit": "%",
+      "min": 0,
+      "max": 100,
+      "doc": "whistle: how much the breath moves the pitch (0.5 x value)."
+    },
+    {
+      "name": "bow-pressure",
+      "type": "text",
+      "default": "50 %",
+      "kind": "number",
+      "unit": "%",
+      "min": 0,
+      "max": 100,
+      "doc": "bowed: the pressure of the bow (bow table slope 5 - 4 x value; 50 % is the STK default of 3). 0 %: the bow is lifted."
+    },
+    {
+      "name": "bow-position",
+      "type": "text",
+      "default": "12.7236 %",
+      "kind": "number",
+      "unit": "%",
+      "min": 0,
+      "max": 100,
+      "doc": "bowed: where the bow sits, as the part of the string towards the bridge (12.7236 % is the STK default)."
+    },
+    {
+      "name": "body",
+      "type": "text",
+      "default": "50 %",
+      "kind": "number",
+      "unit": "%",
+      "min": 0,
+      "max": 100,
+      "doc": "mandolin: the size of the body: the recorded pluck plays at 2 x value its speed (50 %: as recorded)."
+    },
+    {
+      "name": "detune",
+      "type": "text",
+      "default": "5 %",
+      "kind": "number",
+      "unit": "%",
+      "min": 0,
+      "max": 100,
+      "doc": "mandolin: the second string is (1 - 0.1 x value) of the note's frequency (5 %: 0.995, the STK default)."
+    },
+    {
+      "name": "mic",
+      "type": "text",
+      "default": "1",
+      "kind": "number",
+      "min": 1,
+      "max": 12,
+      "doc": "mandolin: which of the twelve recorded plucks is used (1 to 12)."
+    },
+    {
+      "name": "coupling",
+      "type": "text",
+      "default": "66.7 %",
+      "kind": "number",
+      "unit": "%",
+      "min": 0,
+      "max": 100,
+      "doc": "guitar: how much the strings hear each other through the body (coupling gain 0.015 x value; 66.7 % is the STK default of 0.01)."
+    },
+    {
+      "name": "instrument",
+      "type": "text",
+      "default": "maracas",
+      "kind": "choice",
+      "options": [
+        "maracas",
+        "cabasa",
+        "sekere",
+        "tambourine",
+        "sleigh-bells",
+        "bamboo",
+        "sandpaper",
+        "coke-can",
+        "sticks",
+        "crunch",
+        "big-rocks",
+        "little-rocks",
+        "mug",
+        "penny",
+        "nickel",
+        "dime",
+        "quarter",
+        "franc",
+        "peso",
+        "guiro",
+        "wrench",
+        "water",
+        "angklung"
+      ],
+      "doc": "shakers: the instrument."
+    },
+    {
+      "name": "energy",
+      "type": "text",
+      "default": "100 %",
+      "kind": "number",
+      "unit": "%",
+      "min": 0,
+      "max": 1000,
+      "doc": "shakers: how hard a note shakes, times its velocity (a note adds 0.1 x velocity / 128 x energy; full is 1)."
+    },
+    {
+      "name": "decay",
+      "type": "text",
+      "default": "50 %",
+      "kind": "number",
+      "unit": "%",
+      "min": 0,
+      "max": 100,
+      "doc": "shakers: how long the shaking lasts (50 %: the instrument's own)."
+    },
+    {
+      "name": "objects",
+      "type": "text",
+      "default": "auto",
+      "kind": "text",
+      "doc": "shakers: the number of beans, beads or parts (1 to 2000). auto: the instrument's own (maracas 25, cabasa 512, ...). More objects: denser and quieter per hit. water has 10, so a short note often stays dry; 100 drips on every note."
+    },
+    {
+      "name": "tune",
+      "type": "text",
+      "default": "50 %",
+      "kind": "number",
+      "unit": "%",
+      "min": 0,
+      "max": 100,
+      "doc": "shakers: the pitch of the resonances, from two octaves down (0 %) to two octaves up (100 %); 50 %: the instrument's own."
+    },
+    {
+      "name": "modulation",
+      "type": "text",
+      "default": "auto",
+      "kind": "text",
+      "doc": "FM models: the level of the modulators, a percent (STK control 2; 50 % is the model's own index). fmvoices: the level of its one modulator. auto: the model's own."
+    },
+    {
+      "name": "crossfade",
+      "type": "text",
+      "default": "auto",
+      "kind": "text",
+      "doc": "FM models: the balance between the two operator pairs, a percent (STK control 4; 50 % is the model's own). beethree: the level of the upper drawbars. auto: the model's own."
+    },
+    {
+      "name": "vowel",
+      "type": "text",
+      "default": "auto",
+      "kind": "text",
+      "doc": "fmvoices, voicform: the vowel and its formant shift, a percent (STK control 4: 32 vowels in four groups). auto: eee."
+    },
+    {
+      "name": "preset",
+      "type": "text",
+      "default": "auto",
+      "kind": "choice",
+      "options": [
+        "auto",
+        "marimba",
+        "vibraphone",
+        "agogo",
+        "wood1",
+        "reso",
+        "wood2",
+        "beats",
+        "two-fixed",
+        "clump",
+        "bar",
+        "tuned-bar",
+        "glass",
+        "bowl"
+      ],
+      "doc": "modalbar: marimba (auto), vibraphone, agogo, wood1, reso, wood2, beats, two-fixed, clump. bandedwg: bar (auto), tuned-bar, glass, bowl. A preset of the other model is auto."
+    },
+    {
+      "name": "hardness",
+      "type": "text",
+      "default": "auto",
+      "kind": "text",
+      "doc": "modalbar: stick hardness, a percent (STK control 2): a brighter strike and a louder bar. auto: the preset's own (marimba 43 %)."
+    },
+    {
+      "name": "position",
+      "type": "text",
+      "default": "auto",
+      "kind": "text",
+      "doc": "Where it is struck, a percent. modalbar: along the bar (STK control 4; marimba 44.5 %). mesh2d: along the diagonal of the mesh (STK control 1; 0 %: a corner, the own). auto: the model's own."
+    },
+    {
+      "name": "stick",
+      "type": "text",
+      "default": "auto",
+      "kind": "text",
+      "doc": "modalbar: the sound of the stick itself mixed with the bar, a percent (STK control 8). auto: the preset's own (marimba 9.4 %)."
+    },
+    {
+      "name": "size",
+      "type": "text",
+      "default": "auto",
+      "kind": "text",
+      "doc": "mesh2d: the size of the mesh, a percent: 2 to 12 junctions a side (STK controls 2 and 4). auto: 10 by 10 (80 %)."
+    },
+    {
+      "name": "resonance",
+      "type": "text",
+      "default": "auto",
+      "kind": "text",
+      "doc": "resonate: how narrow the resonance is, a percent (pole radius 0.9999 x value, STK control 4). auto: radius 0.95 (95 %)."
+    },
+    {
+      "name": "gain",
+      "type": "text",
+      "default": "0 dB",
+      "kind": "number",
+      "unit": "dB",
+      "min": -36,
+      "max": 24,
+      "doc": "Output level."
+    }
+  ],
+  "innerGraph": null,
+  "status": "provisional",
+  "since": "1.0",
+  "example": "composition \"Physical\" { ample 2  tempo 96  master-seed 1 }\n\nmidi-clip melody {\n  notes \"1:0:1:62:100 1:1:1:65:90 1:2:2:69:110\"\n  bars 2\n}\n\nphysical reed {\n  from melody.notes -> notes\n  model clarinet\n  vibrato 30 %\n}\n\nmaster output {\n  from reed.audio -> audio\n}\n",
+  "needs": [],
+  "soundSource": true,
+  "strictChoices": true
+}

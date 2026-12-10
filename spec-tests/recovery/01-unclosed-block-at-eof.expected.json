@@ -7,6 +7,7 @@
   ],
   "diagnosticCodes": [
     "AMP1101",
+    "AMP1133",
     "L001"
   ]
 }

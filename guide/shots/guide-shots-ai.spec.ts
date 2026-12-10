@@ -9,7 +9,7 @@ test.use({ viewport: { width: 1500, height: 900 }, deviceScaleFactor: 1 });
 test.setTimeout(240000);
 
 const SONG = `composition "band" { ample 1  tempo 96  master-seed 42 }
-midi-clip chords stable@1.0 at 1 for 8 {
+midi-clip chords at 1 for 8 {
   chords Am F C G
 }
 `;

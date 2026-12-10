@@ -17,7 +17,14 @@ public static class CliApplication
         InvocationConfiguration configuration = new() { Output = output, Error = output, EnableDefaultExceptionHandler = false };
         try
         {
-            return rootCommand.Parse(args).Invoke(configuration);
+            ParseResult parsed = rootCommand.Parse(args);
+            if (parsed.Errors.Count == 0 && CliSpec.Prepare(parsed, output) is { } problem)
+            {
+                output.WriteLine("error " + problem);
+                return 1;
+            }
+
+            return parsed.Invoke(configuration);
         }
         catch (Exception ex) when (ex is FileNotFoundException or DirectoryNotFoundException or UnauthorizedAccessException or IOException)
         {
@@ -44,8 +51,12 @@ public static class CliApplication
         {
             parseResult.InvocationConfiguration.Output.WriteLine(rootCommand.Description);
         });
-        rootCommand.Subcommands.Add(DocsCommands.CreateDocs(output));
-        rootCommand.Subcommands.Add(DocsCommands.CreateHelp(output));
+        foreach (Command command in new[] { DocsCommands.CreateDocs(output), DocsCommands.CreateHelp(output) })
+        {
+            CliSpec.Wire(command);
+            rootCommand.Subcommands.Add(command);
+        }
+
         foreach (Command command in CheckCommands.Create(output).Concat(ProjectCommands.Create(output))
             .Concat(AddCommands.Create(output)).Concat(TakeCommands.Create(output)).Concat(BlackboxCommands.Create(output))
             .Concat(HistoryCliCommands.Create(output)).Concat(BuildCommands.Create(output)).Concat(ControlCommands.Create(output))
@@ -55,8 +66,10 @@ public static class CliApplication
             .Concat(SecurityCommands.Create(output)).Concat(ModuleCommands.Create(output)).Concat(ComponentCommands.Create(output))
             .Append(MidiCommands.Create(output)).Concat(QualityCreditsCommands.Create(output)).Concat(AnalyzeCommands.Create(output))
             .Append(InstanceCommands.Create(output)).Append(StorageCommands.Create(output)).Concat(NoteBakeCommands.Create(output))
+            .Concat(DrumVoiceCommands.Create(output)).Concat(SynthCommands.Create(output))
             .Concat(ReleaseCommands.Create(output)))
         {
+            CliSpec.Wire(command);
             rootCommand.Subcommands.Add(command);
         }
 

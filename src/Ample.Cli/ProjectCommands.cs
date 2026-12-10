@@ -43,7 +43,10 @@ internal static class ProjectCommands
             // every new project starts with the demo song (the AMPLE folder is found like for check and build; without one there is no demo, and that is not an error)
             try
             {
-                if (Ample.Server.DemoSong.SeedNew(path, Ample.Docs.SpecRoot.Find(Directory.GetCurrentDirectory()).Path)) output.WriteLine($"Added the demo song {Ample.Storage.Projects.DemoSongRules.FileName} (edit it as you like; it is not deleted for now).");
+                if (Ample.Server.DemoSong.SeedNew(path, Ample.Docs.SpecRoot.Find().Path))
+                {
+                    output.WriteLine($"Added the demo song {Ample.Storage.Projects.DemoSongRules.FileName} (edit it as you like; it is not deleted for now).");
+                }
             }
             catch (DirectoryNotFoundException)
             {
@@ -77,7 +80,7 @@ internal static class ProjectCommands
         Option<bool> samplePacks = new("--packs") { Description = "With --json: also list the downloadable sample packs, each installed (with a way to remove it) or not (with a way to download it)." };
         Option<bool> soundJson = new("--json") { Description = "With --sound, or with --env and --assistant: write the findings as JSON (the setup wizard reads them; each fixable finding carries its fix)." };
         Option<bool> soundFix = new("--fix") { Description = "With --sound: put the suggested effect blocks (normalize for a very quiet block, a lower volume for a clipping one) into the song; the journal keeps the old text." };
-        Option<string?> soundRoot = new("--root") { Description = "The AMPLE folder with spec/ (default: found from the current folder upwards); used with --sound." };
+        Option<string?> soundRoot = new("--root") { Description = "Old name of --app (works for one more release, with a warning); used with --sound." };
         Command command = new("doctor", "Checks a project folder without changing it; exit code 1 when there are errors.") { folder, environment, assistant, sound, soundRoot, soundJson, soundFix, samplePacks };
         command.SetAction(async (parse, token) => await Run(output, async () =>
         {

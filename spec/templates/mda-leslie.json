@@ -1,0 +1,143 @@
+{
+  "id": "mda-leslie",
+  "title": "mda Leslie",
+  "category": "Effects",
+  "class": "stable",
+  "version": "1.0",
+  "dynamic": false,
+  "pulse": {
+    "realtimeClass": [
+      "history"
+    ],
+    "note": "streaming twin (MdaLeslieStream, the engine of the build in host blocks of 64 frames); its state is saved and put back (SaveState)"
+  },
+  "livePreview": true,
+  "clientPreview": true,
+  "plugin": null,
+  "strictChoices": true,
+  "description": "A rotating speaker after the mda Leslie of Paul Kellett (mda-vst2, MIT): the sound is summed to mono and split by a crossover; the treble horn and the bass drum turn at their own speed, which they reach slowly (the horn faster), with a moving delay on the horn (pitch wobble) and a level and side movement on both. Always stereo out. Audio in, audio out.",
+  "inputs": [
+    {
+      "name": "audio",
+      "internalName": "in",
+      "type": "audio",
+      "required": false
+    }
+  ],
+  "outputs": [
+    {
+      "name": "audio",
+      "internalName": "out",
+      "type": "audio"
+    }
+  ],
+  "parameters": [
+    {
+      "name": "enabled",
+      "type": "text",
+      "default": "on",
+      "kind": "choice",
+      "options": [
+        "on",
+        "off"
+      ],
+      "doc": "Off passes the sound through untouched (bypass)."
+    },
+    {
+      "name": "speed",
+      "type": "text",
+      "default": "fast",
+      "kind": "choice",
+      "options": [
+        "stop",
+        "slow",
+        "fast"
+      ],
+      "doc": "The speed the rotors turn towards: stop, slow (chorale) or fast (tremolo). The rotors speed up and slow down over a second or two, the horn quicker than the drum, as a real cabinet does."
+    },
+    {
+      "name": "lo-width",
+      "type": "text",
+      "default": "50 %",
+      "kind": "number",
+      "unit": "%",
+      "min": 0,
+      "max": 100,
+      "doc": "How far the bass drum moves between left and right."
+    },
+    {
+      "name": "lo-throb",
+      "type": "text",
+      "default": "60 %",
+      "kind": "number",
+      "unit": "%",
+      "min": 0,
+      "max": 100,
+      "doc": "How much the level of the bass drum goes up and down as it turns."
+    },
+    {
+      "name": "hi-width",
+      "type": "text",
+      "default": "70 %",
+      "kind": "number",
+      "unit": "%",
+      "min": 0,
+      "max": 100,
+      "doc": "How far the treble horn moves between left and right."
+    },
+    {
+      "name": "hi-depth",
+      "type": "text",
+      "default": "60 %",
+      "kind": "number",
+      "unit": "%",
+      "min": 0,
+      "max": 100,
+      "doc": "The pitch wobble of the horn: the depth of its moving delay (up to 1.3 ms at 100 %)."
+    },
+    {
+      "name": "hi-throb",
+      "type": "text",
+      "default": "70 %",
+      "kind": "number",
+      "unit": "%",
+      "min": 0,
+      "max": 100,
+      "doc": "How much the level of the horn goes up and down as it turns."
+    },
+    {
+      "name": "crossover",
+      "type": "text",
+      "default": "48 %",
+      "kind": "number",
+      "unit": "%",
+      "min": 0,
+      "max": 100,
+      "doc": "Where the bass drum and the horn split: 0 % is about 150 Hz, 48 % about 450 Hz, 100 % about 1500 Hz (the original's display: ten times the whole part of 10 to the power 1.179 plus the value)."
+    },
+    {
+      "name": "output",
+      "type": "text",
+      "default": "0 dB",
+      "kind": "number",
+      "unit": "dB",
+      "min": -20,
+      "max": 20,
+      "doc": "The level of the result, -20 to 20 dB."
+    },
+    {
+      "name": "rotor-speed",
+      "type": "text",
+      "default": "100 %",
+      "kind": "number",
+      "unit": "%",
+      "min": 0,
+      "max": 200,
+      "doc": "Scales both rotor speeds: at 100 % fast turns the drum 5.31 and the horn 6.4 times a second, slow 0.49 and 0.66 times; 200 % is twice as fast, 0 % stands still."
+    }
+  ],
+  "innerGraph": null,
+  "status": "provisional",
+  "since": "1.0",
+  "example": "composition \"mda Leslie\" { ample 2  tempo 100  master-seed 1 }\n\nmidi-clip chords {\n  chords Am7 D9 Gmaj7 Cmaj7\n  bars 4\n}\n\nmda-epiano keys {\n  preset bright\n  gain -8 dB\n  from chords.notes -> notes\n}\n\nmda-leslie cabinet {\n  speed slow\n  from keys.audio -> audio\n}\n\nmaster output {\n  from cabinet.audio -> audio\n}\n"
+}

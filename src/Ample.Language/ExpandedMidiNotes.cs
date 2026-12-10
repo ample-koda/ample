@@ -32,6 +32,14 @@ public static class ExpandedMidiNotes
                     continue;
                 }
                 if (line == "}") { closed = true; continue; }
+                // a note on one line (ample 2, NoteLines); the parser refuses it in an older song
+                if (NoteLines.IsNoteLine(line) && NoteLines.ToEntry(line) is { } entry)
+                {
+                    entries.Add(entry);
+                    if (entries.Count > StructuredMidiNotes.MaximumNotes) return false;
+                    continue;
+                }
+
                 return false;
             }
             if (line == "}")

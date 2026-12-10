@@ -5,6 +5,11 @@
   "class": "stable",
   "version": "1.0",
   "dynamic": false,
+  "pulse": {
+    "realtimeClass": [
+      "live"
+    ]
+  },
   "clientPreview": true,
   "plugin": null,
   "description": "Rescales a control: from one range to another, turned around, limited, smoothed and given a unit (so a general control can steer a parameter in Hz or dB).",
@@ -116,5 +121,5 @@
   "innerGraph": null,
   "status": "provisional",
   "since": "1.0",
-  "example": "composition \"Map\" { ample 1  tempo 100  master-seed 78 }\n\nmidi-clip phrase {\n  chords C Am F G\n  bars 4\n}\n\nsynth source {\n  wave triangle\n  gain -9 dB\n  from phrase.notes -> notes\n}\n\ncurve slow {\n  value auto(1:0, 5:1000)\n}\n\nmap open {\n  unit Hz\n  out_low 300\n  out_high 4500\n  smooth 400 ms\n  from slow.level -> input\n}\n\nfilter sweep {\n  type lowpass\n  from source.audio -> audio\n  from open.level -> cutoff\n}\n\nmaster output {\n  from sweep.audio -> audio\n}\n"
+  "example": "composition \"Map\" { ample 2  tempo 100  master-seed 78 }\n\nmidi-clip phrase {\n  chords C Am F G\n  bars 4\n}\n\nsynth source {\n  wave triangle\n  gain -9 dB\n  from phrase.notes -> notes\n}\n\ncurve slow {\n  value auto(1:0, 5:1000)\n}\n\nmap open {\n  unit Hz\n  out_low 300\n  out_high 4500\n  smooth 400 ms\n  from slow.level -> input\n}\n\nfilter sweep {\n  type lowpass\n  from source.audio -> audio\n  from open.level -> cutoff\n}\n\nmaster output {\n  tail off\n  from sweep.audio -> audio\n}\n"
 }

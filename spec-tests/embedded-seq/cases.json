@@ -1,0 +1,60 @@
+{
+  "$comment": "Embed, read, replace and extract of a sequence kept in the song (plan note-tools NT10): produced by web/lib/embedded-seq.mjs, run by web/lib/test/embedded-seq.test.mjs and tests/Ample.Serendipity.Tests/EmbeddedSequenceTests.cs. Lines are 0-based.",
+  "cases": [
+    {
+      "id": "a file parameter becomes the sequence part",
+      "song": "composition \"x\" { ample 1  tempo 100  master-seed 1 }\nsequencer sq at 1 for 4 {\n  file sequences/a.ampleseq\n  lanes lane1=kick\n}\nlayout sq 10 20\n",
+      "line": 1,
+      "sequence": "sequencer 1\nchannel kick drum sample=samples/kick.wav\n\npattern v bars=1\n  kick x...\n",
+      "path": "sequences/out.ampleseq",
+      "embedded": "composition \"x\" { ample 1  tempo 100  master-seed 1 }\nsequencer sq at 1 for 4 {\n  sequence {\n    sequencer 1\n    channel kick drum sample=samples/kick.wav\n\n    pattern v bars=1\n      kick x...\n  }\n  lanes lane1=kick\n}\nlayout sq 10 20\n",
+      "readBack": "sequencer 1\nchannel kick drum sample=samples/kick.wav\n\npattern v bars=1\n  kick x...",
+      "extracted": "composition \"x\" { ample 1  tempo 100  master-seed 1 }\nsequencer sq at 1 for 4 {\n  file sequences/out.ampleseq\n  lanes lane1=kick\n}\nlayout sq 10 20\n",
+      "replaced": "composition \"x\" { ample 1  tempo 100  master-seed 1 }\nsequencer sq at 1 for 4 {\n  sequence {\n    sequencer 1\n    channel kick drum sample=samples/kick.wav\n\n    pattern v bars=1\n      kick x...\n    channel hat drum sample=samples/hat.wav\n  }\n  lanes lane1=kick\n}\nlayout sq 10 20\n"
+    },
+    {
+      "id": "a block without a file gets the sequence at its end",
+      "song": "sequencer a {\n  lanes lane1=kick\n}\nsequencer b {\n  file x.ampleseq\n}\n",
+      "line": 0,
+      "sequence": "sequencer 1\nchannel kick drum sample=samples/kick.wav\n\npattern v bars=1\n  kick x...\n",
+      "path": "sequences/out.ampleseq",
+      "embedded": "sequencer a {\n  lanes lane1=kick\n  sequence {\n    sequencer 1\n    channel kick drum sample=samples/kick.wav\n\n    pattern v bars=1\n      kick x...\n  }\n}\nsequencer b {\n  file x.ampleseq\n}\n",
+      "readBack": "sequencer 1\nchannel kick drum sample=samples/kick.wav\n\npattern v bars=1\n  kick x...",
+      "extracted": "sequencer a {\n  lanes lane1=kick\n  file sequences/out.ampleseq\n}\nsequencer b {\n  file x.ampleseq\n}\n",
+      "replaced": "sequencer a {\n  lanes lane1=kick\n  sequence {\n    sequencer 1\n    channel kick drum sample=samples/kick.wav\n\n    pattern v bars=1\n      kick x...\n    channel hat drum sample=samples/hat.wav\n  }\n}\nsequencer b {\n  file x.ampleseq\n}\n"
+    },
+    {
+      "id": "the second block of two keeps the first alone and the file in the middle is replaced in place",
+      "song": "composition \"x\" { ample 1  tempo 100  master-seed 1 }\nsequencer one at 1 for 2 {\n  file sequences/one.ampleseq\n}\nsequencer two at 3 for 2 {\n  lanes lane1=hat\n  file \"my seqs/two.ampleseq\"\n  lanes lane2=kick\n}\n",
+      "line": 5,
+      "sequence": "sequencer 1\nchannel kick drum sample=samples/kick.wav\n\npattern v bars=1\n  kick x...\n",
+      "path": "seqs/with space.ampleseq",
+      "embedded": "composition \"x\" { ample 1  tempo 100  master-seed 1 }\nsequencer one at 1 for 2 {\n  file sequences/one.ampleseq\n}\nsequencer two at 3 for 2 {\n  lanes lane1=hat\n    sequence {\n      sequencer 1\n      channel kick drum sample=samples/kick.wav\n\n      pattern v bars=1\n        kick x...\n    }\n  lanes lane2=kick\n}\n",
+      "readBack": "sequencer 1\nchannel kick drum sample=samples/kick.wav\n\npattern v bars=1\n  kick x...",
+      "extracted": "composition \"x\" { ample 1  tempo 100  master-seed 1 }\nsequencer one at 1 for 2 {\n  file sequences/one.ampleseq\n}\nsequencer two at 3 for 2 {\n  lanes lane1=hat\n    file \"seqs/with space.ampleseq\"\n  lanes lane2=kick\n}\n",
+      "replaced": "composition \"x\" { ample 1  tempo 100  master-seed 1 }\nsequencer one at 1 for 2 {\n  file sequences/one.ampleseq\n}\nsequencer two at 3 for 2 {\n  lanes lane1=hat\n    sequence {\n      sequencer 1\n      channel kick drum sample=samples/kick.wav\n\n      pattern v bars=1\n        kick x...\n      channel hat drum sample=samples/hat.wav\n    }\n  lanes lane2=kick\n}\n"
+    },
+    {
+      "id": "a block inside a group keeps its indent",
+      "song": "group g {\n  sequencer deep {\n    file sequences/deep.ampleseq\n  }\n}\n",
+      "line": 1,
+      "sequence": "sequencer 1\nchannel kick drum sample=samples/kick.wav\n\npattern v bars=1\n  kick x...\n",
+      "path": "sequences/out.ampleseq",
+      "embedded": "group g {\n  sequencer deep {\n    sequence {\n      sequencer 1\n      channel kick drum sample=samples/kick.wav\n\n      pattern v bars=1\n        kick x...\n    }\n  }\n}\n",
+      "readBack": "sequencer 1\nchannel kick drum sample=samples/kick.wav\n\npattern v bars=1\n  kick x...",
+      "extracted": "group g {\n  sequencer deep {\n    file sequences/out.ampleseq\n  }\n}\n",
+      "replaced": "group g {\n  sequencer deep {\n    sequence {\n      sequencer 1\n      channel kick drum sample=samples/kick.wav\n\n      pattern v bars=1\n        kick x...\n      channel hat drum sample=samples/hat.wav\n    }\n  }\n}\n"
+    },
+    {
+      "id": "line endings of the file are taken as lines",
+      "song": "composition \"x\" { ample 1  tempo 100  master-seed 1 }\nsequencer sq at 1 for 4 {\n  file sequences/a.ampleseq\n  lanes lane1=kick\n}\nlayout sq 10 20\n",
+      "line": 1,
+      "sequence": "sequencer 1\r\nchannel kick drum sample=samples/kick.wav\r\n\r\npattern v bars=1\r\n  kick x...\r\n",
+      "path": "sequences/out.ampleseq",
+      "embedded": "composition \"x\" { ample 1  tempo 100  master-seed 1 }\nsequencer sq at 1 for 4 {\n  sequence {\n    sequencer 1\n    channel kick drum sample=samples/kick.wav\n\n    pattern v bars=1\n      kick x...\n  }\n  lanes lane1=kick\n}\nlayout sq 10 20\n",
+      "readBack": "sequencer 1\nchannel kick drum sample=samples/kick.wav\n\npattern v bars=1\n  kick x...",
+      "extracted": "composition \"x\" { ample 1  tempo 100  master-seed 1 }\nsequencer sq at 1 for 4 {\n  file sequences/out.ampleseq\n  lanes lane1=kick\n}\nlayout sq 10 20\n",
+      "replaced": "composition \"x\" { ample 1  tempo 100  master-seed 1 }\nsequencer sq at 1 for 4 {\n  sequence {\n    sequencer 1\n    channel kick drum sample=samples/kick.wav\n\n    pattern v bars=1\n      kick x...\n    channel hat drum sample=samples/hat.wav\n  }\n  lanes lane1=kick\n}\nlayout sq 10 20\n"
+    }
+  ]
+}

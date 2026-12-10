@@ -164,7 +164,7 @@ public static class Bundles
                     if (kind is "file" or "sampleset") slots.Add(new BundleSlot(block.Name, p.Name, p.Value.Trim().Trim('"')));
                 }
 
-                foreach (string full in BlockFiles.Of(projectRoot, ampleRoot, doc, block))
+                foreach (string full in BlockFiles.Of(projectRoot, ampleRoot, doc, block, null, spec))
                 {
                     string relative = Path.GetRelativePath(projectRoot, full).Replace('\\', '/');
                     if (relative.StartsWith("..", StringComparison.Ordinal) || Path.IsPathRooted(relative)) continue;   // a pack or a library file stays a reference
@@ -238,7 +238,7 @@ public static class Bundles
                 continue;
             }
 
-            writes.Add(new BundleFileWrite(file.Path, File.ReadAllBytes(Path.Combine(folder, "files", file.Path.Replace('/', Path.DirectorySeparatorChar)))));
+            writes.Add(new BundleFileWrite(file.Path, File.ReadAllBytes(EngineFiles.Resolve(Path.Combine(folder, "files"), file.Path))));
         }
 
         if (conflicts.Count > 0 && !useExisting) throw new AmpleException("AMP5393", $"The project already has other versions of: {string.Join(", ", conflicts.Take(5))}{(conflicts.Count > 5 ? ", ..." : string.Empty)}. Place the bundle again and keep the project's files, or rename them first.");
@@ -295,7 +295,7 @@ public static class Bundles
             List<RenderOutput> outputs = [];
             foreach (BundleTakeRef take in group)
             {
-                byte[] data = File.ReadAllBytes(Path.Combine(folder, take.File.Replace('/', Path.DirectorySeparatorChar)));
+                byte[] data = File.ReadAllBytes(EngineFiles.Resolve(folder, take.File));   // bundle.json is text: its path may not lead out of the bundle
                 if (!string.Equals(Hash(data), take.Sha256, StringComparison.Ordinal)) throw new AmpleException("AMP5391", $"The saved audio of '{group.Key}' in the bundle '{id}' is damaged (its hash is different).");
                 outputs.Add(new RenderOutput(take.Role, data));
             }

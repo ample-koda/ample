@@ -186,6 +186,25 @@ public sealed class EngineTests
     }
 
     [Fact]
+    public async Task The_hello_song_plays_the_old_drums_in_ample_1_and_ample_circuit_in_ample_2()
+    {
+        // the golden of the ample 1 hello song is the hash before the default kit changed (1ae8ebef4); as ample 2 it was the hash that change recorded
+        // (ff51a3a5...). Float takes are asked for (takes float): without it the ample 2 song and the migrated song keep the hashes from before float takes
+        // (ff51a3a5..., 6463dcf8...); with takes float the mix stays float and the master rounds once with dither (6e2f6ea6..., migrated a15d1f23...)
+        using EngineRig rig = await EngineRig.CreateAsync();
+        string two = EngineRig.Hello.Replace("{ ample 1  ", "{ ample 2  ", StringComparison.Ordinal);
+        Assert.Equal("ff51a3a57fa7f6a907491aae88d5263571f6b13ea798951de89d74bcee2e6117", rig.MasterSha(await rig.Engine.BuildAsync(EngineRig.Parse(two))));
+        string floats = EngineRig.Hello.Replace("{ ample 1  ", "{ ample 2  takes float  ", StringComparison.Ordinal);
+        Assert.Equal("6e2f6ea652358a1fa143025858985c09485ef2b53ac5726837fb4f41deb1d113", rig.MasterSha(await rig.Engine.BuildAsync(EngineRig.Parse(floats))));
+        string migrated = AmpleMigration.Plan(EngineRig.Hello, EngineRig.Spec).Text;
+        Assert.Contains("  kit ample-legacy-v0.1.32\n", migrated, StringComparison.Ordinal);
+        Assert.Equal("6463dcf80174755c6d7f7eded3ce60c81ea4f719ad93f57aeb10937dc55f25a0", rig.MasterSha(await rig.Engine.BuildAsync(EngineRig.Parse(migrated))));
+        string migratedFloat = migrated.Replace("{ ample 2  ", "{ ample 2  takes float  ", StringComparison.Ordinal);
+        Assert.NotEqual(migrated, migratedFloat);
+        Assert.Equal("a15d1f239f6fd51cbef35b792074828c1be91fb7b5381d2c29ab551528c01b9e", rig.MasterSha(await rig.Engine.BuildAsync(EngineRig.Parse(migratedFloat))));
+    }
+
+    [Fact]
     public async Task A_second_build_is_fully_cached_and_a_change_rebuilds_only_the_block_and_what_depends_on_it()
     {
         using EngineRig r = await EngineRig.CreateAsync();
@@ -299,6 +318,7 @@ public sealed class EngineTests
         string text = EngineRig.Hello + "ai-voice vox {\n}\nmixer extra {\n  from vox.vocal -> audio1\n}\n";
         BuildReport report = await r.Engine.BuildAsync(EngineRig.Parse(text));
         Assert.Contains("AMP5251", report.Blocks.Single(b => b.Block == "vox").Message, StringComparison.Ordinal);
+        Assert.Contains("need the plugin", report.Blocks.Single(b => b.Block == "vox").Message, StringComparison.Ordinal);
         Assert.Equal("skipped", report.Blocks.Single(b => b.Block == "extra").Status);
         Assert.Equal("rendered", report.Blocks.Single(b => b.Block == "master").Status);
     }

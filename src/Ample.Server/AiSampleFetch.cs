@@ -47,7 +47,7 @@ internal sealed partial class AiService
             await using Stream pageStream = await pageResponse.Content.ReadAsStreamAsync(ct).ConfigureAwait(false);
             string body = await SampleLicence.ReadPageAsync(pageStream, 2_000_000, ct).ConfigureAwait(false);
             (bool ok, string licence, string evidence) = SampleLicence.Check(body);
-            if (ok && !SampleLicence.Links(body, file))
+            if (ok && !SampleLicence.Links(body, landed, file))
             {
                 const string other = "That page does not link this file, so its licence may be of another sound. Give the file that the page offers.";
                 return new JsonObject { ["ok"] = false, ["licence"] = licence, ["note"] = other };
@@ -161,7 +161,7 @@ internal sealed partial class AiService
 
             string html = await browserPage.ContentAsync().ConfigureAwait(false);
             (bool ok, string licence, string evidence) = SampleLicence.Check(html.Length > 2_000_000 ? html[..2_000_000] : html);
-            if (ok && !SampleLicence.Links(html, file))
+            if (ok && !SampleLicence.Links(html, landed, file))
             {
                 const string other = "That page does not link this file, so its licence may be of another sound. Give the file that the page offers.";
                 return new JsonObject { ["ok"] = false, ["licence"] = licence, ["note"] = other };

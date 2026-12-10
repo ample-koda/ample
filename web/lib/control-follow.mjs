@@ -1,6 +1,8 @@
 // The follow and fire blocks in the browser (port of FollowRenderer and FireRenderer in ControlBlocks.cs): follow turns the loudness of a band of a sound into a control (per mille, 1000 values a
 // second) and a gate; fire turns a control that crosses a level into notes. Float math instead of the server's integer fixed point; `auto` settings are not analysed here (they return null).
 import { fixed } from './control-live.mjs';
+import { curvePerSample } from './curve-reader.mjs';
+import { barBeats } from './meter.mjs';
 
 const unq = (t) => String(t ?? '').replace(/^"|"$/g, '').trim();
 const msOf = (t, fb) => { const m = /^(-?\d+(?:\.\d+)?)\s*(ms|s)?/i.exec(unq(t)); if (!m) return fb; return Math.round(Number(m[1]) * (m[2]?.toLowerCase() === 's' ? 1000 : 1)); };
@@ -20,8 +22,11 @@ export function bandOf(x, rate, band) {
   return x;
 }
 
-/** { values (the control, in the `range`), gate (0 or 1000) } at 1000 a second for an audio { sampleRate, channels }; null when a setting is `auto`. */
-export function followSeries(audio, params) {
+/**
+ * { values (the control, in the `range`), gate (0 or 1000) } at 1000 a second for an audio { sampleRate, channels }; null when a setting is `auto`.
+ * timing { tempo, firstBar } places a threshold curve (curves step 8) on the song's bars; the audio starts at firstBar.
+ */
+export function followSeries(audio, params, timing = {}) {
   if ([params.band, params.attack, params.release, params.baseline_window].some((v) => unq(v).toLowerCase() === 'auto')) return null;
   const rate = audio.sampleRate, n = audio.channels[0].length, mono = new Float32Array(n);
   for (let i = 0; i < n; i++) mono[i] = audio.channels.reduce((s, c) => s + c[i], 0) / audio.channels.length;
@@ -51,9 +56,16 @@ export function followSeries(audio, params) {
     if (soft) f = Math.floor(Math.sqrt(f * 1000));
     fractions[k] = f; values[k] = low + Math.floor(f * (high - low) / 1000);
   }
-  const threshold = Math.min(1000, Math.max(0, fixed(params.threshold, 300))), hold = msOf(params.hold, 500), gate = new Float32Array(count);
+  const hold = msOf(params.hold, 500), gate = new Float32Array(count);
+  let threshold = Math.min(1000, Math.max(0, fixed(params.threshold, 300)));
+  const samplesPerBar = Math.floor(rate * (barBeats() * 60) / (Number(timing.tempo) || 120));
+  const curve = curvePerSample(params.threshold, samplesPerBar, rate, timing.firstBar || 1, n, 1, 100);
   let lastAbove = -Infinity;
-  for (let k = 0; k < count; k++) { if (fractions[k] >= threshold) lastAbove = k; gate[k] = k - lastAbove <= hold ? 1000 : 0; }
+  for (let k = 0; k < count; k++) {
+    if (curve?.length) threshold = Math.min(1000, Math.max(0, Math.round(curve[Math.min(curve.length - 1, Math.floor(k * rate / 1000))] * 10)));
+    if (fractions[k] >= threshold) lastAbove = k;
+    gate[k] = k - lastAbove <= hold ? 1000 : 0;
+  }
   return { values, gate };
 }
 

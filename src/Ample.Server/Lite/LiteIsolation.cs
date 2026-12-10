@@ -8,9 +8,18 @@ namespace Ample.Server.Lite;
 /// brings the runtime down can only end its own process: the server keeps serving, the process is killed (with everything it started) when the time is over, when it grows past the
 /// memory limit or when the page goes away, and its private folder is deleted afterwards whatever happened. The managed heap of the worker is capped with <c>DOTNET_GCHeapHardLimit</c>.
 /// </summary>
-internal sealed class LiteIsolation(string workerPath, string ampleRoot)
+/// <param name="workerPath">The worker program.</param>
+/// <param name="ampleRoot">The AMPLE folder.</param>
+/// <param name="tailLimit">How long a worker may go on after its answer; null for the default (a test makes it short).</param>
+internal sealed class LiteIsolation(string workerPath, string ampleRoot, TimeSpan? tailLimit = null)
 {
+    /// <summary>The most workers that go on with the block cache after their answer at the same time (the one cap of every tail).</summary>
+    internal const int MaxAfterAnswer = LiteBuildTail.MaxAfterAnswer;
+
     private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web);
+
+    /// <summary>Gets the work after the answers: a worker that answered goes on with the block cache, and its folder is deleted once it ended.</summary>
+    internal LiteBuildTail Tail { get; } = new(limit: tailLimit ?? LiteBuildTail.DefaultLimit + TimeSpan.FromMinutes(1));
 
     /// <summary>The program to start as a worker: this very program when it is Ample.Cli, else the one named by <c>AMPLE_LITE_WORKER</c>, else null (no isolation possible).</summary>
     /// <returns>The path, or null.</returns>
@@ -51,6 +60,7 @@ internal sealed class LiteIsolation(string workerPath, string ampleRoot)
         LiteOutputs outputs, Action<string, double>? log, CancellationToken cancellationToken, IReadOnlyDictionary<string, string>? options = null,
         string? cacheFolder = null)
     {
+        Stopwatch clock = Stopwatch.StartNew();
         string work = Path.Combine(LiteWorkspace.WorkRoot(libraryHome), "job-" + Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(work);
         ProcessStartInfo info = new(workerPath)
@@ -67,8 +77,12 @@ internal sealed class LiteIsolation(string workerPath, string ampleRoot)
         info.Environment["DOTNET_gcServer"] = "0";
         info.Environment["DOTNET_CLI_TELEMETRY_OPTOUT"] = "1";
         RemoveSecrets(info.Environment);
-        using Process process = new() { StartInfo = info };
-        using CancellationTokenSource limit = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+        // owned here until the worker answers, then by the tail (it waits for the worker to end and deletes its folder)
+        Process process = new() { StartInfo = info };
+        CancellationTokenSource limit = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+        // the memory watch runs until the worker has ended, also after its answer (the build limit does not stop it)
+        CancellationTokenSource watching = new();
+        bool handedOver = false;
         limit.CancelAfter(TimeSpan.FromSeconds(limits.BuildSeconds + 25));
         bool memoryExceeded = false;
         LiteBuildResult? result = null;
@@ -99,21 +113,20 @@ internal sealed class LiteIsolation(string workerPath, string ampleRoot)
             Task watch = Task.Run(async () =>
             {
                 long cap = limits.MaxBuildMemoryMegabytes * 1024L * 1024;
-                while (!process.HasExited && !limit.IsCancellationRequested)
+                try
                 {
-                    try
+                    while (!process.HasExited && !watching.IsCancellationRequested)
                     {
                         process.Refresh();
                         if (process.WorkingSet64 > cap) { memoryExceeded = true; Kill(process); return; }
+                        await Task.Delay(400, watching.Token).ConfigureAwait(false);
                     }
-                    catch (InvalidOperationException)
-                    {
-                        return;
-                    }
-
-                    await Task.Delay(400, limit.Token).ConfigureAwait(false);
                 }
-            }, limit.Token);
+                catch (Exception ex) when (ex is InvalidOperationException or OperationCanceledException or ObjectDisposedException)
+                {
+                    // the worker has ended and was cleaned up
+                }
+            }, CancellationToken.None);
             while (await process.StandardOutput.ReadLineAsync(limit.Token).ConfigureAwait(false) is { } line)
             {
                 using JsonDocument document = JsonDocument.Parse(line);
@@ -126,19 +139,29 @@ internal sealed class LiteIsolation(string workerPath, string ampleRoot)
                     case "result":
                         result = root.GetProperty("result").Deserialize<LiteBuildResult>(Json);
                         break;
+                    case "tail":
+                        break;
                     case "error":
                         refused = new LiteRejectedException(root.GetProperty("code").GetString() ?? "AMPL931", root.GetProperty("status").GetInt32(), root.GetProperty("message").GetString() ?? "The build was refused.");
                         break;
                 }
+
+                // the answer is there: the worker goes on with the block cache, the page does not wait for it
+                if (result is not null) break;
             }
 
-            await process.WaitForExitAsync(limit.Token).ConfigureAwait(false);
-            await Task.WhenAny(send, Task.Delay(2000, CancellationToken.None)).ConfigureAwait(false);
             _ = watch;
-            if (memoryExceeded) throw new LiteRejectedException("AMPL939", 413, $"The build needed more than {limits.MaxBuildMemoryMegabytes} MB of memory and was stopped. Make the song smaller.");
-            if (refused is not null) throw refused;
             if (result is null)
             {
+                await process.WaitForExitAsync(limit.Token).ConfigureAwait(false);
+                await Task.WhenAny(send, Task.Delay(2000, CancellationToken.None)).ConfigureAwait(false);
+                if (memoryExceeded)
+                {
+                    throw new LiteRejectedException("AMPL939", 413,
+                        $"The build needed more than {limits.MaxBuildMemoryMegabytes} MB of memory and was stopped. Make the song smaller.");
+                }
+
+                if (refused is not null) throw refused;
                 string reference = Guid.NewGuid().ToString("N")[..8];
                 await Console.Error.WriteLineAsync($"[AMPLE] lite worker {reference} gave no result (exit {(process.HasExited ? process.ExitCode : -1)}): {(await errors.WaitAsync(TimeSpan.FromSeconds(2), CancellationToken.None).ConfigureAwait(false)).Trim()}").ConfigureAwait(false);
                 throw new LiteRejectedException("AMPL931", 500, $"The build failed inside Remix (reference {reference}).");
@@ -147,7 +170,9 @@ internal sealed class LiteIsolation(string workerPath, string ampleRoot)
             string? id = null;
             string wavFile = Path.Combine(work, "out.wav");
             if (result.Ok && File.Exists(wavFile)) id = outputs.Put(await File.ReadAllBytesAsync(wavFile, cancellationToken).ConfigureAwait(false), limits);
-            return result with { OutputId = id };
+            handedOver = HandOver(process, work, limit, watching);
+            // the time of the build is the time until this answer, as the page sees it (the worker's own clock misses its start and the copy of the master)
+            return result with { OutputId = id, Seconds = Math.Round(clock.Elapsed.TotalSeconds, 2) };
         }
         catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
         {
@@ -156,9 +181,58 @@ internal sealed class LiteIsolation(string workerPath, string ampleRoot)
         }
         finally
         {
-            Kill(process);
-            Cleanup(work);
+            if (!handedOver) End(process, work, limit, watching);
         }
+    }
+
+    /// <summary>
+    /// Lets a worker that answered go on with the block cache: the tail reads its lines into the server log, waits for it to end and then kills it (also at the time
+    /// limit of the tail) and deletes its folder. At most <see cref="MaxAfterAnswer"/> workers go on at once; past that it returns false and the caller ends the worker now.
+    /// </summary>
+    internal bool HandOver(Process process, string work, CancellationTokenSource limit, CancellationTokenSource watching)
+    {
+        return Tail.TryRun(stop => WorkerEnds(process, stop), () => End(process, work, limit, watching));
+    }
+
+    // after the answer: the lines of the worker's own tail go to the server log, then the worker ends by itself (the tail's time limit stops it)
+    private static async Task<string> WorkerEnds(Process process, CancellationToken stop)
+    {
+        while (await process.StandardOutput.ReadLineAsync(stop).ConfigureAwait(false) is { } line)
+        {
+            if (TailLine(line) is { } text) Console.WriteLine("[AMPLE] remix worker: " + text);
+        }
+
+        await process.WaitForExitAsync(stop).ConfigureAwait(false);
+        return "Worker ended after its answer.";
+    }
+
+    // the text of a "tail" line of the worker (cut short), or null for any other line
+    internal static string? TailLine(string line)
+    {
+        try
+        {
+            using JsonDocument document = JsonDocument.Parse(line);
+            JsonElement root = document.RootElement;
+            if (root.ValueKind != JsonValueKind.Object || !root.TryGetProperty("t", out JsonElement t) || t.ValueKind != JsonValueKind.String || t.GetString() != "tail") return null;
+            string text = root.TryGetProperty("text", out JsonElement value) && value.ValueKind == JsonValueKind.String ? value.GetString() ?? string.Empty : string.Empty;
+            // one line of the server log: no line breaks or other control characters from the worker's process
+            text = new string([.. text.Take(300).Select(c => char.IsControl(c) ? ' ' : c)]);
+            return text;
+        }
+        catch (JsonException)
+        {
+            return null;
+        }
+    }
+
+    private static void End(Process process, string work, CancellationTokenSource limit, CancellationTokenSource watching)
+    {
+        Kill(process);
+        watching.Cancel();
+        Cleanup(work);
+        process.Dispose();
+        limit.Dispose();
+        watching.Dispose();
     }
 
     private static void Kill(Process process)

@@ -2,6 +2,7 @@
 // node tools/gen-live-coverage.mjs          writes the file
 // node tools/gen-live-coverage.mjs --check  exits 1 when the file is out of date (a local check; no CI change)
 import { readdirSync, readFileSync, writeFileSync, existsSync } from 'node:fs';
+import { resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { LIVE_CLASS } from '../web/lib/live-class.mjs';
 import { parameterLive } from '../web/lib/live-parameters.mjs';
@@ -9,15 +10,55 @@ import { parameterLive } from '../web/lib/live-parameters.mjs';
 // Latency in the live chain (web/lib/chain-latency.mjs): only the limiter looks ahead.
 const LATENCY = { limiter: 'look-ahead (1 to 20 ms, default 5)' };
 // How close the live graph is to the browser render (spec-tests/parity/live-parity.spec.ts, measured 2026-11-12). exact: a shared core in a worklet or the same recurrence; the rest differ by the deviation shown there.
-const FIDELITY = { reverb: 'exact', gate: 'exact', limiter: 'exact', deesser: 'exact', distortion: 'exact', compressor: 'exact', delay: 'exact', tremolo: 'exact', pan: 'exact', width: 'exact', volume: 'close', eq: 'approximate', chorus: 'approximate', peq: 'differs', filter: 'differs', flanger: 'differs', phaser: 'differs' };
+const FIDELITY = {
+  reverb: 'exact (of 2.0 only room { model freeverb } room { model kcybercity } and { model alien-spaceship } are live; the other 2.0 rooms and a Freeverb freeze curve play the render)',
+  gate: 'exact', limiter: 'exact', deesser: 'exact', distortion: 'exact',
+  compressor: 'exact (mode nectar, reduction db and a knee play the built take)',
+  basskit: 'exact', orbitkick: 'exact', galactic: 'exact', tape: 'exact', delay: 'exact', tremolo: 'exact', pan: 'exact', width: 'exact', volume: 'close', eq: 'approximate', chorus: 'approximate',
+  peq: 'differs', filter: 'differs', flanger: 'differs', phaser: 'differs',
+  // the live voice of the piano roll and the keyboard is the render's own module, bit for bit (web/lib/test/modal-stream.test.mjs)
+  modal: 'exact (the notes of a take give the browser render bit for bit)',
+  'mda-loudness': 'exact (the engine of the build in an AudioWorklet; the build preview bit for bit)',
+  'mda-leslie': 'exact (the engine of the build in an AudioWorklet; the build preview bit for bit)',
+  'mda-epiano': 'exact (the engine of the build; live notes in a worklet, the build preview bit for bit)',
+  'mda-dx10': 'exact (the engine of the build; live notes in a worklet, the build preview bit for bit)',
+  // the live voice of the piano roll and the keyboard is the build's own stepper, bit for bit (web/lib/test/mda-piano-twin.test.mjs)
+  'mda-piano': 'exact (the notes of a take give the build bit for bit)',
+};
 const liveParams = (id, t) => { const c = { param: 0, rebuild: 0, offline: 0 }; for (const p of t.parameters || []) c[parameterLive(id, p.name)]++; return `${c.param} / ${c.rebuild} / ${c.offline}`; };
 
+// The kind of a block is its template's own category (one source of truth): every category is mapped here, an unknown one stops the tool.
+export const KIND_OF_CATEGORY = {
+  Instruments: 'instrument',
+  Sources: 'audio source',
+  Voices: 'voice',
+  Effects: 'effect',
+  'MIDI effects': 'midi effect',
+  Mix: 'mix',
+  Control: 'control',
+  Data: 'data',
+  Lyrics: 'lyrics',
+  Direction: 'direction',
+  Advanced: 'advanced',
+};
+
+export function kindOf(t, id = t.id) {
+  const kind = Object.hasOwn(KIND_OF_CATEGORY, t.category ?? '') ? KIND_OF_CATEGORY[t.category] : undefined;
+  if (kind === undefined) throw new Error(`${id}: unknown category '${t.category}': add it to KIND_OF_CATEGORY in tools/gen-live-coverage.mjs`);
+  return kind;
+}
+
+const main = () => {
 const root = fileURLToPath(new URL('..', import.meta.url));
+// templates the tree marks as not shipped ('!' lines of release-paths.txt, when it has one) are left out, as in the help (src/Ample.Docs/ShippedFiles.cs)
+const releasePaths = existsSync(root + 'release-paths.txt') ? readFileSync(root + 'release-paths.txt', 'utf8').split(/\r?\n/) : [];
+const notShipped = releasePaths.map((l) => l.trim()).filter((l) => l.startsWith('!')).map((l) => l.slice(1));
+const shipped = (rel) => !notShipped.some((p) => (p.endsWith('/') ? rel.startsWith(p) : rel === p));
 const dir = root + 'spec/templates/', out = root + 'docs/clientside-preview/coverage.md';
-const rows = readdirSync(dir).filter((f) => f.endsWith('.json')).sort().map((f) => {
+const rows = readdirSync(dir).filter((f) => f.endsWith('.json') && shipped('spec/templates/' + f)).sort().map((f) => {
   const t = JSON.parse(readFileSync(dir + f, 'utf8')), id = f.slice(0, -5), [cls, reason] = LIVE_CLASS[id] || ['?', ''];
-  const audioIn = (t.inputs || []).some((p) => p.type === 'audio'), audioOut = (t.outputs || []).some((p) => p.type === 'audio');
-  return { id, split: liveParams(id, t), category: t.category, cls, kind: audioIn && audioOut ? 'audio effect' : audioOut ? 'audio source' : audioIn ? 'audio sink' : 'data', params: (t.parameters || []).length, flag: t.livePreview === true ? 'yes' : 'no', client: t.clientPreview === true ? 'yes' : 'no', reason };
+  const flag = t.livePreview === true ? 'yes' : 'no', client = t.clientPreview === true ? 'yes' : 'no';
+  return { id, split: liveParams(id, t), category: t.category, cls, kind: kindOf(t, id), params: (t.parameters || []).length, flag, client, reason };
 });
 const counts = {};
 for (const r of rows) counts[r.cls] = (counts[r.cls] || 0) + 1;
@@ -33,3 +74,6 @@ if (process.argv.includes('--check')) {
   if (!existsSync(out) || readFileSync(out, 'utf8') !== text) { console.error('docs/clientside-preview/coverage.md is out of date: run node tools/gen-live-coverage.mjs'); process.exit(1); }
   console.log('coverage.md is current');
 } else { writeFileSync(out, text); console.log(`wrote ${out} (${rows.length} rows)`); }
+};
+
+if (process.argv[1] && fileURLToPath(import.meta.url) === resolve(process.argv[1])) main();

@@ -1,11 +1,19 @@
 [
   {
+    "code": "AMP1133",
+    "severity": "warning",
+    "line": 1,
+    "col": 19,
+    "endCol": 24,
+    "message": "Written for ample 1; this is most likely not on purpose. Migrate to ample 2 (`ample migrate`), or add `# ample-ignore AMP1133` above the composition line to keep ample 1 on purpose."
+  },
+  {
     "code": "L001",
     "severity": "info",
     "line": 7,
     "col": 11,
     "endCol": 12,
-    "message": "The output of \u0022b\u0022 is not used by any block.  [unused-output]"
+    "message": "The output of \"b\" is not used by any block.  [unused-output]"
   },
   {
     "code": "L001",
@@ -13,7 +21,7 @@
     "line": 12,
     "col": 6,
     "endCol": 7,
-    "message": "The output of \u0022c\u0022 is not used by any block.  [unused-output]"
+    "message": "The output of \"c\" is not used by any block.  [unused-output]"
   },
   {
     "code": "L001",
@@ -21,7 +29,7 @@
     "line": 17,
     "col": 3,
     "endCol": 4,
-    "message": "The output of \u0022d\u0022 is not used by any block.  [unused-output]"
+    "message": "The output of \"d\" is not used by any block.  [unused-output]"
   },
   {
     "code": "AMP2041",
@@ -29,6 +37,6 @@
     "line": 19,
     "col": 35,
     "endCol": 50,
-    "message": "The stable name \u0022verce\u0022 is used only once, and \u0022verse\u0022 is used elsewhere: a new name starts a new random family and changes the music."
+    "message": "The stable name \"verce\" is used only once, and \"verse\" is used elsewhere: a new name starts a new random family and changes the music."
   }
 ]

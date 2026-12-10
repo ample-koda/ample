@@ -17,15 +17,26 @@ test('the wheel zooms about the pointer and the buttons zoom, fit and reset', as
   expect(k).toBeLessThanOrEqual(1.5);
 });
 
-test('the wheel zooms out down to 1 percent and no further, and the grid stays a readable size', async ({ page }) => {
+test('the wheel zooms out down to 20 percent by default and no further, and the grid stays a readable size', async ({ page }) => {
+  await page.locator('#cv').hover({ position: { x: 400, y: 300 } });
+  for (let i = 0; i < 60; i++) await page.mouse.wheel(0, 600);
+  await expect.poll(async () => (await state(page)).view.k).toBeCloseTo(0.2, 3);
+  await expect(page.locator('#z-pct')).toHaveText('20%');
+  const grid = await page.locator('#cv').evaluate((node) => parseFloat(getComputedStyle(node).backgroundSize));
+  expect(grid).toBeGreaterThanOrEqual(12);
+  await page.click('#z-100');
+  await expect(page.locator('#z-pct')).toHaveText('100%');
+});
+
+test('with the zoom-out setting at 1 percent the wheel zooms out down to 1 percent', async ({ page }) => {
+  await page.evaluate(async () => { (await import('/app/board-zoom.js')).setBoardZoom({ out: 1, in: 200 }); });
   await page.locator('#cv').hover({ position: { x: 400, y: 300 } });
   for (let i = 0; i < 60; i++) await page.mouse.wheel(0, 600);
   await expect.poll(async () => (await state(page)).view.k).toBeCloseTo(0.01, 3);
   await expect(page.locator('#z-pct')).toHaveText('1%');
   const grid = await page.locator('#cv').evaluate((node) => parseFloat(getComputedStyle(node).backgroundSize));
   expect(grid).toBeGreaterThanOrEqual(12);
-  await page.click('#z-100');
-  await expect(page.locator('#z-pct')).toHaveText('100%');
+  await page.evaluate(async () => { (await import('/app/board-zoom.js')).setBoardZoom({ out: 20, in: 200 }); });
 });
 
 test('canvas context menu exposes Fit under Layout', async ({ page }) => {

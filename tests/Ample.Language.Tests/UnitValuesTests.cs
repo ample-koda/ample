@@ -26,5 +26,29 @@ public sealed class UnitValuesTests
         Assert.Null(UnitValues.WrongUnit("-3 dB", "dB"));
         Assert.Null(UnitValues.WrongUnit("-3", "dB"));
         Assert.Null(UnitValues.WrongUnit("loud", "dB"));
+        Assert.Null(UnitValues.WrongUnit("1 kHz", "Hz"));   // read as 1000 Hz
+        Assert.Null(UnitValues.WrongUnit("0.5 s", "ms"));
+        Assert.Equal("kHz", UnitValues.WrongUnit("1 kHz", "dB"));
     }
+}
+
+/// <summary>A value with a prefixed unit of the declared one is written in the declared unit.</summary>
+public sealed class UnitPrefixTests
+{
+    [Theory]
+    [InlineData("1 kHz", "Hz", "1000 Hz")]
+    [InlineData("1kHz", "Hz", "1000 Hz")]
+    [InlineData("1.2 kHz", "Hz", "1200 Hz")]
+    [InlineData("0.5 s", "ms", "500 ms")]
+    [InlineData("2s", "ms", "2000 ms")]
+    [InlineData("300 ms", "s", "0.3 s")]
+    [InlineData("1000 Hz", "Hz", "1000 Hz")]
+    [InlineData("12 dB", "dB", "12 dB")]
+    [InlineData("12", "Hz", "12")]
+    [InlineData("loud", "Hz", "loud")]
+    [InlineData("auto(1:200, 3:3000)", "Hz", "auto(1:200, 3:3000)")]
+    [InlineData("1 kHz", null, "1 kHz")]
+    [InlineData("1 kHz", "ms", "1 kHz")]
+    public void The_prefixed_unit_is_written_in_the_declared_unit(string written, string? unit, string expected) =>
+        Assert.Equal(expected, UnitValues.Normalize(written, unit));
 }

@@ -12,8 +12,18 @@ public static class ProjectPath
     /// Whether a relative path lies in the private folder (.ample) of a project, however it is written: with "./", with "a/../", in other letter
     /// case (the file system of Windows and macOS ignores it), or with backslashes. Check this, never a prefix of the raw text.
     /// </summary>
-    public static bool IsPrivate(string relative)
+    public static bool IsPrivate(string relative) => IsPrivate(relative, anyDepth: false);
+
+    /// <summary>
+    /// <see cref="IsPrivate(string)"/>; with <paramref name="anyDepth"/> also a private folder deeper in the path (the .ample of a project inside the
+    /// project), as an export wants.
+    /// </summary>
+    /// <param name="relative">The path relative to the project.</param>
+    /// <param name="anyDepth">Whether a private folder at any depth counts, not only the one of the project itself.</param>
+    /// <returns>True when the path lies in a private folder.</returns>
+    public static bool IsPrivate(string relative, bool anyDepth)
     {
+        ArgumentNullException.ThrowIfNull(relative);
         List<string> segments = [];
         foreach (string part in relative.Replace('\\', '/').Split('/'))
         {
@@ -27,7 +37,25 @@ public static class ProjectPath
             segments.Add(part);
         }
 
-        return segments.Count > 0 && (segments[0].TrimEnd(' ', '.').Equals(".ample", StringComparison.OrdinalIgnoreCase) || IsShortAliasOfPrivate(segments[0]));
+        return anyDepth ? segments.Exists(IsPrivateName) : segments.Count > 0 && IsPrivateName(segments[0]);
+    }
+
+    // .ample in any spelling Windows opens it by: other case, trailing dots or spaces, the 8.3 alias
+    private static bool IsPrivateName(string segment) =>
+        segment.TrimEnd(' ', '.').Equals(".ample", StringComparison.OrdinalIgnoreCase) || IsShortAliasOfPrivate(segment);
+
+    /// <summary>
+    /// Whether a path inside a project, where it really is on the disk (<see cref="Physical"/>), lies in the private folder of that project: a link
+    /// (a junction or a symbolic link) inside the project that leads into .ample. The text of the path does not show it, <see cref="IsPrivate(string)"/>
+    /// decides on the real place.
+    /// </summary>
+    /// <param name="root">The project folder.</param>
+    /// <param name="full">The full path, inside the project.</param>
+    /// <returns>True when the real place is in the private folder of the project.</returns>
+    public static bool LeadsIntoPrivate(string root, string full)
+    {
+        string rootReal = Physical(root), real = Physical(full);
+        return IsInside(rootReal, real) && IsPrivate(Path.GetRelativePath(rootReal, real));
     }
 
     /// <summary>

@@ -176,13 +176,13 @@ export function patternOptions(nodes, patterns) {
   return out.sort((a, b) => a.label.localeCompare(b.label));
 }
 
-/** The id of a lane clip that is the live chain of a block: its sources and every effect and mixer up to it, made in the browser (issue 272). */
+/** The id of a lane clip that is the Fuse chain of a block: its sources and every effect and mixer up to it, made in the browser (issue 272). */
 export const chainClipId = (block) => `chain:${block}`;
 
 /** The block of such an id, or null for any other clip id. */
 export const parseChainClipId = (id) => { const m = /^chain:(.+)$/.exec(String(id ?? '')); return m ? m[1] : null; };
 
-/** The effects and mixers that can go on a lane as their live chain: one option per block, named after it. They need a built take of the sounds that lead to them, not of the block itself. */
+/** The effects and mixers that can go on a lane as their Fuse chain: one option per block, named after it. They need a built take of the sounds that lead to them, not of the block itself. */
 export function chainOptions(nodes) {
   const out = [];
   for (const node of nodes ?? []) {
@@ -216,7 +216,8 @@ export function pruneLayout(layout, blockIds) {
 }
 
 /**
- * The labels of the clips that cannot play yet because their block has no built take. A pattern of a Sequencer block is built alone when the performance starts and a live chain is made from the takes of the
+ * The labels of the clips that cannot play yet because their block has no built take. A pattern of a Sequencer block is built alone
+ * when the performance starts and a Fuse chain is made from the takes of the
  * sounds that lead to it (and says by itself which of those is missing), so neither needs a take of its own block.
  */
 export function clipsWithoutTake(layout, takes) {

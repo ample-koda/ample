@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { curveOf, fadeWeights, placeLoop, samplesOf, splitSeam } from '../loop-place.mjs';
+import { sameSamples } from './sample-compare.mjs';
 
 const cases = JSON.parse(readFileSync(new URL('./fixtures/loop-place.json', import.meta.url), 'utf8'));
 
@@ -9,7 +10,7 @@ for (const c of cases) {
   test(`the loop placed as the server places it: ${c.name} (issue 79)`, () => {
     const seam = new Uint8Array(c.length);
     const made = placeLoop(Float32Array.from(c.stretch, (v) => v / 32768), { offset: c.offset, length: c.length, loop: c.loop, crossfade: c.crossfade, curve: c.curve, loopFrom: c.loopFrom, loopTo: c.loopTo, seam });
-    assert.deepEqual([...seam], c.seam, 'the same samples are the seam');
+    sameSamples([...seam], c.seam, 'the same samples are the seam');
     made.forEach((value, i) => assert.ok(Math.abs(value * 32768 - c.expected[i]) <= 1, `sample ${i}: ${value * 32768} against ${c.expected[i]}`));
   });
 }

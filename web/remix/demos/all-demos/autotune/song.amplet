@@ -1,4 +1,4 @@
-composition "Autotune" { ample 1  tempo 84  master-seed 42 }
+composition "Autotune" { ample 2  tempo 84  master-seed 42 }
 
 midi-clip chant at 1 for 8 {
   bars 8
@@ -26,5 +26,6 @@ autotune tuned {
 }
 
 master out {
+  tail off
   from tuned.audio -> audio
 }

@@ -1,0 +1,150 @@
+{
+  "id": "tape",
+  "title": "Tape",
+  "category": "Effects",
+  "class": "stable",
+  "version": "1.0",
+  "dynamic": false,
+  "pulse": {
+    "realtimeClass": [
+      "history"
+    ]
+  },
+  "livePreview": true,
+  "clientPreview": true,
+  "plugin": null,
+  "strictChoices": true,
+  "description": "Tape after the Airwindows plugins ToTape9 and TapeDust (MIT): a Dolby-like tilt, flutter, bias, a soft saturating head, the head bump and a gentle clipper, with tape dust in front if you want it. A mono source comes out stereo. Audio in, audio out.",
+  "inputs": [
+    {
+      "name": "audio",
+      "internalName": "in",
+      "type": "audio",
+      "required": false
+    }
+  ],
+  "outputs": [
+    {
+      "name": "audio",
+      "internalName": "out",
+      "type": "audio"
+    }
+  ],
+  "parameters": [
+    {
+      "name": "enabled",
+      "type": "text",
+      "default": "on",
+      "kind": "choice",
+      "options": [
+        "on",
+        "off"
+      ],
+      "doc": "Off passes the sound through untouched (bypass)."
+    },
+    {
+      "name": "input",
+      "type": "text",
+      "default": "50 %",
+      "kind": "number",
+      "unit": "%",
+      "min": 0,
+      "max": 100,
+      "doc": "How hard the sound hits the tape: the gain in front is (2 x this)², so 50 % leaves it as it is and 100 % is four times louder."
+    },
+    {
+      "name": "tilt",
+      "type": "text",
+      "default": "50 %",
+      "kind": "number",
+      "unit": "%",
+      "min": 0,
+      "max": 100,
+      "doc": "The Dolby-like emphasis around the tape: above 50 % the highs go onto the tape louder and come back down, below 50 % the other way."
+    },
+    {
+      "name": "shape",
+      "type": "text",
+      "default": "50 %",
+      "kind": "number",
+      "unit": "%",
+      "min": 0,
+      "max": 100,
+      "doc": "Where that emphasis turns: low values tilt from the low end, high values from the top."
+    },
+    {
+      "name": "flutter",
+      "type": "text",
+      "default": "50 %",
+      "kind": "number",
+      "unit": "%",
+      "min": 0,
+      "max": 100,
+      "doc": "How far the tape speed wobbles (a delay of up to 498 samples at 44.1 kHz): the pitch drifts a little; 0 % holds it still."
+    },
+    {
+      "name": "flutter-speed",
+      "type": "text",
+      "default": "50 %",
+      "kind": "number",
+      "unit": "%",
+      "min": 0,
+      "max": 100,
+      "doc": "How fast the flutter moves, together with a slowly wandering random rate."
+    },
+    {
+      "name": "bias",
+      "type": "text",
+      "default": "50 %",
+      "kind": "number",
+      "unit": "%",
+      "min": 0,
+      "max": 100,
+      "doc": "Tape bias: 50 % is neutral, above it the highs are smoothed (over-bias), below it they stick and grit (under-bias)."
+    },
+    {
+      "name": "head-bump",
+      "type": "text",
+      "default": "50 %",
+      "kind": "number",
+      "unit": "%",
+      "min": 0,
+      "max": 100,
+      "doc": "The level of the low bump the playback head adds (a band-pass around head-frequency, saturated)."
+    },
+    {
+      "name": "head-frequency",
+      "type": "text",
+      "default": "50 %",
+      "kind": "number",
+      "unit": "%",
+      "min": 0,
+      "max": 100,
+      "doc": "Where the head bump sits: from 25 Hz (0 %) to 200 Hz (100 %), squared."
+    },
+    {
+      "name": "output",
+      "type": "text",
+      "default": "50 %",
+      "kind": "number",
+      "unit": "%",
+      "min": 0,
+      "max": 100,
+      "doc": "The level after the tape: 2 x this, so 50 % is as it is."
+    },
+    {
+      "name": "dust",
+      "type": "text",
+      "default": "0 %",
+      "kind": "number",
+      "unit": "%",
+      "min": 0,
+      "max": 100,
+      "doc": "TapeDust in front of the tape: random small changes of level and a little noise that is quieter where the sound is loud. 0 % is off."
+    }
+  ],
+  "innerGraph": null,
+  "status": "provisional",
+  "since": "1.0",
+  "example": "composition \"Tape keys\" { ample 2  tempo 84  master-seed 5 }\n\nmidi-clip chords {\n  chords Fmaj7 Em7 Dm7 G7\n  bars 4\n}\n\npiano keys {\n  from chords.notes -> notes\n}\n\ntape deck {\n  input 70 %\n  flutter 40 %\n  head-bump 60 %\n  from keys.audio -> audio\n}\n\nmaster master {\n  tail off\n  from deck.audio -> audio\n}\n"
+}

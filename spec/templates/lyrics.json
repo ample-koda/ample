@@ -5,6 +5,11 @@
   "class": "stable",
   "version": "1.0",
   "dynamic": false,
+  "pulse": {
+    "realtimeClass": [
+      "live"
+    ]
+  },
   "plugin": null,
   "description": "Holds the timed words of a song in a lyrics file and gives them as text. The voice and music blocks read their words from it. It needs a lyrics file.",
   "inputs": [],
@@ -83,7 +88,7 @@
   "innerGraph": null,
   "status": "provisional",
   "since": "1.0",
-  "example": "# Timed lyric text is a data preview; this project deliberately has no singer or song generator.\ncomposition \"Timed lyrics data preview\" { ample 1  tempo 96  master-seed 17 }\n\nlyrics words {\n  lang en\n  timing per-line\n  file lyrics/preview.lyr\n}\n",
+  "example": "# Timed lyric text is a data preview; this project deliberately has no singer or song generator.\ncomposition \"Timed lyrics data preview\" { ample 2  tempo 96  master-seed 17 }\n\nlyrics words {\n  lang en\n  timing per-line\n  file lyrics/preview.lyr\n}\n",
   "needs": [
     "A lyrics file of the project (parameter file)."
   ]

@@ -2,6 +2,9 @@
 // every moment gets the note of the key, of the melody or of a hand fix, and a PSOLA with a ratio per step moves the voice there. Same steps and numbers as the engine,
 // so what you hear here is what the build makes (the engine has the final word). @ample:autotune
 
+import { roundEven } from './fixed-math.mjs';
+import { curvePerSample } from './curve-reader.mjs';
+
 const NAMES = ['C', 'C#', 'D', 'D#', 'E', 'F', 'F#', 'G', 'G#', 'A', 'A#', 'B'];
 const MODES = {
   major: [0, 2, 4, 5, 7, 9, 11], minor: [0, 2, 3, 5, 7, 8, 10], 'harmonic-minor': [0, 2, 3, 5, 7, 8, 11], dorian: [0, 2, 3, 5, 7, 9, 10], mixolydian: [0, 2, 4, 5, 7, 9, 10],
@@ -200,7 +203,7 @@ export function corrections(track, settings, melody = [], fixes = []) {
     const fix = fixes.filter((x) => x.from <= at && at < x.to).at(-1);
     if (fix) { vibrato[f] = fix.vibrato === null || fix.vibrato === undefined ? settings.vibrato : fix.vibrato / 100; if (fix.note !== null) target[f] = fix.note; continue; }
     const sung = melody.filter((x) => x.from <= at && at < x.to).at(-1);
-    if (sung) { target[f] = sung.note + 12 * Math.round((midi[f] - sung.note) / 12); continue; }
+    if (sung) { target[f] = sung.note + 12 * roundEven((midi[f] - sung.note) / 12); continue; }
     target[f] = nearest(midi[f], settings.scale, f > 0 ? target[f - 1] : NaN);
   }
   const mean = new Float64Array(n);
@@ -211,6 +214,13 @@ export function corrections(track, settings, melody = [], fixes = []) {
     for (let k = f - 7; k <= f + 7; k++) if (k >= 0 && k < n && !Number.isNaN(midi[k]) && (k === f || Object.is(target[k], target[f]))) { sum += midi[k]; count++; }
     mean[f] = sum / count;
   }
+  // the amount of every step: a curve (settings.amountCurve, 0..1 per step) glides with a one-pole of 50 ms, so a jump of the curve never steps the correction
+  const amounts = new Float64Array(n), amountGlide = 1 - Math.exp(-10 / 50), curve = settings.amountCurve;
+  let amountState = curve && curve.length ? curve[0] : settings.amount;
+  for (let f = 0; f < n; f++) {
+    if (curve) amountState += amountGlide * (curve[Math.min(f, curve.length - 1)] - amountState);
+    amounts[f] = amountState;
+  }
   const raw = new Float64Array(n);
   let run = 0;
   for (let f = 0; f < n; f++) {
@@ -218,7 +228,7 @@ export function corrections(track, settings, melody = [], fixes = []) {
     const from = vibrato[f] * mean[f] + (1 - vibrato[f]) * midi[f];
     const slope = f > 0 && !Number.isNaN(midi[f - 1]) ? Math.abs(midi[f] - midi[f - 1]) : 0;
     const slide = Math.min(1, Math.max(0, (slope - 0.25) / 0.5)), attack = run < 6 ? 1 - run / 6 : 0;
-    raw[f] = Math.min(12, Math.max(-12, (target[f] - from) * (1 - settings.humanize * Math.max(slide, attack)) * settings.amount));
+    raw[f] = Math.min(12, Math.max(-12, (target[f] - from) * (1 - settings.humanize * Math.max(slide, attack)) * amounts[f]));
     run++;
   }
   const follow = settings.speedMs <= 0 ? 1 : 1 - Math.exp(-10 / settings.speedMs), release = 1 - Math.exp(-10 / 20);
@@ -322,6 +332,15 @@ function fft(re, im, inverse) {
 export const bendChannels = (channels, rate, semitonesAt, keepFormants = false) => spectral(channels, rate, semitonesAt, keepFormants).map((c) => Float32Array.from(c));
 
 // the spectral method: the fine structure of every frame is moved by the ratio, the spectral envelope (from the cepstrum) stays, the phases follow the true frequencies
+/**
+ * A phase step brought within half a turn as the build does (Math.Round, half to even): the DC and top bins land on exactly half a turn, and a half rounded up
+ * moved their phase, a step in the sound wherever the ratio is not 1.
+ */
+export const wrapTurn = (delta) => delta - 2 * Math.PI * roundEven(delta / (2 * Math.PI));
+
+/** The bin a bin moves to at a ratio, half to even as the build (an octave down puts every odd bin on a half). */
+export const binTarget = (k, ratio) => roundEven(k * ratio);
+
 function spectral(channels, rate, semitonesAt, keepFormants) {
   let n = 1;
   while (n < Math.max(512, Math.floor(rate / 22))) n <<= 1;
@@ -341,7 +360,7 @@ function spectral(channels, rate, semitonesAt, keepFormants) {
         magnitude[k] = Math.hypot(re[k], im[k]);
         const phase = Math.atan2(im[k], re[k]);
         let delta = phase - lastPhase[k] - 2 * Math.PI * hop * k / n;
-        delta -= 2 * Math.PI * Math.round(delta / (2 * Math.PI));
+        delta = wrapTurn(delta);
         trueBin[k] = k + delta * n / (2 * Math.PI * hop);
         lastPhase[k] = phase;
         const log = Math.log(magnitude[k] + 1e-3 / 32768);
@@ -357,7 +376,7 @@ function spectral(channels, rate, semitonesAt, keepFormants) {
       const ratio = 2 ** (semitonesAt(start + half) / 12);
       outMagnitude.fill(0); outBin.fill(0);
       for (let k = 0; k <= half; k++) {
-        const to = Math.round(k * ratio);
+        const to = binTarget(k, ratio);
         if (to > half) break;
         outMagnitude[to] += magnitude[k] / envelope[k];
         outBin[to] = trueBin[k] * ratio;
@@ -396,19 +415,33 @@ export function melodyOf(notes, { firstBar = 1, samplesPerBar, beatsPerBar = 4 }
 }
 
 /**
+ * The mono sound the pitch is followed on, as AutotuneRenderer makes it: the two 16-bit values summed and halved in whole numbers, truncated toward zero
+ * ((short)((left + right) / 2)); the float mean kept half a step that moved the voiced/unvoiced choice of quiet steps.
+ */
+export function monoForTracking(channels) {
+  if (channels.length < 2) return channels[0];
+  const pcm = (v) => Math.round(v * 32768), [left, right] = channels;
+  return Float32Array.from(left, (v, i) => Math.trunc((pcm(v) + pcm(right[i])) / 2) / 32768);
+}
+
+/**
  * Autotune on decoded audio, the steps of the engine: the pitch is followed, every moment gets the note it should be (a fix of the window, the note of the melody, or the key)
- * and the voice is moved there. Used by the song preview and by the live chain, so both follow the same notes as the build.
+ * and the voice is moved there. Used by the song preview and by the Fuse chain, so both follow the same notes as the build.
  * @param {{ sampleRate: number, channels: Float32Array[] }} audio
  * @param {object} params the parameters of the block
  * @param {{ tempo: number, beatsPerBar: number, melody?: Array<{ from: number, to: number, note: number }> }} timing melody in samples (see melodyOf)
  */
-export function autotuneAudio(audio, params, { tempo, beatsPerBar, melody = [] }) {
+export function autotuneAudio(audio, params, { tempo, beatsPerBar, melody = [], firstBar = 1 }) {
   const channels = audio.channels.map((c) => Float32Array.from(c));
-  const mono = channels.length > 1 ? channels[0].map((v, i) => (v + channels[1][i]) / 2) : channels[0];
+  const mono = monoForTracking(channels);
   const track = detectPitch(mono, audio.sampleRate);
   const samplesPerBar = Math.floor((beatsPerBar * 60 * audio.sampleRate * 1000) / Math.round(tempo * 1000));
   const fixes = parseFixes(String(params.fixes ?? '').replace(/^"|"$/g, ''), audio.sampleRate, samplesPerBar);
-  const { correction } = corrections(track, autotuneSettings(params, track), melody, fixes);
+  const settings = autotuneSettings(params, track);
+  // the amount may follow a curve (auto, lfo, env), read at every step of the pitch track
+  const amountCurve = curvePerSample(params.amount, samplesPerBar, audio.sampleRate, Number(firstBar) || 1, mono.length, 0, 100);
+  if (amountCurve) settings.amountCurve = Array.from({ length: track.midi.length }, (_, s) => amountCurve[Math.min(s * track.hop, amountCurve.length - 1)] / 100);
+  const { correction } = corrections(track, settings, melody, fixes);
   return { sampleRate: audio.sampleRate, channels: applyCorrections(channels, audio.sampleRate, track, correction, String(params.method ?? '').replace(/^"|"$/g, '') || 'spectral') };
 }
 

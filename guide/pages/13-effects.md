@@ -46,19 +46,19 @@ Many effects (the delay, the reverb) have a **mix** setting: how much of the cha
 ```
 eq tone {
   low 4 dB
-  from bass.audio -> in
+  from bass.audio -> audio
 }
 delay echo {
   time 375 ms
   feedback 35%
   mix 28%
-  from tone.out -> in
+  from tone.audio -> audio
 }
 reverb room {
   size 45%
   decay 50%
   mix 22%
-  from echo.out -> in
+  from echo.audio -> audio
 }
 ```
 

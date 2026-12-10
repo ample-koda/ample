@@ -169,6 +169,12 @@ internal static class AiContext
             files.Add(new JsonObject { ["path"] = rel, ["kind"] = kind, ["size"] = size });
         }
 
+        JsonArray audioPacks = [];
+        foreach (Ample.Audio.Engine.PackSetTip tip in Ample.Audio.Engine.PackCatalog.Installed(s.AmpleRoot, s.Root))
+        {
+            audioPacks.Add(new JsonObject { ["value"] = tip.Value, ["tip"] = tip.Text });
+        }
+
         JsonArray catalogs = [];
         foreach (Ample.Storage.Library.Mount mount in s.Library.Mounts(m.Id.ToString("D")))
         {
@@ -184,6 +190,10 @@ internal static class AiContext
             ["defaultEngine"] = m.Settings.DefaultEngine,
             ["catalogs"] = catalogs,
             ["catalogsNote"] = "The project's linked sample-pack folders (global catalogs reach every project, project links are this project only). An empty list means none are linked yet, not that none exist on this machine — ask the user before assuming a source is unavailable. Sample sets inside a catalog resolve by name the same way as project folders (see the sampleset/file parameter kind); you cannot browse a catalog's own files directly.",
+            ["audioPacks"] = audioPacks,
+            ["audioPacksNote"] = "The sets of AMPLE's own audio packs that are installed on this machine (ample packs install): the value a drums block "
+                + "writes as kit, or an instrument as set, and a tip measured for that set (voices, range, level). A tip suggests; it changes nothing "
+                + "by itself. Sets without a tip and packs that are not installed are not listed (ample packs available lists them all).",
             ["aceGenerationBaseline"] = AceBaseline(),
             ["note"] = "Songs are the .amplet files. Sequences are .ampleseq or .seq files. Everything marked binary (audio, samples) is not for you to read or change.",
             ["totalFiles"] = matched.Count,

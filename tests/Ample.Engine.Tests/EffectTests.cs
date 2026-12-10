@@ -1,5 +1,6 @@
 using Ample.Audio.Engine;
 using Ample.Audio.IO;
+using Ample.Audio.Streaming;
 using Ample.Engine.Engine;
 using Ample.Language;
 using Ample.Storage.Projects;
@@ -446,6 +447,39 @@ public sealed partial class EffectTests : IDisposable
     }
 
     [Fact]
+    public async Task The_pitch_method_repsycho_is_the_mda_RePsycho_in_the_build_and_in_its_Pulse_twin()
+    {
+        short[] left = [.. Enumerable.Range(0, 40000).Select(i => (short)((i % 700 < 60 ? 20000 - (i % 700 * 300) : 0) + ((i * 7919 % 2001) - 1000)))];
+        short[] right = [.. left.Select((v, i) => (short)((v / 2) + (i % 50 * 40)))];
+        Dictionary<string, string> settings = new()
+        {
+            ["method"] = "repsycho", ["semitones"] = "-7.5", ["decay"] = "-20 %", ["threshold"] = "-12 dB", ["hold"] = "40 ms", ["mix"] = "80 %", ["quality"] = "high",
+        };
+        StereoBuffer built = StereoWav.Decode(await RenderDirectAsync("pitch", settings, StereoWav.Encode(new StereoBuffer(left, right), 16000), folder)).Buffer;
+        short[][] expected = MdaRePsycho.Render([left, right], new MdaRePsycho(-7.5, -20, -12, 40, 80, true));
+        Assert.Equal(expected[0], built.Left);
+        Assert.Equal(expected[1], built.Right);
+        Assert.NotEqual(left, built.Left);
+
+        // the Pulse twin: the same samples in any buffer (the original's blocks of 64 frames are counted on the take)
+        IStreamingEffect twin = StreamingEffects.Create("pitch", n => settings.GetValueOrDefault(n, string.Empty), 16000, 2)!;
+        Assert.True(twin.Exact);
+        int[] live = new int[left.Length * 2];
+        for (int i = 0; i < left.Length; i++) (live[2 * i], live[(2 * i) + 1]) = (left[i], right[i]);
+        for (int at = 0; at < left.Length; at += 441) twin.Process(live.AsSpan(at * 2, Math.Min(441, left.Length - at) * 2), Math.Min(441, left.Length - at), at);
+        for (int i = 0; i < left.Length; i++) Assert.True(live[2 * i] == built.Left[i] && live[(2 * i) + 1] == built.Right[i], $"frame {i}");
+
+        // fixed values only, and it only lowers: a curve and a shift up are refused, and have no twin
+        foreach ((string name, string value) in new[] { ("mix", "lfo(50 %, 100 %, 1 bar)"), ("semitones", "3") })
+        {
+            Dictionary<string, string> bad = new(settings) { [name] = value };
+            Ample.Core.Abstractions.AmpleException refused = await Assert.ThrowsAsync<Ample.Core.Abstractions.AmpleException>(() => RenderDirectAsync("pitch", bad, Wav.Encode(left, 16000), folder));
+            Assert.Equal("AMP5351", refused.DiagnosticCode);
+            Assert.Null(StreamingEffects.Create("pitch", n => bad.GetValueOrDefault(n, string.Empty), 16000, 2));
+        }
+    }
+
+    [Fact]
     public async Task The_deesser_lowers_a_high_tone_but_leaves_a_low_tone()
     {
         short Tone(int i, int period) => (short)(10000 * (i % period < period / 2 ? 1 : -1));
@@ -456,6 +490,34 @@ public sealed partial class EffectTests : IDisposable
         short[] lo = Wav.Decode(await RenderDirectAsync("deesser", settings, Wav.Encode(low, 16000), folder)).Samples;
         Assert.True(Energy(ho[8000..]) < Energy(high[8000..]) * 0.5);
         Assert.True(Energy(lo[8000..]) > Energy(low[8000..]) * 0.8);
+    }
+
+    [Fact]
+    public async Task The_deesser_model_mda_is_the_mda_de_ess_in_the_build_and_in_its_Pulse_twin()
+    {
+        short[] left = [.. Enumerable.Range(0, 30000).Select(i => (short)((i % 4 < 2 ? 9000 : -9000) + ((i * 7919 % 2001) - 1000)))];
+        short[] right = [.. left.Select((v, i) => (short)((v / 2) + (i % 50 * 40)))];
+        Dictionary<string, string> settings = new() { ["model"] = "mda", ["threshold"] = "-40 dB", ["frequency"] = "5000 Hz", ["drive"] = "3 dB" };
+        StereoBuffer built = StereoWav.Decode(await RenderDirectAsync("deesser", settings, StereoWav.Encode(new StereoBuffer(left, right), 16000), folder)).Buffer;
+        short[][] expected = MdaDeEss.Render([left, right], -40, 5000, 3);
+        Assert.Equal(expected[0], built.Left);
+        Assert.Equal(expected[1], built.Right);
+        Assert.NotEqual(left, built.Left);
+
+        // the Pulse twin: the same samples in any buffer (the original's blocks of 64 frames are counted on the take)
+        IStreamingEffect twin = StreamingEffects.Create("deesser", n => settings.GetValueOrDefault(n, string.Empty), 16000, 2)!;
+        Assert.True(twin.Exact);
+        int[] live = new int[left.Length * 2];
+        for (int i = 0; i < left.Length; i++) (live[2 * i], live[(2 * i) + 1]) = (left[i], right[i]);
+        for (int at = 0; at < left.Length; at += 441) twin.Process(live.AsSpan(at * 2, Math.Min(441, left.Length - at) * 2), Math.Min(441, left.Length - at), at);
+        for (int i = 0; i < left.Length; i++) Assert.True(live[2 * i] == built.Left[i] && live[(2 * i) + 1] == built.Right[i], $"frame {i}");
+
+        // fixed values only, as the original's knobs: a curve is refused, and the twin of a curve is none
+        settings["drive"] = "lfo(0 dB, 6 dB, 1 bar)";
+        Ample.Core.Abstractions.AmpleException refused =
+            await Assert.ThrowsAsync<Ample.Core.Abstractions.AmpleException>(() => RenderDirectAsync("deesser", settings, Wav.Encode(left, 16000), folder));
+        Assert.Equal("AMP5351", refused.DiagnosticCode);
+        Assert.Null(StreamingEffects.Create("deesser", n => settings.GetValueOrDefault(n, string.Empty), 16000, 2));
     }
 
     [Theory]

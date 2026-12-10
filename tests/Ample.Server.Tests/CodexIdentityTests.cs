@@ -11,6 +11,7 @@ namespace Ample.Server.Tests;
 /// A fake <c>codex app-server</c> (a node script) stands in for Codex; AMPLE_HOME points at a private folder while a test runs,
 /// so nothing of the real user is read or changed.
 /// </summary>
+[Collection("AMPLE_HOME env")]
 public sealed class CodexIdentityTests : IAsyncLifetime
 {
     private const string FakeCodex = """

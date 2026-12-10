@@ -5,6 +5,7 @@
 // What it does: click to add a note, drag a note (or a selection) to move it, drag the right end to resize, drag on empty space to select several (Shift adds), a velocity
 // lane under the roll, Delete, arrows to nudge and transpose, Ctrl+A / Ctrl+D / Ctrl+Z / Ctrl+Y, quantize, click a key to hear it, play with a playhead.
 
+import { triangleTone } from './lite-tone.js';
 import { absolute, addNote, format, parse, pasteNotes, quantizeNotes, removeNote, resizeNote, updateMany } from '../lib/notes-model.mjs';
 import { barBeats } from '../lib/meter.mjs';
 import { composedNotes } from './lite-roll-source.mjs';
@@ -175,8 +176,8 @@ export function createRoll({ read, write, tempo, goto, stopMain }) {
   }
 
   function publish(text) {
-    write(clip, text);
-    clip.to = clip.from + text.length;
+    const written = write(clip, text);   // notes one to a line write a block (lite-roll-source notesText), not the value
+    clip.to = clip.from + (typeof written === 'string' ? written : text).length;
     clip.value = text;
   }
 
@@ -234,15 +235,7 @@ export function createRoll({ read, write, tempo, goto, stopMain }) {
 
   function tone(pitch, when, length, velocity, out) {
     audio ??= new AudioContext();
-    const osc = audio.createOscillator(), gain = audio.createGain(), start = audio.currentTime + when;
-    osc.type = 'triangle';
-    osc.frequency.value = 440 * 2 ** ((pitch - 69) / 12);
-    gain.gain.setValueAtTime(0.0001, start);
-    gain.gain.exponentialRampToValueAtTime(0.2 * (velocity / 127), start + 0.01);
-    gain.gain.exponentialRampToValueAtTime(0.0001, start + Math.max(0.08, length));
-    osc.connect(gain).connect(out ?? audio.destination);
-    osc.start(start);
-    osc.stop(start + Math.max(0.1, length) + 0.05);
+    triangleTone(audio, pitch, when, length, velocity, out);
   }
 
   function cutBus() {

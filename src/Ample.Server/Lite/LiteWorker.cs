@@ -92,19 +92,36 @@ public static class LiteWorker
         }
 
         SpecData spec = Ample.Docs.SpecRoot.At(ampleRoot).LoadSpecData();
-        LiteOutputs kept = new();
+        // the work after the answer (the block cache, the workspace) is told as "tail" lines: the server writes them to its own log, not to the page
+        LiteBuildTail tail = new(line => Send(new { t = "tail", text = line }));
         try
         {
-            LiteBuildResult result = await LiteBuilder.BuildAsync(spec, work, entry, files, limits, kept, cancellationToken, (text,
-                fraction) => Send(new { t = "log", text, fraction }), options, cacheFolder.Length > 0 ? cacheFolder : null).ConfigureAwait(false);
-            if (result.OutputId is not null && kept.Get(result.OutputId) is { } wav) await File.WriteAllBytesAsync(Path.Combine(work, "out.wav"), wav, cancellationToken).ConfigureAwait(false);
-            Send(new { t = "result", result });
+            await AnswerAsync(spec, work, entry, files, limits, options, cacheFolder, tail, Send, cancellationToken).ConfigureAwait(false);
         }
         catch (LiteRejectedException rejected)
         {
             Send(new { t = "error", code = rejected.Code, status = rejected.Status, message = rejected.Message });
         }
+        finally
+        {
+            // the page has its answer: the memory of the build (in AnswerAsync, which has ended) goes back before the copy into the cache, which may run a while
+            // next to the next build
+            files.Clear();
+            GC.Collect(GC.MaxGeneration, GCCollectionMode.Aggressive, blocking: true, compacting: true);
+            await tail.WhenIdleAsync().ConfigureAwait(false);
+        }
 
         return 0;
+    }
+
+    // builds, writes out.wav and sends the result; everything it holds (the master, the files) is gone when it returns
+    private static async Task AnswerAsync(SpecData spec, string work, string entry, List<LiteFile> files, LiteLimits limits, Dictionary<string, string> options,
+        string cacheFolder, LiteBuildTail tail, Action<object> send, CancellationToken cancellationToken)
+    {
+        LiteOutputs kept = new();
+        LiteBuildResult result = await LiteBuilder.BuildAsync(spec, work, entry, files, limits, kept, cancellationToken, (text,
+            fraction) => send(new { t = "log", text, fraction }), options, cacheFolder.Length > 0 ? cacheFolder : null, tail).ConfigureAwait(false);
+        if (result.OutputId is not null && kept.Get(result.OutputId) is { } wav) await File.WriteAllBytesAsync(Path.Combine(work, "out.wav"), wav, cancellationToken).ConfigureAwait(false);
+        send(new { t = "result", result });
     }
 }

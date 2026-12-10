@@ -135,7 +135,14 @@ public static class Autotune
     /// <param name="Amount">How much of the correction is used (0 to 1).</param>
     /// <param name="Humanize">How much slides and note starts are left alone (0 to 1).</param>
     /// <param name="Vibrato">How much of the vibrato stays (0 to 1).</param>
-    public sealed record Settings(bool[] Scale, double SpeedMs, double Amount, double Humanize, double Vibrato);
+    public sealed record Settings(bool[] Scale, double SpeedMs, double Amount, double Humanize, double Vibrato)
+    {
+        /// <summary>Gets the amount at every step of the track (0 to 1) when it follows a curve, or null for <see cref="Amount"/>.</summary>
+        public double[]? AmountCurve { get; init; }
+    }
+
+    /// <summary>How long the amount takes to glide to a new value of its curve (one-pole, ms), so a jump of the curve never steps the correction.</summary>
+    internal const double AmountGlideMs = 50;
 
     /// <summary>The pitch of a sound every <paramref name="Hop"/> samples, as a MIDI number with decimals (NaN where it is not voiced).</summary>
     /// <param name="Hop">Samples between two values.</param>
@@ -398,6 +405,20 @@ public static class Autotune
             return Guess(track);
         }
 
+        return NamedScale(key, text);
+    }
+
+    /// <summary>Checks the text of a key the way the build reads it: AMP5397 when it is not auto, chromatic or a root and a scale.</summary>
+    /// <param name="key">The key parameter.</param>
+    /// <exception cref="AmpleException">AMP5397 when the key is not one.</exception>
+    public static void CheckKey(string key)
+    {
+        string text = key.Trim();
+        if (text.Length > 0 && !text.Equals("auto", StringComparison.OrdinalIgnoreCase)) NamedScale(key, text);
+    }
+
+    private static (bool[] Scale, string Name) NamedScale(string key, string text)
+    {
         if (text.Equals("chromatic", StringComparison.OrdinalIgnoreCase))
         {
             return (Mask(0, Modes["chromatic"]), "chromatic");
@@ -556,6 +577,19 @@ public static class Autotune
 
         double[] raw = new double[n];
         int run = 0;
+        // the amount of every step: the curve glides with a one-pole of AmountGlideMs (a constant curve is its value at every step, exactly)
+        double[] amounts = new double[n];
+        double amountState = settings.AmountCurve is { Length: > 0 } first ? first[0] : settings.Amount, amountGlide = 1 - Math.Exp(-10 / AmountGlideMs);
+        for (int f = 0; f < n; f++)
+        {
+            if (settings.AmountCurve is { } curve)
+            {
+                amountState += amountGlide * (curve[Math.Min(f, curve.Length - 1)] - amountState);
+            }
+
+            amounts[f] = amountState;
+        }
+
         for (int f = 0; f < n; f++)
         {
             if (double.IsNaN(midi[f]) || double.IsNaN(target[f]))
@@ -571,7 +605,7 @@ public static class Autotune
             double slide = Math.Clamp((slope - 0.25) / 0.5, 0, 1);
             double attack = run < 6 ? 1 - (run / 6.0) : 0;
             correction *= 1 - (settings.Humanize * Math.Max(slide, attack));
-            raw[f] = Math.Clamp(correction * settings.Amount, -12, 12);
+            raw[f] = Math.Clamp(correction * amounts[f], -12, 12);
             run++;
         }
 
@@ -903,7 +937,7 @@ internal sealed class AutotuneRenderer : ExtraEffect
 {
     public override string BlockType => "autotune";
 
-    public override string Version => "2";
+    public override string Version => "3";
 
     protected override IReadOnlyList<RenderOutput> Process(RenderRequest r, CancellationToken cancellationToken)
     {
@@ -924,6 +958,13 @@ internal sealed class AutotuneRenderer : ExtraEffect
             Text(r, "vibrato") switch { "flatten" => 0, "keep" or "" => 1, _ => Math.Clamp(Num(r, "vibrato", 100), 0, 100) / 100 });
         IReadOnlyList<(long, long, int)> melody = Autotune.Melody(r.Inputs.GetValueOrDefault("target"), r.FirstBar, r.SamplesPerBar, r.BeatsPerBarDecimal);
         IReadOnlyList<AutotuneFix> fixes = AutotuneFixes.Parse(Text(r, "fixes"), rate, r.SamplesPerBar);
+        // the amount may follow a curve (auto, lfo, env), read at every step of the pitch track
+        double[]? amountCurve = CurveReader.PerSample(Text(r, "amount"), r.SamplesPerBar, rate, r.FirstBar, mono.Length, 0, 100);
+        if (amountCurve is not null)
+        {
+            settings = settings with { AmountCurve = [.. Enumerable.Range(0, track.Midi.Length).Select(f => amountCurve[(int)Math.Min((long)f * track.Hop, amountCurve.Length - 1)] / 100)] };
+        }
+
         double[] corrections = Autotune.Corrections(track, settings, melody, fixes);
         short[][] tuned = Autotune.Apply(stereo ? [left, right] : [left], rate, track, corrections, Text(r, "method") != "psola", cancellationToken);
         return Out(Encode(tuned[0], stereo ? tuned[1] : tuned[0], rate, stereo));

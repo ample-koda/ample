@@ -1,0 +1,80 @@
+{
+ "about": "mda De-ess (elk-audio/mda-vst2 plugins/mdaDe-ess.cpp at 8ea6ef9, MIT) compiled with g++ -O2 -ffp-contract=off on x86-64 and run in blocks of 64 frames on the input of each case (int16 samples / 32768: a saw of `period` frames, LCG noise of `noise` %, silence from `stop`; see the tests); thresh = (threshold + 60) / 60, freq = (frequency - 1000) / 11000, HF drive = (drive + 20) / 40. hash: FNV-1a over the float bits of out1 then out2; thr, gai, fil: the float bits of the coefficients. Read by tests/Ample.Audio.Tests/MdaDeEssCorpusTests.cs and web/lib/test/mda-deess.test.mjs.",
+ "cases": [
+  {
+   "name": "ample-defaults",
+   "frames": 22050,
+   "threshold": -30,
+   "frequency": 6000,
+   "drive": 0,
+   "period": 100,
+   "noise": 30,
+   "stop": 22050,
+   "seed": 7,
+   "hash": "0x2c067475",
+   "thr": "0x3d0186e2",
+   "gai": "0x3f800000",
+   "fil": "0x3e7a1377"
+  },
+  {
+   "name": "mda-preset",
+   "frames": 22050,
+   "threshold": -30,
+   "frequency": 7600,
+   "drive": 0,
+   "period": 100,
+   "noise": 30,
+   "stop": 22050,
+   "seed": 7,
+   "hash": "0x3a90a235",
+   "thr": "0x3d0186e2",
+   "gai": "0x3f800000",
+   "fil": "0x3ec6dc5e"
+  },
+  {
+   "name": "low-threshold-low-split-drive",
+   "frames": 22050,
+   "threshold": -55,
+   "frequency": 2000,
+   "drive": 12,
+   "period": 37,
+   "noise": 60,
+   "stop": 22050,
+   "seed": 11,
+   "hash": "0x9d0489f5",
+   "thr": "0x3ae91528",
+   "gai": "0x407ec9e2",
+   "fil": "0x3d6c9ec3"
+  },
+  {
+   "name": "high-threshold-top-split-cut",
+   "frames": 22050,
+   "threshold": -6,
+   "frequency": 12000,
+   "drive": -20,
+   "period": 251,
+   "noise": 10,
+   "stop": 22050,
+   "seed": 3,
+   "hash": "0x9b790291",
+   "thr": "0x3f004dcb",
+   "gai": "0x3dcccccd",
+   "fil": "0x3f7d70a4"
+  },
+  {
+   "name": "silence-after-a-note",
+   "frames": 22050,
+   "threshold": -40,
+   "frequency": 5000,
+   "drive": 6,
+   "period": 64,
+   "noise": 50,
+   "stop": 5000,
+   "seed": 5,
+   "hash": "0x6c38c801",
+   "thr": "0x3c23d70a",
+   "gai": "0x3fff64c0",
+   "fil": "0x3e327b0d"
+  }
+ ]
+}

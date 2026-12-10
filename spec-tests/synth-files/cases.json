@@ -1,0 +1,243 @@
+{
+  "doc": "WAV files as a synth 2.0 reads them (a wavetable or a sample). A file is made from a case: RIFF/WAVE, a 16-byte fmt chunk (format, channels, bits), a LIST chunk of \"list\" bytes (padded to even) before the data when list > 0, a data chunk of the samples (int16, interleaved), whose size field says \"claim\" when it is set. expect = the samples read, as integers (divide by 32768); refused = text of the error. Read by web/lib/test/voice-files.test.mjs and tests/Ample.Audio.Tests/SynthFileTests.cs.",
+  "cases": [
+    {
+      "name": "mono",
+      "format": 1,
+      "channels": 1,
+      "bits": 16,
+      "list": 0,
+      "claim": null,
+      "samples": [
+        1000,
+        -2000,
+        3,
+        32767,
+        -32768
+      ],
+      "expect": [
+        1000,
+        -2000,
+        3,
+        32767,
+        -32768
+      ]
+    },
+    {
+      "name": "stereo-is-the-mean-rounded-down",
+      "format": 1,
+      "channels": 2,
+      "bits": 16,
+      "list": 0,
+      "claim": null,
+      "samples": [
+        100,
+        200,
+        -101,
+        -200,
+        3,
+        4
+      ],
+      "expect": [
+        150,
+        -151,
+        3
+      ]
+    },
+    {
+      "name": "list-chunk-before-data-mono",
+      "format": 1,
+      "channels": 1,
+      "bits": 16,
+      "list": 5,
+      "claim": null,
+      "samples": [
+        5,
+        6,
+        7
+      ],
+      "expect": [
+        5,
+        6,
+        7
+      ]
+    },
+    {
+      "name": "list-chunk-before-data-stereo",
+      "format": 1,
+      "channels": 2,
+      "bits": 16,
+      "list": 4,
+      "claim": null,
+      "samples": [
+        10,
+        20,
+        30,
+        50
+      ],
+      "expect": [
+        15,
+        40
+      ]
+    },
+    {
+      "name": "data-size-claims-more-than-the-file-has",
+      "format": 1,
+      "channels": 1,
+      "bits": 16,
+      "list": 0,
+      "claim": 100000,
+      "samples": [
+        1,
+        2,
+        3
+      ],
+      "expect": [
+        1,
+        2,
+        3
+      ]
+    },
+    {
+      "name": "empty-data",
+      "format": 1,
+      "channels": 1,
+      "bits": 16,
+      "list": 0,
+      "claim": null,
+      "samples": [],
+      "expect": []
+    },
+    {
+      "name": "24-bit",
+      "format": 1,
+      "channels": 1,
+      "bits": 24,
+      "list": 0,
+      "claim": null,
+      "samples": [
+        1,
+        2
+      ],
+      "refused": "16-bit PCM"
+    },
+    {
+      "name": "8-bit",
+      "format": 1,
+      "channels": 1,
+      "bits": 8,
+      "list": 0,
+      "claim": null,
+      "samples": [
+        1,
+        2
+      ],
+      "refused": "16-bit PCM"
+    },
+    {
+      "name": "float-32",
+      "format": 3,
+      "channels": 1,
+      "bits": 32,
+      "list": 0,
+      "claim": null,
+      "samples": [
+        1,
+        2
+      ],
+      "refused": "16-bit PCM"
+    },
+    {
+      "name": "adpcm",
+      "format": 2,
+      "channels": 1,
+      "bits": 16,
+      "list": 0,
+      "claim": null,
+      "samples": [
+        1,
+        2
+      ],
+      "refused": "16-bit PCM"
+    },
+    {
+      "name": "extensible",
+      "format": 65534,
+      "channels": 1,
+      "bits": 16,
+      "list": 0,
+      "claim": null,
+      "samples": [
+        1,
+        2
+      ],
+      "refused": "16-bit PCM"
+    },
+    {
+      "name": "three-channels",
+      "format": 1,
+      "channels": 3,
+      "bits": 16,
+      "list": 0,
+      "claim": null,
+      "samples": [
+        1,
+        2,
+        3
+      ],
+      "refused": "3 channels"
+    },
+    {
+      "name": "no-channels",
+      "format": 1,
+      "channels": 0,
+      "bits": 16,
+      "list": 0,
+      "claim": null,
+      "samples": [
+        1,
+        2
+      ],
+      "refused": "0 channels"
+    },
+    {
+      "name": "not-a-wav",
+      "format": 1,
+      "channels": 1,
+      "bits": 16,
+      "list": 0,
+      "claim": null,
+      "riff": "RIFX",
+      "samples": [
+        1,
+        2
+      ],
+      "refused": "not a WAV"
+    },
+    {
+      "name": "no-data-chunk",
+      "format": 1,
+      "channels": 1,
+      "bits": 16,
+      "list": 0,
+      "claim": null,
+      "noData": true,
+      "samples": [],
+      "refused": "no data chunk"
+    },
+    {
+      "name": "no-fmt-chunk",
+      "format": 1,
+      "channels": 1,
+      "bits": 16,
+      "list": 0,
+      "claim": null,
+      "noFmt": true,
+      "samples": [
+        1,
+        2
+      ],
+      "refused": "no fmt chunk"
+    }
+  ]
+}

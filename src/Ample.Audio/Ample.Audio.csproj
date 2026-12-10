@@ -11,7 +11,14 @@
     <InternalsVisibleTo Include="Ample.Audio" />
     <InternalsVisibleTo Include="Ample.Storage" />
     <InternalsVisibleTo Include="Ample.Engine" />
+    <!-- the catalog of the downloadable sample packs: the SHA-256 of every zip and the tip of every set (tools/build-sample-pack-zips.mjs; read by PackCatalog) -->
+    <EmbeddedResource Include="..\..\audio-packs\packs-index.json" LogicalName="audio-packs-index.json" />
+    <EmbeddedResource Include="Stk\rawwaves\mand*.raw" LogicalName="stk-%(Filename).raw" />
     <EmbeddedResource Include="..\..\content\beats\beats.json" LogicalName="beats.json" />
     <EmbeddedResource Include="..\..\content\beats\mix.json" LogicalName="mix.json" />
+    <EmbeddedResource Include="Instruments\MdaPianoWaves.bin" LogicalName="MdaPianoWaves.bin" />
+    <EmbeddedResource Include="Instruments\MdaEPianoWaves.bin" LogicalName="MdaEPianoWaves.bin" />
+    <EmbeddedResource Include="Instruments\ModalSamples.bin" LogicalName="ModalSamples.bin" />
+    <EmbeddedResource Include="Mutable\Plaits\PlaitsTables.bin" LogicalName="PlaitsTables.bin" />
   </ItemGroup>
 </Project>

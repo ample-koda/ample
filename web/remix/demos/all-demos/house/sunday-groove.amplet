@@ -1,4 +1,4 @@
-composition "house" { ample 1  tempo 124  master-seed 124 }
+composition "house" { ample 2  tempo 124  master-seed 124 }
 
 # HOUSE: deep house, 72 bars at 124 BPM (2:19), made of custom components.
 #
@@ -238,5 +238,6 @@ koda.house.master finish {
 }
 
 master out {
+  tail off
   from finish.audio -> audio
 }

@@ -1,0 +1,11 @@
+{
+  "about": "The mda-loudness block from its option text to the 16-bit take: read by tests/Ample.Audio.Tests/MdaReferenceTests.cs and web/lib/test/mda-loudness-twin.test.mjs. text: what the block writes (the template gives the rest); input: saw, noise and gap of the test input of tools/mda-reference/fxref.cpp (16-bit samples); hash: FNV-1a over the 16-bit samples of left, then right.",
+  "cases": [
+    { "name": "nothing written", "rate": 44100, "length": 44100, "input": [30, 10, 0], "text": {}, "hash": "0xe441109f" },
+    { "name": "a cut, quoted output", "rate": 44100, "length": 44100, "input": [40, 0, 4000], "text": { "loudness": "-20 dB", "output": "\"3 dB\"" }, "hash": "0x2319aef9" },
+    { "name": "a boost at 48 kHz with link on", "rate": 48000, "length": 24000, "input": [20, 20, 0], "text": { "loudness": "40 dB", "link": "on" }, "hash": "0x2f23a780" },
+    { "name": "values past the ends, a link that is no choice", "rate": 44100, "length": 22050, "input": [100, 100, 0], "text": { "loudness": "90 dB", "output": "-70 dB", "link": "maybe" }, "hash": "0x391e7aef" },
+    { "name": "a level that is not a number", "rate": 44100, "length": 11025, "input": [30, 30, 1000], "text": { "loudness": "x" }, "hash": "0xa8f16504" },
+    { "name": "off", "rate": 44100, "length": 4410, "input": [30, 30, 0], "text": { "enabled": "off" }, "hash": "0x06c9ffba" }
+  ]
+}

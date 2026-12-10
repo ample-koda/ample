@@ -1,0 +1,7 @@
+composition "x" { ample 1  tempo 100  master-seed 1 }
+
+speech v at 1 for 1 {
+  engine retro
+  text "hello"
+  pitch_range 0
+}

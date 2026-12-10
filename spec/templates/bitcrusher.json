@@ -3,12 +3,18 @@
   "title": "Bitcrusher",
   "category": "Effects",
   "class": "stable",
-  "version": "1.0",
+  "version": "2.0",
   "dynamic": false,
+  "pulse": {
+    "realtimeClass": [
+      "history"
+    ],
+    "note": "uncertain: the sample-hold counter runs from the start of the take"
+  },
   "livePreview": true,
   "clientPreview": true,
   "plugin": null,
-  "description": "Gives the sound a lo-fi, crunchy character by using fewer bits and a lower sample rate. Takes audio and gives audio; mix sets how much of the effect you hear.",
+  "description": "Gives the sound a lo-fi, crunchy character by using fewer bits and a lower sample rate. Takes audio and gives audio; mix sets how much of the effect you hear. With sections, crusher { model } picks an Airwindows lo-fi effect. 2.0 with sections.",
   "inputs": [
     {
       "name": "audio",
@@ -67,6 +73,7 @@
       "kind": "number",
       "min": 2,
       "max": 16,
+      "follows": "sample",
       "doc": "Bits kept per sample."
     },
     {
@@ -76,6 +83,7 @@
       "kind": "number",
       "min": 1,
       "max": 64,
+      "follows": "sample",
       "doc": "Hold each sample for this many samples."
     },
     {
@@ -84,6 +92,7 @@
       "type": "text",
       "default": "100",
       "kind": "number",
+      "unit": "%",
       "min": 0,
       "max": 100,
       "doc": "Percent of the crushed sound."
@@ -103,5 +112,148 @@
   "innerGraph": null,
   "status": "provisional",
   "since": "1.0",
-  "example": "composition \"Bitcrusher preview\" { ample 1  tempo 96  master-seed 17 }\n\nmidi-clip phrase {\n  melody C4:1/8 G4:1/8 E4:1/8 G4:1/8\n  bars 2\n}\n\nsynth source {\n  wave saw\n  gain -12 dB\n  from phrase.notes -> notes\n}\n\nbitcrusher crush {\n  bits 6\n  downsample 4\n  mix 75 %\n  from source.audio -> audio\n}\n\nmaster master {\n  from crush.audio -> audio\n}\n"
+  "example": "composition \"Bitcrusher preview\" { ample 2  tempo 96  master-seed 17 }\n\nmidi-clip phrase {\n  melody-lengths ample-legacy-v0.1.32\n  melody C4:1/8 G4:1/8 E4:1/8 G4:1/8\n  bars 2\n}\n\nsynth source {\n  wave saw\n  gain -12 dB\n  from phrase.notes -> notes\n}\n\nbitcrusher crush {\n  bits 6\n  downsample 4\n  mix 75 %\n  from source.audio -> audio\n}\n\nmaster master {\n  tail off\n  from crush.audio -> audio\n}\n",
+  "sectionsSince": "2.0",
+  "sections": [
+    {
+      "kind": "crusher",
+      "label": "none",
+      "options": [
+        {
+          "name": "model",
+          "kind": "choice",
+          "options": [
+            "ample",
+            "bitglitter",
+            "derez5",
+            "pockey2"
+          ],
+          "default": "ample",
+          "doc": "ample: this bitcrusher, set by bits, downsample and mix. bitglitter, derez5, pockey2: a lo-fi effect of Airwindows (MIT), set by the section of the same name (knobs 0 to 1, the plugin's own); the flat options and the other sections are then an error."
+        }
+      ]
+    },
+    {
+      "kind": "bitglitter",
+      "label": "none",
+      "options": [
+        {
+          "name": "input",
+          "kind": "number",
+          "min": 0,
+          "max": 1,
+          "default": "0.5",
+          "doc": "The level into the effect (0.5 is unity; the knob runs from -18 to +18 dB)."
+        },
+        {
+          "name": "glitter",
+          "kind": "number",
+          "min": 0,
+          "max": 1,
+          "default": "0",
+          "doc": "How coarse the sample rate gets: the held sample lasts longer the higher it is."
+        },
+        {
+          "name": "output",
+          "kind": "number",
+          "min": 0,
+          "max": 1,
+          "default": "0.5",
+          "doc": "The level out of the effect (0.5 is unity)."
+        },
+        {
+          "name": "dry-wet",
+          "kind": "number",
+          "min": 0,
+          "max": 1,
+          "default": "1",
+          "doc": "How much of the effect is heard against the original; it also darkens the effect a little."
+        }
+      ]
+    },
+    {
+      "kind": "derez5",
+      "label": "none",
+      "options": [
+        {
+          "name": "derez",
+          "kind": "number",
+          "min": 0,
+          "max": 1,
+          "default": "1",
+          "doc": "How far the sample rate is lowered: 1 leaves the sound as it is, less holds a point for longer (it never holds longer than the signal runs in one direction)."
+        },
+        {
+          "name": "trim",
+          "kind": "number",
+          "min": 0,
+          "max": 1,
+          "default": "1",
+          "doc": "How much longer than the run of the signal in one direction a point may be held: 1 is no longer, lower lets the hold grow (0 is the most)."
+        },
+        {
+          "name": "square",
+          "kind": "number",
+          "min": 0,
+          "max": 1,
+          "default": "0",
+          "doc": "From the line between two held points (0) towards steps (1)."
+        },
+        {
+          "name": "bright",
+          "kind": "number",
+          "min": 0,
+          "max": 1,
+          "default": "1",
+          "doc": "A smoothing of the highs before and after the de-rez: 1 is off, lower takes more of the top."
+        },
+        {
+          "name": "bassis",
+          "kind": "number",
+          "min": 0,
+          "max": 1,
+          "default": "0",
+          "doc": "Takes the bass out before and after the de-rez (0 is off, the knob is raised to the fourth power)."
+        },
+        {
+          "name": "output",
+          "kind": "number",
+          "min": 0,
+          "max": 1,
+          "default": "1",
+          "doc": "The level out of the effect."
+        }
+      ]
+    },
+    {
+      "kind": "pockey2",
+      "label": "none",
+      "options": [
+        {
+          "name": "defreq",
+          "kind": "number",
+          "min": 0,
+          "max": 1,
+          "default": "0",
+          "doc": "How far the sample rate is lowered: 0 holds nothing, up to a hold of 32 samples at 44.1 kHz (the knob is cubed)."
+        },
+        {
+          "name": "derez",
+          "kind": "number",
+          "min": 0,
+          "max": 1,
+          "default": "0.66",
+          "doc": "How many steps the mu-law coded signal keeps: 0 is 4 bits, 1 is 16 bits."
+        },
+        {
+          "name": "dry-wet",
+          "kind": "number",
+          "min": 0,
+          "max": 1,
+          "default": "1",
+          "doc": "How much of the effect is heard against the original."
+        }
+      ]
+    }
+  ]
 }

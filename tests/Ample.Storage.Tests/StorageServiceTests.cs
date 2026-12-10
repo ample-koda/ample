@@ -1,3 +1,4 @@
+using Ample.Audio.IO;
 using Ample.Storage.Takes;
 using Ample.Testing;
 
@@ -57,9 +58,155 @@ public sealed class StorageServiceTests
             File.WriteAllText(Path.Combine(root, "song.amplet"), "# baked: " + string.Join(" ", victims) + "\n");
             Assert.All(Service(root, bank).Classify(), t => Assert.True(t.Protected));
 
-            // a take younger than the keep window is protected as well
+            // inside the keep window the take just before the current one is protected, an older one is not
             File.Delete(Path.Combine(root, "song.amplet"));
-            Assert.All(Service(root, bank, new DateTimeOffset(2026, 10, 2, 9, 5, 0, TimeSpan.Zero)).Classify(), t => Assert.True(t.Protected));
+            IReadOnlyList<StorageTake> fresh = Service(root, bank, new DateTimeOffset(2026, 10, 2, 9, 5, 0, TimeSpan.Zero)).Classify();
+            Assert.Equal(["current", "recent", "superseded"], fresh.Select(t => t.Reason).Order(StringComparer.Ordinal));
+        }
+        finally
+        {
+            TakeFixtures.Cleanup(root);
+        }
+    }
+
+    [Fact]
+    public void Takes_of_the_last_fifteen_minutes_are_protected_by_default_and_the_setting_round_trips()
+    {
+        Assert.Equal(15, StorageSettings.Default.KeepMinutes);
+        string root = Path.Combine(Path.GetTempPath(), "ample-keep-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(Path.Combine(root, ".ample"));
+        try
+        {
+            Assert.Equal(15, StorageSettings.Load(root).KeepMinutes);   // no file: the default
+            foreach (int minutes in new[] { 0, 15, 60, 240 })
+            {
+                (StorageSettings.Default with { KeepMinutes = minutes }).Save(root);
+                Assert.Equal(minutes, StorageSettings.Load(root).KeepMinutes);
+            }
+        }
+        finally
+        {
+            Directory.Delete(root, true);
+        }
+    }
+
+    [Fact]
+    public async Task A_take_twenty_minutes_old_is_reclaimable_and_one_of_ten_minutes_is_recent()
+    {
+        (string root, Takebank bank) = await TakeFixtures.NewBankAsync();   // the takes are made at 09:00 on 2026-10-02
+        try
+        {
+            await MakeAsync(bank, "block:melody", "{\"v\":1}", "sound one");
+            await MakeAsync(bank, "block:melody", "{\"v\":2}", "sound two");
+            IReadOnlyList<StorageTake> old = Service(root, bank, new DateTimeOffset(2026, 10, 2, 9, 20, 0, TimeSpan.Zero)).Classify();
+            Assert.Single(old, t => !t.Protected && t.Reason == "superseded");
+            IReadOnlyList<StorageTake> fresh = Service(root, bank, new DateTimeOffset(2026, 10, 2, 9, 10, 0, TimeSpan.Zero)).Classify();
+            Assert.All(fresh, t => Assert.True(t.Protected));
+            Assert.Contains(fresh, t => t.Reason == "recent");
+        }
+        finally
+        {
+            TakeFixtures.Cleanup(root);
+        }
+    }
+
+    [Fact]
+    public void The_free_space_is_read_from_the_drive_of_the_data_folder_not_from_the_working_folder()
+    {
+        string root = Path.Combine(Path.GetTempPath(), "ample-drive-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(root);
+        try
+        {
+            (long freeAbsolute, long totalAbsolute) = StorageService.DriveSpace(root, Path.Combine(root, "data"));
+            Assert.True(totalAbsolute > 0 && freeAbsolute > 0, "a folder that does not exist yet is read at its parent");
+            string previous = Environment.CurrentDirectory;
+            try
+            {
+                Environment.CurrentDirectory = Path.GetPathRoot(Path.GetFullPath(Environment.SystemDirectory.Length > 0 ? Environment.SystemDirectory : root))!;
+                (long freeRelative, long totalRelative) = StorageService.DriveSpace(root, Path.Combine("sub", "data"));   // relative: from the project folder
+                Assert.Equal(totalAbsolute, totalRelative);
+                Assert.True(freeRelative > 0);
+            }
+            finally
+            {
+                Environment.CurrentDirectory = previous;
+            }
+
+            Assert.Equal((0L, 0L), StorageService.DriveSpace(root, "bad" + (char)0 + "name"));   // a path that cannot be read: no numbers, no exception
+            (long freeDeep, long totalDeep) = StorageService.DriveSpace(root, Path.Combine("a", "b", "c", "d"));
+            Assert.True(freeDeep == freeAbsolute || Math.Abs(freeDeep - freeAbsolute) < totalDeep, "the drive is found through folders that do not exist");
+            if (OperatingSystem.IsWindows()) Assert.Equal((0L, 0L), StorageService.DriveSpace(root, "Q:\\no-such-drive\\data"));   // unknown drive: no numbers (a file name on Linux)
+        }
+        finally
+        {
+            Directory.Delete(root, true);
+        }
+    }
+
+    [Fact]
+    public void A_relative_data_folder_is_read_from_the_project_folder_not_from_the_working_folder()
+    {
+        string root = Path.Combine(Path.GetTempPath(), "ample-rel-" + Guid.NewGuid().ToString("N"));
+        string other = Path.Combine(Path.GetTempPath(), "ample-cwd-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(Path.Combine(root, "sub"));
+        Directory.CreateDirectory(Path.Combine(other, "sub"));
+        string previous = Environment.CurrentDirectory;
+        try
+        {
+            Environment.CurrentDirectory = other;
+            string found = StorageService.ExistingFolder(root, Path.Combine("sub", "data"));
+            Assert.Equal(Path.GetFullPath(Path.Combine(root, "sub")), found);   // the project's sub, the nearest existing parent; not the working folder's sub
+        }
+        finally
+        {
+            Environment.CurrentDirectory = previous;
+            Directory.Delete(root, true);
+            Directory.Delete(other, true);
+        }
+    }
+
+    [Fact]
+    public void A_folder_behind_a_junction_in_the_middle_of_the_path_reports_the_volume_it_is_on()
+    {
+        if (!OperatingSystem.IsWindows()) return;   // junctions and the volume call are Windows
+        string temp = Path.GetFullPath(Path.GetTempPath());
+        DriveInfo? here = DriveInfo.GetDrives().FirstOrDefault(d => temp.StartsWith(d.Name, StringComparison.OrdinalIgnoreCase));
+        DriveInfo? there = DriveInfo.GetDrives().FirstOrDefault(d => d.IsReady && d.DriveType == DriveType.Fixed && here is not null && d.Name != here.Name);
+        string? target = there is null ? null : Directory.EnumerateDirectories(there.Name).FirstOrDefault(d => !d.Contains('$'));
+        if (here is null || there is null || target is null) return;   // no second fixed volume with a readable folder on this machine: nothing to tell apart
+        string root = Path.Combine(temp, "ample-junction-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(root);
+        string link = Path.Combine(root, "link");
+        try
+        {
+            if (!Junction.TryCreate(link, target)) return;   // junctions are not allowed here
+            // the data folder is a child of the link, so the folder itself is no link: only the call on the folder follows the junction in the middle
+            string inside = Directory.EnumerateDirectories(link).FirstOrDefault() ?? link;
+            string asked = Path.GetRelativePath(root, inside);
+            (long free, long total) = StorageService.DriveSpace(root, asked);
+            Assert.True(total > 0);
+            Assert.Equal(there.TotalSize, total);   // the volume of the target, not of the project folder
+            Assert.NotEqual(here.TotalSize, total);
+        }
+        finally
+        {
+            if (Directory.Exists(link)) Directory.Delete(link);   // the link only, never the target
+            Directory.Delete(root, true);
+        }
+    }
+
+    [Fact]
+    public async Task The_lines_of_a_plan_add_up_to_the_bytes_it_frees_also_when_a_kept_take_shares_the_data()
+    {
+        (string root, Takebank bank) = await TakeFixtures.NewBankAsync();
+        try
+        {
+            await MakeAsync(bank, "block:melody", "{\"v\":1}", "the same sound");
+            await MakeAsync(bank, "block:melody", "{\"v\":2}", "the same sound");
+            await MakeAsync(bank, "block:melody", "{\"v\":3}", "another sound");
+            StorageCleanPlan plan = Service(root, bank).Plan();
+            Assert.Equal(plan.Bytes, plan.ByReason.Sum(l => l.Bytes));
+            Assert.Equal(plan.Bytes, plan.ByBlock.Sum(l => l.Bytes));
         }
         finally
         {
@@ -238,6 +385,27 @@ public sealed class StorageServiceTests
         finally
         {
             Directory.Delete(Path.GetDirectoryName(other)!, true);
+            TakeFixtures.Cleanup(root);
+        }
+    }
+
+    [Fact]
+    public async Task Right_after_several_builds_only_the_current_and_the_previous_take_of_a_block_stay()
+    {
+        // a fresh project built four times in ten minutes: the keep window must not protect every take (it kept a whole 969 MB takebank)
+        (string root, Takebank bank) = await TakeFixtures.NewBankAsync();   // the takes are made at 09:00 on 2026-10-02
+        try
+        {
+            List<string> ids = [];
+            for (int v = 1; v <= 4; v++) ids.Add(await MakeAsync(bank, "block:melody", "{\"v\":" + v + "}", "sound " + v));
+            IReadOnlyList<StorageTake> takes = Service(root, bank, new DateTimeOffset(2026, 10, 2, 9, 10, 0, TimeSpan.Zero)).Classify();
+            Assert.Equal(2, takes.Count(t => t.Protected));
+            Assert.Equal(["current", "recent"], takes.Where(t => t.Protected).Select(t => t.Reason).Order(StringComparer.Ordinal));
+            Assert.Equal(2, takes.Count(t => !t.Protected && t.Reason == "superseded"));
+            Assert.Equal(4, ids.Distinct(StringComparer.Ordinal).Count());
+        }
+        finally
+        {
             TakeFixtures.Cleanup(root);
         }
     }

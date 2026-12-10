@@ -23,7 +23,7 @@ function rig(over = {}) {
 test('Live on and playing: write, build and swap the take', async () => {
   const r = rig();
   await r.run();
-  assert.deepEqual(r.log, ['status:building the change...', 'write', 'build', 'swap t1', 'status:the change plays when the loop comes round']);
+  assert.deepEqual(r.log, ['status:building the change...', 'write', 'build', 'swap t1', 'status:change plays next loop']);
   assert.equal(r.Q.liveBusy, false);
 });
 

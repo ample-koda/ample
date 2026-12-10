@@ -8,7 +8,7 @@ lead: A component can also be a chain of effects, or an instrument with effects,
 A component with an audio port is an **audio component**. It has the same declaration, versions and seal, but its `process` is a graph of audio processors. The processors are the effect blocks (`delay`, `reverb`, `chorus`, `compressor`, `eq`, `filter`, `limiter`...), written as steps of a pipeline.
 
 {{amplet A wet and dry chain as one block}}
-composition "Audio component" { ample 1  tempo 120  master-seed 20261017 }
+composition "Audio component" { ample 2  tempo 120  master-seed 20261017 }
 
 component alex.fx.wetDry version 1.0.0 {
   input audio: Audio
@@ -41,6 +41,7 @@ alex.fx.wetDry space at 1 for 2 {
 }
 
 master out {
+  tail off
   from space.audio -> audio
 }
 {{/amplet}}

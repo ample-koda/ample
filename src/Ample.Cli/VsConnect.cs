@@ -57,7 +57,9 @@ internal static class VsConnect
 
         foreach (Step step in steps)
         {
+            // security-ok: step.Path comes from a listing of the two folders, not from a file
             string mine = Path.Combine(local, step.Path.Replace('/', Path.DirectorySeparatorChar));
+            // security-ok: step.Path comes from a listing of the two folders, not from a file
             string theirs = Path.Combine(project, step.Path.Replace('/', Path.DirectorySeparatorChar));
             switch (step.Action)
             {
@@ -68,6 +70,7 @@ internal static class VsConnect
                     Copy(theirs, mine);
                     break;
                 case "conflict":
+                    // security-ok: step.Path comes from a listing of the two folders, not from a file
                     Move(mine, Path.Combine(conflicts, step.Path.Replace('/', Path.DirectorySeparatorChar)));
                     Copy(theirs, mine);
                     break;

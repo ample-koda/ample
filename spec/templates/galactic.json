@@ -1,0 +1,100 @@
+{
+  "id": "galactic",
+  "title": "Galactic",
+  "category": "Effects",
+  "class": "stable",
+  "version": "1.0",
+  "dynamic": false,
+  "pulse": {
+    "realtimeClass": [
+      "history"
+    ]
+  },
+  "livePreview": true,
+  "clientPreview": true,
+  "plugin": null,
+  "strictChoices": true,
+  "description": "A huge, dark space reverb after the Airwindows plugin Galactic (MIT). Twelve delay lines in three blocks, a vibrato pre-delay and a low-pass; a mono source gets a stereo room. Audio in, audio out.",
+  "inputs": [
+    {
+      "name": "audio",
+      "internalName": "in",
+      "type": "audio",
+      "required": false
+    }
+  ],
+  "outputs": [
+    {
+      "name": "audio",
+      "internalName": "out",
+      "type": "audio"
+    }
+  ],
+  "parameters": [
+    {
+      "name": "enabled",
+      "type": "text",
+      "default": "on",
+      "kind": "choice",
+      "options": [
+        "on",
+        "off"
+      ],
+      "doc": "Off passes the sound through untouched (bypass)."
+    },
+    {
+      "name": "replace",
+      "type": "text",
+      "default": "50 %",
+      "kind": "number",
+      "unit": "%",
+      "min": 0,
+      "max": 100,
+      "doc": "How much of the tail is replaced by new sound on every round. 0 % rings longest and sends no sound into the room, 100 % dies away fastest."
+    },
+    {
+      "name": "brightness",
+      "type": "text",
+      "default": "50 %",
+      "kind": "number",
+      "unit": "%",
+      "min": 0,
+      "max": 100,
+      "doc": "The low-pass in front of and behind the room. 0 % is dark, 100 % lets the highs through."
+    },
+    {
+      "name": "detune",
+      "type": "text",
+      "default": "50 %",
+      "kind": "number",
+      "unit": "%",
+      "min": 0,
+      "max": 100,
+      "doc": "The speed of the vibrato on the pre-delay, which smears the pitch of the tail. 0 % holds it still."
+    },
+    {
+      "name": "bigness",
+      "type": "text",
+      "default": "100 %",
+      "kind": "number",
+      "unit": "%",
+      "min": 0,
+      "max": 100,
+      "doc": "The length of the delay lines, from a small room (0 %) to a huge space (100 %). Below 44.1 kHz the lengths shrink with the rate, so the time stays the same."
+    },
+    {
+      "name": "mix",
+      "type": "text",
+      "default": "100 %",
+      "kind": "number",
+      "unit": "%",
+      "min": 0,
+      "max": 100,
+      "doc": "Dry and wet. The curve is steep at the top: 50 % already gives 87.5 % wet."
+    }
+  ],
+  "innerGraph": null,
+  "status": "provisional",
+  "since": "1.0",
+  "example": "composition \"Galactic pad\" { ample 2  tempo 80  master-seed 5 }\n\nmidi-clip phrase {\n  chords Am F C G\n  bars 4\n}\n\nsynth pad {\n  wave saw\n  gain -12 dB\n  from phrase.notes -> notes\n}\n\ngalactic space {\n  bigness 100 %\n  mix 60 %\n  from pad.audio -> audio\n}\n\nmaster master {\n  tail off\n  from space.audio -> audio\n}\n"
+}

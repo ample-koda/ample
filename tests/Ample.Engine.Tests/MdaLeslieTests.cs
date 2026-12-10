@@ -1,0 +1,192 @@
+using Ample.Audio.Engine;
+using Ample.Audio.Streaming;
+using Ample.Language;
+
+namespace Ample.Core.Tests;
+
+/// <summary>
+/// The mda-leslie block (MdaLeslie.cs) and its Pulse twin (MdaEffectStreams.cs): the twin makes the samples of the build in any buffer size, from a
+/// stereo and from a mono take; a saved state continues bit for bit (the checkpoint rule of #2327); a twin made in the middle of the take, warmed up for
+/// StreamingEffects.MemoryOf frames, is the build from there on; a turned knob keeps the rotors; off passes the sound. The original itself is checked in
+/// tests/Ample.Audio.Tests/MdaReferenceTests.cs.
+/// </summary>
+[Trait("Category", "Effects")]
+public sealed class MdaLeslieTests : IDisposable
+{
+    private const int Rate = 44100;
+    private const int Length = 3 * Rate;
+    private readonly string folder = Directory.CreateTempSubdirectory("ample-leslie-").FullName;
+
+    public void Dispose()
+    {
+        try
+        {
+            Directory.Delete(folder, true);
+        }
+        catch (IOException)
+        {
+            // A locked file on Windows must not fail the run.
+        }
+    }
+
+    private static Dictionary<string, string> Values(string text) =>
+        text.Split(';', StringSplitOptions.RemoveEmptyEntries).Select(p => p.Split('=', 2)).ToDictionary(p => p[0], p => p[1], StringComparer.Ordinal);
+
+    // a stereo input of a saw and noise (the harness's), a mono one when both sides are the same
+    private static (short[] L, short[] R) Input(bool mono)
+    {
+        short[] l = new short[Length], r = new short[Length];
+        uint a = 12345, b = 67890;
+        for (int i = 0; i < Length; i++)
+        {
+            a = unchecked((a * 1664525u) + 1013904223u);
+            b = unchecked((b * 1664525u) + 1013904223u);
+            bool gap = i / 9000 % 3 == 2;
+            l[i] = gap ? (short)0 : (short)(((((i * 2) % 200 * 300) - 30000) * 40 / 100) + (((int)(a >> 16) - 32768) * 15 / 100));
+            r[i] = gap ? (short)0 : (short)(((((i * 3) % 200 * 300) - 30000) * 40 / 100) + (((int)(b >> 16) - 32768) * 15 / 100));
+        }
+
+        return mono ? (l, l) : (l, r);
+    }
+
+    private async Task<StereoBuffer> BuildAsync(Dictionary<string, string> parameters, short[] l, short[] r, bool mono)
+    {
+        BlockNode block = new() { Type = "mda-leslie", Name = "fx" };
+        foreach ((string name, string value) in parameters) block.Parameters.Add(new Parameter(name, value, 0));
+        byte[] input = mono ? Wav.Encode(l, Rate) : StereoWav.Encode(new StereoBuffer(l, r), Rate);
+        RenderRequest request = new(block, EngineRig.Spec.Templates["mda-leslie"], Rate, Rate, 1, 3, new HashSet<int> { 1, 2, 3 },
+            new Dictionary<string, byte[]> { ["in"] = input }, 1, folder);
+        IReadOnlyList<RenderOutput> outputs = await ExtraEffects.All.Single(x => x.BlockType == "mda-leslie").RenderAsync(request, CancellationToken.None);
+        return StereoWav.Decode(outputs.Single(o => o.Role == "out").Data).Buffer;
+    }
+
+    private static IStatefulEffect Twin(Dictionary<string, string> map)
+    {
+        TemplateSpec spec = EngineRig.Spec.Templates["mda-leslie"];
+        string Text(string n) => map.GetValueOrDefault(n) ?? spec.Parameters.GetValueOrDefault(n) ?? string.Empty;
+        return (IStatefulEffect)(StreamingEffects.Create("mda-leslie", Text, Rate, 2, timing: new StreamTiming(1, Rate, Rate, Rate))
+            ?? throw new InvalidOperationException("no twin"));
+    }
+
+    private static int[] Interleave(short[] l, short[] r)
+    {
+        int[] frames = new int[l.Length * 2];
+        for (int i = 0; i < l.Length; i++) (frames[2 * i], frames[(2 * i) + 1]) = (l[i], r[i]);
+        return frames;
+    }
+
+    private static void Play(IStreamingEffect twin, int[] frames, int from, int to, int buffer)
+    {
+        for (int at = from; at < to; at += buffer)
+        {
+            int n = Math.Min(buffer, to - at);
+            twin.Process(frames.AsSpan(at * 2, n * 2), n, at);
+        }
+    }
+
+    private static void Same(StereoBuffer build, int[] frames, int from, int to)
+    {
+        for (int i = from; i < to; i++)
+        {
+            if (build.Left[i] != frames[2 * i] || build.Right[i] != frames[(2 * i) + 1])
+            {
+                Assert.Fail($"frame {i}: build {build.Left[i]} {build.Right[i]}, twin {frames[2 * i]} {frames[(2 * i) + 1]}");
+            }
+        }
+    }
+
+    public static TheoryData<string, bool> Settings => new()
+    {
+        { string.Empty, false },
+        { string.Empty, true },
+        { "speed=slow;hi-depth=90 %;crossover=70 %", false },
+        { "speed=stop;output=-6 dB;rotor-speed=150 %", true },
+        { "enabled=off", false },
+    };
+
+    [Theory]
+    [MemberData(nameof(Settings))]
+    public async Task The_twin_makes_the_samples_of_the_build_in_any_buffer_size(string settings, bool mono)
+    {
+        (short[] l, short[] r) = Input(mono);
+        StereoBuffer build = await BuildAsync(Values(settings), l, r, mono);
+        Assert.Equal(Length, build.Left.Length);
+        if (!settings.Contains("off", StringComparison.Ordinal)) Assert.NotEqual(build.Left, build.Right);   // two rotors: always stereo
+        foreach (int buffer in new[] { 1, 64, 377, 4410 })
+        {
+            int[] frames = Interleave(l, r);
+            int to = buffer == 1 ? 6000 : Length;
+            Play(Twin(Values(settings)), frames, 0, to, buffer);
+            Same(build, frames, 0, to);
+        }
+    }
+
+    [Theory]
+    [InlineData(1000)]
+    [InlineData(44100)]
+    [InlineData(70001)]
+    public void A_saved_state_continues_bit_for_bit(int at)
+    {
+        (short[] l, short[] r) = Input(false);
+        Dictionary<string, string> map = Values("speed=slow");
+        int[] whole = Interleave(l, r);
+        IStatefulEffect first = Twin(map);
+        Play(first, whole, 0, at, 333);
+        long[] saved = first.SaveState();
+        Play(first, whole, at, Length, 333);
+
+        int[] again = Interleave(l, r);
+        IStatefulEffect second = Twin(map);
+        second.RestoreState(saved);
+        Play(second, again, at, Length, 1000);
+        Assert.Equal(whole.AsSpan(at * 2).ToArray(), again.AsSpan(at * 2).ToArray());
+        Assert.Throws<ArgumentException>(() => second.RestoreState(new long[3]));
+    }
+
+    [Theory]
+    [InlineData(22050)]
+    [InlineData(66667)]
+    [InlineData(100003)]
+    public async Task A_twin_made_inside_the_take_and_warmed_up_is_the_build_from_there(int at)
+    {
+        (short[] l, short[] r) = Input(false);
+        Dictionary<string, string> map = Values("speed=fast");
+        StereoBuffer build = await BuildAsync(map, l, r, false);
+        TemplateSpec spec = EngineRig.Spec.Templates["mda-leslie"];
+        int warm = StreamingEffects.MemoryOf("mda-leslie", n => map.GetValueOrDefault(n) ?? spec.Parameters.GetValueOrDefault(n) ?? string.Empty, Rate);
+        Assert.True(warm > 0);
+        int[] frames = Interleave(l, r);
+        Play(Twin(map), frames, at - warm, Length, 500);
+        Same(build, frames, at, Length);
+
+        // without the warm-up the horn delay is empty at the place: the first frames differ (unless the input before it was a silent stretch)
+        if (l.AsSpan(at - 1000, 1000).IndexOfAnyExcept((short)0) < 0) return;
+        int[] cold = Interleave(l, r);
+        Play(Twin(map), cold, at, at + 300, 300);
+        Assert.NotEqual(Enumerable.Range(at, 300).Select(i => (int)build.Left[i]), Enumerable.Range(at, 300).Select(i => cold[2 * i]));
+    }
+
+    [Fact]
+    public void A_turned_knob_keeps_the_rotors_and_changes_the_sound()
+    {
+        (short[] l, short[] r) = Input(false);
+        int[] turned = Interleave(l, r), kept = Interleave(l, r);
+        IStatefulEffect a = Twin(Values(string.Empty)), b = Twin(Values(string.Empty));
+        Play(a, turned, 0, Rate, 512);
+        Play(b, kept, 0, Rate, 512);
+        Assert.True(((IRetunableEffect)a).TryRetune(Twin(Values("hi-depth=10 %;lo-throb=0 %"))));
+        Play(a, turned, Rate, Length, 512);
+        Play(b, kept, Rate, Length, 512);
+        Assert.Equal(turned.AsSpan(0, Rate * 2).ToArray(), kept.AsSpan(0, Rate * 2).ToArray());
+        Assert.NotEqual(turned.AsSpan(Rate * 2).ToArray(), kept.AsSpan(Rate * 2).ToArray());
+        Assert.False(((IRetunableEffect)a).TryRetune(Twin(Values("enabled=off"))));
+    }
+
+    [Fact]
+    public void It_widens_a_mono_input_and_has_no_twin_on_one_channel()
+    {
+        Assert.True(StreamingEffects.WidensMono("mda-leslie", _ => string.Empty));
+        Assert.False(StreamingEffects.WidensMono("mda-leslie", n => n == "enabled" ? "off" : string.Empty));
+        Assert.Null(StreamingEffects.Create("mda-leslie", _ => string.Empty, Rate, 1));
+    }
+}

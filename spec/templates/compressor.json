@@ -3,23 +3,38 @@
   "title": "Compressor",
   "category": "Effects",
   "class": "stable",
-  "version": "1.1",
+  "version": "2.0",
   "dynamic": false,
+  "pulse": {
+    "realtimeClass": [
+      "history"
+    ]
+  },
   "livePreview": true,
   "clientPreview": true,
   "plugin": null,
-  "description": "Evens out loud and soft parts. Connect a sound to key to make it a sidechain compressor (the key drives the reduction).",
+  "description": "Evens out loud and soft parts. Connect a sound to key to make it a sidechain compressor (the key drives the reduction). 2.0 with sections.",
   "inputs": [
     {
       "name": "audio",
       "internalName": "in",
       "type": "audio",
-      "required": false
+      "required": false,
+      "pulse": {
+        "role": "audio",
+        "range": "same",
+        "optional": true
+      }
     },
     {
       "name": "key",
       "type": "audio",
-      "required": false
+      "required": false,
+      "pulse": {
+        "role": "key",
+        "range": "same",
+        "optional": true
+      }
     },
     {
       "name": "render",
@@ -41,6 +56,12 @@
       "name": "audio",
       "internalName": "out",
       "type": "audio"
+    },
+    {
+      "name": "reduction",
+      "type": "control<dB>",
+      "title": "Reduction",
+      "description": "How far the sound is turned down, in dB (negative when turned up), 1000 values per second. Needs sections. It can drive a parameter or a meter."
     },
     {
       "name": "render",
@@ -92,9 +113,10 @@
       "type": "text",
       "default": "4",
       "kind": "number",
-      "min": 1,
-      "max": 20,
-      "doc": "Reduction: 4 means 4 dB over the threshold becomes 1 dB."
+      "min": 0.4,
+      "max": 30,
+      "doc": "Reduction: 4 means 4 dB over the threshold becomes 1 dB; below 1 raises what is over the threshold. Can be a curve (auto, lfo, env), followed at every sample. 0.4 to 30 needs sections.",
+      "follows": "sample"
     },
     {
       "name": "attack",
@@ -102,9 +124,10 @@
       "default": "10 ms",
       "kind": "number",
       "unit": "ms",
-      "min": 1,
+      "min": 0,
       "max": 500,
-      "doc": "How fast it reacts."
+      "doc": "How fast it reacts. Can be a curve (auto, lfo, env), followed at every sample. Below 1 ms needs sections.",
+      "follows": "sample"
     },
     {
       "name": "release",
@@ -112,9 +135,10 @@
       "default": "120 ms",
       "kind": "number",
       "unit": "ms",
-      "min": 5,
-      "max": 2000,
-      "doc": "How fast it lets go."
+      "min": 1,
+      "max": 4000,
+      "doc": "How fast it lets go. Can be a curve (auto, lfo, env), followed at every sample. Above 2000 ms or below 5 ms needs sections.",
+      "follows": "sample"
     },
     {
       "name": "makeup",
@@ -122,9 +146,43 @@
       "default": "0 dB",
       "kind": "number",
       "unit": "dB",
+      "min": -30,
+      "max": 30,
+      "doc": "Level added after compressing. Can be a curve (auto, lfo, env), followed at every sample. Below 0 dB or above 12 dB needs sections.",
+      "follows": "sample"
+    },
+    {
+      "name": "reduction",
+      "type": "text",
+      "default": "linear",
+      "kind": "choice",
+      "options": [
+        "linear",
+        "db"
+      ],
+      "doc": "linear lowers the part over the threshold in amplitude; db lowers it in dB by the ratio."
+    },
+    {
+      "name": "knee",
+      "type": "text",
+      "default": "0 dB",
+      "kind": "number",
+      "follows": "sample",
+      "unit": "dB",
       "min": 0,
-      "max": 12,
-      "doc": "Level added after compressing."
+      "max": 24,
+      "doc": "The width of a soft knee around the threshold in dB (0 dB: hard). Works with reduction db; mode nectar uses 5.5 dB unless a knee is written."
+    },
+    {
+      "name": "mode",
+      "type": "text",
+      "default": "standard",
+      "kind": "choice",
+      "options": [
+        "standard",
+        "nectar"
+      ],
+      "doc": "nectar: a measured law. The level is the power (0.4 ms), the threshold is read 1.25 dB lower with a 5.5 dB knee, and the gain is smoothed: attack down, release 90 % back in the written time. With sections the detector and time sections are errors."
     },
     {
       "name": "keyFilter",
@@ -151,5 +209,175 @@
   "innerGraph": null,
   "status": "provisional",
   "since": "1.0",
-  "example": "composition \"Compressor preview\" { ample 1  tempo 96  master-seed 17 }\n\nmidi-clip phrase {\n  chords C Am F G\n  bars 4\n}\n\nsynth source {\n  wave saw\n  gain -9 dB\n  from phrase.notes -> notes\n}\n\nsynth key-source {\n  wave sine\n  gain -6 dB\n  from phrase.notes -> notes\n}\n\ncompressor duck {\n  threshold -24 dB\n  ratio 5\n  attack 5 ms\n  release 100 ms\n  from source.audio -> audio\n  from key-source.audio -> key\n}\n\nmaster master {\n  from duck.audio -> audio\n}\n"
+  "example": "composition \"Compressor preview\" { ample 2  tempo 96  master-seed 17 }\n\nmidi-clip phrase {\n  chords C Am F G\n  bars 4\n}\n\nsynth source {\n  wave saw\n  gain -9 dB\n  from phrase.notes -> notes\n}\n\nsynth key-source {\n  wave sine\n  gain -6 dB\n  from phrase.notes -> notes\n}\n\ncompressor duck {\n  threshold -24 dB\n  ratio 5\n  attack 5 ms\n  release 100 ms\n  from source.audio -> audio\n  from key-source.audio -> key\n}\n\nmaster master {\n  tail off\n  from duck.audio -> audio\n}\n",
+  "sectionsSince": "2.0",
+  "sections": [
+    {
+      "kind": "curve",
+      "label": "none",
+      "options": [
+        {
+          "name": "type",
+          "kind": "choice",
+          "options": [
+            "clean",
+            "smooth",
+            "vintage",
+            "soft"
+          ],
+          "default": "clean",
+          "doc": "clean: no knee. smooth: a 6 dB knee. vintage: a 7 dB knee, and the reduction levels off towards 24 dB the further the sound is over the threshold. soft: a 15 dB knee."
+        },
+        {
+          "name": "knee",
+          "kind": "text",
+          "default": "type",
+          "doc": "The width of the knee in dB, 0 to 24 (0 is none), or type for the width the type gives."
+        },
+        {
+          "name": "range",
+          "kind": "number",
+          "unit": "dB",
+          "min": 0,
+          "max": 60,
+          "default": "0 dB",
+          "doc": "The most the level is turned down, or up with a ratio below 1 (0 dB: no limit)."
+        }
+      ]
+    },
+    {
+      "kind": "detector",
+      "label": "none",
+      "options": [
+        {
+          "name": "mode",
+          "kind": "choice",
+          "options": [
+            "peak",
+            "rms"
+          ],
+          "default": "peak",
+          "doc": "peak: the loudest sample. rms: the average power over window."
+        },
+        {
+          "name": "window",
+          "kind": "number",
+          "unit": "ms",
+          "min": 1,
+          "max": 500,
+          "default": "10 ms",
+          "doc": "The averaging time of rms."
+        },
+        {
+          "name": "link",
+          "kind": "number",
+          "unit": "%",
+          "min": 0,
+          "max": 100,
+          "default": "100 %",
+          "doc": "How much of the loudest channel both channels follow: 100 is one gain for both, 0 two separate compressors."
+        },
+        {
+          "name": "stereo",
+          "kind": "choice",
+          "options": [
+            "left-right",
+            "mid-side"
+          ],
+          "default": "left-right",
+          "doc": "left-right: each channel is detected and turned down. mid-side: the middle and the side are."
+        },
+        {
+          "name": "lookahead",
+          "kind": "number",
+          "unit": "ms",
+          "min": 0,
+          "max": 20,
+          "default": "0 ms",
+          "doc": "How far ahead of the sound the detector looks, so the gain is down before a peak arrives."
+        }
+      ]
+    },
+    {
+      "kind": "time",
+      "label": "none",
+      "options": [
+        {
+          "name": "hold",
+          "kind": "number",
+          "unit": "ms",
+          "min": 0,
+          "max": 1000,
+          "default": "0 ms",
+          "doc": "How long the gain stays down after the level falls, before release starts."
+        },
+        {
+          "name": "auto-release",
+          "kind": "choice",
+          "options": [
+            "off",
+            "on"
+          ],
+          "default": "off",
+          "doc": "on: short peaks let go quickly and long compression slowly; release is the longest time."
+        }
+      ]
+    },
+    {
+      "kind": "key",
+      "label": "none",
+      "options": [
+        {
+          "name": "low-cut",
+          "kind": "number",
+          "unit": "Hz",
+          "min": 0,
+          "max": 8000,
+          "default": "0 Hz",
+          "doc": "Only sound above this frequency drives the reduction (0 Hz: off). Also works without a key input."
+        },
+        {
+          "name": "high-cut",
+          "kind": "number",
+          "unit": "Hz",
+          "min": 0,
+          "max": 20000,
+          "default": "0 Hz",
+          "doc": "Only sound below this frequency drives the reduction (0 Hz: off)."
+        },
+        {
+          "name": "listen",
+          "kind": "choice",
+          "options": [
+            "off",
+            "on"
+          ],
+          "default": "off",
+          "doc": "on: the output is the filtered sound the detector sees."
+        }
+      ]
+    },
+    {
+      "kind": "output",
+      "label": "none",
+      "options": [
+        {
+          "name": "mix",
+          "kind": "text",
+          "default": "100",
+          "doc": "The level of the compressed sound in percent, the rest is the sound itself (parallel compression). Takes a curve (auto, lfo, env)."
+        },
+        {
+          "name": "auto-gain",
+          "kind": "choice",
+          "options": [
+            "off",
+            "on"
+          ],
+          "default": "off",
+          "doc": "on: adds the reduction a full-scale peak gets, on top of makeup."
+        }
+      ]
+    }
+  ]
 }

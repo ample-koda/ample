@@ -30,6 +30,24 @@ public static class ChannelMode
             bool wav = output.Data.Length >= 44 && output.Data[0] == 'R' && output.Data[1] == 'I' && output.Data[2] == 'F' && output.Data[3] == 'F';
             if (!wav || output.Role is "left" or "right") { result.Add(output); continue; }
             bool isStereo = ChannelAudio.IsStereo(output.Data);
+            if (FloatTake.Is(output.Data))
+            {
+                // a float take (ample 2) stays float: the mean of the two sides, or the one side twice
+                (float[] left, float[] right, _, int floatRate) = FloatTake.Decode(output.Data);
+                if (mode == Mono && isStereo)
+                {
+                    float[] mean = new float[left.Length];
+                    for (int i = 0; i < mean.Length; i++) mean[i] = (float)((left[i] + (double)right[i]) / 2);
+                    result.Add(output with { Data = FloatTake.Encode(mean, null, floatRate) });
+                }
+                else
+                {
+                    result.Add(mode == Stereo && !isStereo ? output with { Data = FloatTake.Encode(left, [.. left], floatRate) } : output);
+                }
+
+                continue;
+            }
+
             if (mode == Mono && isStereo)
             {
                 (StereoBuffer both, int rate) = StereoWav.Decode(output.Data);

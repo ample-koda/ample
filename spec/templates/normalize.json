@@ -5,6 +5,11 @@
   "class": "stable",
   "version": "1.0",
   "dynamic": false,
+  "pulse": {
+    "realtimeClass": [
+      "analysis"
+    ]
+  },
   "clientPreview": true,
   "plugin": null,
   "description": "Scales the sound to a target peak or a target integrated loudness (never past -0.1 dBFS): a very quiet recording needs no hand-found gain.",
@@ -67,6 +72,17 @@
       "unit": "LUFS"
     },
     {
+      "name": "limit",
+      "type": "text",
+      "default": "off",
+      "kind": "choice",
+      "options": [
+        "off",
+        "on"
+      ],
+      "doc": "Loudness mode only. off: the peak (-0.1 dBFS) stops the gain, so a mix with high peaks stays below the target. on: a limiter (ceiling -0.1 dBFS) follows the gain and the gain is corrected until the target is reached or max_gain stops it."
+    },
+    {
       "name": "max_gain",
       "type": "text",
       "default": "48",
@@ -91,5 +107,5 @@
   "innerGraph": null,
   "status": "provisional",
   "since": "1.0",
-  "example": "composition \"Normalize preview\" { ample 1  tempo 96  master-seed 17 }\n\nmidi-clip phrase {\n  chords C Am F G\n  bars 4\n}\n\nsynth source {\n  wave triangle\n  gain -15 dB\n  from phrase.notes -> notes\n}\n\nnormalize peak {\n  mode peak\n  peak -3 dBFS\n  max_gain 24 dB\n  from source.audio -> audio\n}\n\nmaster master {\n  from peak.audio -> audio\n}\n"
+  "example": "composition \"Normalize preview\" { ample 2  tempo 96  master-seed 17 }\n\nmidi-clip phrase {\n  chords C Am F G\n  bars 4\n}\n\nsynth source {\n  wave triangle\n  gain -15 dB\n  from phrase.notes -> notes\n}\n\nnormalize peak {\n  mode peak\n  peak -3 dBFS\n  max_gain 24 dB\n  from source.audio -> audio\n}\n\nmaster master {\n  tail off\n  from peak.audio -> audio\n}\n"
 }

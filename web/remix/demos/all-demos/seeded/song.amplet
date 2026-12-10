@@ -1,4 +1,4 @@
-composition "seeded" { ample 1  tempo 100  master-seed 7 }
+composition "seeded" { ample 2  tempo 100  master-seed 7 }
 
 # The notes are not written: they are made. walk() steps over a scale, euclid() spreads hits over a bar.
 # Change a seed (seed=7) and you get another piece; build again with the same seed and you get exactly the same one.
@@ -11,12 +11,14 @@ midi-clip pulse at 1 for 8 {
 }
 
 synth lead at 1 for 8 {
+  ties ample-legacy-v0.1.32
   wave triangle
   release 400 ms
   from tune.notes -> notes
 }
 
 synth bass at 1 for 8 {
+  ties ample-legacy-v0.1.32
   wave square
   cutoff 900 Hz
   release 80 ms
@@ -31,5 +33,6 @@ mixer mix {
 }
 
 master out {
+  tail off
   from mix.audio -> audio
 }

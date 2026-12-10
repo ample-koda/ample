@@ -1,4 +1,4 @@
-composition "Backroom Groove" { ample 1  tempo 104  master-seed 4444 }
+composition "Backroom Groove" { ample 2  tempo 104  master-seed 4444 }
 
 # BACKROOM GROOVE: a funk vamp in E minor at 104 BPM, 32 bars (about 74 seconds): Em9 to A13, round and round.
 #
@@ -70,6 +70,7 @@ midi-clip hornsPart at 17 for 16 {
 
 # the band plays together but not like a machine
 midi-humanize pocket {
+  ties restrike
   timing 10
   velocity 6
   from keysPart.notes -> notes
@@ -77,6 +78,7 @@ midi-humanize pocket {
 
 # ---- the band (General MIDI) ----------------------------------------------------------------------
 gm drums at 1 for 32 {
+  ties ample-legacy-v0.1.32
   file pack:musescore-general
   program 0
   channel 9
@@ -84,24 +86,28 @@ gm drums at 1 for 32 {
   from drumPart.notes -> notes
 }
 gm slap at 1 for 32 {
+  ties ample-legacy-v0.1.32
   file pack:musescore-general
   program 36
   gain -4 dB
   from bassPart.notes -> notes
 }
 gm keys at 9 for 24 {
+  ties ample-legacy-v0.1.32
   file pack:musescore-general
   program 4
   gain -7 dB
   from pocket.notes -> notes
 }
 gm guitar at 9 for 24 {
+  ties ample-legacy-v0.1.32
   file pack:musescore-general
   program 28
   gain -10 dB
   from scratchPart.notes -> notes
 }
 gm horns at 17 for 16 {
+  ties ample-legacy-v0.1.32
   file pack:musescore-general
   program 61
   gain -7 dB
@@ -125,5 +131,6 @@ reverb backroom {
   from band.audio -> audio
 }
 master out {
+  tail off
   from backroom.audio -> audio
 }

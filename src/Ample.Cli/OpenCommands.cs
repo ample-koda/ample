@@ -176,8 +176,7 @@ internal static class OpenCommands
         string ampleRoot;
         try
         {
-            try { ampleRoot = SpecRoot.Find(AppContext.BaseDirectory).Path; }
-            catch (DirectoryNotFoundException) { ampleRoot = SpecRoot.Find(Directory.GetCurrentDirectory()).Path; }
+            ampleRoot = SpecRoot.Find().Path;
         }
         catch (Exception ex) when (ex is AmpleException or DirectoryNotFoundException)
         {
@@ -339,7 +338,7 @@ internal static class OpenCommands
         start.ArgumentList.Add("serve");
         start.ArgumentList.Add("--project");
         start.ArgumentList.Add(projectRoot);
-        start.ArgumentList.Add("--root");
+        start.ArgumentList.Add("--app");
         start.ArgumentList.Add(ampleRoot);
         start.ArgumentList.Add("--home");
         start.ArgumentList.Add(home);

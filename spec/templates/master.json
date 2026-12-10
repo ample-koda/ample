@@ -5,8 +5,14 @@
   "class": "live",
   "version": "1.0",
   "dynamic": true,
+  "pulse": {
+    "realtimeClass": [
+      "lookahead",
+      "history"
+    ]
+  },
   "plugin": null,
-  "description": "The end of the song: takes the final mix, applies a limiter and a loudness target, and gives the audio that is rendered. A slice can cut one part of the arrangement out (slice_from and slice_to, in bars; set it by dragging on the ruler of the Arrangement).",
+  "description": "The end of the song: takes the final mix, applies a limiter and gives the audio that is rendered. Its target is a loudness reference: a normalize block in loudness mode that feeds the master sets the level. A slice can cut one part of the arrangement out (slice_from and slice_to, in bars; set it by dragging on the ruler of the Arrangement).",
   "inputs": [
     {
       "name": "audio",
@@ -43,7 +49,7 @@
         "-16 LUFS",
         "-23 LUFS"
       ],
-      "doc": "Loudness target: -14 for streaming, -16 for podcasts, -23 for EBU broadcast; type another if you need it."
+      "doc": "Loudness reference for the meters: -14 for streaming, -16 for podcasts, -23 for EBU broadcast. It does not change the level; a normalize block in loudness mode that feeds the master does."
     },
     {
       "name": "slice_from",
@@ -71,10 +77,20 @@
         "stereo"
       ],
       "doc": "The default of the song for blocks that say auto: auto leaves every block as it is (stereo when its input or source is stereo), mono or stereo forces that for all blocks without their own channels value."
+    },
+    {
+      "name": "tail",
+      "type": "text",
+      "default": "on",
+      "options": [
+        "off",
+        "on"
+      ],
+      "doc": "on (ample 2): the song runs on after its last bar until the sound stays below -90 dBFS for 0.3 s (at most 30 s more), so a reverb or a delay on the master bus dies out. off: the song ends at its last bar, as in ample 1 (migrating an ample 1 song writes it). Not with a slice."
     }
   ],
   "innerGraph": "master",
   "status": "provisional",
   "since": "1.0",
-  "example": "composition \"Master preview\" { ample 1  tempo 96  master-seed 20261017 }\n\nmidi-clip phrase {\n  chords C Am F G C Am F G\n  bars 8\n}\n\nsynth part {\n  wave triangle\n  gain -6 dB\n  from phrase.notes -> notes\n}\n\nmaster master {\n  limiter -3 dB\n  # Loudness reference for comparison; does not automatically change gain.\n  target -14 LUFS\n  from part.audio -> audio\n}\n"
+  "example": "composition \"Master preview\" { ample 2  tempo 96  master-seed 20261017 }\n\nmidi-clip phrase {\n  chords C Am F G C Am F G\n  bars 8\n}\n\nsynth part {\n  wave triangle\n  gain -6 dB\n  from phrase.notes -> notes\n}\n\nnormalize loud {\n  mode loudness\n  loudness -14\n  from part.audio -> audio\n}\n\nmaster master {\n  tail off\n  limiter -3 dB\n  target -14 LUFS\n  from loud.audio -> audio\n}\n"
 }

@@ -5,6 +5,13 @@
   "class": "stable",
   "version": "1.0",
   "dynamic": false,
+  "pulse": {
+    "realtimeClass": [
+      "history",
+      "not-yet"
+    ],
+    "note": "uncertain: the band bank has history only; noise consonants and level auto may need analysis"
+  },
   "clientPreview": true,
   "plugin": null,
   "description": "Makes one sound speak with another: the voice on the modulator input is split into frequency bands and the loudness of every band sets the loudness of the same band of the carrier (a chord, a pad, a saw), so the carrier says the words. Consonants such as s and t come from noise that follows the highest band of the voice. For robot voices and the classic Daft Punk sound.",
@@ -13,6 +20,11 @@
       "name": "modulator",
       "type": "audio",
       "required": true,
+      "pulse": {
+        "role": "key",
+        "range": "same",
+        "optional": false
+      },
       "title": "Voice",
       "description": "The voice (or a rhythm) that does the talking: it only sets the loudness per band."
     },
@@ -20,6 +32,11 @@
       "name": "carrier",
       "type": "audio",
       "required": true,
+      "pulse": {
+        "role": "audio",
+        "range": "same",
+        "optional": false
+      },
       "title": "Carrier",
       "description": "The sound that speaks: a chord or a pad with many harmonics (a sawtooth, a string, a Delay Llama) works best."
     }
@@ -49,7 +66,8 @@
       "unit": "Hz",
       "min": 40,
       "max": 2000,
-      "doc": "The lowest band."
+      "doc": "The lowest band. Can be a curve (auto, lfo, env): the bands are tuned again every 32 samples, their state kept.",
+      "follows": "block"
     },
     {
       "name": "high",
@@ -59,7 +77,8 @@
       "unit": "Hz",
       "min": 1000,
       "max": 16000,
-      "doc": "The highest band."
+      "doc": "The highest band. Can be a curve (auto, lfo, env): the bands are tuned again every 32 samples, their state kept.",
+      "follows": "block"
     },
     {
       "name": "attack",
@@ -89,7 +108,8 @@
       "unit": "%",
       "min": 50,
       "max": 300,
-      "doc": "The width of a band: 100% just touches the next, 200% overlaps a lot (smoother, less clear)."
+      "doc": "The width of a band: 100% just touches the next, 200% overlaps a lot (smoother, less clear). Can be a curve (auto, lfo, env): the bands are tuned again every 32 samples, their state kept.",
+      "follows": "block"
     },
     {
       "name": "sibilance",
@@ -99,7 +119,8 @@
       "unit": "%",
       "min": 0,
       "max": 100,
-      "doc": "How much noise follows the highest band of the voice, so s, f and t stay clear."
+      "doc": "How much noise follows the highest band of the voice, so s, f and t stay clear. Can be a curve (auto, lfo, env): followed sample by sample.",
+      "follows": "sample"
     },
     {
       "name": "shift",
@@ -109,7 +130,8 @@
       "unit": "st",
       "min": -24,
       "max": 24,
-      "doc": "Moves the bands of the carrier against those of the voice in semitones: up is a smaller robot, down a bigger one."
+      "doc": "Moves the bands of the carrier against those of the voice in semitones: up is a smaller robot, down a bigger one. Can be a curve (auto, lfo, env): the bands are tuned again every 32 samples, their state kept.",
+      "follows": "block"
     },
     {
       "name": "mix",
@@ -119,7 +141,8 @@
       "unit": "%",
       "min": 0,
       "max": 100,
-      "doc": "0% is the carrier as it is, 100% is the vocoded sound."
+      "doc": "0% is the carrier as it is, 100% is the vocoded sound. Can be a curve (auto, lfo, env): followed sample by sample.",
+      "follows": "sample"
     },
     {
       "name": "gain",
@@ -129,11 +152,12 @@
       "unit": "dB",
       "min": -36,
       "max": 12,
-      "doc": "The level relative to the carrier (the result is matched to its level)."
+      "doc": "The level relative to the carrier (the result is matched to its level). Can be a curve (auto, lfo, env): followed sample by sample.",
+      "follows": "sample"
     }
   ],
   "innerGraph": null,
   "status": "provisional",
   "since": "1.0",
-  "example": "composition \"Vocoder\" { ample 1  tempo 84  master-seed 41 }\n\nmidi-clip chant at 1 for 4 {\n  bars 4\n  notes 1:0:2:57:92 1:2:2:60:96 2:0:3:64:104 3:0:4:60:100 4:0:2:57:92 4:2:2:55:90\n}\n\ndelay-llama llama {\n  vowel auto(1:100, 3:30, 5:0)\n  mouth auto(1:15, 3:85, 5:40)\n  voice 40\n  glide 120 ms\n  echo 0%\n  gain -4 dB\n  from chant.notes -> notes\n}\n\nmidi-clip pad-notes at 1 for 4 {\n  bars 4\n  chords \"Am F C G\"\n}\n\nsynth carrier at 1 for 4 {\n  wave saw\n  cutoff 6000 Hz\n  from pad-notes.notes -> notes\n}\n\nvocoder robot {\n  bands 24\n  sibilance 35 %\n  from llama.audio -> modulator\n  from carrier.audio -> carrier\n}\n\nmaster output {\n  from robot.audio -> audio\n}\n"
+  "example": "composition \"Vocoder\" { ample 2  tempo 84  master-seed 41 }\n\nmidi-clip chant at 1 for 4 {\n  bars 4\n  notes 1:0:2:57:92 1:2:2:60:96 2:0:3:64:104 3:0:4:60:100 4:0:2:57:92 4:2:2:55:90\n}\n\ndelay-llama llama {\n  vowel auto(1:100, 3:30, 5:0)\n  mouth auto(1:15, 3:85, 5:40)\n  voice 40\n  glide 120 ms\n  echo 0%\n  gain -4 dB\n  from chant.notes -> notes\n}\n\nmidi-clip pad-notes at 1 for 4 {\n  bars 4\n  chords \"Am F C G\"\n}\n\nsynth carrier at 1 for 4 {\n  wave saw\n  cutoff 6000 Hz\n  from pad-notes.notes -> notes\n}\n\nvocoder robot {\n  bands 24\n  sibilance 35 %\n  from llama.audio -> modulator\n  from carrier.audio -> carrier\n}\n\nmaster output {\n  tail off\n  from robot.audio -> audio\n}\n"
 }

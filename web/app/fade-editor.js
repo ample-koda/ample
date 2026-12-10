@@ -2,7 +2,7 @@
 // It writes the same fadein(...) / fadeout(...) text the source holds. @ample:fades
 
 import { el, ask } from './ui.js';
-import { FADE_SHAPES, fadeAmountAt, formatFade, parseFade } from '../lib/fade-model.mjs';
+import { FADE_SHAPES, fadeAmountAt, formatFade, parseFade, positionText } from '../lib/fade-model.mjs';
 
 const ns = 'http://www.w3.org/2000/svg';
 const node = (tag, attrs = {}) => { const n = document.createElementNS(ns, tag); Object.entries(attrs).forEach(([k, v]) => n.setAttribute(k, String(v))); return n; };
@@ -53,7 +53,7 @@ export async function openFadeEditor({ title, text, bars, tempo }) {
   const source = el('code', { className: 'auto-source', title: 'The text this writes into the song' });
   const readout = el('p', { className: 'auto-hint' });
   const spec = () => {
-    const pos = (v, u) => `${v.value.trim()}${u.value === 's' ? 's' : ''}`;
+    const pos = (v, u) => positionText(v.value.trim(), u.value === 's');
     const text2 = `${direction.value === 'in' ? 'fadein' : 'fadeout'}(${pos(startValue, startUnit)}, ${pos(lengthValue, lengthUnit)}, ${shape.value})`;
     return { text: text2, spec: parseFade(text2) };
   };

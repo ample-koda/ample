@@ -1,4 +1,4 @@
-composition "Salt and Rope" { ample 1  tempo 104  meter 6/8  master-seed 1716 }
+composition "Salt and Rope" { ample 2  tempo 104  meter 6/8  master-seed 1716 }
 
 # SALT AND ROPE: a sea shanty of our own in 6/8, four verses of eight bars (about 55 seconds) in D minor.
 # A bar of 6/8 has two big swings (ONE-and-a TWO-and-a): the tuba plays on the swings, the squeezebox answers between them.
@@ -61,6 +61,8 @@ midi-clip deckPart at 9 for 24 {
 
 # a little human looseness for the crew: nobody on a ship sings exactly together
 midi-humanize looseCrew {
+  meter ample-legacy-v0.1.32
+  ties restrike
   timing 18
   velocity 10
   from crewPart.notes -> notes
@@ -68,30 +70,35 @@ midi-humanize looseCrew {
 
 # ---- the crew (General MIDI) ----------------------------------------------------------------------
 gm fiddle at 1 for 32 {
+  ties ample-legacy-v0.1.32
   file pack:musescore-general
   program 110
   gain -6 dB
   from tunePart.notes -> notes
 }
 gm squeezebox at 1 for 32 {
+  ties ample-legacy-v0.1.32
   file pack:musescore-general
   program 21
   gain -11 dB
   from squeezePart.notes -> notes
 }
 gm tubaPlayer at 9 for 24 {
+  ties ample-legacy-v0.1.32
   file pack:musescore-general
   program 58
   gain -7 dB
   from tubaPart.notes -> notes
 }
 gm crew at 17 for 16 {
+  ties ample-legacy-v0.1.32
   file pack:musescore-general
   program 52
   gain -10 dB
   from looseCrew.notes -> notes
 }
 gm deckDrums at 9 for 24 {
+  ties ample-legacy-v0.1.32
   file pack:musescore-general
   program 0
   channel 9
@@ -118,5 +125,6 @@ reverb hold {
 }
 
 master out {
+  tail off
   from hold.audio -> audio
 }

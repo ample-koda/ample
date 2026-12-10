@@ -78,15 +78,16 @@ namespace Ample.Msi
         private static string Label(Proc p)
         {
             if (p.Name.StartsWith("Ample.Hub", StringComparison.OrdinalIgnoreCase)) return "the tray hub";
-            if (p.Name.StartsWith("Ample.Stairway", StringComparison.OrdinalIgnoreCase)) return "AMPLE Studio (Stairway)";
+            // Ample.Stairway.exe is the same program under its earlier name: an update from a release before the rename must close it too
+            if (p.Name.StartsWith("Ample.Serendipity", StringComparison.OrdinalIgnoreCase) || p.Name.StartsWith("Ample.Stairway", StringComparison.OrdinalIgnoreCase)) return "AMPLE Serendipity";
             return "an AMPLE server or command (process " + p.Id + ")";
         }
 
-        /// <summary>The AMPLE programs whose file is in the install folder (the hub, Stairway, ample.exe).</summary>
+        /// <summary>The AMPLE programs whose file is in the install folder (the hub, Serendipity under its new and its earlier exe name, ample.exe).</summary>
         private static List<Proc> Find(string folder)
         {
             List<Proc> found = new List<Proc>();
-            foreach (string name in new[] { "Ample.Hub", "Ample.Stairway", "ample" })
+            foreach (string name in new[] { "Ample.Hub", "Ample.Serendipity", "Ample.Stairway", "ample" })
             {
                 foreach (Process process in Process.GetProcessesByName(name))
                 {

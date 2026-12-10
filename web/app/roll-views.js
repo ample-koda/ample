@@ -8,6 +8,7 @@ import { readViews, writeViews } from '../lib/lite-flow.mjs';
 import { editables, evaluate, isExpression } from '../lib/note-pipeline.mjs';
 import { assertionsForSong, helpersOfText } from './song-helpers.js';
 import { barBeats } from '../lib/meter.mjs';
+import { blockVersion, songVersion } from '../lib/drum-grid.mjs';
 
 const storeKey = () => `ample.rollview:${S.project ? S.project.id : ''}:${S.path}`;
 
@@ -68,12 +69,13 @@ export async function pipelineNotes(node) {
   const result = evaluate(node.params.notes, {
     sources, tempo: Number(S.doc?.project?.tempo) || 120, beatsPerBar: Number(S.doc?.project?.beatsPerBar) || 4,
     master: masterSeedOfSong(), streams: streamsOf(node), helpers: songHelpers(), assertions: songAssertions(node),
-    clock: songClock() ? () => songClock() : null,
+    clock: songClock() ? () => songClock() : null, version: blockVersion(node, songVersion(S.doc?.project)),   // strum and humanize read ties from ample 2 on
   });
-  if (!result.errors.length) return { text: result.notes, problems: result.warnings };
+  if (!result.errors.length) return { text: result.notes, problems: result.warnings, steps: result.noteSteps ?? null };   // NT18: the step of every written note
   if (result.errors.every((e) => e.id === 'needs-server')) {
-    const data = await api.post('/api/midi/clip-notes', { path: S.path, block: node.id });
-    return { text: data.text, problems: [] };
+    // NT18: the server also gives the pipeline's own text with the step of every note (its sorted text would not line up with the steps)
+    const data = await api.post('/api/midi/clip-notes', { path: S.path, block: node.id, steps: true });
+    return data.stepsText && Array.isArray(data.steps) ? { text: data.stepsText, problems: [], steps: data.steps } : { text: data.text, problems: [] };
   }
   return { text: null, problems: result.errors };
 }
@@ -93,7 +95,9 @@ export async function openRoll(blockId, options = {}) {
     try { made = await pipelineNotes(node); } catch (error) { toast(error.message); return null; }
     if (made.text === null) { toast(`The notes of ${node.title} are a pipeline with a problem: ${made.problems[0]?.message || 'see the source'}.`); const { gotoSource } = await import('./panels.js'); gotoSource(node); return null; }
     // the roll shows what the pipeline makes, read-only (pseudo clip); its menu can bake the pipeline or turn it into plain notes
-    return jam.openPianoRollLite(blockId, { pseudo: { id: blockId, title: node.title, params: {}, flags: ['lock'], tpl: 'midi-clip', parts: node.parts || [] }, text: `"${made.text}"`, ppq: 1_000_000, readOnly: true, derived: { block: blockId, pieces: editables(node.params.notes ?? '').length } });
+    const pseudo = { id: blockId, title: node.title, params: {}, flags: ['lock'], tpl: 'midi-clip', parts: node.parts || [] };
+    const derived = { block: blockId, pieces: editables(node.params.notes ?? '').length };
+    return jam.openPianoRollLite(blockId, { pseudo, text: `"${made.text}"`, ppq: 1_000_000, readOnly: true, steps: made.steps ?? null, derived });
   }
   if (/^\s*notes\s*\{/.test(node.params.notes ?? '')) { toast('This clip uses the expanded notes form; it is edited as text.'); const { gotoSource } = await import('./panels.js'); gotoSource(node); return null; }
   if (readOnly()) { toast('This song is read-only.'); return null; }

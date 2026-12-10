@@ -73,10 +73,10 @@ test('swing and humanize are typed fields with arrows and a focus slider', async
   await expect(page.locator('#props .prop-tabpanel.active input[type="range"]')).toHaveCount(ranged);
   await swing.fill('30');
   await swing.press('Enter');
-  await expect.poll(() => param('kit', 'swing')).toBe('30');
+  await expect.poll(() => param('kit', 'swing')).toBe('30%');
   await swing.focus();
   await swing.press('ArrowUp');
-  await expect.poll(() => param('kit', 'swing')).toBe('31');
+  await expect.poll(() => param('kit', 'swing')).toBe('31%');
 });
 
 test('a value outside the range is moved into it and an empty field goes back', async ({ page }) => {
@@ -85,7 +85,7 @@ test('a value outside the range is moved into it and an empty field goes back', 
   const humanize = page.locator('#props .prop-tabpanel.active .prop', { hasText: 'humanize' }).locator('input[type="number"]');
   await humanize.fill('250');
   await humanize.press('Enter');
-  await expect.poll(() => param('kit', 'humanize')).toBe('100');
+  await expect.poll(() => param('kit', 'humanize')).toBe('100%');
   await expect(humanize).toHaveValue('100');
   const currentHumanize = page.locator('#props .prop-tabpanel.active .prop', { hasText: 'humanize' }).locator('input[type="number"]');
   await currentHumanize.fill('');
@@ -105,11 +105,11 @@ test('focusing a ranged number field shows its inline slider while typing remain
   await field.focus();
   await expect(slider).toBeVisible();
   await slider.fill('42');
-  await expect.poll(() => param('kit', 'swing')).toBe('42');
+  await expect.poll(() => param('kit', 'swing')).toBe('42%');
   await expect(field).toHaveValue('42');
   await field.fill('37');
   await field.press('Enter');
-  await expect.poll(() => param('kit', 'swing')).toBe('37');
+  await expect.poll(() => param('kit', 'swing')).toBe('37%');
 });
 
 test('number parameters of other blocks are number fields too, and a value like derived stays a text field', async ({ page }) => {

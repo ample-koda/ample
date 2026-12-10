@@ -96,6 +96,7 @@ test('a union inside the brackets of a generic is one type, and the arguments of
   assert.deepEqual(splitTop('List<Int|Float>|Notes', '|'), ['List<Int|Float>', 'Notes']);
   assert.deepEqual(typeNames('List<Int|Float>|Notes?'), ['List', 'Int', 'Float', 'Notes']);
   const none = () => null;
+  // sample-compare-ok: two short type lists
   assert.deepEqual([...canonicalType('List<Float|Int>', none)], [...canonicalType('List<Int|Float>', none)]);
   const run = (doc, declared) => {
     const text = 'type Num = Int | Float\n\n/**\n * @param ' + doc + ' xs the list\n */\nhelper f(' + declared + ' xs) -> Notes {\n  return 1:0:1:60:100\n}\n';

@@ -184,4 +184,31 @@ public sealed class BundleTests
         Assert.Equal(["bass.notes"], info.OpenInputs);
         Assert.DoesNotContain("from chords", File.ReadAllText(Path.Combine(home, "bundles", info.Id, "blocks.amplet")), StringComparison.Ordinal);
     }
+
+    // a bundle folder can be copied in by hand: the paths its bundle.json names are refused when they lead out of the bundle (CLAUDE.md security rule 1)
+    [Theory]
+    [InlineData("../outside.bin")]
+    [InlineData("takes/../../outside.bin")]
+    [InlineData("..\\outside.bin")]
+    [InlineData("{0}")]
+    public async Task A_path_in_bundle_json_that_leads_out_of_the_bundle_is_refused(string spelling)
+    {
+        (EngineRig rig, string home, BundleInfo info, _) = await SavedAsync();
+        using (rig)
+        {
+            string folder = Path.Combine(home, "bundles", info.Id);
+            byte[] secret = "outside the bundle"u8.ToArray();
+            string outside = Path.Combine(home, "bundles", "outside.bin");
+            File.WriteAllBytes(outside, secret);
+            string hash = Convert.ToHexStringLower(System.Security.Cryptography.SHA256.HashData(secret));
+            string path = string.Format(System.Globalization.CultureInfo.InvariantCulture, spelling, outside.Replace('\\', '/'));
+            System.Text.Json.Nodes.JsonNode json = System.Text.Json.Nodes.JsonNode.Parse(File.ReadAllText(Path.Combine(folder, "bundle.json")))!;
+            json["takes"]![0]!["file"] = path;
+            json["takes"]![0]!["sha256"] = hash;
+            File.WriteAllText(Path.Combine(folder, "bundle.json"), json.ToJsonString());
+            Assert.Equal(hash, Bundles.Get(home, info.Id).Takes[0].Sha256);   // the hash fits: only the path check stands between the bundle and the file
+            AmpleException ex = Assert.Throws<AmpleException>(() => Bundles.LoadTakes(home, info.Id, new Dictionary<string, string> { ["groove"] = "groove" }));
+            Assert.StartsWith("AMP520", ex.DiagnosticCode, StringComparison.Ordinal);
+        }
+    }
 }

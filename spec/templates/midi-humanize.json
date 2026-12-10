@@ -5,6 +5,11 @@
   "class": "stable",
   "version": "1.0",
   "dynamic": false,
+  "pulse": {
+    "realtimeClass": [
+      "live"
+    ]
+  },
   "plugin": null,
   "description": "Adds a little random variation to the velocity and the start time of every note so that the music sounds played by hand. It takes notes and gives notes back.",
   "inputs": [
@@ -49,10 +54,32 @@
       "min": 0,
       "max": 200,
       "doc": "How far the start of a note may move, in thousandths of a beat."
+    },
+    {
+      "name": "meter",
+      "type": "text",
+      "default": "song",
+      "kind": "choice",
+      "options": [
+        "song",
+        "ample-legacy-v0.1.32"
+      ],
+      "doc": "How far a moved note may go: song keeps its start inside the bar of the song (a 3/4 song has three beats); ample-legacy-v0.1.32 keeps it inside four beats whatever the meter, as AMPLE 0.1.32 did."
+    },
+    {
+      "name": "ties",
+      "type": "text",
+      "default": "join",
+      "kind": "choice",
+      "options": [
+        "join",
+        "restrike"
+      ],
+      "doc": "A note tied over a bar line. join: the piece after the bar line stays in place and the note keeps its end, so the note is held. restrike: the piece is moved like any other note and struck again (AMPLE 1)."
     }
   ],
   "innerGraph": null,
   "status": "provisional",
   "since": "1.0",
-  "example": "composition \"Seeded humanize preview\" { ample 1  tempo 96  master-seed 17 }\n\nmidi-clip phrase {\n  bars 2\n  notes 1:0:0.5:60:96 1:0.5:0.5:64:96 1:1:0.5:67:96 1:1.5:0.5:72:96\n}\n\nmidi-humanize loose {\n  velocity 12\n  timing 35\n  from phrase.notes -> notes\n}\n\nsynth instrument {\n  wave triangle\n  gain -9 dB\n  from loose.notes -> notes\n}\n\nmaster master {\n  from instrument.audio -> audio\n}\n"
+  "example": "composition \"Seeded humanize preview\" { ample 2  tempo 96  master-seed 17 }\n\nmidi-clip phrase {\n  bars 2\n  notes 1:0:0.5:60:96 1:0.5:0.5:64:96 1:1:0.5:67:96 1:1.5:0.5:72:96\n}\n\nmidi-humanize loose {\n  velocity 12\n  timing 35\n  from phrase.notes -> notes\n}\n\nsynth instrument {\n  ties ample-legacy-v0.1.32\n  wave triangle\n  gain -9 dB\n  from loose.notes -> notes\n}\n\nmaster master {\n  tail off\n  from instrument.audio -> audio\n}\n"
 }

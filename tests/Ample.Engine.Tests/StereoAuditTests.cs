@@ -34,6 +34,8 @@ public sealed class StereoAuditTests
         if (!EngineRig.Spec.Templates.TryGetValue(renderer.BlockType, out TemplateSpec? template)) return "no template";
         byte[] input = StereoInput();
         Dictionary<string, byte[]> inputs = new() { ["in"] = input };
+        // a talkbox speaks its audio input with the voice on its modulator input (#2274): the same stereo noise is the voice
+        if (renderer.BlockType == "talkbox") inputs["modulator"] = input;
         string dir = Directory.CreateTempSubdirectory("ample-stereo-").FullName;
         try
         {
@@ -63,6 +65,9 @@ public sealed class StereoAuditTests
         foreach (IBlockRenderer renderer in AudioEffects.All.Concat(ExtraEffects.All).Where(r => r.BlockType is not ("join" or "ambience" or "convolution" or "vocoder")))
         {
             string result = await Check(renderer);
+            // orbitkick at its default mix (100 %) is all kick, and the original writes one kick to both sides
+            // (inputSampleL = inputSampleR = orbit * 2.0): the same channels are the plugin's own, below 100 % the dry stereo stays
+            if (renderer.BlockType == "orbitkick" && result == "SAME-CHANNELS") continue;
             if (result != "ok") bad.Add($"{renderer.BlockType}: {result}");
         }
 

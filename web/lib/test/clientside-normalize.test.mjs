@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { normalizeAudio, normalizeGain } from '../clientside-normalize.mjs';
+import { sameSamples } from './sample-compare.mjs';
 
 test('peak normalization reaches the target and respects the maximum gain', async () => {
   const audio = { sampleRate: 4, channels: [Float32Array.of(0.25, -0.5)] };
@@ -30,4 +31,27 @@ test('loudness mode gains the sound to the target loudness, never past -0.1 dBFS
   assert.ok(Math.abs(hot.peakDb + hot.gainDb - -0.1) < 1e-9);
   assert.equal((await normalizeGain(quiet, { mode: 'loudness', loudness: '-18', max_gain: '6' })).gainDb, 6);
   assert.equal((await normalizeGain({ sampleRate: rate, channels: [sine(997, .1, .2, rate)] }, { mode: 'loudness', loudness: '-18' })).gainDb, 0);   // shorter than 400 ms
+});
+
+test('limit on reaches the loudness target where the peak would stop it, and stays under -0.1 dBFS', async () => {
+  const rate = 48000, wave = sine(997, 0.02, 4, rate);
+  for (let second = 0; second < 4; second++) wave[second * rate + 100] = 0.9;   // a click per second: the peak is -0.9 dBFS, the sound is quiet
+  const peaky = { sampleRate: rate, channels: [wave] };
+  const signal = new AbortController().signal;
+  const stopped = await normalizeGain(peaky, { mode: 'loudness', loudness: '-24' });
+  assert.equal(stopped.stop, 'peak');
+  assert.ok(stopped.gainDb < 1, 'gain ' + stopped.gainDb);
+  const off = await normalizeAudio(peaky, { mode: 'loudness', loudness: '-24', limit: 'off' }, signal);
+  const on = await normalizeAudio(peaky, { mode: 'loudness', loudness: '-24', limit: 'on' }, signal);
+  const lufsOf = async (audio) => (await normalizeGain(audio, { mode: 'loudness', loudness: '-24' })).lufs;
+  assert.ok(Math.abs((await lufsOf(on)) + 24) < 0.5, 'on ' + await lufsOf(on));
+  assert.ok((await lufsOf(off)) < -30, 'off ' + await lufsOf(off));
+  assert.ok(on.channels[0].reduce((m, v) => Math.max(m, Math.abs(v)), 0) <= 0.9999);
+});
+
+test('limit is ignored in peak mode', async () => {
+  const audio = { sampleRate: 4, channels: [Float32Array.of(0.25, -0.5)] };
+  const plain = await normalizeAudio(audio, { mode: 'peak', peak: '-6' }, new AbortController().signal);
+  const same = await normalizeAudio(audio, { mode: 'peak', peak: '-6', limit: 'on' }, new AbortController().signal);
+  sameSamples(same.channels[0], plain.channels[0]);
 });

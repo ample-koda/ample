@@ -1,0 +1,10 @@
+[
+  {
+    "code": "AMP1013",
+    "severity": "warning",
+    "line": 4,
+    "col": 35,
+    "endCol": 42,
+    "message": "No AMP2021 is reported where this directive applies."
+  }
+]

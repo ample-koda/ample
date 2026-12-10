@@ -1,4 +1,4 @@
-// The live renders of a window of a long song (bar offset) are the same bars as a render of the whole song: the libraries the live chain calls take the first bar of the window.
+// The live renders of a window of a long song (bar offset) are the same bars as a render of the whole song: the libraries the Fuse chain calls take the first bar of the window.
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { drumHits } from '../drum-core.mjs';
@@ -9,6 +9,7 @@ import { curveLevel } from '../control-live.mjs';
 import { gainAtSeconds } from '../live-auto.mjs';
 import { rewindAudio } from '../clientside-rewind.mjs';
 import { songSeconds, windowStart, windowNotes } from '../live-bars.mjs';
+import { sameSamples } from './sample-compare.mjs';
 
 const RATE = 44100, BAR = 2 * RATE;   // 120 bpm, 4/4
 
@@ -54,7 +55,7 @@ test('fire notes of a window carry the song bar and only fall in the window', ()
 test('the click of a window is the same bars of the whole click, and a part outside the window is silent', () => {
   const part = [{ at: 1, length: 12 }], params = { bpm: 120 };
   const full = clickAudio(params, part, BAR, RATE, 1, 12).channels[0], win = clickAudio(params, part, BAR, RATE, 7, 3).channels[0];
-  assert.deepEqual(win, full.subarray(6 * BAR, 9 * BAR));
+  sameSamples(win, full.subarray(6 * BAR, 9 * BAR));
   assert.ok(clickAudio(params, [{ at: 1, length: 4 }], BAR, RATE, 7, 3).channels[0].every((v) => v === 0));
 });
 
@@ -77,11 +78,11 @@ test('rewind events count from the block start: a window moves them back, earlie
   const sound = { sampleRate: RATE, channels: [Float32Array.from({ length: 4 * RATE }, (_, i) => Math.sin(i / 20))] };
   const params = { events: 'at 3s scratch 500ms back 1s', fade: '0' };
   const whole = rewindAudio(sound, params, BAR, null).audio.channels[0], same = rewindAudio(sound, params, BAR, null, undefined, 0).audio.channels[0];
-  assert.deepEqual(same, whole);
+  sameSamples(same, whole);
   const dropped = rewindAudio(sound, params, BAR, null, undefined, 4 * RATE).audio.channels[0];
-  assert.deepEqual(dropped, sound.channels[0]);   // the event began before the window: nothing changes
+  sameSamples(dropped, sound.channels[0]);   // the event began before the window: nothing changes
   const moved = rewindAudio(sound, params, BAR, null, undefined, RATE).audio.channels[0];   // the event is now at 2 s of the window
-  assert.deepEqual(moved.subarray(0, 2 * RATE - 1), sound.channels[0].subarray(0, 2 * RATE - 1));
+  sameSamples(moved.subarray(0, 2 * RATE - 1), sound.channels[0].subarray(0, 2 * RATE - 1));
   assert.notDeepEqual(moved.subarray(2 * RATE, 2.5 * RATE), sound.channels[0].subarray(2 * RATE, 2.5 * RATE));
 });
 

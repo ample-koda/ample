@@ -158,6 +158,27 @@ public sealed class SamplePackDoctorTests : IDisposable
     }
 
     [Fact]
+    public void The_tips_of_the_sets_are_read_from_the_catalog_and_shown_by_info_and_as_json()
+    {
+        string json = "[{\"id\":\"a-kit\",\"tier\":\"free\",\"title\":\"A kit\",\"instruments\":[\"kit\",\"spare\"],\"sha256\":\""
+            + new string('a', 64) + "\",\"asset\":\"a-kit.zip\",\"tips\":{\"kit\":\"Voices kick and snare; write X.\"}}]";
+        IReadOnlyList<SamplePack> catalog = SamplePacks.Parse(json);
+        string home = Path.Combine(Path.GetTempPath(), "ample-no-such-home");
+        StringWriter info = new();
+        Assert.Equal(0, SamplePacks.Info(info, home, "a-kit", catalog));
+        string text = info.ToString();
+        Assert.Contains("pack:free/a-kit/kit" + Environment.NewLine + "    Voices kick and snare; write X.", text, StringComparison.Ordinal);
+        Assert.Contains("pack:free/a-kit/spare", text, StringComparison.Ordinal);
+        Assert.Contains("ample packs install a-kit", text, StringComparison.Ordinal);
+        StringWriter output = new();
+        SamplePacks.Available(output, home, true, catalog);
+        Assert.Contains("\"value\": \"pack:free/a-kit/kit\"", output.ToString(), StringComparison.Ordinal);
+        Assert.Contains("\"tip\": \"Voices kick and snare; write X.\"", output.ToString(), StringComparison.Ordinal);
+        Assert.Equal(2, SamplePacks.Info(new StringWriter(), home, "no-such-pack", catalog));
+        Assert.Contains(SamplePacks.Catalog, p => p.Id == "unruly-drums" && p.Tips.Count == 1);
+    }
+
+    [Fact]
     public void A_missing_pack_is_a_note_with_a_download_and_an_installed_one_is_ok_with_a_removal()
     {
         SamplePack here = Pack("here"), missing = Pack("missing", "licensed");

@@ -62,7 +62,14 @@ public sealed class TemplatesSource : IDocSource
                 html.Append("<p>Also written as ").Append(string.Join(", ", aliases.EnumerateArray().Select(x => "<code>" + E(x.GetString() ?? string.Empty) + "</code>"))).Append(".</p>\n");
             }
 
-            html.Append("<p>").Append(E(t.GetProperty("description").GetString()!)).Append("</p>\n<p>");
+            html.Append("<p>").Append(E(t.GetProperty("description").GetString()!)).Append("</p>\n");
+            if (t.TryGetProperty("experimental", out JsonElement flag) && flag.GetString() is { Length: > 0 } names)
+            {
+                html.Append("<p><strong>Experimental:</strong> needs <code>AMPLE_EXPERIMENTAL=").Append(E(names))
+                    .Append("</code> (or <code>experimental</code> in the project settings) until it ships.</p>\n");
+            }
+
+            html.Append("<p>");
             html.Append("<span class=\"badge\">version ").Append(E(t.GetProperty("version").GetString()!)).Append("</span> ");
             html.Append("<span class=\"badge\">").Append(E(t.GetProperty("category").GetString()!)).Append("</span> ");
             if (t.GetProperty("dynamic").GetBoolean())
@@ -112,6 +119,10 @@ public sealed class TemplatesSource : IDocSource
             }
 
             string example = t.TryGetProperty("example", out JsonElement written) && written.ValueKind == JsonValueKind.String ? written.GetString()!.TrimEnd('\n') : Example(t);
+            string experimental = t.TryGetProperty("experimental", out JsonElement feature) ? feature.GetString() ?? string.Empty : string.Empty;
+            using IDisposable? gate = experimental.Length > 0
+                ? Ample.Language.SyntaxGate.Use(Ample.Language.SyntaxGate.Enabled | Ample.Language.SyntaxGate.FromNames(experimental.Split(','), []))
+                : null;
             string? problem = context.Renderer.CheckExample("run", null, example);
             if (problem is not null)
             {
@@ -129,7 +140,7 @@ public sealed class TemplatesSource : IDocSource
     private static string Example(JsonElement t)
     {
         StringBuilder sb = new();
-        sb.Append("composition \"demo\" { ample 1  tempo 92  master-seed 424242 }\n");
+        sb.Append("composition \"demo\" { ample 2  tempo 92  master-seed 424242 }\n");
         sb.Append(t.GetProperty("id").GetString()).Append(" example {\n");
         foreach (JsonElement p in t.GetProperty("parameters").EnumerateArray().Where(p => p.GetProperty("default").ToString().Length > 0))
         {

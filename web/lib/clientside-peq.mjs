@@ -1,4 +1,6 @@
 import { pause } from './yield-slice.mjs';
+import { curvePerSample } from './curve-reader.mjs';
+import { peqWithSections } from './clientside-peq-two.mjs';
 const number = (value, fallback, min, max) => {
   const parsed = Number.parseFloat(String(value ?? '').replace(/dBFS|dB|Hz/gi, '').trim());
   return Math.max(min, Math.min(max, Number.isFinite(parsed) ? parsed : fallback));
@@ -34,9 +36,60 @@ export function peqBandList(params, rate) {
 /** The bands that change the sound, in order. */
 export const activePeqBands = (params, rate) => peqBandList(params, rate).filter(Boolean);
 
-/** Applies the parametric EQ with floating-point state (the server rounds to 16 bit only at the end). */
-export async function peqAudio(audio, params, signal) {
+/** How many samples share one set of coefficients when a frequency or a gain follows a curve (twin of PeqRenderer.CurveBlock). */
+export const PEQ_CURVE_BLOCK = 32;
+const isCurve = (text) => /^\s*"?\s*(auto|lfo|env)\(/.test(String(text ?? ''));
+
+// the curve path (twin of PeqRenderer.RunCurved): every band's coefficients again every PEQ_CURVE_BLOCK samples, the state of each biquad kept
+async function peqCurved(audio, params, signal, timing) {
+  const rate = audio.sampleRate, length = audio.channels[0]?.length ?? 0, defaults = [80, 250, 800, 2500, 6000, 12000];
+  const samplesPerBar = Math.round(rate * 60 / (Number(timing.tempo) || 120) * (Number(timing.beatsPerBar) || 4)), firstBar = Number(timing.firstBar) || 1;
+  const bands = [];
+  for (let n = 1; n <= 6; n++) {
+    if (String(params[`band${n}_enabled`] ?? 'on').trim() === 'off') continue;
+    const type = params[`band${n}_type`] || (n === 1 ? 'lowshelf' : n === 6 ? 'highshelf' : 'peak');
+    const hz = curvePerSample(params[`band${n}_hz`], samplesPerBar, rate, firstBar, length, 20, 20000);
+    const gain = curvePerSample(params[`band${n}_gain`], samplesPerBar, rate, firstBar, length, -24, 24);
+    const fixedGain = number(params[`band${n}_gain`], 0, -24, 24);
+    if (!['notch', 'lowcut', 'highcut'].includes(type) && !gain && fixedGain === 0) continue;
+    const qCurve = curvePerSample(params[`band${n}_q`], samplesPerBar, rate, firstBar, length, 0.1, 18);
+    bands.push({ type, q: number(params[`band${n}_q`], 1, 0.1, 18), qCurve, hz, fixedHz: number(params[`band${n}_hz`], defaults[n - 1], 20, 20000), gain, fixedGain });
+  }
+  const at = (curve, i, value) => (curve ? curve[Math.min(i, curve.length - 1)] : value);
+  const channels = [];
+  for (const source of audio.channels) {
+    const y = Float32Array.from(source);
+    for (const band of bands) {
+      let x1 = 0, x2 = 0, y1 = 0, y2 = 0, b0 = 0, b1 = 0, b2 = 0, a1 = 0, a2 = 0;
+      for (let start = 0; start < y.length; start += 65536) {
+        signal?.throwIfAborted();
+        const end = Math.min(y.length, start + 65536);
+        for (let i = start; i < end; i++) {
+          if (i % PEQ_CURVE_BLOCK === 0) {
+            const hz = Math.max(20, Math.min(20000, at(band.hz, i, band.fixedHz))), gain = Math.max(-24, Math.min(24, at(band.gain, i, band.fixedGain)));
+            const q = Math.max(0.1, Math.min(18, at(band.qCurve, i, band.q)));
+            [b0, b1, b2, a1, a2] = peqCoefficients(band.type, hz, gain, q, rate);
+          }
+          const input = y[i], o = b0 * input + b1 * x1 + b2 * x2 - a1 * y1 - a2 * y2;
+          x2 = x1; x1 = input; y2 = y1; y1 = o; y[i] = o;
+        }
+        await pause();
+      }
+    }
+    channels.push(y);
+  }
+  return { sampleRate: rate, channels };
+}
+
+/**
+ * Applies the parametric EQ with floating-point state (the server rounds to 16 bit only at the end). With `timing` ({ tempo, beatsPerBar, firstBar }) a frequency
+ * or a gain written as a curve (auto, lfo, env) follows it (curves step 5).
+ */
+export async function peqAudio(audio, params, signal, timing = null, options = {}) {
   if (params.enabled === 'off') return audio;
+  if (params.$sections !== undefined || options.sections) return peqWithSections(audio, params, signal, timing, options);
+  const curved = Array.from({ length: 6 }, (_, i) => [params[`band${i + 1}_hz`], params[`band${i + 1}_gain`], params[`band${i + 1}_q`]]).flat().some(isCurve);
+  if (timing && curved) return peqCurved(audio, params, signal, timing);
   const rate = audio.sampleRate, bands = activePeqBands(params, rate);
   if (!bands.length) return audio;
   const channels = [];

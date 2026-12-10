@@ -5,6 +5,11 @@
   "class": "stable",
   "version": "1.0",
   "dynamic": false,
+  "pulse": {
+    "realtimeClass": [
+      "live"
+    ]
+  },
   "livePreview": true,
   "clientPreview": true,
   "plugin": null,
@@ -80,10 +85,41 @@
         "stereo"
       ],
       "doc": "auto: stereo when an input or the source is stereo, otherwise mono; mono: sum to mono; stereo: always two channels (a mono sound is copied to both)."
+    },
+    {
+      "name": "model",
+      "type": "text",
+      "default": "ample",
+      "kind": "choice",
+      "options": [
+        "ample",
+        "mda-roundpan"
+      ],
+      "doc": "ample: the pan of AMPLE (pan and channels). mda-roundpan: the mda RoundPan of Paul Kellett (MIT): the two channels are summed and placed on a circle round the listener; it reads angle and turn only."
+    },
+    {
+      "name": "angle",
+      "type": "text",
+      "default": "0 deg",
+      "kind": "number",
+      "unit": "deg",
+      "min": -180,
+      "max": 180,
+      "doc": "mda-roundpan only: where the sound stands on the circle, -180 to 180 degrees; 0 is straight ahead."
+    },
+    {
+      "name": "turn",
+      "type": "text",
+      "default": "80 %",
+      "kind": "number",
+      "unit": "%",
+      "min": 0,
+      "max": 100,
+      "doc": "mda-roundpan only: how fast the sound turns round, 0 to 100 %; 50 stands still, above 50 turns one way and below 50 the other. 80 % is 286 degrees a second."
     }
   ],
   "innerGraph": null,
   "status": "provisional",
   "since": "1.0",
-  "example": "composition \"Pan preview\" { ample 1  tempo 96  master-seed 17 }\n\nmidi-clip phrase {\n  chords C Am F G\n  bars 4\n}\n\nsynth source {\n  wave triangle\n  gain -9 dB\n  from phrase.notes -> notes\n}\n\npan left {\n  pan -18\n  from source.audio -> audio\n}\n\nmaster master {\n  from left.audio -> audio\n}\n"
+  "example": "composition \"Pan preview\" { ample 2  tempo 96  master-seed 17 }\n\nmidi-clip phrase {\n  chords C Am F G\n  bars 4\n}\n\nsynth source {\n  wave triangle\n  gain -9 dB\n  from phrase.notes -> notes\n}\n\npan left {\n  pan -18\n  from source.audio -> audio\n}\n\nmaster master {\n  tail off\n  from left.audio -> audio\n}\n"
 }

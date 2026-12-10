@@ -90,6 +90,7 @@ test('another project ends an open that is on its way', async ({ page }) => {
   });
   await page.locator('#lite-tree .lite-row[data-path="song.amplet"]').click();   // an open on its way
   await page.waitForTimeout(300);
+  await page.click('#rx-file-btn');
   await page.click('#lite-new-project');
   await page.fill('#lite-dialog-field', 'Other');
   await page.click('#lite-dialog-ok');

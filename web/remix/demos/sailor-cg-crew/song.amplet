@@ -1,5 +1,5 @@
 # Traditional sea shanty; AMPLE arrangement. No third-party recording used. The voices slt, rms and awb sing the shanty together: slt on the left, rms in the middle, awb on the right.
-composition "Three Hands on Deck" { ample 1  tempo 112  master-seed 20261017 }
+composition "Three Hands on Deck" { ample 2  tempo 112  master-seed 20261017 }
 
 # Offbeat accordion chords leave room for the voices.
 midi-clip chords_clip at 1 for 24 {
@@ -42,6 +42,7 @@ midi-clip mel_slt_1 at 3 for 4 {
   bars 4
 }
 speech slt_1 at 3 for 4 {
+  tuning voice
   engine flite
   voice slt
   mode words
@@ -58,6 +59,7 @@ midi-clip mel_rms_1 at 3 for 4 {
   bars 4
 }
 speech rms_1 at 3 for 4 {
+  tuning voice
   engine flite
   voice rms
   mode words
@@ -74,6 +76,7 @@ midi-clip mel_awb_1 at 3 for 4 {
   bars 4
 }
 speech awb_1 at 3 for 4 {
+  tuning voice
   engine flite
   voice awb
   mode words
@@ -90,6 +93,7 @@ midi-clip mel_slt_2 at 7 for 4 {
   bars 4
 }
 speech slt_2 at 7 for 4 {
+  tuning voice
   engine flite
   voice slt
   mode words
@@ -106,6 +110,7 @@ midi-clip mel_rms_2 at 7 for 4 {
   bars 4
 }
 speech rms_2 at 7 for 4 {
+  tuning voice
   engine flite
   voice rms
   mode words
@@ -122,6 +127,7 @@ midi-clip mel_awb_2 at 7 for 4 {
   bars 4
 }
 speech awb_2 at 7 for 4 {
+  tuning voice
   engine flite
   voice awb
   mode words
@@ -138,6 +144,7 @@ midi-clip mel_slt_3 at 11 for 4 {
   bars 4
 }
 speech slt_3 at 11 for 4 {
+  tuning voice
   engine flite
   voice slt
   mode words
@@ -154,6 +161,7 @@ midi-clip mel_rms_3 at 11 for 4 {
   bars 4
 }
 speech rms_3 at 11 for 4 {
+  tuning voice
   engine flite
   voice rms
   mode words
@@ -170,6 +178,7 @@ midi-clip mel_awb_3 at 11 for 4 {
   bars 4
 }
 speech awb_3 at 11 for 4 {
+  tuning voice
   engine flite
   voice awb
   mode words
@@ -186,6 +195,7 @@ midi-clip mel_slt_4 at 15 for 4 {
   bars 4
 }
 speech slt_4 at 15 for 4 {
+  tuning voice
   engine flite
   voice slt
   mode words
@@ -202,6 +212,7 @@ midi-clip mel_rms_4 at 15 for 4 {
   bars 4
 }
 speech rms_4 at 15 for 4 {
+  tuning voice
   engine flite
   voice rms
   mode words
@@ -218,6 +229,7 @@ midi-clip mel_awb_4 at 15 for 4 {
   bars 4
 }
 speech awb_4 at 15 for 4 {
+  tuning voice
   engine flite
   voice awb
   mode words
@@ -234,6 +246,7 @@ midi-clip mel_slt_5 at 19 for 4 {
   bars 4
 }
 speech slt_5 at 19 for 4 {
+  tuning voice
   engine flite
   voice slt
   mode words
@@ -250,6 +263,7 @@ midi-clip mel_rms_5 at 19 for 4 {
   bars 4
 }
 speech rms_5 at 19 for 4 {
+  tuning voice
   engine flite
   voice rms
   mode words
@@ -266,6 +280,7 @@ midi-clip mel_awb_5 at 19 for 4 {
   bars 4
 }
 speech awb_5 at 19 for 4 {
+  tuning voice
   engine flite
   voice awb
   mode words
@@ -318,5 +333,6 @@ mixer band {
   from hall.audio -> audio4
 }
 master output {
+  tail off
   from band.audio -> audio
 }

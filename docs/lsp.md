@@ -7,7 +7,7 @@
 ## Using it
 | How | What |
 | --- | --- |
-| `ample lsp [--root <ample folder>] [--help-base <url>]` | Stdio transport (Content-Length framed). Editors start this. Nothing else is written to stdout. |
+| `ample lsp [--app <app folder>] [--help-base <url>]` | Stdio transport (Content-Length framed). Editors start this. Nothing else is written to stdout. |
 | `ws://127.0.0.1:<port>/lsp` of `ample serve` | WebSocket transport: one JSON-RPC message per text frame. The browser's session cookie is the token; the same host and origin checks as the API apply. |
 | `editors/vscode/` | The VS Code extension: starts `ample lsp`, TextMate grammar, snippets, language configuration, commands. |
 

@@ -1,7 +1,9 @@
-// An automated pan (pan auto(...), lfo(...), env(...)) for the live chain, as the server renders it (Effects.cs Panner, Automation.cs ParseSamples / CurveAt, PanTable): every point is a pair
+// An automated pan (pan auto(...), lfo(...), env(...)) for the Fuse chain, as the server renders it (Effects.cs Panner, Automation.cs ParseSamples / CurveAt, PanTable): every point is a pair
 // of gains from the pan table, the gains are joined by straight lines (in the gain, not in the pan position), a stereo sound is balanced (both gains over the centre gain, at most 1),
 // the time is counted from the start of the song, the take from bar `firstBar`. lfo(period, low, high) is a triangle written out as points half a period apart, starting at `low`
 // (bar 1, bar 1 + period/2, ... up to bar 257). All of it is integer on the server (Q15 gains, truncating division); here the same arithmetic, so the live pan follows the render.
+import { splitShape, parseShape, expandShape } from './automation-shapes.mjs';
+import { hundredths, roundEven } from './fixed-math.mjs';
 const RANGE = 32, isqrt = (value) => Math.floor(Math.sqrt(value));
 const TABLE_LEFT = Array.from({ length: 2 * RANGE + 1 }, (_, i) => isqrt((2 * RANGE - i) * 2 ** 24)), TABLE_RIGHT = Array.from({ length: 2 * RANGE + 1 }, (_, i) => isqrt(i * 2 ** 24));   // sqrt(t / 64) * 32768
 const clampPan = (v) => Math.max(-RANGE, Math.min(RANGE, v));
@@ -22,8 +24,8 @@ export function panPoints(text, samplesPerBar, rate, decibels = false) {
   const t = String(text ?? '').trim(), call = /^(auto|lfo|env)\((.*)\)$/s.exec(t);
   if (!call) return null;
   const parts = call[2].split(',').map((p) => p.trim()).filter((p) => p !== '');
-  // a level in decibels keeps its decimals; a pan stays a whole number
-  const level = (text) => (/^[+-]?(\d+(?:\.\d*)?|\.\d+)$/.test(text) ? Math.round(Number(text) * 100) / 100 : null);
+  // a level keeps two decimals, rounded half away from zero as the engine's decimal Point (-1.005 is -1.01); a pan stays a whole number
+  const level = (text) => (/^[+-]?(\d+(?:\.\d*)?|\.\d+)$/.test(text) ? hundredths(text, 0) / 100 : null);
   const value = (p) => { const text = p.replace(/dB/g, '').trim(); return decibels ? level(text) : wholeNumber(text, true); };
   if (call[1] === 'auto') {
     const points = [];
@@ -32,11 +34,25 @@ export function panPoints(text, samplesPerBar, rate, decibels = false) {
       if (colon <= 0) return null;
       let position = part.slice(0, colon).trim(); const seconds = /s$/i.test(position);
       if (seconds) position = position.slice(0, -1).trim();
-      const at = /^[+-]?(\d+(?:\.\d*)?|\.\d+)(e[+-]?\d+)?$/i.test(position) ? Number(position) : NaN, v = value(part.slice(colon + 1));
-      if (!Number.isFinite(at) || at < 0 || (!seconds && at < 1) || v === null) return null;
-      points.push({ sample: seconds ? Math.round(at * rate) : Math.round((at - 1) * samplesPerBar), value: v });
+      const { value: valueText, shape: words } = splitShape(part.slice(colon + 1));
+      const at = /^[+-]?(\d+(?:\.\d*)?|\.\d+)(e[+-]?\d+)?$/i.test(position) ? Number(position) : NaN, v = value(valueText), parsed = parseShape(words);
+      if (!Number.isFinite(at) || at < 0 || (!seconds && at < 1) || v === null || parsed.error) return null;
+      // Math.Round of the engine: half to even (1.5 bars of an odd bar length)
+      points.push({ sample: seconds ? roundEven(at * rate) : roundEven((at - 1) * samplesPerBar), value: v, shape: parsed.shape });
     }
-    return points.length ? points.sort((a, b) => a.sample - b.sample) : null;
+    if (!points.length) return null;
+    points.sort((a, b) => a.sample - b.sample);
+    // the shape of a point is the way to the next one: extra points between them (none for a straight line, so a text without shapes is as before)
+    const out = [];
+    points.forEach((p, i) => {
+      out.push({ sample: p.sample, value: p.value });
+      if (i + 1 < points.length && p.shape.kind !== 'linear') {
+        // a level keeps hundredths on the server: the shape is worked out in them and handed back as the decimal
+        const k = decibels ? 100 : 1;
+        out.push(...expandShape(p.sample, Math.round(p.value * k), points[i + 1].sample, Math.round(points[i + 1].value * k), p.shape).map((e) => ({ sample: e.sample, value: e.value / k })));
+      }
+    });
+    return out;
   }
   if (call[1] === 'lfo') {
     if (parts.length !== 3) return null;

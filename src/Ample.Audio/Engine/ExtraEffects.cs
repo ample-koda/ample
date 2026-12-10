@@ -16,6 +16,13 @@ public static class ExtraEffects
         new AudioRateRenderer(new NormalizeRenderer()),
         new AudioRateRenderer(new MeterRenderer()),
         new AudioRateRenderer(new TremoloRenderer()),
+        new AudioRateRenderer(new RingmodRenderer()),
+        new AudioRateRenderer(new GalacticRenderer()),
+        new AudioRateRenderer(new BassKitRenderer()),
+        new AudioRateRenderer(new OrbitKickRenderer()),
+        new AudioRateRenderer(new MdaLeslieRenderer()),
+        new AudioRateRenderer(new TapeRenderer()),
+        new AudioRateRenderer(new MdaLoudnessRenderer()),
         new AudioRateRenderer(new PeqRenderer()),
         new AmbienceRenderer(),
         new AudioRateRenderer(new GranularRenderer()),
@@ -24,11 +31,17 @@ public static class ExtraEffects
         new AudioRateRenderer(new RewindRenderer()),
         new AudioRateRenderer(new AutotuneRenderer()),
         new AudioRateRenderer(new VocoderRenderer()),
+        new AudioRateRenderer(new TalkBoxRenderer()),
         new AudioRateRenderer(new ChopRenderer())
     ];
 
     /// <summary>The block types of <see cref="All"/>.</summary>
-    internal static readonly HashSet<string> Types = new(["reverse", "normalize", "meter", "tremolo", "peq", "ambience", "granular", "denoise", "convolution", "rewind", "autotune", "vocoder", "chop"], StringComparer.Ordinal);
+    internal static readonly HashSet<string> Types = new(
+    [
+        "reverse", "normalize", "meter", "tremolo", "ringmod", "galactic", "basskit", "orbitkick",
+        "mda-leslie", "mda-loudness", "tape", "peq", "ambience", "granular", "denoise", "convolution", "rewind",
+        "autotune", "vocoder", "talkbox", "chop"
+    ], StringComparer.Ordinal);
 }
 
 internal static class Dsp

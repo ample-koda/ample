@@ -1,10 +1,16 @@
 {
   "id": "ambience",
   "title": "Ambience",
-  "category": "Data",
+  "category": "Sources",
   "class": "stable",
   "version": "1.0",
   "dynamic": false,
+  "pulse": {
+    "realtimeClass": [
+      "history"
+    ],
+    "note": "uncertain: seeded noise bed"
+  },
   "plugin": null,
   "description": "A recording (rain, a room tone, a crowd) turned into a seamless ambience of any length: stretches of it are chained with crossfades, from random places, so no loop can be heard.",
   "inputs": [],
@@ -112,7 +118,7 @@
   "innerGraph": null,
   "status": "provisional",
   "since": "1.0",
-  "example": "composition \"Ambience preview\" { ample 1  tempo 92  master-seed 20261017 }\n\nambience room at 1 for 4 {\n  file recordings/room-tone.wav\n  segment 8 s\n  crossfade 2 s\n  variation 30%\n}\n\nmaster master {\n  from room.audio -> audio\n}\n",
+  "example": "composition \"Ambience preview\" { ample 2  tempo 92  master-seed 20261017 }\n\nambience room at 1 for 4 {\n  file recordings/room-tone.wav\n  segment 8 s\n  crossfade 2 s\n  variation 30%\n}\n\nmaster master {\n  tail off\n  from room.audio -> audio\n}\n",
   "needs": [
     "A recording (WAV) of the project to build the ambience from (parameter file)."
   ],

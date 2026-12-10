@@ -1,4 +1,4 @@
-composition "components-local-notes" { ample 1  tempo 100  master-seed 4 }
+composition "components-local-notes" { ample 2  tempo 100  master-seed 4 }
 
 # Nothing is connected: the input uses the localNotes property (it opens in Jam) as its fallback.
 import "components/triple-notes.amplec"
@@ -10,5 +10,6 @@ koda.notes.tripleNotes alone at 1 for 4 {
 }
 
 piano lead at 1 for 4 {
+  ties restrike
   from alone.notes -> notes
 }

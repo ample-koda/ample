@@ -1282,7 +1282,13 @@ export function openAiTask(id, options = {}) {
         if (action) action.disabled = !selectedChanges.size || (t.build.status !== 'ok' && !t.build.skipRequested) || t.stale;
       };
       const choose = el('input', { type: 'checkbox', checked: selectedChanges.has(c.path), 'aria-label': `Accept ${c.path} and continue`, onchange: onPick });
-      return el('div', { className: `ai-file-row ${c.path === file ? 'on' : ''}` }, [choose, el('button', { type: 'button', className: 'ai-file-pick', onclick: () => { file = c.path; shown = ''; draw(); } }, [el('span', { className: `ai-st ${c.status}`, textContent: c.status === 'added' ? 'A' : c.status === 'deleted' ? 'D' : 'M' }), el('span', { className: 'ai-file-name', title: c.path }, [el('b', { textContent: c.path.slice(c.path.lastIndexOf('/') + 1) }), el('small', { textContent: c.path.includes('/') ? c.path.slice(0, c.path.lastIndexOf('/')) : '' })]), el('small', { className: 'ai-file-count', textContent: `+${c.added} −${c.removed}` })])]);
+      return el('div', { className: `ai-file-row ${c.path === file ? 'on' : ''}` }, [choose,
+        el('button', { type: 'button', className: 'ai-file-pick',
+          onclick: () => { file = c.path; shown = ''; draw(); } }, [el('span', { className: `ai-st ${c.status}`,
+          textContent: c.status === 'added' ? 'A' : c.status === 'deleted' ? 'D' : 'M' }),
+        el('span', { className: 'ai-file-name', title: c.path }, [el('b', { textContent: c.path.slice(c.path.lastIndexOf('/') + 1) }),
+        el('small', { textContent: c.path.includes('/') ? c.path.slice(0, c.path.lastIndexOf('/')) : '' })]),
+        el('small', { className: 'ai-file-count', textContent: `+${c.added} -${c.removed}` })])]);
     }));
     const c = t.changes.find((x) => x.path === file);
     const lines = (c.diff || '').split('\n').map((l) => el('div', { className: `ai-d ${l[0] === '+' ? 'add' : l[0] === '-' ? 'del' : l[0] === '@' ? 'hunk' : ''}`, textContent: l || ' ' }));

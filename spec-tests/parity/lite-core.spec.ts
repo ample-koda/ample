@@ -230,6 +230,7 @@ test('Reset Lite deletes the Lite data only: the Studio keys and the sign-in sta
   await useDemo(page, 'hello-melody');
   await page.evaluate(() => { localStorage.setItem('ample.studio.setting', 'keep'); sessionStorage.setItem('ample-remix.tab', 'x'); });
   const tokenBefore = await page.evaluate(() => Object.entries(sessionStorage).filter(([k]) => !k.startsWith('ample-remix.')));
+  await page.click('#rx-file-btn');
   await page.click('#lite-reset');
   await expect(page.locator('#lite-dialog')).toContainText('Studio, its projects, your sign-in');
   await page.click('#lite-dialog-ok');
@@ -286,6 +287,7 @@ test('a build shows its log step by step with a progress bar, and it can be canc
 });
 
 test('the note about unsealed components is not listed, and the list says why', async ({ page }) => {
+  test.setTimeout(120000);   // the ambient build may take up to 90 s on a slow machine, more than the 45 s default of a test
   await fresh(page);
   await useDemo(page, 'ambient');
   await page.click('#lite-build');
@@ -293,7 +295,9 @@ test('the note about unsealed components is not listed, and the list says why', 
   await expect(page.locator('#lite-problems .lite-hidden-note')).toContainText('not listed');
   await expect(page.locator('#lite-problems .lite-hidden-note')).toContainText('sealing is for components that are shared');
   await expect(page.locator('#lite-problems')).not.toContainText('is not sealed');
-  await expect(page.locator('#lite-problem-count')).toHaveText('none');
+  // the demo is an ample 1 song: the note that it can be migrated (AMP1133) is listed, and nothing else
+  await expect(page.locator('#lite-problem-count')).toHaveText('1 note');
+  await expect(page.locator('#lite-problems')).toContainText('AMP1133');
 });
 
 test('completion right after typing, hover and ctrl+click to a definition work in a song', async ({ page }) => {
@@ -363,6 +367,7 @@ test('ctrl+click on the type of a component instance opens the file of that comp
 test('the notes of a clip are edited on a roll: add, undo, delete, and the song text follows', async ({ page }) => {
   await fresh(page);
   await useDemo(page, 'delay-llama');
+  await expect(page.locator('#lite-editor .cm-content')).toContainText('notes 1:0:2:57:92');   // the demo text is in the editor before the note editor reads it
   await page.click('#lite-notes');
   await expect(page.locator('#lite-roll')).toBeVisible();
   await expect(page.locator('#lite-roll-info')).toHaveText(/^13 notes/);
@@ -422,6 +427,7 @@ test('ctrl+click on the notes line of a clip opens the note editor on that clip,
 test('the note editor selects several notes, duplicates them and sets a velocity', async ({ page }) => {
   await fresh(page);
   await useDemo(page, 'delay-llama');
+  await expect(page.locator('#lite-editor .cm-content')).toContainText('notes 1:0:2:57:92');   // the demo text is in the editor before the note editor reads it
   await page.click('#lite-notes');
   await expect(page.locator('#lite-roll-info')).toHaveText(/^13 notes/);
   await page.locator('#lite-roll-canvas').click({ position: { x: 120, y: 4 } });   // the bar ruler: focus only (a click on the grid adds a note)
@@ -588,7 +594,7 @@ test('a build sends only what the server does not have: demo files never, an own
   await page.click('#lite-build');
   await expect(page.locator('#lite-log')).toContainText('Sending 1 of', { timeout: 60000 });
   await expect(page.locator('#lite-output-info')).toContainText('seconds', { timeout: 60000 });
-  // ... and the next build with the same text sends nothing (the button says Play from start now: Ctrl+Enter builds again)
+  // ... and the next build with the same text sends nothing (the button says Build now: Ctrl+Enter builds again)
   await expect(page.locator('#lite-build')).not.toHaveText('Building...');
   await page.keyboard.press('Control+Enter');
   await expect(page.locator('#lite-log')).toContainText('Sending 0 of', { timeout: 60000 });
@@ -597,41 +603,37 @@ test('a build sends only what the server does not have: demo files never, an own
   expect(bodies[2]).toBeLessThan(5000);
 });
 
-test('the main button follows the sound: Play from start or Stop after a build, and Build & play again at any change', async ({ page }) => {
+test('the build button follows the build: Build after a build, Build & play again at any change; Play, Pause and Stop are their own buttons', async ({ page }) => {
   await fresh(page);
-  const mode = () => page.locator('#lite-build').getAttribute('data-mode');
+  const audioTime = () => page.evaluate(() => (document.querySelector('#lite-output') as HTMLAudioElement).currentTime);
   await useDemo(page, 'hello-melody');
   await expect(page.locator('#lite-build')).toHaveText('Build & play');
   await page.click('#lite-build');
   await expect(page.locator('#lite-output-info')).toContainText('seconds', { timeout: 60000 });
-  await expect.poll(mode, { timeout: 10000 }).not.toBe('build');   // Stop while it plays, Play from start when the browser kept it from starting
-  await page.evaluate(() => (document.querySelector('#lite-output') as HTMLAudioElement).pause());
-  await expect(page.locator('#lite-build')).toContainText('Play from start');
-  await expect(page.locator('#lite-status')).toHaveText('Paused');   // paused by the player itself: the line says so
-  await page.click('#lite-build');   // plays again from the start
-  await expect(page.locator('#lite-build')).toContainText('Stop');
+  await expect(page.locator('#lite-build')).toHaveText('Build', { timeout: 10000 });
+  // a pause at 0 s says nothing (the same as Stop): wait until the player has moved
+  await expect.poll(audioTime, { timeout: 10000 }).toBeGreaterThan(0);
+  await page.click('#rx-play');   // pause
+  await expect(page.locator('#lite-status')).toHaveText('Paused');
+  await expect(page.locator('#lite-build')).toHaveText('Build');
+  await page.click('#rx-play');   // plays on
   await expect(page.locator('#lite-status')).toHaveText('Playing');
-  expect(await page.evaluate(() => (document.querySelector('#lite-output') as HTMLAudioElement).currentTime)).toBeLessThan(1.5);
-  await page.click('#lite-build');   // stops
-  await expect(page.locator('#lite-build')).toContainText('Play from start');
-  // looking at another file and back is not a change
-  await page.evaluate(() => (document.querySelector('#lite-output') as HTMLAudioElement).pause());
-  await expect(page.locator('#lite-build')).toContainText('Play from start');
+  await page.click('#lite-stop');
+  expect(await audioTime()).toBe(0);
+  await expect(page.locator('#lite-build')).toHaveText('Build');
   // the first edit makes it an old sound: Build & play again
   await typeAtEnd(page, '\n# my change\n');
   await expect(page.locator('#lite-build')).toHaveText('Build & play');
   // build again, then a new file is a change too
   await page.click('#lite-build');
-  await expect(page.locator('#lite-build')).not.toHaveText('Build & play', { timeout: 60000 });
-  await page.evaluate(() => (document.querySelector('#lite-output') as HTMLAudioElement).pause());
-  await expect(page.locator('#lite-build')).toContainText('Play from start');
+  await expect(page.locator('#lite-build')).toHaveText('Build', { timeout: 60000 });
   await page.click('#lite-new-file');
   await page.locator('#lite-dialog input').fill('extra.txt');
   await page.click('#lite-dialog-ok');
   await expect(page.locator('#lite-build')).toHaveText('Build & play');
   // another demo is a change as well
   await page.click('#lite-build');
-  await expect(page.locator('#lite-build')).not.toHaveText('Build & play', { timeout: 60000 });
+  await expect(page.locator('#lite-build')).toHaveText('Build', { timeout: 60000 });
   await useDemo(page, 'chords-bass');
   await expect(page.locator('#lite-build')).toHaveText('Build & play');
 });
@@ -733,6 +735,7 @@ test('the demo Cars passing the music builds: rain and a car make a control that
 test('Tab indents the lines you selected by one step each time, and Shift+Tab takes a step back', async ({ page }) => {
   await fresh(page);
   await useDemo(page, 'hello-melody');
+  await expect(page.locator('#lite-editor .cm-content')).toContainText('hello melody');   // typed after the demo text, not before it
   await typeAtEnd(page, '\nalpha\nbeta');
   await page.keyboard.press('Shift+ArrowUp');   // beta and alpha are selected
   const text = () => page.locator('#lite-editor .cm-content').innerText();

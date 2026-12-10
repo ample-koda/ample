@@ -1,4 +1,6 @@
 import { barBeats } from './meter.mjs';
+import { CURVE_LANES, parseCurve } from './note-curves.mjs';
+import { isNoteLine, toEntry } from './note-lines.mjs';
 const MAX_NOTES = 100_000;
 const MAX_TEXT = 4_000_000;
 const REQUIRED = ['bar', 'start', 'length', 'pitch', 'velocity'];
@@ -12,14 +14,20 @@ function timeValue(value, ppq) {
   return Number.isSafeInteger(ticks) ? ticks : null;
 }
 
-const EXT_RANGES = { pan: [-100, 100], fine: [-100, 100], rel: [0, 5000], cut: [0, 100], slide: [0, 1], port: [0, 2000], tie: [0, 2_000_000] };
+const EXT_RANGES = {
+  pan: [-100, 100], fine: [-100, 100], rel: [0, 5000], cut: [0, 100], slide: [0, 1], port: [0, 2000], tie: [0, 2_000_000],
+  x: [0, 100], y: [0, 100], pressure: [0, 100], timbre: [0, 100], gain: [-240, 120],
+};
 
 /** Validates the `;key=value` pairs after a note entry (PR06); a known key outside its range fails, an unknown key only needs a valid integer. */
 function validExtensions(text) {
   let hasTie = false;
   for (const pair of text.split(';')) {
+    const curve = /^([a-z]+)=(auto\([-0-9.:,]{1,250}\))$/.exec(pair), lane = curve && CURVE_LANES.find((l) => l.key === curve[1]);
+    if (lane) { if (!parseCurve(curve[2], lane.min, lane.max)) return false; continue; }
     const m = /^([a-z]+)=(-?\d+)$/.exec(pair);
     if (!m) return false;
+    if (CURVE_LANES.some((l) => l.key === m[1])) return false;
     const range = EXT_RANGES[m[1]];
     if (range && (Number(m[2]) < range[0] || Number(m[2]) > range[1])) return false;
     if (m[1] === 'tie') { if (hasTie) return false; hasTie = true; }
@@ -77,7 +85,11 @@ export function compactMidiNotes(source, ppq) {
     if (!fields) {
       if (line === 'note {') fields = new Map();
       else if (line === '}') closed = true;
-      else return null;
+      else if (isNoteLine(line) && toEntry(line) !== null) {
+        // a note on one line (ample 2, note-lines.mjs); the parser refuses it in an older song
+        notes.push(toEntry(line));
+        if (notes.length > MAX_NOTES) return null;
+      } else return null;
       continue;
     }
     if (line === '}') {

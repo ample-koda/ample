@@ -102,6 +102,7 @@ test('a flite speech block builds in the browser and gives audio', async ({ page
 test('Listen in Remix lights the word that the flite voice speaks', async ({ page }) => {
   await openWithSong(page);
   await page.click('#lite-listen-play');
+  await page.click('#rx-play');   // Listen is on: Play starts the loop
   await expect(page.locator('#lite-listen-status')).toContainText('hearing build', { timeout: 60000 });
   const seen = new Set<string>();
   await expect.poll(async () => {
@@ -125,6 +126,7 @@ test('words mode builds in the browser, gives audio, and Listen lights the words
   expect(duration).toBeGreaterThan(1);
 
   await page.click('#lite-listen-play');
+  await page.click('#rx-play');   // Listen is on: Play starts the loop
   await expect(page.locator('#lite-listen-status')).toContainText('hearing build', { timeout: 60000 });
   const seen = new Set<string>();
   await expect.poll(async () => {

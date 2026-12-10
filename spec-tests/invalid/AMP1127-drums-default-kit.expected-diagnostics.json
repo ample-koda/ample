@@ -1,0 +1,10 @@
+[
+  {
+    "code": "AMP1127",
+    "severity": "info",
+    "line": 3,
+    "col": 1,
+    "endCol": 6,
+    "message": "Default kit: ample-circuit. AMPLE 0.1.32 and ample 1 songs play kit ample-legacy-v0.1.32 when they name no kit."
+  }
+]

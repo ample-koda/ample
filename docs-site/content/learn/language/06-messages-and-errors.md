@@ -31,7 +31,7 @@ A `catch` handles `throw`, a failed `require` and errors that depend on values (
 Use `require` for input a caller can fix, `assert` for a bug, `throw` for an error with its own kind and data, and `fail` to stop on purpose.
 
 {{amplet A helper that raises its own error, and one that handles it}}
-composition "Messages and errors" { ample 1  tempo 100  master-seed 20261017 }
+composition "Messages and errors" { ample 2  tempo 100  master-seed 20261017 }
 settings { logging.level info  diagnostics.assertions on }
 
 error UnknownShapeError extends Error { String shape }
@@ -66,12 +66,14 @@ midi-clip line at 1 for 1 {
 }
 
 synth voice at 1 for 1 {
+  ties ample-legacy-v0.1.32
   wave triangle
   gain -12 dB
   from line.notes -> notes
 }
 
 master out {
+  tail off
   from voice.audio -> audio
 }
 {{/amplet}}

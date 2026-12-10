@@ -1,21 +1,23 @@
 import { test, expect } from '@playwright/test';
 import { freshServer, openApp } from '../../web/tests/support';
 
-// Plan local-preview 3.3: the live synth worklet plays the notes with the voice of the render (synth-core.mjs): sample-equal.
+// Plan local-preview 3.3: the live synth worklet plays the notes with the voice of the render (synth-one.mjs, the server's integers): sample-equal.
 freshServer();
 test('the synth worklet gives the samples of the render core', async ({ page }) => {
   await openApp(page, { reset: false });
   const r = await page.evaluate(async () => {
-    const core = await import('/lib/synth-core.mjs');
+    const core = await import('/lib/synth-core.mjs'), one = await import('/lib/synth-one.mjs');
     const rate = 48000, frames = rate * 2, params = { wave: 'saw', detune: '10', cutoff: '4000 Hz', attack: '5 ms', release: '120 ms' };
     const list = [{ start: 4800, pitch: 60, velocity: 100, held: 24000, pan: 0, fine: 0 }, { start: 30000, pitch: 67, velocity: 80, held: 9600, pan: -40, fine: 20 }, { start: 31000, pitch: 72, velocity: 127, held: 12000, pan: 60, fine: 0 }];
-    // the render core, note by note
-    const left = new Float32Array(frames), right = new Float32Array(frames), settings = core.synthSettings(params, rate);
-    for (const n of list) { const v = new core.SynthVoice(settings, n); v.process(left, right, n.start, Math.min(frames, n.start + v.length)); }
+    // the render core, note by note: integer sums of a stereo take (two notes are panned), then the block's filter and the clip
+    const sumL = new Float64Array(frames), sumR = new Float64Array(frames), left = new Float32Array(frames), right = new Float32Array(frames);
+    const settings = core.synthSettings(params, rate);
+    for (const n of list) { const v = new core.SynthVoice(settings, n); v.process(sumL, sumR, n.start, Math.min(frames, n.start + v.length), true); }
+    new one.SynthOneOutput(settings).finish(sumL, sumR, left, right, frames);
     // the worklet
     const context = new OfflineAudioContext(2, frames, rate); await context.audioWorklet.addModule('/lib/synth-worklet.mjs');
     const node = new AudioWorkletNode(context, 'ample-synth', { numberOfInputs: 0, outputChannelCount: [2] }); node.connect(context.destination);
-    node.port.postMessage({ type: 'settings', params });
+    node.port.postMessage({ type: 'settings', params, stereo: true });
     for (const n of list) node.port.postMessage({ type: 'on', at: n.start / rate, pitch: n.pitch, velocity: n.velocity, duration: n.held / rate, pan: n.pan, fine: n.fine });
     context.suspend(0).then(async () => { await new Promise((resolve) => setTimeout(resolve, 150)); context.resume(); });
     const out = await context.startRendering();
@@ -24,7 +26,7 @@ test('the synth worklet gives the samples of the render core', async ({ page }) 
     return { worst, energy };
   });
   expect(r.energy).toBeGreaterThan(1);
-  expect(r.worst).toBeLessThan(1e-6);   // float32 output of a float64 core
+  expect(r.worst).toBe(0);   // the same integers, divided by 32768
 });
 
 test('a worklet with more than sixteen notes steals the oldest', async ({ page }) => {

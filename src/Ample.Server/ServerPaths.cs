@@ -28,7 +28,7 @@ internal static class ServerPaths
 
         string full = Path.GetFullPath(text);
         string[] parts = full.Replace('\\', '/').Split('/', StringSplitOptions.RemoveEmptyEntries);
-        if (parts.Any(part => part.TrimEnd(' ', '.').Equals(".ample", StringComparison.OrdinalIgnoreCase) || ProjectPath.IsShortAliasOfPrivate(part)))
+        if (ProjectPath.IsPrivate(string.Join('/', parts), anyDepth: true))
         {
             throw new AmpleException("AMP5285", $"The {what} is in a private .ample folder.");
         }

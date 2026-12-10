@@ -6,20 +6,74 @@
 <title>AMPLE Remix</title>
 <link rel="stylesheet" href="/styles/tokens.css">
 <link rel="stylesheet" href="/remix/lite.css">
+<link rel="stylesheet" href="/remix/studio.css">
 </head>
-<body>
+<body class="rx">
 <header id="lite-bar">
-  <strong class="lite-brand">AMPLE <span>Remix</span></strong>
-  <label class="lite-project"><span class="sr">Project</span><select id="lite-projects" aria-label="Project"></select></label>
-  <button id="lite-new-project" type="button" title="A new, empty project">New project</button>
-  <button id="lite-demos-btn" type="button" title="Start from one of the built-in demos">Demos</button>
-  <span class="lite-gap"></span>
-  <span id="lite-status" role="status" aria-live="polite"></span>
-  <button id="lite-build" type="button" class="primary" title="Build the song and play it (Ctrl+Enter)">Build &amp; play</button>
-  <button id="lite-cancel" type="button" class="danger" title="Cancel the build that is running" hidden>Cancel build</button>
-  <button id="lite-stop" type="button" title="Stop the sound" disabled>Stop</button>
-  <div id="lite-export-wrap" class="lite-export">
-    <button id="lite-export-btn" type="button" aria-haspopup="menu" aria-expanded="false" aria-controls="lite-export-menu" title="Export the song: the sound, or the song as AMPLE code">Export as <span aria-hidden="true">▾</span></button>
+  <div class="rx-menu" id="rx-logo-wrap">
+    <button
+      id="rx-logo" type="button" class="rx-mi rx-logo" aria-haspopup="menu" aria-expanded="false" aria-controls="rx-logo-menu"
+      aria-label="AMPLE Remix menu" data-hint="Theme, docs and problem reports">
+      <svg width="30" height="28" viewBox="52 22 184 190" aria-hidden="true">
+          <defs>
+          <linearGradient id="rx-neon" x1="0" y1="0" x2="1" y2="0">
+          <stop offset="0" stop-color="#2de2ff"/>
+          <stop offset="1" stop-color="#ff4fd8"/>
+          </linearGradient>
+          </defs>
+          <path d="M68 196 L128 58 L188 196" fill="none" stroke="url(#rx-neon)" stroke-width="26" stroke-linecap="round" stroke-linejoin="round"/>
+          <path d="M92 152 q9 -26 18 0 t18 0 t18 0 t18 0" fill="none" stroke="#ffffff" stroke-width="14" stroke-linecap="round" stroke-linejoin="round"/>
+          <g>
+          <ellipse cx="196" cy="76" rx="14" ry="10" fill="#19e3c8" transform="rotate(-20 196 76)"/>
+          <path d="M207 73 V32 q16 5 22 23" fill="none" stroke="#19e3c8" stroke-width="9" stroke-linecap="round" stroke-linejoin="round"/>
+          </g>
+          </svg>
+      <span class="rx-logo-name">Remix</span>
+    </button>
+    <div id="rx-logo-menu" class="rx-drop" role="menu" hidden>
+      <button type="button" role="menuitem" data-theme-pick="neon"><span class="rx-mark" aria-hidden="true"></span><span>Theme: Neon</span></button>
+      <button type="button" role="menuitem" data-theme-pick="dark"><span class="rx-mark" aria-hidden="true"></span><span>Theme: Dark</span></button>
+      <div class="rx-sep" role="separator"></div>
+      <a role="menuitem" href="https://ample-koda.dev/" target="_blank" rel="noopener"><span class="rx-mark" aria-hidden="true"></span><span>Docs</span></a>
+      <a role="menuitem" class="rx-report" href="#" hidden><span class="rx-mark" aria-hidden="true"></span><span>Report a problem</span></a>
+    </div>
+  </div>
+  <div class="rx-menu">
+    <button
+      id="rx-file-btn" type="button" class="rx-mi" aria-haspopup="menu" aria-expanded="false" aria-controls="rx-file-menu"
+      data-hint="New project or file, download the project, reset">File</button>
+    <div id="rx-file-menu" class="rx-drop" role="menu" hidden>
+      <button id="lite-new-project" type="button" role="menuitem" title="A new, empty project"><span class="rx-mark" aria-hidden="true"></span><span>New project</span></button>
+      <button type="button" role="menuitem" class="rx-phone-only"
+        data-click="#lite-share" data-needs="#lite-share"
+        title="Share this song: a link that opens it for others"><span class="rx-mark" aria-hidden="true"></span><span>Share</span></button>
+      <button type="button" role="menuitem" data-click="#lite-new-file" title="A new file in this project"><span class="rx-mark" aria-hidden="true"></span><span>New file</span></button>
+      <button
+        type="button" role="menuitem" data-click="#lite-upload-label" title="Add sounds, SoundFonts, songs or a .zip from this device">
+          <span class="rx-mark" aria-hidden="true">
+          </span>
+          <span>Upload files</span>
+          </button>
+      <button
+        type="button" role="menuitem" data-click="#lite-export" title="Download the whole project as a .zip file">
+          <span class="rx-mark" aria-hidden="true">
+          </span>
+          <span>Download the project</span>
+          </button>
+      <div class="rx-sep" role="separator"></div>
+      <button
+        id="lite-reset" type="button" role="menuitem" class="danger" title="Delete everything that Remix keeps on this browser">
+          <span class="rx-mark" aria-hidden="true">
+          </span>
+          <span>Reset workspace</span>
+          </button>
+    </div>
+  </div>
+  <button id="lite-demos-btn" type="button" class="rx-mi" title="Start from one of the built-in demos">Demos</button>
+  <div id="lite-export-wrap" class="lite-export rx-menu">
+    <button
+      id="lite-export-btn" type="button" class="rx-mi" aria-haspopup="menu" aria-expanded="false" aria-controls="lite-export-menu"
+      title="Export the song: the sound, or the song as AMPLE code">Export <span aria-hidden="true">▾</span></button>
     <div id="lite-export-menu" class="lite-export-menu" role="menu" hidden>
       <a id="lite-download" role="menuitem" href="#" download="lite.wav" aria-disabled="true" hidden><b>WAV</b><small>lossless, exactly as it was built</small></a>
       <button id="lite-download-flac" role="menuitem" type="button" hidden><b>FLAC</b><small>lossless and smaller</small></button>
@@ -29,31 +83,173 @@
       <button id="lite-download-amplet" role="menuitem" type="button"><b>AMPLET</b><small>the song as AMPLE code, to keep or share</small></button>
     </div>
   </div>
-  <button id="lite-share" type="button" hidden title="Share this song: a link that opens it for others">Share</button>
-  <button id="lite-reset" type="button" class="danger" title="Delete everything that Remix keeps on this browser">Reset workspace</button>
-  <div id="lite-menu-wrap" class="lite-export lite-phone-only">
-    <button id="lite-menu-btn" type="button" aria-haspopup="menu" aria-expanded="false" aria-controls="lite-menu" aria-label="Menu" title="Menu"><svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M4 7h16M4 12h16M4 17h16"/></svg></button>
-    <div id="lite-menu" class="lite-export-menu" role="menu" hidden></div>
+  <div class="rx-menu">
+    <button id="rx-help-btn" type="button" class="rx-mi" aria-haspopup="menu" aria-expanded="false" aria-controls="rx-help-menu" data-hint="Docs and problem reports">Help</button>
+    <div id="rx-help-menu" class="rx-drop" role="menu" hidden>
+      <a role="menuitem" href="https://ample-koda.dev/" target="_blank" rel="noopener"><span class="rx-mark" aria-hidden="true"></span><span>Docs</span></a>
+      <a role="menuitem" class="rx-report" href="#" hidden><span class="rx-mark" aria-hidden="true"></span><span>Report a problem</span></a>
+    </div>
   </div>
-  <span id="lite-notice" role="status" hidden></span>
+  <label class="lite-project"><span class="sr">Project</span><select id="lite-projects" aria-label="Project"></select></label>
+  <button id="lite-share" type="button" class="rx-mi" hidden title="Share this song: a link that opens it for others">Share</button>
+  <button
+    id="rx-phone-menu" type="button" class="rx-mi rx-phone-menu" aria-expanded="false"
+    aria-label="Menu: File, Demos, Export, Help" title="File, Demos, Export, Help">&#8943;</button>
+  <span class="lite-gap"></span>
+  <span id="lite-status" role="status" aria-live="polite"></span>
+  <span id="lite-notice" class="rx-pill" role="status" hidden></span>
 </header>
+<section id="rx-transport" class="rx-bar" aria-label="Transport">
+  <div id="rx-hint" class="rx-well rx-hintpanel" aria-hidden="true">
+    <div id="rx-song" class="rx-song"></div>
+    <div id="rx-hintline" class="rx-hintline">Ready</div>
+  </div>
+  <div class="rx-zone rx-playzone">
+    <button
+      id="rx-play" type="button" class="rx-btn rx-play" aria-label="Play" data-hint="Build the song and play it (Ctrl+Enter)">
+        <svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true">
+        <path id="rx-play-icon" d="M8 5v14l11-7z"/>
+        </svg>
+        <span id="rx-play-label" class="rx-play-label">Build &amp; play</span>
+        </button>
+    <button
+      id="lite-stop" type="button" class="rx-btn rx-stop" aria-label="Stop" title="Stop the sound" disabled>
+        <svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true">
+        <path d="M6 6h12v12H6z"/>
+        </svg>
+        </button>
+    <div class="rx-well rx-segment"><button id="lite-build" type="button" class="primary" title="Build the song and play it (Ctrl+Enter)">Build &amp; play</button></div>
+    <button id="lite-cancel" type="button" class="danger" title="Cancel the build that is running" hidden>Cancel build</button>
+    <button
+      id="rx-vol-btn" type="button" class="rx-btn rx-vol-btn" aria-label="Volume" aria-expanded="false" aria-controls="rx-volzone" title="Volume">
+        <svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true" fill="none" stroke="currentColor"
+          stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 9v6h4l5 4V5L8 9z"/><path d="M16.5 8.5a5 5 0 0 1 0 7"/></svg>
+        </button>
+  </div>
+  <div id="rx-listenzone" class="rx-zone rx-listenzone" hidden>
+    <select id="rx-live" aria-label="Live preview" title="Live preview: the song loops and is built again when you stop typing (Ctrl+Shift+Space)">
+      <option value="off">Live: off</option><option value="song">Live: whole song</option><option value="bars">Live: bars</option>
+    </select>
+  </div>
+  <div class="rx-well rx-lcd" data-hint="Time in the sound, length, tempo and meter">
+    <span id="rx-time" class="rx-lcd-time">0:00.000</span>
+    <span id="rx-lcd-info" class="rx-lcd-info">of 0:00</span>
+  </div>
+  <div class="rx-zone rx-toggles" data-fold="toggles">
+    <button
+      id="rx-loop" type="button" class="rx-btn rx-icon" aria-label="Loop" aria-pressed="false" title="Loop: play the sound again and again">
+        <svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+        <path d="M4 12a6 6 0 0 1 6-6h8M15 3l3 3-3 3M20 12a6 6 0 0 1-6 6H6M9 21l-3-3 3-3"/>
+        </svg>
+        </button>
+    <button
+      id="rx-download" type="button" class="rx-btn rx-icon" aria-label="Download the sound" title="Download the sound as WAV" disabled>
+        <svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+        <path d="M12 4v11M7 10l5 5 5-5M5 20h14"/>
+        </svg>
+        </button>
+  </div>
+  <div id="rx-volzone" class="rx-zone rx-volzone" data-fold="meter">
+    <div class="rx-well rx-meter" aria-hidden="true"><div id="rx-meter-fill" class="rx-meter-fill"></div></div>
+    <input id="rx-vol" type="range" min="0" max="1" step="0.05" value="1" aria-label="Volume" title="Volume">
+    <button id="rx-mute" type="button" class="rx-sr" aria-label="Mute">Mute</button>
+  </div>
+  <span class="lite-gap"></span>
+  <div class="rx-zone rx-views" data-fold="views">
+    <button id="rx-view-notes" type="button" class="rx-btn rx-view" title="Edit the notes of a clip on a piano roll" disabled>Notes</button>
+  </div>
+  <div class="rx-menu rx-more" id="rx-more-wrap" hidden>
+    <button id="rx-more" type="button" class="rx-btn rx-icon" aria-haspopup="menu" aria-expanded="false" aria-controls="rx-more-menu" aria-label="More controls" title="More controls">&raquo;</button>
+    <div id="rx-more-menu" class="rx-drop rx-drop-right" role="menu" hidden></div>
+  </div>
+</section>
+<div id="rx-rangerow" class="rx-rangerow" aria-label="Bars of Live"></div>
+<section id="rx-wavestrip" class="rx-well rx-strip" aria-label="Sound">
+  <canvas id="rx-wave" class="rx-wave" role="slider" aria-label="Position in the sound" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0" tabindex="0"></canvas>
+  <span id="rx-wave-empty" class="rx-wave-empty" aria-hidden="true">No waveform</span>
+  <span id="rx-seek-bubble" class="rx-seek-bubble" aria-hidden="true" hidden></span>
+  <p id="lite-output-info" class="rx-strip-info">Nothing built yet.</p>
+</section>
 <main id="lite-main">
   <aside id="lite-files" aria-label="Files">
     <div class="lite-files-bar">
       <button id="lite-files-toggle" type="button" class="lite-icon lite-phone-only" title="Browse the files of the project" aria-label="Browse the files of the project" aria-expanded="false"><svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></svg></button>
       <button id="lite-new-file" type="button" class="lite-icon" title="New file" aria-label="New file"><svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z"/><path d="M14 3v5h5"/><path d="M12 12v6M9 15h6"/></svg></button>
-      <label class="button lite-icon" title="Upload files: (sounds, SoundFonts, songs) or a .zip from this device. You can also drop them on the page." aria-label="Upload files"><svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 16V5"/><path d="m7 9 5-5 5 5"/><path d="M5 19h14"/></svg><input id="lite-upload" type="file" multiple accept=".wav,.flac,.sf2,.sfz,.mid,.midi,.amplet,.amplec,.ampleseq,.txt,.md,.json,.zip,application/zip" hidden></label>
+      <label
+        id="lite-upload-label" class="button lite-icon"
+        title="Upload files: (sounds, SoundFonts, songs) or a .zip from this device. You can also drop them on the page." aria-label="Upload files">
+          <svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+          <path d="M12 16V5"/>
+          <path d="m7 9 5-5 5 5"/>
+          <path d="M5 19h14"/>
+          </svg>
+          <input id="lite-upload" type="file" multiple accept=".wav,.flac,.sf2,.sfz,.mid,.midi,.amplet,.amplec,.ampleseq,.txt,.md,.json,.zip,application/zip" hidden>
+          </label>
       <button id="lite-export" type="button" class="lite-icon" title="Download the whole project as a .zip file" aria-label="Download the project as a .zip file"><svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 8V6a2 2 0 0 1 2-2h12a2 2 0 0 1 2 2v2"/><path d="M4 8h16v10a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2z"/><path d="M12 11v5"/><path d="m9.5 13.5 2.5 2.5 2.5-2.5"/></svg></button>
+      <button id="rx-files-collapse" type="button" class="lite-icon rx-wide-only"
+        title="Hide files"
+        aria-label="Hide files"
+        aria-expanded="true"
+        aria-controls="lite-tree">
+        <svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+          <path d="m15 6-6 6 6 6"/>
+        </svg></button>
     </div>
     <button id="lite-files-close" type="button" class="lite-phone-only" aria-label="Close the file browser">Close</button>
+    <button id="rx-files-expand" type="button" class="rx-files-expand"
+      title="Show files"
+      aria-label="Show files"
+      aria-expanded="false"
+      aria-controls="lite-tree">
+      <svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+        <path d="m9 6 6 6-6 6"/>
+      </svg><span>Files</span></button>
+    <div id="rx-files-split" class="rx-wide-only" role="separator" aria-orientation="vertical" aria-label="Resize the files" title="Drag to resize, double-click to hide" tabindex="0"></div>
     <div id="lite-tree" role="tree"></div>
     <p id="lite-usage" class="lite-dim"></p>
   </aside>
   <section id="lite-work">
-    <div id="lite-filebar"><span id="lite-filename"></span><span id="lite-saved" class="lite-dim"></span><span class="lite-gap"></span>
-      <button id="lite-notes" type="button" class="lite-icon" hidden title="Edit the notes of a clip on a piano roll" aria-label="Edit the notes on a piano roll"><svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="5" width="18" height="14" rx="2"/><path d="M8 5v14M12 5v14M16 5v14"/><path d="M6.5 5v8M9.5 5v8M13.5 5v8M17.5 5v8" stroke-width="3"/></svg></button><button id="lite-rename" type="button" class="lite-icon" hidden title="Rename this file" aria-label="Rename this file"><svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 20h4L19 9l-4-4L4 16z"/><path d="m13.5 6.5 4 4"/></svg></button><button id="lite-delete" type="button" class="lite-icon lite-danger" hidden title="Delete this file" aria-label="Delete this file"><svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 7h16"/><path d="M9 7V4h6v3"/><path d="M6 7l1 13h10l1-13"/><path d="M10 11v6M14 11v6"/></svg></button><a id="lite-save-file" class="button lite-icon" href="#" hidden title="Save a copy of this file on this device" aria-label="Save a copy of this file"><svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 4v11"/><path d="m7 11 5 5 5-5"/><path d="M5 20h14"/></svg></a></div>
+    <div id="lite-filebar">
+      <button id="rx-files-btn" type="button" class="rx-compact-only rx-files-btn" aria-label="Browse the files of the project" title="Browse the files of the project" aria-expanded="false">Files</button>
+      <span id="lite-filename"></span>
+      <label class="rx-file-pick"><span class="sr">File</span><select id="rx-file-pick" aria-label="File"></select></label>
+      <span id="lite-saved" class="lite-dim"></span><span class="lite-gap"></span>
+      <label class="rx-wrap" title="Wrap long lines"><input id="rx-wrap" type="checkbox"> <span>Wrap lines</span></label>
+      <div class="rx-menu rx-file-more">
+        <button id="rx-file-more" type="button" class="rx-file-more-btn" aria-haspopup="menu" aria-expanded="false" aria-controls="rx-file-menu2" aria-label="File actions" title="File actions">&#8943;</button>
+        <div id="rx-file-menu2" class="rx-drop rx-drop-right" role="menu" hidden>
+          <button type="button" role="menuitem" data-click="#lite-notes" data-needs="#lite-notes"><span class="rx-mark" aria-hidden="true"></span><span>Piano roll</span></button>
+          <button type="button" role="menuitem" data-click="#lite-rename" data-needs="#lite-rename"><span class="rx-mark" aria-hidden="true"></span><span>Rename</span></button>
+          <button type="button" role="menuitem" data-click="#lite-save-file" data-needs="#lite-save-file"><span class="rx-mark" aria-hidden="true"></span><span>Download</span></button>
+          <button type="button" role="menuitem" class="danger" data-click="#lite-delete" data-needs="#lite-delete"><span class="rx-mark" aria-hidden="true"></span><span>Delete</span></button>
+          <div class="rx-sep" role="separator"></div>
+          <button id="rx-wrap-item" type="button" role="menuitemcheckbox" aria-checked="false"><span class="rx-mark" aria-hidden="true"></span><span>Wrap lines</span></button>
+          <button id="rx-lines-item" type="button" role="menuitemcheckbox" aria-checked="false"><span class="rx-mark" aria-hidden="true"></span><span>Line numbers</span></button>
+        </div>
+      </div>
+
+      <button id="lite-notes" type="button" class="lite-named" hidden
+        title="Edit the notes of a clip on a piano roll" aria-label="Edit the notes on a piano roll">
+        <svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true" fill="none" stroke="currentColor"
+          stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="5" width="18" height="14" rx="2"/><path d="M8 5v14M12 5v14M16 5v14"/></svg>
+        <span>Piano roll</span></button>
+      <button id="lite-rename" type="button" class="lite-named" hidden
+        title="Rename this file" aria-label="Rename this file">
+        <svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true" fill="none" stroke="currentColor"
+          stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 20h4L19 9l-4-4L4 16z"/><path d="m13.5 6.5 4 4"/></svg>
+        <span>Rename</span></button>
+      <a id="lite-save-file" class="button lite-named" href="#" hidden
+        title="Save a copy of this file on this device" aria-label="Save a copy of this file">
+        <svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true" fill="none" stroke="currentColor"
+          stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 4v11"/><path d="m7 11 5 5 5-5"/><path d="M5 20h14"/></svg>
+        <span>Download</span></a>
+      <button id="lite-delete" type="button" class="lite-named lite-danger" hidden
+        title="Delete this file" aria-label="Delete this file">
+        <svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true" fill="none" stroke="currentColor"
+          stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 7h16"/><path d="M9 7V4h6v3"/><path d="M6 7l1 13h10l1-13"/></svg>
+        <span>Delete</span></button></div>
     <div id="lite-listen" class="lite-listenbar" hidden>
-      <button id="lite-listen-play" type="button" aria-pressed="false" title="Listen while you edit (Ctrl+Shift+Space): the song loops and is built again when you stop typing">&#9654; Listen</button>
+      <button id="lite-listen-play" type="button" aria-pressed="false" title="Listen while editing (Ctrl+Shift+Space)">&#9654; Listen</button>
       <select id="lite-listen-target" aria-label="What to listen to"><option value="song">Whole song</option><option value="bars">Bars</option></select>
       <span id="lite-listen-range" hidden>bars <input id="lite-listen-first" type="number" min="1" step="1" aria-label="First bar"> to <input id="lite-listen-last" type="number" min="1" step="1" aria-label="Last bar"></span>
       <span id="lite-listen-status" role="status" aria-live="off" class="lite-dim"></span>
@@ -65,12 +261,20 @@
   </section>
 </main>
 <footer id="lite-foot">
+  <div id="rx-split" role="separator" aria-orientation="horizontal" aria-label="Resize the panel" title="Drag to resize the panel, double-click for the default" tabindex="0"></div>
   <section id="lite-console">
     <div class="lite-tabs" role="tablist" aria-label="Problems and build log">
       <button type="button" role="tab" id="lite-tab-problems" aria-selected="false" aria-controls="lite-problems-pane">Problems <span id="lite-problem-count" class="lite-dim"></span></button>
       <button type="button" role="tab" id="lite-tab-log" aria-selected="true" aria-controls="lite-log-pane">Build log <progress id="lite-progress" max="1" value="0" hidden></progress></button>
       <button type="button" role="tab" id="lite-tab-songlog" aria-selected="false" aria-controls="lite-songlog-pane">Song log <span id="lite-songlog-count" class="lite-dim"></span></button>
     </div>
+    <button id="rx-foot-collapse" type="button" class="lite-icon rx-wide-only"
+      title="Hide the panel"
+      aria-label="Collapse"
+      aria-expanded="true">
+      <svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+        <path d="m6 9 6 6 6-6"/>
+      </svg></button>
     <div id="lite-problems-pane" role="tabpanel" aria-labelledby="lite-tab-problems" hidden><ul id="lite-problems" aria-label="Problems"></ul></div>
     <div id="lite-log-pane" role="tabpanel" aria-labelledby="lite-tab-log"><div id="lite-log" role="log" aria-live="off" aria-label="Build log"></div></div>
     <div id="lite-songlog-pane" role="tabpanel" aria-labelledby="lite-tab-songlog" hidden>
@@ -83,7 +287,7 @@
       <div id="lite-songlog" role="log" aria-live="off" aria-label="Song log"></div>
     </div>
   </section>
-  <section id="lite-output-pane"><h2>Output</h2><audio id="lite-output" controls preload="auto"></audio><p id="lite-output-info" class="lite-dim">Nothing built yet.</p></section>
+  <audio id="lite-output" preload="auto" hidden></audio>
 </footer>
 
 <dialog id="lite-dialog"><form method="dialog" id="lite-dialog-form"><h2 id="lite-dialog-title"></h2><div id="lite-dialog-body"></div>
@@ -240,8 +444,8 @@
     <button id="lite-roll-loopclear" type="button" disabled title="Remove the looped region (drag in the ruler to make one)">Clear loop</button>
     <button id="lite-roll-delete" type="button" class="danger" disabled title="Delete (Delete)">Delete</button>
     <span class="lite-roll-sep"></span>
-    <button id="lite-roll-oct-down" type="button" disabled title="Octave down (Shift+Down)">−12</button>
-    <button id="lite-roll-down" type="button" disabled title="Semitone down (Down)">−1</button>
+    <button id="lite-roll-oct-down" type="button" disabled title="Octave down (Shift+Down)">-12</button>
+    <button id="lite-roll-down" type="button" disabled title="Semitone down (Down)">-1</button>
     <button id="lite-roll-up" type="button" disabled title="Semitone up (Up)">+1</button>
     <button id="lite-roll-oct-up" type="button" disabled title="Octave up (Shift+Up)">+12</button>
     <span class="lite-dim lite-roll-help">Click adds a note, drag moves, the right end resizes, drag on empty space selects (Shift adds), arrows nudge, Ctrl+wheel zooms, click a key to hear it. Click the ruler to put the playhead there (drag its handle to move it) and drag in the ruler to loop a region. Play is a simple tone; Build &amp; play makes the real sound.</span>
@@ -251,6 +455,13 @@
 </dialog>
 
 <div id="lite-toasts" role="alert"></div>
+<div id="rx-keys" class="rx-keys" role="toolbar" aria-label="Editing keys" hidden>
+  <button type="button" data-key="suggest">Suggest</button>
+  <button type="button" data-key="tab">Tab</button>
+  <button type="button" data-key="braces" aria-label="Insert braces">{ }</button>
+  <button type="button" data-key="quotes" aria-label="Insert quotes">"</button>
+  <button type="button" data-key="undo">Undo</button>
+</div>
 <script type="module" src="/remix/lite.js"></script>
 </body>
 </html>

@@ -25,6 +25,14 @@ The small label next to it tells you what you are hearing: the song, a block, or
 
 While the song plays, the Blocks view lights up: the blocks you can hear glow in neon and the lines between them carry the signal, from output to input. The look of a block shows what it does: drums hit with the beat, a bass swells, notes flicker, a filter sweeps, a delay or a reverb sends out rings, a compressor squashes, a mixer merges and the master glows. A block that is quiet for a moment dims, and a louder block glows harder; the playhead in the waveform of each lit block runs along with the song at the place its own take holds. The lights show only while what you hear is the song as it is now: edit a block and they go out. The **Lights** button next to **Map** switches them off and on.
 
+### The Visualiser
+
+Serendipity (the desktop app) can show the song as moving light in a window of its own: **Play > Visualiser**, or Ctrl+Shift+Y. It follows whatever plays and uses the sound of each stem (the sounds that go into the mixer), so every stem has its own colour from the theme. Because the song is already built, it also looks about a second ahead: a ring closes in just before a hit, small lights fly in and arrive exactly when you hear the note, a glow swells before a big moment, and the colour of the next section comes in during the last beat before it. When only live sound is available (Pulse without built takes) it reacts to the sound as it comes, without looking ahead.
+
+The arrow keys or a click change the scene (a radial spectrum, a stem constellation, a ribbon and a tunnel); one scene flows into the next, and while a song plays the change lands on a beat. A turns on the automatic change at the start of each section. F11 or a double click make the window full screen, and Esc brings it back.
+
+There is also an experimental way to play without building the whole song first, described in Pulse and its modes. A standard release does not have it.
+
 ## Stop
 
 There is one **Stop** button. While a build is running it says **Cancel build** and cancels it: the blocks that were already finished are kept. Otherwise it stops the sound.

@@ -35,7 +35,7 @@ namespace Ample.Setup
         private readonly string hubPath;
         private readonly bool hubPresent;
         private readonly bool webPresent;      // the web studio (the web folder next to this setup): without it there is nothing to sign in to and nothing for AMPLE to serve
-        private readonly bool nativePresent;    // the Windows studio (Stairway, Ample.Stairway.exe next to this setup)
+        private readonly bool nativePresent;    // the Windows studio (Serendipity, Ample.Serendipity.exe next to this setup)
         private readonly string home;
         private readonly bool hasCredentials;
         private readonly bool loginOn;
@@ -61,7 +61,7 @@ namespace Ample.Setup
         private readonly List<CheckBox> fixBoxes = new List<CheckBox>();
         private readonly CheckBox startAmple = new CheckBox();
         private readonly RadioButton openInBrowser = new RadioButton();     // with both studios installed: where "open the studio" opens it
-        private readonly RadioButton openInStairway = new RadioButton();
+        private readonly RadioButton openInSerendipity = new RadioButton();
         private readonly CheckBox startHub = new CheckBox();
         private readonly Label stepLabel = new Label();
         private readonly ProgressBar stepBar = new ProgressBar();
@@ -85,14 +85,14 @@ namespace Ample.Setup
         {
             this.mode = mode;
             installFolder = Path.GetFullPath(AppDomain.CurrentDomain.BaseDirectory).TrimEnd(Path.DirectorySeparatorChar);   // Ample.Setup.exe sits next to ample.exe
-            // the runtime bundle (the folder runtime next to the programs, made by "ample packs install dotnet-runtime") is searched by Stairway and the hub before the installed .NET
+            // the runtime bundle (the folder runtime next to the programs, made by "ample packs install dotnet-runtime") is searched by Serendipity and the hub before the installed .NET
             bundlePresent = File.Exists(Path.Combine(installFolder, "runtime", "bundle.json"));
             globalRuntimeOk = runtimeOk;
             this.runtimeOk = runtimeOk || bundlePresent;
             ample = Path.Combine(installFolder, "ample.exe");
             hubPath = Path.Combine(installFolder, "hub", "Ample.Hub.exe");
             hubPresent = File.Exists(hubPath);
-            nativePresent = File.Exists(Path.Combine(installFolder, "Ample.Stairway.exe"));
+            nativePresent = File.Exists(Path.Combine(installFolder, "Ample.Serendipity.exe"));
             webPresent = Directory.Exists(Path.Combine(installFolder, "web")) || !nativePresent;   // no Windows studio: it is the web side as it always was (also a folder without a web folder)
             home =Environment.GetEnvironmentVariable("AMPLE_HOME");
             if (string.IsNullOrEmpty(home)) home = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "ample");
@@ -248,19 +248,19 @@ namespace Ample.Setup
         private Control ActionsPage()
         {
             Panel p = new Panel();
-            // with both studios the person chooses where the studio opens: Stairway when it can run (it needs no server), else the browser
+            // with both studios the person chooses where the studio opens: Serendipity when it can run (it needs no server), else the browser
             bool both = webPresent && nativePresent;
             int shift = both ? 30 : 0;
             startAmple.Checked = true; startAmple.AutoSize = true; startAmple.ForeColor = Ink; startAmple.Location = new Point(0, 8);
             if (both)
             {
-                openInBrowser.Text = "in the browser (the web studio)"; openInStairway.Text = "in Stairway (the Windows studio)";
-                foreach (RadioButton radio in new[] { openInBrowser, openInStairway }) { radio.AutoSize = true; radio.ForeColor = Ink; }
-                openInBrowser.Location = new Point(26, 32); openInStairway.Location = new Point(250, 32);
-                openInStairway.AutoCheck = runtimeOk;   // Stairway cannot start without the .NET runtime: shown, not offered (the note below says what to do); a disabled box would be unreadable
-                openInStairway.Checked = runtimeOk; openInBrowser.Checked = !runtimeOk;
-                openInStairway.CheckedChanged += (sender, e) => SetStartText();
-                p.Controls.Add(openInBrowser); p.Controls.Add(openInStairway);
+                openInBrowser.Text = "in the browser (the web studio)"; openInSerendipity.Text = "in AMPLE Serendipity (the Windows studio)";
+                foreach (RadioButton radio in new[] { openInBrowser, openInSerendipity }) { radio.AutoSize = true; radio.ForeColor = Ink; }
+                openInBrowser.Location = new Point(26, 32); openInSerendipity.Location = new Point(250, 32);
+                openInSerendipity.AutoCheck = runtimeOk;   // Serendipity cannot start without the .NET runtime: shown, not offered (the note below says what to do); a disabled box would be unreadable
+                openInSerendipity.Checked = runtimeOk; openInBrowser.Checked = !runtimeOk;
+                openInSerendipity.CheckedChanged += (sender, e) => SetStartText();
+                p.Controls.Add(openInBrowser); p.Controls.Add(openInSerendipity);
             }
 
             SetStartText();
@@ -288,9 +288,9 @@ namespace Ample.Setup
                 p.Controls.Add(new Label
                 {
                     AutoSize = false, Size = new Size(520, 60), Location = new Point(0, (webPresent ? 120 : 76) + shift), ForeColor = Warn,
-                    Text = "The Windows studio (Stairway) needs the .NET 9 Desktop Runtime, which is not installed. The check on the previous page can install it "
+                    Text = "AMPLE Serendipity (the Windows studio) needs the .NET 9 Desktop Runtime, which is not installed. The check on the previous page can install it "
                         + "for all users (that asks for administrator permission) or download the runtime bundle (no administrator permission); "
-                        + "then start Stairway from the Start menu.",
+                        + "then start AMPLE Serendipity from the Start menu.",
                 });
             return p;
         }
@@ -298,8 +298,8 @@ namespace Ample.Setup
         // the words of the "open the studio" box: they follow where the person chose to open it
         private void SetStartText()
         {
-            bool stairway = nativePresent && (!webPresent || openInStairway.Checked);
-            startAmple.Text = stairway ? "Open the Windows studio (Stairway)"
+            bool serendipity = nativePresent && (!webPresent || openInSerendipity.Checked);
+            startAmple.Text = serendipity ? "Open AMPLE Serendipity (the Windows studio)"
                 : mode == "fresh" ? "Start AMPLE and open the studio"
                 : mode == "update" ? "Apply the update to the running AMPLE and open the studio"
                 : "Restart AMPLE so the changes apply, and open the studio";
@@ -376,7 +376,7 @@ namespace Ample.Setup
             cancel.Text = "Stop"; running = true; stopRequested = false; runCancel = new System.Threading.CancellationTokenSource();
             string choice = Choice, name = user.Text.Trim(), secret = password.Text;
             bool doAmple = startAmple.Checked, doHub = startHub.Checked && runtimeOk && hubPresent;
-            StartPlan plan = StartPlan.For(webPresent, nativePresent, openInStairway.Checked, doAmple, mode);
+            StartPlan plan = StartPlan.For(webPresent, nativePresent, openInSerendipity.Checked, doAmple, mode);
             List<Fix> fixes = SelectedFixes;
             fixes.AddRange(PackFixes());
             await Task.Run(() => RunSteps(choice, name, secret, fixes, doAmple, doHub, plan));
@@ -497,12 +497,12 @@ namespace Ample.Setup
             return list;
         }
 
-        // The runtime the tray hub and Stairway need. Missing: two ways to get it, pick one (the installed runtime needs administrator permission; the bundle does not and
+        // The runtime the tray hub and Serendipity need. Missing: two ways to get it, pick one (the installed runtime needs administrator permission; the bundle does not and
         // lives in a folder next to the programs). Installed and a bundle too: the bundle is used first, so offer to update it or to remove it.
         private List<Finding> RuntimeFindings()
         {
             List<Finding> rows = new List<Finding>();
-            string who = hubPresent && nativePresent ? "the tray hub and the Windows studio (Stairway)" : nativePresent ? "the Windows studio (Stairway)" : "the tray hub";
+            string who = hubPresent && nativePresent ? "the tray hub and AMPLE Serendipity (the Windows studio)" : nativePresent ? "AMPLE Serendipity (the Windows studio)" : "the tray hub";
             if (!globalRuntimeOk && !bundlePresent)
             {
                 rows.Add(new Finding
@@ -554,11 +554,12 @@ namespace Ample.Setup
                 if (other != ticked && IsRuntimeFix((Fix)other.Tag)) other.Checked = false;
         }
 
-        // Finish: no runtime and none chosen means Stairway and the hub will not start; the person may still go on, or go back
+        // Finish: no runtime and none chosen means Serendipity and the hub will not start; the person may still go on, or go back
         private bool ConfirmNoRuntime()
         {
             if ((!hubPresent && !nativePresent) || runtimeOk || SelectedFixes.Any(IsRuntimeFix)) return true;
-            string who = hubPresent && nativePresent ? "The tray hub and the Windows studio (Stairway) cannot" : nativePresent ? "The Windows studio (Stairway) cannot" : "The tray hub cannot";
+            const string native = "AMPLE Serendipity (the Windows studio)";
+            string who = hubPresent && nativePresent ? $"The tray hub and {native} cannot" : nativePresent ? $"{native} cannot" : "The tray hub cannot";
             return MessageBox.Show(this,
                 who + " start without the .NET 9 Desktop Runtime, and none is installed or chosen.\r\n\r\n"
                 + "Go back to choose how to get it (install it, or download the runtime bundle), or finish without it.\r\n\r\nFinish without a runtime?",
@@ -662,19 +663,19 @@ namespace Ample.Setup
                 Log("SKIPPED  " + (doAmple ? "Starting AMPLE" : "Starting the tray hub") + " (stopped by you).");
                 doHub = doAmple = false;
             }
-            if (doAmple && plan.Stairway)
+            if (doAmple && plan.Serendipity)
             {
-                // without the web studio there is nothing for AMPLE to serve, and with both the person chose Stairway: "open the studio" opens the Windows studio
-                Say(counter() + "starting the Windows studio (Stairway)"); Progress(-1);
-                if (!runtimeOk) Log("SKIPPED  Starting the Windows studio (Stairway): it needs the .NET 9 Desktop Runtime, which is not installed.");
+                // without the web studio there is nothing for AMPLE to serve, and with both the person chose Serendipity: "open the studio" opens the Windows studio
+                Say(counter() + "starting AMPLE Serendipity (the Windows studio)"); Progress(-1);
+                if (!runtimeOk) Log("SKIPPED  Starting AMPLE Serendipity (the Windows studio): it needs the .NET 9 Desktop Runtime, which is not installed.");
                 else
                 {
                     try
                     {
-                        Process.Start(new ProcessStartInfo(Path.Combine(installFolder, "Ample.Stairway.exe")) { UseShellExecute = false, WorkingDirectory = installFolder });
-                        Log("OK  The Windows studio (Stairway) is starting.");
+                        Process.Start(new ProcessStartInfo(Path.Combine(installFolder, "Ample.Serendipity.exe")) { UseShellExecute = false, WorkingDirectory = installFolder });
+                        Log("OK  AMPLE Serendipity (the Windows studio) is starting.");
                     }
-                    catch (Exception ex) { Log("FAILED  The Windows studio (Stairway) did not start: " + ex.Message); }
+                    catch (Exception ex) { Log("FAILED  AMPLE Serendipity (the Windows studio) did not start: " + ex.Message); }
                 }
 
                 doAmple = false;

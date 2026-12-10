@@ -157,7 +157,7 @@ internal static class LibraryCommands
         Command root = new("lock", "ample.lock: the assets, packs and plugins a project depends on, pinned by hash.");
         Option<string?> homeUpdate = HomeOption();
         Option<string?> projectUpdate = ProjectOption();
-        Option<string?> rootUpdate = new("--root") { Description = "The AMPLE folder (default: found from the current folder upwards)." };
+        Option<string?> rootUpdate = new("--root") { Description = "Old name of --app (works for one more release, with a warning)." };
         Command update = new("update", "Works out what the songs use and writes ample.lock (accepts changed assets).") { homeUpdate, projectUpdate, rootUpdate };
         update.SetAction(async (parse, token) =>
         {
@@ -211,7 +211,7 @@ internal static class LibraryCommands
 
     private static (List<AmpleDocument> Songs, List<ModuleUsage> Modules) Songs(string project, string? ampleRoot, LibraryService lib)
     {
-        SpecData spec = (ampleRoot is null ? SpecRoot.Find(Directory.GetCurrentDirectory()) : SpecRoot.At(ampleRoot)).LoadSpecData();
+        SpecData spec = (ampleRoot is null ? SpecRoot.Find() : SpecRoot.At(ampleRoot)).LoadSpecData();
         Ample.Engine.Modules.ModuleService service = new(project, (LibraryService?)lib);
         List<AmpleDocument> docs = [];
         List<ModuleUsage> used = [];

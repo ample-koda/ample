@@ -1,0 +1,37 @@
+composition "repsycho" { ample 2  tempo 100  master-seed 77 }
+
+# The pitch block with method repsycho: the mda RePsycho! of Paul Kellett. Each hit above the threshold is recorded and played back lower.
+# Bars 1-4: the beat as it is. Bars 5-8: the same beat with every hit followed by a copy 7.5 semitones lower, cut short by the next hit.
+# 8 bars at 100 BPM (19 s). A limiter keeps the loud kit hits under -4 dBFS. Measured with ffmpeg ebur128: -15.8 LUFS integrated, sample peak -4.0 dBFS, true peak -1.0 dBFS; bars 5-8 are 2.6 LU louder than bars 1-4.
+drums beat at 1 for 8 {
+  kit samples/kit
+  pattern kick:x...x...x..xx... snare:....X.......X.x. hat:x.x.x.x.x.x.x.x. open:..............x.
+  humanize 15
+}
+
+pitch low at 5 for 4 {
+  method wsola
+  semitones -7.5
+  threshold -20 dB
+  hold 40 ms
+  decay -10 %
+  mix 80 %
+  from beat.audio -> audio
+}
+
+mixer mix {
+  inputs 4
+  gains "23 27 0 0"
+  from beat.audio -> audio1
+  from low.audio -> audio2
+}
+
+limiter lim {
+  ceiling -4 dB
+  from mix.audio -> audio
+}
+
+master out {
+  tail off
+  from lim.audio -> audio
+}

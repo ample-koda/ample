@@ -9,7 +9,7 @@
   The installer starts nothing: no service, no network port, no sign-in.
   The program comes in three features (decision Z130), all in the same install folder: Program (the core: the ample command, spec, docs,
   plug-ins, the licences; it cannot be left out), Web (the web studio and its Start menu entry, with the tray hub below it) and Native (the native
-  Windows Studio, Ample.Stairway.exe with its dlls and the LAME dll of the MP3 export). At least one of Web and Native must stay: the feature page
+  Windows Studio, Ample.Serendipity.exe with its dlls and the LAME dll of the MP3 export). At least one of Web and Native must stay: the feature page
   does not go on without one (AmpleUI.wxs), and a silent install without one is refused after costing (StudioCheck.wxi is the rule).
   Build: install/msi/build-msi.ps1 (WiX 6). Variables: Version (a.b.c), SourceDir (the unpacked win-x64 folder), HasHub, HasNative,
   StudioDir (the staged files of the native Studio).
@@ -101,12 +101,15 @@
 <?if $(HasNative) = 1?>
     <!-- The native Windows Studio (plan/native-studio-packaging.md, Z129): in the same folder as the ample command, because it reads spec/ and the
          help pages there (StudioSession.FindAmpleRoot). It needs the .NET 9 Desktop Runtime, as the tray hub does. libmp3lame.64.dll (LAME,
-         LGPL-2.1, Z128) is a separate file next to Ample.Stairway.exe that the person may replace; its licence text is LICENSES\lgpl-2.1.txt of the core. -->
-    <Feature Id="Native" Title="Windows studio (Stairway) [alpha]" Level="1" AllowAdvertise="no"
+         LGPL-2.1, Z128) is a separate file next to Ample.Serendipity.exe that the person may replace; its licence text is LICENSES\lgpl-2.1.txt of the core. -->
+    <Feature Id="Native" Title="AMPLE Serendipity, the Windows studio" Level="1" AllowAdvertise="no"
              Description="The AMPLE Studio as a Windows program: edits, builds and plays a song without a browser or a server. Needs the .NET 9 Desktop Runtime; the setup after the install says if it is missing.">
       <Files Include="$(StudioDir)\**" Directory="INSTALLFOLDER" />
       <Component Id="NativeShortcutComponent" Directory="AmpleMenuFolder" Guid="a9a3eeab-3938-4e87-8bc2-a6f0f627bd0b">
-        <Shortcut Id="NativeShortcut" Name="Stairway (AMPLE Studio, alpha)" Description="Stairway, the AMPLE Studio as a Windows program" Target="[INSTALLFOLDER]Ample.Stairway.exe" WorkingDirectory="INSTALLFOLDER" />
+        <Shortcut Id="NativeShortcut" Name="AMPLE Serendipity (beta)" Description="AMPLE Serendipity, the AMPLE Studio as a Windows program" Target="[INSTALLFOLDER]Ample.Serendipity.exe" WorkingDirectory="INSTALLFOLDER">
+          <!-- the same AppUserModelID as the program (AppIdentity.cs): a pin and the taskbar button stay one, whatever the path of the exe -->
+          <ShortcutProperty Key="System.AppUserModel.ID" Value="AMPLE.Serendipity" />
+        </Shortcut>
         <RemoveFolder Id="RemoveAmpleMenuFolder4" On="uninstall" />
         <RegistryValue Root="HKCU" Key="Software\AMPLE\msi" Name="menu-native" Type="integer" Value="1" KeyPath="yes" />
       </Component>
