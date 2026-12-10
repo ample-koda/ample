@@ -1,4 +1,5 @@
 using System.Text;
+using System.Text.RegularExpressions;
 
 namespace Ample.Cli;
 
@@ -23,6 +24,25 @@ internal sealed class RotatingLogWriter : TextWriter
         writer = Open();
     }
 
+    private static readonly Regex Secret = new(
+        @"(?<key>authorization|password|passwd|secret|token|api[-_ ]?key|x-ample-key)(?<sep>[""']?\s*[:=]\s*[""']?)(?<value>(?:bearer\s+)?[^\s"",;&']+)" +
+        @"|(?<bk>\bbearer\s+)(?<bv>[A-Za-z0-9._~+/=-]{8,})" +
+        @"|\b(?<bare>sk-[A-Za-z0-9_-]{12,})",
+        RegexOptions.IgnoreCase | RegexOptions.CultureInvariant, TimeSpan.FromSeconds(1));
+
+    /// <summary>Replaces anything that looks like a token, key or password in a log line with a mask, so a secret never reaches the file.</summary>
+    internal static string Redact(string text)
+    {
+        try
+        {
+            return Secret.Replace(text, static m => m.Groups["bare"].Success ? "***" : m.Groups["bk"].Success ? m.Groups["bk"].Value + "***" : m.Groups["key"].Value + m.Groups["sep"].Value + "***");
+        }
+        catch (RegexMatchTimeoutException)
+        {
+            return "[line withheld: too long to check for secrets]";
+        }
+    }
+
     public override Encoding Encoding => new UTF8Encoding(false);
 
     public override void Write(char value) => Write(value.ToString());
@@ -30,6 +50,7 @@ internal sealed class RotatingLogWriter : TextWriter
     public override void Write(string? value)
     {
         if (string.IsNullOrEmpty(value)) return;
+        value = Redact(value);
         lock (gate)
         {
             int length = Encoding.GetByteCount(value);

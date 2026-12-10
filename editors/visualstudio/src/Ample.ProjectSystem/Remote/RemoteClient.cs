@@ -224,7 +224,7 @@ public sealed class RemoteClient : System.IDisposable
                 string body = await ReadAsync(response.Content, cancellationToken).ConfigureAwait(false);
                 if (response.StatusCode == HttpStatusCode.Unauthorized) throw new RemoteAuthException("The server refused the user or password (" + options.User + ").");
                 if ((int)response.StatusCode == 429) throw new RemoteAuthException("Too many wrong attempts; the server asks to wait a minute.");
-                if (!response.IsSuccessStatusCode) throw new RemoteRequestException((int)response.StatusCode, body);
+                if (!response.IsSuccessStatusCode) throw new RemoteRequestException((int)response.StatusCode, "The sign-in failed."); // never the server's text: it may echo the request
                 token = ReadToken(body) ?? throw new RemoteRequestException((int)response.StatusCode, "The server answered the sign-in without a token.");
                 Report("Signed in to " + baseUrl + " as " + options.User + ".");
             }

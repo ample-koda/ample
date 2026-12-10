@@ -53,7 +53,7 @@ public sealed class LibraryCommandTests : IDisposable
 
         (code, text) = Run("library", "scan", "Kits", "--home", home);
         Assert.Equal(0, code);
-        Assert.Contains("2 unchanged, 0 read for hashing", text.Replace("unchanged, 0 read for hashing", "unchanged, 0 read for hashing"), StringComparison.Ordinal);
+        Assert.Contains("2 unchanged, 0 read for hashing", text, StringComparison.Ordinal);
 
         (code, text) = Run("library", "verify", "--home", home);
         Assert.Equal(0, code);

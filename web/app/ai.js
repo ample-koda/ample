@@ -1159,14 +1159,14 @@ export function openAiTask(id, options = {}) {
     const select = el('select', { className: 'ai-clip-save-select', title: 'Save this sample as a file', 'aria-label': `Save ${c.label} as`, onchange: () => {
       const kind = select.value;
       select.value = '';
-      if (!kind) return;
+      if (!kind || !choices.some(([value]) => value && value === kind)) return; // only a format the menu offers
       const link = document.createElement('a');
-      const name = String(c.label || c.id).replace(/[^w.-]+/g, '-').replace(/^-+|-+$/g, '') || c.id;
+      const name = String(c.label || c.id).replace(/[^\w.-]+/g, '-').replace(/^-+|-+$/g, '') || c.id;
       if (kind === 'json') {
         link.href = URL.createObjectURL(new Blob([JSON.stringify(c.settings, null, 2)], { type: 'application/json' }));
         link.download = `${name}.settings.json`;
       } else {
-        link.href = `/api/ai/tasks/${id}/clip/${c.id}?format=${kind}`;
+        link.href = `/api/ai/tasks/${encodeURIComponent(id)}/clip/${encodeURIComponent(c.id)}?format=${encodeURIComponent(kind)}`;
         link.download = `${name}.${kind}`;
       }
       document.body.append(link);

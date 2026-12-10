@@ -43,6 +43,7 @@ test('the blocks for a kind come with the preferred block first', () => {
 test('values are quoted only when they need it and block names are free names', () => {
   assert.equal(formatValue('samples/kit/kick.wav'), 'samples/kit/kick.wav');
   assert.equal(formatValue('samples/my kit/kick.wav'), '"samples/my kit/kick.wav"');
+  assert.equal(formatValue('a b\\c"d'), '"a b\\\\c\\"d"'); // backslash and quote are both escaped
   assert.equal(freeBlockName('samples/Kick Drum.wav', []), 'Kick-Drum');
   assert.equal(freeBlockName('samples/kick.wav', ['kick', 'kick-2']), 'kick-3');
 });

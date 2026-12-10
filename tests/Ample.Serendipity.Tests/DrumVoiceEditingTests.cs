@@ -87,6 +87,6 @@ public sealed class DrumVoiceEditingTests
         Assert.Single(again.Blocks[0].Sections[0].Sections);
         (string? removed, string? error2) = DrumVoiceEditing.RemoveNested(again, added!, "kit", "kick", again.Blocks[0].Sections[0].Sections[0].Path);
         Assert.Null(error2);
-        Assert.Equal(text.Replace("decay 600ms }", "decay 600ms }"), removed!.Replace("decay 600ms }", "decay 600ms }"));
+        Assert.Equal(text, removed);
     }
 }
