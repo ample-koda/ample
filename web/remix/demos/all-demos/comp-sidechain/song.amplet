@@ -1,4 +1,4 @@
-composition "audio-sidechain" { ample 1  tempo 120  master-seed 8 }
+composition "audio-sidechain" { ample 2  tempo 120  master-seed 8 }
 
 # Two Audio inputs: the pad is ducked by the kick (a sidechain), wired by name.
 import "comp-sidechain/components/sidechain-pump.amplec"

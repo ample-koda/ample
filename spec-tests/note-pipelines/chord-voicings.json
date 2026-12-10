@@ -1,0 +1,32 @@
+{
+  "$comment": "Golden vectors of the chord steps inversion, drop and voicing (plan/note-tools/NT19-chords.md). Run by web/lib/test/note-pipeline.test.mjs and tests/Ample.Language.Tests/NotePipelineCorpusTests.cs. The expected notes were worked out by hand from the rules.",
+  "defaults": {"tempo":120,"master":"424242","sources":{
+    "tri":"1:0:2:60:100 1:0:2:64:100 1:0:2:67:100",
+    "sev":"1:0:2:60:100 1:0:2:64:100 1:0:2:67:100 1:0:2:71:100",
+    "wide":"1:0:1:60:100 1:0:1:76:100 1:0:1:79:100",
+    "mix":"1:0:1:60:100 1:0:1:64:100 1:1:1:62:100",
+    "dbl":"1:0:1:60:100 1:0:1:60:90 1:0:1:67:100",
+    "tied":"1:2:2:60:100;tie=5 1:2:2:64:100;tie=6 2:0:1:60:100;tie=5 2:0:1:64:100;tie=6 2:0:1:55:100",
+    "high":"1:0:1:120:100 1:0:1:124:100",
+    "strummed":"1:0:1:60:100;chord=3 1:0.1:1:64:100;chord=3 1:0.2:1:67:100;chord=3"}},
+  "cases": [
+    {"id":"chords: inversion(1) takes the lowest tone up an octave","expr":"tri.notes |> inversion(1)","expect":{"notes":"1:0:2:64:100;chord=1 1:0:2:67:100;chord=1 1:0:2:72:100;chord=1","span":4000000}},
+    {"id":"chords: inversion(2) does it twice","expr":"tri.notes |> inversion(2)","expect":{"notes":"1:0:2:67:100;chord=1 1:0:2:72:100;chord=1 1:0:2:76:100;chord=1","span":4000000}},
+    {"id":"chords: inversion(-1) takes the highest tone down","expr":"tri.notes |> inversion(-1)","expect":{"notes":"1:0:2:55:100;chord=1 1:0:2:60:100;chord=1 1:0:2:64:100;chord=1","span":4000000}},
+    {"id":"chords: drop(2) lowers the second tone from the top","expr":"sev.notes |> drop(2)","expect":{"notes":"1:0:2:55:100;chord=1 1:0:2:60:100;chord=1 1:0:2:64:100;chord=1 1:0:2:71:100;chord=1","span":4000000}},
+    {"id":"chords: drop(2, 4) lowers the second and the fourth","expr":"sev.notes |> drop(2, 4)","expect":{"notes":"1:0:2:48:100;chord=1 1:0:2:55:100;chord=1 1:0:2:64:100;chord=1 1:0:2:71:100;chord=1","span":4000000}},
+    {"id":"chords: drop(4) leaves a triad","expr":"tri.notes |> drop(4)","expect":{"notes":"1:0:2:60:100;chord=1 1:0:2:64:100;chord=1 1:0:2:67:100;chord=1","span":4000000}},
+    {"id":"chords: voicing(close) packs the tones above the lowest","expr":"wide.notes |> voicing(close)","expect":{"notes":"1:0:1:60:100;chord=1 1:0:1:64:100;chord=1 1:0:1:67:100;chord=1","span":4000000}},
+    {"id":"chords: voicing(open) raises every second tone","expr":"tri.notes |> voicing(open)","expect":{"notes":"1:0:2:60:100;chord=1 1:0:2:67:100;chord=1 1:0:2:76:100;chord=1","span":4000000}},
+    {"id":"chords: a lone note stays","expr":"mix.notes |> inversion(1)","expect":{"notes":"1:0:1:64:100;chord=1 1:0:1:72:100;chord=1 1:1:1:62:100","span":4000000}},
+    {"id":"chords: of a doubled pitch the first in the list moves","expr":"dbl.notes |> inversion(1)","expect":{"notes":"1:0:1:60:90;chord=1 1:0:1:67:100;chord=1 1:0:1:72:100;chord=1","span":4000000}},
+    {"id":"chords: a tied piece moves with its note, not with the notes that start beside it","expr":"tied.notes |> inversion(1)","expect":{"notes":"1:2:2:64:100;chord=1;tie=6 1:2:2:72:100;chord=1;tie=5 2:0:1:55:100;chord=2 2:0:1:64:100;chord=2;tie=6 2:0:1:72:100;chord=2;tie=5","span":8000000}},
+    {"id":"chords: a tone that would leave 0..127 stays","expr":"high.notes |> inversion(1)","expect":{"notes":"1:0:1:120:100;chord=1 1:0:1:124:100;chord=1","span":4000000}},
+    {"id":"chords: the chord mark groups notes that do not start together","expr":"strummed.notes |> inversion(1)","expect":{"notes":"1:0:1:72:100;chord=3 1:0.1:1:64:100;chord=3 1:0.2:1:67:100;chord=3","span":4000000}},
+    {"id":"chords: the chords generator inverts per chord","expr":"chords(\"C F\") |> inversion(1)","expect":{"notes":"1:0:4:64:90;chord=1 1:0:4:67:90;chord=1 1:0:4:72:90;chord=1 2:0:4:69:90;chord=2 2:0:4:72:90;chord=2 2:0:4:77:90;chord=2","span":8000000}},
+    {"id":"chords: inversion refuses more than 12","expr":"tri.notes |> inversion(13)","expect":{"errors":["bad-argument"]}},
+    {"id":"chords: drop refuses the top tone","expr":"tri.notes |> drop(1)","expect":{"errors":["bad-argument"]}},
+    {"id":"chords: drop takes at most two places","expr":"tri.notes |> drop(2, 3, 4)","expect":{"errors":["bad-argument"]}},
+    {"id":"chords: voicing refuses another word","expr":"tri.notes |> voicing(wide)","expect":{"errors":["bad-argument"]}}
+  ]
+}

@@ -1,4 +1,4 @@
-composition "bass and drums" { ample 1  tempo 100  master-seed 4 }
+composition "bass and drums" { ample 2  tempo 100  master-seed 4 }
 
 # melody "note:length ...": a note name and octave, then the length in beats (r:1 is a rest). Four beats make a bar.
 midi-clip line at 1 for 4 {
@@ -24,5 +24,6 @@ mixer mix {
 }
 
 master out {
+  tail off
   from mix.audio -> audio
 }

@@ -12,7 +12,7 @@ Most values carry their unit: `250ms`, `1bar`, `-3dB`, `50%`, `440Hz`. A bar or 
 Note data is a value. Instead of typing the notes you can say where they come from and what happens to them. The steps are chained with `|>`, each one takes the notes of the step before it.
 
 {{amplet The same three notes, one octave higher}}
-composition "Pipeline" { ample 1  tempo 100  master-seed 20261017 }
+composition "Pipeline" { ample 2  tempo 100  master-seed 20261017 }
 
 midi-clip theme at 1 for 1 {
   notes 1:0:1:60:100 1:1:1:64:100 1:2:1:67:100
@@ -25,12 +25,14 @@ midi-clip up at 1 for 1 {
 }
 
 synth voice at 1 for 1 {
+  ties ample-legacy-v0.1.32
   wave triangle
   gain -12 dB
   from up.notes -> notes
 }
 
 master out {
+  tail off
   from voice.audio -> audio
 }
 {{/amplet}}
@@ -42,7 +44,7 @@ The steps are the same operations as the blocks of the same name (`transpose`, `
 A helper is a small function you write once and call wherever you need it. It has typed parameters, and its value is the last expression.
 
 {{amplet A helper that makes a canon voice}}
-composition "Canon helper" { ample 1  tempo 100  master-seed 20261017 }
+composition "Canon helper" { ample 2  tempo 100  master-seed 20261017 }
 
 helper canonVoice(Notes source, Number interval, Duration delay) -> Notes {
   source |> transpose(interval) |> shift(delay)
@@ -59,12 +61,14 @@ midi-clip canon at 1 for 4 {
 }
 
 synth voice at 1 for 4 {
+  ties ample-legacy-v0.1.32
   wave triangle
   gain -12 dB
   from canon.notes -> notes
 }
 
 master out {
+  tail off
   from voice.audio -> audio
 }
 {{/amplet}}

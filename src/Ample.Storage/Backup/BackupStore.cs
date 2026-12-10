@@ -17,6 +17,9 @@ namespace Ample.Storage.Backup;
 /// </summary>
 public sealed class BackupStore
 {
+    /// <summary>The most files one backup may list (a manifest from outside is refused above it).</summary>
+    public const int MaxEntries = 1_000_000;
+
     private static readonly JsonSerializerOptions Indented = new() { WriteIndented = true, PropertyNamingPolicy = JsonNamingPolicy.CamelCase };
     private readonly string target;
     private readonly IClock clock;
@@ -297,7 +300,7 @@ public sealed class BackupStore
         foreach (BackupEntry e in m.Entries)
         {
             cancellationToken.ThrowIfCancellationRequested();
-            CopyVerified(e, Ample.Audio.Engine.EngineFiles.Resolve(root, e.Path));
+            CopyVerified(e, Ample.Audio.Engine.EngineFiles.ResolveWithPrivate(root, e.Path));   // a backup holds files of .ample
         }
     }
 
@@ -438,12 +441,34 @@ public sealed class BackupStore
     {
         try
         {
-            return JsonSerializer.Deserialize<BackupManifest>(File.ReadAllText(file), Indented) ?? throw new JsonException("empty");
+            BackupManifest m = JsonSerializer.Deserialize<BackupManifest>(File.ReadAllText(file), Indented) ?? throw new JsonException("empty");
+            return Checked(m, Path.GetFileNameWithoutExtension(file)) is { } wrong ? throw new JsonException(wrong) : m;
         }
         catch (JsonException ex)
         {
             throw new AmpleException("AMP5301", $"The backup manifest '{Path.GetFileName(file)}' is damaged: {ex.Message}");
         }
+    }
+
+    /// <summary>
+    /// A manifest is input from a folder anyone may have changed (finding 100): its id names a file of the store (a prune deletes <c>backups/&lt;id&gt;.json</c>)
+    /// and each hash names an object file, so both are checked here, where every manifest is read, before any path is made from them.
+    /// </summary>
+    /// <param name="m">The manifest.</param>
+    /// <param name="fileId">The name of its file without <c>.json</c>.</param>
+    /// <returns>Null when it is fine, otherwise what is wrong.</returns>
+    internal static string? Checked(BackupManifest m, string fileId)
+    {
+        if (m.Id is null || !string.Equals(m.Id, fileId, StringComparison.Ordinal)) return "its id is not the name of its file";
+        if (m.Entries is null) return "it has no list of files";
+        if (m.Entries.Count > MaxEntries) return $"it lists more than {MaxEntries.ToString(CultureInfo.InvariantCulture)} files";
+        foreach (BackupEntry e in m.Entries)
+        {
+            if (e is null || string.IsNullOrEmpty(e.Path) || e.Size < 0) return "an entry has no path or a negative size";
+            if (e.Hash is null || !Ample.Storage.Takes.Takebank.IsId(e.Hash)) return $"the hash of '{e.Path}' is not a sha256 id";
+        }
+
+        return null;
     }
 
     private Dictionary<string, DateTimeOffset> Verified()

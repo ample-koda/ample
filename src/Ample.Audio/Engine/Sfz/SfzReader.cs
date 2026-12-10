@@ -19,7 +19,9 @@ public static class SfzReader
     /// <c>drums</c> block's own <c>choke</c> parameter uses, so both feed the one existing choke-and-fade mixing pass. <c>ChokeFadeMs</c> (SFZ
     /// <c>off_time</c>) overrides that pass's fixed ~7 ms fade for the whole kit when any closer region specifies one (the longest value found,
     /// since the mixing pass has one fade for the whole block, not per rule); null keeps the existing fixed fade.</summary>
-    public sealed record Result(Instrument Instrument, IReadOnlyList<(string RelativePath, string Hash)> UsedFiles, IReadOnlyList<string> Warnings, IReadOnlyList<string> ChokeRules, int? ChokeFadeMs = null);
+    public sealed record Result(
+        Instrument Instrument, IReadOnlyList<(string RelativePath, string Hash)> UsedFiles, IReadOnlyList<string> Warnings, IReadOnlyList<string> ChokeRules,
+        int? ChokeFadeMs = null, bool Stereo = false);
 
     // Opcodes SFZ02 gives meaning to. Anything else found on a region is kept (never dropped) and reported as a
     // warning instead, per plan/sfz-import/README.md SFZ05's "unknown opcode" principle, brought forward to SFZ02
@@ -27,7 +29,7 @@ public static class SfzReader
     private static readonly HashSet<string> KnownOpcodes = new(StringComparer.Ordinal)
     {
         "sample", "default_path", "lokey", "hikey", "key", "pitch_keycenter", "pitch_keytrack",
-        "lovel", "hivel", "tune", "transpose", "volume", "gain", "seq_position", "seq_length", "group", "off_by", "off_time", "off_mode",
+        "lorand", "hirand", "pan", "lovel", "hivel", "tune", "transpose", "volume", "gain", "seq_position", "seq_length", "group", "off_by", "off_time", "off_mode",
         "cutoff", "fil_type", "resonance", "fil_veltrack",
         "loop_mode", "loop_start", "loop_end", "loopstart", "loopend", "loop_crossfade",
         "ampeg_attack", "ampeg_decay", "ampeg_sustain", "ampeg_release", "ampeg_hold",
@@ -52,8 +54,74 @@ public static class SfzReader
     /// of the <c>.sfz</c> file (confirmed against the real Karoryfer "Frankensnare" pack, SFZ06: its programs live in
     /// <c>Programs/</c> and reach samples via <c>../Samples/...</c>) without opening the whole filesystem.
     /// </summary>
+    /// <remarks><c>projectJail</c> says that <paramref name="jailRoot"/> is the project folder: then every path also goes through
+    /// <see cref="EngineFiles.Resolve"/> (no link out of the project, nothing of .ample, also through a link). A pack keeps its own rule.</remarks>
     /// <exception cref="AmpleException">AMP5395 when the file or one of its includes/samples cannot be read or used.</exception>
-    public static Result Read(string sfzPath, int sampleRate, int channel = 0, bool asDrumKit = false, string? jailRoot = null)
+    public static Result Read(string sfzPath, int sampleRate, int channel = 0, bool asDrumKit = false, string? jailRoot = null, bool projectJail = false)
+    {
+        ArgumentNullException.ThrowIfNull(sfzPath);
+        // a load is kept while every file it read has the same hash (FileHashCache: same size and time); any error takes the full read below,
+        // so a refusal says what it always said
+        string key = string.Join('|', Path.GetFullPath(sfzPath), sampleRate, channel, asDrumKit, jailRoot is null ? string.Empty : Path.GetFullPath(jailRoot), projectJail);
+        IReadOnlyList<(string RelativePath, string Hash)>? files = null;
+        try
+        {
+            files = UsedFiles(sfzPath, jailRoot, asDrumKit, projectJail);
+            lock (Loaded)
+            {
+                if (Loaded.TryGetValue(key, out Result? kept) && kept.UsedFiles.SequenceEqual(files)) return kept;
+            }
+        }
+        catch (Exception ex) when (ex is AmpleException or IOException or UnauthorizedAccessException)
+        {
+            files = null;
+        }
+
+        Result result = ReadFiles(sfzPath, sampleRate, channel, asDrumKit, jailRoot, projectJail);
+        if (files is not null && result.UsedFiles.SequenceEqual(files)) Keep(key, result);
+        return result;
+    }
+
+    // the loads kept, oldest first, and their size in samples: at most MaxKeptSamples in all (a big set is read again, not kept)
+    private static readonly Dictionary<string, Result> Loaded = new(StringComparer.Ordinal);
+    private static readonly List<string> LoadedOrder = [];
+    private static long loadedSamples;
+    private const long MaxKeptSamples = 64L * 1024 * 1024;
+
+    private static long SamplesOf(Result result) => result.Instrument.Regions.Select(r => r.Sample).Distinct().Sum(s => (long)s.Samples.Length);
+
+    private static void Keep(string key, Result result)
+    {
+        long size = SamplesOf(result);
+        if (size > MaxKeptSamples) return;
+        lock (Loaded)
+        {
+            if (Loaded.Remove(key, out Result? old))
+            {
+                LoadedOrder.Remove(key);
+                loadedSamples -= SamplesOf(old);
+            }
+
+            while (LoadedOrder.Count > 0 && loadedSamples + size > MaxKeptSamples)
+            {
+                string first = LoadedOrder[0];
+                LoadedOrder.RemoveAt(0);
+                if (Loaded.Remove(first, out Result? gone)) loadedSamples -= SamplesOf(gone);
+            }
+
+            Loaded[key] = result;
+            LoadedOrder.Add(key);
+            loadedSamples += size;
+        }
+    }
+
+    /// <summary>
+    /// The files a <see cref="Read"/> of the same file uses (the <c>.sfz</c>, its <c>#include</c>s and the samples of its regions), as
+    /// (path relative to the <c>.sfz</c> folder, <c>sha256:</c> hash), sorted by path: the same list as <see cref="Result.UsedFiles"/>, without
+    /// decoding a sample. The samples are hashed through <see cref="FileHashCache"/>. A sample the decoder would refuse is still listed here.
+    /// </summary>
+    /// <exception cref="AmpleException">AMP5395 for a missing file, an include or sample outside the allowed folder, or no usable region, as Read.</exception>
+    public static IReadOnlyList<(string RelativePath, string Hash)> UsedFiles(string sfzPath, string? jailRoot = null, bool asDrumKit = false, bool projectJail = false)
     {
         ArgumentNullException.ThrowIfNull(sfzPath);
         string fullSfzPath = Path.GetFullPath(sfzPath);
@@ -64,13 +132,62 @@ public static class SfzReader
 
         string rootDir = Path.GetDirectoryName(fullSfzPath) ?? throw new AmpleException("AMP5395", $"The SFZ file '{sfzPath}' has no folder.");
         string boundary = jailRoot is null ? rootDir : Path.GetFullPath(jailRoot);
+        Dictionary<string, string> usedFiles = [];
+        AddUsedFile(usedFiles, rootDir, fullSfzPath);
+        IReadOnlyList<SfzDocument.SfzRegion> regions;
+        try
+        {
+            regions = SfzDocument.Parse(File.ReadAllText(fullSfzPath), path => AsText(ReadUnder(rootDir, boundary, projectJail, path, usedFiles)));
+        }
+        catch (IOException ex)
+        {
+            throw new AmpleException("AMP5395", $"The SFZ file '{sfzPath}' cannot be read: {ex.Message}");
+        }
+
+        bool usable = false;
+        foreach (SfzDocument.SfzRegion region in regions)
+        {
+            if (!region.Opcodes.TryGetValue("sample", out string? sampleValue) || sampleValue.Length == 0) continue;
+            string samplePath = region.Opcodes.TryGetValue("default_path", out string? defaultPath) && defaultPath.Length > 0
+                ? defaultPath.TrimEnd('/', '\\') + "/" + sampleValue
+                : sampleValue;
+            AddUsedFile(usedFiles, rootDir, Locate(rootDir, boundary, projectJail, samplePath));
+            // the rule of Read for a region it keeps: a drum region needs a key, a pitched one a low key and a root
+            int? key = Int(region, "key");
+            int lokey = Int(region, "lokey") ?? key ?? -1;
+            int root = Int(region, "pitch_keycenter") ?? key ?? lokey;
+            usable |= asDrumKit ? (Int(region, "key") ?? Int(region, "pitch_keycenter") ?? Int(region, "lokey")) is not null : lokey >= 0 && root >= 0;
+        }
+
+        if (!usable)
+        {
+            throw new AmpleException("AMP5395", asDrumKit
+                ? $"The SFZ file '{sfzPath}' defines no usable region (every region needs a key to map to a voice name)."
+                : $"The SFZ file '{sfzPath}' defines no usable (pitched) region.");
+        }
+
+        return [.. usedFiles.Select(kv => (kv.Key, kv.Value)).OrderBy(x => x.Item1, StringComparer.Ordinal)];
+    }
+
+    // the read itself: every file decoded and hashed from its bytes
+    private static Result ReadFiles(string sfzPath, int sampleRate, int channel, bool asDrumKit, string? jailRoot, bool projectJail)
+    {
+        string fullSfzPath = Path.GetFullPath(sfzPath);
+        if (!File.Exists(fullSfzPath))
+        {
+            throw new AmpleException("AMP5395", $"The SFZ file '{sfzPath}' does not exist.");
+        }
+
+        string rootDir = Path.GetDirectoryName(fullSfzPath) ?? throw new AmpleException("AMP5395", $"The SFZ file '{sfzPath}' has no folder.");
+        string boundary = jailRoot is null ? rootDir : Path.GetFullPath(jailRoot);
         Dictionary<string, string> usedFiles = []; // relative path -> hash, de-duplicated
+        bool stereo = false;   // a sample has two channels (ample 2 plays such a set per side)
         AddUsed(usedFiles, rootDir, fullSfzPath);
 
         IReadOnlyList<SfzDocument.SfzRegion> regions;
         try
         {
-            regions = SfzDocument.Parse(File.ReadAllText(fullSfzPath), path => AsText(ReadUnder(rootDir, boundary, path, usedFiles)));
+            regions = SfzDocument.Parse(File.ReadAllText(fullSfzPath), path => AsText(ReadUnder(rootDir, boundary, projectJail, path, usedFiles)));
         }
         catch (IOException ex)
         {
@@ -88,7 +205,7 @@ public static class SfzReader
         {
             foreach (string opcode in region.Opcodes.Keys)
             {
-                if (!KnownOpcodes.Contains(opcode) && VelCurveIndex(opcode) is null && warnedOpcodes.Add(opcode))
+                if (!KnownOpcodes.Contains(opcode) && VelCurveIndex(opcode) is null && !SfzVoice.ReadsController(opcode) && warnedOpcodes.Add(opcode))
                 {
                     warnings.Add($"AMP5394: the opcode '{opcode}' is not read yet; its value is kept in the SFZ file but has no effect.");
                 }
@@ -103,7 +220,8 @@ public static class SfzReader
             string samplePath = region.Opcodes.TryGetValue("default_path", out string? defaultPath) && defaultPath.Length > 0
                 ? defaultPath.TrimEnd('/', '\\') + "/" + sampleValue
                 : sampleValue;
-            byte[] sampleBytes = ReadUnder(rootDir, boundary, samplePath, usedFiles);
+            byte[] sampleBytes = ReadUnder(rootDir, boundary, projectJail, samplePath, usedFiles);
+            stereo |= ChannelAudio.IsStereo(sampleBytes);
             short[] samples;
             try
             {
@@ -184,6 +302,7 @@ public static class SfzReader
             // note-on (RegionResolver.PickRelease, never Pick/PickVoice). first/legato are SFZ12 territory, not read yet.
             string triggerValue = region.Opcodes.GetValueOrDefault("trigger", "attack");
             bool isRelease = triggerValue == "release";
+            if (isRelease) WarnReleaseIgnored(region, sampleName, warnings);
             // SFZ12: "first"/"legato" are honoured for a pitched piano ("Keys") set only - the only renderer whose notes carry a real
             // held duration (not a synthesized decay tail); passed through as-is, TriggerMatches in Instrument.cs does the filtering.
             string regionTrigger = triggerValue is "first" or "legato" ? triggerValue : "attack";
@@ -223,7 +342,13 @@ public static class SfzReader
                 }
             }
 
-            built.Add(new Region(regionName, root, lokey, hikey, velLo, velHi, tune, gainQ15, loopMode, loopStart, loopEnd, group, Math.Max(1, sequence), sampleFile, velCurve, cutoffHz, poles, loopCrossfade, envelope, velTrackCents, lfoFreqMilliHz, lfoDepthCents, lfoDelaySamples, filterEnvelope, filterEnvelopeDepthCents, isRelease, xfinLoVel, xfinHiVel, xfoutLoVel, xfoutHiVel, regionTrigger, resonanceDb, polyphony, offBy));
+            built.Add(new Region(regionName, root, lokey, hikey, velLo, velHi, tune, gainQ15, loopMode, loopStart, loopEnd,
+                group, Math.Max(1, sequence), sampleFile, velCurve, cutoffHz, poles, loopCrossfade, envelope, velTrackCents, lfoFreqMilliHz,
+                lfoDepthCents, lfoDelaySamples, filterEnvelope, filterEnvelopeDepthCents, isRelease, xfinLoVel, xfinHiVel, xfoutLoVel,
+                xfoutHiVel, regionTrigger, resonanceDb, polyphony, offBy,
+                Math.Max(1, Int(region, "seq_length") ?? 1), Real(region, "lorand") ?? 0, Real(region, "hirand") ?? 1, Int(region, "off_by") ?? 0,
+                region.Opcodes.GetValueOrDefault("loop_mode", string.Empty) == "one_shot", region.Opcodes.GetValueOrDefault("loop_mode", string.Empty) == "loop_continuous",
+                Math.Clamp((Real(region, "pan") ?? 0) / 100, -1, 1), SfzVoice.Of(region.Opcodes, velCurve, warnings, region.Curves)));
         }
 
         if (built.Count == 0)
@@ -245,8 +370,11 @@ public static class SfzReader
             }
         }
 
-        return new Result(new Instrument(built), [.. usedFiles.Select(kv => (kv.Key, kv.Value)).OrderBy(x => x.Item1, StringComparer.Ordinal)], warnings, chokeRules, maxOffTimeMs);
+        return new Result(new Instrument(built), [.. usedFiles.Select(kv => (kv.Key, kv.Value)).OrderBy(x => x.Item1, StringComparer.Ordinal)], warnings, chokeRules, maxOffTimeMs, stereo);
     }
+
+    private static double? Real(SfzDocument.SfzRegion region, string opcode) =>
+        region.Opcodes.TryGetValue(opcode, out string? v) && double.TryParse(v, NumberStyles.Float, CultureInfo.InvariantCulture, out double n) ? n : null;
 
     private static int? Int(SfzDocument.SfzRegion region, string opcode) =>
         region.Opcodes.TryGetValue(opcode, out string? v) && int.TryParse(v, NumberStyles.AllowLeadingSign, CultureInfo.InvariantCulture, out int n) ? n : null;
@@ -304,6 +432,18 @@ public static class SfzReader
         double crossfadeSeconds = region.Opcodes.TryGetValue("loop_crossfade", out string? cf) && double.TryParse(cf, NumberStyles.Float, CultureInfo.InvariantCulture, out double cfs) ? cfs : 0.0;
         int crossfade = Math.Max(0, (int)Math.Round(crossfadeSeconds * targetRate, MidpointRounding.AwayFromZero));
         return ("sustain", start, end, crossfade);
+    }
+
+    /// <summary>A <c>trigger=release</c> region plays through the release path, which reads only the key and velocity ranges, the sample and its tune: the opcodes below have no effect on it.</summary>
+    private static void WarnReleaseIgnored(SfzDocument.SfzRegion region, string sampleName, List<string> warnings)
+    {
+        static bool Ignored(string o) => o.StartsWith("seq_", StringComparison.Ordinal) || o is "lorand" or "hirand" or "pan" or "amp_veltrack" ||
+            o.StartsWith("amp_velcurve_", StringComparison.Ordinal) || o.StartsWith("ampeg_", StringComparison.Ordinal) || o.StartsWith("fileg_", StringComparison.Ordinal) ||
+            o.StartsWith("fil_", StringComparison.Ordinal) || o.StartsWith("fil1_", StringComparison.Ordinal) || o is "cutoff" or "resonance" ||
+            o.Contains("lfo", StringComparison.Ordinal) || o.StartsWith("eg", StringComparison.Ordinal) && char.IsDigit(o.Length > 2 ? o[2] : ' ') || o.Contains("_oncc", StringComparison.Ordinal);
+        string[] found = [.. region.Opcodes.Keys.Where(Ignored).Order(StringComparer.Ordinal)];
+        if (found.Length > 0)
+            warnings.Add($"AMP5394: the release region for sample '{sampleName}' ignores {string.Join(", ", found)}; release regions do not read round robin, random, filter, modulation, pan, their own envelope or velocity gain yet.");
     }
 
     /// <summary>
@@ -401,10 +541,15 @@ public static class SfzReader
     /// linearly interpolated between the nearest ones that are; velocities below the lowest or above the highest given point hold
     /// that point's level. Returns null (the existing, unchanged linear response) when the region has no such opcode at all.
     /// </summary>
-    private static int[]? BuildVelCurve(SfzDocument.SfzRegion region)
+    private static int[]? BuildVelCurve(SfzDocument.SfzRegion region) => VelCurveOf(region.Opcodes);
+
+    /// <summary>The 128 levels (Q15) of the <c>amp_velcurve_NNN</c> opcodes of a set of opcodes, or null when there are none.</summary>
+    /// <param name="opcodes">The opcodes.</param>
+    /// <returns>The table, or null.</returns>
+    internal static int[]? VelCurveOf(IReadOnlyDictionary<string, string> opcodes)
     {
         SortedDictionary<int, double> points = [];
-        foreach ((string opcode, string value) in region.Opcodes)
+        foreach ((string opcode, string value) in opcodes)
         {
             if (VelCurveIndex(opcode) is { } index && double.TryParse(value, NumberStyles.Float, CultureInfo.InvariantCulture, out double level))
             {
@@ -434,7 +579,16 @@ public static class SfzReader
     /// <summary>Resolves <paramref name="relativeToRoot"/> against <paramref name="rootDir"/> (the including file's own folder, or the root <c>.sfz</c>'s
     /// folder for a <c>sample=</c> path — see <see cref="Read"/>), refusing a result outside <paramref name="boundary"/> (no escaping via <c>..</c> or a
     /// rooted path), reads it and records its hash for the plan.</summary>
-    private static byte[] ReadUnder(string rootDir, string boundary, string relativeToRoot, Dictionary<string, string> usedFiles)
+    private static byte[] ReadUnder(string rootDir, string boundary, bool projectJail, string relativeToRoot, Dictionary<string, string> usedFiles)
+    {
+        string full = Locate(rootDir, boundary, projectJail, relativeToRoot);
+        byte[] bytes = File.ReadAllBytes(full);
+        AddUsed(usedFiles, rootDir, full, bytes);
+        return bytes;
+    }
+
+    // where a path of the SFZ file points: refused outside the boundary or when the file is not there (one rule for Read and UsedFiles)
+    private static string Locate(string rootDir, string boundary, bool projectJail, string relativeToRoot)
     {
         string normalized = relativeToRoot.Replace('\\', '/');
         string full;
@@ -454,14 +608,31 @@ public static class SfzReader
             throw new AmpleException("AMP5395", $"'{Shown(relativeToRoot)}' is outside the allowed folder; this is not allowed.");
         }
 
+        // inside the jail but in the private folder of the project (.ample: takes, history, settings): the one rule for it
+        if (Ample.Audio.IO.ProjectPath.IsPrivate(Path.GetRelativePath(boundary, full)))
+        {
+            throw new AmpleException("AMP5395", $"'{Shown(relativeToRoot)}' is in the private folder of the project (.ample); this is not allowed.");
+        }
+
+        if (projectJail)
+        {
+            // the checks of every other file a block reads: no link out of the project, nothing of .ample through a link
+            try
+            {
+                full = EngineFiles.Resolve(boundary, Path.GetRelativePath(boundary, full));
+            }
+            catch (AmpleException ex)
+            {
+                throw new AmpleException("AMP5395", $"'{Shown(relativeToRoot)}' cannot be used: {ex.Message}");
+            }
+        }
+
         if (!File.Exists(full))
         {
             throw new AmpleException("AMP5395", $"'{Shown(relativeToRoot)}' (referenced from the SFZ file) does not exist.");
         }
 
-        byte[] bytes = File.ReadAllBytes(full);
-        AddUsed(usedFiles, rootDir, full, bytes);
-        return bytes;
+        return full;
     }
 
     private static string AsText(byte[] bytes) => System.Text.Encoding.UTF8.GetString(bytes);
@@ -479,4 +650,8 @@ public static class SfzReader
         bytes ??= File.ReadAllBytes(fullPath);
         usedFiles[rel] = "sha256:" + Convert.ToHexStringLower(SHA256.HashData(bytes));
     }
+
+    // the same entry as AddUsed, hashed through FileHashCache (the same sha256 of the bytes, remembered while size and time stay)
+    private static void AddUsedFile(Dictionary<string, string> usedFiles, string rootDir, string fullPath) =>
+        usedFiles[Path.GetRelativePath(rootDir, fullPath).Replace('\\', '/')] = "sha256:" + FileHashCache.Sha256Hex(fullPath);
 }

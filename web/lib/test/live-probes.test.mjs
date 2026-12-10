@@ -8,6 +8,7 @@ const templates = new Map(readdirSync(new URL('../../../spec/templates/', import
 
 test('every live parameter has a probe or a written reason why not', () => {
   for (const type of Object.keys(LIVE_PARAMETERS)) {
+    if (!(LIVE_PARAMETERS[type].param || []).length) continue;   // 'reverb nectar' has no live parameter: its knobs go to the worklet as a message
     const probes = probesFor(type, templates.get(type));
     const entry = LIVE_PARAMETERS[type];
     for (const name of entry.param || []) {

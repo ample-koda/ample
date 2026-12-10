@@ -23,7 +23,7 @@ This small song is made to be read in the Playlist. It has three lines (the drum
 
 {{amplet A small song to read in the Playlist}}
 # A small song to read in the Playlist: three lines, a sidechain, a curve and some sections.
-composition "Playlist demo" { ample 1  tempo 120  master-seed 20261105 }
+composition "Playlist demo" { ample 2  tempo 120  master-seed 20261105 }
 
 # One note source feeds two instruments, so the Playlist shows it on both lines and marks it as shared.
 midi-clip chords {
@@ -33,6 +33,7 @@ midi-clip chords {
 
 # The drums play the sections of their song in order: verse three times, then a fill, and again.
 drums beat at 1 for 16 {
+  kit ample-legacy-v0.1.32
   patterns verse=x...x...x...x... / fill=xxxxxxxxxxxxxxxx
   song verse*3 fill
 }
@@ -85,6 +86,7 @@ mixer mix {
 }
 
 master master {
+  tail off
   from mix.audio -> audio
 }
 

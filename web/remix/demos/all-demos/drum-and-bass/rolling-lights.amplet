@@ -1,4 +1,4 @@
-composition "drum and bass" { ample 1  tempo 174  master-seed 174 }
+composition "drum and bass" { ample 2  tempo 174  master-seed 174 }
 
 # DRUM AND BASS: liquid drum and bass, 88 bars at 174 BPM (2:01), made of custom components.
 #
@@ -224,5 +224,6 @@ koda.dnb.master finish {
 }
 
 master out {
+  tail off
   from finish.audio -> audio
 }

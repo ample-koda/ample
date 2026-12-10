@@ -1,0 +1,1358 @@
+{
+ "$comment": "The core of the voice engine (plan instrument-depth ID01): voice handling, the amp envelope and glide. Generated once by web/lib/voice-core.mjs and checked by both runtimes (web/lib/test/voice-core.test.mjs, tests/Ample.Audio.Tests/VoiceCoreTests.cs). A segment is [slot, start, end, gateOff, note, velocity, retrigger, glideFrom, accent]; -1 for end and gateOff is \"held to the end\". Levels and pitches agree within 1e-9.",
+ "allocations": [
+  {
+   "id": "poly: a chord on three voices, the next note reuses a free one",
+   "settings": {
+    "polyphony": 4
+   },
+   "events": [
+    {
+     "frame": 0,
+     "kind": "on",
+     "note": 60,
+     "velocity": 100
+    },
+    {
+     "frame": 0,
+     "kind": "on",
+     "note": 64,
+     "velocity": 100
+    },
+    {
+     "frame": 0,
+     "kind": "on",
+     "note": 67,
+     "velocity": 100
+    },
+    {
+     "frame": 100,
+     "kind": "off",
+     "note": 60
+    },
+    {
+     "frame": 100,
+     "kind": "off",
+     "note": 64
+    },
+    {
+     "frame": 100,
+     "kind": "off",
+     "note": 67
+    },
+    {
+     "frame": 100,
+     "kind": "on",
+     "note": 62,
+     "velocity": 100
+    },
+    {
+     "frame": 200,
+     "kind": "off",
+     "note": 62
+    }
+   ],
+   "segments": [
+    [
+     0,
+     0,
+     100,
+     100,
+     60,
+     100,
+     true,
+     -1,
+     false
+    ],
+    [
+     1,
+     0,
+     -1,
+     100,
+     64,
+     100,
+     true,
+     -1,
+     false
+    ],
+    [
+     2,
+     0,
+     -1,
+     100,
+     67,
+     100,
+     true,
+     -1,
+     false
+    ],
+    [
+     0,
+     100,
+     -1,
+     200,
+     62,
+     100,
+     true,
+     -1,
+     false
+    ]
+   ]
+  },
+  {
+   "id": "poly: the oldest voice is stolen",
+   "settings": {
+    "polyphony": 2
+   },
+   "events": [
+    {
+     "frame": 0,
+     "kind": "on",
+     "note": 60,
+     "velocity": 100
+    },
+    {
+     "frame": 10,
+     "kind": "on",
+     "note": 64,
+     "velocity": 100
+    },
+    {
+     "frame": 20,
+     "kind": "on",
+     "note": 67,
+     "velocity": 100
+    },
+    {
+     "frame": 30,
+     "kind": "off",
+     "note": 67
+    }
+   ],
+   "segments": [
+    [
+     0,
+     0,
+     20,
+     20,
+     60,
+     100,
+     true,
+     -1,
+     false
+    ],
+    [
+     1,
+     10,
+     -1,
+     -1,
+     64,
+     100,
+     true,
+     -1,
+     false
+    ],
+    [
+     0,
+     20,
+     -1,
+     30,
+     67,
+     100,
+     true,
+     -1,
+     false
+    ]
+   ]
+  },
+  {
+   "id": "poly: the quietest voice is stolen",
+   "settings": {
+    "polyphony": 2,
+    "steal": "quietest"
+   },
+   "events": [
+    {
+     "frame": 0,
+     "kind": "on",
+     "note": 60,
+     "velocity": 30
+    },
+    {
+     "frame": 10,
+     "kind": "on",
+     "note": 64,
+     "velocity": 100
+    },
+    {
+     "frame": 20,
+     "kind": "on",
+     "note": 67,
+     "velocity": 90
+    }
+   ],
+   "segments": [
+    [
+     0,
+     0,
+     20,
+     20,
+     60,
+     30,
+     true,
+     -1,
+     false
+    ],
+    [
+     1,
+     10,
+     -1,
+     -1,
+     64,
+     100,
+     true,
+     -1,
+     false
+    ],
+    [
+     0,
+     20,
+     -1,
+     -1,
+     67,
+     90,
+     true,
+     -1,
+     false
+    ]
+   ]
+  },
+  {
+   "id": "poly: the same note takes its own voice back",
+   "settings": {
+    "polyphony": 2,
+    "steal": "same",
+    "releaseFrames": 50
+   },
+   "events": [
+    {
+     "frame": 0,
+     "kind": "on",
+     "note": 60,
+     "velocity": 100
+    },
+    {
+     "frame": 10,
+     "kind": "off",
+     "note": 60
+    },
+    {
+     "frame": 20,
+     "kind": "on",
+     "note": 64,
+     "velocity": 100
+    },
+    {
+     "frame": 30,
+     "kind": "on",
+     "note": 60,
+     "velocity": 100
+    }
+   ],
+   "segments": [
+    [
+     0,
+     0,
+     30,
+     10,
+     60,
+     100,
+     true,
+     -1,
+     false
+    ],
+    [
+     1,
+     20,
+     -1,
+     -1,
+     64,
+     100,
+     true,
+     -1,
+     false
+    ],
+    [
+     0,
+     30,
+     -1,
+     -1,
+     60,
+     100,
+     true,
+     -1,
+     false
+    ]
+   ]
+  },
+  {
+   "id": "poly: a voice in its release stays busy",
+   "settings": {
+    "polyphony": 2,
+    "releaseFrames": 50
+   },
+   "events": [
+    {
+     "frame": 0,
+     "kind": "on",
+     "note": 60,
+     "velocity": 100
+    },
+    {
+     "frame": 10,
+     "kind": "off",
+     "note": 60
+    },
+    {
+     "frame": 20,
+     "kind": "on",
+     "note": 64,
+     "velocity": 100
+    },
+    {
+     "frame": 30,
+     "kind": "on",
+     "note": 67,
+     "velocity": 100
+    }
+   ],
+   "segments": [
+    [
+     0,
+     0,
+     30,
+     10,
+     60,
+     100,
+     true,
+     -1,
+     false
+    ],
+    [
+     1,
+     20,
+     -1,
+     -1,
+     64,
+     100,
+     true,
+     -1,
+     false
+    ],
+    [
+     0,
+     30,
+     -1,
+     -1,
+     67,
+     100,
+     true,
+     -1,
+     false
+    ]
+   ]
+  },
+  {
+   "id": "poly: the sustain pedal holds the notes until it goes up",
+   "settings": {},
+   "events": [
+    {
+     "frame": 0,
+     "kind": "pedalDown"
+    },
+    {
+     "frame": 0,
+     "kind": "on",
+     "note": 60,
+     "velocity": 100
+    },
+    {
+     "frame": 10,
+     "kind": "off",
+     "note": 60
+    },
+    {
+     "frame": 20,
+     "kind": "on",
+     "note": 64,
+     "velocity": 100
+    },
+    {
+     "frame": 30,
+     "kind": "off",
+     "note": 64
+    },
+    {
+     "frame": 50,
+     "kind": "pedalUp"
+    }
+   ],
+   "segments": [
+    [
+     0,
+     0,
+     -1,
+     50,
+     60,
+     100,
+     true,
+     -1,
+     false
+    ],
+    [
+     1,
+     20,
+     -1,
+     50,
+     64,
+     100,
+     true,
+     -1,
+     false
+    ]
+   ]
+  },
+  {
+   "id": "poly: glide always comes from the last note",
+   "settings": {
+    "glide": "always",
+    "glideFrames": 20
+   },
+   "events": [
+    {
+     "frame": 0,
+     "kind": "on",
+     "note": 60,
+     "velocity": 100
+    },
+    {
+     "frame": 10,
+     "kind": "off",
+     "note": 60
+    },
+    {
+     "frame": 40,
+     "kind": "on",
+     "note": 67,
+     "velocity": 100
+    },
+    {
+     "frame": 60,
+     "kind": "off",
+     "note": 67
+    }
+   ],
+   "segments": [
+    [
+     0,
+     0,
+     40,
+     10,
+     60,
+     100,
+     true,
+     -1,
+     false
+    ],
+    [
+     0,
+     40,
+     -1,
+     60,
+     67,
+     100,
+     true,
+     60,
+     false
+    ]
+   ]
+  },
+  {
+   "id": "poly: glide legato only between overlapping notes",
+   "settings": {
+    "glide": "legato",
+    "glideFrames": 20
+   },
+   "events": [
+    {
+     "frame": 0,
+     "kind": "on",
+     "note": 60,
+     "velocity": 100
+    },
+    {
+     "frame": 10,
+     "kind": "off",
+     "note": 60
+    },
+    {
+     "frame": 40,
+     "kind": "on",
+     "note": 67,
+     "velocity": 100
+    },
+    {
+     "frame": 50,
+     "kind": "on",
+     "note": 72,
+     "velocity": 100
+    },
+    {
+     "frame": 60,
+     "kind": "off",
+     "note": 67
+    },
+    {
+     "frame": 70,
+     "kind": "off",
+     "note": 72
+    }
+   ],
+   "segments": [
+    [
+     0,
+     0,
+     40,
+     10,
+     60,
+     100,
+     true,
+     -1,
+     false
+    ],
+    [
+     0,
+     40,
+     -1,
+     60,
+     67,
+     100,
+     true,
+     -1,
+     false
+    ],
+    [
+     1,
+     50,
+     -1,
+     70,
+     72,
+     100,
+     true,
+     67,
+     false
+    ]
+   ]
+  },
+  {
+   "id": "accent from the threshold",
+   "settings": {
+    "accentThreshold": 110
+   },
+   "events": [
+    {
+     "frame": 0,
+     "kind": "on",
+     "note": 60,
+     "velocity": 109
+    },
+    {
+     "frame": 10,
+     "kind": "off",
+     "note": 60
+    },
+    {
+     "frame": 20,
+     "kind": "on",
+     "note": 62,
+     "velocity": 110
+    },
+    {
+     "frame": 30,
+     "kind": "off",
+     "note": 62
+    }
+   ],
+   "segments": [
+    [
+     0,
+     0,
+     20,
+     10,
+     60,
+     109,
+     true,
+     -1,
+     false
+    ],
+    [
+     0,
+     20,
+     -1,
+     30,
+     62,
+     110,
+     true,
+     -1,
+     true
+    ]
+   ]
+  },
+  {
+   "id": "mono: the last note wins and the one held before comes back",
+   "settings": {
+    "mode": "mono"
+   },
+   "events": [
+    {
+     "frame": 0,
+     "kind": "on",
+     "note": 60,
+     "velocity": 100
+    },
+    {
+     "frame": 10,
+     "kind": "on",
+     "note": 64,
+     "velocity": 100
+    },
+    {
+     "frame": 20,
+     "kind": "off",
+     "note": 64
+    },
+    {
+     "frame": 30,
+     "kind": "off",
+     "note": 60
+    }
+   ],
+   "segments": [
+    [
+     0,
+     0,
+     10,
+     10,
+     60,
+     100,
+     true,
+     -1,
+     false
+    ],
+    [
+     0,
+     10,
+     20,
+     20,
+     64,
+     100,
+     true,
+     -1,
+     false
+    ],
+    [
+     0,
+     20,
+     -1,
+     30,
+     60,
+     100,
+     true,
+     -1,
+     false
+    ]
+   ]
+  },
+  {
+   "id": "mono: the highest note wins",
+   "settings": {
+    "mode": "mono",
+    "priority": "highest"
+   },
+   "events": [
+    {
+     "frame": 0,
+     "kind": "on",
+     "note": 64,
+     "velocity": 100
+    },
+    {
+     "frame": 10,
+     "kind": "on",
+     "note": 60,
+     "velocity": 100
+    },
+    {
+     "frame": 20,
+     "kind": "off",
+     "note": 64
+    },
+    {
+     "frame": 30,
+     "kind": "off",
+     "note": 60
+    }
+   ],
+   "segments": [
+    [
+     0,
+     0,
+     20,
+     20,
+     64,
+     100,
+     true,
+     -1,
+     false
+    ],
+    [
+     0,
+     20,
+     -1,
+     30,
+     60,
+     100,
+     true,
+     -1,
+     false
+    ]
+   ]
+  },
+  {
+   "id": "mono: the lowest note wins",
+   "settings": {
+    "mode": "mono",
+    "priority": "lowest"
+   },
+   "events": [
+    {
+     "frame": 0,
+     "kind": "on",
+     "note": 60,
+     "velocity": 100
+    },
+    {
+     "frame": 10,
+     "kind": "on",
+     "note": 64,
+     "velocity": 100
+    },
+    {
+     "frame": 20,
+     "kind": "on",
+     "note": 55,
+     "velocity": 100
+    },
+    {
+     "frame": 30,
+     "kind": "off",
+     "note": 55
+    },
+    {
+     "frame": 40,
+     "kind": "off",
+     "note": 64
+    },
+    {
+     "frame": 50,
+     "kind": "off",
+     "note": 60
+    }
+   ],
+   "segments": [
+    [
+     0,
+     0,
+     20,
+     20,
+     60,
+     100,
+     true,
+     -1,
+     false
+    ],
+    [
+     0,
+     20,
+     30,
+     30,
+     55,
+     100,
+     true,
+     -1,
+     false
+    ],
+    [
+     0,
+     30,
+     -1,
+     50,
+     60,
+     100,
+     true,
+     -1,
+     false
+    ]
+   ]
+  },
+  {
+   "id": "legato: no retrigger while a note is held, glide legato",
+   "settings": {
+    "mode": "legato",
+    "glide": "legato",
+    "glideFrames": 10
+   },
+   "events": [
+    {
+     "frame": 0,
+     "kind": "on",
+     "note": 60,
+     "velocity": 100
+    },
+    {
+     "frame": 10,
+     "kind": "on",
+     "note": 64,
+     "velocity": 100
+    },
+    {
+     "frame": 20,
+     "kind": "off",
+     "note": 60
+    },
+    {
+     "frame": 30,
+     "kind": "off",
+     "note": 64
+    },
+    {
+     "frame": 40,
+     "kind": "on",
+     "note": 67,
+     "velocity": 100
+    },
+    {
+     "frame": 50,
+     "kind": "off",
+     "note": 67
+    }
+   ],
+   "segments": [
+    [
+     0,
+     0,
+     10,
+     10,
+     60,
+     100,
+     true,
+     -1,
+     false
+    ],
+    [
+     0,
+     10,
+     40,
+     30,
+     64,
+     100,
+     false,
+     60,
+     false
+    ],
+    [
+     0,
+     40,
+     -1,
+     50,
+     67,
+     100,
+     true,
+     -1,
+     false
+    ]
+   ]
+  },
+  {
+   "id": "mono: the pedal keeps the note",
+   "settings": {
+    "mode": "mono"
+   },
+   "events": [
+    {
+     "frame": 0,
+     "kind": "pedalDown"
+    },
+    {
+     "frame": 0,
+     "kind": "on",
+     "note": 60,
+     "velocity": 100
+    },
+    {
+     "frame": 10,
+     "kind": "off",
+     "note": 60
+    },
+    {
+     "frame": 30,
+     "kind": "pedalUp"
+    }
+   ],
+   "segments": [
+    [
+     0,
+     0,
+     -1,
+     30,
+     60,
+     100,
+     true,
+     -1,
+     false
+    ]
+   ]
+  },
+  {
+   "id": "empty",
+   "settings": {},
+   "events": [],
+   "segments": []
+  }
+ ],
+ "envelopes": [
+  {
+   "id": "default",
+   "spec": {},
+   "rate": 1000,
+   "velocity": 127,
+   "note": 60,
+   "gateOff": 300,
+   "frames": [
+    0,
+    1,
+    2,
+    50,
+    100,
+    202,
+    299,
+    300,
+    310,
+    350,
+    400
+   ],
+   "levels": [
+    0,
+    0.5,
+    1,
+    1,
+    1,
+    1,
+    1,
+    1,
+    0.3301334923871838,
+    0,
+    0
+   ]
+  },
+  {
+   "id": "delay, hold, linear decay",
+   "spec": {
+    "delay": 10,
+    "attack": 20,
+    "hold": 10,
+    "decay": 40,
+    "sustain": 0.5,
+    "decayCurve": "linear",
+    "release": 20,
+    "releaseCurve": "linear"
+   },
+   "rate": 1000,
+   "gateOff": 200,
+   "frames": [
+    5,
+    10,
+    20,
+    30,
+    35,
+    40,
+    60,
+    80,
+    120,
+    200,
+    210,
+    220
+   ],
+   "levels": [
+    0,
+    0,
+    0.5,
+    1,
+    1,
+    1,
+    0.75,
+    0.5,
+    0.5,
+    0.5,
+    0.25,
+    0
+   ]
+  },
+  {
+   "id": "curves and tension",
+   "spec": {
+    "attack": 100,
+    "attackCurve": "s-curve",
+    "decay": 100,
+    "decayCurve": "logarithmic",
+    "sustain": 0.2,
+    "tension": 0.9
+   },
+   "rate": 1000,
+   "gateOff": -1,
+   "frames": [
+    25,
+    50,
+    75,
+    125,
+    150,
+    175,
+    250
+   ],
+   "levels": [
+    0.15625,
+    0.5,
+    0.84375,
+    0.999220224819395,
+    0.9916346350144656,
+    0.9178426317296117,
+    0.2
+   ]
+  },
+  {
+   "id": "velocity amount and attack",
+   "spec": {
+    "attack": 100,
+    "velocityAmount": 1,
+    "velocityAttack": 1
+   },
+   "rate": 1000,
+   "velocity": 64,
+   "gateOff": -1,
+   "frames": [
+    10,
+    50,
+    100,
+    200
+   ],
+   "levels": [
+    0.09221902017291066,
+    0.4610951008645533,
+    0.5039370078740157,
+    0.5039370078740157
+   ]
+  },
+  {
+   "id": "key scaling",
+   "spec": {
+    "attack": 100,
+    "decay": 0,
+    "keyScaling": 1
+   },
+   "rate": 1000,
+   "note": 72,
+   "gateOff": -1,
+   "frames": [
+    25,
+    49,
+    50,
+    60
+   ],
+   "levels": [
+    0.5,
+    0.98,
+    1,
+    1
+   ]
+  },
+  {
+   "id": "release before the attack ends",
+   "spec": {
+    "attack": 100,
+    "release": 50,
+    "releaseCurve": "linear"
+   },
+   "rate": 1000,
+   "gateOff": 40,
+   "frames": [
+    40,
+    50,
+    65,
+    90,
+    100
+   ],
+   "levels": [
+    0.4,
+    0.32000000000000006,
+    0.2,
+    0,
+    0
+   ]
+  },
+  {
+   "id": "from a start level",
+   "spec": {
+    "attack": 100
+   },
+   "rate": 1000,
+   "gateOff": -1,
+   "startLevel": 0.5,
+   "frames": [
+    0,
+    50,
+    100
+   ],
+   "levels": [
+    0.5,
+    0.75,
+    1
+   ]
+  }
+ ],
+ "glides": [
+  {
+   "id": "linear",
+   "settings": {
+    "glideFrames": 100
+   },
+   "segment": {
+    "start": 10,
+    "note": 72,
+    "glideFrom": 60
+   },
+   "frames": [
+    10,
+    35,
+    60,
+    109,
+    110,
+    200
+   ],
+   "pitches": [
+    60,
+    63,
+    66,
+    71.88,
+    72,
+    72
+   ]
+  },
+  {
+   "id": "exponential",
+   "settings": {
+    "glideFrames": 100,
+    "glideCurve": "exponential"
+   },
+   "segment": {
+    "start": 0,
+    "note": 48,
+    "glideFrom": 60
+   },
+   "frames": [
+    0,
+    10,
+    50,
+    99,
+    100
+   ],
+   "pitches": [
+    60,
+    55.246337993902955,
+    48.910298160254925,
+    48.004173665093795,
+    48
+   ]
+  },
+  {
+   "id": "no glide",
+   "settings": {
+    "glideFrames": 100
+   },
+   "segment": {
+    "start": 0,
+    "note": 60,
+    "glideFrom": -1
+   },
+   "frames": [
+    0,
+    50
+   ],
+   "pitches": [
+    60,
+    60
+   ]
+  }
+ ],
+ "times": [
+  {
+   "id": "legato continues the envelope",
+   "envelope": {
+    "attack": 50,
+    "release": 10
+   },
+   "settings": {
+    "mode": "legato"
+   },
+   "events": [
+    {
+     "frame": 0,
+     "kind": "on",
+     "note": 60,
+     "velocity": 100
+    },
+    {
+     "frame": 20,
+     "kind": "on",
+     "note": 64,
+     "velocity": 100
+    },
+    {
+     "frame": 30,
+     "kind": "off",
+     "note": 60
+    },
+    {
+     "frame": 60,
+     "kind": "off",
+     "note": 64
+    }
+   ],
+   "rate": 1000,
+   "times": [
+    [
+     0,
+     20,
+     0
+    ],
+    [
+     0,
+     60,
+     0
+    ]
+   ]
+  },
+  {
+   "id": "retrigger from the current level",
+   "envelope": {
+    "attack": 50,
+    "retrigger": "current"
+   },
+   "settings": {
+    "mode": "mono"
+   },
+   "events": [
+    {
+     "frame": 0,
+     "kind": "on",
+     "note": 60,
+     "velocity": 100
+    },
+    {
+     "frame": 20,
+     "kind": "on",
+     "note": 64,
+     "velocity": 100
+    },
+    {
+     "frame": 30,
+     "kind": "off",
+     "note": 64
+    },
+    {
+     "frame": 40,
+     "kind": "off",
+     "note": 60
+    }
+   ],
+   "rate": 1000,
+   "times": [
+    [
+     0,
+     20,
+     0
+    ],
+    [
+     20,
+     30,
+     0.4
+    ],
+    [
+     30,
+     40,
+     0.52
+    ]
+   ]
+  },
+  {
+   "id": "retrigger from zero",
+   "envelope": {
+    "attack": 50
+   },
+   "settings": {
+    "mode": "mono"
+   },
+   "events": [
+    {
+     "frame": 0,
+     "kind": "on",
+     "note": 60,
+     "velocity": 100
+    },
+    {
+     "frame": 20,
+     "kind": "on",
+     "note": 64,
+     "velocity": 100
+    },
+    {
+     "frame": 30,
+     "kind": "off",
+     "note": 64
+    },
+    {
+     "frame": 40,
+     "kind": "off",
+     "note": 60
+    }
+   ],
+   "rate": 1000,
+   "times": [
+    [
+     0,
+     20,
+     0
+    ],
+    [
+     20,
+     30,
+     0
+    ],
+    [
+     30,
+     40,
+     0
+    ]
+   ]
+  }
+ ]
+}

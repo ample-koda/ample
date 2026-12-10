@@ -1,0 +1,23 @@
+{
+  "$comment": "The one swing rule (Ample.Language.Swing.Offset, web/lib/swing.mjs swingOffset): [step length, step index, amount in hundredths of a percent, delay]. Read by tests/Ample.Language.Tests/SwingTests.cs and web/lib/test/swing.test.mjs. The drums grid (frames) and the swing step of a note pipeline (micro-beats) use it.",
+  "cases": [
+    [5512, 0, 3000, 0],
+    [5512, 1, 3000, 1653],
+    [5512, 2, 3000, 0],
+    [5512, 3, 3000, 1653],
+    [5512, 15, 6000, 3307],
+    [5512, 1, 7000, 3307],
+    [5512, 1, -500, 0],
+    [5512, 1, 0, 0],
+    [375, 1, 1840, 69],
+    [375, 1, 3280, 123],
+    [625, 1, 912, 57],
+    [250000, 1, 5000, 125000],
+    [250000, -1, 5000, 125000],
+    [250000, -2, 5000, 0],
+    [0, 1, 3000, 0],
+    [4000000, 7, 1750, 700000],
+    [1, 1, 6000, 0],
+    [9999999999, 1, 6000, 5999999999]
+  ]
+}

@@ -2,10 +2,10 @@
 // the same block (the libraries of "Build and play preview"), and says how far apart they are. A block whose live sound is the render (the worklets) shows as exact; the Web Audio
 // approximations show how far they are, so the word "approximate" is a measurement. Advisory; nothing is written. @ample:live-parity
 import { liveEffectGraph, prepareWorklets } from './studio/preview/audio.js';
-import { PARITY_REFERENCES, testSignal, RATE } from '../lib/dsp-references.mjs';
+import { PARITY_REFERENCES, LIVE_PARITY_TYPES, testSignal, RATE } from '../lib/dsp-references.mjs';
 import { automationFocus } from '../lib/volume-auto.mjs';
 import { barBeats } from '../lib/meter.mjs';
-export { PARITY_REFERENCES, testSignal };
+export { PARITY_REFERENCES, LIVE_PARITY_TYPES, testSignal };
 
 /** A word for the distance between live and render, in dB of the difference against the render (more negative is closer). */
 export function describeDeviation(db) {
@@ -16,8 +16,11 @@ export function describeDeviation(db) {
   return { word: 'differs', level: 'differs' };
 }
 
-/** Renders a signal ({ sampleRate, channels }) through the live graph of one block offline. Returns { channels (Float32Array[]), latencySamples }. */
-export async function renderLive(type, params, signal, tempo = 120, { firstBar = 1 } = {}) {
+/**
+ * Renders a signal ({ sampleRate, channels }) through the live graph of one block offline. Returns { channels (Float32Array[]), latencySamples }.
+ * impulse: the response of a convolution (Float32Array, mono, at the signal's rate).
+ */
+export async function renderLive(type, params, signal, tempo = 120, { firstBar = 1, impulse = null } = {}) {
   const frames = signal.channels[0].length;
   const context = new OfflineAudioContext(2, frames, signal.sampleRate), buffer = context.createBuffer(2, frames, signal.sampleRate);
   signal.channels.forEach((channel, c) => buffer.copyToChannel(channel, c));
@@ -25,7 +28,9 @@ export async function renderLive(type, params, signal, tempo = 120, { firstBar =
   const source = context.createBufferSource(), out = context.createGain();
   source.buffer = buffer; out.connect(context.destination);
   // the LFOs start with the sound, as in the render they are compared with
-  const graph = liveEffectGraph(context, source, out, type, params, tempo, undefined, { position: () => context.currentTime, loop: () => frames / signal.sampleRate, firstBar: () => firstBar });
+  const response = impulse ? context.createBuffer(1, impulse.length, signal.sampleRate) : undefined;
+  response?.copyToChannel(impulse, 0);
+  const graph = liveEffectGraph(context, source, out, type, params, tempo, response, { position: () => context.currentTime, loop: () => frames / signal.sampleRate, firstBar: () => firstBar });
   source.start();
   const live = await context.startRendering(), latencySamples = Math.round((graph.latency || 0) * signal.sampleRate);
   graph.dispose();
@@ -36,7 +41,7 @@ const cache = new Map();
 /** Checks one block with its parameters. Returns { type, deviationDb, level, word, latencySamples } or null when the block has no browser render to compare with. */
 export async function parityCheck(type, params, { tempo = 120, seconds = 2 } = {}) {
   const reference = PARITY_REFERENCES[type];
-  if (!reference) return null;
+  if (!reference || !LIVE_PARITY_TYPES.has(type)) return null;
   // a volume that moves over the song (auto, lfo, env, fade) is tested where it first moves (a window starting a quarter second before it), not in the first two seconds where it is often still
   const samplesPerBar = Math.floor(barBeats() * 60 * RATE / Math.max(1, Number(tempo) || 120)), focus = type === 'volume' ? automationFocus(params.gain, samplesPerBar, RATE) : 0;
   const firstBar = 1 + Math.max(0, focus - RATE / 4) / samplesPerBar;

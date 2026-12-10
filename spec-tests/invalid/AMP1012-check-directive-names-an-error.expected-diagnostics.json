@@ -1,0 +1,18 @@
+[
+  {
+    "code": "AMP1012",
+    "severity": "warning",
+    "line": 3,
+    "col": 33,
+    "endCol": 40,
+    "message": "AMP1100 is an error: an error cannot be switched off."
+  },
+  {
+    "code": "AMP1100",
+    "severity": "error",
+    "line": 4,
+    "col": 1,
+    "endCol": 24,
+    "message": "Unexpected text."
+  }
+]

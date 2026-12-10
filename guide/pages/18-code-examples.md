@@ -41,10 +41,10 @@ bass bass {
   from chords.notes -> notes
 }
 mixer mix {
-  from bass.audio -> in1
+  from bass.audio -> audio1
 }
 master master {
-  from mix.mix -> mix
+  from mix.audio -> audio
 }
 ```
 
@@ -71,7 +71,7 @@ drums beat at 1 for 12 {
 }
 ```
 
-`pattern` is the plain beat; `patterns` names others; `song` strings them together. See Drums and patterns.
+`pattern` is the plain beat; `patterns` names others; `song` strings them together. See [Drums and patterns](drums-patterns).
 
 ## Notes written by hand
 
@@ -81,7 +81,7 @@ midi-clip lead at 1 for 4 {
 }
 ```
 
-A tune as note names and lengths in beats. See MIDI and notes.
+A tune as note names and lengths in beats. See [MIDI and notes](midi).
 
 ## An effect chain
 
@@ -101,17 +101,17 @@ delay echo {
   time 375 ms
   feedback 35%
   mix 28%
-  from dull.out -> in
+  from dull.audio -> audio
 }
 reverb room {
   size 45%
   decay 50%
   mix 22%
-  from echo.out -> in
+  from echo.audio -> audio
 }
 ```
 
-A bass through a low-pass filter, a delay and a reverb. Each effect takes what the one before gives it. See Effects.
+A bass through a low-pass filter, a delay and a reverb. Each effect takes what the one before gives it. See [Effects](effects).
 
 ## Fading out at the end
 
@@ -122,7 +122,7 @@ volume ending {
 }
 ```
 
-The bass (from the effect chain above) fades to silence over six seconds, starting at bar 7. See Fades.
+The bass (from the effect chain above) fades to silence over six seconds, starting at bar 7. See [Fades](fades).
 
 ## Autocomplete
 
@@ -152,4 +152,4 @@ What it can complete, depending on where the cursor is:
 - **Check** in the Source view lists the problems of the text; lines with problems are underlined.
 - The complete examples of the project are in the folder `docs/examples`: a hello song, a remix, a lyrics song, an effects showcase, a drum map, fades, sections and a sequencer. Open one and read it from top to bottom.
 
-You can now read the text of a song. Ready for a whole one? Build a full band song in Make a song: Rooftop Light. To look up a word, use the dictionary.
+Build a full band song in [Make a song: Rooftop Light](tutorial-song). To look up a word, use the [dictionary](glossary).

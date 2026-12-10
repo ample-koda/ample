@@ -77,6 +77,18 @@ public sealed class AiInstallPackTests : IAsyncLifetime
     }
 
     [Fact]
+    public void Ample_project_lists_an_installed_audio_pack_set_with_its_value_and_tip()
+    {
+        // a pack folder next to the project is one of the folders AMPLE searches (AmpleHome.PackFolders)
+        Directory.CreateDirectory(Path.Combine(projectFolder, "audio-packs", "free", "unruly-drums", "kit"));
+        JsonObject project = AiContext.Project(session);
+        JsonNode? unruly = project["audioPacks"]!.AsArray().FirstOrDefault(p => p!["value"]!.GetValue<string>() == "pack:free/unruly-drums/kit");
+        Assert.NotNull(unruly);
+        Assert.Contains("crash", unruly!["tip"]!.GetValue<string>(), StringComparison.Ordinal);
+        Assert.Contains("tip", project["audioPacksNote"]!.GetValue<string>(), StringComparison.Ordinal);
+    }
+
+    [Fact]
     public async Task Ample_project_files_can_be_searched_filtered_and_paged()
     {
         Directory.CreateDirectory(Path.Combine(projectFolder, "samples"));

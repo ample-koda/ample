@@ -45,6 +45,57 @@ test('eq core is the offline eq', async () => {
   }
 });
 
+// the live knobs: a band that goes off (switch, or its gain through 0 dB) and on again must not play what it held before
+test('peq core: a band switched on again starts from the sound of now, not from its old state', () => {
+  const on = { band3_gain: '12', band3_hz: '800', band3_q: '4' };
+  const peakAfter = (offParams, offInput) => {
+    const core = fxCore('peq', RATE, 1), block = (fill) => Float32Array.from({ length: 128 }, (_, i) => fill(i));
+    const run = (params, fill, blocks) => {
+      core.configure(params); let peak = 0;
+      for (let b = 0; b < blocks; b++) {
+        const out = new Float32Array(128); core.process([block((i) => fill(b * 128 + i))], [out], null, 0, 128);
+        for (const v of out) peak = Math.max(peak, Math.abs(v));
+      }
+      return peak;
+    };
+    run(on, (i) => 0.5 * Math.sin(2 * Math.PI * 800 * i / RATE), 20);
+    run(offParams, offInput, 50);
+    return run(on, () => 0, 10);
+  };
+  // silence after the band comes back: any sound is the old state ringing (before the fix: a burst up to +2.9 dBFS)
+  assert.equal(peakAfter({ ...on, band3_enabled: 'off' }, () => 0), 0);
+  assert.equal(peakAfter({ ...on, band3_gain: '0' }, () => 0), 0);
+});
+
+// review 5, finding 16: sound keeps running while the band is off; switching it on must not click
+test('peq core: a band switched on again while sound keeps running gives no burst above the steady level', () => {
+  const on = { band3_gain: '12', band3_hz: '800', band3_q: '4' };
+  const sine = (n) => 0.2 * Math.sin(2 * Math.PI * 1500 * n / RATE);   // away from the band: the steady level is the input level
+  const run = (core, params, from, blocks, peaks) => {
+    core.configure(params);
+    for (let b = 0; b < blocks; b++) {
+      const out = new Float32Array(128);
+      core.process([Float32Array.from({ length: 128 }, (_, i) => sine(from + b * 128 + i))], [out], null, 0, 128);
+      for (const v of out) peaks.push(Math.abs(v));
+    }
+    return from + blocks * 128;
+  };
+  for (const off of [{ ...on, band3_enabled: 'off' }, { ...on, band3_gain: '0' }]) {
+    const core = fxCore('peq', RATE, 1), peaks = [];
+    let at = run(core, on, 0, 20, []);
+    at = run(core, off, at, 50, []);
+    run(core, on, at, 4, peaks);
+    // the same sound through a core that never switched the band off: switching on again may not give a burst above its steady level
+    const steady = fxCore('peq', RATE, 1), steadyPeaks = [];
+    run(steady, on, 0, 20, []);
+    run(steady, on, 20 * 128, 50, []);
+    run(steady, on, 70 * 128, 4, steadyPeaks);
+    // the band starts from a flat history, so its own step response shows once (measured 1.2 times the steady peak, gone within the 4 blocks): never a burst of the old state
+    assert.ok(Math.max(...peaks) < Math.max(...steadyPeaks) * 1.35, `peak after switching on: ${Math.max(...peaks)} against ${Math.max(...steadyPeaks)}`);
+    assert.ok(Math.max(...peaks.slice(-128)) < Math.max(...steadyPeaks) * 1.02, 'the last block is at the steady level');
+  }
+});
+
 test('peq core is the offline peq, also when a band is switched on while it runs', async () => {
   for (const params of [{ band2_gain: '4 dB' }, { band1_gain: '-6 dB', band3_gain: '5 dB', band4_type: 'notch', band4_hz: '3000 Hz', band5_type: 'highcut', band5_hz: '9000 Hz', band5_q: '2', band6_enabled: 'off' }]) {
     const audio = signal();

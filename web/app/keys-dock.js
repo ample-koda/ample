@@ -74,7 +74,7 @@ function build() {
   const hold = el('button', { type: 'button', className: 'vkb-btn keys-hold', textContent: 'Hold', title: 'Keep the notes sounding after you let go of the keys', 'aria-pressed': 'false' });
   const pedal = el('span', { className: 'keys-pedal', title: 'The sustain pedal of a MIDI keyboard: lit while it is down' }, [el('i'), ' Sustain']);
   const transposeLabel = el('output', { className: 'keys-transpose', textContent: '0 st' });
-  const down = el('button', { type: 'button', className: 'vkb-btn', textContent: '−', title: 'Transpose down a semitone', 'aria-label': 'Transpose down' });
+  const down = el('button', { type: 'button', className: 'vkb-btn', textContent: '-', title: 'Transpose down a semitone', 'aria-label': 'Transpose down' });
   const up = el('button', { type: 'button', className: 'vkb-btn', textContent: '+', title: 'Transpose up a semitone', 'aria-label': 'Transpose up' });
   const lock = el('button', { type: 'button', className: 'vkb-btn keys-lock', textContent: 'Lock', title: 'Scale lock: a key outside the scale plays the nearest note of the scale', 'aria-pressed': String(state.lock) });
   const knobs = el('div', { className: 'keys-knobs' });

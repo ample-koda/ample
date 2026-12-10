@@ -34,4 +34,4 @@ That is all of it. The rest of AMPLE is about the many kinds of blocks and the m
 
 ## Where to go next
 
-Make your first song in Your first song. If a word is new to you, hover over it: words with a dotted underline are explained in the dictionary.
+Make your first song in [Your first song](first-song). If a word is new to you, hover over it: words with a dotted underline are explained in the [dictionary](glossary).

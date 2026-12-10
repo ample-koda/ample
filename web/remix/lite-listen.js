@@ -49,7 +49,7 @@ export function createRemixListen(host, { pause = PAUSE_MS, gap = MIN_GAP_MS } =
   const saved = load();
   const settings = { target: saved.target === 'bars' ? 'bars' : 'song', first: Math.max(1, Number(saved.first) || 1), last: Math.max(1, Number(saved.last) || 4) };
   // render: the newest sound that was decoded (it may not fit the selection of bars); last: the render that plays; entryPath: the song that is listened to
-  const L = { context: null, nextAt: 0, render: null, last: null, entryPath: null, lastKey: '', timer: 0, isolate: null, usersKey: '' };
+  const L = { armed: false, from: null, fromStamp: 0, context: null, nextAt: 0, render: null, last: null, entryPath: null, lastKey: '', timer: 0, isolate: null, usersKey: '' };
   const context = () => (L.context ??= new (window.AudioContext || window.webkitAudioContext)());
   const loop = createLoopPlayer({ context, output: (c) => c.destination, beforeStart: () => host.pauseOutput() });
 
@@ -121,7 +121,13 @@ export function createRemixListen(host, { pause = PAUSE_MS, gap = MIN_GAP_MS } =
     play: (result, number, signal) => playLoaded({
       signal,
       load: (s) => entryOf(result, s, number),
-      play: (entry, s) => loop.playEntry(entry, { timing: 'boundary', onStop: () => session.stop(), signal: s }),
+      play: (entry, s) => {
+        // the first sound of a Listen that began while the song played goes on from there (the whole song only: a range starts at its first bar)
+        // where the song would be now: the build took a while (and a new build replaces the page's sound)
+        const startAt = L.from !== null && entry.job?.kind === 'song' ? L.from + (performance.now() - L.fromStamp) / 1000 : 0;
+        L.from = null;
+        return loop.playEntry(entry, { timing: 'boundary', onStop: () => session.stop(), signal: s, startAt });
+      },
     }),
     stopPlayback: () => { loop.setLoading(false); loop.stop({ quiet: true }); },
     onChange: () => paint(),
@@ -193,8 +199,8 @@ export function createRemixListen(host, { pause = PAUSE_MS, gap = MIN_GAP_MS } =
     bar.dataset.status = st.status;   // what the session does and whether a sound really plays: for the page's own styling and for the tests
     bar.dataset.playing = String(loop.state().playing);
     const button = $('#lite-listen-play');
-    button.textContent = st.active ? '■ Stop listening' : '▶ Listen';
-    button.setAttribute('aria-pressed', String(st.active));
+    button.textContent = 'Listen';
+    button.setAttribute('aria-pressed', String(L.armed));
     $('#lite-listen-target').value = settings.target;
     $('#lite-listen-range').hidden = settings.target !== 'bars';
     $('#lite-listen-first').value = String(settings.first);
@@ -209,7 +215,10 @@ export function createRemixListen(host, { pause = PAUSE_MS, gap = MIN_GAP_MS } =
 
   function start() {
     if (!host.hasSong()) { host.toast('Open a song first.', 'error'); return Promise.resolve(); }
-    host.pauseOutput();
+    // a song that plays keeps playing until the loop is ready (the loop pauses it as it starts), and the loop goes on from the same place
+    L.from = host.playingAt?.() ?? null;
+    L.fromStamp = performance.now();
+    if (L.from === null) host.pauseOutput();
     // L.nextAt stays: the distance between two builds counts from the last build, also over Stop and Listen again
     L.entryPath = host.entryPath();
     L.render = null; L.last = null;
@@ -218,7 +227,14 @@ export function createRemixListen(host, { pause = PAUSE_MS, gap = MIN_GAP_MS } =
     return session.start(currentJob()).catch((error) => host.toast(error?.message || String(error), 'error'));
   }
   function stop() { session.stop(); L.render = null; L.last = null; L.isolate = null; stopMarks(); paint(); }
-  const toggle = () => (session.state().active ? stop() : start());
+  /** Listen on or off: on only arms it (Play starts the loop); a song that already plays goes on into the loop; off stops a loop that plays. */
+  function setArmed(on) {
+    L.armed = !!on;
+    if (!L.armed && session.state().active) stop();
+    else if (L.armed && !session.state().active && host.playingAt?.() != null) start();
+    paint();
+  }
+  const toggle = () => setArmed(!L.armed);
 
   /**
    * Another range or target: the sound that is there is cut again at once, nothing is built for it. The newest render goes first (a range that did not fit it
@@ -281,7 +297,20 @@ export function createRemixListen(host, { pause = PAUSE_MS, gap = MIN_GAP_MS } =
       paint();
     },
     active: () => session.state().active,
+    armed: () => L.armed,
+    setArmed,
+    /** Play of the page while Listen is on: starts the loop, or stops it. False when Listen is off (the page plays its own sound). */
+    play() {
+      if (!L.armed) return false;
+      if (session.state().active) stop(); else start();
+      return true;
+    },
     state: () => session.state(),
     player: () => loop.state(),
+    /** Where Live plays now, for the page's playhead and time: { time (in the song), duration (of the song), buffer }; null when nothing plays. */
+    position() {
+      const now = loop.state();
+      return now.playing && now.entry ? { time: now.takeTime, duration: now.entry.buffer.duration, buffer: now.entry.buffer } : null;
+    },
   };
 }

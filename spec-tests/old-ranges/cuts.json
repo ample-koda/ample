@@ -1,0 +1,23 @@
+{
+  "$comment": "The cut of the 1.x ranges (compressor, chorus, gate, limiter without sections) in an ample 1 song: [type, parameter, written value, the value the migration writes or null when it stays]. Read by tests/Ample.Language.Tests/OldRangesTests.cs and web/lib/test/old-ranges.test.mjs.",
+  "cases": [
+    ["compressor", "ratio", "30", "20"],
+    ["compressor", "ratio", "0.5", "1"],
+    ["compressor", "ratio", "20", null],
+    ["compressor", "ratio", "4", null],
+    ["compressor", "attack", "600 ms", "500 ms"],
+    ["compressor", "attack", "0.2ms", "1ms"],
+    ["compressor", "release", "3000 ms", "2000 ms"],
+    ["compressor", "makeup", "18 dB", "12 dB"],
+    ["compressor", "makeup", "-3 dB", "0 dB"],
+    ["compressor", "makeup", "auto(1:-3, 5:18)", null],
+    ["gate", "attack", "250", "200"],
+    ["gate", "hold", "1500 ms", "1000 ms"],
+    ["gate", "release", "2", "5"],
+    ["limiter", "release", "5 ms", "10 ms"],
+    ["limiter", "lookahead", "40 ms", "20 ms"],
+    ["chorus", "depth", "25 ms", "15 ms"],
+    ["chorus", "depth", "0.5 ms", "1 ms"],
+    ["chorus", "depth", "7 ms", null]
+  ]
+}

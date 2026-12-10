@@ -1,0 +1,56 @@
+composition "tape" { ample 2  tempo 84  master-seed 5202 }
+
+# Tape: the Airwindows ToTape9 with TapeDust in front (MIT). The keys go onto a warm, slightly wobbly tape;
+# the bass goes onto a hot one with under-bias, a big head bump and some dust. Turn flutter or dust while it plays.
+# Measured: -16.5 LUFS, true peak -4.3 dBFS.
+
+midi-clip chords at 1 for 4 {
+  chords Fmaj7 Em7 Dm7 G7
+  bars 4
+}
+
+midi-clip line at 1 for 4 {
+  melody "f2:2 c3:2 e2:2 b2:2 d2:2 a2:2 g2:2 d3:2"
+  bars 4
+}
+
+piano keys at 1 for 4 {
+  gain -4
+  from chords.notes -> notes
+}
+
+synth bass at 1 for 4 {
+  wave saw
+  gain -10 dB
+  from line.notes -> notes
+}
+
+tape warm {
+  input 60 %
+  flutter 45 %
+  flutter-speed 40 %
+  head-bump 40 %
+  from keys.audio -> audio
+}
+
+tape hot {
+  input 85 %
+  bias 30 %
+  head-bump 80 %
+  head-frequency 35 %
+  dust 25 %
+  output 45 %
+  from bass.audio -> audio
+}
+
+mixer mix {
+  inputs 2
+  gains "-4 -7"
+  from warm.audio -> audio1
+  from hot.audio -> audio2
+}
+
+master out {
+  tail off
+  from mix.audio -> audio
+}

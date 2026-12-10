@@ -1,4 +1,4 @@
-composition "Delay Llama" { ample 1  tempo 84  master-seed 20261025 }
+composition "Delay Llama" { ample 2  tempo 84  master-seed 20261025 }
 
 # A slow chant in A minor sung by the delay-llama block. auto(bar:value, ...) moves a value over the song:
 # the vowel goes from u to a and back, the mouth opens and closes.
@@ -40,5 +40,6 @@ mixer demo {
 }
 
 master out {
+  tail off
   from demo.audio -> audio
 }

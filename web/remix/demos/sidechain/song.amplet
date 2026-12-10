@@ -1,4 +1,4 @@
-composition "pump" { ample 1  tempo 124  master-seed 15 }
+composition "pump" { ample 2  tempo 124  master-seed 15 }
 
 midi-clip chords at 1 for 4 {
   chords Am F C G
@@ -34,5 +34,6 @@ mixer mix {
 }
 
 master out {
+  tail off
   from mix.audio -> audio
 }

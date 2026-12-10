@@ -222,8 +222,17 @@ internal sealed partial class AiService
     {
         // the path comes from the assistant: "../x" must not reach a file next to or above the proposal (another project, the task folder, a document of the person)
         string stagedRoot = Path.GetFullPath(Path.Combine(task.Workspace, "project")) + Path.DirectorySeparatorChar;
-        string staged = Path.GetFullPath(Path.Combine(stagedRoot, rel.Replace('/', Path.DirectorySeparatorChar)));
-        if (staged.StartsWith(stagedRoot, StringComparison.OrdinalIgnoreCase) && File.Exists(staged) && !AiService.HasLink(stagedRoot, staged))
+        // the staged path is built one plain name at a time: an empty or "." part is skipped, "..", a name with a separator or a rooted part refuses the staged file
+        string? staged = stagedRoot;
+        foreach (string part in rel.Split('/'))
+        {
+            if (part.Length == 0 || part == ".") continue;
+            string name = Path.GetFileName(part);
+            if (name != part || name == "..") { staged = null; break; }
+            staged = Path.Combine(staged, name);
+        }
+
+        if (staged is not null && staged != stagedRoot && File.Exists(staged) && !AiService.HasLink(stagedRoot, staged))
         {
             return staged;
         }

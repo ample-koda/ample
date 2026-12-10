@@ -101,7 +101,9 @@ public static partial class Fades
         return new FadePosition(micro, m.Groups["s"].Success);
     }
 
-    private static AmpleException Bad(string text) => new("AMP5371", $"The fade '{text}' must look like fadein(5, 2) or fadeout(12s, 1.5s, equal): a start and a length in bars (5 or 5.5) or in seconds (12s), and optionally the shape lin, equal or exp. fadein and fadeout work on a volume gain and on an effect mix.");
+    private static AmpleException Bad(string text) => new("AMP5371", $"The fade '{text}' must look like fadein(5 bars, 2 bars) or fadeout(12s, 1.5s, equal): "
+        + "a start and a length in bars (5 bars or 5.5 bars) or in seconds (12s), and optionally the shape lin, equal or exp. "
+        + "fadein and fadeout work on a volume gain and on an effect mix.");
 
     private static long ISqrt(long value)
     {
@@ -114,7 +116,7 @@ public static partial class Fades
         return x;
     }
 
-    [GeneratedRegex(@"^(?<whole>\d{1,6})(?:\.(?<frac>\d{1,6}))?\s*(?<s>s)?$", RegexOptions.CultureInvariant)]
+    [GeneratedRegex(@"^(?<whole>\d{1,6})(?:\.(?<frac>\d{1,6}))?\s*(?:(?<s>s)|bars?)?$", RegexOptions.CultureInvariant)]
     private static partial Regex PositionPattern();
 }
 

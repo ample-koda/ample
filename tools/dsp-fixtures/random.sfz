@@ -1,0 +1,3 @@
+// Two regions that share the keys and split the random range, for the seed of the sampler conformance vectors.
+<region> sample=guitar-c4.wav lokey=0 hikey=127 pitch_keycenter=60 lorand=0 hirand=0.5
+<region> sample=guitar-c4.wav lokey=0 hikey=127 pitch_keycenter=60 lorand=0.5 hirand=1 tune=50 volume=-5

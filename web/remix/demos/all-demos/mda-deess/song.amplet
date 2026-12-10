@@ -1,0 +1,59 @@
+composition "mda-deess" { ample 2  tempo 90  master-seed 4412 }
+
+# The mda De-ess (Paul Kellett, MIT) as deesser model mda.
+# The same hissing line twice over a soft pad: first as it is, then through the de-esser, so the s sounds are softer.
+# threshold is where it starts, frequency the band it watches, drive how hard the high band is pushed before its level is followed.
+# Try a lower threshold, or model ample for the de-esser of AMPLE.
+
+speech plain at 1 for 4 {
+  engine flite
+  text "Sixty six sisters sing soft songs, sweetly, so the sea sounds silver."
+  pitch_hz 120
+}
+
+speech said at 5 for 4 {
+  engine flite
+  text "Sixty six sisters sing soft songs, sweetly, so the sea sounds silver."
+  pitch_hz 120
+}
+
+deesser soft {
+  model mda
+  threshold -38 dB
+  frequency 5000 Hz
+  drive 6 dB
+  from said.audio -> audio
+}
+
+midi-clip pad at 1 for 8 {
+  chords Dm Bb F C Dm Bb F C
+}
+
+synth bed at 1 for 8 {
+  wave triangle
+  attack 400 ms
+  release 800 ms
+  cutoff 1800 Hz
+  gain -26 dB
+  from pad.notes -> notes
+}
+
+mixer mix {
+  from plain.audio -> audio1
+  from soft.audio -> audio2
+  from bed.audio -> audio3
+}
+
+normalize level {
+  mode loudness
+  loudness -16
+  limit on
+  peak -2.5
+  from mix.audio -> audio
+}
+
+master out {
+  limiter -2 dB
+  tail off
+  from level.audio -> audio
+}

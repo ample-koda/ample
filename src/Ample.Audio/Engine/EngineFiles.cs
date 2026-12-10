@@ -7,7 +7,7 @@ namespace Ample.Audio.Engine;
 /// The one way the engine turns a path that a block names (a recording, a sample folder, a sequence, a MIDI or lyrics file, a SoundFont) into a file of
 /// the project (security finding 64, CLAUDE.md security rule 1): the form of <see cref="ProjectPath"/> that takes the file system, on the disk,
 /// so a link (a junction or a symbolic link) inside the project that leads out of it is refused (AMP5203),
-/// as are <c>..</c>, absolute paths and reserved names (AMP5201, AMP5202).
+/// as are <c>..</c>, absolute paths, reserved names and the private folder .ample (AMP5201, AMP5202).
 /// </summary>
 /// <remarks>
 /// A link may lead out of a build folder only into a folder its maker registered for exactly that build folder (<see cref="AllowLinks"/>): the
@@ -20,16 +20,113 @@ public static class EngineFiles
     // paths compare as the file system does: without case on Windows, with case elsewhere
     private static readonly StringComparer PathComparer = OperatingSystem.IsWindows() ? StringComparer.OrdinalIgnoreCase : StringComparer.Ordinal;
     private static readonly ConcurrentDictionary<string, string[]> LinkRoots = new(PathComparer);
+    private static readonly ConcurrentDictionary<string, IReadOnlyDictionary<string, string>> Virtuals = new(PathComparer);
+    private static readonly ConcurrentDictionary<string, IReadOnlyDictionary<string, string>> VirtualFolders = new(PathComparer);
+    private static readonly ConcurrentDictionary<string, ConcurrentDictionary<string, string>> UsedFiles = new(PathComparer);
+
+    /// <summary>
+    /// Gives a build folder files that are not in it (the CLI's <c>--file name=path</c>): a block that names <paramref name="files"/> key reads that file. The keys are plain
+    /// relative names that the caller checked; nothing is written to the folder.
+    /// </summary>
+    /// <param name="buildRoot">The folder the build reads its files from.</param>
+    /// <param name="files">Name (with /) to the full path of the file to read.</param>
+    public static void RegisterVirtual(string buildRoot, IReadOnlyDictionary<string, string> files) => Virtuals[Key(buildRoot)] = files;
+
+    /// <summary>
+    /// Gives a build folder whole folders that are not in it (the CLI's <c>--folder name=path</c>): a path below <paramref name="folders"/> key reads the file of that folder.
+    /// The part below the name goes through <see cref="ProjectPath"/> with the folder as the root, so ".." , an absolute part and a link that leads out are refused, at every open.
+    /// </summary>
+    /// <param name="buildRoot">The folder the build reads its files from.</param>
+    /// <param name="folders">Name (with /) to the full path of the folder to read.</param>
+    public static void RegisterVirtualFolders(string buildRoot, IReadOnlyDictionary<string, string> folders) => VirtualFolders[Key(buildRoot)] = folders;
+
+    /// <summary>Forgets the virtual files and folders of a build folder.</summary>
+    public static void UnregisterVirtual(string buildRoot)
+    {
+        Virtuals.TryRemove(Key(buildRoot), out _);
+        VirtualFolders.TryRemove(Key(buildRoot), out _);
+    }
+
+    private static string? InVirtualFolder(string projectRoot, string relative)
+    {
+        if (!VirtualFolders.TryGetValue(Key(projectRoot), out IReadOnlyDictionary<string, string>? folders)) return null;
+        string name = VirtualName(relative);
+        foreach (KeyValuePair<string, string> folder in folders)
+        {
+            if (string.Equals(name, folder.Key, StringComparison.Ordinal) || string.Equals(name, folder.Key + "/", StringComparison.Ordinal)) return folder.Value;
+            if (name.StartsWith(folder.Key + "/", StringComparison.Ordinal))
+            {
+                return ProjectPath.Resolve(Disk, folder.Value, name[(folder.Key.Length + 1)..], null);
+            }
+        }
+
+        return null;
+    }
+
+    /// <summary>Starts recording the files a build resolves in a folder (name as the song wrote it, full path); <see cref="StopRecording"/> returns them.</summary>
+    public static void StartRecording(string buildRoot) => UsedFiles[Key(buildRoot)] = new ConcurrentDictionary<string, string>(StringComparer.Ordinal);
+
+    /// <summary>Stops recording and returns what was resolved.</summary>
+    public static IReadOnlyDictionary<string, string> StopRecording(string buildRoot) =>
+        UsedFiles.TryRemove(Key(buildRoot), out ConcurrentDictionary<string, string>? used) ? used : new Dictionary<string, string>();
+
+    private static string VirtualName(string relative)
+    {
+        string name = relative.Replace('\\', '/');
+        return name.StartsWith("./", StringComparison.Ordinal) ? name[2..] : name;
+    }
+
+    private static string Recorded(string projectRoot, string relative, string full)
+    {
+        if (UsedFiles.TryGetValue(Key(projectRoot), out ConcurrentDictionary<string, string>? used)) used[relative] = full;
+        return full;
+    }
 
     /// <summary>Resolves a path a block names inside the project folder it is built in.</summary>
     /// <param name="projectRoot">The folder the block is built in.</param>
     /// <param name="relative">The path as the song writes it.</param>
     /// <returns>The full path inside the project.</returns>
-    /// <exception cref="Ample.Core.Abstractions.AmpleException">AMP5201, AMP5202 or AMP5203 when the path or a link on it leads out.</exception>
+    /// <exception cref="Ample.Core.Abstractions.AmpleException">AMP5201, AMP5202 or AMP5203 when the path or a link on it leads out; AMP5202 when
+    /// it names the private folder of the project (.ample), however it is written (<see cref="ProjectPath.IsPrivate(string)"/>).</exception>
     public static string Resolve(string projectRoot, string relative)
     {
         ArgumentNullException.ThrowIfNull(projectRoot);
-        return ProjectPath.Resolve(Disk, projectRoot, relative, LinkRoots.TryGetValue(Key(projectRoot), out string[]? roots) ? roots : null);
+        string full = ResolveWithPrivate(projectRoot, relative);
+
+        // the one rule for the private folder; checked on the path as written, after Resolve refused an empty one
+        if (ProjectPath.IsPrivate(relative))
+        {
+            throw new Ample.Core.Abstractions.AmpleException("AMP5202", "A block cannot read the private folder of the project (.ample).");
+        }
+
+        // a link inside the project that leads into .ample: the text above does not show it
+        if (ProjectPath.LeadsIntoPrivate(projectRoot, full))
+        {
+            throw new Ample.Core.Abstractions.AmpleException("AMP5202", "A block cannot read the private folder of the project (.ample) through a link.");
+        }
+
+        return full;
+    }
+
+    /// <summary>
+    /// <see cref="Resolve"/> with the same checks except the private folder: only for putting back a backup, which holds files of .ample.
+    /// A block, a command or a shared file never uses it.
+    /// </summary>
+    /// <param name="projectRoot">The project folder.</param>
+    /// <param name="relative">The path as the backup lists it.</param>
+    /// <returns>The full path inside the project.</returns>
+    /// <exception cref="Ample.Core.Abstractions.AmpleException">AMP5201, AMP5202 or AMP5203 when the path or a link on it leads out.</exception>
+    public static string ResolveWithPrivate(string projectRoot, string relative)
+    {
+        ArgumentNullException.ThrowIfNull(projectRoot);
+        // every path goes through the one check first; a virtual file only changes which file a checked name stands for
+        string checkedPath = ProjectPath.Resolve(Disk, projectRoot, relative, LinkRoots.TryGetValue(Key(projectRoot), out string[]? roots) ? roots : null);
+        if (Virtuals.TryGetValue(Key(projectRoot), out IReadOnlyDictionary<string, string>? virtuals) && virtuals.TryGetValue(VirtualName(relative), out string? virtualFile))
+        {
+            return Recorded(projectRoot, relative, virtualFile);
+        }
+
+        return InVirtualFolder(projectRoot, relative) is { } inFolder ? Recorded(projectRoot, relative, inFolder) : Recorded(projectRoot, relative, checkedPath);
     }
 
     /// <summary>Lets the links of one build folder lead into another folder (an assistant's stage that links the folders of its project).</summary>

@@ -1,4 +1,5 @@
 using System.Buffers.Binary;
+using System.Runtime.InteropServices;
 using System.Text;
 
 namespace Ample.Audio.Engine;
@@ -81,10 +82,24 @@ public static class StereoWav
         BinaryPrimitives.WriteInt16LittleEndian(bytes.AsSpan(34), 16);
         Encoding.ASCII.GetBytes("data").CopyTo(bytes, 36);
         BinaryPrimitives.WriteInt32LittleEndian(bytes.AsSpan(40), data);
-        for (int i = 0; i < buffer.Length; i++)
+        if (BitConverter.IsLittleEndian)
         {
-            BinaryPrimitives.WriteInt16LittleEndian(bytes.AsSpan(44 + (i * 4)), buffer.Left[i]);
-            BinaryPrimitives.WriteInt16LittleEndian(bytes.AsSpan(46 + (i * 4)), buffer.Right[i]);
+            // interleave through a view of the bytes as 16-bit values (the machine's order is the file's order)
+            Span<short> pcm = MemoryMarshal.Cast<byte, short>(bytes.AsSpan(44, data));
+            short[] left = buffer.Left, right = buffer.Right;
+            for (int i = 0; i < buffer.Length; i++)
+            {
+                pcm[2 * i] = left[i];
+                pcm[(2 * i) + 1] = right[i];
+            }
+        }
+        else
+        {
+            for (int i = 0; i < buffer.Length; i++)
+            {
+                BinaryPrimitives.WriteInt16LittleEndian(bytes.AsSpan(44 + (i * 4)), buffer.Left[i]);
+                BinaryPrimitives.WriteInt16LittleEndian(bytes.AsSpan(46 + (i * 4)), buffer.Right[i]);
+            }
         }
 
         return bytes;
@@ -92,6 +107,37 @@ public static class StereoWav
 
     /// <summary>Decodes a canonical 44-byte-header stereo WAV written by <see cref="Encode"/>.</summary>
     public static (StereoBuffer Buffer, int SampleRate) Decode(ReadOnlySpan<byte> bytes)
+    {
+        (int rate, int start, int frames) = Layout(bytes);
+        if (FloatTake.Is(bytes)) return (FloatTake.Rounded(bytes), rate);   // a float take (ample 2) read by a 16-bit reader: rounded, no dither
+        short[] l = new short[frames];
+        short[] r = new short[frames];
+        if (BitConverter.IsLittleEndian)
+        {
+            ReadOnlySpan<short> pcm = MemoryMarshal.Cast<byte, short>(bytes.Slice(start, frames * 4));
+            for (int i = 0; i < frames; i++)
+            {
+                l[i] = pcm[2 * i];
+                r[i] = pcm[(2 * i) + 1];
+            }
+        }
+        else
+        {
+            for (int i = 0; i < frames; i++)
+            {
+                l[i] = BinaryPrimitives.ReadInt16LittleEndian(bytes[(start + (i * 4))..]);
+                r[i] = BinaryPrimitives.ReadInt16LittleEndian(bytes[(start + 2 + (i * 4))..]);
+            }
+        }
+
+        return (new StereoBuffer(l, r), rate);
+    }
+
+    /// <summary>The number of frames <see cref="Decode"/> gives, read from the header without decoding, with the same errors.</summary>
+    public static int Frames(ReadOnlySpan<byte> bytes) => Layout(bytes).Frames;
+
+    // where the samples are and how many frames there are: the one rule of Decode and Frames
+    private static (int Rate, int Start, int Frames) Layout(ReadOnlySpan<byte> bytes)
     {
         if (bytes.Length < 44 || Encoding.ASCII.GetString(bytes[..4]) != "RIFF" || BinaryPrimitives.ReadInt16LittleEndian(bytes[22..]) != 2)
         {
@@ -115,15 +161,7 @@ public static class StereoWav
         }
 
         int start = dataAt + 8;
-        int frames = Math.Max(0, Math.Min(dataLength, bytes.Length - start)) / 4;
-        short[] l = new short[frames];
-        short[] r = new short[frames];
-        for (int i = 0; i < frames; i++)
-        {
-            l[i] = BinaryPrimitives.ReadInt16LittleEndian(bytes[(start + (i * 4))..]);
-            r[i] = BinaryPrimitives.ReadInt16LittleEndian(bytes[(start + 2 + (i * 4))..]);
-        }
-
-        return (new StereoBuffer(l, r), rate);
+        int frames = Math.Max(0, Math.Min(dataLength, bytes.Length - start)) / (FloatTake.Is(bytes) ? 8 : 4);   // a float frame is 8 bytes
+        return (rate, start, frames);
     }
 }

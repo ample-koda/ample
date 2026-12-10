@@ -37,35 +37,46 @@ export async function cutAudio(audio, params, signal) {
   return { sampleRate: rate, channels: result };
 }
 
-const fadePosition = (text, sampleRate, samplesPerBar, length) => {
-  const match = /^(\d{1,6})(?:\.(\d{1,6}))?\s*(s)?$/i.exec(String(text ?? '').trim());
+// Fades.Position and Fades.Amount: the value in millionths, then integer division as the build does.
+// A start in bars is a bar number (bar 1 is frame 0, so it must be at least 1); a length in bars is a count of bars.
+const fadePosition = (text, sampleRate, samplesPerBar, isLength) => {
+  const match = /^(\d{1,6})(?:\.(\d{1,6}))?\s*(?:(s)|bars?)?$/i.exec(String(text ?? '').trim());
   if (!match) throw new Error('Fade start and length must be bars or seconds.');
-  const value = Number(`${match[1]}${match[2] ? `.${match[2]}` : ''}`);
-  const samples = match[3] ? Math.round(value * sampleRate) : Math.round((value - 1) * samplesPerBar);
-  return { samples, seconds: !!match[3], value, valid: match[3] || value >= 1 };
+  const micro = BigInt(match[1]) * 1000000n + BigInt((match[2] || '').padEnd(6, '0'));
+  if (match[3]) return { samples: Number(micro * BigInt(sampleRate) / 1000000n), valid: !isLength || micro > 0n };
+  if (isLength) return { samples: Number(micro * BigInt(samplesPerBar) / 1000000n), valid: micro > 0n };
+  return { samples: Number((micro - 1000000n) * BigInt(samplesPerBar) / 1000000n), valid: micro >= 1000000n };
 };
+
+/** The fade envelope as a function of the sample index: p in 0..32768, as Fades does (one rule for fade and crossfade). */
+function fadeEnvelope(sampleRate, params, tempo, firstBar) {
+  const samplesPerBar = Math.floor(sampleRate * (barBeats() * 60) / tempo);
+  const start = fadePosition(params.start, sampleRate, samplesPerBar, false);
+  const duration = fadePosition(params.length, sampleRate, samplesPerBar, true);
+  if (!start.valid || !duration.valid) throw new Error('Fade start must be at least bar 1 and fade length must be positive.');
+  duration.samples = Math.max(1, duration.samples);
+  const end = start.samples + duration.samples, incoming = params.direction === 'in', shape = params.shape || 'linear';
+  if (!['linear', 'lin', 'equal', 'exp'].includes(shape)) throw new Error(`Unsupported fade shape “${shape}”.`);
+  return (i) => {
+    const at = (firstBar - 1) * samplesPerBar + i;
+    let p = at <= start.samples ? 0 : at >= end ? 32768 : Math.floor((at - start.samples) * 32768 / duration.samples);
+    if (!incoming) p = 32768 - p;
+    if (shape === 'exp') p = Math.floor(p * p / 32768);
+    else if (shape === 'equal') p = Math.round(Math.sqrt(p / 32768) * 32768);
+    return p;
+  };
+}
 
 /** Applies the AMPLE fade envelope over the song-relative sample timeline. */
 export async function fadeAudio(audio, params, tempo, firstBar, signal) {
   if (params.enabled === 'off') return audio;
-  const samplesPerBar = Math.floor(audio.sampleRate * (barBeats() * 60) / tempo), start = fadePosition(params.start, audio.sampleRate, samplesPerBar), duration = fadePosition(params.length, audio.sampleRate, samplesPerBar);
-  if (!start.valid || !duration.valid || duration.samples <= 0) throw new Error('Fade start must be at least bar 1 and fade length must be positive.');
-  const end = start.samples + duration.samples, incoming = params.direction === 'in', shape = params.shape || 'linear';
-  if (!['linear', 'lin', 'equal', 'exp'].includes(shape)) throw new Error(`Unsupported fade shape “${shape}”.`);
-  const channels = [];
+  const envelope = fadeEnvelope(audio.sampleRate, params, tempo, firstBar), channels = [];
   for (const source of audio.channels) {
     const output = new Float32Array(source.length);
     for (let base = 0; base < source.length; base += 65536) {
       signal?.throwIfAborted();
       const limit = Math.min(source.length, base + 65536);
-      for (let i = base; i < limit; i++) {
-        const at = (firstBar - 1) * samplesPerBar + i;
-        let p = at <= start.samples ? 0 : at >= end ? 32768 : Math.floor((at - start.samples) * 32768 / duration.samples);
-        if (!incoming) p = 32768 - p;
-        if (shape === 'exp') p = Math.floor(p * p / 32768);
-        else if (shape === 'equal') p = Math.round(Math.sqrt(p / 32768) * 32768);
-        output[i] = source[i] * p / 32768;
-      }
+      for (let i = base; i < limit; i++) output[i] = source[i] * envelope(i) / 32768;
       await pause();
     }
     channels.push(output);
@@ -94,16 +105,29 @@ export async function shiftAudio(audio, params, tempo, bars, signal) {
   return { sampleRate: audio.sampleRate, channels };
 }
 
-/** Overlaps two aligned inputs using the shared AMPLE fade curves; missing inputs are silence. */
+/** Overlaps two aligned inputs using the shared AMPLE fade curves; missing inputs are silence. One pass, one output buffer per channel. */
 export async function crossfadeAudio(a, b, params, tempo, firstBar, bars, sampleRate, signal) {
   const samplesPerBar = Math.floor(sampleRate * (barBeats() * 60) / tempo), length = Math.max(a?.channels[0]?.length || 0, b?.channels[0]?.length || 0, Math.max(0, bars * samplesPerBar));
-  const count = Math.max(a?.channels.length || 0, b?.channels.length || 0, 1), align = (source) => ({ sampleRate, channels: Array.from({ length: count }, (_, channel) => {
-    const output = new Float32Array(length), input = source?.channels[Math.min(channel, (source.channels.length || 1) - 1)];
-    if (input) output.set(input.subarray(0, length));
-    return output;
-  }) });
-  const fadeParams = { ...params, enabled: 'on' }, outgoing = await fadeAudio(align(a), { ...fadeParams, direction: 'out' }, tempo, firstBar, signal), incoming = await fadeAudio(align(b), { ...fadeParams, direction: 'in' }, tempo, firstBar, signal);
-  return { sampleRate, channels: outgoing.channels.map((channel, index) => Float32Array.from(channel, (sample, frame) => Math.max(-1, Math.min(1, sample + incoming.channels[index][frame])))) };
+  const count = Math.max(a?.channels.length || 0, b?.channels.length || 0, 1);
+  const fadeParams = { ...params, enabled: 'on' };
+  const out = fadeEnvelope(sampleRate, { ...fadeParams, direction: 'out' }, tempo, firstBar), into = fadeEnvelope(sampleRate, { ...fadeParams, direction: 'in' }, tempo, firstBar);
+  const pick = (source, channel) => source?.channels[Math.min(channel, (source.channels.length || 1) - 1)];
+  const channels = [];
+  for (let channel = 0; channel < count; channel++) {
+    const from = pick(a, channel), to = pick(b, channel), output = new Float32Array(length), fromLength = from?.length || 0, toLength = to?.length || 0;
+    for (let base = 0; base < length; base += 65536) {
+      signal?.throwIfAborted();
+      const limit = Math.min(length, base + 65536);
+      for (let i = base; i < limit; i++) {
+        // each side is rounded to float32 first, as the two separate faded buffers were
+        const faded = i < fromLength ? Math.fround(from[i] * out(i) / 32768) : 0, joined = i < toLength ? Math.fround(to[i] * into(i) / 32768) : 0;
+        output[i] = Math.max(-1, Math.min(1, faded + joined));
+      }
+      await pause();
+    }
+    channels.push(output);
+  }
+  return { sampleRate, channels };
 }
 
 /** Concatenates connected audio lanes in input order with the renderer's seconds-plus-beats silence gap. */

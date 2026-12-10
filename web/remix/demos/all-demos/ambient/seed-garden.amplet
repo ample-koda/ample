@@ -1,4 +1,4 @@
-composition "generative ambient" { ample 1  tempo 60  master-seed 60 }
+composition "generative ambient" { ample 2  tempo 60  master-seed 60 }
 
 # GENERATIVE AMBIENT: generative ambient (seeded random walk), 32 bars at 60 BPM (2:08), made of custom components.
 #
@@ -17,7 +17,7 @@ import "ambient/components/master.amplec"
 
 # ------------------------------------------------------------------ riffs, loops and the arrangement of every instrument
 midi-clip walkBellsRiff at 1 for 8 {
-  notes walk(C, major, steps=24, step=1beat, octave=5, range=7, seed=5) |> humanize(timing=12ms, velocity=8, seed=6)
+  notes walk(C, major, steps=24, step=1beat, octave=5, range=7, seed=5) |> humanize(timing=12ms, velocity=8, seed=6, ties=restrike)
 }
 
 koda.genambient.loopBars walkBellsLoop1 at 1 for 24 {
@@ -110,5 +110,6 @@ koda.genambient.master finish {
 }
 
 master out {
+  tail off
   from finish.audio -> audio
 }

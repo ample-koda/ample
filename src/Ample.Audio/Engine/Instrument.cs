@@ -46,7 +46,22 @@ namespace Ample.Audio.Engine;
 /// region precision by the drums renderer's choke-and-fade pass (which region actually sounded, not just which voice name it came from),
 /// alongside the coarser voice-name <c>choke</c> rules <see cref="Sfz.SfzReader"/> also derives from the same opcode for the block's own
 /// <c>choke</c> parameter text form.</param>
-public sealed record Region(string Name, int Root, int KeyLo, int KeyHi, int VelLo, int VelHi, int Tune, int GainQ15, string LoopMode, int LoopStart, int LoopEnd, int Group, int Sequence, SampleFile Sample, int[]? VelCurve = null, int FilterCutoffHz = 0, int FilterPoles = 1, int LoopCrossfade = 0, IntegerEnvelope? Envelope = null, int FilterVelTrackCents = 0, int LfoFreqMilliHz = 0, int LfoDepthCents = 0, int LfoDelaySamples = 0, IntegerEnvelope? FilterEnvelope = null, int FilterEnvelopeDepthCents = 0, bool IsRelease = false, int XfinLoVel = -1, int XfinHiVel = -1, int XfoutLoVel = -1, int XfoutHiVel = -1, string Trigger = "attack", int ResonanceDb = 0, int Polyphony = 0, int OffBy = 0);
+/// <param name="SeqLength">SFZ <c>seq_length</c>: how many regions take turns (round robin) with <see cref="Sequence"/> as the place of this one; 1 for none.</param>
+/// <param name="RandLo">SFZ <c>lorand</c>: the lowest random value (0..1) that picks this region.</param>
+/// <param name="RandHi">SFZ <c>hirand</c>: the random value (0..1) below which this region is picked.</param>
+/// <param name="RawOffBy">SFZ <c>off_by</c> as written, also outside drum kits (the sampler 2.0 zones use it); <see cref="OffBy"/> stays what the drums renderer reads.</param>
+/// <param name="OneShot">SFZ <c>loop_mode=one_shot</c>: the sample plays to its end whatever the note length.</param>
+/// <param name="LoopContinuous">SFZ <c>loop_mode=loop_continuous</c>: the loop goes on through the release (loop_sustain leaves it at note off).</param>
+/// <param name="Pan">SFZ <c>pan</c>: the place of the region in the stereo image, -1 left to 1 right.</param>
+/// <param name="Two">The filter, envelopes, LFOs and velocity response of the region on the sampler 2.0 (ID11); the 1.x renderers do not read it.</param>
+public sealed record Region(string Name, int Root, int KeyLo, int KeyHi, int VelLo, int VelHi, int Tune, int GainQ15,
+    string LoopMode, int LoopStart, int LoopEnd, int Group, int Sequence, SampleFile Sample, int[]? VelCurve = null,
+    int FilterCutoffHz = 0, int FilterPoles = 1, int LoopCrossfade = 0, IntegerEnvelope? Envelope = null, int FilterVelTrackCents = 0,
+    int LfoFreqMilliHz = 0, int LfoDepthCents = 0, int LfoDelaySamples = 0, IntegerEnvelope? FilterEnvelope = null,
+    int FilterEnvelopeDepthCents = 0, bool IsRelease = false, int XfinLoVel = -1, int XfinHiVel = -1, int XfoutLoVel = -1,
+    int XfoutHiVel = -1, string Trigger = "attack", int ResonanceDb = 0, int Polyphony = 0, int OffBy = 0,
+    int SeqLength = 1, double RandLo = 0, double RandHi = 1, int RawOffBy = 0, bool OneShot = false, bool LoopContinuous = false,
+    double Pan = 0, Sfz.SfzVoice? Two = null);
 
 /// <summary>An immutable set of regions.</summary>
 /// <param name="Regions">The regions in file-name order.</param>
@@ -111,20 +126,13 @@ public sealed record Instrument(IReadOnlyList<Region> Regions)
         return new Instrument(regions);
     }
 
-    /// <summary>Splits <c>kick_v2_r3</c> into (<c>kick</c>, 2, 3); a name without the suffix is layer 1, round robin 1.</summary>
+    /// <summary>Splits <c>kick_v2_r3</c> into (<c>kick</c>, 2, 3); a name without the suffix is layer 1, round robin 1.
+    /// <c>kick_v2</c> alone is layer 2, round robin 1 and <c>kick_r2</c> alone is layer 1, round robin 2 (docs/samples.md).
+    /// This is <see cref="SampleName.Parse"/>, the one reader of the naming.</summary>
     public static (string Name, int Layer, int Rr) ParseName(string file)
     {
-        int r = file.LastIndexOf("_r", StringComparison.Ordinal);
-        if (r > 0 && int.TryParse(file.AsSpan(r + 2), System.Globalization.NumberStyles.None, System.Globalization.CultureInfo.InvariantCulture, out int rr) && rr > 0)
-        {
-            int v = file.LastIndexOf("_v", r, StringComparison.Ordinal);
-            if (v > 0 && int.TryParse(file.AsSpan(v + 2, r - v - 2), System.Globalization.NumberStyles.None, System.Globalization.CultureInfo.InvariantCulture, out int layer) && layer > 0)
-            {
-                return (file[..v], layer, rr);
-            }
-        }
-
-        return (file, 1, 1);
+        (string name, int layer, int rr) = SampleName.Parse(file);
+        return (name, layer, rr);
     }
 
     /// <summary>The layer a velocity (0..32768) plays in a voice with <paramref name="layers"/> layers (0 based): <c>min(layers-1, v*layers/32769)</c>.</summary>

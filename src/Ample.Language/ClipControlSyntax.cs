@@ -21,6 +21,29 @@ public static partial class ClipControlSyntax
     /// <summary>The blocks that play every controller of a clip.</summary>
     public static IReadOnlySet<string> PlaysAll { get; } = new HashSet<string>(StringComparer.Ordinal) { "gm", "midi-render" };
 
+    /// <summary>What is wrong with a controller setting of a clip (AMP5506, the sentence of the build), or null when it can be played: a named controller, or <c>cc</c>.</summary>
+    /// <param name="name">The parameter (modwheel, volume, ..., cc).</param>
+    /// <param name="value">The value as written.</param>
+    public static string? Problem(string name, string value)
+    {
+        if (name == "cc")
+        {
+            return ParseCc(value) is null
+                ? $"The cc of the clip is not a list of controller=value entries: '{value}'. Write it like \"74=auto(1:20, 4:100) 67=127\" (controllers 0 to 127, values 0 to 127 or a curve)."
+                : null;
+        }
+
+        foreach ((string named, int _, string unit) in Named)
+        {
+            if (named == name && !Valid(value, unit))
+            {
+                return $"The {name} of the clip is not a value it can play: '{value}'. {name} takes {UnitText(unit)}, or a curve such as auto(1:0, 2:100).";
+            }
+        }
+
+        return null;
+    }
+
     /// <summary>A value without its dB unit (-6dB, auto(1:0dB, 2:-12dB)).</summary>
     public static string Plain(string text) => text.Trim().Trim('"').Replace("dB", string.Empty, StringComparison.OrdinalIgnoreCase);
 

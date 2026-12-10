@@ -118,7 +118,7 @@ public sealed class LiteOnlyTests : IAsyncLifetime, IDisposable
             Assert.True(response.StatusCode == HttpStatusCode.OK, url + " answered " + (int)response.StatusCode);
             if (!url.EndsWith(".js", StringComparison.Ordinal) && !url.EndsWith(".mjs", StringComparison.Ordinal)) continue;
             string source = await File.ReadAllTextAsync(Path.Combine(web, url.TrimStart('/').Replace('/', Path.DirectorySeparatorChar)));
-            foreach (System.Text.RegularExpressions.Match m in System.Text.RegularExpressions.Regex.Matches(source, @"(?:from|import)\s*\(?\s*'(\.[^']*)'"))
+            foreach (System.Text.RegularExpressions.Match m in System.Text.RegularExpressions.Regex.Matches(source, @"(?:from|import)\s*\(?\s*['""](\.[^'""]*)['""]"))
             {
                 string next = new Uri(new Uri("http://x" + url), m.Groups[1].Value).AbsolutePath;
                 todo.Enqueue(next);
@@ -356,7 +356,9 @@ public sealed class LiteOnlyTests : IAsyncLifetime, IDisposable
             Assert.Equal(0, code);
             string[] lines = Encoding.UTF8.GetString(output.ToArray()).Split('\n', StringSplitOptions.RemoveEmptyEntries);
             Assert.Contains(lines, l => l.StartsWith("{\"t\":\"log\"", StringComparison.Ordinal));
-            JsonElement last = JsonDocument.Parse(lines[^1]).RootElement;
+            // the tail lines of the work after the answer may follow the result
+            string resultLine = lines.Last(l => !l.StartsWith("{\"t\":\"tail\"", StringComparison.Ordinal));
+            JsonElement last = JsonDocument.Parse(resultLine).RootElement;
             Assert.Equal("result", last.GetProperty("t").GetString());
             Assert.True(last.GetProperty("result").GetProperty("ok").GetBoolean());
             Assert.True(File.Exists(Path.Combine(work, "out.wav")));

@@ -88,7 +88,7 @@ function Step([string] $name, [scriptblock] $body) {
   "$name`t$([math]::Round($sw.Elapsed.TotalSeconds, 1))" | Add-Content -LiteralPath $metrics -Encoding utf8
 }
 
-Step 'help' { dotnet run --project $cli -c Release -- docs build }
+Step 'help' { dotnet run --project $cli -c Release -- docs build --app $ample }
 
 foreach ($rid in $Runtimes) {
   $stage = Join-Path $dist "stage-$rid"

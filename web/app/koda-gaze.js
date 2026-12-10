@@ -10,6 +10,8 @@ const NS = 'http://www.w3.org/2000/svg';
 let svg = null, hooks = { head: () => null, beat: () => 0 }, raf = 0, prev = 0;
 const strands = new Set();
 const reduced = () => { try { return matchMedia('(prefers-reduced-motion: reduce)').matches; } catch { return false; } };
+// with less motion the line still hangs: its middle sits a little below the straight line
+const hang = (c, a, b) => { c.x = (a.x + b.x) / 2; c.y = (a.y + b.y) / 2 + Math.min(60, Math.hypot(b.x - a.x, b.y - a.y) * 0.12); };
 
 export function initGaze(next) {
   hooks = { ...hooks, ...next };
@@ -57,7 +59,7 @@ function frame(now) {
     s.alpha = s.dying || s.away ? s.alpha - dt / (s.long ? 1600 : s.kind === 'glance' ? 500 : 450) : Math.min(top, s.alpha + dt / 220);
     if (s.alpha <= 0 && s.dying) { drop(s); continue; }
     if (a && b) {
-      if (reduced()) { s.cord.x = (a.x + b.x) / 2; s.cord.y = (a.y + b.y) / 2; } else stepStrand(s.cord, a, b, dt, s.kind === 'glance' ? 0.12 : 0.2);
+      if (reduced()) hang(s.cord, a, b); else stepStrand(s.cord, a, b, dt, s.kind === 'glance' ? 0.12 : 0.2);
       const d = strandPath(a, b, s.cord);
       s.glow.setAttribute('d', d); s.line.setAttribute('d', d);
       s.end.setAttribute('cx', b.x); s.end.setAttribute('cy', b.y);
@@ -83,13 +85,19 @@ function clipped(el, r) {
   return false;
 }
 
+const sides = new Map();   // the side each line ended on last time (selector -> 'x' or 'y')
+
 /** Where an element is, as the end of a line coming from the point `from` (null when it is not shown). */
 export function elementPoint(selector, from) {
   let el = null;
   try { el = document.querySelector(selector); } catch { /* bad selector */ }
   if (!el || !el.isConnected) return null;
   const r = el.getBoundingClientRect();
-  return inView(r) && !clipped(el, r) ? nearestOnRect(r, from) : null;
+  if (!inView(r) || clipped(el, r)) return null;
+  const end = nearestOnRect(r, from, sides.get(selector) || null);
+  if (end.side) sides.set(selector, end.side);
+  if (sides.size > 200) sides.clear();
+  return end;
 }
 /** Where a block is, as the end of a line coming from the point `from` (null when the block is not shown). */
 export const blockPoint = (id, from) => elementPoint(`.node[data-id="${esc(id)}"]`, from);

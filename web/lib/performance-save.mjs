@@ -119,7 +119,7 @@ export function songText({ title, source, when, tempo, model, files, mix = new M
   const set = unique('set');
   const setText = `bus ${set} {\n  inputs ${Math.max(2, lanes.length)}\n${lanes.map((l, k) => `  from ${l.name}.audio -> audio${k + 1}`).join('\n')}\n}\n`;
   const head = [
-    `composition ${quote(title)} { ample 1  tempo ${tempo}  master-seed 1 }`,
+    `composition ${quote(title)} { ample 2  tempo ${tempo}  master-seed 1 }`,
     '',
     `# Saved from a performance${source ? ` of "${String(source).replace(/"/g, '')}"` : ''}${when ? ` on ${when}` : ''}: `
       + `every block is a clip of the set as it was heard, on the bars where it played.`,

@@ -1,5 +1,5 @@
 # Traditional sea shanty; AMPLE arrangement. No third-party recording used.
-composition "Drunken Sailor — Flite" { ample 1  tempo 112  master-seed 20261017 }
+composition "Drunken Sailor — Flite" { ample 2  tempo 112  master-seed 20261017 }
 
 # Offbeat accordion chords leave room for the voices.
 midi-clip chords_clip at 1 for 28 {
@@ -42,6 +42,7 @@ midi-clip mel_pass1 at 3 for 8 {
   bars 8
 }
 speech pass1 at 3 for 8 {
+  tuning voice
   engine flite
   mode words
   duration_policy fit
@@ -56,6 +57,7 @@ midi-clip mel_pass2 at 11 for 8 {
   bars 8
 }
 speech pass2 at 11 for 8 {
+  tuning voice
   engine flite
   mode words
   duration_policy fit
@@ -70,6 +72,7 @@ midi-clip mel_pass3 at 19 for 8 {
   bars 8
 }
 speech pass3 at 19 for 8 {
+  tuning voice
   engine flite
   mode words
   duration_policy fit
@@ -108,5 +111,6 @@ mixer band {
   from hall.audio -> audio4
 }
 master output {
+  tail off
   from band.audio -> audio
 }

@@ -38,7 +38,7 @@ A record is a small value with named fields: `{steps: 3, label: "up"}`. A field 
 `a && b` and `a || b` give true or false and stop as soon as the answer is known. `c ? a : b` works out only the branch that is taken. The parentheses around the condition of an `if` are optional: `if shape == "up" { ... } else if ... { ... } else { ... }`.
 
 {{amplet A helper that logs what it does, with a record and a condition}}
-composition "Text and records" { ample 1  tempo 100  master-seed 20261017 }
+composition "Text and records" { ample 2  tempo 100  master-seed 20261017 }
 settings { logging.level info }
 
 helper arpeggio(Notes chord, Int steps) -> Notes {
@@ -59,12 +59,14 @@ midi-clip arp at 1 for 1 {
 }
 
 synth voice at 1 for 1 {
+  ties ample-legacy-v0.1.32
   wave triangle
   gain -12 dB
   from arp.notes -> notes
 }
 
 master out {
+  tail off
   from voice.audio -> audio
 }
 {{/amplet}}

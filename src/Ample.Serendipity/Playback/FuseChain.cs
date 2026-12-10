@@ -1,0 +1,433 @@
+using Ample.Audio.Streaming;
+using Ample.Language;
+
+namespace Ample.Serendipity.Playback;
+
+/// <summary>
+/// The plan of a live chain (J2, the native twin of web/lib/live-chain-model.mjs, plan/native-studio-fuse.md 3.5): from a chosen block up its sound input, the blocks that
+/// run live now (a streaming twin for their parameters), down to the first block that plays from its take (the source). Pure: no audio, tested without a window.
+/// </summary>
+/// <param name="Target">The block that is listened to.</param>
+/// <param name="Source">The block whose take feeds the chain.</param>
+/// <param name="Live">The blocks that run live, from the source towards the target.</param>
+/// <param name="Why">Why the chain stops at the source (for the status line), or empty.</param>
+/// <param name="Keys">The plan of the key (sidechain) of each live block that has one: its own take and live blocks (W52).</param>
+/// <param name="Inputs">When the source is a mixer, bus or send that runs live (W60, W61): the plan of each input, by the engine's input name (in1 to in16).</param>
+/// <param name="SourceOutput">The output of the source the chain reads (a send's send or through).</param>
+/// <param name="NotesFrom">When the source is an instrument that plays live (W18): the block and output its notes come from.</param>
+/// <param name="PlaysOwn">When the source is an instrument that plays live from its own text, without notes (W20: drums).</param>
+/// <param name="Approximate">The live blocks whose twin is an approximation (W11): they are heard close to the build, not equal to it.</param>
+/// <param name="Stepped">
+/// The live blocks the budget stepped down to a cheaper strategy (W4, <see cref="FuseBudget"/>), with the value their twin is made with instead of the
+/// written one (a limiter's look-ahead); each is also in <paramref name="Approximate"/>.
+/// </param>
+/// <param name="Reads">
+/// The output of each live block that the block above it reads (Z87, like <paramref name="SourceOutput"/> for the source): a splitter's left or right is one
+/// channel of its input; a live block that is the target is heard at its main sound and is not in it.
+/// </param>
+public sealed record FusePlan(
+    string Target, string Source, IReadOnlyList<string> Live, string Why, IReadOnlyDictionary<string, FusePlan>? Keys = null, IReadOnlyDictionary<string, FusePlan>? Inputs = null,
+    string? SourceOutput = null, (string Block, string Output)? NotesFrom = null, bool PlaysOwn = false, IReadOnlyList<string>? Approximate = null,
+    IReadOnlyDictionary<string, (string Name, string Value)>? Stepped = null, IReadOnlyDictionary<string, string>? Reads = null)
+{
+    /// <summary>
+    /// Gets the bar this chain is placed at in the song when it is an input of a live mixer or bus (the build's rule, BuildEngine.PlacedAt): its sound,
+    /// made on its own time from frame 0, is heard from that bar on; 0 or 1 when it plays as it is.
+    /// </summary>
+    public int PlacedBar { get; init; }
+
+    /// <summary>Gets the sections of the live 2.0 effects of this chain (their twins read them), by block name.</summary>
+    public IReadOnlyDictionary<string, EffectSections>? Sections { get; init; }
+
+    /// <summary>The sections of a live block, or null.</summary>
+    /// <param name="block">The block.</param>
+    /// <returns>Its sections and template sections, or null.</returns>
+    public EffectSections? SectionsOf(string block) => Sections?.GetValueOrDefault(block);
+
+    /// <summary>The sections of a block and of its template, or null when it has none.</summary>
+    /// <param name="spec">The templates.</param>
+    /// <param name="node">The block.</param>
+    /// <returns>The sections, or null.</returns>
+    public static EffectSections? SectionsOf(SpecData spec, BlockNode node) =>
+        node.Sections.Count > 0 && spec.Templates.TryGetValue(node.Type, out TemplateSpec? t) ? new EffectSections(node.Sections, t.Sections) : null;
+
+    /// <summary>
+    /// Gets or sets whether Pulse plays a convolution with a long impulse response live, cut in pieces (an approximation), instead of from a take that is silent
+    /// until it is built. A Pulse start sets it from <c>pulse.reverb</c> (<c>direct</c> by default, or <c>delayed</c>: on a big song the first sound comes 2 to 3 s later with it,
+    /// and the reverb is there).
+    /// </summary>
+    public static bool LongConvolution { get; set; }
+
+    /// <summary>The plan of a chain to a target block.</summary>
+    /// <param name="doc">The parsed song.</param>
+    /// <param name="spec">The templates.</param>
+    /// <param name="target">The block.</param>
+    /// <param name="draft">A value that is being dragged (block, parameter, value), read instead of the text (Z6), or null.</param>
+    /// <param name="policy">Which blocks may run as an approximation (W11); null allows them all.</param>
+    /// <returns>The plan; null when the block is not in the song.</returns>
+    /// <param name="rate">The device rate the twins are checked at (Z42).</param>
+    public static FusePlan? For(
+        AmpleDocument doc, SpecData spec, string target, (string Block, string Name, string Value)? draft = null, int rate = 48000, FusePolicy? policy = null)
+    {
+        policy ??= FusePolicy.Default;
+        ArgumentNullException.ThrowIfNull(doc);
+        ArgumentNullException.ThrowIfNull(spec);
+        if (doc.Blocks.FirstOrDefault(b => b.Name == target && !b.Skipped) is null) return null;
+        List<string> live = [];
+        List<string> approximate = [];
+        HashSet<string> seen = new(StringComparer.Ordinal);
+        string at = target;
+        string why = string.Empty;
+        StreamTiming timing = TimingOf(doc, rate);
+        Dictionary<string, FusePlan> keys = new(StringComparer.Ordinal);
+        Dictionary<string, FusePlan>? inputs = null;
+        string? via = null;   // the output of the block below that the chain reads
+        Dictionary<string, string> reads = new(StringComparer.Ordinal);   // Z87: the same for every live block
+        Dictionary<string, EffectSections> sections = new(StringComparer.Ordinal);   // the 2.0 effects: their twins read the sections
+        (string Block, string Output)? notesFrom = null;
+        bool playsOwn = false;
+        while (seen.Add(at) && doc.Blocks.FirstOrDefault(b => b.Name == at && !b.Skipped) is { } node)
+        {
+            if (policy.Hot is { } hot && !FusePolicy.HotUnder(doc, at, hot))
+            {
+                // W63: nothing under this block changed while Fuse plays the song: it plays from its take (Build's sound), so only the changed path costs CPU
+                if (at == target) why = $"Nothing under {target} has changed: it plays from its take (Fuse runs live only the path to what you change).";
+                break;
+            }
+
+            if (StreamingInstruments.Types.Contains(node.Type))
+            {
+                // an instrument plays live from its notes when they come from one block and it is not placed in the song; else its take plays
+                // (W18); drums and the sources play live from their own text (W20, W23); a sample set plays through the sample-set player (W21)
+                // a SoundFont player (W19), an import-audio (W23) is live through its main sound only: its sends, body or loop region play from its take
+                if (via is { } output && !StreamingInstruments.PlaysOutput(node.Type, output))
+                {
+                    why = StreamingInstruments.SoundFonts.Contains(node.Type)
+                        ? $"{at} gives its {output} from its take (W19: the SoundFont twin plays its audio)."
+                        : $"{at} gives its {output} from its take (its live twin plays its main sound).";
+                    break;
+                }
+
+                // the notes come in on notes; a midi-render also plays a MIDI sequence (its input sequence)
+                bool NotesIn(FromLine f) => f.Input == "notes" || (node.Type == "midi-render" && f.Input == "sequence");
+                FromLine[] notes = [.. node.Froms.Where(f => !f.Disabled && NotesIn(f))];
+                // one part that starts where its notes do plays live on its own time (the mixer above places it, PlacedInput); more parts play the take
+                bool alone = OnePlace(doc, node, notes) && !node.Froms.Any(f => !f.Disabled && !NotesIn(f));
+                if (notes.Length == 1 && alone) notesFrom = (notes[0].Block, notes[0].Output);
+                else if (notes.Length == 0 && alone && StreamingInstruments.OwnText.Contains(node.Type)) playsOwn = true;
+                else why = InstrumentWhy(node, notes.Length, NotesIn);   // Z51: the take plays, and the board and the log say why
+                break;
+            }
+
+            // a block placed at another bar than its sound reads that sound from its own bar and over its own bars in the build
+            // (BuildEngine.InputShift); the chain would play it from the input's first frame, so its take plays
+            if (node.Froms.Any(f => !f.Disabled && Ample.Engine.Engine.BuildEngine.InputShift(doc, spec, node, f) != 0))
+            {
+                why = $"{at} is placed at another bar than the sound it reads: it plays from its take.";
+                break;
+            }
+
+            if (node.Sections.Count > 0 && StreamingEffects.SectionReason(node.Type) is { } noTwin)
+            {
+                why = $"Plays from its take: {noTwin}.";
+                break;
+            }
+
+            EffectSections? sectioned = SectionsOf(spec, node);
+            if (sectioned is not null) sections[at] = sectioned;
+
+            if (node.Type is "mixer" or "bus" or "send")
+            {
+                inputs = MixInputs(doc, spec, node, node.Type == "send" ? 4 : 16, draft, rate, policy, out why);
+                break;   // a sum is the bottom of this chain: live, or its take
+            }
+
+            // W5: a second sound input (a compressor's key, a vocoder's voice, a crossfade's b) runs beside the chain at the same take frames
+            string? second = StreamingEffects.SecondInput(node.Type);
+            FromLine[] key = [.. node.Froms.Where(f => !f.Disabled && f.Input == second && SoundInput(spec, node.Type, f.Input))];
+            Func<string, string> reader = Reader(node, spec, draft);
+            // what the host measures or reads first: a normalize's one gain (W30), a denoise's noise floor (Z63), a vocoder's scales (W29), the impulse
+            // response of a convolution (W28)
+            bool analysed = StreamingEffects.Measured(node.Type);
+            if (analysed && StreamingEffects.MeasuredReason(node.Type, reader, key.Length == 1, timing.SongRate, partitioned: LongConvolution && policy.Pulse && policy.Allows(at)) is { } unmeasured)
+            {
+                why = $"{at} {unmeasured}";
+                break;
+            }
+
+            if (node.Type == "region-merge" && node.Froms.Any(f => !f.Disabled && f.Input == "region"))
+            {
+                why = $"{at} {StreamingEffects.TakeReason(node.Type, reader)}";   // W24: a region is not a live sound
+                break;
+            }
+
+            if (!analysed && StreamingEffects.Create(node.Type, reader, rate, 2, timing: timing, keyed: key.Length == 1, output: via, sections: sectioned) is null)
+            {
+                // W11: an approximate twin where an exact one is too costly, when the policy allows it for this block
+                IStreamingEffect? near = StreamingEffects.Create(
+                    node.Type, reader, rate, 2, timing: timing, keyed: key.Length == 1, approximate: true, output: via, sections: sectioned);
+                near ??= policy.Pulse ? StreamingEffects.PulseApproximation(node.Type, reader, rate, 2, timing) : null;   // Pulse: a windowed real-time algorithm
+                if (near is null || !policy.Allows(at))
+                {
+                    string? sectionedWhy = StreamingEffects.SectionedReason(node.Type, reader, rate, 2, sectioned, timing);
+                    why = sectionedWhy is not null ? $"{at} {sectionedWhy}" : WhyNot(at, node.Type, reader, near is not null);
+                    break;
+                }
+
+                approximate.Add(at);
+            }
+
+            FromLine[] sound = [.. node.Froms.Where(f => !f.Disabled && SoundInput(spec, node.Type, f.Input) && !key.Contains(f))];
+            if (key.Length == 1)
+            {
+                // the sidechain: the key has its own plan (its take and its live blocks) that runs beside the main chain at the same take frames
+                if (For(doc, spec, key[0].Block, draft, rate, policy) is not { } keyPlan)
+                {
+                    why = $"the key of {at} is not in the song: {at} plays from its take.";
+                    break;
+                }
+
+                keys[at] = keyPlan;
+            }
+
+            if (sound.Length != 1)
+            {
+                why = sound.Length == 0 && key.Length == 1 && node.Type == "crossfade" ? $"{at} {StreamingEffects.TakeReason(node.Type, reader)}"
+                    : sound.Length == 0 ? $"{at} has no sound coming in: its take plays." : $"{at} has more than one sound input: it plays from its take.";
+                break;
+            }
+
+            live.Add(at);   // it runs live, fed by the block before it
+            if (via is { } read) reads[at] = read;
+            via = sound[0].Output;
+            at = sound[0].Block;
+        }
+
+        live.Reverse();
+        string source = at;
+        return new FusePlan(
+            target, source, live, why, keys.Where(k => live.Contains(k.Key)).ToDictionary(k => k.Key, k => k.Value, StringComparer.Ordinal), inputs, via, notesFrom, playsOwn,
+            [.. approximate.Where(live.Contains)], Reads: reads.Count > 0 ? reads : null)
+        {
+            Sections = sections.Where(s => live.Contains(s.Key)).ToDictionary(s => s.Key, s => s.Value, StringComparer.Ordinal) is { Count: > 0 } kept ? kept : null,
+        };
+    }
+
+    /// <summary>Every block of the tree that runs as an approximation (W11), in this plan and in its keys and inputs.</summary>
+    /// <returns>The blocks.</returns>
+    public IEnumerable<string> AllApproximate() =>
+        (Approximate ?? []).Concat((Inputs?.Values ?? []).Concat(Keys?.Values ?? []).SelectMany(p => p.AllApproximate()));
+
+    /// <summary>Every block of the tree that runs live, in this plan and in its keys and inputs.</summary>
+    /// <returns>The blocks.</returns>
+    public IEnumerable<string> AllLive() => Live.Concat((Inputs?.Values ?? []).Concat(Keys?.Values ?? []).SelectMany(p => p.AllLive()));
+
+    /// <summary>
+    /// Gets what makes the sound of this branch, as one text (PULSE2): two plans with the same signature give the same samples (the same source, output,
+    /// live blocks and their outputs, notes, placement, approximations and budget steps, and the same keys and inputs), so a tree makes such a branch once
+    /// and reads it from every place that uses it (<see cref="SharedBranch"/>). The reason text is left out (it does not change the sound).
+    /// </summary>
+    /// <returns>The signature.</returns>
+    public string Signature()
+    {
+        System.Text.StringBuilder s = new();
+        void Map<T>(string name, IReadOnlyDictionary<string, T>? map, Func<T, string> text)
+        {
+            if (map is null) return;
+            s.Append('|').Append(name).Append('{');
+            foreach (KeyValuePair<string, T> kv in map.OrderBy(k => k.Key, StringComparer.Ordinal)) s.Append(kv.Key).Append('=').Append(text(kv.Value)).Append(';');
+            s.Append('}');
+        }
+
+        s.Append(Target).Append('|').Append(Source).Append('|').Append(SourceOutput).Append('|').Append(string.Join(",", Live));
+        s.Append("|n=").Append(NotesFrom is { } n ? n.Block + "." + n.Output : string.Empty).Append("|own=").Append(PlaysOwn).Append("|at=").Append(PlacedBar);
+        s.Append("|a=").Append(string.Join(",", Approximate ?? []));
+        Map("st", Stepped, v => v.Name + ":" + v.Value);
+        Map("r", Reads, v => v);
+        Map("k", Keys, v => "(" + v.Signature() + ")");
+        Map("in", Inputs, v => "(" + v.Signature() + ")");
+        return s.ToString();
+    }
+
+    /// <summary>The output of a block of this plan that the chain reads (Z87): of a live block from <see cref="Reads"/>, of the source <see cref="SourceOutput"/>.</summary>
+    /// <param name="block">The block.</param>
+    /// <returns>The output, or null for the main sound.</returns>
+    public string? OutputOf(string block) => block == Source ? SourceOutput : Reads?.GetValueOrDefault(block);
+
+    // why a block plays from its take (the status line and the Fuse log): the reason of its type (W24, W29, W30), an approximation the policy refused,
+    // or a value over time that its twin cannot follow
+    private static string WhyNot(string block, string type, Func<string, string> reader, bool refusedApproximation)
+    {
+        if (refusedApproximation) return $"{block} has only an approximate live twin and approximations are off for it: it plays from its take.";
+        if (StreamingEffects.TakeReason(type, reader) is { } reason)
+        {
+            return $"{block} {reason}";
+        }
+
+        return StreamingEffects.Types.Contains(type) ? $"{block} uses a value that changes over time: it plays from its take." : string.Empty;
+    }
+
+    // an instrument that is not placed, or placed once where its notes start (its notes are on its own time then, as its take is)
+    private static bool OnePlace(AmpleDocument doc, BlockNode node, FromLine[] notes)
+    {
+        if (node.Parts.Count == 0) return true;
+        if (node.Parts.Count > 1) return false;
+        if (notes.Length == 0) return true;   // drums from their own text: its bars are its own
+        if (notes.Length != 1) return false;
+        BlockNode? from = doc.Blocks.FirstOrDefault(b => b.Name == notes[0].Block);
+        return from is not null && (from.Parts.Count == 0 || (from.Parts.Count == 1 && from.Parts[0].At == node.Parts[0].At));
+    }
+
+    // why an instrument with a twin plays from its take (Z51): it is placed in the song more than once (or apart from its notes), it has an input other
+    // than its notes (the drums' trigger), or its notes do not come from exactly one block
+    private static string InstrumentWhy(BlockNode node, int notes, Func<FromLine, bool> notesIn)
+    {
+        if (node.Parts.Count > 1) return $"{node.Name} is placed in the song more than once: it plays from its take.";
+        if (node.Parts.Count == 1 && notes == 1) return $"{node.Name} is placed where its notes do not start: it plays from its take.";
+        if (node.Froms.FirstOrDefault(f => !f.Disabled && !notesIn(f)) is { } other)
+        {
+            return $"{node.Name} gets its {other.Input} from {other.Block}: only notes feed a live instrument, its take plays.";
+        }
+
+        return notes == 0
+            ? $"{node.Name} has no notes coming in: its take plays."
+            : $"{node.Name} gets notes from more than one block: its take plays.";
+    }
+
+    // the inputs of a mixer or bus as live chains, by the engine's input name; null (with the reason) when the mix must play from its take: an input placed in
+    // the song (its own parts, an offset the live sum does not apply), a mixer with parts, an input that is not in the song
+    private static Dictionary<string, FusePlan>? MixInputs(
+        AmpleDocument doc, SpecData spec, BlockNode mixer, int most, (string Block, string Name, string Value)? draft, int rate, FusePolicy policy, out string why)
+    {
+        why = string.Empty;
+        // a bus whose gain follows a curve plays its take, whatever its inputs are
+        string busGain = draft is { } d && d.Block == mixer.Name && d.Name == "gain" ? d.Value : mixer.Parameters.FirstOrDefault(p => p.Name == "gain")?.Value ?? string.Empty;
+        if (mixer.Type == "bus" && Ample.Audio.Engine.Automation.Is(busGain.Trim().Trim('"')))
+        {
+            why = $"the gain of {mixer.Name} follows a curve: its take plays.";
+            return null;
+        }
+
+        // a moving fader (a curve, a control) is applied per sample by the build only (MixFader): the mix plays its take
+        string Drafted(string name) => draft is { } dd && dd.Block == mixer.Name && dd.Name == name ? dd.Value : mixer.Parameters.FirstOrDefault(p => p.Name == name)?.Value ?? string.Empty;
+        if (Ample.Audio.Engine.MixFader.Fixed(Drafted("fader"), Drafted("fader-curve")) is null || mixer.Froms.Any(f => !f.Disabled && f.Input == "fader"))
+        {
+            why = $"the fader of {mixer.Name} moves: its take plays.";
+            return null;
+        }
+
+        // the lane of an input through the one rule the Studio has for it (LaneLevels.LaneOf reads in3 and audio3 alike; the model carries in3)
+        FromLine[] ins = [.. mixer.Froms.Where(f => !f.Disabled && SoundInput(spec, mixer.Type, f.Input) && LaneLevels.LaneOf(f.Input) >= 0)];
+        if (ins.Length == 0 || mixer.Parts.Count > 0)
+        {
+            why = mixer.Parts.Count > 0 ? $"{mixer.Name} is placed in the song: its take plays." : string.Empty;
+            return null;
+        }
+
+        Dictionary<string, FusePlan> plans = new(StringComparer.Ordinal);
+        foreach (FromLine f in ins)
+        {
+            int k = LaneLevels.LaneOf(f.Input) + 1;
+            if (k < 1 || k > most) return null;
+            // one part is placed by the live sum as the build places it (PlacedBar); more parts play the mix from its take
+            if (doc.Blocks.FirstOrDefault(b => b.Name == f.Block) is not { Parts.Count: <= 1 } || For(doc, spec, f.Block, draft, rate, policy) is not { } sub)
+            {
+                why = $"an input of {mixer.Name} is placed in the song more than once: {mixer.Name} plays from its take.";
+                return null;
+            }
+
+            plans["in" + k] = sub with { PlacedBar = Ample.Engine.Engine.BuildEngine.PlacedAt(doc, spec, mixer, f) };   // the build places it there
+        }
+
+        return plans;
+    }
+
+    /// <summary>Where the take of a Fuse source sits in the song: a block take is built from bar 1 at the bake rate (no range), with the build's own clock (W59).</summary>
+    /// <param name="doc">The song.</param>
+    /// <param name="deviceRate">The rate the take plays at.</param>
+    /// <returns>The timing.</returns>
+    public static StreamTiming TimingOf(AmpleDocument doc, int deviceRate)
+    {
+        (int rate, int samplesPerBar) = Ample.Engine.Engine.BuildEngine.Clock(doc);
+        return new StreamTiming(1, samplesPerBar, rate, deviceRate, doc.Project?.BeatsPerBar ?? 4.0, AmpleVersions.Of(doc.Project), doc.Project?.FloatTakes == true);
+    }
+
+    /// <summary>The parameter reader of a block in a plan, with the dragged value when it is this block's.</summary>
+    /// <param name="node">The block.</param>
+    /// <param name="spec">The templates.</param>
+    /// <param name="draft">The dragged value, or null.</param>
+    /// <returns>The reader.</returns>
+    public static Func<string, string> Reader(BlockNode node, SpecData spec, (string Block, string Name, string Value)? draft) =>
+        FuseParameters.Of(node, spec, draft is { } d && d.Block == node.Name ? (d.Name, d.Value) : null);
+
+    private static bool SoundInput(SpecData spec, string type, string input) =>
+        spec.Templates.TryGetValue(type, out TemplateSpec? t) && t.Inputs.Any(i => i.Name == input && i.Type == "audio");
+}
+
+/// <summary>
+/// Which blocks may run as an approximation in Fuse (W11): all of them by default; the Fuse settings can switch approximations off for every block or
+/// for named blocks (<see cref="FuseSettings.Approximations"/>, <see cref="FuseSettings.ExactBlocks"/>). Such a block then plays from its take.
+/// </summary>
+/// <param name="Approximations">Whether approximations are allowed at all.</param>
+/// <param name="ExactBlocks">The blocks that must never be approximated (by name).</param>
+/// <param name="Hot">When set (Fuse play of a song, W63): only the blocks that have one of these under them run live; everything else plays from its take.</param>
+/// <param name="Pulse">
+/// Pulse (plan/pulse/README.md 4.1): the blocks Fuse plays from their take because Build reads their whole input (autotune, granular) run as a disclosed
+/// real-time approximation (<see cref="StreamingEffects.PulseApproximation"/>), when approximations are allowed for them.
+/// </param>
+public sealed record FusePolicy(
+    bool Approximations = true, IReadOnlyCollection<string>? ExactBlocks = null, IReadOnlyCollection<string>? Hot = null, bool Pulse = false)
+{
+    /// <summary>Whether a block has a block of the hot set under it (itself included), following the links of the song.</summary>
+    /// <param name="doc">The song.</param>
+    /// <param name="block">The block.</param>
+    /// <param name="hot">The hot set.</param>
+    /// <returns>True when something under it changed.</returns>
+    public static bool HotUnder(AmpleDocument doc, string block, IReadOnlyCollection<string> hot)
+    {
+        ArgumentNullException.ThrowIfNull(doc);
+        ArgumentNullException.ThrowIfNull(hot);
+        if (hot.Count == 0) return false;
+        HashSet<string> seen = new(StringComparer.Ordinal);
+        Stack<string> todo = new([block]);
+        while (todo.TryPop(out string? name))
+        {
+            if (!seen.Add(name)) continue;
+            if (hot.Contains(name)) return true;
+            if (doc.Blocks.FirstOrDefault(b => b.Name == name) is not { } node) continue;
+            foreach (FromLine f in node.Froms) if (!f.Disabled) todo.Push(f.Block);
+        }
+
+        return false;
+    }
+
+    /// <summary>The blocks that would run live for a hot set: every block under the target that has a hot block under it (the paths to the changes).</summary>
+    /// <param name="doc">The song.</param>
+    /// <param name="target">The target.</param>
+    /// <param name="hot">The hot set.</param>
+    /// <returns>How many.</returns>
+    public static int LiveCount(AmpleDocument doc, string target, IReadOnlyCollection<string> hot)
+    {
+        ArgumentNullException.ThrowIfNull(doc);
+        HashSet<string> seen = new(StringComparer.Ordinal);
+        Stack<string> todo = new([target]);
+        int count = 0;
+        while (todo.TryPop(out string? name))
+        {
+            if (!seen.Add(name) || doc.Blocks.FirstOrDefault(b => b.Name == name) is not { } node) continue;
+            if (!HotUnder(doc, name, hot)) continue;
+            count++;
+            foreach (FromLine f in node.Froms) if (!f.Disabled) todo.Push(f.Block);
+        }
+
+        return count;
+    }
+
+    /// <summary>Gets the default policy: every approximation is allowed (and shown on its block).</summary>
+    public static FusePolicy Default { get; } = new();
+
+    /// <summary>Whether a block may run as an approximation.</summary>
+    /// <param name="block">The block.</param>
+    /// <returns>True when allowed.</returns>
+    public bool Allows(string block) => Approximations && !(ExactBlocks?.Contains(block) ?? false);
+}

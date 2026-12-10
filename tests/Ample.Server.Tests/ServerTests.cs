@@ -353,6 +353,18 @@ public sealed class ServerTests : IAsyncLifetime, IDisposable
     }
 
     [Fact]
+    public async Task Templates_carry_their_sections_as_the_spec_writes_them()
+    {
+        // the web synth editor and the browser twins of synth 2.0 and sampler 2.0 read them (#1812); without them both stayed off in the Studio
+        JsonElement t = await http.GetFromJsonAsync<JsonElement>("/api/templates", CancellationToken.None);
+        JsonElement synth = t.GetProperty("templates").EnumerateArray().First(x => x.GetProperty("id").GetString() == "synth");
+        JsonElement osc = synth.GetProperty("sections").EnumerateArray().First(s => s.GetProperty("kind").GetString() == "osc");
+        Assert.Contains(osc.GetProperty("options").EnumerateArray(), o => o.GetProperty("name").GetString() == "level");
+        JsonElement drums = t.GetProperty("templates").EnumerateArray().First(x => x.GetProperty("id").GetString() == "drums");
+        Assert.True(drums.TryGetProperty("sections", out _));
+    }
+
+    [Fact]
     public async Task Layout_and_flag_edits_change_the_text_and_the_view()
     {
         JsonElement doc = await http.GetFromJsonAsync<JsonElement>("/api/doc?path=song.amplet", CancellationToken.None);
@@ -527,6 +539,17 @@ public sealed class ServerTests : IAsyncLifetime, IDisposable
         Assert.Contains("text/html", help.Content.Headers.ContentType!.ToString(), StringComparison.Ordinal);
         string index = await http.GetStringAsync("/", CancellationToken.None);
         Assert.Contains("id=\"cv\"", index, StringComparison.Ordinal);
+    }
+
+    [RepoFact("docs/guide/index.html")]
+    public async Task The_guide_serves_its_own_pages_and_nothing_outside_its_folder()
+    {
+        Assert.Equal(HttpStatusCode.OK, (await http.GetAsync("/guide/", CancellationToken.None)).StatusCode);
+        Assert.Equal(HttpStatusCode.OK, (await http.GetAsync("/guide/bars-and-time.html", CancellationToken.None)).StatusCode);
+        foreach (string bad in new[] { "/guide/../help/help.html", "/guide/%2e%2e/help/help.html", "/guide/..%2fhelp%2fhelp.html", "/guide/nothing.html", "/guide/%2fetc%2fpasswd" })
+        {
+            Assert.Equal(HttpStatusCode.NotFound, (await http.GetAsync(bad, CancellationToken.None)).StatusCode);
+        }
     }
 
     [Fact]

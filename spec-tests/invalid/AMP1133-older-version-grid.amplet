@@ -1,0 +1,10 @@
+composition "x" { ample 1  tempo 100  master-seed 1 }
+
+drums d at 1 for 1 {
+  kit ample-legacy-v0.1.32
+  pattern "kick:x7..x7..x7..x7.."
+}
+
+master out {
+  from d.audio -> audio
+}

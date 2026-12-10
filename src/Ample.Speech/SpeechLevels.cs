@@ -18,6 +18,12 @@ public static class SpeechLevels
     /// <summary>Gets the value of <c>level</c> that adds the offset of the engine to the gain.</summary>
     public const string Matched = "matched";
 
+    /// <summary>Gets the value of <c>level</c> that brings the loudest sample of the speech to <see cref="PeakDb"/> before the gain is applied.</summary>
+    public const string Peak = "peak";
+
+    /// <summary>Gets the peak in dBFS that <c>level peak</c> gives the speech.</summary>
+    public const double PeakDb = -3;
+
     /// <summary>Gets the value of <c>level</c> that a block without a <c>level</c> line has.</summary>
     public const string Default = Matched;
 

@@ -1,0 +1,572 @@
+{
+ "$comment": "The expanded drum pattern (pattern { } of a drums block, ample 2). Made once by the JS twin and checked by both: web/lib/test/drum-pattern-block.test.mjs and tests/Ample.Language.Tests/DrumPatternBlockTests.cs. read: the body lines, the compact text and the problems (line, start, end, code, fix). expand: compact text to lines (null: not expandable). separator: the beat separator rewritten. hint and summary: the editor texts.",
+ "read": [
+  {
+   "name": "the example of the spec",
+   "lines": [
+    "  #      1    2    3    4",
+    "  kick   x... .... x... ....  level -2 dB",
+    "  snare  ....|x...|....|x...",
+    "  hat    x.x.  x.x.  x.x.  x.x.  level -8dB  pan -10",
+    "  tom    x.......x.......",
+    "  clap   .... x... | .... x... ; rim ..x. .... ..x. ....  pan 20"
+   ],
+   "compact": "kick:x.......x.......@l-2 snare:....x.......x... hat:x.x.x.x.x.x.x.x.@l-8,p-10 tom:x.......x....... clap:....x.......x... rim:..x.......x.....@p20",
+   "problems": []
+  },
+  {
+   "name": "every option, units with and without a space",
+   "lines": [
+    "kick x... swing 30% tune -2 st muted",
+    "snare ....x... level +1.5dB tune 3st swing 12 %",
+    "hat x.x. pan 0"
+   ],
+   "compact": "kick:x...@s30,t-2,m snare:....x...@l+1.5,t3,s12 hat:x.x.@p0",
+   "problems": []
+  },
+  {
+   "name": "steps of every kind",
+   "lines": [
+    "kick x7.. X3o2 r3-10. f5.<> x?30%._ r4+5 ...x?"
+   ],
+   "compact": "kick:x7..X3o2r3-10.f5.<>x?30%._r4+5...x?",
+   "problems": []
+  },
+  {
+   "name": "a comment after a line and a line that is a comment",
+   "lines": [
+    "# beats",
+    "kick x... ....  # four on the floor",
+    "snare ...."
+   ],
+   "compact": "kick:x....... snare:....",
+   "problems": []
+  },
+  {
+   "name": "two voices of the same name and an empty piece",
+   "lines": [
+    "kick x... ; kick ..x. ;",
+    "snare ...."
+   ],
+   "compact": "kick:x... kick:..x. snare:....",
+   "problems": []
+  },
+  {
+   "name": "two bars in a row",
+   "lines": [
+    "snare ....||x...|....|x..."
+   ],
+   "compact": "snare:....x.......x...",
+   "problems": [
+    {
+     "line": 0,
+     "start": 10,
+     "end": 12,
+     "code": "AMP1145",
+     "fix": "|"
+    }
+   ]
+  },
+  {
+   "name": "two bars with a space between",
+   "lines": [
+    "snare .... | | x..."
+   ],
+   "compact": "snare:....x...",
+   "problems": [
+    {
+     "line": 0,
+     "start": 11,
+     "end": 14,
+     "code": "AMP1145",
+     "fix": "|"
+    }
+   ]
+  },
+  {
+   "name": "a bar at the start and at the end",
+   "lines": [
+    "snare |.... x...",
+    "kick x... x... | level -2 dB"
+   ],
+   "compact": "",
+   "problems": [
+    {
+     "line": 0,
+     "start": 6,
+     "end": 7,
+     "code": "AMP1146",
+     "fix": null
+    },
+    {
+     "line": 1,
+     "start": 15,
+     "end": 16,
+     "code": "AMP1146",
+     "fix": null
+    }
+   ]
+  },
+  {
+   "name": "an unknown word",
+   "lines": [
+    "kick x... levl -2"
+   ],
+   "compact": "",
+   "problems": [
+    {
+     "line": 0,
+     "start": 10,
+     "end": 14,
+     "code": "AMP1146",
+     "fix": null
+    }
+   ]
+  },
+  {
+   "name": "an option without a value",
+   "lines": [
+    "kick x... level",
+    "snare .... pan"
+   ],
+   "compact": "",
+   "problems": [
+    {
+     "line": 0,
+     "start": 10,
+     "end": 15,
+     "code": "AMP1146",
+     "fix": null
+    },
+    {
+     "line": 1,
+     "start": 11,
+     "end": 14,
+     "code": "AMP1146",
+     "fix": null
+    }
+   ]
+  },
+  {
+   "name": "a value that is not a number",
+   "lines": [
+    "kick x... level loud"
+   ],
+   "compact": "",
+   "problems": [
+    {
+     "line": 0,
+     "start": 16,
+     "end": 20,
+     "code": "AMP1146",
+     "fix": null
+    }
+   ]
+  },
+  {
+   "name": "an option given twice",
+   "lines": [
+    "kick x... level -2 dB level -3 dB"
+   ],
+   "compact": "",
+   "problems": [
+    {
+     "line": 0,
+     "start": 22,
+     "end": 27,
+     "code": "AMP1146",
+     "fix": null
+    }
+   ]
+  },
+  {
+   "name": "a voice without steps",
+   "lines": [
+    "kick level -2 dB"
+   ],
+   "compact": "",
+   "problems": [
+    {
+     "line": 0,
+     "start": 0,
+     "end": 4,
+     "code": "AMP1146",
+     "fix": null
+    }
+   ]
+  },
+  {
+   "name": "a line that does not start with a voice",
+   "lines": [
+    "x... ....",
+    "= every(1/8)"
+   ],
+   "compact": "",
+   "problems": [
+    {
+     "line": 0,
+     "start": 0,
+     "end": 4,
+     "code": "AMP1146",
+     "fix": null
+    },
+    {
+     "line": 1,
+     "start": 0,
+     "end": 1,
+     "code": "AMP1146",
+     "fix": null
+    }
+   ]
+  },
+  {
+   "name": "a voice line of the helpers is not a pattern line",
+   "lines": [
+    "hat = every(1/8)"
+   ],
+   "compact": "",
+   "problems": [
+    {
+     "line": 0,
+     "start": 4,
+     "end": 5,
+     "code": "AMP1146",
+     "fix": null
+    },
+    {
+     "line": 0,
+     "start": 6,
+     "end": 16,
+     "code": "AMP1146",
+     "fix": null
+    }
+   ]
+  },
+  {
+   "name": "an option after a step group that looks like a voice",
+   "lines": [
+    "kick x... pan 10 x..."
+   ],
+   "compact": "",
+   "problems": [
+    {
+     "line": 0,
+     "start": 17,
+     "end": 21,
+     "code": "AMP1146",
+     "fix": null
+    }
+   ]
+  }
+ ],
+ "expand": [
+  {
+   "name": "four voices in 4/4",
+   "compact": "kick:x.......x.......@l-2 snare:....x.......x... hat:x.x.x.x.x.x.x.x.@l-8,p-10 tom:x.......x.......",
+   "stepsPerBar": 16,
+   "beatsPerBar": 4,
+   "lines": [
+    "  pattern {",
+    "    #      1    2    3    4",
+    "    kick   x... .... x... ....  level -2 dB",
+    "    snare  .... x... .... x...",
+    "    hat    x.x. x.x. x.x. x.x.  level -8 dB  pan -10",
+    "    tom    x... .... x... ....",
+    "  }"
+   ]
+  },
+  {
+   "name": "steps of several characters keep the columns",
+   "compact": "kick:x7..x...X3.....x?.. snare:....r3-10...x?30%...x...",
+   "stepsPerBar": 16,
+   "beatsPerBar": 4,
+   "lines": [
+    "  pattern {",
+    "    #      1     2        3        4",
+    "    kick   x7..x ...X3    ....     .x?..",
+    "    snare  ....  r3-10... x?30%... x...",
+    "  }"
+   ]
+  },
+  {
+   "name": "every option",
+   "compact": "kick:x...@m,s30,t-2,l+1.5,p0",
+   "stepsPerBar": 16,
+   "beatsPerBar": 4,
+   "lines": [
+    "  pattern {",
+    "    #     1",
+    "    kick  x...  muted  swing 30%  tune -2 st  level +1.5 dB  pan 0",
+    "  }"
+   ]
+  },
+  {
+   "name": "two bars",
+   "compact": "kick:x...x...x...x...x...x...x...x.x. snare:....x...",
+   "stepsPerBar": 16,
+   "beatsPerBar": 4,
+   "lines": [
+    "  pattern {",
+    "    #      1    2    3    4    1    2    3    4",
+    "    kick   x... x... x... x... x... x... x... x.x.",
+    "    snare  .... x...",
+    "  }"
+   ]
+  },
+  {
+   "name": "3/4",
+   "compact": "kick:x.......x... snare:....x.......",
+   "stepsPerBar": 12,
+   "beatsPerBar": 3,
+   "lines": [
+    "  pattern {",
+    "    #      1    2    3",
+    "    kick   x... .... x...",
+    "    snare  .... x... ....",
+    "  }"
+   ]
+  },
+  {
+   "name": "steps that do not divide into beats",
+   "compact": "kick:x....x.... snare:..x..",
+   "stepsPerBar": 10,
+   "beatsPerBar": 4,
+   "lines": [
+    "  pattern {",
+    "    kick   x....x....",
+    "    snare  ..x..",
+    "  }"
+   ]
+  },
+  {
+   "name": "two steps a beat",
+   "compact": "kick:x.x.x.x. hat:xxxxxxxx",
+   "stepsPerBar": 8,
+   "beatsPerBar": 4,
+   "lines": [
+    "  pattern {",
+    "    #     1  2  3  4",
+    "    kick  x. x. x. x.",
+    "    hat   xx xx xx xx",
+    "  }"
+   ]
+  },
+  {
+   "name": "twelve beats of one step: the numbers do not fit",
+   "compact": "kick:x..x..x..x..",
+   "stepsPerBar": 12,
+   "beatsPerBar": 12,
+   "lines": [
+    "  pattern {",
+    "    kick  x . . x . . x . . x . .",
+    "  }"
+   ]
+  },
+  {
+   "name": "a named pattern",
+   "compact": "beat-A",
+   "stepsPerBar": 16,
+   "beatsPerBar": 4,
+   "lines": null
+  },
+  {
+   "name": "an option the expanded form cannot write",
+   "compact": "kick:x...@l-2dB",
+   "stepsPerBar": 16,
+   "beatsPerBar": 4,
+   "lines": null
+  },
+  {
+   "name": "an unknown option",
+   "compact": "kick:x...@q3",
+   "stepsPerBar": 16,
+   "beatsPerBar": 4,
+   "lines": null
+  },
+  {
+   "name": "an option given twice",
+   "compact": "kick:x...@l-2,l-3",
+   "stepsPerBar": 16,
+   "beatsPerBar": 4,
+   "lines": null
+  },
+  {
+   "name": "a voice without steps",
+   "compact": "kick: snare:x...",
+   "stepsPerBar": 16,
+   "beatsPerBar": 4,
+   "lines": null
+  },
+  {
+   "name": "a lane without a voice",
+   "compact": "x...x...",
+   "stepsPerBar": 16,
+   "beatsPerBar": 4,
+   "lines": null
+  },
+  {
+   "name": "quotes around the text",
+   "compact": "\"kick:x... snare:....x...\"",
+   "stepsPerBar": 16,
+   "beatsPerBar": 4,
+   "lines": [
+    "  pattern {",
+    "    #      1    2",
+    "    kick   x...",
+    "    snare  .... x...",
+    "  }"
+   ]
+  }
+ ],
+ "separator": [
+  {
+   "name": "spaces become bars",
+   "lines": [
+    "  #      1    2    3    4",
+    "  kick   x... .... x... ....  level -2 dB",
+    "  hat    x7.. x.x. x.x. x.x."
+   ],
+   "bars": true,
+   "usesBars": false,
+   "out": [
+    "  #      1    2    3    4",
+    "  kick   x...|....|x...|....  level -2 dB",
+    "  hat    x7..|x.x.|x.x.|x.x."
+   ]
+  },
+  {
+   "name": "bars become spaces",
+   "lines": [
+    "  snare  ....|x...|....|x...",
+    "  clap   .... x... | .... x... ; rim ..x.|....  pan 20"
+   ],
+   "bars": false,
+   "usesBars": true,
+   "out": [
+    "  snare  .... x... .... x...",
+    "  clap   .... x...   .... x... ; rim ..x. ....  pan 20"
+   ]
+  },
+  {
+   "name": "bars stay bars",
+   "lines": [
+    "snare ....|x... ...."
+   ],
+   "bars": true,
+   "usesBars": true,
+   "out": [
+    "snare ....|x...|...."
+   ]
+  },
+  {
+   "name": "padded columns keep their width",
+   "lines": [
+    "    #      1     2        3        4",
+    "    kick   x7..x ...X3    ....     .x?..",
+    "    snare  ....  r3-10... x?30%... x..."
+   ],
+   "bars": true,
+   "usesBars": false,
+   "out": [
+    "    #      1     2        3        4",
+    "    kick   x7..x|...X3   |....    |.x?..",
+    "    snare  .... |r3-10...|x?30%...|x..."
+   ]
+  }
+ ],
+ "hint": [
+  {
+   "lane": "kick:x.......x.......@l-2",
+   "stepsPerBar": 16,
+   "beatsPerBar": 4,
+   "hint": "beats 1, 3 · level -2"
+  },
+  {
+   "lane": "hat:x.x.x.x.x.x.x.x.@l-8",
+   "stepsPerBar": 16,
+   "beatsPerBar": 4,
+   "hint": "8 hits · level -8"
+  },
+  {
+   "lane": "snare:....x.......x...",
+   "stepsPerBar": 16,
+   "beatsPerBar": 4,
+   "hint": "beats 2, 4"
+  },
+  {
+   "lane": "kick:x...............",
+   "stepsPerBar": 16,
+   "beatsPerBar": 4,
+   "hint": "beat 1"
+  },
+  {
+   "lane": "clap:................",
+   "stepsPerBar": 16,
+   "beatsPerBar": 4,
+   "hint": "no hits"
+  },
+  {
+   "lane": "rim:..x.............",
+   "stepsPerBar": 16,
+   "beatsPerBar": 4,
+   "hint": "1 hit"
+  },
+  {
+   "lane": "kick:x.......x.......x.......x.......",
+   "stepsPerBar": 16,
+   "beatsPerBar": 4,
+   "hint": "4 hits"
+  },
+  {
+   "lane": "kick:x...@m,s30,t-2,p20",
+   "stepsPerBar": 16,
+   "beatsPerBar": 4,
+   "hint": "1 hit · muted · swing 30% · tune -2 · pan 20"
+  },
+  {
+   "lane": "beat-A",
+   "stepsPerBar": 16,
+   "beatsPerBar": 4,
+   "hint": null
+  },
+  {
+   "lane": "kick:x..x..x..",
+   "stepsPerBar": 12,
+   "beatsPerBar": 3,
+   "hint": "3 hits"
+  },
+  {
+   "lane": "kick:r3-10...",
+   "stepsPerBar": 16,
+   "beatsPerBar": 4,
+   "hint": "1 hit"
+  }
+ ],
+ "summary": [
+  {
+   "compact": "kick:x.......x.......@l-2 snare:....x.......x... hat:x.x.x.x.x.x.x.x.@l-8,p-10 tom:x.......x.......",
+   "stepsPerBar": 16,
+   "summary": "pattern 4 voices · 14 hits · 1 bar"
+  },
+  {
+   "compact": "kick:x...",
+   "stepsPerBar": 16,
+   "summary": "pattern 1 voice · 1 hit · 1 bar"
+  },
+  {
+   "compact": "kick:x...x...x...x...x...x...x...x... snare:....",
+   "stepsPerBar": 16,
+   "summary": "pattern 2 voices · 8 hits · 2 bars"
+  },
+  {
+   "compact": "beat-A",
+   "stepsPerBar": 16,
+   "summary": null
+  },
+  {
+   "compact": "kick:................",
+   "stepsPerBar": 16,
+   "summary": "pattern 1 voice · 0 hits · 1 bar"
+  }
+ ]
+}

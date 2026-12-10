@@ -19,9 +19,10 @@ public static class Vocoder
     /// <param name="ShiftSemitones">Moves the carrier bands against those of the voice.</param>
     /// <param name="Mix">0 is the carrier as it is, 1 is the vocoded sound (0 to 1).</param>
     /// <param name="GainDb">The level relative to the carrier.</param>
+    /// <param name="Curves">The parameters that follow curves (curves step 7), or null.</param>
     public sealed record Settings(
         int Bands = 20, double LowHz = 120, double HighHz = 7500, double AttackMs = 4, double ReleaseMs = 70, double Width = 1.4, double Sibilance = 0.35,
-        double ShiftSemitones = 0, double Mix = 1, double GainDb = 0)
+        double ShiftSemitones = 0, double Mix = 1, double GainDb = 0, VocoderCurves? Curves = null)
     {
         /// <summary>The settings of a vocoder block from its parameters as the engine reads them (the block's value, else the template default).</summary>
         /// <param name="text">The parameters.</param>
@@ -36,6 +37,21 @@ public static class Vocoder
                 Sibilance: Num("sibilance", 35) / 100, ShiftSemitones: Num("shift", 0), Mix: Num("mix", 100) / 100, GainDb: Num("gain", 0));
         }
     }
+
+    /// <summary>
+    /// The parameters of a vocoder that follow curves (curves step 7), one value per sample in the unit of the song (Hz, percent, semitones, dB), or null for the fixed
+    /// value: low, high, width and shift retune the bands every <see cref="CurveBlock"/> samples (their state is kept), sibilance, mix and gain follow every sample.
+    /// </summary>
+    public sealed record VocoderCurves(double[]? Low, double[]? High, double[]? Width, double[]? Sibilance, double[]? Shift, double[]? Mix, double[]? Gain)
+    {
+        /// <summary>Gets whether a curve moves the bands (and not only the levels).</summary>
+        public bool Retunes => Low is not null || High is not null || Width is not null || Shift is not null;
+    }
+
+    /// <summary>How many samples share one tuning of the bands when low, high, width or shift follow curves.</summary>
+    public const int CurveBlock = 32;
+
+    private static double At(double[]? curve, int i, double fixedValue) => curve is null ? fixedValue : curve[Math.Min(i, curve.Length - 1)];
 
     /// <summary>Vocodes <paramref name="carrier"/> channels with the voice in <paramref name="modulator"/> (mono): returns channels as long as the longest of them.</summary>
     public static double[][] Process(double[] modulator, double[][] carrier, int rate, Settings s, ulong seed, CancellationToken cancellationToken = default)
@@ -62,6 +78,16 @@ public static class Vocoder
                 x[c] = i < carrier[c].Length ? carrier[c][i] : 0;
             }
 
+            if (s.Curves is { } curves)
+            {
+                if (curves.Retunes && i % CurveBlock == 0)
+                {
+                    bank.Tune(rate, At(curves.Low, i, s.LowHz), At(curves.High, i, s.HighHz), At(curves.Width, i, s.Width * 100) / 100, At(curves.Shift, i, s.ShiftSemitones));
+                }
+
+                if (curves.Sibilance is not null) bank.Sibilance = Math.Clamp(At(curves.Sibilance, i, s.Sibilance * 100) / 100, 0, 1);
+            }
+
             bank.Step(i < modulator.Length ? modulator[i] : 0, x, y);
             for (int c = 0; c < carrier.Length; c++)
             {
@@ -74,6 +100,21 @@ public static class Vocoder
         // the level of the result is the level of the carrier (times the gain), mixed with the carrier itself
         for (int c = 0; c < carrier.Length; c++)
         {
+            if (s.Curves is { } curves && (curves.Mix is not null || curves.Gain is not null))
+            {
+                // curves step 7: the mix and the gain per sample (the scale is measured at 0 dB, the gain of the sample is put on it)
+                double unit = ScaleOf(energyOut[c], energyCarrier[c], s with { GainDb = 0 });
+                for (int i = 0; i < length; i++)
+                {
+                    double mix = Math.Clamp(At(curves.Mix, i, s.Mix * 100) / 100, 0, 1), gain = Math.Pow(10, Math.Clamp(At(curves.Gain, i, s.GainDb), -36, 12) / 20);
+                    double dry = i < carrier[c].Length ? carrier[c][i] : 0;
+                    double scaled = unit * gain;   // the same product as ScaleOf, so a constant curve gives the fixed sound to the bit
+                    result[c][i] = (dry * (1 - mix)) + (result[c][i] * scaled * mix);
+                }
+
+                continue;
+            }
+
             double scale = ScaleOf(energyOut[c], energyCarrier[c], s);
             for (int i = 0; i < length; i++)
             {
@@ -82,6 +123,21 @@ public static class Vocoder
         }
 
         return result;
+    }
+
+    /// <summary>Where the soft limit starts: a sample at or below it is not touched.</summary>
+    internal const double LimitKnee = 0.95;
+
+    /// <summary>Bends a sample above the knee softly towards full scale (it never reaches it), so a peak of the matched level
+    /// (a voice of only s sounds can peak far above the carrier) does not clip. Divisions only, the same bytes on every machine.</summary>
+    /// <param name="x">The sample.</param>
+    /// <returns>The sample, bent above the knee.</returns>
+    public static double SoftLimit(double x)
+    {
+        double a = Math.Abs(x);
+        if (a <= LimitKnee) return x;
+        double over = a - LimitKnee, room = 1 - LimitKnee;
+        return Math.Sign(x) * (LimitKnee + (room * over / (room + over)));
     }
 
     /// <summary>
@@ -139,7 +195,12 @@ public static class Vocoder
     /// <returns>The rounded sample.</returns>
     public static short Round(double value) => (short)Math.Clamp(Math.Round(value), short.MinValue, short.MaxValue);
 
-    private static double ScaleOf(double energyOut, double energyCarrier, Settings s)
+    /// <summary>A sample of the 16-bit scale through the soft limit, then rounded: what the take keeps.</summary>
+    /// <param name="value">The sample, in the 16-bit scale.</param>
+    /// <returns>The 16-bit sample.</returns>
+    public static short Limited(double value) => Round(short.MaxValue * SoftLimit(value / short.MaxValue));
+
+    internal static double ScaleOf(double energyOut, double energyCarrier, Settings s)
     {
         double gain = Math.Pow(10, Math.Clamp(s.GainDb, -36, 12) / 20);
         return energyOut > 1e-12 ? Math.Sqrt(energyCarrier / energyOut) * gain : 0;
@@ -159,6 +220,18 @@ public static class Vocoder
         return y;
     }
 
+    /// <summary>How loud the noise of the s and t sounds is against the voice level of the band above 5 kHz, at sibilance 100 %.</summary>
+    internal const double HissGain = 1;
+
+    /// <summary>The time of each of the two smoothing stages of the unvoiced detector, in ms (a stage at 8 ms takes a pitch of 125 Hz down by some 16 dB).</summary>
+    internal const double UnvoicedMs = 8;
+
+    /// <summary>The share of the voice's power above 5 kHz where the noise starts to open (a voiced vowel stays far under it).</summary>
+    internal const double UnvoicedFrom = 0.05;
+
+    /// <summary>The share of the voice's power above 5 kHz where the noise is fully open (an s).</summary>
+    internal const double UnvoicedFull = 0.25;
+
     // stage two: the same coefficients, its own state
     private static double Biquad2(double[] k, double[] state, double x)
     {
@@ -176,18 +249,22 @@ public static class Vocoder
         private readonly int bands;
         private readonly double attack;
         private readonly double release;
-        private readonly double sibilance;
-        private readonly double hpCoefficient;
+        private readonly double[] highPass;
+        private readonly double[] voiceHigh = new double[8];
+        private readonly double[] noiseHigh = new double[8];
         private readonly double[] envelope;
+        private readonly double[] carrierLevel;
         private readonly double[][] voiceBank;
         private readonly double[][][] carrierBank;
         private readonly double[][] voiceSecond;
         private readonly double[][][] carrierSecond;
         private readonly double[][] fresh;
         private readonly uint firstRng;
-        private double sibilantEnvelope;
-        private double highPassState;
-        private double noiseState;
+        private readonly double smooth;
+        private double highPower1;
+        private double highPower;
+        private double fullPower1;
+        private double fullPower;
         private uint rng;
 
         /// <summary>Initializes a new instance of the <see cref="Bank"/> class.</summary>
@@ -209,9 +286,11 @@ public static class Vocoder
 
             attack = 1 - Math.Exp(-1 / (rate * Math.Max(0.1, s.AttackMs) / 1000));
             release = 1 - Math.Exp(-1 / (rate * Math.Max(1, s.ReleaseMs) / 1000));
+            smooth = 1 - Math.Exp(-1 / (rate * UnvoicedMs / 1000));
             double shift = Math.Pow(2, Math.Clamp(s.ShiftSemitones, -24, 24) / 12);
-            sibilance = Math.Clamp(s.Sibilance, 0, 1);
+            Sibilance = Math.Clamp(s.Sibilance, 0, 1);
             envelope = new double[bands];
+            carrierLevel = new double[channels];
             // the filter banks: two cascaded band-passes per band (steeper), one set for the voice and one for every carrier channel (its bands moved by the shift)
             voiceBank = [.. Enumerable.Range(0, bands).Select(b => Coefficients(centre[b], q, rate)).Select(k => new double[] { k.B0, k.A1, k.A2, 0, 0, 0, 0, 0, 0, 0, 0 })];
             double[][] CarrierBands() =>
@@ -222,11 +301,41 @@ public static class Vocoder
             fresh = [.. voiceBank.Select(k => (double[])k.Clone())];
             firstRng = (uint)(seed ^ (seed >> 32)) | 1;
             rng = firstRng;
-            hpCoefficient = Math.Exp(-2 * Math.PI * 5000 / rate);
+            highPass = HighPass(Math.Min(5000, rate * 0.45), rate);
         }
 
         /// <summary>Gets the carrier channels.</summary>
         public int Channels => carrierBank.Length;
+
+        /// <summary>Gets or sets how much noise follows the highest band of the voice, 0 to 1 (a curve sets it every sample, curves step 7).</summary>
+        public double Sibilance { get; set; }
+
+        /// <summary>
+        /// Tunes the bands again (curves step 7): the centres from low to high, the width and the shift of the carrier, as the constructor works them out; the state of
+        /// every band is kept, so a moving band does not click.
+        /// </summary>
+        /// <param name="rate">The rate.</param>
+        /// <param name="lowHz">The lowest band centre.</param>
+        /// <param name="highHz">The highest band centre.</param>
+        /// <param name="width">The width (1 is touching).</param>
+        /// <param name="shiftSemitones">The shift of the carrier bands.</param>
+        public void Tune(int rate, double lowHz, double highHz, double width, double shiftSemitones)
+        {
+            double low = Math.Clamp(lowHz, 40, rate * 0.2), high = Math.Clamp(highHz, low * 1.5, rate * 0.45), spacing = Math.Log2(high / low) / Math.Max(1, bands - 1);
+            double octaves = Math.Max(0.1, spacing * Math.Clamp(width, 0.5, 3)), q = 1 / (Math.Pow(2, octaves / 2) - Math.Pow(2, -octaves / 2));
+            double shift = Math.Pow(2, Math.Clamp(shiftSemitones, -24, 24) / 12);
+            for (int b = 0; b < bands; b++)
+            {
+                double centre = low * Math.Pow(2, spacing * b);
+                (double b0, double a1, double a2) = Coefficients(centre, q, rate);
+                voiceBank[b][0] = b0; voiceBank[b][1] = a1; voiceBank[b][2] = a2;
+                (double c0, double c1, double c2) = Coefficients(centre * shift, q, rate);
+                foreach (double[][] channel in carrierBank)
+                {
+                    channel[b][0] = c0; channel[b][1] = c1; channel[b][2] = c2;
+                }
+            }
+        }
 
         /// <summary>One frame: the voice sample and the carrier samples in, the vocoded samples out.</summary>
         /// <param name="m">The voice sample.</param>
@@ -243,15 +352,24 @@ public static class Vocoder
                 envelope[b] += (level > envelope[b] ? attack : release) * (level - envelope[b]);
             }
 
-            // the part of the voice above 5 kHz (s, f, t) follows its own loudness and makes noise
-            highPassState = (hpCoefficient * highPassState) + ((1 - hpCoefficient) * m);
-            double hf = m - highPassState;
-            sibilantEnvelope += ((Math.Abs(hf) > sibilantEnvelope ? attack : release) * (Math.Abs(hf) - sibilantEnvelope));
-            noiseState = (hpCoefficient * noiseState) + ((1 - hpCoefficient) * Noise());
-            double hiss = (Noise() - noiseState) * sibilantEnvelope * 4 * sibilance;
+            // the s, f and t of the voice (plan/findings.md 2026-12-02): an unvoiced detector, as classic vocoders have. The power of the voice above 5 kHz
+            // (a 24 dB an octave high-pass) and its whole power are smoothed twice over UnvoicedMs, so the pulses of a voiced pitch do not get through; the noise
+            // opens only where the high part is a large share of the voice (an s has most of its power up there, a vowel under one percent), and its level is
+            // the level of that high part. Noise that followed a peak follower of the high part, as before, sounded on every vowel and fluttered at its pitch.
+            double hf = HighPassed(highPass, voiceHigh, m);
+            highPower1 += smooth * ((hf * hf) - highPower1);
+            highPower += smooth * (highPower1 - highPower);
+            fullPower1 += smooth * ((m * m) - fullPower1);
+            fullPower += smooth * (fullPower1 - fullPower);
+            double unvoiced = Math.Clamp(((highPower / (fullPower + 1e-9)) - UnvoicedFrom) / (UnvoicedFull - UnvoicedFrom), 0, 1);
+            // the hiss is a voice level, the bands a voice level times a carrier sample: the hiss is put on the level of the carrier, so both are in the same units
+            // (before 2026-12-02 it was not, and it was some 10,000 times too quiet to hear: the sibilance did nothing)
+            double hiss = HighPassed(highPass, noiseHigh, Noise()) * Math.Sqrt(highPower) * unvoiced * HissGain * Sibilance;
             for (int c = 0; c < carrierBank.Length; c++)
             {
                 double x = carrier[c], sum = 0;
+                // a slow follower of the carrier (the release both ways), so the hiss does not ripple with the waves of the carrier
+                carrierLevel[c] += release * (Math.Abs(x) - carrierLevel[c]);
                 for (int b = 0; b < bands; b++)
                 {
                     double y = Biquad(carrierBank[c][b], x);
@@ -259,16 +377,16 @@ public static class Vocoder
                     sum += y * envelope[b];
                 }
 
-                result[c] = sum + hiss;
+                result[c] = sum + (hiss * carrierLevel[c]);
             }
         }
 
-        /// <summary>Moves the noise of the consonants to where it is at a frame (two draws a frame from the seed), from the state after <see cref="Reset"/>.</summary>
+        /// <summary>Moves the noise of the consonants to where it is at a frame (one draw a frame from the seed since version 2), from the state after <see cref="Reset"/>.</summary>
         /// <param name="frame">The frame.</param>
         public void SkipNoise(long frame)
         {
-            // a jump of the linear congruence: x -> a x + c applied 2 x frame times, by squaring
-            ulong n = 2 * (ulong)Math.Max(0, frame);
+            // a jump of the linear congruence: x -> a x + c applied once a frame, by squaring
+            ulong n = (ulong)Math.Max(0, frame);
             uint a = 1103515245u, c = 12345u, mul = 1, add = 0;
             while (n > 0)
             {
@@ -284,6 +402,54 @@ public static class Vocoder
             }
 
             rng = (mul * firstRng) + add;
+        }
+
+        /// <summary>Gets how many values <see cref="Export"/> writes (every running value of the bank; the band coefficients are not in it).</summary>
+        public int StateLength => (voiceBank.Length * 8) + (voiceSecond.Length * 4) + envelope.Length
+            + carrierBank.Sum(c => c.Length * 8) + carrierSecond.Sum(c => c.Length * 4) + carrierLevel.Length + 5 + voiceHigh.Length + noiseHigh.Length;
+
+        /// <summary>Copies every value that <see cref="Step"/> changes (filter memories, envelopes, detector powers, the noise) into a list.</summary>
+        /// <param name="to">A span of <see cref="StateLength"/> values.</param>
+        public void Export(Span<double> to)
+        {
+            double[] v = new double[StateLength];
+            Walk(v, true);
+            v.CopyTo(to);
+        }
+
+        /// <summary>Puts values from <see cref="Export"/> of a bank of the same shape back, so the next frames are those the saved bank makes.</summary>
+        /// <param name="from">The values.</param>
+        public void Import(ReadOnlySpan<double> from)
+        {
+            if (from.Length != StateLength) throw new ArgumentException($"the state has {from.Length} values, this bank needs {StateLength}", nameof(from));
+            Walk(from.ToArray(), false);
+        }
+
+        private void Walk(double[] v, bool save)
+        {
+            int at = 0;
+            void Run(double[] a, int from = 0)
+            {
+                for (int i = from; i < a.Length; i++)
+                {
+                    if (save) v[at++] = a[i]; else a[i] = v[at++];
+                }
+            }
+
+            foreach (double[] k in voiceBank) Run(k, 3);
+            foreach (double[] k in voiceSecond) Run(k);
+            Run(envelope);
+            foreach (double[][] c in carrierBank) foreach (double[] k in c) Run(k, 3);
+            foreach (double[][] c in carrierSecond) foreach (double[] k in c) Run(k);
+            Run(carrierLevel);
+            Run(voiceHigh);
+            Run(noiseHigh);
+            double[] scalars = [highPower1, highPower, fullPower1, fullPower, rng];
+            Run(scalars);
+            if (!save)
+            {
+                highPower1 = scalars[0]; highPower = scalars[1]; fullPower1 = scalars[2]; fullPower = scalars[3]; rng = (uint)scalars[4];
+            }
         }
 
         /// <summary>Back to the state before the first frame (the noise starts again from the seed).</summary>
@@ -305,10 +471,34 @@ public static class Vocoder
                 }
             }
 
-            sibilantEnvelope = 0;
-            highPassState = 0;
-            noiseState = 0;
+            Array.Clear(carrierLevel);
+            highPower1 = 0;
+            highPower = 0;
+            fullPower1 = 0;
+            fullPower = 0;
+            Array.Clear(voiceHigh);
+            Array.Clear(noiseHigh);
             rng = firstRng;
+        }
+
+        // a high-pass of two RBJ stages (q 0.7071): b0, b1, a1, a2 (b2 is b0)
+        private static double[] HighPass(double hz, int rate)
+        {
+            double w = 2 * Math.PI * hz / rate, alpha = Math.Sin(w) / (2 * 0.7071067811865476), cos = Math.Cos(w), a0 = 1 + alpha;
+            return [(1 + cos) / 2 / a0, -(1 + cos) / a0, -2 * cos / a0, (1 - alpha) / a0];
+        }
+
+        // the two stages, their state in s: x1 x2 y1 y2 of the first, then of the second
+        private static double HighPassed(double[] k, double[] s, double x)
+        {
+            for (int stage = 0; stage < 8; stage += 4)
+            {
+                double y = (k[0] * x) + (k[1] * s[stage]) + (k[0] * s[stage + 1]) - (k[2] * s[stage + 2]) - (k[3] * s[stage + 3]);
+                s[stage + 1] = s[stage]; s[stage] = x; s[stage + 3] = s[stage + 2]; s[stage + 2] = y;
+                x = y;
+            }
+
+            return x;
         }
 
         private double Noise()
@@ -324,7 +514,9 @@ internal sealed class VocoderRenderer : ExtraEffect
 {
     public override string BlockType => "vocoder";
 
-    public override string Version => "1";
+    // 2 (2026-12-02): the hiss of the s sounds is on the level of the carrier, so sibilance is heard (version 1 made it some 10,000 times too quiet)
+    // 3 (2026-12-02): a soft limit above 0.95 of full scale, so an s-heavy voice no longer clips (samples up to 0.95 are unchanged)
+    public override string Version => "3";
 
     /// <summary>The voice of a vocoder as one channel: the two sides of a stereo voice averaged, as Build hears it.</summary>
     /// <param name="left">The left side.</param>
@@ -356,8 +548,14 @@ internal sealed class VocoderRenderer : ExtraEffect
         }
 
         double[][] channels = stereo ? [[.. carrier.Left.Select(v => (double)v)], [.. carrier.Right.Select(v => (double)v)]] : [[.. carrier.Left.Select(v => (double)v)]];
-        double[][] made = Vocoder.Process(mono, channels, rate, Vocoder.Settings.Of(name => Text(r, name)), r.Seed, cancellationToken);
-        short[][] clipped = [.. made.Select(c => c.Select(Vocoder.Round).ToArray())];
+        // curves step 7: low, high, width, sibilance, shift, mix and gain may be curves (auto, lfo, env) in the unit of the song
+        double[]? Curve(string name, double min, double max) => CurveReader.PerSample(Text(r, name), r.SamplesPerBar, rate, r.FirstBar, Math.Max(mono.Length, carrier.Left.Length), min, max);
+        Vocoder.VocoderCurves curves = new(Curve("low", 40, 2000), Curve("high", 1000, 16000), Curve("width", 50, 300), Curve("sibilance", 0, 100), Curve("shift", -24, 24),
+            Curve("mix", 0, 100), Curve("gain", -36, 12));
+        bool curved = curves.Retunes || curves.Sibilance is not null || curves.Mix is not null || curves.Gain is not null;
+        Vocoder.Settings settings = Vocoder.Settings.Of(name => Text(r, name)) with { Curves = curved ? curves : null };
+        double[][] made = Vocoder.Process(mono, channels, rate, settings, r.Seed, cancellationToken);
+        short[][] clipped = [.. made.Select(c => c.Select(Vocoder.Limited).ToArray())];
         return Out(Encode(clipped[0], stereo ? clipped[1] : clipped[0], rate, stereo));
     }
 }

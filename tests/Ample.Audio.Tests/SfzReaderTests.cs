@@ -412,6 +412,155 @@ public sealed class SfzReaderTests : IDisposable
         Assert.Equal("AMP5395", Assert.Throws<AmpleException>(() => SfzReader.Read(Path.Combine(dir, "kit.sfz"), 44100)).DiagnosticCode);
     }
 
+    // the folders an SFZ file may write in sample=, default_path= and #include: the table that web/lib/test/sfz-paths.test.mjs reads too
+    private static (string[] Allowed, string[] Refused) PathTable()
+    {
+        for (DirectoryInfo? up = new(AppContext.BaseDirectory); up is not null; up = up.Parent)
+        {
+            string file = Path.Combine(up.FullName, "spec-tests", "sfz-paths", "cases.json");
+            if (!File.Exists(file)) continue;
+            using System.Text.Json.JsonDocument doc = System.Text.Json.JsonDocument.Parse(File.ReadAllText(file));
+            string[] Read(string name) => [.. doc.RootElement.GetProperty(name).EnumerateArray().Select(e => e.GetString()!)];
+            return (Read("allowed"), Read("refused"));
+        }
+
+        throw new DirectoryNotFoundException("spec-tests/sfz-paths/cases.json not found");
+    }
+
+    private static string Joined(string folder, string name) => (folder.EndsWith('/') || folder.EndsWith('\\') ? folder : folder + "/") + name;
+
+    [Fact]
+    public void The_folders_an_sfz_file_writes_stay_inside_the_project_or_are_refused_in_sample_default_path_and_include()
+    {
+        Directory.CreateDirectory(Path.Combine(dir, "sub"));
+        foreach (string where in new[] { "", "sub" })
+        {
+            WriteWav(Path.Combine(dir, where, "t.wav"));
+            File.WriteAllText(Path.Combine(dir, where, "i.sfz"), "<region> sample=t.wav lokey=0");
+        }
+
+        (string[] allowed, string[] refused) = PathTable();
+        Func<string, string>[] uses =
+        [
+            d => $"<region> sample={Joined(d, "t.wav")} lokey=0",
+            d => $"<region> default_path={d} sample=t.wav lokey=0",
+            d => $"#include \"{Joined(d, "i.sfz")}\"",
+        ];
+        foreach (Func<string, string> write in uses)
+        {
+            foreach (string folder in allowed)
+            {
+                File.WriteAllText(Path.Combine(dir, "kit.sfz"), write(folder));
+                SfzReader.Result ok = SfzReader.Read(Path.Combine(dir, "kit.sfz"), 44100, jailRoot: dir);
+                Assert.NotEmpty(ok.Instrument.Regions);
+            }
+
+            foreach (string folder in refused)
+            {
+                File.WriteAllText(Path.Combine(dir, "kit.sfz"), write(folder));
+                AmpleException ex = Assert.Throws<AmpleException>(() => SfzReader.Read(Path.Combine(dir, "kit.sfz"), 44100, jailRoot: dir));
+                Assert.Equal("AMP5395", ex.DiagnosticCode);
+            }
+        }
+    }
+
+    // the private folder of the project (.ample) is inside the jail of a project SFZ, but no sample or include may come from it (ProjectPath.IsPrivate)
+    [Theory]
+    [InlineData("<region> sample=../.ample/t.wav lokey=0")]
+    [InlineData("<region> sample=..\\.AMPLE\\t.wav lokey=0")]
+    [InlineData("<region> sample=./../sub/../.Ample/./t.wav lokey=0")]
+    [InlineData("<region> default_path=../.ample/ sample=t.wav lokey=0")]
+    [InlineData("#include \"../.ample/i.sfz\"")]
+    public void A_project_sfz_cannot_read_the_private_folder(string text)
+    {
+        Directory.CreateDirectory(Path.Combine(dir, ".ample"));
+        Directory.CreateDirectory(Path.Combine(dir, "kit"));
+        WriteWav(Path.Combine(dir, ".ample", "t.wav"));
+        File.WriteAllText(Path.Combine(dir, ".ample", "i.sfz"), "<region> sample=../kit/t.wav lokey=0");
+        WriteWav(Path.Combine(dir, "kit", "t.wav"));
+        File.WriteAllText(Path.Combine(dir, "kit", "kit.sfz"), text);
+        AmpleException ex = Assert.Throws<AmpleException>(() => SfzReader.Read(Path.Combine(dir, "kit", "kit.sfz"), 44100, jailRoot: dir));
+        Assert.Equal("AMP5395", ex.DiagnosticCode);
+        File.WriteAllText(Path.Combine(dir, "kit", "kit.sfz"), "<region> sample=t.wav lokey=0");
+        Assert.NotEmpty(SfzReader.Read(Path.Combine(dir, "kit", "kit.sfz"), 44100, jailRoot: dir).Instrument.Regions);
+    }
+
+    // a project SFZ gets the checks of every other file a block reads: no link out of the project, nothing of .ample through a link
+    [Fact]
+    public void A_project_sfz_cannot_follow_a_link_out_of_the_project_or_into_the_private_folder()
+    {
+        string project = Path.Combine(dir, "project"), outside = Path.Combine(dir, "outside"), kit = Path.Combine(project, "kit");
+        Directory.CreateDirectory(Path.Combine(project, ".ample"));
+        Directory.CreateDirectory(kit);
+        Directory.CreateDirectory(outside);
+        foreach (string folder in new[] { outside, Path.Combine(project, ".ample"), kit }) WriteWav(Path.Combine(folder, "t.wav"));
+        File.WriteAllText(Path.Combine(outside, "i.sfz"), "<region> sample=t.wav lokey=0");
+        string[] links = [Path.Combine(kit, "out"), Path.Combine(kit, "priv"), Path.Combine(kit, "same")];
+        bool made = Ample.Audio.IO.Junction.TryCreate(links[0], outside) && Ample.Audio.IO.Junction.TryCreate(links[1], Path.Combine(project, ".ample"))
+            && Ample.Audio.IO.Junction.TryCreate(links[2], Path.Combine(project, "real"));
+        if (!made)
+        {
+            Assert.False(OperatingSystem.IsWindows(), "a junction could not be made on Windows");
+            return;
+        }
+
+        try
+        {
+            Directory.CreateDirectory(Path.Combine(project, "real"));
+            WriteWav(Path.Combine(project, "real", "t.wav"));
+            string sfz = Path.Combine(kit, "kit.sfz");
+            foreach (string text in new[]
+            {
+                "<region> sample=out/t.wav lokey=0", "<region> sample=OUT\\t.wav lokey=0", "<region> sample=./same/../out/t.wav lokey=0",
+                "<region> sample=priv/t.wav lokey=0", "<region> default_path=priv/ sample=t.wav lokey=0", "#include \"out/i.sfz\"",
+            })
+            {
+                File.WriteAllText(sfz, text);
+                Assert.Equal("AMP5395", Assert.Throws<AmpleException>(() => SfzReader.Read(sfz, 44100, jailRoot: project, projectJail: true)).DiagnosticCode);
+                Assert.Equal("AMP5395", Assert.Throws<AmpleException>(() => SfzReader.UsedFiles(sfz, project, projectJail: true)).DiagnosticCode);
+            }
+
+            // a link that stays inside the project still works, and a pack (not the project as its jail) keeps its own rule
+            File.WriteAllText(sfz, "<region> sample=same/t.wav lokey=0");
+            Assert.NotEmpty(SfzReader.Read(sfz, 44100, jailRoot: project, projectJail: true).Instrument.Regions);
+            File.WriteAllText(sfz, "<region> sample=out/t.wav lokey=0");
+            Assert.NotEmpty(SfzReader.Read(sfz, 44100, jailRoot: project).Instrument.Regions);
+        }
+        finally
+        {
+            foreach (string link in links) Directory.Delete(link, false);
+        }
+    }
+
+    // the plan hashes the files of a project SFZ with the same rule as the read: a link out of the project is refused, not read and hashed
+    [Fact]
+    public void The_plan_hashes_of_a_project_sfz_do_not_follow_a_link_out_of_the_project()
+    {
+        string project = Path.Combine(dir, "plan-project"), outside = Path.Combine(dir, "plan-outside"), kit = Path.Combine(project, "kit");
+        Directory.CreateDirectory(kit);
+        Directory.CreateDirectory(outside);
+        WriteWav(Path.Combine(outside, "t.wav"));
+        WriteWav(Path.Combine(kit, "t.wav"));
+        string link = Path.Combine(kit, "out");
+        if (!Ample.Audio.IO.Junction.TryCreate(link, outside))
+        {
+            Assert.False(OperatingSystem.IsWindows(), "a junction could not be made on Windows");
+            return;
+        }
+
+        try
+        {
+            File.WriteAllText(Path.Combine(kit, "kit.sfz"), "<region> sample=out/t.wav lokey=0");
+            Assert.Equal("AMP5395", Assert.Throws<AmpleException>(() => SampleSet.Hashes(project, null, "kit/kit.sfz")).DiagnosticCode);
+            File.WriteAllText(Path.Combine(kit, "kit.sfz"), "<region> sample=t.wav lokey=0");
+            Assert.Contains(SampleSet.Hashes(project, null, "kit/kit.sfz"), h => h.Name == "t.wav");
+        }
+        finally
+        {
+            Directory.Delete(link, false);
+        }
+    }
+
     [Fact]
     public void A_missing_sfz_file_fails_with_AMP5395()
     {
@@ -513,6 +662,17 @@ public sealed class SfzReaderTests : IDisposable
         Assert.True(instrument.Regions[0].IsRelease);
         Assert.Null(RegionResolver.Pick(instrument, 60, 32768, 0));
         Assert.NotNull(RegionResolver.PickRelease(instrument, 60, 32768, 0));
+    }
+
+    [Fact]
+    public void A_release_region_with_opcodes_the_release_path_ignores_warns_and_names_them()
+    {
+        WriteWav(Path.Combine(dir, "a.wav"));
+        File.WriteAllText(Path.Combine(dir, "kit.sfz"), "<region> sample=a.wav key=60 trigger=release seq_length=2 seq_position=1 pan=30 ampeg_release=0.2 cutoff=800 amplfo_depth=1\n<region> sample=a.wav key=62 trigger=release\n<region> sample=a.wav key=64 seq_length=2 pan=10");
+        SfzReader.Result result = SfzReader.Read(Path.Combine(dir, "kit.sfz"), 44100);
+        string warning = Assert.Single(result.Warnings, w => w.Contains("release region", StringComparison.Ordinal));
+        Assert.Contains("AMP5394", warning, StringComparison.Ordinal);
+        Assert.Contains("ampeg_release, amplfo_depth, cutoff, pan, seq_length, seq_position", warning, StringComparison.Ordinal);
     }
 
     [Fact]

@@ -1,0 +1,26 @@
+{
+  "$comment": "Editing a drum grid in a step editor (plan note-tools NT11): the editors show one level character per step and write back with DrumGrid.Merge / mergeGrid. A step that still shows its level keeps its text; only the changed step is rewritten. [original grid, cells after the edit, expected text]. Read by tests/Ample.Language.Tests/DrumStepGridTests.cs, tests/Ample.Serendipity.Tests/StepPatternsGridTests.cs and web/lib/test/drum-grid.test.mjs.",
+  "cases": [
+    ["x...x...", "x...x.x.", "x...x.x."],
+    ["x7<?25%__.r3f5x?30%o_", "7.x5xo", "x7<?25%__.r3f5x?30%o_"],
+    ["x7<?25%__.r3f5x?30%o_", "7..5xo", "x7<?25%__..f5x?30%o_"],
+    ["x7<?25%__.r3f5x?30%o_", "x.x5xo", "x.r3f5x?30%o_"],
+    ["x7<?25%__.r3f5x?30%o_", "7.x5Xo", "x7<?25%__.r3f5Xo_"],
+    ["x7<?25%__.r3f5x?30%o_", "7.x5x.", "x7<?25%__.r3f5x?30%."],
+    ["x?x?x?x?", "xxxx", "x?x?x?x?"],
+    ["x?x?x?x?", "x.xx", "x?.x?x?"],
+    ["r3", "x", "r3"],
+    ["r3", ".", "."],
+    ["x.", "x.x", "x.x"],
+    ["x9x", "99", "x99"],
+    ["x.", "x7", "xx7"],
+    ["..7", ".x7", ".xx7"],
+    ["X.o.", "X5o3", "Xx5ox3"]
+  ],
+  "$comment1": "The same in an ample 1 song (issue 1837): a digit is a step of its own, so the editor writes it as it is.",
+  "ample1": [
+    ["x.", "x7", "x7"],
+    ["x7..", "x7x.", "x7x."],
+    ["x77.", "x7.7", "x7.7"]
+  ]
+}

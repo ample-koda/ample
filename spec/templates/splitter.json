@@ -1,10 +1,15 @@
 {
   "id": "splitter",
   "title": "Stereo splitter",
-  "category": "Effects",
+  "category": "Mix",
   "class": "stable",
   "version": "1.0",
   "dynamic": false,
+  "pulse": {
+    "realtimeClass": [
+      "live"
+    ]
+  },
   "clientPreview": true,
   "plugin": null,
   "description": "Split stereo audio into independent left and right mono outputs. Mono input appears on both outputs.",
@@ -42,5 +47,5 @@
   "innerGraph": null,
   "status": "provisional",
   "since": "1.0",
-  "example": "composition \"Splitter preview\" { ample 1  tempo 96  master-seed 17 }\n\nmidi-clip phrase {\n  chords C Am F G\n  bars 4\n}\n\nsynth source {\n  wave triangle\n  gain -9 dB\n  from phrase.notes -> notes\n}\n\nsplitter split {\n  from source.audio -> audio\n}\n\nmixer branches {\n  gains -3 -9\n  from split.left -> audio1\n  from split.right -> audio2\n}\n\nmaster master {\n  from branches.audio -> audio\n}\n"
+  "example": "composition \"Splitter preview\" { ample 2  tempo 96  master-seed 17 }\n\nmidi-clip phrase {\n  chords C Am F G\n  bars 4\n}\n\nsynth source {\n  wave triangle\n  gain -9 dB\n  from phrase.notes -> notes\n}\n\nsplitter split {\n  from source.audio -> audio\n}\n\nmixer branches {\n  gains -3 -9\n  from split.left -> audio1\n  from split.right -> audio2\n}\n\nmaster master {\n  tail off\n  from branches.audio -> audio\n}\n"
 }

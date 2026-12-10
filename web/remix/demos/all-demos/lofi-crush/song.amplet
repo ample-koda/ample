@@ -1,4 +1,4 @@
-composition "lofi crush" { ample 1  tempo 82  master-seed 16 }
+composition "lofi crush" { ample 2  tempo 82  master-seed 16 }
 
 midi-clip chords at 1 for 4 {
   chords Fmaj7 Em7 Dm7 G7
@@ -39,5 +39,6 @@ mixer mix {
 }
 
 master out {
+  tail off
   from mix.audio -> audio
 }

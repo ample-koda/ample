@@ -297,7 +297,18 @@ public static class AmpleServer
 
                 using System.Net.WebSockets.WebSocket socket = await context.WebSockets.AcceptWebSocketAsync().ConfigureAwait(false);
                 using WebSocketChannel channel = new(socket);
-                await new Ample.Lsp.LspServer(session.Spec, "/help", session.SettingHints(), session.ReadProjectText, (blocks, lines) => Ample.Audio.Engine.DrumPreflight.Check(session.Root, blocks, lines), text => session.Modules().ComponentsForEditors(text, session.Spec), () => session.Modules().SessionLayerInput, () => session.Modules().ProjectLayerInput, () => session.LiveSettings().Capabilities).RunAsync(channel, context.RequestAborted).ConfigureAwait(false);
+                await new Ample.Lsp.LspServer(
+                    session.Spec,
+                    "/help",
+                    session.SettingHints(),
+                    session.ReadProjectText,
+                    (blocks, lines) => Ample.Audio.Engine.BlockPreflight.Check(session.Root, blocks, lines),
+                    text => session.Modules().ComponentsForEditors(text, session.Spec),
+                    () => session.Modules().SessionLayerInput,
+                    () => session.Modules().ProjectLayerInput,
+                    () => session.LiveSettings().Capabilities,
+                    projectExperimental: () => session.Experimental(),
+                    projectStrict: () => session.LiveSettings().Strict).RunAsync(channel, context.RequestAborted).ConfigureAwait(false);
             });
             string helpFile = Path.Combine(options.AmpleRoot, "docs", "help", "help.html");
             app.MapGet("/help", () => File.Exists(helpFile) ? Results.File(helpFile, "text/html; charset=utf-8") : Results.NotFound());
@@ -307,8 +318,14 @@ public static class AmpleServer
             app.MapGet("/guide", (HttpContext c) => c.Request.Path.Value!.EndsWith('/') ? ServeGuide("index.html") : Results.Redirect("/guide/"));
             IResult ServeGuide(string? path)
             {
-                string full = Path.GetFullPath(Path.Combine(guideRoot, string.IsNullOrEmpty(path) ? "index.html" : path.Replace('/', Path.DirectorySeparatorChar)));
-                if (!full.StartsWith(guideRoot + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase) || !File.Exists(full)) return Results.NotFound();
+                // the file is picked from the files of the guide folder by its relative name: the request text is only compared, it never becomes a path
+                string wanted = string.IsNullOrEmpty(path) ? "index.html" : path;
+                StringComparison same = OperatingSystem.IsWindows() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal;
+                string? full = Directory.Exists(guideRoot)
+                    ? Directory.EnumerateFiles(guideRoot, "*", SearchOption.AllDirectories)
+                        .FirstOrDefault(f => Path.GetRelativePath(guideRoot, f).Replace(Path.DirectorySeparatorChar, '/').Equals(wanted, same))
+                    : null;
+                if (full is null) return Results.NotFound();
                 return Results.File(full, guideTypes.TryGetContentType(full, out string? type) ? type : "application/octet-stream");
             }
 
@@ -363,7 +380,11 @@ public static class AmpleServer
         return value is "/remix" or "/lsp/remix" or "/styles/tokens.css" or "/app/api.js" or "/app/lsp.js" or "/app/editor-touch-menu.js" or
           "/lib/notes-model.mjs" or "/lib/meter.mjs" or "/lib/file-refs.mjs" or "/lib/log-view.mjs" or "/vendor/codemirror-ample.js" or
           "/lib/listen-session.mjs" or "/lib/listen-cancel.mjs" or "/lib/listen-loop.mjs" or "/lib/listen-segments.mjs" or "/lib/listen-highlight.mjs" or "/lib/listen-remix.mjs"
-          or "/lib/listen-users.mjs" or "/lib/speech-timing.mjs"
+          or "/lib/listen-users.mjs" or "/lib/speech-timing.mjs" or "/lib/auto-points.mjs" or "/lib/note-curves.mjs" or "/lib/chord-voicings.mjs" or "/lib/drum-grid.mjs"
+          or "/app/value-details.js" or "/lib/tip-place.mjs" or "/lib/preview-tone.mjs"
+          or "/app/note-view.js" or "/lib/note-view-model.mjs" or "/lib/note-lines.mjs" or "/lib/line-actions.mjs"
+          or "/lib/drum-kit-names.mjs" or "/lib/drum-kits-table.mjs"
+          or "/lib/drum-line-actions.mjs" or "/lib/drum-pattern-block.mjs"
             || path.StartsWithSegments("/remix", StringComparison.Ordinal) || path.StartsWithSegments("/api/remix", StringComparison.Ordinal);
     }
 

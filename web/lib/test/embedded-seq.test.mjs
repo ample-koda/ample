@@ -33,3 +33,22 @@ test('a block without a file or a sequence gets the sequence at its end; the nex
   const part = sequencePart(added, 0);
   assert.ok(part.open > 0 && part.close > part.open && part.blockEnd > part.close);
 });
+
+// the cases of spec-tests/embedded-seq/cases.json are run by tests/Ample.Serendipity.Tests/EmbeddedSequenceTests.cs too: the native Studio gives the same text
+import fs from 'node:fs';
+const shared = JSON.parse(fs.readFileSync(new URL('../../../spec-tests/embedded-seq/cases.json', import.meta.url), 'utf8'));
+for (const c of shared.cases) {
+  test(`shared: ${c.id}`, () => {
+    const embedded = embedFile(c.song, c.line, c.sequence);
+    assert.equal(embedded, c.embedded);
+    assert.equal(readEmbedded(embedded, c.line), c.readBack);
+    assert.equal(extractToFile(embedded, c.line, c.path), c.extracted);
+    assert.equal(withEmbedded(embedded, c.line, `${seq}channel hat drum sample=samples/hat.wav
+`), c.replaced);
+  });
+  test(`extract then embed is byte for byte the same: ${c.id}`, () => {
+    const extracted = extractToFile(c.embedded, c.line, c.path);
+    assert.equal(embedFile(extracted, c.line, `${readEmbedded(c.embedded, c.line)}
+`), c.embedded);
+  });
+}

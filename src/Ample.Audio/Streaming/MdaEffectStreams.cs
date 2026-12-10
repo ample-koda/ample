@@ -1,0 +1,193 @@
+using Ample.Audio.Engine;
+
+namespace Ample.Audio.Streaming;
+
+/// <summary>The streaming twins of the mda effects: the engine's own core, fed in place.</summary>
+public static partial class StreamingEffects
+{
+    // the mda Leslie (MdaLeslieCore): stereo only; the host blocks of 64 frames are counted from frame 0 of the take, as the build counts them
+    private static MdaLeslieStream? MdaLeslie(Func<string, string> text, bool off, int sampleRate, int channels, bool valuesOnly)
+    {
+        if (channels != 2) return null;   // it always writes stereo
+        string? Written(string name) => text(name);
+        return new MdaLeslieStream(off, MdaLeslieRenderer.KnobsOf(Written), sampleRate, valuesOnly);
+    }
+
+    private sealed class MdaLeslieStream(bool off, float[] knobs, int rate, bool valuesOnly) : IRetunableEffect, IStatefulEffect
+    {
+        private const int Chunk = 256;
+        private readonly bool isOff = off;
+        private readonly float[] knobs = knobs;
+        private readonly float[] inL = valuesOnly ? [] : new float[Chunk];
+        private readonly float[] inR = valuesOnly ? [] : new float[Chunk];
+        private readonly float[] outL = valuesOnly ? [] : new float[Chunk];
+        private readonly float[] outR = valuesOnly ? [] : new float[Chunk];
+        private MdaLeslieCore core = new(rate, knobs);
+        private long take;
+        private bool started;
+
+        public string BlockType => MdaLeslieRenderer.Type;
+
+        public bool Exact => true;
+
+        public int LatencyFrames => 0;
+
+        public void Process(Span<int> interleaved, int frames, long takeFrame)
+        {
+            take = takeFrame;
+            Process(interleaved, frames);
+        }
+
+        public void Process(Span<int> interleaved, int frames)
+        {
+            if (!started) core.StartAt(take);   // a twin made in the middle of a take: the rotors run on to here, as in the build
+            started = true;
+            take += frames;
+            if (isOff) return;
+            for (int at = 0; at < frames; at += Chunk)
+            {
+                int n = Math.Min(Chunk, frames - at);
+                for (int i = 0; i < n; i++)
+                {
+                    int j = 2 * (at + i);
+                    inL[i] = interleaved[j] / 32768f;
+                    inR[i] = interleaved[j + 1] / 32768f;
+                }
+
+                core.Process(inL.AsSpan(0, n), inR.AsSpan(0, n), outL.AsSpan(0, n), outR.AsSpan(0, n));
+                for (int i = 0; i < n; i++)
+                {
+                    int j = 2 * (at + i);
+                    interleaved[j] = MdaLeslieRenderer.ToSample(outL[i]);
+                    interleaved[j + 1] = MdaLeslieRenderer.ToSample(outR[i]);
+                }
+            }
+        }
+
+        public bool TryRetune(IStreamingEffect fresh)
+        {
+            if (fresh is not MdaLeslieStream other || other.isOff != isOff) return false;
+            other.knobs.CopyTo(knobs, 0);
+            core.Set(knobs);
+            return true;
+        }
+
+        public long[] SaveState()
+        {
+            long[] state = new long[MdaLeslieCore.StateLength + 2];
+            core.Save(state);
+            state[^2] = take;
+            state[^1] = started ? 1 : 0;
+            return state;
+        }
+
+        public void RestoreState(long[] state)
+        {
+            ArgumentNullException.ThrowIfNull(state);
+            if (state.Length != MdaLeslieCore.StateLength + 2) throw new ArgumentException("not a state of the mda Leslie", nameof(state));
+            core.Load(state);
+            take = state[^2];
+            started = state[^1] != 0;
+        }
+
+        public void Reset()
+        {
+            core = new MdaLeslieCore(rate, knobs);
+            take = 0;
+            started = false;
+        }
+    }
+
+    // the mda Loudness (MdaLoudnessCore): stereo only; the host blocks of 64 frames are counted from frame 0 of the take, as the build counts them
+    private static MdaLoudnessStream? MdaLoudness(Func<string, string> text, bool off, int sampleRate, int channels, bool valuesOnly)
+    {
+        if (channels != 2) return null;   // it always writes stereo (the cut mode feeds the left into the right)
+        string? Written(string name) => text(name);
+        return new MdaLoudnessStream(off, MdaLoudnessRenderer.KnobsOf(Written), sampleRate, valuesOnly);
+    }
+
+    private sealed class MdaLoudnessStream(bool off, float[] knobs, int rate, bool valuesOnly) : IRetunableEffect, IStatefulEffect
+    {
+        private const int Chunk = 256;
+        private readonly bool isOff = off;
+        private readonly float[] knobs = knobs;
+        private readonly float[] inL = valuesOnly ? [] : new float[Chunk];
+        private readonly float[] inR = valuesOnly ? [] : new float[Chunk];
+        private readonly float[] outL = valuesOnly ? [] : new float[Chunk];
+        private readonly float[] outR = valuesOnly ? [] : new float[Chunk];
+        private MdaLoudnessCore core = new(rate, knobs);
+        private long take;
+        private bool started;
+
+        public string BlockType => MdaLoudnessRenderer.Type;
+
+        public bool Exact => true;
+
+        public int LatencyFrames => 0;
+
+        public void Process(Span<int> interleaved, int frames, long takeFrame)
+        {
+            take = takeFrame;
+            Process(interleaved, frames);
+        }
+
+        public void Process(Span<int> interleaved, int frames)
+        {
+            if (!started) core.StartAt(take);   // a twin made in the middle of a take: its host blocks end where the build's do
+            started = true;
+            take += frames;
+            if (isOff) return;
+            for (int at = 0; at < frames; at += Chunk)
+            {
+                int n = Math.Min(Chunk, frames - at);
+                for (int i = 0; i < n; i++)
+                {
+                    int j = 2 * (at + i);
+                    inL[i] = interleaved[j] / 32768f;
+                    inR[i] = interleaved[j + 1] / 32768f;
+                }
+
+                core.Process(inL.AsSpan(0, n), inR.AsSpan(0, n), outL.AsSpan(0, n), outR.AsSpan(0, n));
+                for (int i = 0; i < n; i++)
+                {
+                    int j = 2 * (at + i);
+                    interleaved[j] = MdaLoudnessRenderer.ToSample(outL[i]);
+                    interleaved[j + 1] = MdaLoudnessRenderer.ToSample(outR[i]);
+                }
+            }
+        }
+
+        public bool TryRetune(IStreamingEffect fresh)
+        {
+            if (fresh is not MdaLoudnessStream other || other.isOff != isOff) return false;
+            other.knobs.CopyTo(knobs, 0);
+            core.Set(knobs);
+            return true;
+        }
+
+        public long[] SaveState()
+        {
+            long[] state = new long[MdaLoudnessCore.StateLength + 2];
+            core.Save(state);
+            state[^2] = take;
+            state[^1] = started ? 1 : 0;
+            return state;
+        }
+
+        public void RestoreState(long[] state)
+        {
+            ArgumentNullException.ThrowIfNull(state);
+            if (state.Length != MdaLoudnessCore.StateLength + 2) throw new ArgumentException("not a state of the mda Loudness", nameof(state));
+            core.Load(state);
+            take = state[^2];
+            started = state[^1] != 0;
+        }
+
+        public void Reset()
+        {
+            core = new MdaLoudnessCore(rate, knobs);
+            take = 0;
+            started = false;
+        }
+    }
+}

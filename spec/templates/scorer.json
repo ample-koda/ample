@@ -1,10 +1,15 @@
 {
   "id": "scorer",
   "title": "Scorer: timing error",
-  "category": "Control",
+  "category": "Advanced",
   "class": "stable",
   "version": "1.0",
   "dynamic": false,
+  "pulse": {
+    "realtimeClass": [
+      "analysis"
+    ]
+  },
   "plugin": "timing",
   "description": "Checks the timing of a recording with its own model (an opt-in plugin) and gives a score as data. It needs the timing plugin and takes audio.",
   "inputs": [
@@ -35,7 +40,7 @@
   "innerGraph": null,
   "status": "provisional",
   "since": "1.0",
-  "example": "composition \"Local playback with server score\" { ample 1  tempo 96  master-seed 20261017 }\n\nmidi-clip phrase {\n  chords C Am F G\n  bars 4\n}\n\nsynth source {\n  wave triangle\n  gain -12 dB\n  from phrase.notes -> notes\n}\n\nscorer timing {\n  limit 120 ms\n  from source.audio -> audio\n}\n\nmaster output {\n  from source.audio -> audio\n}\n",
+  "example": "composition \"Local playback with server score\" { ample 2  tempo 96  master-seed 20261017 }\n\nmidi-clip phrase {\n  chords C Am F G\n  bars 4\n}\n\nsynth source {\n  wave triangle\n  gain -12 dB\n  from phrase.notes -> notes\n}\n\nscorer timing {\n  limit 120 ms\n  from source.audio -> audio\n}\n\nmaster output {\n  tail off\n  from source.audio -> audio\n}\n",
   "needs": [
     "The timing plugin."
   ]

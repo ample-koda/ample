@@ -1,4 +1,4 @@
-composition "Watch it think" { ample 1  tempo 112  master-seed 20261117 }
+composition "Watch it think" { ample 2  tempo 112  master-seed 20261117 }
 
 # WATCH IT THINK: a short, warm groove (24 bars, about 50 seconds) whose helpers explain themselves while they work.
 # It plays the same music whatever you ask it to show: logging and assertions never change a single note.
@@ -130,6 +130,7 @@ midi-clip bassAll at 1 for 24 {
 # ---- the instruments (General MIDI) ---------------------------------------------------------------
 
 gm lead at 1 for 8 {
+  ties ample-legacy-v0.1.32
   file pack:musescore-general
   program 5
   gain -10 dB
@@ -137,6 +138,7 @@ gm lead at 1 for 8 {
 }
 
 gm leadEnd at 17 for 8 {
+  ties ample-legacy-v0.1.32
   file pack:musescore-general
   program 5
   gain -10 dB
@@ -144,6 +146,7 @@ gm leadEnd at 17 for 8 {
 }
 
 gm leadChorus at 9 for 8 {
+  ties ample-legacy-v0.1.32
   file pack:musescore-general
   program 5
   gain -10 dB
@@ -151,6 +154,7 @@ gm leadChorus at 9 for 8 {
 }
 
 gm pad at 1 for 24 {
+  ties ample-legacy-v0.1.32
   file pack:musescore-general
   program 89
   gain -16 dB
@@ -158,6 +162,7 @@ gm pad at 1 for 24 {
 }
 
 gm padTop at 17 for 8 {
+  ties ample-legacy-v0.1.32
   file pack:musescore-general
   program 89
   gain -16 dB
@@ -165,6 +170,7 @@ gm padTop at 17 for 8 {
 }
 
 gm sparkle at 17 for 8 {
+  ties ample-legacy-v0.1.32
   file pack:musescore-general
   program 11
   gain -14 dB
@@ -172,6 +178,7 @@ gm sparkle at 17 for 8 {
 }
 
 gm bass at 1 for 24 {
+  ties ample-legacy-v0.1.32
   file pack:musescore-general
   program 33
   gain -9 dB
@@ -179,6 +186,7 @@ gm bass at 1 for 24 {
 }
 
 gm drums at 1 for 24 {
+  ties ample-legacy-v0.1.32
   file pack:musescore-general
   program 0
   channel 9
@@ -221,5 +229,6 @@ koda.watch.room room {
 }
 
 master out {
+  tail off
   from room.audio -> audio
 }

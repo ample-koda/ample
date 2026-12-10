@@ -123,7 +123,7 @@ I collapse the brief's four scopes into **two spellings of one idea**:
 * **Disambiguation:** `bake` right after `|>` is the note stage; `bake` at the start of an expression is a value bake and needs `as`.
 * **The expression stays in the source**, so provenance is the source: *Make dynamic again* removes `bake` and `as VALUE`; *Show original expression* is just the text; *Re-bake* replaces `VALUE` by a fresh evaluation.
 * **Signature (recipe hash) only for non-volatile EXPR.** `bake currentTime().minute as 5` is volatile: any value is as good as another, no staleness exists. `bake helperGain(theme.notes) as -4dB @a1b2c3d4` records the Merkle recipe hash `@...` (normalized expression, helper hashes, inputs, operator versions, master seed when `stable(` is used, tempo when time units are used); if the recipe hash changes it is **stale**.
-* **Override is explicit:** `gain bake helperGain(theme.notes) as -2dB @a1b2c3d4 override`. Rules: recipe unchanged and value equals the evaluation = **baked**; recipe unchanged, value different, no `override` = **dirty** (somebody typed over the number: fixes *Accept as override* / *Re-bake*); with `override` = **override**, shown as "Baked −2 dB, source now resolves to −4 dB". Replacing by a literal removes the whole construct.
+* **Override is explicit:** `gain bake helperGain(theme.notes) as -2dB @a1b2c3d4 override`. Rules: recipe unchanged and value equals the evaluation = **baked**; recipe unchanged, value different, no `override` = **dirty** (somebody typed over the number: fixes *Accept as override* / *Re-bake*); with `override` = **override**, shown as "Baked -2 dB, source now resolves to -4 dB". Replacing by a literal removes the whole construct.
 * `override` makes three different intents three different texts: **bake** (freeze what the expression gave), **override** (a different value on purpose, expression and provenance kept), **literal** (the binding is gone).
 
 ## 9. Block properties as expressions
@@ -133,7 +133,7 @@ I collapse the brief's four scopes into **two spellings of one idea**:
 * **Phases:** a value is *Static* (constants and pure helpers), *Notes* (needs resolved notes, available at plan time without audio) or *Build* (needs a rendered take, e.g. loudness). Property expressions may use Static and Notes values; reading Build values is unsupported in v1 (the plan id would depend on the take being planned: a cycle by construction).
 * **One dependency graph** over properties, note sources (`block.notes`) and helpers. Cycles are errors showing the chain: `gain → helperGain → theme.notes → ... → gain`.
 * **Two identities.** The *build* identity (plan id) is content-addressed: it uses the resolved values, so equal values never rebuild, and when a value depends on the tempo or the master-seed and one of them changes, the resolved value changes and the plan id follows by itself. The *bake* identity (the recipe hash of a value or note bake) is dependency-addressed: it includes the normalized expression, the used helpers and the dependencies (master-seed, tempo) that actually took part. Two expressions with the same value but different dependencies get the same plan id and different recipes, which is exactly what staleness needs. Whitespace and comments never count; renaming a helper counts (it edits the expression), and a re-bake that gives the same value cuts the cascade off.
-* **Plan id uses resolved values.** `gain -4dB` and `gain helperGain(theme.notes)` that resolves to −4 dB give the *same plan id*; converting between them never rebuilds. A dynamic property changes the plan id per build, and the take records the value.
+* **Plan id uses resolved values.** `gain -4dB` and `gain helperGain(theme.notes)` that resolves to -4 dB give the *same plan id*; converting between them never rebuilds. A dynamic property changes the plan id per build, and the take records the value.
 * **Property states** (all visible in Properties and in the block): *literal*, *expression-backed*, *baked*, *override*, *readonly*, *stale/dirty*.
 
 ## 10. Editors: controls, Jam, Llama
@@ -147,8 +147,8 @@ A property binding is `{ state, resolved, expr, source, bakedValue, recipeHash }
 On first movement of a slider or knob on an expression-backed property the control keeps dragging **provisionally** (audio preview only, source untouched) and a small non-modal chip appears:
 
 ```
-gain ƒ  helperGain(theme.notes)  now −4 dB
-[Override with −2 dB]  [Bake −4 dB and edit]  [Replace with literal]  [Edit expression]
+gain ƒ  helperGain(theme.notes)  now -4 dB
+[Override with -2 dB]  [Bake -4 dB and edit]  [Replace with literal]  [Edit expression]
 ```
 
 Release commits with the highlighted default **Override** (the least destructive: the expression stays in the source); Esc restores. Nothing is remembered silently.
@@ -292,9 +292,9 @@ helper grow(Notes n) -> Notes {
 }
 
 # 9. recursion with a declared return type, guarded by stack-depth
-helper echo(Notes n, Int times) -> Notes {
+helper cascade(Notes n, Int times) -> Notes {
   if times == 0 { return n }
-  return n |> merge(echo(n |> shift(1beat) |> transpose(-12), times - 1))
+  return n |> merge(cascade(n |> shift(1beat) |> transpose(-12), times - 1))
 }
 
 # 10. pure versus dynamic
@@ -350,12 +350,12 @@ midi-clip canon at 1 for auto { notes buildCanon(theme.notes, voices=4) |> human
 
 ```
 19. Slider on an expression-backed property (non-modal chip, drag is provisional)
-  gain ƒ ──●────── −4.0 dB                helperGain(theme.notes)
-  ┌ [Override with −2.0 dB] [Bake −4 dB and edit] [Replace with literal] [Edit expression] ┐
+  gain ƒ ──●────── -4.0 dB                helperGain(theme.notes)
+  ┌ [Override with -2.0 dB] [Bake -4 dB and edit] [Replace with literal] [Edit expression] ┐
 
 17/18. Properties panel
-  Gain   −4 dB   ƒ  baked              Source: helperGain(theme.notes)        [Re-bake] [Make dynamic again]
-  Gain   −2 dB   ƒ  override           Source now resolves to −4 dB            [Use source result] [Keep override] [Replace with literal]
+  Gain   -4 dB   ƒ  baked              Source: helperGain(theme.notes)        [Re-bake] [Make dynamic again]
+  Gain   -2 dB   ƒ  override           Source now resolves to -4 dB            [Use source result] [Keep override] [Replace with literal]
   Mix    12 %    ƒ  expression         chorusEnergy() * 20%                   [Bake current value] [Edit expression] [Go to helper]
 
 20. Jam literal mode:   editable roll, all notes editable (as today).

@@ -18,6 +18,17 @@ public sealed class BuildCommandTests : IDisposable
     }
 
     [Fact]
+    public async Task A_song_outside_a_project_reads_the_files_next_to_it_and_writes_only_the_output()
+    {
+        string song = Path.Combine(folder, "loose.amplet");
+        await File.WriteAllTextAsync(song, Song);
+        (int code, string text) = Run("build", song, "--out", Path.Combine(folder, "loose.wav"));
+        Assert.Equal(0, code);
+        Assert.Contains("nothing is written there", text, StringComparison.Ordinal);
+        Assert.False(Directory.Exists(Path.Combine(folder, ".ample")));
+    }
+
+    [Fact]
     public async Task Build_play_and_bake_work_end_to_end_and_the_second_build_comes_from_the_cache()
     {
         string project = Path.Combine(folder, "p");

@@ -1,4 +1,5 @@
 using System.Text.RegularExpressions;
+using Ample.Engine.Library;
 
 namespace Ample.Cli.Tests;
 
@@ -25,11 +26,11 @@ public sealed class SoundFontPinTests
     }
 
     [Fact]
-    public void The_command_line_the_node_tool_and_the_stairway_script_pin_the_same_digest()
+    public void The_command_line_the_node_tool_and_the_serendipity_script_pin_the_same_digest()
     {
         string cli = PackInstall.Sha256;
         Assert.Matches("^[0-9a-f]{64}$", cli);
         Assert.Equal(cli, PinIn("tools/fetch-gm-soundfont.mjs", "EXPECTED_SHA256 = '([0-9a-f]{64})'"));
-        Assert.Equal(cli, PinIn("src/Ample.Stairway/package/install-soundfont.ps1", "\\$sha256 = '([0-9a-f]{64})'"));
+        Assert.Equal(cli, PinIn("src/Ample.Serendipity/package/install-soundfont.ps1", "\\$sha256 = '([0-9a-f]{64})'"));
     }
 }

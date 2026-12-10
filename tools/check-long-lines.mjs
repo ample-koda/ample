@@ -28,6 +28,10 @@ export const EXCLUDED = [
   /^docs\/api\//,
   /\.min\.(js|css)$/,
   /(^|\/)package-lock\.json$/,
+  /^src\/Ample\.Language\/NoteCatalogData\.cs$/,   // spec/note-ops.json as C# text (tools/gen-note-catalog.mjs): a doc is one JSON string
+  /^web\/lib\/note-catalog\.mjs$/,   // made by tools/gen-note-catalog.mjs from spec/note-ops.json
+  /^src\/Ample\.Language\/OldChoicesData\.cs$/,   // spec/old-choices.json as C# text (OldChoicesTests keeps it equal): a doc is one JSON string
+  /^made\//,   // the private sources of made.ample-koda.dev: production code kept as it was made, never public (made/README.md)
 ];
 
 export const limitsOf = (file) => {

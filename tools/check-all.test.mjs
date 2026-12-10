@@ -27,3 +27,12 @@ test('check-all.sh names its own root and uses nothing of a neighbouring folder 
     assert.notEqual(run.status, 0, 'there is no solution in the test folder: it stops');
   } finally { fs.rmSync(base, { recursive: true, force: true }); }
 });
+
+test('check-all builds Serendipity with warnings as errors (it is not in the solution), in both scripts', () => {
+  const sh = fs.readFileSync(script, 'utf8'), ps = fs.readFileSync(new URL('./check-all.ps1', import.meta.url), 'utf8');
+  for (const [name, text] of [['check-all.sh', sh], ['check-all.ps1', ps]]) {
+    const line = text.split('\n').find((l) => l.includes('dotnet build') && l.toLowerCase().includes('serendipity'));
+    assert.ok(line, `${name} has a Serendipity build step`);
+    for (const flag of ['-warnaserror', '-p:Experimental=true', '-p:EnableWindowsTargeting=true']) assert.ok(line.includes(flag), `${name}: ${flag}`);
+  }
+});

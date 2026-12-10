@@ -16,7 +16,7 @@ internal static class ModuleCommands
 
     private static Option<string?> ProjectOption() => new("--project") { Description = "The project folder (default: the current folder)." };
 
-    private static Option<string?> RootOption() => new("--root") { Description = "The AMPLE folder (default: found from the current folder upwards)." };
+    private static Option<string?> RootOption() => new("--root") { Description = "Old name of --app (works for one more release, with a warning)." };
 
     private static async Task<int> Guard(TextWriter output, Func<Task<int>> body)
     {
@@ -93,7 +93,7 @@ internal static class ModuleCommands
         {
             string song = Path.GetFullPath(parse.GetValue(expandFile)!);
             string project = Path.GetFullPath(parse.GetValue(expandProject) ?? Path.GetDirectoryName(song)!);
-            SpecData spec = (parse.GetValue(expandRoot) is { } r ? SpecRoot.At(r) : SpecRoot.Find(Directory.GetCurrentDirectory())).LoadSpecData();
+            SpecData spec = (parse.GetValue(expandRoot) is { } r ? SpecRoot.At(r) : SpecRoot.Find()).LoadSpecData();
             using ModuleService service = ModuleService.WithUserLibrary(project, Clock);
             ExpandedSong e = service.Expand(await File.ReadAllTextAsync(song, token), spec);
             output.WriteLine(e.Text);

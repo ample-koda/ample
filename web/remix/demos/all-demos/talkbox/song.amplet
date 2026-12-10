@@ -1,0 +1,59 @@
+composition "talkbox" { ample 2  tempo 96  master-seed 4411 }
+
+# The talkbox (a port of the mda TalkBox, Paul Kellett, MIT): a synth that speaks.
+# The voice (a speech block) goes to the modulator and is not heard itself; the saw chords on the audio input say the words.
+# Chords with many harmonics speak best; quality sets how sharp the words are, wet and dry the mix.
+# Try a square wave, other words, or send the voice to the mixer too.
+
+midi-clip chords at 1 for 8 {
+  chords Am F C G Am F G Am
+}
+
+synth carrier at 1 for 8 {
+  wave saw
+  attack 5 ms
+  release 300 ms
+  gain -12 dB
+  from chords.notes -> notes
+}
+
+speech words at 1 for 8 {
+  engine flite
+  text "Hello there. I am the talking synth. Play me a chord, and I will sing the words for you. Hello, hello, can you hear me now?"
+  pitch_hz 110
+}
+
+talkbox box {
+  from carrier.audio -> audio
+  from words.audio -> modulator
+}
+
+midi-clip low at 1 for 8 {
+  notes "1:0:4:45:80 2:0:4:41:80 3:0:4:48:80 4:0:4:43:80 5:0:4:45:80 6:0:4:41:80 7:0:4:43:80 8:0:4:45:80"
+}
+
+synth bass at 1 for 8 {
+  wave triangle
+  cutoff 900 Hz
+  gain -20 dB
+  from low.notes -> notes
+}
+
+mixer mix {
+  from box.audio -> audio1
+  from bass.audio -> audio2
+}
+
+normalize level {
+  mode loudness
+  loudness -16
+  limit on
+  peak -2.5
+  from mix.audio -> audio
+}
+
+master out {
+  limiter -2 dB
+  tail off
+  from level.audio -> audio
+}

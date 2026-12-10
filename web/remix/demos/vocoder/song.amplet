@@ -1,4 +1,4 @@
-composition "Vocoder" { ample 1  tempo 84  master-seed 41 }
+composition "Vocoder" { ample 2  tempo 84  master-seed 41 }
 
 midi-clip chant at 1 for 8 {
   bars 8
@@ -43,5 +43,6 @@ mixer mix {
 }
 
 master out {
+  tail off
   from mix.audio -> audio
 }

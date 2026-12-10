@@ -1,0 +1,110 @@
+{
+  "id": "orbitkick",
+  "title": "OrbitKick",
+  "category": "Effects",
+  "class": "stable",
+  "version": "1.0",
+  "dynamic": false,
+  "pulse": {
+    "realtimeClass": [
+      "history"
+    ]
+  },
+  "livePreview": true,
+  "clientPreview": true,
+  "plugin": null,
+  "strictChoices": true,
+  "description": "A kick drum made from the drums, after the Airwindows plugin OrbitKick (MIT). Every loud positive peak in the sound starts a falling sine-like thump, a sub kick that sweeps down from a pitch set by the peak, and that is mixed under (or in place of) the sound. Audio in, audio out; a mono source stays mono.",
+  "inputs": [
+    {
+      "name": "audio",
+      "internalName": "in",
+      "type": "audio",
+      "required": false
+    }
+  ],
+  "outputs": [
+    {
+      "name": "audio",
+      "internalName": "out",
+      "type": "audio"
+    }
+  ],
+  "parameters": [
+    {
+      "name": "enabled",
+      "type": "text",
+      "default": "on",
+      "kind": "choice",
+      "options": [
+        "on",
+        "off"
+      ],
+      "doc": "Off passes the sound through untouched (bypass)."
+    },
+    {
+      "name": "drop",
+      "type": "text",
+      "default": "50 %",
+      "kind": "number",
+      "unit": "%",
+      "min": 0,
+      "max": 100,
+      "doc": "How fast the kick falls: 0 % holds the pitch and rings longer, 100 % drops quickly and is brief."
+    },
+    {
+      "name": "shape",
+      "type": "text",
+      "default": "50 %",
+      "kind": "number",
+      "unit": "%",
+      "min": 0,
+      "max": 100,
+      "doc": "How exponential the fall is: 0 % falls evenly, 100 % starts fast and settles."
+    },
+    {
+      "name": "start",
+      "type": "text",
+      "default": "50 %",
+      "kind": "number",
+      "unit": "%",
+      "min": 0,
+      "max": 100,
+      "doc": "How high the kick starts: a higher start is a higher, more attacking thump (and a louder, longer one)."
+    },
+    {
+      "name": "finish",
+      "type": "text",
+      "default": "50 %",
+      "kind": "number",
+      "unit": "%",
+      "min": 0,
+      "max": 100,
+      "doc": "How long the tail is allowed to run before the kick is cut off: higher lets more sub through."
+    },
+    {
+      "name": "threshold",
+      "type": "text",
+      "default": "50 %",
+      "kind": "number",
+      "unit": "%",
+      "min": 0,
+      "max": 100,
+      "doc": "How loud a positive peak must be to start a kick (a cube curve: 50 % is about -18 dBFS)."
+    },
+    {
+      "name": "mix",
+      "type": "text",
+      "default": "100 %",
+      "kind": "number",
+      "unit": "%",
+      "min": 0,
+      "max": 100,
+      "doc": "Dry and wet. 100 % is only the kick, 50 % the sound and the kick at full level, 0 % only the sound."
+    }
+  ],
+  "innerGraph": null,
+  "status": "provisional",
+  "since": "1.0",
+  "example": "composition \"OrbitKick\" { ample 2  tempo 100  master-seed 5 }\n\nmidi-clip beat {\n  notes 1:0:0.25:60:127 1:2:0.25:60:127 2:0:0.25:60:127 2:2:0.25:60:127\n  bars 2\n}\n\nsynth click {\n  wave square\n  gain -6 dB\n  from beat.notes -> notes\n}\n\norbitkick thump {\n  drop 40 %\n  mix 70 %\n  from click.audio -> audio\n}\n\nmaster master {\n  tail off\n  from thump.audio -> audio\n}\n"
+}

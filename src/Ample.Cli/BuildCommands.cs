@@ -46,8 +46,10 @@ internal static class BuildCommands
     internal static IReadOnlyList<Command> Create(TextWriter output)
     {
         Argument<string> file = new("song") { Description = "The .amplet song file." };
-        Option<string?> project = new("--project") { Description = "The project folder (default: the folder above the song that has .ample)." };
-        Option<string?> root = new("--root") { Description = "The AMPLE folder with spec/ (default: found from the current folder upwards)." };
+        BuildInputs inputs = new();
+        Option<string?> project = inputs.Project;
+        Option<string?> root = new("--root") { Description = "The folder with the song's files; a project in it is read, never written (takes and ample.lock go to a temp folder "
+            + "or --cache). An AMPLE folder here still works for one release: use --spec." };
         Option<string?> only = new("--block") { Description = "Build only this block and what it needs." };
         Option<string?> preview = new("--preview") { Description = "Preview: low quality, optionally a range, for example 5:4 (four bars from bar 5), or just 'all'." };
         Option<string?> outFile = new("--out") { Description = "Write the master here: a WAV file, or mp3 / flac when the name ends so (needs ffmpeg on the PATH; default: out/<song>.wav in the project). With --block: write that block's sound here." };
@@ -55,52 +57,49 @@ internal static class BuildCommands
         Option<bool> requireInstance = new("--require-instance") { Description = "With --through-instance, fail instead of building directly when no instance is running." };
         Option<string?> instanceProjectId = new("--instance-project-id") { Description = "Require this project ID for the running instance." };
 
-        Command build = new("build", "Renders the song; blocks whose plan is unchanged come from the cache.") { file, project,
-            root, only, preview, outFile, throughInstance, requireInstance, instanceProjectId };
-        build.SetAction(async (p, t) => await Run(output, p.GetValue(file)!, p.GetValue(project), p.GetValue(root),
+        Command build = new("build", "Renders the song; blocks whose plan is unchanged come from the cache.") {
+            file, root, only, preview, outFile, throughInstance, requireInstance, instanceProjectId,
+        };
+        foreach (Option o in inputs.All) build.Options.Add(o);
+        build.SetAction(async (p, t) => await Run(output, ContextRequest.From(p, inputs, p.GetValue(file)!, p.GetValue(outFile) is not null),
             p.GetValue(only), p.GetValue(preview), p.GetValue(outFile), false, p.GetValue(throughInstance), p.GetValue(requireInstance),
             p.GetValue(instanceProjectId), t));
 
-        Command play = new("play", "Builds a preview and writes the WAV (no player is started).") { file, project, root, outFile };
-        play.SetAction(async (p, t) => await Run(output, p.GetValue(file)!, p.GetValue(project), p.GetValue(root), null, "all", p.GetValue(outFile), false, false, false, null, t));
+        Command play = new("play", "Builds a preview and writes the WAV (no player is started).") { file, root, outFile };
+        foreach (Option o in inputs.All) play.Options.Add(o);
+        play.SetAction(async (p, t) => await Run(output,
+            ContextRequest.From(p, inputs, p.GetValue(file)!, p.GetValue(outFile) is not null), null, "all", p.GetValue(outFile), false, false, false, null, t));
 
         Argument<string> block = new("block") { Description = "The block to bake." };
-        Command bake = new("bake", "Renders a block at full quality and marks it baked in the song source.") { file, block, project, root };
-        bake.SetAction(async (p, t) => await Run(output, p.GetValue(file)!, p.GetValue(project), p.GetValue(root), p.GetValue(block), null, null, true, false, false, null, t));
+        Command bake = new("bake", "Renders a block at full quality and marks it baked in the song source.") { file, block, root, project };
+        bake.SetAction(async (p, t) => await Run(output,
+            ContextRequest.From(p, new BuildInputs(), p.GetValue(file)!, false) with { Project = p.GetValue(project) },
+            p.GetValue(block), null, null, true, false, false, null, t));
 
         return [build, play, bake];
     }
 
     /// <summary>Builds a song in this process (a low-quality preview of everything), for the debug adapter, which sets its hook around the call.</summary>
     internal static Task<int> RunDirectAsync(TextWriter output, string songPath, string projectFolder, string outFile, CancellationToken token) =>
-        Run(output, songPath, projectFolder, null, null, "all", outFile, false, false, false, null, token);
+        Run(output, new ContextRequest(songPath, projectFolder, null, false, [], [], null, null, null, true), null, "all", outFile, false, false, false, null, token);
 
-    private static async Task<int> Run(TextWriter output, string songPath, string? projectFolder, string? rootFolder,
+    private static async Task<int> Run(TextWriter output, ContextRequest request,
         string? only, string? preview, string? outFile, bool bakeFlag, bool throughInstance, bool requireInstance,
         string? instanceProjectId, CancellationToken token)
     {
-        string? scratch = null;
         try
         {
-            string song = Path.GetFullPath(songPath);
-            string projectRoot;
-            try
-            {
-                projectRoot = projectFolder is not null ? Path.GetFullPath(projectFolder) : FindProject(Path.GetDirectoryName(song)!);
-            }
-            catch (AmpleException ex) when (ex.DiagnosticCode == "AMP5210" && projectFolder is null && outFile is not null)
-            {
-                // a quick render of a song that lives outside any project: it is built in a scratch project that is removed afterwards (files the song names in its folder are not found there)
-                scratch = Path.Combine(Path.GetTempPath(), "ample-scratch-" + Guid.NewGuid().ToString("N"));
-                using (await ProjectStore.CreateAsync(Fs, Clock, new GuidV7Generator(), scratch, "scratch", null, token)) { }
-                projectRoot = scratch;
-                output.WriteLine("No project found: building in a scratch project (a song that reads project files needs a real one).");
-            }
+            using BuildContext context = await BuildContext.OpenAsync(request, token);
+            string song = context.Song;
+            string projectRoot = context.ReadRoot;
+            string stateRoot = context.StateRoot;
+            string? rootFolder = null;
+            if (context.Isolated) output.WriteLine($"Files are read from {context.SourceFolder}; nothing is written there.");
 
             if (throughInstance && only is null && preview is null && !bakeFlag && await BuildThroughInstanceAsync(output, song,
                 projectRoot, outFile, requireInstance, instanceProjectId, token)) return 0;
 
-            SpecData spec = (rootFolder is null ? SpecRoot.Find(Directory.GetCurrentDirectory()) : SpecRoot.At(rootFolder)).LoadSpecData();
+            SpecData spec = SpecRoot.Find().LoadSpecData();
             using Ample.Engine.Modules.ModuleService modules = Ample.Engine.Modules.ModuleService.WithUserLibrary(projectRoot, Clock);
             AmpleDocument doc = modules.ParseExpanded(await File.ReadAllTextAsync(song, token), spec);
             foreach (Diagnostic d in doc.Diagnostics.Where(d => d.Severity is Severity.Error or Severity.Warning))
@@ -120,8 +119,8 @@ internal static class BuildCommands
                 await File.WriteAllTextAsync(Path.Combine(projectRoot, Ample.Engine.Library.LockFile.FileName), pinned, token);
             }
 
-            using OpenProject open = await ProjectStore.OpenAsync(Fs, Clock, projectRoot, readOnly: false, token);
-            Takebank bank = Takebank.Open(Fs, Clock, projectRoot);
+            using OpenProject open = await ProjectStore.OpenAsync(Fs, Clock, stateRoot, readOnly: false, token);
+            Takebank bank = Takebank.Open(Fs, Clock, stateRoot);
             BarRange? range = null;
             string intent = preview is null ? "bake" : "preview";
             if (preview is not null && preview != "all")
@@ -135,7 +134,7 @@ internal static class BuildCommands
             IReadOnlyList<IBlockRenderer> renderers = [];
             try
             {
-                string jobsFolder = Path.Combine(projectRoot, ".ample", "tmp", "jobs");
+                string jobsFolder = Path.Combine(stateRoot, ".ample", "tmp", "jobs");
                 IReadOnlyList<IBlockRenderer> local = await Ample.Plugins.PluginRenderer.CreateAsync(
                     host, plugins.Where(p => p.Manifest.Id is not ("flaky" or "echo" or "analysis-fake")), jobsFolder,
                     projectRoot: projectRoot, settingsFor: id => ProjectPluginSettings(projectRoot, id), cancellationToken: token);
@@ -146,7 +145,10 @@ internal static class BuildCommands
                 output.WriteLine($"Note: the plugins could not be started ({ex.DiagnosticCode}: {ex.Message}); blocks that need one are skipped.");
             }
 
-            BuildReport report = await new BuildEngine(bank, spec, open.Manifest.Id, projectRoot).BuildAsync(doc, new BuildOptions(intent, range, only, ExtraRenderers: renderers), token);
+            // the song folder lets AMP5350 say when a file is next to the song in a folder that is not the project
+            BuildOptions options = new(intent, range, only, ExtraRenderers: renderers) { SongFolder = Path.GetDirectoryName(song) };
+            BuildReport report = await new BuildEngine(bank, spec, open.Manifest.Id, projectRoot) { ShowProjectPaths = true }.BuildAsync(doc, options, token);
+            context.VerifyUntouched();
             foreach (BlockResult r in report.Blocks)
             {
                 output.WriteLine($"{r.Status,-9} {r.Block}{(r.Message is null ? string.Empty : "  " + r.Message)}");
@@ -171,6 +173,7 @@ internal static class BuildCommands
                 (short[][] channels, int rate) = MasterChannels(master, stereo);
                 short[] samples = channels[0];
                 short[] all = [.. channels.SelectMany(c => c)];
+                if (outFile is null && context.Isolated) throw new AmpleException("AMP5210", "This build keeps the folder of the files untouched: give --out for the master.");
                 string target = outFile ?? Path.Combine(projectRoot, "out", Path.GetFileNameWithoutExtension(song) + ".wav");
                 Directory.CreateDirectory(Path.GetDirectoryName(Path.GetFullPath(target))!);
                 AudioFile.WriteAs(master, target);
@@ -195,6 +198,7 @@ internal static class BuildCommands
 
             if (bakeFlag && only is not null)
             {
+                if (context.Isolated) throw new AmpleException("AMP5492", "bake changes the song source: use --project, not --root.");
                 EditResult edit = Edits.AddFlag(doc, only, "bake");
                 if (!edit.Ok)
                 {
@@ -208,19 +212,13 @@ internal static class BuildCommands
                 output.WriteLine($"Baked '{only}': the song source now says bake.");
             }
 
+            await context.SaveAsync(token);
             return 0;
         }
         catch (AmpleException ex)
         {
             output.WriteLine($"error {ex.DiagnosticCode}: {ex.Message}");
             return 1;
-        }
-        finally
-        {
-            if (scratch is not null)
-            {
-                try { Directory.Delete(scratch, true); } catch (IOException) { /* a temp folder; the system cleans it */ } catch (UnauthorizedAccessException) { /* the same */ }
-            }
         }
     }
 
@@ -284,23 +282,10 @@ internal static class BuildCommands
             if (problem.RootElement.TryGetProperty("code", out System.Text.Json.JsonElement code)
                 && code.GetString() is { Length: > 0 } errorCode && problem.RootElement.TryGetProperty("detail",
                 out System.Text.Json.JsonElement detail) && detail.GetString() is { Length: > 0 } errorDetail)
-                return new AmpleException(errorCode, errorDetail);
+                return new AmpleException(AmpleException.RuntimeCodeOr(errorCode, "AMP5733"), AmpleException.IsRuntimeCode(errorCode) ? errorDetail : $"{errorCode}: {errorDetail}");
         }
         catch (System.Text.Json.JsonException) { }
         return new AmpleException("AMP5287", message);
-    }
-
-    private static string FindProject(string start)
-    {
-        for (DirectoryInfo? dir = new(start); dir is not null; dir = dir.Parent)
-        {
-            if (File.Exists(Path.Combine(dir.FullName, ProjectLayout.AmpleFolder, ProjectLayout.ProjectFile)))
-            {
-                return dir.FullName;
-            }
-        }
-
-        throw new AmpleException("AMP5210", $"No AMPLE project found at or above '{start}'.");
     }
 
     // the channel count of a WAV, read from its fmt chunk (0 when there is none)

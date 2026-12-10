@@ -143,7 +143,7 @@ export async function startLive(block) {
     const feeding = graph.liveSource ? { from: `${block}__${graph.liveSource}` } : flat().links.find((l) => l.to === block && l.type === 'audio');
     if (!feeding) throw new Error('Connect a sound to the audio input of this block first.');
     const take = S.build.takes[feeding.from];
-    if (!take) throw new Error(`Build ${graph.liveSource ? block : feeding.from} first: the live preview loops ${graph.liveSource ? 'the instrument of this block' : `the sound that feeds ${block}`} and never builds by itself.`);
+    if (!take) throw new Error(`Build ${graph.liveSource ? block : feeding.from} first.`);   // the live preview loops a built take and never builds by itself
     const response = await fetch(`/api/takes/${encodeURIComponent(take)}/download?format=wav`, { headers: { 'X-Ample-Token': getToken() } });
     if (!response.ok) throw new Error('The sound that feeds this block could not be loaded.');
     const blob = await response.blob();

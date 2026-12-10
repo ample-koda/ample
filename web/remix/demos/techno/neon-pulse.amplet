@@ -1,4 +1,4 @@
-composition "neon pulse" { ample 1  tempo 126  master-seed 20261029 }
+composition "neon pulse" { ample 2  tempo 126  master-seed 20261029 }
 
 # NEON PULSE: a modern techno track, 64 bars at 126 BPM in F minor (about 2 minutes), made of custom components.
 #
@@ -296,6 +296,7 @@ koda.techno.master finish {
 }
 
 master out {
+  tail off
   from finish.audio -> audio
 }
 layout bassRiffA 20 20

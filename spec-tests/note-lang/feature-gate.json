@@ -8,7 +8,8 @@
     "Throw",
     "TryCatch",
     "ErrorDecl",
-    "Assert"
+    "Assert",
+    "Sections"
   ],
   "cases": [
     {

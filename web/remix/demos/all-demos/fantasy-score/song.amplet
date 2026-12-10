@@ -1,4 +1,4 @@
-composition "CinematicScore" { ample 1  tempo 100  master-seed 3117721176 }
+composition "CinematicScore" { ample 2  tempo 100  master-seed 3117721176 }
 
 # A FANTASY SCORE: 50 bars at 100 BPM = 120 seconds, played by the General MIDI orchestra (MuseScore General).
 # Nothing in it is a long list of notes: a few small cells (a chord row, a theme, a bass line, a drum call)
@@ -54,6 +54,7 @@ arpeggiator woven-strings pinned@1.0 {
 # A little looseness, so that the strings do not sound like a machine (timing in ms, velocity in steps).
 # TRY: timing 30 and velocity 16 for a rougher ensemble, 0 and 0 for a perfect one.
 midi-humanize bow-motion pinned@1.0 {
+  ties restrike
   velocity 9
   timing 14
   from woven-strings.notes -> notes
@@ -185,6 +186,7 @@ bus violas pinned@1.0 {
 # The moving strings (the broken chords) come in at bar 9, stop for the remembrance and return at the gate.
 # TRY: move one of these to another bar (at 9 to at 5) and hear the score grow earlier.
 gm string-motion-1 pinned@1.1 at 9 for 8 {
+  ties ample-legacy-v0.1.32
   file pack:musescore-general
   program 45
   gain -12 dB
@@ -192,6 +194,7 @@ gm string-motion-1 pinned@1.1 at 9 for 8 {
   from bow-motion.notes -> notes
 }
 gm string-motion-2 pinned@1.1 at 17 for 8 {
+  ties ample-legacy-v0.1.32
   file pack:musescore-general
   program 45
   gain -12 dB
@@ -199,6 +202,7 @@ gm string-motion-2 pinned@1.1 at 17 for 8 {
   from bow-motion.notes -> notes
 }
 gm string-motion-3 pinned@1.1 at 33 for 8 {
+  ties ample-legacy-v0.1.32
   file pack:musescore-general
   program 45
   gain -12 dB
@@ -206,6 +210,7 @@ gm string-motion-3 pinned@1.1 at 33 for 8 {
   from bow-motion.notes -> notes
 }
 gm string-motion-4 pinned@1.1 at 41 for 8 {
+  ties ample-legacy-v0.1.32
   file pack:musescore-general
   program 45
   gain -10 dB
@@ -293,6 +298,7 @@ gm remembrance-flute pinned@1.1 at 25 for 8 {
 }
 # The harp plays the broken chords in the embers and again in the remembrance.
 gm harp-1 pinned@1.1 at 1 for 8 {
+  ties ample-legacy-v0.1.32
   file pack:musescore-general
   program 46
   gain -14 dB
@@ -300,6 +306,7 @@ gm harp-1 pinned@1.1 at 1 for 8 {
   from bow-motion.notes -> notes
 }
 gm harp-2 pinned@1.1 at 25 for 8 {
+  ties ample-legacy-v0.1.32
   file pack:musescore-general
   program 46
   gain -14 dB
@@ -448,9 +455,9 @@ fade final-decay pinned@1.0 {
   shape exp
   from stage.audio -> audio
 }
-# The master sets the loudness (LUFS) and keeps the peaks under -1 dB.
+# The master keeps the peaks under -1 dB.
 master master pinned@1.0 {
-  target -18 LUFS
+  tail off
   limiter -1 dB
   slice_from 1
   slice_to 50

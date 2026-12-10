@@ -24,7 +24,7 @@ export function createLiveSwap({ state: Q, isPlaying, write, build, takeOf, swap
         if (Q.liveAgain) continue;
         if (!Q.live) { setStatus(''); return; }
         await swap(take);
-        setStatus('the change plays when the loop comes round');
+        setStatus('change plays next loop');
       } while (Q.liveAgain);
     } finally { Q.liveBusy = false; }
   };

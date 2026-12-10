@@ -4,7 +4,9 @@
 import { S, flat } from './store.js';
 import { createNoteAudition } from './note-audition.js';
 import { llamaLive, llamaTweaks, onLlamaTweak } from './llama-live.js';
+import { physicalLive } from './physical-live.js';
 import { llamaSettings } from '../lib/clientside-delay-llama.mjs';
+import { liveInstrumentOf } from './live-instruments.js';
 import { liveAudioContext } from './live-play.js';
 import { playbackOutput } from './playback-volume.js';
 import { activeReceiver } from './keys-router.js';
@@ -12,14 +14,16 @@ import { onMidiNote } from './midi-hub.js';
 import { snapToScale } from '../lib/virtual-keys.mjs';
 import { ownSound } from './keys-sound.js';
 
-const INSTRUMENTS = new Set(['gm', 'synth', 'piano', 'guitar', 'sampler', 'sequencer', 'drums', 'delay-llama']);
+const INSTRUMENTS = new Set(['gm', 'synth', 'piano', 'guitar', 'sampler', 'sequencer', 'drums', 'delay-llama']);   // modal and the mda instruments: live-instruments.js
 
-/** What the selected block means for the keyboard: { kind: 'clip', clip, choose } | { kind: 'llama', node } | null. */
+/** What the selected block means for the keyboard: { kind: 'clip', clip, choose } | { kind: 'llama' | 'physical', node } | null. */
 export function keysTarget() {
   const graph = flat(), node = graph.nodes.find((candidate) => candidate.id === S.sel);
   if (!node) return null;
   if (node.tpl === 'midi-clip') return { kind: 'clip', clip: node.id, title: node.title || node.id };
   if (node.tpl === 'delay-llama') return { kind: 'llama', node, title: node.title || node.id };
+  if (node.tpl === 'physical' && node.params?.enabled !== 'off') return { kind: 'physical', node, title: node.title || node.id };
+  if (liveInstrumentOf(node.tpl)) return { kind: 'live', node, title: node.title || node.id };   // played live by the engine of the build, with or without a clip
   if (!INSTRUMENTS.has(node.tpl)) return null;
   const feed = graph.links.find((link) => !link.disabled && link.to === node.id && link.inName === 'notes');
   const clip = feed && graph.nodes.find((candidate) => candidate.id === feed.from && candidate.tpl === 'midi-clip');
@@ -39,6 +43,7 @@ function createPlayer() {
   const taps = new Set();        // listeners of what is played ('on' and 'off' with the pitch that sounds, 'bend' with semitones), for an ad-hoc take
   const tell = (type, pitch, value) => { for (const tap of taps) tap(type, pitch, value); };
   let llama = null, llamaNode = null, llamaStop = null, llamaOut = null;
+  const liveVoices = new Map();   // block type -> the live voice of that type (live-instruments.js), wired to the playback output once
   const auditionFor = (target) => {
     if (!auditions.has(target.clip)) {
       const clip = flat().nodes.find((node) => node.id === target.clip);
@@ -61,6 +66,31 @@ function createPlayer() {
     llama.set(llamaSettings({ ...target.node.params, ...llamaTweaks(target.node.id) }));
     return llama;
   }
+  let physical = null;
+  // the physical block plays the key live with the model of the build (physical-worklet.mjs)
+  async function physicalFor(target) {
+    const ctx = liveAudioContext();
+    if (!physical) {
+      physical = await physicalLive(ctx);
+      const out = ctx.createGain(); out.connect(playbackOutput(ctx));
+      physical.connect(out);
+    }
+    physical.set(target.node.params || {});
+    return physical;
+  }
+
+  async function liveFor(target) {
+    const ctx = liveAudioContext(), tpl = target.node.tpl;
+    if (!liveVoices.has(tpl)) {
+      const voice = await liveInstrumentOf(tpl).live(ctx), out = ctx.createGain();
+      out.connect(playbackOutput(ctx));
+      voice.connect(out);
+      liveVoices.set(tpl, voice);
+    }
+    const voice = liveVoices.get(tpl);
+    voice.set(target.node.params);
+    return voice;
+  }
   /** Starts a note on where the keyboard plays (the window used last, else the selected block); resolves to the way to end it, or null when there is nowhere to play. */
   async function sound(pitch, velocity) {
     if (settings.plays !== 'own') {
@@ -68,6 +98,8 @@ function createPlayer() {
       if (receiver) { receiver.noteOn(pitch, velocity); return () => receiver.noteOff(pitch); }
       const target = keysTarget();
       if (target?.kind === 'llama') { const voice = await llamaFor(target); voice.noteOn(pitch, velocity); return () => voice.noteOff(pitch); }
+      if (target?.kind === 'physical') { const voice = await physicalFor(target); voice.noteOn(pitch, velocity); return () => voice.noteOff(pitch); }
+      if (target?.kind === 'live') { const voice = await liveFor(target); voice.noteOn(pitch, velocity); return () => voice.noteOff(pitch); }
       if (target) { const audition = auditionFor(target), id = audition.trigger({ pitch, velocity, length: ppqOf(null) }, { heldMs: 4000, startedAt: performance.now() }); return () => audition.release(id); }
     }
     // nothing else to play (or the own sound was asked for): the dock plays an instrument itself
@@ -121,7 +153,7 @@ function createPlayer() {
       if (target?.kind === 'clip') auditionFor(target).warm([], last, first);
     },
     setScale(set, lock) { settings.scale = set; settings.lock = Boolean(lock && set); },
-    allOff() { down.clear(); for (const key of [...voices.keys()]) release(key); },
+    allOff() { down.clear(); for (const key of [...voices.keys()]) release(key); physical?.allOff(); },
   };
 }
 

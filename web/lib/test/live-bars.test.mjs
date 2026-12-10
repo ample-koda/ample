@@ -15,7 +15,7 @@ test('long songs fit the synth working set and say so', () => {
 });
 test('never fewer than one bar', () => { assert.equal(fitLiveBars(5, 1e9), 1); });
 
-// The window of a long song (the live chain follows the loop range of the chain bar)
+// The window of a long song (the Fuse chain follows the loop range of the chain bar)
 import { windowStart, barAt, songSeconds, windowNotes } from '../live-bars.mjs';
 test('a song that fits has no window: it starts at bar 1 whatever was asked', () => {
   assert.equal(windowStart(32, 32, 20), 1);

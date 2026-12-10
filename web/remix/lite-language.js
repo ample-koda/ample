@@ -150,11 +150,22 @@ export function createLanguage({ textFiles, onDiagnostics, onOffline = () => {},
       }
       return [];
     },
+    /** The code actions at a place (quick fixes, the line actions of LineActions: expand or collapse notes, split a line). */
+    async codeActions(position, current) {
+      if (!client) return [];
+      await api.sync(current);
+      const range = { start: position, end: position };
+      return (await client.ask('textDocument/codeAction', { range, context: { diagnostics: [] } })) ?? [];
+    },
     async hover(position) {
       if (!client) return null;
       await api.sync();
       const result = await client.ask('textDocument/hover', { position });
-      return result?.contents?.value ?? null;
+      const text = result?.contents?.value ?? null;
+      if (!text) return null;
+      // the details of a value, or the fields of a block type (drawn as a card), come with the text
+      if (result.ample || result.ampleBlock) return { text, ample: result.ample ? { text, ...result.ample } : null, block: result.ampleBlock ?? null };
+      return text;
     },
     /** Where the thing under the caret is declared: {path?, line, character} (path only when it is another file of the project). An import line gives the file it names. */
     async definition(position) {

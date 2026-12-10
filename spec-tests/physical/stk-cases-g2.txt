@@ -1,0 +1,315 @@
+# Reference cases of the physical block, group 2 (FM, modal, reverbs): STK 5.0.1 (github.com/thestk/stk, commit 6aacd35) rendered by
+# tools/stk-reference/harness-g2.cpp. Same format as stk-cases.txt.
+
+case rhodey-one
+model rhodey
+rate 48000
+length 48000
+note 100 30000 60 100
+end
+
+case rhodey-controls
+model rhodey
+rate 44100
+length 44100
+cc 0 2 30
+cc 0 4 100
+cc 0 11 50
+cc 0 1 40
+note 0 20000 67 120
+note 24000 40000 48 60
+end
+
+case wurley-one
+model wurley
+rate 48000
+length 36000
+note 0 24000 64 110
+end
+
+case tubebell-one
+model tubebell
+rate 44100
+length 66150
+note 0 30000 72 100
+end
+
+case tubebell-aftertouch
+model tubebell
+rate 48000
+length 36000
+note 0 30000 67 90
+ccramp 2000 20000 500 128 100 20
+end
+
+case beethree-one
+model beethree
+rate 48000
+length 36000
+note 0 24000 55 100
+end
+
+case beethree-vibrato
+model beethree
+rate 44100
+length 33075
+cc 0 1 64
+cc 0 11 40
+cc 0 2 90
+note 0 30000 62 110
+end
+
+case hevymetl-one
+model hevymetl
+rate 48000
+length 36000
+cc 0 1 50
+note 0 28000 45 120
+end
+
+case percflut-one
+model percflut
+rate 48000
+length 36000
+note 0 30000 72 100
+end
+
+case fmvoices-one
+model fmvoices
+rate 48000
+length 36000
+note 0 30000 57 100
+end
+
+case fmvoices-vowel
+model fmvoices
+rate 44100
+length 44100
+cc 0 4 70
+cc 0 2 90
+note 0 20000 50 110
+cc 22000 4 10
+note 22000 40000 55 90
+end
+
+case rhodey-voicer
+model rhodey
+rate 48000
+voices 3
+length 48000
+note 0 20000 60 100
+note 4000 24000 64 90
+note 8000 28000 67 80
+note 12000 32000 72 70
+note 16000 40000 55 110
+end
+
+case modalbar-one
+model modalbar
+rate 48000
+length 48000
+note 0 30000 60 100
+end
+
+case modalbar-vibraphone
+model modalbar
+rate 44100
+length 66150
+cc 0 16 1
+note 0 40000 65 110
+end
+
+case modalbar-agogo
+model modalbar
+rate 48000
+length 36000
+cc 0 16 2
+note 0 20000 72 90
+end
+
+case modalbar-controls
+model modalbar
+rate 44100
+length 44100
+cc 0 2 100
+cc 0 4 30
+cc 0 8 40
+cc 0 1 50
+cc 0 11 70
+note 0 20000 57 120
+cc 10000 128 40
+note 24000 40000 69 70
+end
+
+case modalbar-voicer
+model modalbar
+rate 48000
+voices 3
+length 48000
+cc 0 16 7
+note 0 30000 60 100
+note 2000 30000 64 90
+note 4000 30000 67 80
+end
+
+case bandedwg-one
+model bandedwg
+rate 48000
+length 48000
+note 0 30000 60 100
+end
+
+case bandedwg-tuned
+model bandedwg
+rate 44100
+length 44100
+cc 0 16 1
+note 0 30000 72 110
+end
+
+case bandedwg-glass-bowed
+model bandedwg
+rate 48000
+length 72000
+cc 0 16 2
+cc 0 2 80
+note 0 48000 69 100
+end
+
+case bandedwg-bowl
+model bandedwg
+rate 44100
+length 66150
+cc 0 16 3
+cc 0 2 40
+cc 0 1 100
+cc 0 11 30
+note 0 44100 55 120
+end
+
+case bandedwg-track
+model bandedwg
+rate 48000
+length 48000
+cc 0 2 60
+note 0 36000 64 100
+ccramp 1000 30000 500 4 0 127
+end
+
+case voicform-one
+model voicform
+rate 48000
+length 48000
+note 0 36000 60 100
+end
+
+case voicform-vowel
+model voicform
+rate 44100
+length 66150
+cc 0 4 40
+cc 0 2 30
+cc 0 1 60
+cc 0 11 50
+note 0 30000 57 110
+cc 20000 4 100
+note 33000 60000 64 90
+cc 45000 128 50
+end
+
+case voicform-voicer
+model voicform
+rate 48000
+voices 2
+length 48000
+note 0 36000 55 100
+note 6000 36000 62 90
+end
+
+case mesh2d-one
+model mesh2d
+rate 48000
+length 24000
+note 0 10000 60 100
+end
+
+case mesh2d-controls
+model mesh2d
+rate 44100
+length 44100
+cc 0 2 64
+cc 0 4 30
+cc 0 11 100
+cc 0 1 50
+note 0 10000 60 120
+note 20000 30000 60 60
+end
+
+case resonate-one
+model resonate
+rate 48000
+length 48000
+note 0 30000 60 100
+end
+
+case resonate-controls
+model resonate
+rate 44100
+length 44100
+seed 5
+cc 0 4 120
+cc 0 11 60
+cc 0 1 90
+note 0 20000 72 120
+cc 10000 128 40
+note 24000 40000 48 80
+end
+
+# reverbs (left and right interleaved): "reverb <T60 s> <mix, -1: STK's own>", "input impulse|burst" (4000 samples of rand() noise after srand(seed))
+case jcrev-impulse
+model jcrev
+rate 44100
+length 66150
+reverb 1.0 -1
+input impulse
+end
+
+case jcrev-burst
+model jcrev
+rate 48000
+length 96000
+reverb 2.5 0.6
+input burst
+end
+
+case nrev-impulse
+model nrev
+rate 48000
+length 72000
+reverb 1.0 -1
+input impulse
+end
+
+case nrev-burst
+model nrev
+rate 44100
+length 88200
+reverb 3.0 0.5
+input burst
+end
+
+case prcrev-impulse
+model prcrev
+rate 44100
+length 66150
+reverb 1.0 -1
+input impulse
+end
+
+case prcrev-burst
+model prcrev
+rate 48000
+length 96000
+reverb 0.8 1.0
+input burst
+end

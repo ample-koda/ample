@@ -21,6 +21,63 @@ public sealed class AmpleHomeTests
     }
 
     [Fact]
+    public void Only_the_folder_next_to_the_program_is_searched_never_one_above_it()
+    {
+        // AMPLE_PACKS may name the repository's audio-packs, which is above the test program: that is the explicit way and is not under test here
+        string? packs = Environment.GetEnvironmentVariable("AMPLE_PACKS");
+        Environment.SetEnvironmentVariable("AMPLE_PACKS", null);
+        try
+        {
+            using AmpleHomeTempFolder temp = new();
+            List<string> folders = [.. AmpleHome.PackFolders(temp.Path, null, Path.Combine(temp.Path, "project"))];
+            string program = Path.GetFullPath(AppContext.BaseDirectory);
+            Assert.Contains(Path.Combine(program, "audio-packs"), folders);
+            for (DirectoryInfo? above = new DirectoryInfo(program).Parent; above is not null; above = above.Parent)
+            {
+                Assert.DoesNotContain(Path.Combine(above.FullName, "audio-packs"), folders);
+            }
+        }
+        finally
+        {
+            Environment.SetEnvironmentVariable("AMPLE_PACKS", packs);
+        }
+    }
+
+    [Fact]
+    public void A_write_to_a_pack_file_the_build_read_or_a_file_created_beside_it_is_noticed()
+    {
+        using AmpleHomeTempFolder temp = new();
+        string packs = Path.Combine(temp.Path, "extra");
+        string kit = Path.Combine(packs, "free", "k", "kit");
+        Directory.CreateDirectory(kit);
+        File.WriteAllText(Path.Combine(kit, "kick.wav"), "one");
+        string other = Path.Combine(packs, "free", "unused");
+        Directory.CreateDirectory(other);
+        File.WriteAllText(Path.Combine(other, "x.wav"), "x");
+        string build = Path.Combine(temp.Path, "stage");
+        Directory.CreateDirectory(build);
+        AmpleHome.RegisterBuildPacks(build, [packs]);
+        try
+        {
+            AmpleHome.NotePackUse(build, kit);
+            AmpleHome.NotePackUse(build, Path.Combine(temp.Path, "elsewhere"));
+            Assert.Null(AmpleHome.PackChange(build));
+            File.WriteAllText(Path.Combine(other, "x.wav"), "changed, not read by the build");
+            Assert.Null(AmpleHome.PackChange(build));
+            File.WriteAllText(Path.Combine(kit, "new.wav"), "created");
+            Assert.NotNull(AmpleHome.PackChange(build));
+            File.Delete(Path.Combine(kit, "new.wav"));
+            Assert.Null(AmpleHome.PackChange(build));
+            File.WriteAllText(Path.Combine(kit, "kick.wav"), "two!");
+            Assert.Equal(kit, AmpleHome.PackChange(build));
+        }
+        finally
+        {
+            AmpleHome.UnregisterBuildPacks(build);
+        }
+    }
+
+    [Fact]
     public void The_system_pack_folder_is_searched_after_the_person_s_own_folder()
     {
         using AmpleHomeTempFolder temp = new();

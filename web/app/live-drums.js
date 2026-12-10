@@ -12,8 +12,14 @@ const LOOKAHEAD = .12, INTERVAL = 25;
 export function createDrumVoice(context, destination, clock) {
   const buffers = new WeakMap();
   let plan = { hits: [] }, horizon = 0, timer = 0, started = false, scheduled = [];
-  const audioOf = (samples) => {
-    if (!buffers.has(samples)) { const buffer = context.createBuffer(1, samples.length, context.sampleRate); buffer.copyToChannel(samples, 0); buffers.set(samples, buffer); }
+  // a hit with a right side (a panned voice) is a buffer of two channels
+  const audioOf = (samples, right) => {
+    if (!buffers.has(samples)) {
+      const buffer = context.createBuffer(right ? 2 : 1, samples.length, context.sampleRate);
+      buffer.copyToChannel(samples, 0);
+      if (right) buffer.copyToChannel(right, 1);
+      buffers.set(samples, buffer);
+    }
     return buffers.get(samples);
   };
   const tick = () => {
@@ -22,7 +28,7 @@ export function createDrumVoice(context, destination, clock) {
     scheduled = scheduled.filter((entry) => entry.when + entry.length > now);
     if (to <= from) return;
     for (const { hit, when } of hitsInWindow(plan.hits, { span: clock.span(), positionAt: clock.positionAt, from, to })) {
-      const node = context.createBufferSource(), buffer = audioOf(hit.samples);
+      const node = context.createBufferSource(), buffer = audioOf(hit.samples, hit.right);
       node.buffer = buffer; node.connect(destination); node.start(when);
       scheduled.push({ node, when, length: buffer.duration });
     }

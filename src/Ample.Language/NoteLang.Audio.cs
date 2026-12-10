@@ -194,7 +194,7 @@ public static partial class NotePipeline
             try
             {
                 Interp reader = new(context, tempo, [], [], text);
-                return reader.Eval(Typed(new ExprParser(text, Tokenize(text)).Parse()), new Env(null));
+                return reader.Eval(Typed(new ExprParser(text, Tokenize(text)).Parse(), context.Helpers), new Env(null));
             }
             catch (SyntaxError)
             {

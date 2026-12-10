@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { filterAudio } from '../clientside-filter.mjs';
+import { sameSamples } from './sample-compare.mjs';
 
 const rms = (values) => Math.sqrt(values.reduce((sum, value) => sum + value * value, 0) / values.length);
 
@@ -27,7 +28,7 @@ test('resonance adds a peak at the cutoff and zero keeps the plain filter', asyn
   const plain = await filterAudio({ sampleRate: rate, channels: [at] }, { cutoff: '1000 Hz' }, 120, 1, signal);
   const zero = await filterAudio({ sampleRate: rate, channels: [at] }, { cutoff: '1000 Hz', resonance: '0 %' }, 120, 1, signal);
   const ringing = await filterAudio({ sampleRate: rate, channels: [at] }, { cutoff: '1000 Hz', resonance: '80 %' }, 120, 1, signal);
-  assert.deepEqual([...zero.channels[0]], [...plain.channels[0]]);
+  sameSamples([...zero.channels[0]], [...plain.channels[0]]);
   assert.ok(rms(ringing.channels[0].slice(1000)) > rms(plain.channels[0].slice(1000)) * 2);
 });
 
@@ -41,5 +42,20 @@ test('bandpass keeps the cutoff tone, notch removes it, slope 24 cuts a far tone
   assert.ok(await run(4000, { slope: '24' }) < (await run(4000, { slope: '12' })) * 0.6);
   const a = await filterAudio({ sampleRate: rate, channels: [tone(300)] }, { cutoff: '1000 Hz' }, 120, 1, signal);
   const b = await filterAudio({ sampleRate: rate, channels: [tone(300)] }, { cutoff: '1000 Hz', type: 'lowpass', slope: '12' }, 120, 1, signal);
-  assert.deepEqual([...a.channels[0]], [...b.channels[0]]);
+  sameSamples([...a.channels[0]], [...b.channels[0]]);
+});
+
+test('a filter with a model (filter 2.0) is the voice-engine filter, a filter without one is unchanged', async () => {
+  const { createFilter } = await import('../voice-filters.mjs');
+  const rate = 12000, source = Float32Array.from({ length: 3000 }, (_, i) => ((i * 7919) % 20000 - 10000) / 32768);
+  const run = (params) => filterAudio({ sampleRate: rate, channels: [source] }, params, 120, 1, new AbortController().signal);
+  const two = await run({ model: 'ladder', type: 'lowpass', slope: '24', cutoff: '700 Hz', resonance: '60 %', drive: '40 %' });
+  const direct = createFilter({ model: 'ladder', type: 'lowpass', slope: 24, cutoff: 700, resonance: 60, drive: 40 }, rate);
+  two.channels[0].forEach((y, i) => assert.ok(Math.abs(y - Math.fround(direct.process(source[i], 700))) < 1e-6, `sample ${i}`));
+  const peak = await run({ model: 'clean', type: 'peak', cutoff: '1000 Hz', gain: '6 dB' });
+  const directPeak = createFilter({ type: 'peak', cutoff: 1000, gainDb: 6 }, rate);
+  peak.channels[0].forEach((y, i) => assert.ok(Math.abs(y - Math.fround(directPeak.process(source[i], 1000))) < 1e-6, `peak ${i}`));
+  const plain = await run({ cutoff: '700 Hz', resonance: '60 %' }), emptyModel = await run({ cutoff: '700 Hz', resonance: '60 %', model: '' });
+  sameSamples(emptyModel.channels[0], plain.channels[0]);
+  await assert.rejects(run({ model: 'diode', type: 'highpass' }), /has no highpass/);
 });

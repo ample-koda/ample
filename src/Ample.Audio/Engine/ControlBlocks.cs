@@ -165,13 +165,81 @@ public static partial class ControlBlocks
         return gate is null ? [new RenderOutput("level", curve.Encode())] : [new RenderOutput("level", curve.Encode()), new RenderOutput("gate", new ControlCurve(r.FirstBar, null, gate).Encode())];
     }
 
+    /// <summary>
+    /// The levels of a follow block from the whole of its input (one function for Build and for the segment planner, so they cannot drift): the control values, the
+    /// gate, and the settings that "auto" chose. The loudest moment of the whole input is the reference of normalize, so every value depends on the whole input.
+    /// A threshold curve (percent per sample of <paramref name="mono"/>, curves step 8) replaces the fixed threshold of the gate.
+    /// </summary>
+    internal static (int[] Values, int[] Gate, FollowSuggestion? Suggestion, string Band, int AttackMs, int ReleaseMs, long WindowMs) FollowLevels(
+        Func<string, string> text, int[] mono, int rate, int count, CancellationToken cancellationToken, double[]? thresholdCurve = null)
+    {
+        // "auto": the settings come from the recording itself (the same recording gives the same answer); the take says what they were
+        bool auto = AutoNames.Any(n => text(n).Equals("auto", StringComparison.OrdinalIgnoreCase));
+        FollowSuggestion? suggestion = auto ? FollowAnalysis.Suggest(mono, rate, cancellationToken) : null;
+        string bandText = text("band").Equals("auto", StringComparison.OrdinalIgnoreCase) ? suggestion!.Band : text("band");
+        int attackMs = text("attack").Equals("auto", StringComparison.OrdinalIgnoreCase) ? suggestion!.AttackMilliseconds : Milliseconds(text("attack"), 80);
+        int releaseMs = text("release").Equals("auto", StringComparison.OrdinalIgnoreCase) ? suggestion!.ReleaseMilliseconds : Milliseconds(text("release"), 600);
+        long windowMs = text("baseline_window").Equals("auto", StringComparison.OrdinalIgnoreCase)
+            ? suggestion!.BaselineSeconds * 1000L
+            : Math.Max(1, Milliseconds(UnitValues.With(text("baseline_window"), "s"), 10000));
+        int[] band = Band(mono, rate, bandText);
+        long[] series = Envelope(band, rate, attackMs, releaseMs, count, cancellationToken);
+
+        // the baseline: what stays of the level above its own slow average (steady rain goes, a car that passes stays)
+        long[] level = series;
+        if (text("baseline") != "off")
+        {
+            long slow = Math.Max(1, 65536L / (windowMs + 1));
+            long average = series.Length > 0 ? series[0] : 0;
+            level = new long[count];
+            for (int k = 0; k < count; k++)
+            {
+                level[k] = Math.Max(0, series[k] - average);
+                average += ((series[k] - average) * slow) >> 16;
+            }
+        }
+
+        // to 0..1000: against the loudest moment (normalize) or against full scale
+        long reference = text("normalize") == "off" ? 32768L << 8 : Math.Max(1, level.Max());
+        bool soft = text("curve") == "soft";
+        (long low, long high) = Range(text("range"), 0, 1000);
+        int[] values = new int[count];
+        int[] fractions = new int[count];
+        for (int k = 0; k < count; k++)
+        {
+            int f = (int)Math.Min(1000, level[k] * 1000 / reference);
+            if (soft) f = IntegerSqrt((long)f * 1000);
+            fractions[k] = f;
+            values[k] = (int)(low + (f * (high - low) / 1000));
+        }
+
+        // the gate: on at the threshold, and on for the hold time after the level has dropped below it
+        int threshold = (int)Math.Clamp(Fixed(UnitValues.With(text("threshold"), "%"), 300), 0, 1000);
+        int hold = Milliseconds(text("hold"), 500);
+        int[] gate = new int[count];
+        int lastAbove = int.MinValue;
+        for (int k = 0; k < count; k++)
+        {
+            if (thresholdCurve is { Length: > 0 })
+            {
+                double percent = thresholdCurve[(int)Math.Min(thresholdCurve.Length - 1, (long)k * rate / ControlCurve.Rate)];
+                threshold = (int)Math.Clamp(Math.Round(percent * 10, MidpointRounding.AwayFromZero), 0, 1000);   // as Math.round of the twin
+            }
+
+            if (fractions[k] >= threshold) lastAbove = k;
+            gate[k] = lastAbove != int.MinValue && k - lastAbove <= hold ? 1000 : 0;
+        }
+
+        return (values, gate, suggestion, bandText, attackMs, releaseMs, windowMs);
+    }
+
     private abstract class ControlRenderer : IBlockRenderer
     {
         public abstract string BlockType { get; }
 
         public string Id => "builtin." + BlockType;
 
-        public string Version => "1";
+        public string Version => "2";
 
         public string Determinism => "exact";
 
@@ -188,57 +256,9 @@ public static partial class ControlBlocks
             int count = (int)(((long)mono.Length * ControlCurve.Rate / rate) + 1);
             if (Text(r, "enabled") == "off") return ValueTask.FromResult(Outputs(r, new int[count], new int[count]));
 
-            // "auto": the settings come from the recording itself (the same recording gives the same answer); the take says what they were
-            bool auto = AutoNames.Any(n => Text(r, n).Equals("auto", StringComparison.OrdinalIgnoreCase));
-            FollowSuggestion? suggestion = auto ? FollowAnalysis.Suggest(mono, rate, cancellationToken) : null;
-            string bandText = Text(r, "band").Equals("auto", StringComparison.OrdinalIgnoreCase) ? suggestion!.Band : Text(r, "band");
-            int attackMs = Text(r, "attack").Equals("auto", StringComparison.OrdinalIgnoreCase) ? suggestion!.AttackMilliseconds : Milliseconds(Text(r, "attack"), 80);
-            int releaseMs = Text(r, "release").Equals("auto", StringComparison.OrdinalIgnoreCase) ? suggestion!.ReleaseMilliseconds : Milliseconds(Text(r, "release"), 600);
-            long windowMs = Text(r, "baseline_window").Equals("auto", StringComparison.OrdinalIgnoreCase)
-                ? suggestion!.BaselineSeconds * 1000L
-                : Math.Max(1, Milliseconds(UnitValues.With(Text(r, "baseline_window"), "s"), 10000));
-            int[] band = Band(mono, rate, bandText);
-            long[] series = Envelope(band, rate, attackMs, releaseMs, count, cancellationToken);
-
-            // the baseline: what stays of the level above its own slow average (steady rain goes, a car that passes stays)
-            long[] level = series;
-            if (Text(r, "baseline") != "off")
-            {
-                long slow = Math.Max(1, 65536L / (windowMs + 1));
-                long average = series.Length > 0 ? series[0] : 0;
-                level = new long[count];
-                for (int k = 0; k < count; k++)
-                {
-                    level[k] = Math.Max(0, series[k] - average);
-                    average += ((series[k] - average) * slow) >> 16;
-                }
-            }
-
-            // to 0..1000: against the loudest moment (normalize) or against full scale
-            long reference = Text(r, "normalize") == "off" ? 32768L << 8 : Math.Max(1, level.Max());
-            bool soft = Text(r, "curve") == "soft";
-            (long low, long high) = Range(Text(r, "range"), 0, 1000);
-            int[] values = new int[count];
-            int[] fractions = new int[count];
-            for (int k = 0; k < count; k++)
-            {
-                int f = (int)Math.Min(1000, level[k] * 1000 / reference);
-                if (soft) f = IntegerSqrt((long)f * 1000);
-                fractions[k] = f;
-                values[k] = (int)(low + (f * (high - low) / 1000));
-            }
-
-            // the gate: on at the threshold, and on for the hold time after the level has dropped below it
-            int threshold = (int)Math.Clamp(Fixed(UnitValues.With(Text(r, "threshold"), "%"), 300), 0, 1000);
-            int hold = Milliseconds(Text(r, "hold"), 500);
-            int[] gate = new int[count];
-            int lastAbove = int.MinValue;
-            for (int k = 0; k < count; k++)
-            {
-                if (fractions[k] >= threshold) lastAbove = k;
-                gate[k] = lastAbove != int.MinValue && k - lastAbove <= hold ? 1000 : 0;
-            }
-
+            double[]? thresholdCurve = CurveReader.PerSample(Text(r, "threshold"), r.SamplesPerBar, rate, r.FirstBar, mono.Length, 1, 100);   // curves step 8
+            (int[] values, int[] gate, FollowSuggestion? suggestion, string bandText, int attackMs, int releaseMs, long windowMs) =
+                FollowLevels(name => Text(r, name), mono, rate, count, cancellationToken, thresholdCurve);
             IReadOnlyList<RenderOutput> made = Outputs(r, values, gate);
             if (suggestion is not null) made = [.. made.Select((o, i) => i == 0 ? new RenderOutput(o.Role, o.Data) { MetadataJson = JsonSerializer.Serialize(new { followAuto = new { band = bandText, attackMs, releaseMs, baselineSeconds = windowMs / 1000, prominence = suggestion.Prominence } }) } : o)];
             return ValueTask.FromResult(made);
@@ -256,9 +276,12 @@ public static partial class ControlBlocks
             bool typed = UnitOf(r) is not null;
             int[] values = new int[count];
             string text = Text(r, "value");
-            if (Automation.Is(text) && Text(r, "enabled") != "off")
+            if ((Automation.Is(text) || RandomCurves.Is(text)) && Text(r, "enabled") != "off")
             {
-                int[] perSample = Automation.CurveAt(Automation.ParseSamples(text, r.SamplesPerBar, r.SampleRate), r.FirstBar, r.SamplesPerBar, length, v => v);
+                IReadOnlyList<(long Sample, int Value)> points = RandomCurves.Is(text)
+                    ? RandomCurves.Points(text, r.SamplesPerBar, r.SampleRate)
+                    : Automation.ParseSamples(text, r.SamplesPerBar, r.SampleRate);
+                int[] perSample = Automation.CurveAt(points, r.FirstBar, r.SamplesPerBar, length, v => v);
                 for (int k = 0; k < count; k++)
                 {
                     int at = (int)Math.Min(perSample.Length - 1, (long)k * r.SampleRate / ControlCurve.Rate);
@@ -326,7 +349,8 @@ public static partial class ControlBlocks
                     int gap = Milliseconds(Text(r, "gap"), 600);
                     int lengthMs = Math.Max(10, Milliseconds(Text(r, "length"), 250));
                     long firstSample = (long)(source.FirstBar - 1) * r.SamplesPerBar;
-                    long lengthBeats1000 = (long)lengthMs * r.SampleRate / 1000 * 4000 / r.SamplesPerBar;
+                    long barBeats1000 = (long)Math.Round(r.BeatsPerBar * 1000);   // 4000 in 4/4
+                    long lengthBeats1000 = (long)lengthMs * r.SampleRate / 1000 * barBeats1000 / r.SamplesPerBar;
                     int last = int.MinValue;
                     for (int k = 1; k < source.Values.Length; k++)
                     {
@@ -336,7 +360,7 @@ public static partial class ControlBlocks
                         long t = firstSample + ((long)k * r.SampleRate / ControlCurve.Rate);
                         int bar = (int)(t / r.SamplesPerBar) + 1;
                         if (bar < r.FirstBar || bar >= r.FirstBar + r.BarCount) continue;
-                        long beat1000 = t % r.SamplesPerBar * 4000 / r.SamplesPerBar;
+                        long beat1000 = t % r.SamplesPerBar * barBeats1000 / r.SamplesPerBar;
                         int velocity = velocityText.Equals("level", StringComparison.OrdinalIgnoreCase) ? (int)Math.Clamp(1 + (source.Values[k] * 126L / 1000), 1, 127) : fixedVelocity;
                         writer.WriteStartObject();
                         writer.WriteNumber("bar", bar);

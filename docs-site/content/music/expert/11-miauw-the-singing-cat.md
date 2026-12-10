@@ -14,7 +14,7 @@ There are four cats, each with its own head and mouth: **Molly**, **Milo**, **Lu
 ## A first cat
 
 ```ample
-composition "Miauw" { ample 1  tempo 104  master-seed 1 }
+composition "Miauw" { ample 2  tempo 104  master-seed 1 }
 
 midi-clip melody at 1 for 1 {
   notes 1:0:1:72:100 1:1:1:69:100 1:2:2:72:100
@@ -28,6 +28,7 @@ miauw cat {
 }
 
 master output {
+  tail off
   from cat.audio -> audio
 }
 ```

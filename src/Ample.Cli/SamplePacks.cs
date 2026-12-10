@@ -1,5 +1,4 @@
 using System.IO.Compression;
-using System.Reflection;
 using System.Security.Cryptography;
 using System.Text.Json;
 
@@ -21,6 +20,9 @@ internal sealed record SamplePack(string Id, string Tier, string Title, string L
 {
     /// <summary>True when the licence asks that songs made with the pack credit its author (CC BY): most people do not want that, so it is always shown.</summary>
     internal bool CreditRequired => Tier == "licensed";
+
+    /// <summary>Gets the tips of the pack's sets (how to use each set), from the catalog; empty when it has none.</summary>
+    internal IReadOnlyList<Ample.Audio.Engine.PackSetTip> Tips { get; init; } = [];
 }
 
 /// <summary>
@@ -30,10 +32,10 @@ internal sealed record SamplePack(string Id, string Tier, string Title, string L
 internal static class SamplePacks
 {
     /// <summary>Where the zips are (a release of the public repository); <c>--from</c> names another place with the same file names.</summary>
-    internal const string BaseUrl = "https://github.com/ample-koda/ample/releases/download/audio-packs-1/";
+    internal const string BaseUrl = "https://github.com/ample-koda/ample/releases/download/audio-packs-2/";
 
     /// <summary>The AMPLE mirror of the same zips; <c>--mirror</c> uses it. The SHA-256 is checked as well.</summary>
-    internal const string MirrorUrl = "https://get.ample-koda.dev/mirror/audio-packs/";
+    internal const string MirrorUrl = "https://get.ample-koda.dev/mirror/audio-packs-2/";
 
     private const long MaxZipBytes = 1024L * 1024 * 1024;
     private const long MaxUnpackedBytes = 3L * 1024 * 1024 * 1024;
@@ -68,6 +70,7 @@ internal static class SamplePacks
     {
         if (string.IsNullOrWhiteSpace(json)) return [];
         List<SamplePack> list = [];
+        IReadOnlyList<Ample.Audio.Engine.PackSetTip> tips = Ample.Audio.Engine.PackCatalog.TipsOf(json);
         using JsonDocument document = JsonDocument.Parse(json);
         if (document.RootElement.ValueKind != JsonValueKind.Array) return [];
         foreach (JsonElement e in document.RootElement.EnumerateArray())
@@ -78,7 +81,13 @@ internal static class SamplePacks
             string asset = Text(e, "asset");
             if (!ValidId(id) || tier is not ("free" or "licensed") || sha.Length != 64 || !ValidId(Path.GetFileNameWithoutExtension(asset)) || !asset.EndsWith(".zip", StringComparison.Ordinal)) continue;
             string[] instruments = e.TryGetProperty("instruments", out JsonElement i) && i.ValueKind == JsonValueKind.Array ? [.. i.EnumerateArray().Select(x => x.GetString() ?? string.Empty).Where(x => x.Length > 0)] : [];
-            list.Add(new SamplePack(id, tier, Text(e, "title").Length > 0 ? Text(e, "title") : id, Text(e, "license"), Text(e, "description"), instruments, e.TryGetProperty("bytes", out JsonElement b) && b.TryGetInt64(out long bytes) ? bytes : 0, e.TryGetProperty("files", out JsonElement f) && f.TryGetInt32(out int files) ? files : 0, sha.ToLowerInvariant(), asset, Text(e, "author")));
+            string title = Text(e, "title").Length > 0 ? Text(e, "title") : id;
+            long size = e.TryGetProperty("bytes", out JsonElement b) && b.TryGetInt64(out long bytes) ? bytes : 0;
+            int count = e.TryGetProperty("files", out JsonElement f) && f.TryGetInt32(out int files) ? files : 0;
+            list.Add(new SamplePack(id, tier, title, Text(e, "license"), Text(e, "description"), instruments, size, count, sha.ToLowerInvariant(), asset, Text(e, "author"))
+            {
+                Tips = [.. tips.Where(t => t.Pack == id && t.Tier == tier)],
+            });
         }
 
         return list;
@@ -88,14 +97,7 @@ internal static class SamplePacks
 
     private static bool ValidId(string id) => id.Length is > 0 and <= 64 && id.All(c => char.IsAsciiLetterOrDigit(c) || c == '-');
 
-    private static string ReadEmbedded()
-    {
-        Assembly assembly = typeof(SamplePacks).Assembly;
-        using Stream? stream = assembly.GetManifestResourceStream("audio-packs-index.json");
-        if (stream is null) return string.Empty;
-        using StreamReader reader = new(stream);
-        return reader.ReadToEnd();
-    }
+    private static string ReadEmbedded() => Ample.Audio.Engine.PackCatalog.IndexJson;
 
     internal static SamplePack? Find(string id, IReadOnlyList<SamplePack>? catalog = null) => (catalog ?? Catalog).FirstOrDefault(p => string.Equals(p.Id, id, StringComparison.OrdinalIgnoreCase));
 
@@ -105,7 +107,22 @@ internal static class SamplePacks
         IReadOnlyList<SamplePack> packs = catalog ?? Catalog;
         if (json)
         {
-            output.WriteLine(JsonSerializer.Serialize(packs.Select(p => new { id = p.Id, tier = p.Tier, title = p.Title, license = p.License, author = p.Author, creditRequired = p.CreditRequired, description = p.Description, instruments = p.Instruments, bytes = p.Bytes, installed = IsInstalled(home, p), installedBytes = SizeOnDisk(home, p) }), JsonOut));
+            var rows = packs.Select(p => new
+            {
+                id = p.Id,
+                tier = p.Tier,
+                title = p.Title,
+                license = p.License,
+                author = p.Author,
+                creditRequired = p.CreditRequired,
+                description = p.Description,
+                instruments = p.Instruments,
+                tips = p.Tips.Select(t => new { set = t.Set, value = t.Value, tip = t.Text }),
+                bytes = p.Bytes,
+                installed = IsInstalled(home, p),
+                installedBytes = SizeOnDisk(home, p),
+            });
+            output.WriteLine(JsonSerializer.Serialize(rows, JsonOut));
             return 0;
         }
 
@@ -118,6 +135,32 @@ internal static class SamplePacks
         foreach (SamplePack p in packs)
         {
             output.WriteLine($"{(IsInstalled(home, p) ? "installed" : "         ")}  {p.Id,-26} {p.Tier,-8} {p.Bytes / 1024.0 / 1024.0,7:0.0} MB  {p.Title}");
+        }
+
+        output.WriteLine("'ample packs info <id>' shows the sets of a pack, the value a song writes for each and a tip on how to use it.");
+        return 0;
+    }
+
+    /// <summary>Prints one pack: what it is, and for every set the value a song writes (<c>kit</c> or <c>set</c>) and its tip.</summary>
+    internal static int Info(TextWriter output, string home, string id, IReadOnlyList<SamplePack>? catalog = null)
+    {
+        SamplePack? pack = Find(id, catalog ?? Catalog);
+        if (pack is null)
+        {
+            output.WriteLine($"There is no sample pack '{id}'. Run 'ample packs available' to see the packs.");
+            return 2;
+        }
+
+        string state = IsInstalled(home, pack) ? "installed" : $"not installed: ample packs install {pack.Id}";
+        output.WriteLine($"{pack.Title} ({pack.Id}, {pack.Tier}, {state})");
+        output.WriteLine(pack.Author.Length > 0 ? $"{pack.License}; by {pack.Author}" : pack.License);
+        if (pack.CreditRequired) output.WriteLine("A song made with it credits the author (the licence asks for it).");
+        if (pack.Description.Length > 0) output.WriteLine(pack.Description);
+        foreach (string set in pack.Instruments)
+        {
+            output.WriteLine();
+            output.WriteLine($"  pack:{pack.Tier}/{pack.Id}/{set}");
+            if (pack.Tips.FirstOrDefault(t => t.Set == set) is { } tip) output.WriteLine($"    {tip.Text}");
         }
 
         return 0;

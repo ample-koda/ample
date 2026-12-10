@@ -1,0 +1,153 @@
+{
+  "id": "talkbox",
+  "title": "Talkbox",
+  "category": "Effects",
+  "class": "stable",
+  "version": "1.0",
+  "dynamic": false,
+  "pulse": {
+    "realtimeClass": [
+      "history",
+      "analysis"
+    ],
+    "note": "level matched: the level of the whole voice is measured on the modulator's take (exact); without a take it is estimated"
+  },
+  "livePreview": true,
+  "clientPreview": true,
+  "plugin": null,
+  "description": "Makes a synth speak: the voice on the modulator input is analysed by linear prediction in overlapping windows, and the sound on the audio input is shaped by the result, so the synth says the words. A port of the mda TalkBox. The result lags the voice by about 16 ms.",
+  "inputs": [
+    {
+      "name": "audio",
+      "internalName": "in",
+      "type": "audio",
+      "required": true,
+      "pulse": {
+        "role": "audio",
+        "range": "same",
+        "optional": false
+      },
+      "title": "Carrier",
+      "description": "The sound that speaks: a lead or a pad with many harmonics (a sawtooth, a pulse) works best."
+    },
+    {
+      "name": "modulator",
+      "type": "audio",
+      "required": true,
+      "pulse": {
+        "role": "key",
+        "range": "same",
+        "optional": false
+      },
+      "title": "Voice",
+      "description": "The voice that does the talking, from any track (speech, ai-voice, a recording). It is not heard unless it is also sent to a mixer."
+    }
+  ],
+  "outputs": [
+    {
+      "name": "audio",
+      "internalName": "out",
+      "type": "audio"
+    }
+  ],
+  "parameters": [
+    {
+      "name": "wet",
+      "type": "text",
+      "default": "100 %",
+      "kind": "number",
+      "unit": "%",
+      "min": 0,
+      "max": 400,
+      "doc": "The level of the speaking sound, linear in amplitude: 100% is the gain 0.125 of the original at its default, 200% is 6 dB louder, 50% is 6 dB softer."
+    },
+    {
+      "name": "dry",
+      "type": "text",
+      "default": "0 %",
+      "kind": "number",
+      "unit": "%",
+      "min": 0,
+      "max": 400,
+      "doc": "The level of the voice itself in the result, linear in amplitude: 100% is the gain 0.5 (6 dB under the voice), 50% is 12 dB under."
+    },
+    {
+      "name": "swap",
+      "type": "text",
+      "default": "off",
+      "kind": "choice",
+      "options": [
+        "off",
+        "on"
+      ],
+      "doc": "On: the two inputs change roles, the audio input is analysed as the voice and the modulator input is the sound that speaks."
+    },
+    {
+      "name": "quality",
+      "type": "text",
+      "default": "100 %",
+      "kind": "number",
+      "unit": "%",
+      "min": 0,
+      "max": 100,
+      "doc": "The order of the analysis: 100% is about 22 coefficients at 44100 Hz, 0% about 4. More is clearer speech, less is a rougher robot."
+    },
+    {
+      "name": "gain",
+      "type": "text",
+      "default": "0 dB",
+      "kind": "number",
+      "unit": "dB",
+      "min": -36,
+      "max": 24,
+      "doc": "The gain of the result."
+    },
+    {
+      "name": "level",
+      "type": "text",
+      "default": "matched",
+      "kind": "choice",
+      "options": [
+        "matched",
+        "raw"
+      ],
+      "doc": "matched: the voice is brought to a fixed average level first (pauses do not count), so a quiet voice gives the same result as a loud one. raw: the voice is used as it is, and the result follows its level."
+    },
+    {
+      "name": "limit",
+      "type": "text",
+      "default": "off",
+      "kind": "choice",
+      "options": [
+        "off",
+        "on"
+      ],
+      "doc": "on: peaks of the voice (a p or t) are kept within the ceiling, so they do not burst out of the result."
+    },
+    {
+      "name": "ceiling",
+      "type": "text",
+      "default": "9 dB",
+      "kind": "number",
+      "unit": "dB",
+      "min": 0,
+      "max": 30,
+      "doc": "With limit on: how far a peak of the voice may go above its average level (with level raw: above -20 dBFS)."
+    },
+    {
+      "name": "enabled",
+      "type": "text",
+      "default": "on",
+      "kind": "choice",
+      "options": [
+        "on",
+        "off"
+      ],
+      "doc": "Off passes the carrier through untouched (bypass)."
+    }
+  ],
+  "innerGraph": null,
+  "status": "provisional",
+  "since": "1.0",
+  "example": "composition \"Talkbox\" { ample 2  tempo 90  master-seed 12 }\n\nmidi-clip riff at 1 for 2 {\n  bars 2\n  notes 1:0:1:57:100 1:2:1:60:100 2:0:2:64:100\n}\n\nsynth lead at 1 for 2 {\n  wave saw\n  cutoff 8000 Hz\n  from riff.notes -> notes\n}\n\nspeech voice at 1 for 2 {\n  text \"Hello, I am a synth.\"\n}\n\ntalkbox talk {\n  from lead.audio -> audio\n  from voice.audio -> modulator\n}\n\nmaster output {\n  tail off\n  from talk.audio -> audio\n}\n"
+}

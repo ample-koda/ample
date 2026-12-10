@@ -192,6 +192,23 @@ export const NOTE_TYPES = {
     "min": 0,
     "max": 127,
     "doc": "A General MIDI program number, 0 to 127 (0 is the grand piano). It is a whole number, but not an Octave or a Velocity: values made as another musical type are refused."
+  },
+  "ScaleSteps": {
+    "kind": "quantity",
+    "units": [
+      "step",
+      "steps"
+    ],
+    "dimension": "scale",
+    "doc": "A number of tones of a scale (1step, -2steps): the scale is named next to it, as in echo(..., transpose=1step, key=C, mode=major)."
+  },
+  "Transposition": {
+    "kind": "union",
+    "of": [
+      "Interval",
+      "ScaleSteps"
+    ],
+    "doc": "A pitch distance in semitones (+7st, a bare number) or in steps of a scale (1step)."
   }
 };
 
@@ -452,6 +469,15 @@ export const NOTE_SIGNATURES = {
         "type": "RandomSource",
         "required": true,
         "doc": "Where the random numbers come from: a seed such as stable(\"name\"), so that the result repeats."
+      },
+      {
+        "name": "ties",
+        "type": "Choice",
+        "options": [
+          "join",
+          "restrike"
+        ],
+        "doc": "A note tied over a bar line (pieces with a ;tie= mark). join: the piece after the bar line stays with its note, so the note is held (the default from ample 2). restrike: the piece is moved like any other note and struck again (the default of ample 1)."
       }
     ]
   },
@@ -467,6 +493,150 @@ export const NOTE_SIGNATURES = {
         "type": "Count",
         "required": true,
         "doc": "How many copies, one after the other."
+      }
+    ]
+  },
+  "unique": {
+    "id": "unique",
+    "kind": "transform",
+    "receiver": "Notes",
+    "returns": "Notes",
+    "doc": "Notes with the same start, pitch and length become one: the loudest stays, with its own marks.",
+    "params": []
+  },
+  "strum": {
+    "id": "strum",
+    "kind": "transform",
+    "receiver": "Notes",
+    "returns": "Notes",
+    "doc": "Spreads the notes of every chord over a short time, like a strummed guitar or a harp. Every instrument can play it.",
+    "params": [
+      {
+        "name": "spread",
+        "type": "Duration",
+        "required": true,
+        "doc": "The time from the first to the last note of a chord (a length, for example 0.25beat or 60ms, at most 4 beats)."
+      },
+      {
+        "name": "direction",
+        "type": "Choice",
+        "options": [
+          "down",
+          "up",
+          "alternate"
+        ],
+        "default": "down",
+        "doc": "down starts with the lowest note, up with the highest, alternate swaps at every chord."
+      },
+      {
+        "name": "seed",
+        "type": "RandomSource",
+        "doc": "Optional: with a seed every note moves a little by chance (up to a quarter of the gap), so the strum sounds played by hand. Without a seed the strum is exact."
+      },
+      {
+        "name": "ties",
+        "type": "Choice",
+        "options": [
+          "join",
+          "restrike"
+        ],
+        "doc": "A note tied over a bar line (pieces with a ;tie= mark). join: the piece after the bar line stays with its note, so the note is held (the default from ample 2). restrike: the piece is moved like any other note and struck again (the default of ample 1)."
+      }
+    ]
+  },
+  "echo": {
+    "id": "echo",
+    "kind": "transform",
+    "receiver": "Notes",
+    "returns": "Notes",
+    "doc": "A MIDI delay: every note is followed by repeats that get softer; any instrument plays them. Refused before it runs when it would pass the limit.",
+    "params": [
+      {
+        "name": "time",
+        "type": "Duration",
+        "required": true,
+        "doc": "The distance between a note and its first repeat, and between repeats (a length, for example 0.75beat or 300ms)."
+      },
+      {
+        "name": "count",
+        "type": "Count",
+        "required": true,
+        "max": 64,
+        "doc": "How many repeats follow every note (at most 64)."
+      },
+      {
+        "name": "decay",
+        "type": "Probability",
+        "default": "60%",
+        "doc": "The part of the velocity that is kept at every repeat, so the repeats die away."
+      },
+      {
+        "name": "transpose",
+        "type": "Transposition",
+        "default": "0",
+        "min": -48,
+        "max": 48,
+        "doc": "Semitones added at every repeat: 12 gives rising octaves, -12 falling ones. Written with the unit step (transpose=1step, with key and mode) it moves in steps of a scale instead."
+      },
+      {
+        "name": "key",
+        "type": "PitchClass",
+        "doc": "The key note of the scale, only with a transpose in steps (for example C or F#)."
+      },
+      {
+        "name": "mode",
+        "type": "ScaleMode",
+        "doc": "The scale or mode, only with a transpose in steps (for example major, minor or dorian)."
+      }
+    ]
+  },
+  "swing": {
+    "id": "swing",
+    "kind": "transform",
+    "receiver": "Notes",
+    "returns": "Notes",
+    "doc": "Swing on any notes: a note that starts on an odd step of the grid comes later by the amount; notes between grid points stay. The same rule as the swing of a drums block.",
+    "params": [
+      {
+        "name": "amount",
+        "type": "Probability",
+        "required": true,
+        "doc": "How much later the odd steps come, as a part of a step: 0 is straight, 30% is a light shuffle, at most 60%."
+      },
+      {
+        "name": "grid",
+        "type": "Duration",
+        "default": "1/16",
+        "doc": "The step: a note value (1/16 is a sixteenth, 1/8 an eighth) or a length (0.25beat)."
+      }
+    ]
+  },
+  "ratchet": {
+    "id": "ratchet",
+    "kind": "transform",
+    "receiver": "Notes",
+    "returns": "Notes",
+    "doc": "Splits notes into fast repeats inside their own length (a roll, trap hi-hats); a tie is dropped so every repeat is struck. Refused before it runs when it would pass the limit.",
+    "params": [
+      {
+        "name": "n",
+        "type": "Count",
+        "required": true,
+        "max": 32,
+        "doc": "How many even repeats a note is split into (at most 32)."
+      },
+      {
+        "name": "where",
+        "type": "Text",
+        "doc": "Which notes: a pattern of x (ratchet it) and . (leave it) that repeats over the notes in time order, for example \"x.\" for every second note. Default: every note."
+      },
+      {
+        "name": "velocity",
+        "type": "Int",
+        "default": "0",
+        "min": -126,
+        "max": 126,
+        "doc": "The velocity change per repeat: negative dies away, positive swells."
       }
     ]
   },
@@ -511,7 +681,7 @@ export const NOTE_SIGNATURES = {
     "kind": "transform",
     "receiver": "Notes",
     "returns": "Notes",
-    "doc": "Puts values on the notes without changing when they sound: set(pitch=\"38 50 45 50 45\", velocity=\"105 82 91\") gives the first note pitch 38 and velocity 105, the second 50 and 82, and so on, and starts the lists again after the last one. Every setting of a note is here (pitch, velocity, pan, fine, rel, cut, slide, port, bend and the channel, bank and program a SoundFont plays it with). A list is the way to write a long melody or an accent pattern as a rhythm that repeats plus the values that cycle over it.",
+    "doc": "Puts values on the notes without changing when they sound: set(pitch=\"38 50 45 50 45\", velocity=\"105 82 91\") gives the first note pitch 38 and velocity 105, the second 50 and 82, and so on, and starts the lists again after the last one. Every setting of a note is here (pitch, velocity, pan, fine, rel, cut, slide, port, bend, x, y, pressure, timbre, gain and the channel, bank and program a SoundFont plays it with). A list is the way to write a long melody or an accent pattern as a rhythm that repeats plus the values that cycle over it.",
     "params": [
       {
         "name": "pitch",
@@ -557,6 +727,56 @@ export const NOTE_SIGNATURES = {
         "name": "bend",
         "type": "Values",
         "doc": "The pitch bend of each note in cents, -2400 to 2400, or a cycled list."
+      },
+      {
+        "name": "x",
+        "type": "Values",
+        "doc": "The expression X of each note, 0 to 100 percent (0 is the default), or a cycled list."
+      },
+      {
+        "name": "y",
+        "type": "Values",
+        "doc": "The expression Y of each note, 0 to 100 percent (0 is the default), or a cycled list."
+      },
+      {
+        "name": "pressure",
+        "type": "Values",
+        "doc": "The pressure of each note, 0 to 100 percent (0 is the default), or a cycled list."
+      },
+      {
+        "name": "timbre",
+        "type": "Values",
+        "doc": "The timbre of each note, 0 to 100 percent (50 is the middle), or a cycled list."
+      },
+      {
+        "name": "gain",
+        "type": "Values",
+        "doc": "The level of each note in tenths of a dB, -240 to 120 (0 is the default), or a cycled list."
+      },
+      {
+        "name": "pitchcurve",
+        "type": "Values",
+        "doc": "A curve inside every note: the pitch, in cents (-2400 to 2400), like \"auto(0:0,1:100)\" with the positions in beats from the note start; \"off\" takes it away."
+      },
+      {
+        "name": "xcurve",
+        "type": "Values",
+        "doc": "A curve inside every note: the X, in percent, like \"auto(0:0,1:100)\" with the positions in beats from the note start; \"off\" takes it away."
+      },
+      {
+        "name": "ycurve",
+        "type": "Values",
+        "doc": "A curve inside every note: the Y, in percent, like \"auto(0:0,1:100)\" with the positions in beats from the note start; \"off\" takes it away."
+      },
+      {
+        "name": "pressurecurve",
+        "type": "Values",
+        "doc": "A curve inside every note: the pressure, in percent, like \"auto(0:0,1:100)\" with the positions in beats from the note start; \"off\" takes it away."
+      },
+      {
+        "name": "timbrecurve",
+        "type": "Values",
+        "doc": "A curve inside every note: the timbre, in percent, like \"auto(0:0,1:100)\" with the positions in beats from the note start; \"off\" takes it away."
       },
       {
         "name": "channel",
@@ -748,6 +968,17 @@ export const NOTE_SIGNATURES = {
         "type": "ScaleMode",
         "required": true,
         "doc": "The scale or mode, for example major, minor or dorian."
+      },
+      {
+        "name": "collide",
+        "type": "Choice",
+        "options": [
+          "keep",
+          "drop",
+          "next"
+        ],
+        "default": "keep",
+        "doc": "What happens when two notes of a chord land on the same pitch: keep (as it is), drop (keep the loudest) or next (move the later one to the next free tone up)."
       }
     ]
   },
@@ -890,7 +1121,7 @@ export const NOTE_SIGNATURES = {
     "kind": "source",
     "receiver": null,
     "returns": "Notes",
-    "doc": "A run up a scale.",
+    "doc": "A run up a scale. After |> it is a step: every note is put on a tone of the scale (snap=nearest|up|down).",
     "params": [
       {
         "name": "root",
@@ -928,6 +1159,28 @@ export const NOTE_SIGNATURES = {
         "type": "Velocity",
         "default": "100",
         "doc": "How loud the notes are (1 to 127)."
+      },
+      {
+        "name": "snap",
+        "type": "Choice",
+        "options": [
+          "nearest",
+          "up",
+          "down"
+        ],
+        "default": "nearest",
+        "doc": "Only as a step: the tone a note goes to: the nearest (a tie goes down), the next one up or the next one down."
+      },
+      {
+        "name": "collide",
+        "type": "Choice",
+        "options": [
+          "keep",
+          "drop",
+          "next"
+        ],
+        "default": "keep",
+        "doc": "What happens when two notes of a chord land on the same pitch: keep (as it is), drop (keep the loudest) or next (move the later one to the next free tone up)."
       }
     ]
   },
@@ -992,7 +1245,7 @@ export const NOTE_SIGNATURES = {
     "kind": "value",
     "receiver": null,
     "returns": "Number",
-    "doc": "1 with that probability, else 0.",
+    "doc": "1 with that probability, else 0. After |> it is a step: every note (or step, or chord) is kept with that probability and dropped otherwise (per=).",
     "params": [
       {
         "name": "p",
@@ -1012,6 +1265,17 @@ export const NOTE_SIGNATURES = {
         "default": "0",
         "min": 0,
         "doc": "Which draw this is (0, 1, 2 ...): the same seed and round always give the same value, another round gives another one."
+      },
+      {
+        "name": "per",
+        "type": "Choice",
+        "options": [
+          "note",
+          "step",
+          "chord"
+        ],
+        "default": "note",
+        "doc": "Only as a step (notes |> chance(...)): note decides for every note, step for all notes that start in the same sixteenth, chord for all notes that start together."
       }
     ]
   },
@@ -1045,6 +1309,66 @@ export const NOTE_SIGNATURES = {
     "returns": "RandomSource",
     "doc": "Pick a seed from OS randomness once; it must be written into the song as a number before the pipeline builds.",
     "params": []
+  },
+  "inversion": {
+    "id": "inversion",
+    "kind": "transform",
+    "receiver": "Notes",
+    "returns": "Notes",
+    "doc": "Inverts every chord: inversion(1) is the first inversion, inversion(-1) moves the top tone down. A chord is the notes with one chord mark (or that start together); a chord of one note stays. Only pitches change; a tied piece moves with its note, and a tone that would leave 0..127 stays.",
+    "params": [
+      {
+        "name": "times",
+        "type": "Int",
+        "required": true,
+        "min": -12,
+        "max": 12,
+        "doc": "How many times the lowest tone goes up an octave; a negative number takes the highest tone down."
+      }
+    ]
+  },
+  "drop": {
+    "id": "drop",
+    "kind": "transform",
+    "receiver": "Notes",
+    "returns": "Notes",
+    "doc": "Drop voicing of every chord: the tone at that place from the top goes down an octave; a chord with fewer tones stays. A chord is the notes with one chord mark (or that start together); a chord of one note stays. Only pitches change; a tied piece moves with its note, and a tone that would leave 0..127 stays.",
+    "params": [
+      {
+        "name": "place",
+        "type": "Int",
+        "required": true,
+        "min": 2,
+        "max": 8,
+        "doc": "The tone from the top that goes down an octave: 2 is drop-2, 3 is drop-3."
+      },
+      {
+        "name": "also",
+        "type": "Int",
+        "min": 2,
+        "max": 8,
+        "doc": "A second place, for drop(2, 4)."
+      }
+    ]
+  },
+  "voicing": {
+    "id": "voicing",
+    "kind": "transform",
+    "receiver": "Notes",
+    "returns": "Notes",
+    "doc": "Close or open voicing of every chord. A chord is the notes with one chord mark (or that start together); a chord of one note stays. Only pitches change; a tied piece moves with its note, and a tone that would leave 0..127 stays.",
+    "params": [
+      {
+        "name": "mode",
+        "type": "Choice",
+        "required": true,
+        "options": [
+          "close",
+          "open"
+        ],
+        "doc": "close packs the tones into the octave above the lowest tone; open raises every second tone from the bottom an octave."
+      }
+    ]
   }
 };
 

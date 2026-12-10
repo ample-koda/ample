@@ -133,3 +133,11 @@ test('the whole Autotune of the browser follows the melody and the key as the bu
   assert.ok(Math.abs(pitch(guided.channels[0]) - 72) < 0.2, `pitch ${pitch(guided.channels[0])}`);   // the octave closest to what is sung
   assert.equal(guided.channels[0].length, sound.channels[0].length);
 });
+
+test('the pitch is followed on the mono sound of the build: the 16-bit sum halved in whole numbers, toward zero', async () => {
+  const { monoForTracking } = await import('../clientside-autotune.mjs');
+  const left = Float32Array.from([3, 5, -7, 32767].map((v) => v / 32768)), right = Float32Array.from([-6, 6, -8, 32767].map((v) => v / 32768));
+  // (3 - 6) / 2 = -1.5 is -1, (5 + 6) / 2 = 5.5 is 5, (-7 - 8) / 2 = -7.5 is -7, a full-scale pair stays full scale; the float mean kept the halves
+  assert.deepEqual([...monoForTracking([left, right])].map((v) => v * 32768), [-1, 5, -7, 32767]);
+  assert.equal(monoForTracking([left]), left);
+});

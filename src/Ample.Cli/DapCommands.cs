@@ -82,7 +82,7 @@ internal static class DapCommands
                     return true;
                 case "launch":
                     program = Path.GetFullPath((string?)args?["program"] ?? string.Empty);
-                    project = Path.GetFullPath((string?)args?["project"] ?? FindProject(program));
+                    project = Path.GetFullPath((string?)args?["project"] ?? SongProjectFolder(program));
                     if ((bool?)args?["stopOnEntry"] ?? false) Debugger.StopOnEntry();
                     break;
                 case "setBreakpoints":
@@ -141,14 +141,16 @@ internal static class DapCommands
             return true;
         }
 
-        private static string FindProject(string song)
+        private static string SongProjectFolder(string song)
         {
-            for (string? folder = Path.GetDirectoryName(song); folder is not null; folder = Path.GetDirectoryName(folder))
+            try
             {
-                if (Directory.Exists(Path.Combine(folder, ".ample"))) return folder;
+                return BuildContext.FindProject(Path.GetDirectoryName(song) ?? ".");
             }
-
-            return Path.GetDirectoryName(song) ?? ".";
+            catch (Ample.Core.Abstractions.AmpleException)
+            {
+                return Path.GetDirectoryName(song) ?? ".";
+            }
         }
 
         private void SetBreakpoints(JsonNode? args, JsonObject body)

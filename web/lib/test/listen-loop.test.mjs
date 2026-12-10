@@ -2,6 +2,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createLoopPlayer } from '../listen-loop.mjs';
+import { createListenSession } from '../listen-session.mjs';
 
 function rig({ state = 'running' } = {}) {
   const started = [], stopped = [], before = [], timers = [];
@@ -171,4 +172,26 @@ test('a take that arrives after the next lap was scheduled waits for the lap aft
   assert.equal(started.at(-1).buffer, 'B', 'B is scheduled for the next boundary');
   context.currentTime = 4.1; tick();
   assert.equal(player.state().entry.take, 'B');
+});
+
+test('a job change through the typing pause makes the running exact build stale: it is not played', async () => {
+  const log = [], timers = [];
+  let finishExact;
+  const session = createListenSession({
+    build: (job) => job.exact
+      ? new Promise((resolve) => { finishExact = () => resolve({ name: `${job.name} exact` }); })
+      : Promise.resolve({ name: `${job.name} draft`, upgrade: { ...job, exact: true } }),
+    cancelBuild() {},
+    play: async (result) => { log.push(result.name); },
+    stopPlayback() {},
+    setTimer: (fn) => { timers.push(fn); return timers.length; },
+    clearTimer() {},
+  });
+  const done = session.start({ name: 'A' });
+  await new Promise((resolve) => setImmediate(resolve));
+  session.setJob({ name: 'B' });   // no buildNow: only the debounce
+  finishExact();
+  await done;
+  assert.deepEqual(log, ['A draft']);
+  assert.equal(session.state().pending, true, 'the pause still decides when B builds');
 });

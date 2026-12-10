@@ -1,5 +1,6 @@
 using System.Buffers.Binary;
 using System.Globalization;
+using System.Runtime.InteropServices;
 using System.Text;
 
 namespace Ample.Audio.Engine;
@@ -28,10 +29,18 @@ public static class Wav
         BinaryPrimitives.WriteInt16LittleEndian(bytes.AsSpan(34), 16);
         Encoding.ASCII.GetBytes("data").CopyTo(bytes, 36);
         BinaryPrimitives.WriteInt32LittleEndian(bytes.AsSpan(40), dataBytes);
-        for (int i = 0; i < samples.Length; i++)
+        if (BitConverter.IsLittleEndian)
         {
-            if ((i & 4095) == 0) cancellationToken.ThrowIfCancellationRequested();
-            BinaryPrimitives.WriteInt16LittleEndian(bytes.AsSpan(44 + i * 2), samples[i]);
+            // the samples are little-endian 16-bit already: one copy instead of a write per sample
+            MemoryMarshal.AsBytes(samples).CopyTo(bytes.AsSpan(44));
+        }
+        else
+        {
+            for (int i = 0; i < samples.Length; i++)
+            {
+                if ((i & 4095) == 0) cancellationToken.ThrowIfCancellationRequested();
+                BinaryPrimitives.WriteInt16LittleEndian(bytes.AsSpan(44 + i * 2), samples[i]);
+            }
         }
 
         cancellationToken.ThrowIfCancellationRequested();
@@ -41,27 +50,51 @@ public static class Wav
     /// <summary>Decodes a WAV written by <see cref="Encode(ReadOnlySpan{short}, int)"/>.</summary>
     public static (short[] Samples, int SampleRate) Decode(ReadOnlySpan<byte> bytes)
     {
-        if (bytes.Length < 44 || Encoding.ASCII.GetString(bytes[..4]) != "RIFF")
-        {
-            throw new InvalidDataException("Not a WAV file.");
-        }
-
+        Check(bytes);
         int rate = BinaryPrimitives.ReadInt32LittleEndian(bytes[24..]);
         if (ChannelAudio.IsStereo(bytes))
         {
             (StereoBuffer stereo, int stereoRate) = StereoWav.Decode(bytes);
             return (stereo.ToMono(), stereoRate);
         }
-        // the size in the header can claim more than the file has (up to 2 GB from 44 bytes): only what is there is read, and a short or negative claim reads nothing
-        int length = Math.Max(0, Math.Min(BinaryPrimitives.ReadInt32LittleEndian(bytes[40..]), bytes.Length - 44) / 2);
+
+        if (FloatTake.Is(bytes)) return (FloatTake.Rounded(bytes).Left, rate);   // a float take (ample 2) read by a 16-bit reader: rounded, no dither
+        int length = MonoLength(bytes);
         short[] samples = new short[length];
-        for (int i = 0; i < length; i++)
+        if (BitConverter.IsLittleEndian)
         {
-            samples[i] = BinaryPrimitives.ReadInt16LittleEndian(bytes[(44 + i * 2)..]);
+            MemoryMarshal.Cast<byte, short>(bytes.Slice(44, length * 2)).CopyTo(samples);
+        }
+        else
+        {
+            for (int i = 0; i < length; i++)
+            {
+                samples[i] = BinaryPrimitives.ReadInt16LittleEndian(bytes[(44 + i * 2)..]);
+            }
         }
 
         return (samples, rate);
     }
+
+    /// <summary>The number of samples <see cref="Decode"/> gives (frames for a stereo file), read from the header without decoding, with the same errors.</summary>
+    public static int Frames(ReadOnlySpan<byte> bytes)
+    {
+        Check(bytes);
+        return ChannelAudio.IsStereo(bytes) ? StereoWav.Frames(bytes) : MonoLength(bytes);
+    }
+
+    // the check of Decode: at least a header, and RIFF
+    private static void Check(ReadOnlySpan<byte> bytes)
+    {
+        if (bytes.Length < 44 || Encoding.ASCII.GetString(bytes[..4]) != "RIFF")
+        {
+            throw new InvalidDataException("Not a WAV file.");
+        }
+    }
+
+    // the size in the header can claim more than the file has (up to 2 GB from 44 bytes): only what is there is read, and a short or negative claim reads nothing
+    // (a float take: 4 bytes a sample)
+    private static int MonoLength(ReadOnlySpan<byte> bytes) => Math.Max(0, Math.Min(BinaryPrimitives.ReadInt32LittleEndian(bytes[40..]), bytes.Length - 44) / (FloatTake.Is(bytes) ? 4 : 2));
 }
 
 /// <summary>Integer-only audio helpers so that the built-in renderers give the same samples on every machine: fixed-point oscillators, decimal-computed tables, no floating point and no platform math.</summary>

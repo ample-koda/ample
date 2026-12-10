@@ -5,8 +5,15 @@
   "class": "stable",
   "version": "1.0",
   "dynamic": false,
+  "pulse": {
+    "realtimeClass": [
+      "history"
+    ],
+    "note": "streaming twin (StreamingInstruments); needs its voice state at a bar (checkpoints)"
+  },
   "clientPreview": true,
   "plugin": null,
+  "strictChoices": true,
   "description": "Plays recorded guitar notes from a sample set of the project as a strummed chord pattern. It needs a sample set and notes, and gives audio.",
   "inputs": [
     {
@@ -38,7 +45,7 @@
       "type": "text",
       "default": "D...D...D.u.D.u.",
       "kind": "pattern",
-      "doc": "Strum steps per bar (16 unless steps says otherwise): D/d downstroke, U/u upstroke, x mute and . let ring; bars can be separated by |."
+      "doc": "Strum steps per bar (four for every beat, 16 in 4/4 and 12 in 3/4, unless steps says otherwise): D/d downstroke, U/u upstroke, x mute and . let ring; bars can be separated by |."
     },
     {
       "name": "steps",
@@ -78,7 +85,8 @@
       "min": -24,
       "max": 48,
       "unit": "dB",
-      "doc": "Output gain in decibels."
+      "doc": "Output gain in decibels. Can be a curve (auto, lfo, env), followed at every sample.",
+      "follows": "sample"
     },
     {
       "name": "humanize",
@@ -121,7 +129,7 @@
   "innerGraph": null,
   "status": "provisional",
   "since": "1.0",
-  "example": "composition \"Sampled guitar preview\" { ample 1  tempo 112  master-seed 20261017 }\n\nmidi-clip harmony {\n  chords Em C G D\n  bars 4\n}\n\n# Add one or more mono note-named WAVs such as e2.wav to samples/guitar for local preview.\nguitar strum at 1 for 4 {\n  set samples/guitar\n  voicing power\n  strum D...D.u.D...D.u.\n  humanize 0\n  from harmony.notes -> notes\n}\n\nmaster output {\n  from strum.audio -> audio\n}\n",
+  "example": "composition \"Sampled guitar preview\" { ample 2  tempo 112  master-seed 20261017 }\n\nmidi-clip harmony {\n  chords Em C G D\n  bars 4\n}\n\n# Add one or more mono note-named WAVs such as e2.wav to samples/guitar for local preview.\nguitar strum at 1 for 4 {\n  set samples/guitar\n  voicing power\n  strum D...D.u.D...D.u.\n  humanize 0\n  from harmony.notes -> notes\n}\n\nmaster output {\n  tail off\n  from strum.audio -> audio\n}\n",
   "needs": [
     "A sample set folder with recorded guitar notes (parameter set)."
   ],

@@ -51,6 +51,7 @@ test('auto layout puts a block right of what feeds it, deterministically', () =>
   assert.ok(l.get('b').x > l.get('a').x);
   assert.equal(l.get('b').x - l.get('a').x, 372);
   assert.ok(l.get('c').x > l.get('b').x);
+  // sample-compare-ok: block positions, not samples
   assert.deepEqual([...autoLayout(doc.blocks, templates)], [...l]);
 });
 

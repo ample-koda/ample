@@ -1,3 +1,5 @@
+import { barBeats } from './meter.mjs';
+
 const NOTES = { c: 0, d: 2, e: 4, f: 5, g: 7, a: 9, b: 11 };
 
 export function pitchedSampleNotes(files) {
@@ -14,7 +16,7 @@ export function pitchedSampleNotes(files) {
 
 export function pitchedSampleWorkingSetBytes(outputFrames, sourceFrames) { return outputFrames * 8 + sourceFrames * 8; }
 
-export async function renderPitchedSamples(samples, notes, mode, gainDb, sampleRate, firstBar, bars, samplesPerBar, signal) {
+export async function renderPitchedSamples(samples, notes, mode, gainDb, sampleRate, firstBar, bars, samplesPerBar, signal, joined = false) {
   const frames = bars * samplesPerBar, sourceFrames = samples.reduce((sum, sample) => sum + sample.channels[0].length, 0);
   if (!Number.isSafeInteger(frames) || frames < 1 || pitchedSampleWorkingSetBytes(frames, sourceFrames) > 128 * 1024 * 1024) throw new Error('Pitched sample preview exceeds its 128 MiB working-set limit.');
   if (samples.some((sample) => sample.channels.length !== 1 || !sample.channels[0].length)) throw new Error('Pitched sample preview needs mono note-named WAV samples.');
@@ -28,7 +30,8 @@ export async function renderPitchedSamples(samples, notes, mode, gainDb, sampleR
       worker.onmessage = ({ data }) => data.error ? reject(new Error(data.error)) : resolve(new Float32Array(data.channel));
       worker.onerror = (event) => reject(new Error(event.message || 'The local sample preview failed.'));
       const transfers = samples.map((sample) => sample.channels[0].slice().buffer);
-      worker.postMessage({ samples: samples.map((sample, index) => ({ pitch: sample.pitch, sourceRate: sample.sourceRate, data: transfers[index] })), notes, mode, gainDb, sampleRate, firstBar, bars, samplesPerBar }, transfers);
+      const sent = samples.map((sample, index) => ({ pitch: sample.pitch, sourceRate: sample.sourceRate, data: transfers[index] }));
+      worker.postMessage({ samples: sent, notes, mode, gainDb, sampleRate, firstBar, bars, samplesPerBar, beatsPerBar: barBeats(), joined }, transfers);
     });
   } finally { signal?.removeEventListener('abort', abort); worker.terminate(); }
 }

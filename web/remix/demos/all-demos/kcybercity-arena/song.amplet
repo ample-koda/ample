@@ -1,0 +1,68 @@
+composition "kcybercity arena" { ample 2  tempo 90  master-seed 31 }
+
+# The same two-bar line three times, each time in another seat of the arena of Airwindows kCyberCity (MIT): room { model kcybercity }
+# with the plugin's own 0 to 1 knobs, near and dry first, then further back with a longer tail. The whole song measures about -16 LUFS.
+
+midi-clip line1 at 1 for 2 {
+  melody "e4:0.5 g4:0.5 b4:1 e5:2 d5:1 b4:1 g4:2"
+  bars 2
+}
+
+synth pluck1 at 1 for 2 {
+  wave saw
+  cutoff 2500 Hz
+  from line1.notes -> notes
+}
+
+reverb arena1 {
+  room { model kcybercity }
+  kcybercity { regen 0.3  position 0  dry-wet 0.4 }
+  from pluck1.audio -> audio
+}
+
+midi-clip line2 at 3 for 2 {
+  melody "e4:0.5 g4:0.5 b4:1 e5:2 d5:1 b4:1 g4:2"
+  bars 2
+}
+
+synth pluck2 at 3 for 2 {
+  wave saw
+  cutoff 2500 Hz
+  from line2.notes -> notes
+}
+
+reverb arena2 {
+  room { model kcybercity }
+  kcybercity { regen 0.6  position 0.5  dry-wet 0.5 }
+  from pluck2.audio -> audio
+}
+
+midi-clip line3 at 5 for 2 {
+  melody "e4:0.5 g4:0.5 b4:1 e5:2 d5:1 b4:1 g4:2"
+  bars 2
+}
+
+synth pluck3 at 5 for 2 {
+  wave saw
+  cutoff 2500 Hz
+  from line3.notes -> notes
+}
+
+reverb arena3 {
+  room { model kcybercity }
+  kcybercity { regen 0.9  position 1  dry-wet 0.6 }
+  from pluck3.audio -> audio
+}
+
+mixer mix {
+  inputs 3
+  gains "-2.5 -2.5 -2.5"
+  from arena1.audio -> audio1
+  from arena2.audio -> audio2
+  from arena3.audio -> audio3
+}
+
+master out {
+  tail off
+  from mix.audio -> audio
+}

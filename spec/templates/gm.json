@@ -5,7 +5,14 @@
   "class": "stable",
   "version": "1.1",
   "dynamic": false,
+  "pulse": {
+    "realtimeClass": [
+      "history"
+    ],
+    "note": "streaming twin (StreamingInstruments); needs its voice state at a bar (checkpoints)"
+  },
   "plugin": null,
+  "strictChoices": true,
   "description": "Plays the notes it receives with a General MIDI program (bank and program number) from a SoundFont 2 file of the project. Compact notes support per-note pan, fine pitch, release, cutoff and slide without a second attack. It needs a SoundFont file and gives audio, and on send the part of every note that the SoundFont and controller 91 send to a reverb (silent when nothing is sent): connect it to a reverb of the song. chorus is the same for the chorus send (generator 15 and controller 93).",
   "inputs": [
     {
@@ -86,7 +93,8 @@
       "unit": "dB",
       "min": -24,
       "max": 48,
-      "doc": "Output gain in decibels."
+      "doc": "Output gain in decibels. Can be a curve (auto, lfo, env), followed at every sample.",
+      "follows": "sample"
     },
     {
       "name": "limiter",
@@ -96,7 +104,8 @@
         "soft",
         "off"
       ],
-      "doc": "Integer soft limiter at the PCM output; off keeps hard clipping."
+      "doc": "Integer soft limiter at the PCM output; off keeps hard clipping.",
+      "kind": "choice"
     },
     {
       "name": "engine",
@@ -120,6 +129,17 @@
       "doc": "auto brings the loudest note of the block to -6 dBFS before the gain, because SoundFont presets differ by tens of decibels (an acoustic piano can be 40 dB below a bass); the gain then trims from there. raw keeps the preset level as it is."
     },
     {
+      "name": "ties",
+      "type": "text",
+      "default": "join",
+      "kind": "choice",
+      "options": [
+        "join",
+        "ample-legacy-v0.1.32"
+      ],
+      "doc": "Where a tied slide over a bar line goes on. join (ample 2): the next piece goes on with the slide when it starts within two samples of its end, so a slide that starts off the beat holds too. ample-legacy-v0.1.32: only on the exact sample, as in ample 1 (migrating an ample 1 song writes it where a tie can reach the block)."
+    },
+    {
       "name": "channels",
       "type": "text",
       "default": "auto",
@@ -134,7 +154,7 @@
   "innerGraph": null,
   "status": "settled",
   "since": "1.0",
-  "example": "composition \"General MIDI preview\" { ample 1  tempo 108  master-seed 20261017 }\n\nmidi-clip melody {\n  notes \"1:0:1:60:92 1:1:1:64:78 1:2:1:67:100 1:3:1:72:110\"\n  bars 2\n}\n\ngm piano at 1 for 2 {\n  file pack:musescore-general\n  program 0\n  from melody.notes -> notes\n}\n\nmaster output {\n  from piano.audio -> audio\n}\n",
+  "example": "composition \"General MIDI preview\" { ample 2  tempo 108  master-seed 20261017 }\n\nmidi-clip melody {\n  notes \"1:0:1:60:92 1:1:1:64:78 1:2:1:67:100 1:3:1:72:110\"\n  bars 2\n}\n\ngm piano at 1 for 2 {\n  file pack:musescore-general\n  program 0\n  from melody.notes -> notes\n}\n\nmaster output {\n  tail off\n  from piano.audio -> audio\n}\n",
   "needs": [
     "A SoundFont 2 (.sf2) file (parameter file; the default is the MuseScore General pack)."
   ],

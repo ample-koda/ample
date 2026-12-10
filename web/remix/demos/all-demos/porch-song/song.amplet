@@ -1,4 +1,4 @@
-composition "porch song" { ample 1  tempo 96  master-seed 60 }
+composition "porch song" { ample 2  tempo 96  master-seed 60 }
 
 # PORCH SONG: a whole little song in exactly 60 seconds (24 bars at 96 BPM), with a strummed guitar, a bass, a light beat and a piano hook.
 #
@@ -45,6 +45,7 @@ arpeggiator bassWalk {
 }
 
 bass low at 3 for 22 {
+  ties restrike
   set samples/bass
   gain -4
   from bassWalk.notes -> notes
@@ -112,12 +113,13 @@ mixer mix {
 # start and length are bars of the song: the last two bars fade away
 fade away at 23 for 2 {
   direction out
-  start 23
-  length 2
+  start 23 bars
+  length 2 bars
   shape equal
   from mix.audio -> audio
 }
 
 master out {
+  tail off
   from away.audio -> audio
 }

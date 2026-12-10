@@ -5,6 +5,12 @@
   "class": "stable",
   "version": "1.0",
   "dynamic": false,
+  "pulse": {
+    "realtimeClass": [
+      "lookahead"
+    ],
+    "note": "uncertain: shifting earlier needs the future of the input"
+  },
   "clientPreview": true,
   "plugin": null,
   "description": "Start the input audio a little later (or earlier): put it after one block to move only that block by some seconds or beats, without moving it on the timeline. MIDI notes are moved with the notes operator shift(length) in a note pipeline instead (notes theme.notes |> shift(3beats)).",
@@ -93,5 +99,5 @@
   "innerGraph": null,
   "status": "provisional",
   "since": "1.0",
-  "example": "composition \"Shift preview\" { ample 1  tempo 96  master-seed 17 }\n\nmidi-clip phrase {\n  chords C Am F G\n  bars 4\n}\n\nsynth source {\n  wave triangle\n  gain -9 dB\n  from phrase.notes -> notes\n}\n\nshift delay {\n  seconds 0.15s\n  beats 0\n  from source.audio -> audio\n}\n\nmaster master {\n  from delay.audio -> audio\n}\n"
+  "example": "composition \"Shift preview\" { ample 2  tempo 96  master-seed 17 }\n\nmidi-clip phrase {\n  chords C Am F G\n  bars 4\n}\n\nsynth source {\n  wave triangle\n  gain -9 dB\n  from phrase.notes -> notes\n}\n\nshift delay {\n  seconds 0.15s\n  beats 0\n  from source.audio -> audio\n}\n\nmaster master {\n  tail off\n  from delay.audio -> audio\n}\n"
 }

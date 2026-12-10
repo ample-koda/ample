@@ -1,0 +1,39 @@
+{
+  "doc": "Folders as an SFZ file may write them in sample=, default_path= and #include. The SFZ file is in the project folder; t.wav and i.sfz exist there and in sub. 'allowed' stay inside the project folder; 'refused' leave it, or are written so that no check of the text should have to guess (drives, absolute paths, percent codes). Read by web/lib/test/sfz-paths.test.mjs and tests/Ample.Audio.Tests/SfzReaderTests.cs.",
+  "allowed": [
+    ".",
+    "./",
+    "sub",
+    "sub/",
+    "./sub",
+    "sub/../sub",
+    "sub\\",
+    "sub/..",
+    "sub/./.",
+    "x/../sub",
+    "sub\\..\\sub"
+  ],
+  "refused": [
+    "..",
+    "../x",
+    "../sub",
+    "sub/../..",
+    "a/../../x",
+    "..\\x",
+    "..\\..",
+    "../x/",
+    "/abs",
+    "/sub",
+    "\\sub",
+    "C:/x",
+    "c:\\x",
+    "c:",
+    "C:sub",
+    "%2e%2e/x",
+    "%2E%2e",
+    "..%2fx",
+    "sub%2f..%2f..",
+    "%5c",
+    "\\\\server\\share"
+  ]
+}

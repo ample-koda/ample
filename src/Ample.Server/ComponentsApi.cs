@@ -141,16 +141,17 @@ internal static class ComponentsApi
     }
 
     /// <summary>The problems of the text of a component file while it is typed (nothing is read from or written to disk): the diagnostics of the parser in the shape of the language server (0-based ranges), so the editor shows them like those of a song.</summary>
-    public static object CheckText(ProjectSession s, string text) => CheckText(s.Spec, DiskReader(s), text);
+    public static object CheckText(ProjectSession s, string text) => CheckText(s.Spec, DiskReader(s), text, s.LiveSettings().Strict);
 
     /// <summary>The problems of the text of a component file, with the files of the project given by a reader.</summary>
     /// <param name="spec">The language data.</param>
     /// <param name="read">Reads a project file by its relative path, or gives null.</param>
     /// <param name="text">The text.</param>
     /// <returns>The diagnostics.</returns>
-    public static object CheckText(SpecData spec, Func<string, string?> read, string text)
+    /// <param name="projectStrict">Whether the project asks for strict checks.</param>
+    public static object CheckText(SpecData spec, Func<string, string?> read, string text, bool projectStrict = false)
     {
-        AmpleDocument doc = Parser.Parse(text, spec, new ParseOptions { RequireProjectLine = false, ReadFile = read });
+        AmpleDocument doc = Parser.Parse(text, spec, new ParseOptions { RequireProjectLine = false, ReadFile = read, ProjectStrict = projectStrict });
         return new
         {
             diagnostics = doc.Diagnostics.Select(d => new
@@ -228,14 +229,14 @@ internal static class ComponentsApi
     public static async Task<object> EditAsync(ProjectSession s, string action, JsonElement body, CancellationToken ct)
     {
         string name = Read(body, "name"), version = Read(body, "version"), file = Read(body, "file"), path = Read(body, "path");
-        if (name.Length == 0) throw new AmpleException("AMP2200", "Name the component (name).");
+        if (name.Length == 0) throw new AmpleException("AMP5722", "Name the component (name).");
         string text;
         string? relative = null;
         if (file.Length > 0)
         {
-            if (!file.EndsWith(ModuleService.ComponentExtension, StringComparison.OrdinalIgnoreCase)) throw new AmpleException("AMP2216", "Only a .amplec file of the project can be edited here.");
+            if (!file.EndsWith(ModuleService.ComponentExtension, StringComparison.OrdinalIgnoreCase)) throw new AmpleException("AMP5726", "Only a .amplec file of the project can be edited here.");
             string full = ProjectPath.Resolve(s.Fs, s.Root, file);
-            if (!File.Exists(full)) throw new AmpleException("AMP2216", $"The file {file} is not in the project.");
+            if (!File.Exists(full)) throw new AmpleException("AMP5726", $"The file {file} is not in the project.");
             text = await File.ReadAllTextAsync(full, ct).ConfigureAwait(false);
             relative = file;
         }
@@ -249,9 +250,9 @@ internal static class ComponentsApi
             "seal" => ComponentEdits.Seal(text, name, version.Length == 0 ? null : version, s.Spec),
             "unseal" => ComponentEdits.Unseal(text, name, version.Length == 0 ? null : version, s.Spec),
             "new-version" => ComponentEdits.NewVersion(text, name, version.Length == 0 ? null : version, Read(body, "newVersion"), s.Spec),
-            _ => throw new AmpleException("AMP2200", $"There is no component action \"{action}\"."),
+            _ => throw new AmpleException("AMP5722", $"There is no component action \"{action}\"."),
         };
-        if (!result.Ok) throw new AmpleException("AMP2208", result.Message);
+        if (!result.Ok) throw new AmpleException("AMP5723", result.Message);
         bool written = false;
         if (relative is not null)
         {
@@ -266,7 +267,7 @@ internal static class ComponentsApi
     public static async Task<object> SourceAsync(ProjectSession s, string action, JsonElement body, CancellationToken ct)
     {
         string path = Read(body, "path"), name = Read(body, "name"), version = Read(body, "version");
-        if (path.Length == 0) throw new AmpleException("AMP2200", "Name the song (path).");
+        if (path.Length == 0) throw new AmpleException("AMP5722", "Name the song (path).");
         string text = (await s.DocAsync(path, ct).ConfigureAwait(false)).Text;
         ModuleService service = Service(s);
         (IReadOnlyList<ComponentDefinition> imported, _) = service.ComponentsForEditors(text, s.Spec);
@@ -275,7 +276,7 @@ internal static class ComponentsApi
         {
             string block = Read(body, "block");
             MigrationPlan plan = ComponentMigrations.Plan(text, imported, block, Read(body, "target"), s.Spec);
-            if (!plan.Ok) throw new AmpleException(plan.Problem.StartsWith("AMP2221", StringComparison.Ordinal) ? "AMP2221" : "AMP2222", plan.Problem);
+            if (!plan.Ok) throw new AmpleException(plan.Problem.StartsWith("AMP2221", StringComparison.Ordinal) ? "AMP5728" : "AMP5729", plan.Problem);
             int Count(string song)
             {
                 AmpleDocument expanded = service.ParseExpanded(song, s.Spec);
@@ -298,34 +299,42 @@ internal static class ComponentsApi
                 notesAfter = Count(plan.Text),
             };
             if (action == "migrate-preview") return new { preview = migration };
-            if (plan.NeedsAcknowledgement && !acknowledged) throw new AmpleException("AMP2222", $"This migration has the impact {plan.Impact}: look at the preview and send acknowledge true to apply it. Nothing was changed.");
+            if (plan.NeedsAcknowledgement && !acknowledged)
+            {
+                throw new AmpleException("AMP5729",
+                    $"This migration has the impact {plan.Impact}: look at the preview and send acknowledge true to apply it. Nothing was changed.");
+            }
             return new { text = plan.Text, message = $"Migrated {block} to {plan.BlockType} {plan.BlockVersion} (impact {plan.Impact}).", preview = migration };
         }
 
         if (action == "detach")
         {
             ComponentEditResult detached = ComponentEmbedding.Detach(text, name, requested, s.Spec);
-            if (!detached.Ok) throw new AmpleException("AMP2208", detached.Message);
+            if (!detached.Ok) throw new AmpleException("AMP5723", detached.Message);
             return new { text = detached.Text, message = detached.Message };
         }
 
         if (action == "use-template")
         {
             ComponentDefinition? template = imported.FirstOrDefault(d => d.DeclaredName == name && (requested is null || (SemVer.TryParse(requested, out SemVer v) && d.Version.SameAs(v))));
-            if (template is null) throw new AmpleException("AMP2216", $"No imported file has the component \"{name}\"{(requested is null ? string.Empty : " " + requested)}: add an import of the template first.");
+            if (template is null)
+            {
+                string which = requested is null ? string.Empty : " " + requested;
+                throw new AmpleException("AMP5726", $"No imported file has the component \"{name}\"{which}: add an import of the template first.");
+            }
             ComponentEditResult switched = ComponentEmbedding.UseTemplate(text, template, s.Spec);
-            if (!switched.Ok) throw new AmpleException("AMP2212", switched.Message);
+            if (!switched.Ok) throw new AmpleException("AMP5725", switched.Message);
             return new { text = switched.Text, message = switched.Message };
         }
 
         if (action == "extract")
         {
             string file = Read(body, "file");
-            if (!file.EndsWith(ModuleService.ComponentExtension, StringComparison.OrdinalIgnoreCase)) throw new AmpleException("AMP2216", "The file must be a .amplec file of the project (file).");
+            if (!file.EndsWith(ModuleService.ComponentExtension, StringComparison.OrdinalIgnoreCase)) throw new AmpleException("AMP5726", "The file must be a .amplec file of the project (file).");
             string full = ProjectPath.Resolve(s.Fs, s.Root, file);
-            if (File.Exists(full)) throw new AmpleException("AMP2216", $"The file {file} exists already: choose another name, nothing is overwritten.");
+            if (File.Exists(full)) throw new AmpleException("AMP5726", $"The file {file} exists already: choose another name, nothing is overwritten.");
             ComponentExtraction extracted = ComponentEmbedding.Extract(text, name, requested, file, s.Spec);
-            if (!extracted.Ok) throw new AmpleException("AMP2208", extracted.Message);
+            if (!extracted.Ok) throw new AmpleException("AMP5723", extracted.Message);
             await s.Bus.ExecuteAsync(new WriteFileCommand(file, extracted.FileText), ct).ConfigureAwait(false);
             return new { text = extracted.SongText, message = extracted.Message, file };
         }
@@ -335,21 +344,21 @@ internal static class ComponentsApi
         List<ComponentDefinition> roots = [];
         foreach (string block in Strings(body, "blocks"))
         {
-            BlockNode? node = doc.Blocks.FirstOrDefault(b => b.Name == block) ?? throw new AmpleException("AMP2200", $"There is no block \"{block}\".");
+            BlockNode? node = doc.Blocks.FirstOrDefault(b => b.Name == block) ?? throw new AmpleException("AMP5722", $"There is no block \"{block}\".");
             List<ComponentDefinition> family = [.. imported.Where(d => d.Name == node.Type)];
             ComponentDefinition? pick = family.Count == 0 ? null : VersionRequest.TryParse(node.Version, out VersionRequest request) ? ComponentVersions.Pick(family, request) : ComponentVersions.Default(family);
-            if (pick is null) throw new AmpleException("AMP2217", $"The block \"{block}\" is not an instance of an imported component.");
+            if (pick is null) throw new AmpleException("AMP5727", $"The block \"{block}\" is not an instance of an imported component.");
             roots.Add(pick);
         }
 
         foreach (string component in Strings(body, "components"))
         {
             ComponentDefinition? pick = ComponentVersions.Default(imported.Where(d => d.DeclaredName == component || d.Name == component));
-            if (pick is null) throw new AmpleException("AMP2216", $"No imported file has the component \"{component}\".");
+            if (pick is null) throw new AmpleException("AMP5726", $"No imported file has the component \"{component}\".");
             roots.Add(pick);
         }
 
-        if (roots.Count == 0) throw new AmpleException("AMP2200", "Name the blocks (blocks) or the components (components) to embed.");
+        if (roots.Count == 0) throw new AmpleException("AMP5722", "Name the blocks (blocks) or the components (components) to embed.");
         IReadOnlyList<ComponentDefinition> closure = body.TryGetProperty("whole", out JsonElement whole) && whole.ValueKind == JsonValueKind.True
             ? [.. imported.Where(d => roots.Any(r => r.Origin == d.Origin))]
             : ComponentEmbedding.Closure(imported, roots);
@@ -358,7 +367,7 @@ internal static class ComponentsApi
         if (action == "embed-preview") return new { preview = shown };
         string moduleName = Read(body, "module").Length > 0 ? Read(body, "module") : Path.GetFileNameWithoutExtension(roots[0].Origin) is { Length: > 0 } stem ? stem : "embedded";
         ComponentEditResult embedded = ComponentEmbedding.Embed(text, closure, moduleName, Read(body, "moduleId") is { Length: > 0 } mid ? mid : null, Read(body, "moduleVersion") is { Length: > 0 } mv ? mv : null, s.Spec);
-        if (!embedded.Ok) throw new AmpleException("AMP2212", embedded.Message);
+        if (!embedded.Ok) throw new AmpleException("AMP5725", embedded.Message);
         return new { text = embedded.Text, message = embedded.Message, preview = shown };
     }
 

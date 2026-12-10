@@ -1,0 +1,85 @@
+composition "lofi models" { ample 2  tempo 100  master-seed 22 }
+
+# The same two-bar line four times, each time through another model of Airwindows (MIT): the bitcrusher models bitglitter, derez5 and pockey2,
+# then the distortion model peaksonly. Each one has the plugin's own 0 to 1 knobs. The whole song measures about -16 LUFS.
+
+midi-clip line1 at 1 for 2 {
+  melody "a3:0.5 c4:0.5 e4:1 a4:1 g4:1 e4:1 d4:1 c4:2"
+  bars 2
+}
+
+synth saw1 at 1 for 2 {
+  wave saw
+  cutoff 5000 Hz
+  from line1.notes -> notes
+}
+
+bitcrusher crush1 {
+  crusher { model bitglitter }
+  bitglitter { input 0.6  glitter 0.5  output 0.5  dry-wet 1 }
+  from saw1.audio -> audio
+}
+
+midi-clip line2 at 3 for 2 {
+  melody "a3:0.5 c4:0.5 e4:1 a4:1 g4:1 e4:1 d4:1 c4:2"
+  bars 2
+}
+
+synth saw2 at 3 for 2 {
+  wave saw
+  cutoff 5000 Hz
+  from line2.notes -> notes
+}
+
+bitcrusher crush2 {
+  crusher { model derez5 }
+  derez5 { derez 0.4  trim 1  square 0.3  bright 1  bassis 0.2  output 1 }
+  from saw2.audio -> audio
+}
+
+midi-clip line3 at 5 for 2 {
+  melody "a3:0.5 c4:0.5 e4:1 a4:1 g4:1 e4:1 d4:1 c4:2"
+  bars 2
+}
+
+synth saw3 at 5 for 2 {
+  wave saw
+  cutoff 5000 Hz
+  from line3.notes -> notes
+}
+
+bitcrusher crush3 {
+  crusher { model pockey2 }
+  pockey2 { defreq 0.2  derez 0.5  dry-wet 1 }
+  from saw3.audio -> audio
+}
+
+midi-clip line4 at 7 for 2 {
+  melody "a3:0.5 c4:0.5 e4:1 a4:1 g4:1 e4:1 d4:1 c4:2"
+  bars 2
+}
+
+synth saw4 at 7 for 2 {
+  wave saw
+  cutoff 5000 Hz
+  from line4.notes -> notes
+}
+
+distortion crush4 {
+  saturation { model peaksonly }
+  from saw4.audio -> audio
+}
+
+mixer mix {
+  inputs 4
+  gains "-2.5 -2.5 -2.5 -2.5"
+  from crush1.audio -> audio1
+  from crush2.audio -> audio2
+  from crush3.audio -> audio3
+  from crush4.audio -> audio4
+}
+
+master out {
+  tail off
+  from mix.audio -> audio
+}

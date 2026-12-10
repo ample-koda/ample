@@ -1,50 +1,14 @@
 // Editable MIDI note text views. Source remains canonical; comments travel with the expanded notes body.
 import { $, ask, el, toast } from './ui.js';
 import { S, applyText, current, notifySelection, readOnly } from './store.js';
-import { compactMidiNotes, expandMidiNotes, isCompactMidiNotes } from '../lib/expanded-midi-notes.js';
+import { compactMidiNotes, expandMidiNotes } from '../lib/expanded-midi-notes.js';
+import { clipAtLine, hasValidInlineNotesIn, locateLines, noteLinesOf } from '../lib/inline-midi-notes.mjs';
 import { api } from './api.js';
 import { playTransient } from './player.js';
 import { previewMidiNotes } from '../lib/gm-audition.js';
 import { midiEventKinds, midiEventLine, midiEventRecords, midiEventSummary, pageMidiEvents, pairMidiNoteEvents, tieGroups, validMidiEvent } from '../lib/midi-events.js';
 
-function unquote(value) { return value.startsWith('"') && value.endsWith('"') ? value.slice(1, -1).replace(/\\(["\\nt])/g, (_, c) => ({ n: '\n', t: '\t' }[c] || c)) : value; }
-function head(line) {
-  const match = /^\s*midi-clip\s+("(?:[^"\\]|\\.)*"|[^\s]+)\s+.*\{\s*$/.exec(line);
-  return match ? unquote(match[1]) : null;
-}
-
-function locate(source, name, lineHint = -1) {
-  const lines = source.replace(/\r\n/g, '\n').split('\n');
-  let first = lineHint >= 0 && head(lines[lineHint] || '') === name ? lineHint : lines.findIndex((line) => head(line) === name);
-  if (first < 0) return null;
-  let depth = 1, close = -1, ppq = 1_000_000, notes = null;
-  for (let i = first + 1; i < lines.length; i++) {
-    const line = lines[i].trim();
-    if (depth === 1) {
-      const scale = /^ppq\s+(\d+)$/.exec(line);
-      if (scale) ppq = Number(scale[1]);
-      if (line.startsWith('notes ')) {
-        if (line === 'notes {') {
-          let nested = 1, end = i;
-          for (let j = i + 1; j < lines.length; j++) {
-            const item = lines[j].trim();
-            if (item.endsWith('{')) nested++;
-            else if (item === '}') nested--;
-            if (!nested) { end = j; break; }
-          }
-          if (nested) return null;
-          notes = { start: i, end, expanded: true, value: lines.slice(i, end + 1).map((x) => x.trimStart().replace(/^  /, '')).join('\n') };
-          i = end;
-        } else notes = { start: i, end: i, expanded: false, value: line.slice(6).trim().replace(/^"|"$/g, '') };
-      }
-    }
-    if (line.endsWith('{')) { depth++; if (line === 'notes {' && notes?.expanded) depth--; }
-    else if (line === '}' && --depth === 0) { close = i; break; }
-  }
-  if (close < 0) return null;
-  if (!notes) notes = { start: close, end: close - 1, expanded: false, value: '' };
-  return { lines, first, close, ppq, ...notes };
-}
+function locate(source, name, lineHint = -1) { return locateLines(noteLinesOf(source), name, lineHint); }
 
 function withIndent(expanded) { return expanded.split('\n').map((line) => `  ${line}`).join('\n'); }
 function replaceNotes(source, info, expanded) {
@@ -80,30 +44,12 @@ export async function openMidiNotesForBlock(node) {
   await editDialog(source, info, async (next) => !!(await applyText(next)));
 }
 
-function moduleAtLine(source, lineIndex) {
-  const lines = source.split('\n');
-  for (let i = lineIndex; i >= 0; i--) {
-    const name = head(lines[i]);
-    if (name) return { name, line: i };
-  }
-  return null;
-}
-
-export function hasValidInlineNotesAt(source, lineIndex) {
-  const lines = source.split('\n');
-  if (!/^\s*notes\s+/.test(lines[lineIndex] || '') || lines[lineIndex].trim() === 'notes {') return false;
-  const block = moduleAtLine(source, lineIndex);
-  if (!block) return false;
-  const info = locate(source, block.name, block.line);
-  return !!info && !info.expanded && info.start === lineIndex && isCompactMidiNotes(info.value, info.ppq);
-}
-
 export async function openMidiNotesAtLine(lineIndex, getText, setText) {
   const source = getText();
-  const block = moduleAtLine(source, lineIndex);
-  if (!block) return false;
-  const info = locate(source, block.name, block.line);
-  if (!info || info.start !== lineIndex || info.expanded || !isCompactMidiNotes(info.value, info.ppq)) return false;
+  const lines = noteLinesOf(source);
+  if (!hasValidInlineNotesIn(lines, lineIndex)) return false;
+  const block = clipAtLine(lines, lineIndex);
+  const info = locateLines(lines, block.name, block.line);
   return editDialog(source, info, async (next) => { setText(next); return true; });
 }
 

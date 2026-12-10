@@ -16,13 +16,13 @@
       "type": "eq",
       "name": "tone",
       "class": "stable",
-      "version": "1.1"
+      "version": "2.0"
     },
     {
       "type": "reverb",
       "name": "room",
       "class": "stable",
-      "version": "1.1"
+      "version": "2.0"
     },
     {
       "type": "mixer",
@@ -32,6 +32,14 @@
     }
   ],
   "diagnostics": [
+    {
+      "code": "AMP1133",
+      "severity": "warning",
+      "line": 1,
+      "col": 29,
+      "endCol": 34,
+      "message": "Written for ample 1; this is most likely not on purpose. Migrate to ample 2 (`ample migrate`), or add `# ample-ignore AMP1133` above the composition line to keep ample 1 on purpose. Some of its blocks read differently in AMPLE 2; it plays as it did, and migrating writes them with the same sound."
+    },
     {
       "code": "L001",
       "severity": "info",

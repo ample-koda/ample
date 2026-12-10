@@ -46,6 +46,9 @@ public sealed class ModuleDefinition
     /// <summary>Gets the module version.</summary>
     public string Version { get; init; } = string.Empty;
 
+    /// <summary>Gets the ample version the file states on its own <c>ample N</c> line; a file without one is ample 1 (owner, V3 of #2021).</summary>
+    public int Ample { get; init; } = AmpleVersions.Unstated;
+
     /// <summary>Gets the declared parameters.</summary>
     public IReadOnlyList<ModuleParam> Params { get; init; } = [];
 
@@ -77,6 +80,7 @@ public sealed class ModuleDefinition
         List<string> inputs = [];
         List<ModuleOutput> outputs = [];
         bool headerSeen = false;
+        int ample = AmpleVersions.Unstated;
         int depth = 0;
         for (int i = 0; i < lines.Length; i++)
         {
@@ -116,6 +120,11 @@ public sealed class ModuleDefinition
                 version = m.Groups[2].Value;
                 lines[i] = string.Empty;
             }
+            else if (AmpleVersions.FileLine(line) is { } stated)
+            {
+                ample = stated;
+                lines[i] = string.Empty;
+            }
             else if ((m = ParamLine.Match(line)).Success)
             {
                 ps.Add(new ModuleParam(m.Groups[1].Value, m.Groups[2].Value.Trim()));
@@ -148,7 +157,7 @@ public sealed class ModuleDefinition
             problems.Add($"The parameter \"{d}\" is declared twice.");
         }
 
-        return new ModuleDefinition { Name = name, Version = version, Params = ps, Inputs = inputs, Outputs = outputs, Body = string.Join('\n', lines), Problems = problems };
+        return new ModuleDefinition { Name = name, Version = version, Ample = ample, Params = ps, Inputs = inputs, Outputs = outputs, Body = string.Join('\n', lines), Problems = problems };
     }
 
     /// <summary>True when a use pinned to <paramref name="pinned"/> may take a module of version <paramref name="actual"/>: the same major, and not older than the pin.</summary>
@@ -199,6 +208,9 @@ public sealed record ExpandedSong(string Text, IReadOnlyList<ModuleDiagnostic> D
 
     /// <summary>Gets the original process sites of imported Notes component helpers.</summary>
     public IReadOnlyDictionary<string, SourceSite> ObservationHelperSites { get; init; } = new Dictionary<string, SourceSite>();
+
+    /// <summary>Gets the ample version of every block an expansion wrote from a module or component file, by its name (<see cref="ParseOptions.BlockVersions"/>).</summary>
+    public IReadOnlyDictionary<string, int> BlockVersions { get; init; } = new Dictionary<string, int>();
 
     /// <summary>Gets the events of the expansion (the warnings of audio processes).</summary>
     public IReadOnlyList<LogEvent> Observations { get; init; } = [];
@@ -251,6 +263,7 @@ public static class ModuleExpander
             expanded.Used)
         {
             Directives = expanded.Directives,
+            BlockVersions = modules.BlockVersions.Concat(expanded.BlockVersions).ToDictionary(StringComparer.Ordinal),
             ObservationHelperSites = expanded.ObservationHelperSites,
             Observations = expanded.Observations,
         };
@@ -351,7 +364,7 @@ public static class ModuleExpander
             origin.Add(i);
         }
 
-        return new ExpandedSong(string.Join('\n', output), run.Diagnostics, [.. run.Used.Values.OrderBy(m => m.Name, StringComparer.Ordinal)], origin);
+        return new ExpandedSong(string.Join('\n', output), run.Diagnostics, [.. run.Used.Values.OrderBy(m => m.Name, StringComparer.Ordinal)], origin) { BlockVersions = run.BlockVersions };
     }
 
     internal static string Q(string name) => Plain.IsMatch(name) ? name : "\"" + name.Replace("\\", "\\\\", StringComparison.Ordinal).Replace("\"", "\\\"", StringComparison.Ordinal) + "\"";
@@ -363,6 +376,9 @@ public static class ModuleExpander
         public List<ModuleDiagnostic> Diagnostics { get; } = [];
 
         public Dictionary<string, ModuleUsage> Used { get; } = [];
+
+        /// <summary>Gets the ample version of every block written from a module file, by its name in the song.</summary>
+        public Dictionary<string, int> BlockVersions { get; } = new(StringComparer.Ordinal);
 
         private readonly Dictionary<string, ModuleDefinition?> definitions = [];
 
@@ -478,6 +494,7 @@ public static class ModuleExpander
                 string header = bodyLines[b.Line].Trim();
                 int at = header.IndexOf(b.RawName, b.Type.Length, StringComparison.Ordinal);
                 string newName = path + "/" + b.Name;
+                BlockVersions[newName] = def.Ample;
                 lines.Add(at < 0 ? header : header[..at] + Q(newName) + header[(at + b.RawName.Length)..]);
                 foreach (Parameter p in b.Parameters)
                 {

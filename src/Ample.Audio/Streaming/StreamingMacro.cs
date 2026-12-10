@@ -1,0 +1,251 @@
+using Ample.Audio.Engine;
+using Ample.Audio.Mutable;
+using Ample.Speech;
+
+namespace Ample.Audio.Streaming;
+
+/// <summary>
+/// The macro block (Mutable Instruments Plaits) as a stream (Pulse): the very voices of <see cref="MacroRenderer"/> (<c>MacroRenderer.VoiceRun</c> is what the build runs
+/// to the end of the take), played as far as the output needs, then summed in the build's order, taken from 48 kHz to the take's rate by the build's windowed sinc
+/// (<see cref="MutableResampler.At"/>), then the gain and the rounding: the samples are the build's take bit for bit. The voices keep their state; a start inside the take
+/// (<see cref="SkipTo"/>) plays the voices from their start up to it (exact, and as slow as playing that part of the take).
+/// </summary>
+internal sealed class MacroStream : ISeekableInstrument
+{
+    private const int Ring = 16384;
+    private const int Mask = Ring - 1;
+    private const int Chunk = 256;   // output frames per step: the module samples they read (and the kernel before them) stay in the rings
+    private const int FillStep = 2048;   // module samples summed at a time
+
+    private readonly MacroRenderer.Knobs knobs;
+    private readonly MacroRenderer.CvInputs cv = MacroRenderer.CvInputs.None;
+    private readonly List<MacroRenderer.Slot>[] plan;
+    private readonly Func<int, byte[]?>? userData;
+    private readonly ulong seed;
+    private readonly int rate;
+    private readonly int length;
+    private readonly int moduleLength;
+    private readonly bool silent;
+    private readonly double gain;
+    private readonly double[]? table;
+    private readonly MacroRenderer.VoiceRun?[] runs;
+    private readonly float[][] voiceLeft, voiceRight;
+    private readonly float[] sumLeft = new float[Ring], sumRight = new float[Ring];
+    private long summed;
+
+    private MacroStream(MacroRenderer.Knobs knobs, List<MacroRenderer.Slot>[] plan, Func<int, byte[]?>? userData, ulong seed, int rate, int length, bool silent, double gain)
+    {
+        this.knobs = knobs;
+        this.plan = plan;
+        this.userData = userData;
+        this.seed = seed;
+        this.rate = rate;
+        this.length = length;
+        this.silent = silent;
+        this.gain = gain;
+        moduleLength = MutableResampler.SourceLength(length, MacroRenderer.ModuleRate, rate);
+        table = rate == MacroRenderer.ModuleRate ? null : MutableResampler.Table(MacroRenderer.ModuleRate, rate);
+        runs = new MacroRenderer.VoiceRun?[plan.Length];
+        voiceLeft = [.. plan.Select(_ => new float[Ring])];
+        voiceRight = [.. plan.Select(_ => new float[Ring])];
+        Reset();
+    }
+
+    /// <summary>Gets the block types' audio and CV inputs that a twin does not read (they are other takes at the module's rate).</summary>
+    internal static readonly string[] CvInputNames = ["engine-in", "fm-in", "harmonics-in", "timbre-in", "morph-in", "trigger-in", "level-in"];
+
+    /// <summary>Why the macro block plays its take, or null when it has a twin: an audio or CV input is connected.</summary>
+    /// <param name="block">The block.</param>
+    /// <returns>A short reason, or null.</returns>
+    internal static string? TakeReason(Ample.Language.BlockNode block) =>
+        block.Froms.Any(f => !f.Disabled && CvInputNames.Contains(f.Input)) ? "an audio or CV input is not read live: it plays its take" : null;
+
+    /// <summary>Makes the twin of a macro block from the request Build is asked, or null when Build refuses the block (a user data file that cannot be read).</summary>
+    /// <param name="r">The request (the block, its notes, the timing, the seed).</param>
+    /// <returns>The stream, or null.</returns>
+    public static MacroStream? Of(RenderRequest r)
+    {
+        string Text(string name) => r.Block.Parameters.LastOrDefault(p => p.Name == name)?.Value.Trim().Trim('"') is { Length: > 0 } v
+            ? v
+            : r.Template.Parameters.GetValueOrDefault(name) ?? string.Empty;
+        int length = r.BarCount * r.SamplesPerBar;
+        try
+        {
+            if (Text("enabled") == "off") return new MacroStream(MacroRenderer.Knobs.Default, [], null, r.Seed, r.SampleRate, length, true, 0);
+            MacroRenderer.Knobs knobs = MacroRenderer.Knobs.Of(Text);
+            float[]? Curve(string name) => CurveReader.PerSample(Text(name), r.SamplesPerBar, r.SampleRate, r.FirstBar, length, 0, 100) is { } c
+                ? [.. c.Select(v => (float)(v / 100.0))]
+                : null;
+            knobs = knobs with { HarmonicsCurve = Curve("harmonics"), TimbreCurve = Curve("timbre"), MorphCurve = Curve("morph") };
+            (List<SynthRenderer.SynthNote> notes, _) = SynthRenderer.VoicesOf(
+                r.Inputs.GetValueOrDefault("notes"), r.FirstBar, r.BarCount, r.SamplesPerBar, r.BeatsPerBarDecimal, r.SampleRate, TieJoin.FramesOf(r));
+            byte[]? Data(string option, MacroUserData.Kind kind) => MacroUserData.Read(r.ProjectRoot, r.Block.Name, option, Text(option), kind);
+            Func<int, byte[]?> userData = MacroRenderer.UserData(knobs, Data("wavetable-bank", MacroUserData.Kind.WavetableBank),
+                Data("terrain", MacroUserData.Kind.Terrain), Data("six-op-bank", MacroUserData.Kind.SixOpBank));
+            int moduleLength = MutableResampler.SourceLength(length, MacroRenderer.ModuleRate, r.SampleRate);
+            List<MacroRenderer.Note> list = [.. notes.Select(n => new MacroRenderer.Note(n.Start, n.Held, n.Pitch + (n.Fine / 100.0f), n.Velocity))];
+            List<MacroRenderer.Slot>[] plan = MacroRenderer.Plan(knobs, list, r.SampleRate, moduleLength, MacroRenderer.VoicesOf(knobs, MacroRenderer.CvInputs.None));
+            double gain = DeterministicMath.Exp10(Math.Clamp(Number(Text("gain"), 0), -36, 24) / 20) * 32768;
+            return new MacroStream(knobs, plan, userData, r.Seed, r.SampleRate, length, false, gain);
+        }
+        catch (Ample.Core.Abstractions.AmpleException)
+        {
+            return null;
+        }
+        catch (IOException)
+        {
+            return null;
+        }
+    }
+
+    // the leading number of a text, as MacroRenderer reads it (a unit after it is ignored)
+    private static double Number(string text, double fallback)
+    {
+        string t = text.Trim();
+        foreach (string unit in new[] { "dB", "%", "cents", "ct" })
+        {
+            if (t.EndsWith(unit, StringComparison.Ordinal))
+            {
+                t = t[..^unit.Length].Trim();
+                break;
+            }
+        }
+
+        return double.TryParse(t, System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out double value) && double.IsFinite(value)
+            ? value
+            : fallback;
+    }
+
+    /// <inheritdoc/>
+    public string BlockType => "macro";
+
+    /// <inheritdoc/>
+    public int Channels => 2;
+
+    /// <inheritdoc/>
+    public long LengthFrames => length;
+
+    /// <inheritdoc/>
+    public long Position { get; private set; }
+
+    /// <inheritdoc/>
+    public bool NoteOn(int pitch, int velocity) => false;
+
+    /// <inheritdoc/>
+    public void NoteOff(int pitch)
+    {
+    }
+
+    /// <inheritdoc/>
+    public void Restart() => Reset();
+
+    /// <inheritdoc/>
+    public bool SkipTo(long frame)
+    {
+        // the voices carry what they played: they play again from their start up to the frame (nothing is heard), so the frames after it are the take's
+        Reset();
+        long to = Math.Min(frame, length);
+        if (!silent && to > 0) Fill(Math.Min(moduleLength, ((to * MacroRenderer.ModuleRate) / rate) + MutableResampler.HalfWidth + 1));
+        Position = frame;
+        return true;
+    }
+
+    /// <inheritdoc/>
+    public long[] SaveState() => [];
+
+    /// <inheritdoc/>
+    public void RestoreState(long[] values)
+    {
+    }
+
+    private void Reset()
+    {
+        summed = 0;
+        Position = 0;
+        Array.Clear(sumLeft);
+        Array.Clear(sumRight);
+        for (int v = 0; v < runs.Length; v++)
+        {
+            Array.Clear(voiceLeft[v]);
+            Array.Clear(voiceRight[v]);
+            runs[v] = MacroRenderer.Plays(knobs, cv, plan[v], v) ? new MacroRenderer.VoiceRun(knobs, cv, plan[v], v, rate, seed, userData) : null;
+        }
+    }
+
+    // the module's samples before target summed over the voices in the build's order (left[at] += each voice, voice 0 first)
+    private void Fill(long target)
+    {
+        target = Math.Min(target, moduleLength);
+        while (summed < target)
+        {
+            long step = Math.Min(summed + FillStep, target);
+            for (int v = 0; v < runs.Length; v++)
+            {
+                if (runs[v] is not { } run) continue;
+                while (run.Pos < step && run.Pos < moduleLength)
+                {
+                    run.Step();
+                    for (int i = 0; i < run.Count; i++)
+                    {
+                        long at = run.Start + i;
+                        if (at < 0 || at >= moduleLength) continue;
+                        voiceLeft[v][at & Mask] = run.Left[i];
+                        voiceRight[v][at & Mask] = run.Right[i];
+                    }
+                }
+            }
+
+            for (long at = summed; at < step; at++)
+            {
+                float l = 0.0f, r = 0.0f;
+                for (int v = 0; v < runs.Length; v++)
+                {
+                    if (runs[v] is null) continue;
+                    l += voiceLeft[v][at & Mask];
+                    r += voiceRight[v][at & Mask];
+                }
+
+                sumLeft[at & Mask] = l;
+                sumRight[at & Mask] = r;
+            }
+
+            summed = step;
+        }
+    }
+
+    /// <inheritdoc/>
+    public void Render(Span<int> interleaved, int frames, int channels)
+    {
+        int done = 0;
+        while (done < frames)
+        {
+            int n = Math.Min(Chunk, frames - done);
+            long first = Position;
+            if (!silent && first < length)
+            {
+                long last = Math.Min(first + n, length) - 1;
+                Fill(((last * MacroRenderer.ModuleRate) / rate) + MutableResampler.HalfWidth + 1);
+            }
+
+            for (int f = 0; f < n; f++, Position++)
+            {
+                int l = 0, r = 0;
+                if (!silent && Position < length)
+                {
+                    (float lf, float rf) = table is null ? (sumLeft[Position & Mask], sumRight[Position & Mask]) : (Resampled(Position, sumLeft), Resampled(Position, sumRight));
+                    l = FixedAudio.Clip((int)Math.Round(lf * gain, MidpointRounding.AwayFromZero));
+                    r = FixedAudio.Clip((int)Math.Round(rf * gain, MidpointRounding.AwayFromZero));
+                }
+
+                int at = (done + f) * channels;
+                if (channels > 0) interleaved[at] = l;
+                if (channels > 1) interleaved[at + 1] = r;
+                for (int c = 2; c < channels; c++) interleaved[at + c] = r;
+            }
+
+            done += n;
+        }
+    }
+
+    private float Resampled(long n, float[] ring) => MutableResampler.At(table!, MacroRenderer.ModuleRate, rate, n, ring, Mask, moduleLength);
+}

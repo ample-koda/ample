@@ -11,11 +11,19 @@
 // Pure, tested in node (web/lib/test/listen-highlight.test.mjs).
 
 import { activeWordsAt, rawSpan, sampleAt } from './speech-timing.mjs';
+import { parseGridLenient } from './drum-grid.mjs';
 
 const DECLARATION = /^[\t ]*[A-Za-z0-9_.-]+\s+("(?:\\.|[^"\\])*"|[A-Za-z0-9_-]+)[^\n]*\{/gm;
 const NOTE = /(^|[\s"])(\d+):(\d+(?:\.\d+)?):(\d+(?:\.\d+)?):(\d+):(\d+)((?::\d+){0,4}(?:;[^\s"]*)?)/g;
 
 /** The names of the blocks of a type (`midi-clip`) in the text, in the order they are written. */
+/** The AMPLE version of a song text: its `ample N` on the composition line, or 1 when it states none (AmpleVersions.Of). */
+export function textVersion(text) {
+  const line = text.split('\n').find((l) => /^(composition|project)\s/.test(l)) ?? '';
+  const m = /\{[^}]*\bample\s+(\d+)/.exec(line);
+  return m ? Number(m[1]) : 1;
+}
+
 export function blockNames(text, type) {
   const out = [];
   for (const match of text.matchAll(DECLARATION)) {
@@ -148,9 +156,14 @@ export function chordMarks(text, span, bar, quartersPerBar = 4) {
   return [{ from, to: from + parts[index].length, cls: 'lp-now' }];
 }
 
+// a fraction is a note value (1/4 is one beat, 1/8 half a beat), a plain number is beats; legacy: a fraction is one beat
+const lengthBeats = (word, legacy) => {
+  const f = /^(\d+)\/(\d+)$/.exec(word);
+  return f ? (legacy || +f[1] === 0 || +f[2] === 0 ? 1 : (4 * +f[1]) / +f[2]) : Number(word);
+};
 const DYNAMICS = /^(pp|p|mp|mf|f|ff|<|>)$/i;
 /** melody: words of name:beats from the first bar of the request on, no repeat; a note stops at the end of its bar (Renderers.MelodyWithVelocity). */
-export function melodyMarks(text, span, bar, first = 1, quartersPerBar = 4) {
+export function melodyMarks(text, span, bar, first = 1, quartersPerBar = 4, legacyFractions = false) {
   const line = bodyLines(text, span).map((l) => words(l, 'melody')).find(Boolean);
   if (!line?.length) return [];
   const now = (bar - first) * quartersPerBar;   // beats since the first bar of the request
@@ -158,7 +171,8 @@ export function melodyMarks(text, span, bar, first = 1, quartersPerBar = 4) {
   for (const w of line) {
     const parts = w.word.toLowerCase().split(':');
     if (parts.length === 1 && DYNAMICS.test(parts[0])) continue;   // markers take no time
-    const beats = Number(parts[1]) > 0 ? Number(parts[1]) : 1, barIndex = Math.floor(at / quartersPerBar);
+    const length = parts[1] === undefined ? NaN : lengthBeats(parts[1], legacyFractions);
+    const beats = length > 0 ? length : 1, barIndex = Math.floor(at / quartersPerBar);
     const isNote = parts[0] !== 'r' && /^[a-g](#|b(?=-?\d))?-?\d+$/.test(parts[0]);
     const end = at + Math.min(beats, quartersPerBar * (barIndex + 1) - at);
     if (isNote && now >= at && now < end) return [mark(w)];
@@ -194,7 +208,7 @@ export function drumMarks(text, span, bar, first = 1, quartersPerBar = 4) {
     chosen = at.name;
     out.push(mark(at.w));
   }
-  const stepsLine = find('steps'), stepsInBar = Number(stepsLine?.w[0]?.word) > 0 ? Math.round(Number(stepsLine.w[0].word)) : Math.max(1, Math.round(4 * quartersPerBar));
+  const version = textVersion(text), stepsLine = find('steps'), stepsInBar = Number(stepsLine?.w[0]?.word) > 0 ? Math.round(Number(stepsLine.w[0].word)) : Math.max(1, Math.round(4 * quartersPerBar));
   const step = Math.min(stepsInBar - 1, Math.floor((bar % 1) * stepsInBar));
   // the voice grids of the pattern that plays: the pattern line itself, or name=grid in the patterns line (up to the next / or the end)
   let grids = [];
@@ -211,10 +225,12 @@ export function drumMarks(text, span, bar, first = 1, quartersPerBar = 4) {
   for (const g of grids) {
     const colon = g.word.indexOf(':');
     if (colon <= 0) continue;
-    const steps = g.word.slice(colon + 1).split('@')[0];
+    // the steps as the build reads them (x7 is one step from ample 2 on, two before; x?30% and r3 are one step)
+    const steps = parseGridLenient(g.word.slice(colon + 1).split('@')[0], version);
     if (!steps.length || steps.length > stepsInBar) continue;   // longer than a bar: its place depends on the bars played before
-    const at = g.from + colon + 1 + (step % steps.length);
-    out.push({ from: at, to: at + 1, cls: 'lp-now' });
+    let at = g.from + colon + 1;
+    for (let k = 0; k < step % steps.length; k++) at += steps[k].text.length;
+    out.push({ from: at, to: at + steps[step % steps.length].text.length, cls: 'lp-now' });
   }
   return out;
 }
@@ -296,7 +312,9 @@ export function playbackMarks({
     // what a clip plays: literal notes first, then melody, then chords (Renderers: structured notes win over melody, melody over chords)
     const notes = notesLines(text, span);
     if (!notes.length && span.type === 'midi-clip') {
-      const melody = melodyMarks(text, span, bar, first, quartersPerBar);
+      // ample 1 reads a fraction as one beat (AmpleVersions: the step writes melody-lengths ample-legacy-v0.1.32)
+      const legacyLengths = textVersion(text) < 2 || bodyLines(text, span).some((l) => words(l, 'melody-lengths')?.[0]?.word === 'ample-legacy-v0.1.32');
+      const melody = melodyMarks(text, span, bar, first, quartersPerBar, legacyLengths);
       const hasMelody = bodyLines(text, span).some((l) => words(l, 'melody')?.length);
       add(melody.length ? melody : (hasMelody ? [] : chordMarks(text, span, bar, quartersPerBar)));
     }

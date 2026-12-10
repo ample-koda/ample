@@ -1,16 +1,19 @@
 // The AudioWorklet of the live synth block (plan local-preview 3.3): notes arrive as messages { type: 'on', at, pitch, velocity, duration, pan, fine } with `at` on the clock of the audio
-// context and are played by the SynthVoice of synth-core.mjs, the class the build preview runs, so a note on the piano roll sounds like the render of it. { type: 'settings', params }
-// sets the block's knobs for the notes that start after it. At most 16 notes sound at once: the oldest is stolen. @ample:synth
+// context and are played by the integer voice of synth-one.mjs (the server's SynthVoice), so a note on the piano roll sounds like the render of it: the voices are summed in
+// integers, the block's low pass runs over the sum and the sum is clipped to 16 bits, as the build does. { type: 'settings', params, stereo } sets the block's knobs for the notes that
+// start after it (stereo: the clip has a panned note, so every note goes through the pan table as in the build). At most 16 notes sound at once: the oldest is stolen. @ample:synth
 import { SynthVoice, synthSettings } from './synth-core.mjs';
+import { SynthOneOutput } from './synth-one.mjs';
 
 const MAX_VOICES = 16;
 
 class SynthProcessor extends AudioWorkletProcessor {
   constructor() {
     super();
-    this.settings = synthSettings({}, sampleRate); this.voices = [];
+    this.settings = synthSettings({}, sampleRate); this.output = new SynthOneOutput(this.settings); this.voices = []; this.stereo = false;
+    this.sumL = new Float64Array(128); this.sumR = new Float64Array(128);
     this.port.onmessage = ({ data }) => {
-      if (data.type === 'settings') this.settings = synthSettings(data.params || {}, sampleRate);
+      if (data.type === 'settings') { this.settings = synthSettings(data.params || {}, sampleRate); this.output = new SynthOneOutput(this.settings); this.stereo = !!data.stereo; }
       else if (data.type === 'on') {
         if (!this.settings.enabled) return;
         const start = Math.max(currentFrame, Math.round(data.at * sampleRate));
@@ -22,10 +25,13 @@ class SynthProcessor extends AudioWorkletProcessor {
 
   process(_inputs, outputs) {
     const out = outputs[0], left = out[0], right = out[1] || out[0], n = left.length, end = currentFrame + n;
+    if (this.sumL.length < n) { this.sumL = new Float64Array(n); this.sumR = new Float64Array(n); }
+    this.sumL.fill(0, 0, n); this.sumR.fill(0, 0, n);
     for (const slot of this.voices) {
       if (slot.start >= end) continue;
-      slot.voice.process(left, right, Math.max(0, slot.start - currentFrame), n);
+      slot.voice.process(this.sumL, this.sumR, Math.max(0, slot.start - currentFrame), n, this.stereo);
     }
+    this.output.finish(this.sumL, this.sumR, left, right, n);
     this.voices = this.voices.filter((slot) => !slot.voice.done);
     return true;
   }

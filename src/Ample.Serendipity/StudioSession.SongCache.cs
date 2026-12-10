@@ -1,0 +1,171 @@
+using System.IO;
+using Ample.Language;
+using Ample.Storage.Projects;
+using Ample.Storage.Takes;
+
+namespace Ample.Serendipity;
+
+/// <summary>Tools > Clear the takes of this song (owner, 2026-11-27): the takebank clean-up of one song, through the one StorageService rule.</summary>
+public sealed partial class StudioSession
+{
+    /// <summary>The names whose takes belong to a song: its blocks as written and as expanded (a component instance and its parts).</summary>
+    /// <param name="text">The song text.</param>
+    /// <returns>The block names.</returns>
+    public IReadOnlySet<string> SongBlockNames(string text)
+    {
+        HashSet<string> names = new(StringComparer.Ordinal);
+        foreach (BlockNode node in Parse(text).Blocks) names.Add(node.Name);
+        using Ample.Engine.Modules.ModuleService modules = Modules();
+        foreach (BlockNode node in modules.ParseExpanded(text, Spec).Blocks) names.Add(node.Name);
+        return names;
+    }
+
+    /// <summary>Plans the clean-up of one song's takes (a dry run): what would go and how many bytes it frees.</summary>
+    /// <param name="text">The song text.</param>
+    /// <param name="cancellationToken">Stops the plan.</param>
+    /// <returns>The plan and the block names it was made for.</returns>
+    public async Task<(StorageCleanPlan Plan, IReadOnlySet<string> Blocks)> PlanSongClearAsync(string text, CancellationToken cancellationToken)
+    {
+        IReadOnlySet<string> blocks = await Task.Run(() => SongBlockNames(text), cancellationToken).ConfigureAwait(false);
+        using IDisposable slot = await LockProjectAsync(cancellationToken).ConfigureAwait(false);
+        using OpenProject open = await ProjectStore.OpenAsync(Fs, Clock, ProjectRoot, readOnly: true, cancellationToken).ConfigureAwait(false);
+        StorageService storage = Storage();
+        StorageCleanPlan plan = await Task.Run(() => storage.PlanSong(blocks), cancellationToken).ConfigureAwait(false);
+        return (plan, blocks);
+    }
+
+    /// <summary>Runs a planned clean-up of one song's takes; no build runs meanwhile (the build gate is held).</summary>
+    /// <param name="plan">The dry run.</param>
+    /// <param name="blocks">The block names of the plan.</param>
+    /// <param name="cancellationToken">Stops between items, leaving a consistent store.</param>
+    /// <returns>The bytes freed.</returns>
+    public async Task<long> ClearSongAsync(StorageCleanPlan plan, IReadOnlySet<string> blocks, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(plan);
+        using IDisposable lease = buildLifetime.Acquire();
+        IDisposable alone = await buildGate.ExclusiveAsync(cancellationToken).ConfigureAwait(false);   // no build reads or stores a take meanwhile
+        try
+        {
+            using IDisposable slot = await LockProjectAsync(cancellationToken).ConfigureAwait(false);
+            using OpenProject open = await ProjectStore.OpenAsync(Fs, Clock, ProjectRoot, readOnly: false, cancellationToken).ConfigureAwait(false);
+            StorageService storage = Storage();
+            StorageProgress done = await storage.RunSongAsync(plan, blocks, null, cancellationToken).ConfigureAwait(false);
+            return done.Bytes;
+        }
+        finally
+        {
+            alone.Dispose();
+        }
+    }
+
+    /// <summary>Reads what the takebank and the working folders of the project use, and what could be given back (M5).</summary>
+    /// <param name="cancellationToken">Stops the read.</param>
+    /// <returns>The overview and the dry run of a clean-up of the whole project.</returns>
+    public async Task<(StorageOverview Overview, StorageCleanPlan Plan)> StorageOverviewAsync(CancellationToken cancellationToken)
+    {
+        using IDisposable slot = await LockProjectAsync(cancellationToken).ConfigureAwait(false);
+        using OpenProject open = await ProjectStore.OpenAsync(Fs, Clock, ProjectRoot, readOnly: true, cancellationToken).ConfigureAwait(false);
+        StorageService storage = Storage();
+        return await Task.Run(() => (storage.Overview(), storage.Plan()), cancellationToken).ConfigureAwait(false);
+    }
+
+    /// <summary>Runs the planned clean-up of the whole project (M5); no build runs meanwhile, and a stop leaves a consistent store.</summary>
+    /// <param name="plan">The dry run.</param>
+    /// <param name="progress">Gets the progress.</param>
+    /// <param name="cancellationToken">Stops between items.</param>
+    /// <returns>The bytes freed.</returns>
+    public async Task<long> CleanProjectAsync(StorageCleanPlan plan, IProgress<StorageProgress>? progress, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(plan);
+        using IDisposable lease = buildLifetime.Acquire();
+        IDisposable alone = await buildGate.ExclusiveAsync(cancellationToken).ConfigureAwait(false);   // no build reads or stores a take meanwhile
+        try
+        {
+            using IDisposable slot = await LockProjectAsync(cancellationToken).ConfigureAwait(false);
+            using OpenProject open = await ProjectStore.OpenAsync(Fs, Clock, ProjectRoot, readOnly: false, cancellationToken).ConfigureAwait(false);
+            StorageProgress done = await Storage().RunAsync(plan, progress, cancellationToken).ConfigureAwait(false);
+            return done.Bytes;
+        }
+        finally
+        {
+            alone.Dispose();
+        }
+    }
+
+    private StorageService Storage() =>
+        new(Takebank.Open(Fs, Clock, ProjectRoot), ProjectRoot, Path.Combine(ProjectRoot, ".ample", "history.db"), Clock);
+
+    /// <summary>
+    /// The rest of the storage window (M5), read off the window's thread: the takes per block, the dry run of a compression (plain WAV takes and their size) and
+    /// where the take data lives now. Nothing is changed.
+    /// </summary>
+    /// <param name="cancellationToken">Stops the read.</param>
+    /// <returns>The details.</returns>
+    public async Task<StorageDetails> StorageDetailsAsync(CancellationToken cancellationToken)
+    {
+        using IDisposable slot = await LockProjectAsync(cancellationToken).ConfigureAwait(false);
+        using OpenProject open = await ProjectStore.OpenAsync(Fs, Clock, ProjectRoot, readOnly: true, cancellationToken).ConfigureAwait(false);
+        StorageService storage = Storage();
+        return await Task.Run(
+            () =>
+            {
+                IReadOnlyList<(string DataId, long Bytes)> plain = storage.PlainBlobs();
+                long plainBytes = 0;
+                foreach ((_, long bytes) in plain) plainBytes += bytes;
+                string where = storage.Settings.DataPath is { Length: > 0 } custom ? custom : Path.Combine(ProjectRoot, ".ample", "data");
+                return new StorageDetails(StorageReport.ByBlock(storage.Classify()), plain.Count, plainBytes, where);
+            },
+            cancellationToken).ConfigureAwait(false);
+    }
+
+    /// <summary>Compresses the plain WAV takes losslessly in place (M5); no build runs meanwhile, the take ids do not change.</summary>
+    /// <param name="progress">Gets the progress.</param>
+    /// <param name="cancellationToken">Stops between takes; what was done stays done.</param>
+    /// <returns>The progress at the end.</returns>
+    public Task<StorageProgress> CompressTakesAsync(IProgress<StorageProgress>? progress, CancellationToken cancellationToken) =>
+        AloneAsync(storage => storage.CompressAsync(progress, cancellationToken), cancellationToken);
+
+    /// <summary>Moves the take data to another folder, or back into the project with an empty target (M5); no build runs meanwhile.</summary>
+    /// <param name="target">The folder the person chose (a whole path), or null for the project's own folder.</param>
+    /// <param name="progress">Gets the progress.</param>
+    /// <param name="cancellationToken">Stops between files; a stopped move continues when it is run again.</param>
+    /// <returns>The progress at the end.</returns>
+    public Task<StorageProgress> MoveTakeDataAsync(string? target, IProgress<StorageProgress>? progress, CancellationToken cancellationToken)
+    {
+        if (StorageReport.MoveTargetError(ProjectRoot, target) is { } error) throw new InvalidOperationException(error);
+        return AloneAsync(storage => storage.MoveAsync(target, progress, cancellationToken), cancellationToken);
+    }
+
+    // a change of the take store: no build reads or stores a take meanwhile, and the work runs off the caller's thread
+    private async Task<StorageProgress> AloneAsync(Func<StorageService, Task<StorageProgress>> work, CancellationToken cancellationToken)
+    {
+        using IDisposable lease = buildLifetime.Acquire();
+        IDisposable alone = await buildGate.ExclusiveAsync(cancellationToken).ConfigureAwait(false);
+        try
+        {
+            using IDisposable slot = await LockProjectAsync(cancellationToken).ConfigureAwait(false);
+            using OpenProject open = await ProjectStore.OpenAsync(Fs, Clock, ProjectRoot, readOnly: false, cancellationToken).ConfigureAwait(false);
+            StorageService storage = Storage();
+            return await Task.Run(() => work(storage), cancellationToken).ConfigureAwait(false);
+        }
+        finally
+        {
+            alone.Dispose();
+        }
+    }
+}
+
+/// <summary>The storage of a project beyond the overview (M5).</summary>
+/// <param name="Blocks">The takes per block, the biggest first.</param>
+/// <param name="PlainTakes">How many takes are still plain WAV and could be compressed.</param>
+/// <param name="PlainBytes">Their size.</param>
+/// <param name="DataFolder">Where the take data lives now.</param>
+public sealed record StorageDetails(IReadOnlyList<StorageBlockRow> Blocks, int PlainTakes, long PlainBytes, string DataFolder);
+
+/// <summary>One row of the table per block.</summary>
+/// <param name="Block">The block.</param>
+/// <param name="Takes">Its takes.</param>
+/// <param name="Bytes">Their size.</param>
+/// <param name="ProtectedBytes">The part a clean-up never touches.</param>
+/// <param name="Reclaimable">The part a clean-up could give back.</param>
+public sealed record StorageBlockRow(string Block, int Takes, long Bytes, long ProtectedBytes, long Reclaimable);

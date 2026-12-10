@@ -1,0 +1,2450 @@
+using System.Globalization;
+using System.Windows;
+using System.Windows.Controls;
+using System.Windows.Controls.Primitives;
+using System.Windows.Input;
+using System.Windows.Media;
+using System.Windows.Threading;
+
+namespace Ample.Serendipity;
+
+/// <summary>
+/// The native board, styled as a dark designer surface: draws the blocks, their ports and links with WPF's drawing context in one pass (no element
+/// per block, so a large song stays fast). Blocks are coloured by role (source, effect, mix, MIDI, other), ports and links by type (audio, MIDI,
+/// control). A left drag on an empty spot draws a selection rectangle (Ctrl or Shift adds to the selection), a middle or right drag pans, the wheel
+/// zooms around the mouse, F fits. A click selects a block or a link (Ctrl toggles, Shift adds), a drag moves the selected blocks (snapped to a 10 px
+/// grid, Alt for free placement; the new places are written to the song when the button is let go), a drag from an output to an input makes a link
+/// (the inputs that accept it light up), Delete removes the chosen link or blocks, a double click opens the block's line in the source, a right click
+/// opens a menu. The buttons in the bottom right corner zoom. While a song plays, the blocks that play at the current bar light up. A block whose sound goes
+/// nowhere (<see cref="BlockGraph.Unconnected"/>) has an amber "!" in its header; hovering it says why.
+/// </summary>
+public sealed partial class BlockGraphView : FrameworkElement
+{
+    // Visual Studio 2022 dark palette
+    private static readonly Brush BoardBack = StudioTheme.BoardBack();
+    private static readonly Brush Dot = Frozen(new SolidColorBrush(StudioTheme.Rgb(0x33, 0x33, 0x37)));
+    private static readonly Brush CardFill = Frozen(new SolidColorBrush(StudioTheme.Rgb(0x26, 0x2D, 0x35)));   // --panel2 of the web
+    private static readonly Brush ToolFill = Frozen(new SolidColorBrush(StudioTheme.Rgb(0x22, 0x29, 0x31)));
+    private static readonly Brush WellFill = Frozen(new SolidColorBrush(StudioTheme.Rgb(0x1B, 0x21, 0x28)));
+    private static readonly Pen WellPen = Frozen(new Pen(new SolidColorBrush(StudioTheme.Rgb(0x36, 0x40, 0x4A)), 1));   // --line of the web
+    private static readonly Brush LedOff = Frozen(new SolidColorBrush(StudioTheme.Rgb(0x5A, 0x65, 0x70)));
+    private static readonly Brush LedOn = Frozen(new SolidColorBrush(StudioTheme.Rgb(0x7E, 0xD5, 0x6F)));
+    private static readonly Pen PowerOn = Frozen(new Pen(new SolidColorBrush(StudioTheme.Rgb(0x7E, 0xD5, 0x6F)), 2.2));
+    private static readonly Pen PowerOff = Frozen(new Pen(new SolidColorBrush(StudioTheme.Rgb(0x5A, 0x65, 0x70)), 2.2));
+    private static readonly Pen VersionPen = Frozen(new Pen(new SolidColorBrush(StudioTheme.Rgb(0x7E, 0xD5, 0x6F)), 1.2));
+    private static readonly Brush ButtonFill = Frozen(new SolidColorBrush(StudioTheme.Rgb(0x2A, 0x32, 0x3B)));
+    private static readonly Brush ButtonHover = Frozen(new SolidColorBrush(StudioTheme.Rgb(0x34, 0x3E, 0x49)));
+    private static readonly Brush PlayGlyph = Frozen(new SolidColorBrush(StudioTheme.Rgb(0xD9, 0xE0, 0xE7)));
+    private static readonly Brush HeadFill = Frozen(new SolidColorBrush(StudioTheme.Rgb(0x1D, 0x27, 0x33)));
+    private static readonly Brush HeadLine = Frozen(new SolidColorBrush(StudioTheme.Rgb(0x3F, 0x3F, 0x46)));
+    private static readonly Brush LitTint = Frozen(new SolidColorBrush(StudioTheme.Argb(0x66, 0x00, 0x7A, 0xCC)));
+    private static readonly Brush ShadowNear = Frozen(new SolidColorBrush(StudioTheme.Argb(0x48, 0x00, 0x00, 0x00)));
+    private static readonly Brush ShadowFar = Frozen(new SolidColorBrush(StudioTheme.Argb(0x22, 0x00, 0x00, 0x00)));
+    private static readonly Brush TextBrush = Frozen(new SolidColorBrush(StudioTheme.Rgb(0xF1, 0xF1, 0xF1)));
+    private static readonly Brush Muted = Frozen(new SolidColorBrush(StudioTheme.Rgb(0x9D, 0x9D, 0x9D)));
+    private static readonly Brush PortHole = Frozen(new SolidColorBrush(StudioTheme.Rgb(0x1E, 0x1E, 0x1E)));
+    private static readonly Brush TipFill = Frozen(new SolidColorBrush(StudioTheme.Argb(0xF2, 0x25, 0x25, 0x26)));
+    private static readonly Brush OverlayFill = Frozen(new SolidColorBrush(StudioTheme.Argb(0xE6, 0x2D, 0x2D, 0x30)));
+    private static readonly Brush OverlayHover = Frozen(new SolidColorBrush(StudioTheme.Rgb(0x3E, 0x3E, 0x40)));
+    private static readonly Brush MarqueeFill = Frozen(new SolidColorBrush(StudioTheme.Argb(0x22, 0x00, 0x7A, 0xCC)));
+    private static readonly Brush MenuBack = Frozen(new SolidColorBrush(StudioTheme.Rgb(0x1B, 0x1B, 0x1C)));
+    private static readonly Brush MenuEdge = Frozen(new SolidColorBrush(StudioTheme.Rgb(0x33, 0x33, 0x37)));
+    private static readonly Pen CardPen = Frozen(new Pen(new SolidColorBrush(StudioTheme.Rgb(0x3F, 0x3F, 0x46)), 1));
+    private static readonly Pen HoverPen = Frozen(new Pen(new SolidColorBrush(StudioTheme.Rgb(0x5A, 0x5A, 0x62)), 1));
+    private static readonly Pen SelectedPen = Frozen(new Pen(new SolidColorBrush(StudioTheme.Rgb(0x00, 0x7A, 0xCC)), 2));
+    private static readonly Pen SelectedHalo = Frozen(new Pen(new SolidColorBrush(StudioTheme.Argb(0x40, 0x00, 0x7A, 0xCC)), 6));
+    private static readonly Pen MarqueePen = Frozen(new Pen(new SolidColorBrush(StudioTheme.Rgb(0x00, 0x7A, 0xCC)), 1));
+    private static readonly Pen OverlayPen = Frozen(new Pen(new SolidColorBrush(StudioTheme.Rgb(0x3F, 0x3F, 0x46)), 1));
+    private static readonly Typeface Face = new(new FontFamily("Segoe UI"), FontStyles.Normal, FontWeights.SemiBold, FontStretches.Normal);
+    private static readonly Typeface SmallFace = new(new FontFamily("Segoe UI"), FontStyles.Normal, FontWeights.Normal, FontStretches.Normal);
+    private static readonly Typeface BadgeFace = new(new FontFamily("Segoe UI"), FontStyles.Normal, FontWeights.Bold, FontStretches.Normal);
+    private static readonly Brush BadgeFill = Frozen(new SolidColorBrush(StudioTheme.Rgb(0xCC, 0xA7, 0x00)));   // the warning amber of the Error List
+    private static readonly Brush BadgeInfoFill = Frozen(new SolidColorBrush(StudioTheme.Rgb(0x37, 0x94, 0xFF)));   // the information blue (not a palette grey)
+    private static readonly Brush BadgeErrorFill = Frozen(new SolidColorBrush(StudioTheme.Rgb(0xE5, 0x14, 0x00)));   // the error red
+    private static readonly Brush BadgeText = Frozen(new SolidColorBrush(StudioTheme.Rgb(0x1E, 0x1E, 0x1E)));
+    private static readonly Pen BadgeHalo = Frozen(new Pen(new SolidColorBrush(StudioTheme.Argb(0x60, 0xCC, 0xA7, 0x00)), 3));
+
+    // Text styles for the FormattedText cache: (face, size, brush)
+    private static readonly (Typeface Face, double Size, Brush Brush)[] Styles =
+    [
+        (Face, 13.5, Frozen(new SolidColorBrush(StudioTheme.Rgb(0x5F, 0xB3, 0xFF)))),   // 0 block name, in the accent blue of the web
+        (SmallFace, 10.5, Muted),     // 1 block type
+        (SmallFace, 10, Muted),       // 2 port label
+        (SmallFace, 11, TextBrush),   // 3 overlay and tip text
+        (SmallFace, 11, Muted),       // 4 tip type
+        (SmallFace, 13, Muted),       // 5 empty board hint
+        (BadgeFace, 11, BadgeText),   // 6 the "!" of a block that is not heard
+        (SmallFace, 11, Frozen(new SolidColorBrush(StudioTheme.Rgb(0x7E, 0xD5, 0x6F)))),   // 7 the version pill
+        (BadgeFace, 10.5, TextBrush),   // 8 the source button
+        (new Typeface(new FontFamily("Segoe MDL2 Assets"), FontStyles.Normal, FontWeights.Normal, FontStretches.Normal), 11, Muted),   // 9 the pin of a pinned block
+        (BadgeFace, 11, Frozen(new SolidColorBrush(StudioTheme.Rgb(0xF1, 0xF1, 0xF1)))),   // 10 the "i" of an information badge
+        (SmallFace, 8, Frozen(new SolidColorBrush(StudioTheme.Rgb(0x9D, 0x9D, 0x9D)))),   // 11 the value under a dial of a card's face
+    ];
+
+    private const int TitleStyle = 0, TypeStyle = 1, PortStyle = 2, TipStyle = 3, TipMutedStyle = 4, HintStyle = 5, BadgeStyle = 6, VersionStyle = 7, ButtonStyle = 8, PinStyle = 9;
+    private const int InfoBadgeStyle = 10;
+
+    // Port and link colours by port family (audio, midi, control, unknown)
+    private static readonly Ink AudioInk = MakeInk(StudioTheme.Rgb(0x5F, 0xB3, 0xFF));     // --audio of the web
+    private static readonly Ink MidiInk = MakeInk(StudioTheme.Rgb(0x7E, 0xD5, 0x6F));      // --midi
+    private static readonly Ink ControlInk = MakeInk(StudioTheme.Rgb(0xF0, 0xC8, 0x69));   // --text-c
+    private static readonly Ink OtherInk = MakeInk(StudioTheme.Rgb(0x9A, 0xA3, 0xAD));     // --any
+
+    // Block colours by category (strip on the left edge, tint over the header)
+    private static readonly Role SourceRole = MakeRole(StudioTheme.Rgb(0x7E, 0xD5, 0x6F));   // the green frame of an instrument card on the web
+    private static readonly Role EffectRole = MakeRole(StudioTheme.Rgb(0x4E, 0xC9, 0xB0));
+    private static readonly Role MixRole = MakeRole(StudioTheme.Rgb(0xD7, 0xBA, 0x7D));
+    private static readonly Role MidiRole = MakeRole(StudioTheme.Rgb(0xC5, 0x86, 0xC0));
+    private static readonly Role OtherRole = MakeRole(StudioTheme.Rgb(0x86, 0x86, 0x8C));
+
+    private static ControlTemplate? menuTemplate, itemTemplate;
+
+    private const double PortRadius = 5;
+    private const double Corner = 6;
+    private const double Strip = 4;
+    private const double GridStep = 10;
+    private const double BadgeRadius = 7;
+
+    private readonly HashSet<string> selected = new(StringComparer.Ordinal);
+    private readonly Dictionary<(string Text, int Style, int Width), FormattedText> texts = [];
+    private double textDpi;
+
+    private BlockGraph graph = BlockGraph.Empty;
+    private double zoom = 1, panX, panY;
+
+    /// <summary>Gets or sets how far every board zooms out and in (the setting "Board zoom out to" and "Board zoom in to"; 20 % to 200 % by default).</summary>
+    public static (double Min, double Max) ZoomLimits { get; set; } = (0.2, 2.0);
+    private Point? panFrom;
+    private Point? rightDown;
+    private DragState? dragging;
+    private (string Block, string Output, Point Mouse)? linking;   // Output is the port the drag started at; with linkFromInput it is an input port
+    private bool linkFromInput;
+    private readonly Dictionary<string, (WavePeaks Peaks, StreamGeometry Shape)> waves = [];   // the waveform of each block that has sound, as a shape in a 1 x 2 box
+
+    /// <summary>Gets or sets whether the waveforms of the blocks are drawn on their cards.</summary>
+    public bool ShowWaveforms { get; set; } = true;
+
+    /// <summary>Gives the board the waveforms of the blocks of the song that was built (an empty set takes them away).</summary>
+    /// <param name="peaks">The waveform by block name.</param>
+    public void SetWaveforms(IReadOnlyDictionary<string, WavePeaks> peaks)
+    {
+        ArgumentNullException.ThrowIfNull(peaks);
+        Dictionary<string, (WavePeaks Peaks, StreamGeometry Shape)> before = new(waves, StringComparer.Ordinal);
+        waves.Clear();
+        foreach ((string block, WavePeaks p) in peaks)
+        {
+            if (block.Length == 0 || p.Columns < 2) continue;   // the master is not a block of the board
+            // UI-LAG: the shape of a waveform that did not change is kept (Fuse and Pulse give the board the whole set again for every new take)
+            waves[block] = before.TryGetValue(block, out var had) && ReferenceEquals(had.Peaks, p) ? had : (p, p.Fold(WaveColumns).Outline());   // a card is about 200 wide
+        }
+
+        InvalidateVisual();
+    }
+
+    /// <summary>The columns of the waveform of a card (the well of a card is about 200 board units wide; the player strip keeps the fine waveform).</summary>
+    public const int WaveColumns = 200;
+
+    private static readonly Brush WaveFill = Frozen(new SolidColorBrush(StudioTheme.Argb(0xC0, 0x5F, 0xB3, 0xFF)));   // the audio blue of the web
+
+    /// <summary>Draws the waveform of a block in the body of its card, behind the ports (the layout of the card does not change).</summary>
+    private void DrawWave(DrawingContext dc, string block, Rect body)
+    {
+        if (!ShowWaveforms || zoom < 0.3 || !waves.TryGetValue(block, out (WavePeaks Peaks, StreamGeometry Shape) wave)) return;
+        double height = body.Height - 6;
+        if (height < 8) return;
+        // the shape is 1 wide and 2 high with the middle at 1: it is stretched over the body and the cut that is wanted is the whole of it
+        dc.PushTransform(new MatrixTransform(body.Width, 0, 0, height / 2, body.Left, body.Top + 3));
+        dc.DrawGeometry(WaveFill, null, wave.Shape);
+        dc.Pop();
+    }
+
+    /// <summary>
+    /// Gets or sets the control scheme of the mouse on the empty board. Off (the Studio scheme): a drag selects with a rectangle and the middle or right button moves the view.
+    /// On (the web scheme): a drag with the left button moves the view and Shift+drag draws the selection rectangle (the middle button moves the view in both).
+    /// </summary>
+    public bool WebControls { get; set; }
+    private (Point From, Point To, HashSet<string> Before)? marquee;
+    private Dictionary<string, Point> moved = [];
+
+    // what the drawing needs from the graph, made once per graph and not on every draw
+    private Derived derived = new(BlockGraph.Empty);
+    private (double Step, double X, double Y, DrawingBrush Brush)? gridBrush;
+
+    private sealed class Derived(BlockGraph graph)
+    {
+        public Dictionary<string, GraphNode> ByName { get; } = graph.Nodes.ToDictionary(n => n.Name, StringComparer.Ordinal);
+
+        public HashSet<string> UsedIn { get; } = [.. graph.Links.Select(l => l.To + "\n" + l.Input)];
+
+        public HashSet<string> UsedOut { get; } = [.. graph.Links.Select(l => l.From + "\n" + l.Output)];
+    }
+
+    /// <summary>The dot grid as a brush that tiles the whole window: kept while the step and the pan do not change.</summary>
+    private Brush GridBrush(double step, double offsetX, double offsetY)
+    {
+        if (gridBrush is { } kept && kept.Step == step && kept.X == offsetX && kept.Y == offsetY) return kept.Brush;
+        GeometryDrawing dot = new(Dot, null, new RectangleGeometry(new Rect(0, 0, 1.5, 1.5)));
+        DrawingGroup tile = new();
+        tile.Children.Add(new GeometryDrawing(Brushes.Transparent, null, new RectangleGeometry(new Rect(0, 0, step, step))));
+        tile.Children.Add(dot);
+        tile.Freeze();
+        DrawingBrush brush = new(tile)
+        {
+            TileMode = TileMode.Tile,
+            ViewportUnits = BrushMappingMode.Absolute,
+            Viewport = new Rect(offsetX, offsetY, step, step),
+            ViewboxUnits = BrushMappingMode.Absolute,
+            Viewbox = new Rect(0, 0, step, step),
+        };
+        brush.Freeze();
+        gridBrush = (step, offsetX, offsetY, brush);
+        return brush;
+    }
+
+    /// <summary>Raised when a block type is dropped from the Toolbox: the type text and the board position of the drop.</summary>
+    public event Action<string, Point>? TypeDropped;
+
+    /// <summary>Raised when a file or folder is dropped: its full path, the board point and the block it was dropped on (or null).</summary>
+    public event Action<string, Point, string?>? FileDropped;
+
+    /// <inheritdoc/>
+    protected override void OnDragOver(DragEventArgs e)
+    {
+        base.OnDragOver(e);
+        e.Effects = e.Data.GetDataPresent(ToolboxPanel.DragFormat) || e.Data.GetDataPresent(DataFormats.FileDrop) ? DragDropEffects.Copy : DragDropEffects.None;
+        e.Handled = true;
+    }
+
+    /// <summary>Whether a block card lies at a point of this view.</summary>
+    internal bool HasBlockAt(Point at) => HitTest(at) is not null;
+
+    /// <inheritdoc/>
+    protected override void OnDrop(DragEventArgs e)
+    {
+        base.OnDrop(e);
+        if (e.Data.GetData(ToolboxPanel.DragFormat) is string type && type.Length > 0) TypeDropped?.Invoke(type, ToBoard(e.GetPosition(this)));
+        else if (e.Data.GetData(DataFormats.FileDrop) is string[] { Length: > 0 } files)
+        {
+            // a file (of the project or from the desktop) on a card points that block at it, elsewhere it makes a block
+            FileDropped?.Invoke(files[0], ToBoard(e.GetPosition(this)), HitTest(e.GetPosition(this))?.Name);
+        }
+        e.Handled = true;
+    }
+    private double? playBar;
+    private string? hoverBlock;
+    private (string Block, string Port, bool Output)? hoverPort;
+    private int hoverButton = -1;
+    private string? hoverBadge;
+
+    /// <summary>A block was dragged to a new place (board coordinates of its top left corner); raised once per moved block.</summary>
+    public event Action<string, double, double>? BlockMoved;
+
+    /// <summary>The person asks to rename a block (F2 or the menu), with the place of its name on the screen (where the name field goes).</summary>
+    public event Action<GraphNode, Rect>? BlockRenameRequested;
+
+    /// <summary>Asks to rename a block: raises <see cref="BlockRenameRequested"/> with the header of its card on the screen.</summary>
+    /// <param name="name">The block.</param>
+    public void RequestRename(string name)
+    {
+        if (!derived.ByName.TryGetValue(name, out GraphNode? node)) return;
+        Point at = Where(node);
+        Rect header = new(ToScreen(at), ToScreen(new Point(at.X + BlockGraph.NodeWidth, at.Y + BlockGraph.HeadHeight)));
+        BlockRenameRequested?.Invoke(node, header);
+    }
+
+    /// <summary>A block was double-clicked (or "Open source" was chosen).</summary>
+    public event Action<GraphNode>? BlockOpened;
+
+    /// <summary>The selection changed (the primary selected block name, or null).</summary>
+    public event Action<string?>? SelectionChanged;
+
+    /// <summary>A link was drawn from an output to an input.</summary>
+    public event Action<GraphLink>? LinkRequested;
+
+    /// <summary>A selected block should be removed (Delete); raised once per block.</summary>
+    public event Action<string>? BlockRemoveRequested;
+
+    /// <summary>The chosen link should be removed (Delete).</summary>
+    public event Action<GraphLink>? LinkRemoveRequested;
+
+    /// <summary>Gets the selected block (the primary one when several are selected), or null.</summary>
+    public string? SelectedBlock { get; private set; }
+
+    /// <summary>Gets the chosen link, or null.</summary>
+    public GraphLink? SelectedLink
+    {
+        get => selectedLink;
+        private set
+        {
+            selectedLink = value;
+            Announce();
+        }
+    }
+
+    /// <inheritdoc/>
+    protected override System.Windows.Automation.Peers.AutomationPeer OnCreateAutomationPeer() => new BoardPeer(this);   // with a list item per block card (Z29)
+
+    /// <summary>Gets the names of the blocks on the board, in the order of the graph (the cards UI Automation lists).</summary>
+    internal IReadOnlyList<string> BlockNames => [.. graph.Nodes.Select(n => n.Name)];
+
+    private GraphLink? selectedLink;
+    private bool keyboardUsed;   // the focus ring shows after a key, not after a click (like :focus-visible)
+
+    // what UI Automation (and a screen reader) reads as the state of the board: the selected block or link
+    private void Announce() => System.Windows.Automation.AutomationProperties.SetItemStatus(this,
+        selectedLink is { } l ? $"link {l.From}.{l.Output} -> {l.To}.{l.Input}" : SelectedBlock is { } b ? "block " + b : string.Empty);
+
+    // the boxes of the blocks in board coordinates
+    /// <summary>Where the card of a block is drawn, in the coordinates of this view (null when there is no such block or the card is out of view): the end of a line of Koda.</summary>
+    public Rect? CardRectInView(string block)
+    {
+        GraphNode? node = graph.Nodes.FirstOrDefault(n => n.Name == block);
+        if (node is null) return null;
+        Point at = Where(node);
+        Rect card = new(ToScreen(at), ToScreen(new Point(at.X + BlockGraph.NodeWidth, at.Y + node.Height)));
+        return card.IntersectsWith(new Rect(0, 0, ActualWidth, ActualHeight)) ? card : null;
+    }
+
+    private IEnumerable<(string Item, Rect Box)> Boxes() => graph.Nodes.Select(n => (n.Name, new Rect(Where(n), new Size(BlockGraph.NodeWidth, n.Height))));
+
+    // keyboard: Tab and Shift+Tab go through the blocks in rows (past the last one the focus leaves the board), the arrows go to the nearest block that way,
+    // L and Shift+L go through the links of the selected block (Delete then removes the link); the block that is chosen is scrolled into view
+    private bool KeyboardSelect(Key key, ModifierKeys mods)
+    {
+        if (graph.Nodes.Count == 0) return false;
+        bool shift = (mods & ModifierKeys.Shift) != 0;
+        if (key == Key.Tab && (mods & (ModifierKeys.Control | ModifierKeys.Alt)) == 0)
+        {
+            string? next = KeyboardNav.Step(KeyboardNav.TabOrder(Boxes()), SelectedBlock, shift);
+            ChooseBlock(next);
+            return next is not null;
+        }
+
+        if (BoardKeys.Owns(key, mods))
+        {
+            List<GraphLink> links = [.. graph.Links.Where(l => SelectedBlock is null || l.From == SelectedBlock || l.To == SelectedBlock)];
+            if (links.Count == 0) return true;
+            int at = SelectedLink is { } now ? links.IndexOf(now) : -1;
+            SelectedLink = links[((at < 0 ? (shift ? 0 : -1) : at) + (shift ? -1 : 1) + links.Count) % links.Count];
+            InvalidateVisual();
+            return true;
+        }
+
+        if (mods != ModifierKeys.None || key is not (Key.Left or Key.Right or Key.Up or Key.Down)) return false;
+        if (SelectedBlock is null || !derived.ByName.TryGetValue(SelectedBlock, out GraphNode? node))
+        {
+            ChooseBlock(KeyboardNav.TabOrder(Boxes()).FirstOrDefault());
+            return true;
+        }
+
+        NavDirection direction = key switch { Key.Left => NavDirection.Left, Key.Right => NavDirection.Right, Key.Up => NavDirection.Up, _ => NavDirection.Down };
+        if (KeyboardNav.Nearest(Boxes(), new Rect(Where(node), new Size(BlockGraph.NodeWidth, node.Height)), direction) is { } target) ChooseBlock(target);
+        return true;
+    }
+
+    private void ChooseBlock(string? name)
+    {
+        selected.Clear();
+        if (name is not null) selected.Add(name);
+        SelectedLink = null;
+        Select(name);
+        if (name is not null && derived.ByName.TryGetValue(name, out GraphNode? node))
+        {
+            // scroll the block into view when it is (partly) outside it
+            Point at = Where(node);
+            Rect screen = new(ToScreen(at), ToScreen(new Point(at.X + BlockGraph.NodeWidth, at.Y + node.Height)));
+            if (!new Rect(0, 0, ActualWidth, ActualHeight).Contains(screen))
+            {
+                panX += (ActualWidth / 2) - (screen.X + (screen.Width / 2));
+                panY += (ActualHeight / 2) - (screen.Y + (screen.Height / 2));
+            }
+        }
+
+        InvalidateVisual();
+    }
+
+    /// <inheritdoc/>
+    protected override void OnGotKeyboardFocus(KeyboardFocusChangedEventArgs e)
+    {
+        base.OnGotKeyboardFocus(e);
+        keyboardUsed = InputManager.Current.MostRecentInputDevice is KeyboardDevice;   // reached by Tab: show the ring at once
+        InvalidateVisual();
+    }
+
+    /// <inheritdoc/>
+    protected override void OnLostKeyboardFocus(KeyboardFocusChangedEventArgs e)
+    {
+        base.OnLostKeyboardFocus(e);
+        InvalidateVisual();
+    }
+
+    /// <summary>Shows another graph (after an edit or another song); the view, the zoom and the selection stay when the block is still there.</summary>
+    public void Show(BlockGraph next)
+    {
+        graph = next;
+        derived = new Derived(next);
+        moved = [];
+        HashSet<string> names = new(graph.Nodes.Select(n => n.Name), StringComparer.Ordinal);
+        if (pendingSelection is { } wanted && wanted.Any(names.Contains))
+        {
+            // blocks that were just pasted or duplicated are chosen once the board shows them
+            selected.Clear();
+            selected.UnionWith(wanted.Where(names.Contains));
+            Select(wanted.LastOrDefault(names.Contains));
+            pendingSelection = null;
+        }
+
+        selected.RemoveWhere(n => !names.Contains(n));
+        if (SelectedBlock is not null && !names.Contains(SelectedBlock)) Select(selected.FirstOrDefault());
+        if (SelectedLink is not null && !graph.Links.Contains(SelectedLink)) SelectedLink = null;
+        if (hoverBlock is not null && !names.Contains(hoverBlock)) hoverBlock = null;
+        if (hoverPort is { } hp && !names.Contains(hp.Block)) hoverPort = null;
+        if (hoverBadge is not null && !graph.UnconnectedBlocks.Contains(hoverBadge)) hoverBadge = null;
+        // the list of cards for UI Automation follows the blocks (only when a client asked for the peer: nothing to do without one)
+        System.Windows.Automation.Peers.UIElementAutomationPeer.FromElement(this)?.ResetChildrenCache();
+        InvalidateVisual();
+    }
+
+    private IReadOnlyList<string>? pendingSelection;
+
+    /// <summary>Gets the chosen blocks, in the order of the board.</summary>
+    public IReadOnlyList<string> SelectedBlocks => [.. graph.Nodes.Select(n => n.Name).Where(selected.Contains)];
+
+    /// <summary>Gets where a block is on the board now (its layout line or the place the board gave it), or null.</summary>
+    /// <param name="block">The block.</param>
+    /// <returns>The place.</returns>
+    public (double X, double Y)? PlaceOf(string block) => derived.ByName.TryGetValue(block, out GraphNode? node) ? (Where(node).X, Where(node).Y) : null;
+
+    /// <summary>Chooses these blocks as soon as the board shows them (blocks that were just pasted are not on the board until the song is checked).</summary>
+    /// <param name="blocks">The blocks.</param>
+    public void SelectWhenShown(IReadOnlyList<string> blocks) => pendingSelection = blocks;
+
+    /// <summary>A command of the board from its menu (the same ids as the keys of the key map: board-copy, board-paste, board-duplicate, ...).</summary>
+    public event Action<string>? BoardCommandRequested;
+
+    /// <summary>Sets the bar that plays now (1-based, with a fraction), or null when nothing plays: the blocks that play there light up.</summary>
+    public void SetPlayBar(double? bar)
+    {
+        if (playBar is null && bar is null) return;
+        // what the board shows of the play position (the lit header and the light of a block) changes only when a new bar starts: a redraw on every tick of the
+        // play timer redrew every card thirty times a second while the song played, which made dragging slow (owner, 2026-11-25)
+        bool sameBar = playBar is { } before && bar is { } now && Math.Floor(before) == Math.Floor(now);
+        playBar = bar;
+        if (!sameBar) InvalidateVisual();
+    }
+
+    /// <summary>The board point in the middle of the view (where a new block goes).</summary>
+    public Point ViewCentre => ToBoard(new Point(ActualWidth / 2, ActualHeight / 2));
+
+    /// <summary>Zooms and pans so every block is in view.</summary>
+    public void Fit()
+    {
+        if (graph.Nodes.Count == 0 || ActualWidth <= 0) return;
+        double left = graph.Nodes.Min(n => n.X), top = graph.Nodes.Min(n => n.Y);
+        double right = graph.Nodes.Max(n => n.X) + BlockGraph.NodeWidth, bottom = graph.Nodes.Max(n => n.Y + n.Height);
+        double fitted = Math.Min((ActualWidth - 80) / Math.Max(1, right - left), (ActualHeight - 80) / Math.Max(1, bottom - top));
+        zoom = Math.Clamp(fitted, ZoomLimits.Min, Math.Max(ZoomLimits.Min, Math.Min(1.5, ZoomLimits.Max)));   // Fit never goes past the limits
+        panX = 40 - (left * zoom);
+        panY = 40 - (top * zoom);
+        InvalidateVisual();
+    }
+
+    /// <summary>Selects a block by name (null: none).</summary>
+    /// <summary>Selects a block and brings it into view (a Ctrl+click on its name in the source editor).</summary>
+    /// <param name="block">The block.</param>
+    public void ShowBlock(string block) => ChooseBlock(block);
+
+    /// <summary>Adds a block to the chosen blocks (as Ctrl+click does), for UI Automation: a screen reader or a test chooses several blocks without keys.</summary>
+    /// <param name="block">The block.</param>
+    public void AddToSelection(string block)
+    {
+        if (!graph.Nodes.Any(n => n.Name == block)) return;
+        if (SelectedBlock is { } first) selected.Add(first);
+        selected.Add(block);
+        SelectedLink = null;
+        Select(SelectedBlock ?? block);
+        InvalidateVisual();
+    }
+
+    /// <summary>Takes a block out of the chosen blocks.</summary>
+    /// <param name="block">The block.</param>
+    public void RemoveFromSelection(string block)
+    {
+        selected.Remove(block);
+        if (SelectedBlock == block) Select(selected.Count > 0 ? SelectedBlocks.FirstOrDefault() : null);
+        InvalidateVisual();
+    }
+
+    public void SelectBlock(string? block)
+    {
+        selected.Clear();
+        if (block is not null) selected.Add(block);
+        Select(block);
+        InvalidateVisual();
+    }
+
+    /// <inheritdoc/>
+    protected override void OnRender(DrawingContext dc)
+    {
+        long renderStart = System.Diagnostics.Stopwatch.GetTimestamp();
+        try
+        {
+            RenderBoard(dc);
+        }
+        finally
+        {
+            RenderTrace.Note("board", renderStart);
+        }
+    }
+
+    private bool cardNoted;
+
+    private void RenderBoard(DrawingContext dc)
+    {
+        double dpi = VisualTreeHelper.GetDpi(this).PixelsPerDip;
+        dc.DrawRectangle(BoardBack, null, new Rect(0, 0, ActualWidth, ActualHeight));
+        double step = 20 * zoom;
+        while (step < 14) step *= 2;   // the grid stays readable when zoomed far out (and the loop ends for any positive zoom)
+        // the dots are one tiled brush (one draw call) instead of a rectangle per dot (about two thousand in a window)
+        dc.DrawRectangle(GridBrush(step, ((panX % step) + step) % step, ((panY % step) + step) % step), null, new Rect(0, 0, ActualWidth, ActualHeight));
+
+        dc.PushTransform(new MatrixTransform(zoom, 0, 0, zoom, panX, panY));
+        Dictionary<string, GraphNode> byName = derived.ByName;
+        Rect visible = new(ToBoard(new Point(0, 0)), ToBoard(new Point(ActualWidth, ActualHeight)));   // in board coordinates: what is outside it is not drawn
+        DrawGroupFrames(dc, byName, dpi);   // under the links and the cards
+
+        // links, under the blocks
+        foreach (GraphLink link in graph.Links)
+        {
+            if (LinkEnds(link, byName) is not { } ends) continue;
+            double reach = Math.Max(40, Math.Abs(ends.End.X - ends.Start.X) / 2);   // a curve bends outwards by this much at most
+            Point low = new(Math.Min(ends.Start.X, ends.End.X) - reach, Math.Min(ends.Start.Y, ends.End.Y) - 4);
+            Point high = new(Math.Max(ends.Start.X, ends.End.X) + reach, Math.Max(ends.Start.Y, ends.End.Y) + 4);
+            Rect around = new(low, high);
+            if (!around.IntersectsWith(visible) && link != SelectedLink) continue;
+            Ink ink = InkOf(byName[link.From].OutputType(link.Output));
+            StreamGeometry curve = Curve(ends.Start, ends.End);
+            if (link == SelectedLink)
+            {
+                dc.DrawGeometry(null, ink.Glow, curve);
+                dc.DrawGeometry(null, ink.Chosen, curve);
+            }
+            else
+            {
+                bool hot = hoverBlock is not null && (link.To == hoverBlock || link.From == hoverBlock);
+                dc.DrawGeometry(null, hot ? ink.Hot : ink.Link, curve);
+            }
+        }
+
+        // the link being drawn, and the type it carries (for the highlighted inputs)
+        string? draftType = null;
+        if (linking is { } draft && byName.TryGetValue(draft.Block, out GraphNode? source))
+        {
+            draftType = linkFromInput ? source.InputType(draft.Output) : source.OutputType(draft.Output);
+            Point p = Where(source);
+            if (linkFromInput)
+            {
+                if (source.InputAt(draft.Output, p.X, p.Y) is { } inputEnd)
+                {
+                    Point start = ToBoard(draft.Mouse);
+                    if (hoverPort is { Output: true } from && byName.TryGetValue(from.Block, out GraphNode? origin) && from.Block != draft.Block
+                        && Accepts(origin.OutputType(from.Port), draftType))
+                    {
+                        Point q = Where(origin);
+                        if (origin.OutputAt(from.Port, q.X, q.Y) is { } c) start = new Point(c.X, c.Y);
+                    }
+
+                    dc.DrawGeometry(null, InkOf(draftType).Draft, Curve(start, new Point(inputEnd.X, inputEnd.Y)));
+                }
+            }
+            else if (source.OutputAt(draft.Output, p.X, p.Y) is { } o)
+            {
+                Point end = ToBoard(draft.Mouse);
+                if (hoverPort is { } target && !target.Output && byName.TryGetValue(target.Block, out GraphNode? into) && target.Block != draft.Block
+                    && Accepts(draftType, into.InputType(target.Port)))
+                {
+                    Point q = Where(into);
+                    if (into.InputAt(target.Port, q.X, q.Y) is { } c) end = new Point(c.X, c.Y);
+                }
+
+                dc.DrawGeometry(null, InkOf(draftType).Draft, Curve(new Point(o.X, o.Y), end));
+            }
+        }
+
+        foreach (GraphNode node in graph.Nodes)
+        {
+            Point at = Where(node);
+            if (!new Rect(at.X - 12, at.Y - 12, BlockGraph.NodeWidth + 24, node.Height + 24).IntersectsWith(visible)) continue;   // outside the view: not drawn
+            DrawNode(dc, node, derived.UsedIn, derived.UsedOut, draftType, dpi);
+        }
+
+        DrawGhosts(dc, dpi);   // R3: the blocks a draft of Koda would add, dashed
+        dc.Pop();
+
+        // the keyboard focus: a thin ring inside the edge, shown after a key (not after a click)
+        if (IsKeyboardFocused && keyboardUsed) dc.DrawRectangle(null, MarqueePen, new Rect(1.5, 1.5, Math.Max(0, ActualWidth - 3), Math.Max(0, ActualHeight - 3)));
+
+        // screen-space overlays: the selection rectangle, the port tip, the zoom buttons
+        if (marquee is { } m)
+        {
+            Rect r = new(m.From, m.To);
+            dc.DrawRectangle(MarqueeFill, MarqueePen, new Rect(Math.Round(r.X) + 0.5, Math.Round(r.Y) + 0.5, Math.Round(r.Width), Math.Round(r.Height)));
+        }
+
+        if (hoverPort is { } tip && byName.TryGetValue(tip.Block, out GraphNode? tipNode))
+        {
+            Point tp = Where(tipNode);
+            (double X, double Y)? c = tip.Output ? tipNode.OutputAt(tip.Port, tp.X, tp.Y) : tipNode.InputAt(tip.Port, tp.X, tp.Y);
+            string type = tip.Output ? tipNode.OutputType(tip.Port) : tipNode.InputType(tip.Port);
+            if (c is { } cc) DrawPortTip(dc, ToScreen(new Point(cc.X, cc.Y)), tip.Port, type, tip.Output, dpi);
+        }
+
+        if (hoverBadge is not null && byName.TryGetValue(hoverBadge, out GraphNode? badgeNode))
+        {
+            DrawBadgeHint(dc, ToScreen(BadgeCentre(badgeNode)), Badge(hoverBadge), dpi);
+        }
+
+        if (graph.Nodes.Count == 0 && ActualWidth > 0)
+        {
+            FormattedText hint = Text("Add a block from the toolbox to start", HintStyle, 400, dpi);
+            dc.DrawText(hint, new Point((ActualWidth - hint.Width) / 2, (ActualHeight - hint.Height) / 2));
+        }
+
+        if (RenderTrace.On && !cardNoted && graph.Nodes.Count > 0 && IsLoaded && ActualWidth > 0)
+        {
+            cardNoted = true;   // where the first card is on the screen, for a measurement script that drags it
+            GraphNode first = graph.Nodes[0];
+            Point grab = PointToScreen(ToScreen(new Point(Where(first).X + 50, Where(first).Y + (BlockGraph.HeadHeight / 2))));
+            RenderTrace.Line(FormattableString.Invariant($"card {first.Name} screen {grab.X:0} {grab.Y:0}"));
+            if (graph.Nodes.FirstOrDefault(n => n.HasAudio) is { } sounding)
+            {
+                Rect play = PlayRect(sounding, Where(sounding));
+                Rect well = WellRect(sounding, Where(sounding));
+                Point button = PointToScreen(ToScreen(new Point(play.X + (play.Width / 2), play.Y + (play.Height / 2))));
+                Point middle = PointToScreen(ToScreen(new Point(well.X + (well.Width / 2), well.Y + (well.Height / 2))));
+                RenderTrace.Line(FormattableString.Invariant($"play {sounding.Name} screen {button.X:0} {button.Y:0} wave {middle.X:0} {middle.Y:0}"));
+            }
+        }
+
+        DrawZoomButtons(dc, dpi);
+        DrawMiniMap(dc);
+        DrawCrumbs(dc, dpi);
+        long overlay = System.Diagnostics.Stopwatch.GetTimestamp();
+        Drawn?.Invoke();   // an overlay that follows the board (the play lights) puts its marks back
+        RenderTrace.Note("overlay", overlay);
+    }
+
+    private void DrawNode(DrawingContext dc, GraphNode node, HashSet<string> usedIn, HashSet<string> usedOut, string? draftType, double dpi)
+    {
+        Point p = Where(node);
+        double w = BlockGraph.NodeWidth;
+        Rect box = new(p.X, p.Y, w, node.Height);
+        Rect head = new(p.X, p.Y, w, BlockGraph.HeadHeight);
+        Role role = RoleOf(node.Category);
+        bool isSelected = selected.Contains(node.Name);
+
+        // drop shadow: two offset rounded rectangles with a low alpha
+        dc.DrawRoundedRectangle(ShadowFar, null, new Rect(p.X + 1, p.Y + 5, w + 2, node.Height + 2), Corner + 2, Corner + 2);
+        dc.DrawRoundedRectangle(ShadowNear, null, new Rect(p.X + 1, p.Y + 2, w, node.Height), Corner, Corner);
+        if (isSelected) dc.DrawRoundedRectangle(null, SelectedHalo, box, Corner + 1, Corner + 1);
+
+        // the card of the web Studio: a dark header with the name in the middle, a tool row, the ports, and a footer with a play button and the waveform for a block that sounds
+        CardBuildState? build = buildStates.GetValueOrDefault(node.Name);
+        bool off = !node.Enabled || build?.Kind == CardBuildKind.Stale;
+        if (off) dc.PushOpacity(node.Enabled ? 0.7 : 0.55);   // switched off, or built from an older text: faded, as on the web
+        Rect tools = new(p.X, p.Y + BlockGraph.HeadHeight, w, BlockGraph.ToolbarHeight);
+        if (!Clips.TryGetValue(box, out RectangleGeometry? clip))
+        {
+            if (Clips.Count > 4096) Clips.Clear();
+            clip = new RectangleGeometry(box, Corner, Corner);
+            clip.Freeze();
+            Clips[box] = clip;
+        }
+
+        dc.PushClip(clip);
+        dc.DrawRectangle(CardFill, null, box);
+        dc.DrawRectangle(HeadFill, null, head);
+        if (TintBrush(node.Tint) is { } tintFill) dc.DrawRectangle(tintFill, null, new Rect(p.X, p.Y, w, 3));   // the tint: a strip on top, as on the web
+        if (Plays(node)) dc.DrawRectangle(LitTint, null, head);
+        if (FuseSettings.Current.ShowBadges && fuseStates.TryGetValue(node.Name, out FuseKind fuse) && zoom >= 0.45)
+        {
+            // W64: a block that runs live in the Fuse playback, or plays from its take, says so in the corner of its header
+            // W11: an approximation runs live too, close to the build but not equal to it
+            // W64: a take being made while the chain is prepared (RENDER), and a take older than the text while the tree is made again (STALE)
+            FormattedText badge = Text(FuseBadge(fuse), PortStyle, 48, dpi);
+            Rect chip = new(p.X + w - badge.Width - 12, p.Y + 3, badge.Width + 8, badge.Height + 1);
+            Brush fill = fuse switch
+            {
+                FuseKind.Realtime => FuseLiveFill,
+                FuseKind.Approximation => FuseApproxFill,
+                FuseKind.Rendering => FuseRenderFill,
+                FuseKind.Stale => FuseStaleFill,
+                _ => FuseTakeFill,
+            };
+            dc.DrawRoundedRectangle(fill, null, chip, 3, 3);
+            dc.DrawText(badge, new Point(chip.X + 4, chip.Y));
+        }
+
+        dc.DrawRectangle(ToolFill, null, tools);
+        dc.DrawRectangle(HeadLine, null, new Rect(p.X, tools.Bottom - 1, w, 1));
+        dc.DrawRectangle(HeadLine, null, new Rect(p.X, p.Y + BlockGraph.HeadHeight - 1, w, 1));
+        if (build?.Kind == CardBuildKind.Running) dc.DrawRectangle(BuildBarBrush, null, new Rect(p.X, box.Bottom - 3, w * Math.Max(0.04, build.Fraction), 3));   // how far it is
+        dc.Pop();
+        if (build?.Kind == CardBuildKind.Running) dc.DrawRoundedRectangle(null, BuildGlowPen, box, Corner + 1, Corner + 1);
+        Pen frame = build?.Kind is CardBuildKind.Failed or CardBuildKind.Blocked ? FailedPen : TintPen(node.Tint) ?? role.Frame;
+        dc.DrawRoundedRectangle(null, isSelected ? SelectedPen : node.Name == hoverBlock ? HoverPen : frame, box, Corner, Corner);
+        if (node.HasAudio && zoom >= 0.3) DrawFooter(dc, node, p, w);
+        if (off) dc.Pop();
+
+        bool labels = zoom >= 0.45;
+        for (int i = 0; i < node.Inputs.Count; i++)
+        {
+            string port = node.Inputs[i];
+            (double x, double y) = node.InputAt(port, p.X, p.Y)!.Value;
+            string type = i < node.InputTypes.Count ? node.InputTypes[i] : "";
+            bool hot = hoverPort is { } h && !h.Output && h.Block == node.Name && h.Port == port;
+            bool ownInput = linkFromInput && linking is { } own1 && own1.Block == node.Name && own1.Output == port;
+            bool accept = !linkFromInput && draftType is not null && linking is { } d && d.Block != node.Name && Accepts(draftType, type);
+            bool dim = draftType is not null && !accept && !ownInput;
+            if (dim) dc.PushOpacity(0.3);
+            DrawPort(dc, new Point(x, y), type, usedIn.Contains(node.Name + "\n" + port) || ownInput, hot || ownInput, accept);
+            if (labels) dc.DrawText(Text(node.InputLabel(port), PortStyle, 88, dpi), new Point(x + Strip + 7, y - 7));
+            if (dim) dc.Pop();
+        }
+
+        for (int i = 0; i < node.Outputs.Count; i++)
+        {
+            string port = node.Outputs[i];
+            (double x, double y) = node.OutputAt(port, p.X, p.Y)!.Value;
+            string type = i < node.OutputTypes.Count ? node.OutputTypes[i] : "";
+            bool hot = hoverPort is { } h && h.Output && h.Block == node.Name && h.Port == port;
+            bool own = !linkFromInput && linking is { } d && d.Block == node.Name && d.Output == port;
+            bool take = linkFromInput && draftType is not null && linking is { } from && from.Block != node.Name && Accepts(type, draftType);   // an output that fits the input being dragged
+            bool dim = draftType is not null && !own && !take;
+            if (dim) dc.PushOpacity(0.3);
+            DrawPort(dc, new Point(x, y), type, usedOut.Contains(node.Name + "\n" + port) || own, hot || own, take);
+            if (labels)
+            {
+                FormattedText label = Text(node.OutputLabel(port), PortStyle, 88, dpi);
+                dc.DrawText(label, new Point(x - 9 - label.WidthIncludingTrailingWhitespace, y - 7));
+            }
+
+            if (dim) dc.Pop();
+        }
+
+        if (zoom >= 0.55 && CardFace?.Invoke(node) is { Count: > 0 } face)
+        {
+            // F5: the dials of a component's layout; a dial being turned shows where the hand has it
+            if (dialTurn is { } t && t.Block == node.Name && t.Index < face.Count)
+            {
+                List<CardFaceItem> shown = [.. face];
+                shown[t.Index] = face[t.Index] with { Part = t.Part, Value = Serendipity.CardFace.ValueAt(face[t.Index], t.Part) };
+                face = shown;
+            }
+
+            DrawFace(dc, face, box, dpi);
+        }
+
+        // a block whose sound goes nowhere: an amber "!" at the right end of the header (it stays visible when zoomed far out)
+        bool unheard = graph.UnconnectedBlocks.Contains(node.Name);
+        if (unheard)
+        {
+            Point badge = BadgeCentre(node);
+            BlockBadge unheardBadge = Badge(node.Name);   // the colour and mark follow the severity of the song's message (Z17)
+            if (node.Name == hoverBadge) dc.DrawEllipse(null, BadgeHalo, badge, BadgeRadius + 2, BadgeRadius + 2);
+            dc.DrawEllipse(BadgeFillOf(unheardBadge.Severity), null, badge, BadgeRadius, BadgeRadius);
+            if (zoom >= 0.3)
+            {
+                FormattedText mark = Text(BlockBadges.Mark(unheardBadge.Severity), unheardBadge.Severity == Ample.Language.Severity.Info ? InfoBadgeStyle : BadgeStyle, 12, dpi);
+                dc.DrawText(mark, new Point(badge.X - (mark.WidthIncludingTrailingWhitespace / 2), badge.Y - (mark.Height / 2)));
+            }
+        }
+
+        if (zoom < 0.3) return;   // far out a block is a card without text
+        if (!node.Enabled) dc.PushOpacity(0.55);
+        // header: a status light on the left (lit while its part plays), the name in the middle, the power ring on the right
+        dc.DrawEllipse(Plays(node) ? LedOn : LedOf(buildStates.GetValueOrDefault(node.Name)), null, new Point(p.X + 14, p.Y + (BlockGraph.HeadHeight / 2)), 3.5, 3.5);
+        Rect power = PowerRect(p);
+        if (pins.Contains(node.Name))
+        {
+            FormattedText pin = Text("\uE718", PinStyle, 20, dpi);   // the pin of Segoe MDL2 Assets: this block stays where it is
+            dc.DrawText(pin, new Point(power.X - 4 - pin.WidthIncludingTrailingWhitespace, p.Y + ((BlockGraph.HeadHeight - pin.Height) / 2)));
+        }
+
+        dc.DrawEllipse(null, node.Enabled ? PowerOn : PowerOff, new Point(power.X + (power.Width / 2), power.Y + (power.Height / 2)), 7, 7);
+        if (!node.Enabled) dc.DrawLine(PowerOff, new Point(power.Left + 4, power.Bottom - 4), new Point(power.Right - 4, power.Top + 4));
+        double room = w - 60 - (unheard ? (BadgeRadius * 2) + 6 : 0);
+        FormattedText title = Text(node.Title.Length > 0 ? node.Title : node.Name, TitleStyle, Math.Max(20, room), dpi);
+        dc.DrawText(title, new Point(p.X + ((w - title.WidthIncludingTrailingWhitespace) / 2), p.Y + ((BlockGraph.HeadHeight - title.Height) / 2)));
+        // tool row: the type and the version on the left, the source button on the right
+        double ty = p.Y + BlockGraph.HeadHeight + (BlockGraph.ToolbarHeight / 2);
+        FormattedText kind = Text(node.Type, TypeStyle, 110, dpi);
+        dc.DrawText(kind, new Point(p.X + 10, ty - (kind.Height / 2)));
+        double used = p.X + 10 + kind.WidthIncludingTrailingWhitespace;   // the right end of what the tool row shows on its left
+        if (node.Version.Length > 0)
+        {
+            FormattedText version = Text("v" + node.Version.TrimStart('v'), VersionStyle, 60, dpi);
+            Rect pill = new(p.X + 18 + kind.WidthIncludingTrailingWhitespace, ty - 8, version.WidthIncludingTrailingWhitespace + 12, 16);
+            dc.DrawRoundedRectangle(null, VersionPen, pill, 8, 8);
+            dc.DrawText(version, new Point(pill.X + 6, ty - (version.Height / 2)));
+            used = pill.Right;
+        }
+
+        if (node.Baked)
+        {
+            FormattedText baked = Text("baked", VersionStyle, 60, dpi);
+            double bx = used + 6;
+            Rect bakedPill = new(bx, ty - 8, baked.WidthIncludingTrailingWhitespace + 12, 16);
+            dc.DrawRoundedRectangle(null, VersionPen, bakedPill, 8, 8);
+            dc.DrawText(baked, new Point(bakedPill.X + 6, ty - (baked.Height / 2)));
+            used = bakedPill.Right;
+        }
+
+        Rect source = SourceRect(p);
+        Rect leftmost = source;
+        if (HasAvatar(node.Type))
+        {
+            Rect avatar = AvatarRect(p);
+            leftmost = avatar;
+            bool outNow = AvatarOut?.Invoke(node.Name) == true;
+            dc.DrawRoundedRectangle(hoverButton2 == (node.Name, "avatar") || outNow ? ButtonHover : ButtonFill, WellPen, avatar, 4, 4);
+            FormattedText glyph = Text(node.Type == "miauw" ? "🐱" : "🦙", ButtonStyle, 40, dpi);
+            dc.DrawText(glyph, new Point(avatar.X + ((avatar.Width - glyph.WidthIncludingTrailingWhitespace) / 2), avatar.Y + ((avatar.Height - glyph.Height) / 2)));
+        }
+
+        // the build state in the room left between the pills and the buttons (the light of the card still shows it when there is none)
+        double stateRoom = Math.Min(90, leftmost.X - 6 - used - 8);
+        if (buildStates.GetValueOrDefault(node.Name) is { Text.Length: > 0 } said && stateRoom >= 28)
+        {
+            FormattedText state = Text(said.Text, TypeStyle, stateRoom, dpi);
+            dc.DrawText(state, new Point(leftmost.X - 6 - state.WidthIncludingTrailingWhitespace, ty - (state.Height / 2)));
+        }
+
+        dc.DrawRoundedRectangle(hoverButton2 == (node.Name, "source") ? ButtonHover : ButtonFill, WellPen, source, 4, 4);
+        FormattedText code = Text("</>", ButtonStyle, 40, dpi);
+        dc.DrawText(code, new Point(source.X + ((source.Width - code.WidthIncludingTrailingWhitespace) / 2), source.Y + ((source.Height - code.Height) / 2)));
+        if (!node.Enabled) dc.Pop();
+    }
+
+    // F5.1: a dial of a card's face turned by a vertical drag (150 px is the whole turn); written as one change on release, Esc puts it back
+    private (string Block, int Index, double StartY, double StartPart, double Part)? dialTurn;
+
+    /// <summary>Raised when a dial on a card is let go at a new value (the block, the property and the value as text).</summary>
+    public event Action<string, string, string>? CardDialChanged;
+
+    // the dial of a card under a point (the same places DrawFace uses)
+    private (GraphNode Node, int Index, CardFaceItem Item)? DialAt(Point screen)
+    {
+        if (zoom < 0.55 || CardFace is null) return null;
+        Point b = ToBoard(screen);
+        for (int n = graph.Nodes.Count - 1; n >= 0; n--)
+        {
+            GraphNode node = graph.Nodes[n];
+            Point p = Where(node);
+            if (!new Rect(p.X, p.Y, BlockGraph.NodeWidth, node.Height).Contains(b)) continue;
+            IReadOnlyList<CardFaceItem> face = CardFace(node);
+            for (int i = 0; i < face.Count; i++)
+            {
+                if (face[i].Property.Length > 0 && FaceDialRect(face.Count, i, new Rect(p.X, p.Y, BlockGraph.NodeWidth, node.Height)).Contains(b)) return (node, i, face[i]);
+            }
+
+            return null;
+        }
+
+        return null;
+    }
+
+    private static Rect FaceDialRect(int count, int i, Rect box)
+    {
+        const double Dial = 9, Step = 34;
+        double left = box.X + ((box.Width - (count * Step)) / 2) + (Step / 2);
+        double y = box.Y + BlockGraph.HeadHeight + BlockGraph.ToolbarHeight + Dial + 4;
+        return new Rect(left + (i * Step) - (Step / 2), y - Dial - 2, Step, (Dial * 2) + 14);
+    }
+
+    /// <summary>Gets or sets what gives the dials of a card's face (F5: the knobs and sliders of a component's layout), or null for none.</summary>
+    public Func<GraphNode, IReadOnlyList<CardFaceItem>>? CardFace { get; set; }
+
+    // F5: the face of a card: small dials in a row in the middle of the body, under the toolbar, each with its value
+    private void DrawFace(DrawingContext dc, IReadOnlyList<CardFaceItem> face, Rect box, double dpi)
+    {
+        const double Dial = 9, Step = 34;
+        double width = face.Count * Step;
+        double left = box.X + ((box.Width - width) / 2) + (Step / 2);
+        double y = box.Y + BlockGraph.HeadHeight + BlockGraph.ToolbarHeight + Dial + 4;
+        Pen ring = FaceRing, arc = FaceArc;
+        for (int i = 0; i < face.Count; i++)
+        {
+            Point c = new(left + (i * Step), y);
+            dc.DrawEllipse(FaceFill, ring, c, Dial, Dial);
+            double angle = (-225 + (270 * face[i].Part)) * Math.PI / 180;
+            dc.DrawLine(arc, c, new Point(c.X + (Math.Cos(angle) * (Dial - 2)), c.Y + (Math.Sin(angle) * (Dial - 2))));
+            FormattedText value = Text(face[i].Value, 11, Step - 2, dpi);   // the cached text: a card is drawn at every frame
+            dc.DrawText(value, new Point(c.X - (value.WidthIncludingTrailingWhitespace / 2), c.Y + Dial + 1));
+        }
+    }
+
+    private static readonly Brush FaceFill = Frozen(new SolidColorBrush(StudioTheme.Rgb(0x2D, 0x2D, 0x30)));
+    private static readonly Pen FaceRing = Frozen(new Pen(new SolidColorBrush(StudioTheme.Rgb(0x55, 0x55, 0x5C)), 1));
+    private static readonly Pen FaceArc = Frozen(new Pen(new SolidColorBrush(StudioTheme.Rgb(0x5F, 0xB3, 0xFF)), 1.6));
+
+    // the footer of a block that sounds: a play button and a well with its waveform
+    private void DrawFooter(DrawingContext dc, GraphNode node, Point p, double w)
+    {
+        Rect play = PlayRect(node, p);
+        dc.DrawRoundedRectangle(hoverButton2 == (node.Name, "play") ? ButtonHover : ButtonFill, WellPen, play, 5, 5);
+        double cx = play.X + (play.Width / 2) + 1, cy = play.Y + (play.Height / 2);
+        if (node.Name == soloBlock) dc.DrawRectangle(PlayGlyph, null, new Rect(cx - 6, cy - 5, 10, 10));   // it plays on its own: the button stops it
+        else
+        {
+            dc.PushTransform(new TranslateTransform(cx, cy));
+            dc.DrawGeometry(PlayGlyph, null, PlayTriangle);
+            dc.Pop();
+        }
+        Rect well = WellRect(node, p);
+        dc.DrawRoundedRectangle(WellFill, WellPen, well, 5, 5);
+        DrawWave(dc, node.Name, new Rect(well.X + 2, well.Y + 1, well.Width - 4, well.Height - 2));
+    }
+
+    // the places of the buttons of a card (board coordinates)
+    private static readonly Brush BuildBarBrush = Frozen(new SolidColorBrush(StudioTheme.Rgb(0x7E, 0xD5, 0x6F)));   // --ok of the web
+    private static readonly Pen BuildGlowPen = Frozen(new Pen(new SolidColorBrush(StudioTheme.Argb(0x70, 0x7E, 0xD5, 0x6F)), 5));
+    private static readonly Pen FailedPen = Frozen(new Pen(new SolidColorBrush(StudioTheme.Rgb(0xF0, 0x65, 0x4D)), 2));   // --bad of the web
+    private static readonly Brush LedWaiting = Frozen(new SolidColorBrush(StudioTheme.Rgb(0xF0, 0xC8, 0x69)));
+    private static readonly Brush LedCached = Frozen(new SolidColorBrush(StudioTheme.Rgb(0x5F, 0xB3, 0xFF)));
+    private static readonly Brush LedFailed = Frozen(new SolidColorBrush(StudioTheme.Rgb(0xF0, 0x65, 0x4D)));
+
+    // the light of a card: green while its part plays or it is built, amber waiting, blue from the cache, red failed, grey otherwise
+    private static Brush LedOf(CardBuildState? state) => state?.Kind switch
+    {
+        CardBuildKind.Running or CardBuildKind.Done => LedOn,
+        CardBuildKind.Waiting => LedWaiting,
+        CardBuildKind.Cached => LedCached,
+        CardBuildKind.Failed or CardBuildKind.Blocked => LedFailed,
+        _ => LedOff,
+    };
+
+    private static readonly Dictionary<string, (Brush Fill, Pen Frame)> Tints = BlockTints.All.ToDictionary(
+        t => t.Name,
+        t => ((Brush)Frozen(new SolidColorBrush(t.Colour)), (Pen)Frozen(new Pen(new SolidColorBrush(Color.FromArgb(0xA6, t.Colour.R, t.Colour.G, t.Colour.B)), 1.5))),
+        StringComparer.Ordinal);
+
+    private static Brush? TintBrush(string tint) => Tints.TryGetValue(tint, out var t) ? t.Fill : null;
+
+    private static Pen? TintPen(string tint) => Tints.TryGetValue(tint, out var t) ? t.Frame : null;
+
+    private static Rect PowerRect(Point p) => new(p.X + BlockGraph.NodeWidth - 25, p.Y + 6, 18, 18);
+
+    private static Rect SourceRect(Point p) => new(p.X + BlockGraph.NodeWidth - 40, p.Y + BlockGraph.HeadHeight + 4, 32, BlockGraph.ToolbarHeight - 8);
+
+    // the avatar button of a Delay Llama or a cat card: left of the source button
+    private static Rect AvatarRect(Point p) => new(p.X + BlockGraph.NodeWidth - 76, p.Y + BlockGraph.HeadHeight + 4, 32, BlockGraph.ToolbarHeight - 8);
+
+    /// <summary>Whether a block of this type has an avatar the card can call out (the Delay Llama and the cat).</summary>
+    public static bool HasAvatar(string type) => type is "delay-llama" or "miauw";
+
+    /// <summary>Gets or sets whether the avatar of a block is out (the button shows it pressed), or null.</summary>
+    public Func<string, bool>? AvatarOut { get; set; }
+
+    /// <summary>The person presses the avatar button of a card (the llama or the cat comes out or goes back).</summary>
+    public event Action<string>? BlockAvatarRequested;
+
+    // the waveform well of the footer of a card (board coordinates)
+    private static Rect WellRect(GraphNode node, Point p)
+    {
+        Rect play = PlayRect(node, p);
+        return new Rect(play.Right + 8, play.Y, (p.X + BlockGraph.NodeWidth - 10) - (play.Right + 8), play.Height);
+    }
+
+    /// <summary>Gets the waveform well of a card in board coordinates (where the play position of a block that plays on its own is drawn), or null.</summary>
+    /// <param name="block">The block.</param>
+    /// <returns>The well, or null when the block has no footer or is not on the board.</returns>
+    public Rect? WaveWellRect(string block) =>
+        derived.ByName.TryGetValue(block, out GraphNode? node) && node.HasAudio ? WellRect(node, Where(node)) : null;
+
+    private string? soloBlock;
+
+    /// <summary>Tells the board which block plays on its own (its play button shows stop), or null.</summary>
+    /// <param name="block">The block, or null.</param>
+    public void SetSoloBlock(string? block)
+    {
+        if (soloBlock == block) return;
+        soloBlock = block;
+        InvalidateVisual();
+    }
+
+    /// <summary>The person clicks or drags in the waveform of a card: the block plays on its own from that part (0 to 1).</summary>
+    public event Action<GraphNode, double>? BlockScrubbed;
+
+    private string? scrubbing;
+
+    private (GraphNode Node, double Part)? WaveAt(Point screen)
+    {
+        if (zoom < 0.3) return null;
+        Point b = ToBoard(screen);
+        for (int n = graph.Nodes.Count - 1; n >= 0; n--)
+        {
+            GraphNode node = graph.Nodes[n];
+            Point p = Where(node);
+            if (!new Rect(p.X, p.Y, BlockGraph.NodeWidth, node.Height).Contains(b)) continue;
+            if (!node.HasAudio) return null;
+            Rect well = WellRect(node, p);
+            return well.Contains(b) ? (node, Math.Clamp((b.X - well.X) / well.Width, 0, 1)) : null;
+        }
+
+        return null;
+    }
+
+    private static Rect PlayRect(GraphNode node, Point p) =>
+        new(p.X + 10, p.Y + node.Height - BlockGraph.FooterHeight + 6, 30, BlockGraph.FooterHeight - 12);
+
+    private (string Block, string Button)? hoverButton2;
+
+    /// <summary>
+    /// The button of a card under a screen point: "power" (switch the block on or off), "source" (open its text), "avatar" (the llama or the cat comes out or goes
+    /// back) or "play" (play from its part).
+    /// </summary>
+    private (GraphNode Node, string Button)? CardButtonAt(Point screen)
+    {
+        if (zoom < 0.3) return null;
+        Point b = ToBoard(screen);
+        for (int n = graph.Nodes.Count - 1; n >= 0; n--)   // the block drawn last is on top
+        {
+            GraphNode node = graph.Nodes[n];
+            Point p = Where(node);
+            if (!new Rect(p.X, p.Y, BlockGraph.NodeWidth, node.Height).Contains(b)) continue;
+            if (PowerRect(p).Contains(b)) return (node, "power");
+            if (SourceRect(p).Contains(b)) return (node, "source");
+            if (HasAvatar(node.Type) && AvatarRect(p).Contains(b)) return (node, "avatar");
+            if (node.HasAudio && PlayRect(node, p).Contains(b)) return (node, "play");
+            if (buildStates.GetValueOrDefault(node.Name)?.Kind is CardBuildKind.Failed or CardBuildKind.Blocked && LedRect(p).Contains(b)) return (node, "led");
+            return null;
+        }
+
+        return null;
+    }
+
+    /// <summary>The person switches a block on or off with the power ring of its card (the block and whether it is to be on).</summary>
+    public event Action<string, bool>? BlockEnableRequested;
+
+    /// <summary>The person presses the play button of a card: the song plays from the first bar of the block.</summary>
+    public event Action<GraphNode>? BlockPlayRequested;
+
+    /// <summary>The person clicks the red light of a failed card (BL4): the Build Log shows the failed line of that block.</summary>
+    public event Action<GraphNode>? BlockFailureRequested;
+
+    // the light of a card, a little bigger than it is drawn so it can be hit
+    internal static Rect LedRect(Point p) => new(p.X + 6, p.Y + (BlockGraph.HeadHeight / 2) - 8, 16, 16);
+
+    private static void DrawPort(DrawingContext dc, Point c, string type, bool used, bool hot, bool accept)
+    {
+        Ink ink = InkOf(type);
+        double r = hot ? PortRadius + 2.5 : accept ? PortRadius + 1 : PortRadius;
+        if (hot || accept) dc.DrawEllipse(null, ink.Halo, c, r + 2.5, r + 2.5);
+        dc.DrawEllipse(used || hot ? ink.Fill : PortHole, ink.Ring, c, r, r);
+    }
+
+    private void DrawPortTip(DrawingContext dc, Point at, string port, string type, bool output, double dpi)
+    {
+        FormattedText name = Text(port, TipStyle, 220, dpi);
+        FormattedText? kind = type.Length > 0 ? Text(type, TipMutedStyle, 120, dpi) : null;
+        double width = name.WidthIncludingTrailingWhitespace + (kind is null ? 0 : 8 + kind.WidthIncludingTrailingWhitespace) + 20;
+        double height = Math.Max(name.Height, kind?.Height ?? 0) + 6;
+        double x = output ? at.X + (12 * Math.Max(1, zoom)) : at.X - (12 * Math.Max(1, zoom)) - width;
+        x = Math.Clamp(x, 2, Math.Max(2, ActualWidth - width - 2));
+        double y = Math.Clamp(at.Y - (height / 2), 2, Math.Max(2, ActualHeight - height - 2));
+        Ink ink = InkOf(type);
+        dc.DrawRoundedRectangle(ShadowNear, null, new Rect(x + 1, y + 2, width, height), 4, 4);
+        dc.DrawRoundedRectangle(TipFill, OverlayPen, new Rect(x, y, width, height), 4, 4);
+        dc.DrawEllipse(ink.Fill, null, new Point(x + 9, y + (height / 2)), 3.5, 3.5);
+        dc.DrawText(name, new Point(x + 16, y + 3));
+        if (kind is not null) dc.DrawText(kind, new Point(x + 16 + name.WidthIncludingTrailingWhitespace + 8, y + 3));
+    }
+
+    /// <summary>The hint of the "!" badge (screen coordinates of the badge centre): a small amber-marked box under the badge.</summary>
+    private void DrawBadgeHint(DrawingContext dc, Point at, BlockBadge said, double dpi)
+    {
+        FormattedText text = Text(said.Text, TipStyle, 560, dpi);
+        double width = text.WidthIncludingTrailingWhitespace + 24, height = text.Height + 6;
+        double reach = (BadgeRadius + 4) * zoom;
+        double x = Math.Clamp(at.X - (width / 2), 2, Math.Max(2, ActualWidth - width - 2));
+        double y = at.Y + reach;
+        if (y + height > ActualHeight - 2) y = at.Y - reach - height;   // no room below: above the badge
+        y = Math.Clamp(y, 2, Math.Max(2, ActualHeight - height - 2));
+        dc.DrawRoundedRectangle(ShadowNear, null, new Rect(x + 1, y + 2, width, height), 4, 4);
+        dc.DrawRoundedRectangle(TipFill, OverlayPen, new Rect(x, y, width, height), 4, 4);
+        dc.DrawEllipse(BadgeFillOf(said.Severity), null, new Point(x + 9, y + (height / 2)), 3.5, 3.5);
+        dc.DrawText(text, new Point(x + 16, y + 3));
+    }
+
+    /// <summary>Hovers the badge of the first block that is not heard, so its hint is drawn (picture mode only).</summary>
+    public void HoverBadgeForPicture()
+    {
+        hoverBadge = graph.Nodes.Select(n => n.Name).FirstOrDefault(graph.UnconnectedBlocks.Contains);
+        InvalidateVisual();
+    }
+
+    // the badge of a block that is not heard (a graph made without a song has none: information with the plain hint)
+    private BlockBadge Badge(string block) => graph.Badges.GetValueOrDefault(block) ?? new BlockBadge(Ample.Language.Severity.Info, BlockBadges.NotHeard);
+
+    private static Brush BadgeFillOf(Ample.Language.Severity severity) => severity switch
+    {
+        Ample.Language.Severity.Error => BadgeErrorFill,
+        Ample.Language.Severity.Warning => BadgeFill,
+        _ => BadgeInfoFill,
+    };
+
+    private void DrawZoomButtons(DrawingContext dc, double dpi)
+    {
+        (Rect Box, string Act)[] buttons = ZoomButtons();
+        if (buttons.Length == 0) return;
+        Rect all = Rect.Union(buttons[0].Box, buttons[^1].Box);
+        dc.DrawRoundedRectangle(ShadowNear, null, new Rect(all.X + 1, all.Y + 2, all.Width, all.Height), 4, 4);
+        dc.DrawRoundedRectangle(OverlayFill, OverlayPen, all, 4, 4);
+        for (int i = 0; i < buttons.Length; i++)
+        {
+            (Rect box, string act) = buttons[i];
+            if (i == hoverButton || (act == "map" && ShowMiniMap) || (act == "lights" && LightsOn)) dc.DrawRectangle(OverlayHover, null, new Rect(box.X + 1, box.Y + 1, box.Width - 2, box.Height - 2));
+            if (i > 0) dc.DrawRectangle(HeadLine, null, new Rect(box.X, box.Y + 4, 1, box.Height - 8));
+            string label = act switch
+            {
+                "-" or "+" => act,
+                "fit" => "Fit",
+                "map" => "Map",
+                "lights" => "Lights",
+                _ => (zoom * 100).ToString("0", CultureInfo.InvariantCulture) + "%",
+            };
+            FormattedText text = Text(label, TipStyle, box.Width, dpi);
+            dc.DrawText(text, new Point(box.X + ((box.Width - text.WidthIncludingTrailingWhitespace) / 2), box.Y + ((box.Height - text.Height) / 2)));
+        }
+    }
+
+    private (Rect Box, string Act)[] ZoomButtons() => ZoomBar(ActualWidth, ActualHeight);
+
+    /// <summary>The buttons of the zoom bar at the lower right of a board of this size, in the order of the web (Map, Lights, Fit).</summary>
+    internal static (Rect Box, string Act)[] ZoomBar(double width, double height)
+    {
+        if (width < 200 || height < 80) return [];
+        double[] widths = [28, 52, 28, 44, 52, 40];
+        string[] acts = ["-", "100", "+", "map", "lights", "fit"];
+        double h = 24, y = height - 12 - h, x = width - 12 - widths.Sum();
+        (Rect, string)[] result = new (Rect, string)[widths.Length];
+        for (int i = 0; i < widths.Length; i++)
+        {
+            result[i] = (new Rect(x, y, widths[i], h), acts[i]);
+            x += widths[i];
+        }
+
+        return result;
+    }
+
+    private IReadOnlyList<(string Title, IReadOnlyList<string> Members)> groupFrames = [];
+    private IReadOnlyList<string> groupIds = [];
+    private static readonly Brush GroupFill = Frozen(new SolidColorBrush(StudioTheme.Argb(0x22, 0xF0, 0xC8, 0x69)));
+    private static readonly Pen GroupEdge = Frozen(new Pen(new SolidColorBrush(StudioTheme.Argb(0x99, 0xF0, 0xC8, 0x69)), 1.5) { DashStyle = DashStyles.Dash });
+
+    /// <summary>Sets the groups the board shows as a frame with a title around their blocks (view data, never in the song); one redraw.</summary>
+    /// <param name="frames">The title (with its lines) and the blocks of each group.</param>
+    /// <param name="ids">The id of each group (same order), for opening one with a double-click on its title strip; null when the frames cannot be opened.</param>
+    public void SetGroups(IReadOnlyList<(string Title, IReadOnlyList<string> Members)> frames, IReadOnlyList<string>? ids = null)
+    {
+        groupFrames = frames ?? throw new ArgumentNullException(nameof(frames));
+        groupIds = ids ?? [];
+        InvalidateVisual();
+    }
+
+    /// <summary>Gets the group frames as they show (for a test).</summary>
+    public IReadOnlyList<(string Title, IReadOnlyList<string> Members)> GroupFrames => groupFrames;
+
+    /// <summary>Raised when the title strip of a group frame is dragged: the new place of every block of the group (B4; one change for the song, so one Undo).</summary>
+    public event Action<IReadOnlyList<(string Name, double X, double Y)>>? BlocksMoved;
+
+    /// <summary>Raised when the title strip of a group frame is double-clicked: the id of the group (B4).</summary>
+    public event Action<string>? GroupOpened;
+
+    // the frame around the blocks of a group (null when none of them is on the board)
+    private Rect? FrameOf(IReadOnlyList<string> members)
+    {
+        Rect? around = null;
+        foreach (string m in members)
+        {
+            if (!derived.ByName.TryGetValue(m, out GraphNode? n)) continue;
+            Rect card = new(Where(n), new Size(BlockGraph.NodeWidth, n.Height));
+            around = around is { } r ? Rect.Union(r, card) : card;
+        }
+
+        return around is { } box ? new Rect(box.X - 16, box.Y - 40, box.Width + 32, box.Height + 56) : null;
+    }
+
+    // the group whose title strip (the top 36 units of its frame) is at this screen point; -1 when none
+    private int GroupStripAt(Point screen)
+    {
+        Point b = ToBoard(screen);
+        for (int i = groupFrames.Count - 1; i >= 0; i--)
+        {
+            if (FrameOf(groupFrames[i].Members) is { } f && new Rect(f.X, f.Y, f.Width, 36).Contains(b)) return i;
+        }
+
+        return -1;
+    }
+
+    /// <summary>Gets where the title strip of a group frame is on the screen (for a test), or null.</summary>
+    /// <param name="index">The frame, in the order of <see cref="GroupFrames"/>.</param>
+    public Point? GroupStripPoint(int index) =>
+        index >= 0 && index < groupFrames.Count && FrameOf(groupFrames[index].Members) is { } f ? FromBoard(new Point(f.X + 20, f.Y + 18)) : null;
+
+    // a frame around the blocks of each group, with its title above them
+    private void DrawGroupFrames(DrawingContext dc, Dictionary<string, GraphNode> byName, double dpi)
+    {
+        foreach ((string title, IReadOnlyList<string> members) in groupFrames)
+        {
+            if (FrameOf(members) is not { } frame) continue;
+            dc.DrawRoundedRectangle(GroupFill, GroupEdge, frame, 10, 10);
+            // the title sits at the right of the frame: the breadcrumb of the board (song name) is drawn at the top left of the view and would cover it
+            FormattedText label = Text(title, TypeStyle, Math.Max(60, frame.Width - 16), dpi);
+            dc.DrawText(label, new Point(Math.Max(frame.X + 10, frame.Right - label.WidthIncludingTrailingWhitespace - 10), frame.Y + 8));
+        }
+    }
+
+    private bool miniDragging;
+    private MiniFrame? miniFrame;
+    private IReadOnlyList<string> crumbs = [];
+    private readonly List<Rect> crumbBoxes = [];
+    private static readonly Brush MiniBack = Frozen(new SolidColorBrush(StudioTheme.Argb(0xF4, 0x1B, 0x1B, 0x1C)));
+    private static readonly Pen MiniEdge = Frozen(new Pen(new SolidColorBrush(StudioTheme.Rgb(0x3F, 0x3F, 0x46)), 1));
+    private static readonly Brush MiniCard = Frozen(new SolidColorBrush(StudioTheme.Rgb(0x6B, 0x6B, 0x70)));
+    private static readonly Brush MiniChosen = Frozen(new SolidColorBrush(StudioTheme.Rgb(0x4C, 0x9B, 0xFF)));
+    private static readonly Pen MiniLink = Frozen(new Pen(new SolidColorBrush(StudioTheme.Rgb(0x55, 0x55, 0x5A)), 1));
+    private static readonly Pen MiniView = Frozen(new Pen(new SolidColorBrush(StudioTheme.Rgb(0xE0, 0xE0, 0xE0)), 1.5));
+    private static readonly Brush CrumbBack = Frozen(new SolidColorBrush(StudioTheme.Argb(0xD8, 0x25, 0x25, 0x26)));
+
+    /// <summary>Gets or sets whether the boards show their minimap (the Map button of the zoom bar and the setting "Minimap on the board").</summary>
+    public static bool MiniMapOn { get; set; } = true;
+
+    /// <summary>Raised when the person switches the minimap with the Map button (so the setting is kept).</summary>
+    public static event Action<bool>? MiniMapSwitched;
+
+    /// <summary>Gets or sets whether the play lights are on (the Lights button of the zoom bar and the setting "Play lights").</summary>
+    public static bool LightsOn { get; set; } = true;
+
+    /// <summary>Raised when the person switches the play lights with the Lights button (so the setting is kept).</summary>
+    public static event Action<bool>? LightsSwitched;
+
+    /// <summary>Gets or sets whether the minimap shows at the lower right of the board, above the zoom bar (as on the web).</summary>
+    public bool ShowMiniMap
+    {
+        get => MiniMapOn;
+        set
+        {
+            MiniMapOn = value;
+            InvalidateVisual();
+        }
+    }
+
+    /// <summary>Raised when the person clicks a breadcrumb that is not the last one: its index (0 is the song).</summary>
+    public event Action<int>? CrumbClicked;
+
+    /// <summary>Sets the breadcrumb: the song first, then each level the board went into (a group); one redraw.</summary>
+    /// <param name="path">The names, the song first.</param>
+    public void SetCrumbs(IReadOnlyList<string> path)
+    {
+        ArgumentNullException.ThrowIfNull(path);
+        if (crumbs.SequenceEqual(path)) return;
+        crumbs = [.. path];
+        InvalidateVisual();
+    }
+
+    /// <summary>Gets the breadcrumb as it shows (for a test).</summary>
+    public IReadOnlyList<string> Crumbs => crumbs;
+
+    // the minimap box: lower right, right above the zoom bar and as wide as it (as on the web)
+    private Rect? MiniRect()
+    {
+        if (!ShowMiniMap || graph.Nodes.Count == 0 || ActualWidth <= 260 || ActualHeight <= 200 || ZoomButtons() is not { Length: > 0 } bar) return null;
+        Rect all = Rect.Union(bar[0].Box, bar[^1].Box);
+        return new Rect(all.Right - Math.Max(180, all.Width), all.Top - 8 - 120, Math.Max(180, all.Width), 120);
+    }
+
+    private void DrawMiniMap(DrawingContext dc)
+    {
+        miniFrame = null;
+        if (MiniRect() is not { } box) return;
+        Dictionary<string, GraphNode> byName = derived.ByName;
+        miniFrame = MiniMap.Fit(graph.Nodes.Select(n => new Rect(Where(n), new Size(BlockGraph.NodeWidth, n.Height))), box.Width, box.Height);
+        if (miniFrame is not { } f) return;
+        dc.DrawRoundedRectangle(MiniBack, MiniEdge, box, 4, 4);
+        dc.PushClip(new RectangleGeometry(box));
+        dc.PushTransform(new TranslateTransform(box.X, box.Y));
+        foreach (GraphLink link in graph.Links)
+        {
+            if (!byName.TryGetValue(link.From, out GraphNode? a) || !byName.TryGetValue(link.To, out GraphNode? b)) continue;
+            Point pa = Where(a), pb = Where(b);
+            Rect from = f.ToMini(new Rect(pa.X + BlockGraph.NodeWidth, pa.Y + 30, 0, 0)), to = f.ToMini(new Rect(pb.X, pb.Y + 30, 0, 0));
+            dc.DrawLine(MiniLink, from.TopLeft, to.TopLeft);
+        }
+
+        foreach (GraphNode n in graph.Nodes)
+        {
+            dc.DrawRectangle(selected.Contains(n.Name) ? MiniChosen : MiniCard, null, f.ToMini(new Rect(Where(n), new Size(BlockGraph.NodeWidth, n.Height))));
+        }
+
+        dc.DrawRectangle(null, MiniView, f.ToMini(MiniMap.Visible(panX, panY, zoom, ActualWidth, ActualHeight)));
+        dc.Pop();
+        dc.Pop();
+    }
+
+    // a press or drag on the minimap: the view centres on the board point under the mouse
+    private void CentreFromMini(Point screen)
+    {
+        if (MiniRect() is not { } box || miniFrame is not { } f) return;
+        Point inside = new(Math.Clamp(screen.X, box.Left, box.Right) - box.X, Math.Clamp(screen.Y, box.Top, box.Bottom) - box.Y);
+        (panX, panY) = MiniMap.CentreOn(f.ToBoard(inside), zoom, ActualWidth, ActualHeight);
+        InvalidateVisual();
+    }
+
+    // the breadcrumb in the upper-left corner: the song, then each level, with › between; the last one is where the board is
+    private void DrawCrumbs(DrawingContext dc, double dpi)
+    {
+        crumbBoxes.Clear();
+        if (crumbs.Count == 0) return;
+        double x = 10;
+        for (int i = 0; i < crumbs.Count; i++)
+        {
+            if (i > 0)
+            {
+                FormattedText sep = Text("›", TypeStyle, 20, dpi);
+                dc.DrawText(sep, new Point(x, 12));
+                x += sep.WidthIncludingTrailingWhitespace + 4;
+            }
+
+            // a crumb has 330 wide (half more than it had); a longer name is drawn smaller so it shows whole, down to 60 %, and only then ends in "…"
+            int style = i == crumbs.Count - 1 ? TitleStyle : TypeStyle;
+            FormattedText full = Text(crumbs[i], style, 4000, dpi);
+            double scale = CrumbScale(full.WidthIncludingTrailingWhitespace);
+            FormattedText name = full.WidthIncludingTrailingWhitespace * scale <= CrumbRoom + 0.5 ? full : Text(crumbs[i], style, CrumbRoom / MinCrumbScale, dpi);
+            Rect pill = new(x, 8, (name.WidthIncludingTrailingWhitespace * scale) + 14, 22);
+            dc.DrawRoundedRectangle(CrumbBack, MiniEdge, pill, 4, 4);
+            if (scale < 1) dc.PushTransform(new ScaleTransform(scale, scale, x + 7, 8 + 11));
+            dc.DrawText(name, new Point(x + 7, 8 + ((22 - name.Height) / 2)));
+            if (scale < 1) dc.Pop();
+            crumbBoxes.Add(pill);
+            x = pill.Right + 4;
+        }
+    }
+
+    // the room of one crumb (the song title and each level), and how small a long name may be drawn before it is cut with "…"
+    internal const double CrumbRoom = 330, MinCrumbScale = 0.6;
+
+    /// <summary>How much smaller a crumb of this natural width is drawn: 1 when it fits, else just small enough to fit, never below <see cref="MinCrumbScale"/>.</summary>
+    internal static double CrumbScale(double naturalWidth) => Math.Clamp(CrumbRoom / Math.Max(1, naturalWidth), MinCrumbScale, 1);
+
+    private int CrumbAt(Point screen) => crumbBoxes.FindIndex(r => r.Contains(screen));
+
+    /// <summary>The tooltip of a button of the zoom bar.</summary>
+    internal static string ZoomTip(string act) => act switch
+    {
+        "-" => "Zoom out",
+        "+" => "Zoom in",
+        "fit" => "Fit the board (F)",
+        "map" => "Mini map",
+        "lights" => "Play lights",
+        _ => "Zoom to 100%",
+    };
+
+    private ToolTip? zoomTip;
+    private DispatcherTimer? zoomTipDelay;
+    private int zoomTipButton = -1;
+
+    /// <summary>Gets the tooltip of the zoom bar while it is open (for a test).</summary>
+    internal ToolTip? OpenZoomTip => zoomTip is { IsOpen: true } open ? open : null;
+
+    // the bar is drawn, so no element carries a tooltip: the hover on a button opens one after the hover time, placed by the shared rule
+    // (TipPlacement: never over the button; the bar is at the bottom, so it goes above), and a move off the button closes it
+    private void ShowZoomTip(int button)
+    {
+        zoomTipButton = button;
+        zoomTipDelay?.Stop();
+        if (zoomTip is { IsOpen: true }) zoomTip.IsOpen = false;
+        if (button < 0) return;
+        if (zoomTipDelay is null)
+        {
+            zoomTipDelay = new DispatcherTimer(DispatcherPriority.Normal, Dispatcher) { Interval = TimeSpan.FromMilliseconds(ToolTipService.GetInitialShowDelay(this)) };
+            zoomTipDelay.Tick += (_, _) => OpenZoomTipNow();
+        }
+
+        zoomTipDelay.Start();
+    }
+
+    private void OpenZoomTipNow()
+    {
+        zoomTipDelay?.Stop();
+        (Rect Box, string Act)[] buttons = ZoomButtons();
+        if (zoomTipButton < 0 || zoomTipButton >= buttons.Length || PresentationSource.FromVisual(this) is null) return;
+        (Rect box, string act) = buttons[zoomTipButton];
+        zoomTip ??= new ToolTip { Placement = PlacementMode.Relative, PlacementTarget = this };
+        zoomTip.Content = ZoomTip(act);
+        zoomTip.Measure(new Size(double.PositiveInfinity, double.PositiveInfinity));
+        Size want = zoomTip.DesiredSize;   // before its first opening a tip may not measure: a safe size keeps it off the button
+        if (want.Height < 1) want = new Size(Math.Max(want.Width, 7 * ZoomTip(act).Length + 16), 26);
+        TipBox token = new(box.Left, box.Top, box.Right, box.Bottom);
+        TipPlace place = TipCallers.ZoomBar(want.Width, want.Height, box.Top, box.Bottom, token, new TipBox(0, 0, ActualWidth, ActualHeight));
+        zoomTip.HorizontalOffset = place.Left;
+        zoomTip.VerticalOffset = place.Top;
+        zoomTip.IsOpen = true;
+    }
+
+    private int ZoomButtonAt(Point screen)
+    {
+        (Rect Box, string Act)[] buttons = ZoomButtons();
+        for (int i = 0; i < buttons.Length; i++) if (buttons[i].Box.Contains(screen)) return i;
+        return -1;
+    }
+
+    private void RunZoomButton(int index)
+    {
+        (Rect Box, string Act)[] buttons = ZoomButtons();
+        if (index < 0 || index >= buttons.Length) return;
+        RunZoomAct(buttons[index].Act);
+    }
+
+    /// <summary>Runs a button of the zoom bar by its act.</summary>
+    internal void RunZoomAct(string act)
+    {
+        Point centre = new(ActualWidth / 2, ActualHeight / 2);
+        switch (act)
+        {
+            case "-": ZoomTo(zoom / 1.25, centre); break;
+            case "+": ZoomTo(zoom * 1.25, centre); break;
+            case "fit": Fit(); break;
+            case "map":
+                ShowMiniMap = !ShowMiniMap;
+                MiniMapSwitched?.Invoke(ShowMiniMap);
+                break;
+            case "lights":
+                LightsOn = !LightsOn;
+                InvalidateVisual();
+                LightsSwitched?.Invoke(LightsOn);
+                break;
+            default: ZoomTo(1, centre); break;
+        }
+    }
+
+    /// <summary>Shows the board at a zoom with its first blocks at the top left (for a picture).</summary>
+    /// <param name="next">The zoom.</param>
+    public void ShowAtZoom(double next)
+    {
+        if (graph.Nodes.Count == 0) return;
+        zoom = Math.Clamp(next, 0.2, 3);
+        panX = 20 - (graph.Nodes.Min(n => Where(n).X) * zoom);
+        panY = 20 - (graph.Nodes.Min(n => Where(n).Y) * zoom);
+        InvalidateVisual();
+    }
+
+    private void ZoomTo(double next, Point at)
+    {
+        next = Math.Clamp(next, ZoomLimits.Min, ZoomLimits.Max);
+        panX = at.X - ((at.X - panX) * next / zoom);
+        panY = at.Y - ((at.Y - panY) * next / zoom);
+        zoom = next;
+        InvalidateVisual();
+    }
+
+    /// <inheritdoc/>
+    protected override void OnMouseWheel(MouseWheelEventArgs e)
+    {
+        ZoomTo(zoom * Math.Exp(e.Delta * 0.0015), e.GetPosition(this));
+        e.Handled = true;
+    }
+
+    /// <inheritdoc/>
+    protected override void OnMouseDown(MouseButtonEventArgs e)
+    {
+        Focus();
+        keyboardUsed = false;   // a click hides the focus ring until the next key
+        hoverBadge = null;   // the hint does not follow a drag
+        Point at = e.GetPosition(this);
+        ModifierKeys mods = Keyboard.Modifiers;
+        bool ctrl = (mods & ModifierKeys.Control) != 0, shift = (mods & ModifierKeys.Shift) != 0;
+
+        if (e.ChangedButton == MouseButton.Left && CrumbAt(at) is var crumb and >= 0)
+        {
+            if (crumb < crumbs.Count - 1) CrumbClicked?.Invoke(crumb);   // the last crumb is where the board is
+            e.Handled = true;
+            return;
+        }
+
+        if (e.ChangedButton == MouseButton.Left && MiniRect() is { } miniBox && miniBox.Contains(at) && miniFrame is not null)
+        {
+            miniDragging = true;   // a press on the minimap centres the view there, a drag follows
+            CaptureMouse();
+            CentreFromMini(at);
+            e.Handled = true;
+            return;
+        }
+
+        if (e.ChangedButton == MouseButton.Left && ZoomButtonAt(at) is var button and >= 0)
+        {
+            RunZoomButton(button);
+            e.Handled = true;
+            return;
+        }
+
+        if (e.ChangedButton == MouseButton.Left && WaveAt(at) is { } wave)
+        {
+            ChooseBlock(wave.Node.Name);
+            scrubbing = wave.Node.Name;   // a drag in the waveform keeps scrubbing
+            CaptureMouse();
+            BlockScrubbed?.Invoke(wave.Node, wave.Part);
+            e.Handled = true;
+            return;
+        }
+
+        if (e.ChangedButton == MouseButton.Left && e.ClickCount == 1 && DialAt(at) is { } dial)
+        {
+            ChooseBlock(dial.Node.Name);
+            dialTurn = (dial.Node.Name, dial.Index, at.Y, dial.Item.Part, dial.Item.Part);
+            CaptureMouse();
+            e.Handled = true;
+            return;
+        }
+
+        if (e.ChangedButton == MouseButton.Left && CardButtonAt(at) is { } pressed)
+        {
+            ChooseBlock(pressed.Node.Name);
+            if (pressed.Button == "power") BlockEnableRequested?.Invoke(pressed.Node.Name, !pressed.Node.Enabled);
+            else if (pressed.Button == "source") BlockOpened?.Invoke(pressed.Node);
+            else if (pressed.Button == "avatar") BlockAvatarRequested?.Invoke(pressed.Node.Name);
+            else if (pressed.Button == "led") BlockFailureRequested?.Invoke(pressed.Node);
+            else BlockPlayRequested?.Invoke(pressed.Node);
+            e.Handled = true;
+            return;
+        }
+
+        if (e.ChangedButton == MouseButton.Left && OutputHit(at) is { } output)
+        {
+            linking = (output.Block, output.Port, at);
+            linkFromInput = false;
+            CaptureMouse();
+            InvalidateVisual();
+            e.Handled = true;
+            return;
+        }
+
+        // a link can be drawn from either end: dragging from an input port to an output port makes the same link
+        if (e.ChangedButton == MouseButton.Left && InputHit(at) is { } inputPort)
+        {
+            linking = (inputPort.Block, inputPort.Port, at);
+            linkFromInput = true;
+            CaptureMouse();
+            InvalidateVisual();
+            e.Handled = true;
+            return;
+        }
+
+        if (e.ChangedButton == MouseButton.Middle)
+        {
+            panFrom = at;
+        }
+        else if (e.ChangedButton == MouseButton.Right)
+        {
+            rightDown = at;
+            panFrom = at;
+        }
+        else if (e.ChangedButton == MouseButton.Left && HitTest(at) is null && GroupStripAt(at) is var strip and >= 0)
+        {
+            // B4: the title strip of a group frame takes the whole group along (a double-click goes inside)
+            if (e.ClickCount == 2 && strip < groupIds.Count)
+            {
+                GroupOpened?.Invoke(groupIds[strip]);
+                e.Handled = true;
+                return;
+            }
+
+            List<string> members = [.. groupFrames[strip].Members.Where(derived.ByName.ContainsKey)];
+            SelectedLink = null;
+            selected.Clear();
+            selected.UnionWith(members);
+            Select(members.FirstOrDefault());
+            Dictionary<string, Point> starts = new(StringComparer.Ordinal);
+            foreach (string m in members.Where(m => !pins.Contains(m))) starts[m] = Where(derived.ByName[m]);
+            if (starts.Count > 0) dragging = new DragState(ToBoard(at), at, starts.Keys.First(), starts) { Group = true };
+        }
+        else if (e.ChangedButton == MouseButton.Left && HitTest(at) is { } hit)
+        {
+            if (e.ClickCount == 2)
+            {
+                BlockOpened?.Invoke(hit);
+                e.Handled = true;
+                return;
+            }
+
+            SelectedLink = null;
+            if (ctrl && selected.Contains(hit.Name))
+            {
+                selected.Remove(hit.Name);   // Ctrl+click toggles off, no drag
+                if (SelectedBlock == hit.Name) Select(selected.FirstOrDefault());
+                InvalidateVisual();
+                e.Handled = true;
+                return;
+            }
+
+            if (!ctrl && !shift && !selected.Contains(hit.Name)) selected.Clear();
+            selected.Add(hit.Name);
+            Select(hit.Name);
+            Dictionary<string, Point> starts = new(StringComparer.Ordinal);
+            foreach (GraphNode node in graph.Nodes.Where(n => selected.Contains(n.Name) && !pins.Contains(n.Name))) starts[node.Name] = Where(node);   // a pinned block stays
+            dragging = new DragState(ToBoard(at), at, hit.Name, starts) { Additive = ctrl || shift };
+        }
+        else if (e.ChangedButton == MouseButton.Left && LinkHit(at) is { } link)
+        {
+            selected.Clear();
+            Select(null);
+            SelectedLink = link;
+        }
+        else if (e.ChangedButton == MouseButton.Left)
+        {
+            SelectedLink = null;
+            bool add = ctrl || shift;
+            if (!add)
+            {
+                selected.Clear();
+                Select(null);
+            }
+
+            if (WebControls && !shift) panFrom = at;   // the web scheme: the empty board is dragged along, Shift draws the rectangle
+            else marquee = (at, at, new HashSet<string>(selected, StringComparer.Ordinal));
+        }
+        else
+        {
+            return;
+        }
+
+        CaptureMouse();
+        InvalidateVisual();
+        e.Handled = true;
+    }
+
+    /// <inheritdoc/>
+    protected override void OnMouseMove(MouseEventArgs e)
+    {
+        if (dialTurn is { } turn)
+        {
+            double part = Math.Clamp(turn.StartPart + ((turn.StartY - e.GetPosition(this).Y) / 150), 0, 1);
+            dialTurn = turn with { Part = part };
+            InvalidateVisual();
+            return;
+        }
+
+        if (miniDragging)
+        {
+            CentreFromMini(e.GetPosition(this));
+            return;
+        }
+
+        if (scrubbing is { } scrubbed && derived.ByName.TryGetValue(scrubbed, out GraphNode? scrubNode))
+        {
+            Point b = ToBoard(e.GetPosition(this));
+            Rect well = WellRect(scrubNode, Where(scrubNode));
+            BlockScrubbed?.Invoke(scrubNode, Math.Clamp((b.X - well.X) / well.Width, 0, 1));
+            return;
+        }
+
+        Point at = e.GetPosition(this);
+        if (linking is { } draft)
+        {
+            linking = draft with { Mouse = at };
+            hoverPort = linkFromInput
+                ? OutputHit(at) is { } outputPort ? (outputPort.Block, outputPort.Port, true) : null
+                : InputHit(at) is { } input ? (input.Block, input.Port, false) : null;
+            hoverBlock = HitTest(at)?.Name;
+            InvalidateVisual();
+        }
+        else if (dragging is { } d)
+        {
+            DragTo(d, at);
+        }
+        else if (marquee is { } m)
+        {
+            marquee = m with { To = at };
+            Rect band = new(ToBoard(m.From), ToBoard(at));
+            selected.Clear();
+            selected.UnionWith(m.Before);
+            foreach (GraphNode node in graph.Nodes)
+            {
+                if (band.IntersectsWith(new Rect(Where(node), new Size(BlockGraph.NodeWidth, node.Height)))) selected.Add(node.Name);
+            }
+
+            InvalidateVisual();
+        }
+        else if (panFrom is { } from)
+        {
+            panX += at.X - from.X;
+            panY += at.Y - from.Y;
+            panFrom = at;
+            InvalidateVisual();
+        }
+        else
+        {
+            UpdateHover(at);
+        }
+    }
+
+    /// <summary>For a test: drags a card with the mouse path of the board (no real input), from a point of the view to another, without letting go.</summary>
+    /// <param name="block">The block whose card is grabbed.</param>
+    /// <param name="from">Where it is grabbed, in the view.</param>
+    /// <param name="to">Where the mouse is now, in the view.</param>
+    internal void DragCardForTest(string block, Point from, Point to)
+    {
+        GraphNode node = graph.Nodes.First(n => n.Name == block);
+        DragState d = new(ToBoard(from), from, block, new Dictionary<string, Point>(StringComparer.Ordinal) { [block] = Where(node) });
+        DragTo(d, to);
+    }
+
+    /// <summary>Moves the dragged blocks with the mouse: the grabbed block snaps to the grid (unless Alt is held) and the others keep their distance to it.</summary>
+    private void DragTo(DragState d, Point at)
+    {
+        if (!d.Started && (Math.Abs(at.X - d.Screen.X) > 3 || Math.Abs(at.Y - d.Screen.Y) > 3)) d.Started = true;
+        if (!d.Started || !d.Starts.TryGetValue(d.Primary, out Point start)) return;
+        Point now = ToBoard(at);
+        double nx = start.X + (now.X - d.Grab.X), ny = start.Y + (now.Y - d.Grab.Y);
+        if ((Keyboard.Modifiers & ModifierKeys.Alt) == 0)
+        {
+            nx = Math.Round(nx / GridStep) * GridStep;
+            ny = Math.Round(ny / GridStep) * GridStep;
+        }
+
+        double dx = nx - start.X, dy = ny - start.Y;
+        foreach (KeyValuePair<string, Point> s in d.Starts) moved[s.Key] = new Point(s.Value.X + dx, s.Value.Y + dy);
+        InvalidateVisual();
+    }
+
+    /// <inheritdoc/>
+    protected override void OnKeyUp(KeyEventArgs e)
+    {
+        base.OnKeyUp(e);
+        if (dragging is { } d && e.Key == Key.System && e.SystemKey is Key.LeftAlt or Key.RightAlt)
+        {
+            DragTo(d, Mouse.GetPosition(this));   // Alt let go mid-drag: the blocks snap again
+            e.Handled = true;                      // and the menu bar does not take the keyboard
+        }
+    }
+
+    /// <inheritdoc/>
+    protected override void OnMouseUp(MouseButtonEventArgs e)
+    {
+        if (dialTurn is { } turned)
+        {
+            dialTurn = null;
+            ReleaseMouseCapture();
+            if (Math.Abs(turned.Part - turned.StartPart) > 0.0001 && derived.ByName.TryGetValue(turned.Block, out GraphNode? node)
+                && CardFace?.Invoke(node) is { } face && turned.Index < face.Count)
+            {
+                CardDialChanged?.Invoke(turned.Block, face[turned.Index].Property, Serendipity.CardFace.ValueAt(face[turned.Index], turned.Part));
+            }
+
+            InvalidateVisual();
+            e.Handled = true;
+            return;
+        }
+
+        if (miniDragging)
+        {
+            miniDragging = false;
+            ReleaseMouseCapture();
+            e.Handled = true;
+            return;
+        }
+
+        if (scrubbing is not null)
+        {
+            scrubbing = null;
+            ReleaseMouseCapture();
+            e.Handled = true;
+            return;
+        }
+
+        Point at = e.GetPosition(this);
+        (string Block, string Output, Point Mouse)? draft = linking;
+        DragState? drag = dragging;
+        (Point From, Point To, HashSet<string> Before)? band = marquee;
+        Point? right = e.ChangedButton == MouseButton.Right ? rightDown : null;
+        linking = null;
+        dragging = null;
+        marquee = null;
+        panFrom = null;
+        rightDown = null;
+        ReleaseMouseCapture();
+
+        if (draft is { } d)
+        {
+            hoverPort = null;
+            if (linkFromInput)
+            {
+                // started at an input port: it ends at an output port of another block, and the link goes from there to the input
+                if (OutputHit(at) is { } source && source.Block != d.Block) LinkRequested?.Invoke(new GraphLink(source.Block, source.Port, d.Block, d.Output));
+            }
+            else if (InputHit(at) is { } input && input.Block != d.Block)
+            {
+                LinkRequested?.Invoke(new GraphLink(d.Block, d.Output, input.Block, input.Port));
+            }
+        }
+        else if (drag is { Started: true })
+        {
+            List<(string Name, Point Place)> changes = [];
+            foreach (KeyValuePair<string, Point> s in drag.Starts)
+            {
+                if (moved.TryGetValue(s.Key, out Point place) && (Math.Abs(place.X - s.Value.X) > 0.5 || Math.Abs(place.Y - s.Value.Y) > 0.5))
+                {
+                    changes.Add((s.Key, place));
+                }
+            }
+
+            if (drag.Group) BlocksMoved?.Invoke([.. changes.Select(c => (c.Name, c.Place.X, c.Place.Y))]);
+            else foreach ((string name, Point place) in changes) BlockMoved?.Invoke(name, place.X, place.Y);
+        }
+        else if (drag is { Started: false, Additive: false } && selected.Count > 1)
+        {
+            // a plain click (no drag) on one of several selected blocks keeps only that block
+            selected.Clear();
+            selected.Add(drag.Primary);
+            Select(drag.Primary);
+        }
+        else if (band is not null)
+        {
+            Select(SelectedBlock is not null && selected.Contains(SelectedBlock) ? SelectedBlock : selected.FirstOrDefault());
+        }
+        else if (right is { } down && Math.Abs(at.X - down.X) < 4 && Math.Abs(at.Y - down.Y) < 4)
+        {
+            OpenContextMenu(down);
+        }
+
+        UpdateHover(at);
+        InvalidateVisual();
+    }
+
+    /// <inheritdoc/>
+    protected override void OnLostMouseCapture(MouseEventArgs e)
+    {
+        base.OnLostMouseCapture(e);
+        if (dialTurn is not null)
+        {
+            dialTurn = null;   // taken away mid-turn: the dial goes back, nothing is written
+            InvalidateVisual();
+        }
+
+        if (linking is null && dragging is null && marquee is null && panFrom is null) return;   // a normal release (state already cleared)
+        if (dragging is not null) moved = [];   // capture taken away mid-drag: the blocks go back
+        linking = null;
+        dragging = null;
+        marquee = null;
+        panFrom = null;
+        rightDown = null;
+        InvalidateVisual();
+    }
+
+    /// <inheritdoc/>
+    protected override void OnMouseLeave(MouseEventArgs e)
+    {
+        base.OnMouseLeave(e);
+        if (IsMouseCaptured) return;
+        if (hoverBlock is null && hoverPort is null && hoverButton < 0 && hoverBadge is null) return;
+        hoverBlock = null;
+        hoverPort = null;
+        hoverBadge = null;
+        hoverButton = -1;
+        ShowZoomTip(-1);
+        Cursor = null;
+        InvalidateVisual();
+    }
+
+    /// <inheritdoc/>
+    protected override void OnKeyDown(KeyEventArgs e)
+    {
+        if (dialTurn is not null && e.Key == Key.Escape)
+        {
+            dialTurn = null;
+            ReleaseMouseCapture();
+            InvalidateVisual();
+            e.Handled = true;
+            return;
+        }
+
+        ModifierKeys mods = Keyboard.Modifiers;
+        Point centre = new(ActualWidth / 2, ActualHeight / 2);
+        if (dragging is { } drag && e.Key == Key.System && e.SystemKey is Key.LeftAlt or Key.RightAlt)
+        {
+            DragTo(drag, Mouse.GetPosition(this));   // Alt pressed mid-drag: free placement at once
+            e.Handled = true;
+        }
+        else if (KeyboardSelect(e.Key, mods))
+        {
+            keyboardUsed = true;
+            e.Handled = true;
+        }
+        else if (e.Key == Key.F && mods == ModifierKeys.None) { Fit(); e.Handled = true; }
+        else if (e.Key == Key.F2 && mods == ModifierKeys.None && SelectedBlock is { } renamed) { RequestRename(renamed); e.Handled = true; }
+        else if (e.Key == Key.A && mods == ModifierKeys.Control) { SelectAll(); e.Handled = true; }
+        else if (e.Key is Key.OemPlus or Key.Add) { ZoomTo(zoom * 1.25, centre); e.Handled = true; }
+        else if (e.Key is Key.OemMinus or Key.Subtract) { ZoomTo(zoom / 1.25, centre); e.Handled = true; }
+        else if (e.Key is Key.D0 or Key.NumPad0) { ZoomTo(1, centre); e.Handled = true; }
+        else if (e.Key == Key.Escape)
+        {
+            if (linking is not null || marquee is not null || dragging is not null)
+            {
+                if (dragging is not null) moved = [];
+                linking = null;
+                marquee = null;
+                dragging = null;
+                ReleaseMouseCapture();
+            }
+            else
+            {
+                selected.Clear();
+                Select(null);
+                SelectedLink = null;
+            }
+
+            InvalidateVisual();
+            e.Handled = true;
+        }
+        else if (e.Key is Key.Delete or Key.Back && SelectedLink is { } link) { LinkRemoveRequested?.Invoke(link); e.Handled = true; }
+        else if (e.Key is Key.Delete or Key.Back && selected.Count > 0) { RemoveSelected(); e.Handled = true; }
+        else if (e.Key is Key.Delete or Key.Back && SelectedBlock is { } chosen) { BlockRemoveRequested?.Invoke(chosen); e.Handled = true; }
+    }
+
+    private void SelectAll()
+    {
+        selected.Clear();
+        selected.UnionWith(graph.Nodes.Select(n => n.Name));
+        SelectedLink = null;
+        Select(SelectedBlock is not null && selected.Contains(SelectedBlock) ? SelectedBlock : selected.FirstOrDefault());
+        InvalidateVisual();
+    }
+
+    /// <summary>Asks to remove every selected block, the ones that read from another selected block first (a block that is read from is refused).</summary>
+    private void RemoveSelected()
+    {
+        List<string> left = [.. graph.Nodes.Select(n => n.Name).Where(selected.Contains)];
+        List<string> order = [];
+        while (left.Count > 0)
+        {
+            string next = left.FirstOrDefault(n => !graph.Links.Any(l => l.From == n && l.To != n && left.Contains(l.To))) ?? left[0];
+            order.Add(next);
+            left.Remove(next);
+        }
+
+        foreach (string name in order) BlockRemoveRequested?.Invoke(name);
+    }
+
+    /// <summary>The hover of the pointer at a point of the board (the mouse move of the board runs it).</summary>
+    internal void UpdateHover(Point at)
+    {
+        int button = ZoomButtonAt(at);
+        (string Block, string Port, bool Output)? port = null;
+        string? block = null, badge = null;
+        if (button < 0)
+        {
+            port = PortHit(at, outputs: true, inputs: true);
+            block = HitTest(at)?.Name;
+            if (port is null && BadgeHit(at) is { } b && b == block) badge = b;   // a badge under another block does not count
+        }
+
+        (string Block, string Button)? card = button < 0 && port is null && CardButtonAt(at) is { } c ? (c.Node.Name, c.Button) : null;
+        if (button == hoverButton && block == hoverBlock && port == hoverPort && badge == hoverBadge && card == hoverButton2) return;
+        if (button != hoverButton) ShowZoomTip(button);
+        hoverButton = button;
+        hoverBlock = block;
+        hoverPort = port;
+        hoverBadge = badge;
+        hoverButton2 = card;
+        Cursor = button >= 0 || card is not null || port is { Output: true } ? Cursors.Hand : null;
+        InvalidateVisual();
+    }
+
+    /// <summary>The person asks Koda about the block of the context menu (it is selected).</summary>
+    public event Action? AskKodaRequested;
+
+    /// <summary>Gets or sets what the menu of a collapsed group card holds (B4: expand, open, rename, ungroup).</summary>
+    public Func<GraphNode, IEnumerable<(string Header, string Gesture, Action Run)>>? GroupCardItems { get; set; }
+
+    private void OpenContextMenu(Point at)
+    {
+        if (HitTest(at) is { } node)
+        {
+            if (!selected.Contains(node.Name))
+            {
+                selected.Clear();
+                selected.Add(node.Name);
+            }
+
+            SelectedLink = null;
+            Select(node.Name);
+            InvalidateVisual();
+            if (node.Type == BlockGraph.GroupCardType)
+            {
+                ShowMenu([.. GroupCardItems?.Invoke(node) ?? []]);   // B4: a collapsed group has its own menu, no block commands
+                return;
+            }
+
+            int count = selected.Count;
+            (string Header, string Gesture, Action Run)[] items =
+            [
+                ("Open source", "Double-click", () => BlockOpened?.Invoke(node)),
+                ("Rename", "F2", () => RequestRename(node.Name)),
+                (count > 1 ? $"Duplicate {count} blocks" : "Duplicate", KeyMap.KeysOf(null, "board-duplicate"), () => BoardCommandRequested?.Invoke("board-duplicate")),
+                ("Copy", KeyMap.KeysOf(null, "board-copy"), () => BoardCommandRequested?.Invoke("board-copy")),
+                ("Cut", KeyMap.KeysOf(null, "board-cut"), () => BoardCommandRequested?.Invoke("board-cut")),
+                ("Delete and disconnect", KeyMap.KeysOf(null, "board-delete-disconnect"), () => BoardCommandRequested?.Invoke("board-delete-disconnect")),
+                ("Save selection as template…", string.Empty, () => BoardCommandRequested?.Invoke("board-save-template")),
+                ("Show all controls in a window", KeyMap.KeysOf(null, "board-controls-window"), () => BoardCommandRequested?.Invoke("board-controls-window")),
+                ("Ask Koda about this block", string.Empty, () => AskKodaRequested?.Invoke()),
+                (count > 1 ? $"Delete {count} blocks" : "Delete", "Del", () =>
+                {
+                    if (count > 1) RemoveSelected();
+                    else BlockRemoveRequested?.Invoke(node.Name);
+                }),
+                .. PinAndArrangeItems(),
+                .. MoreBlockItems?.Invoke(node) ?? [],
+            ];
+            ShowMenu(items);
+        }
+        else if (LinkHit(at) is { } link)
+        {
+            selected.Clear();
+            Select(null);
+            SelectedLink = link;
+            InvalidateVisual();
+            ShowMenu(("Delete link", "Del", () => LinkRemoveRequested?.Invoke(link)));
+        }
+        else
+        {
+            Point centre = new(ActualWidth / 2, ActualHeight / 2);
+            ShowMenu(
+                ("Paste", KeyMap.KeysOf(null, "board-paste"), () => BoardCommandRequested?.Invoke("board-paste")),
+                ("Fit to view", "F", Fit),
+                ("Zoom to 100%", "0", () => ZoomTo(1, centre)),
+                ("Select all", "Ctrl+A", SelectAll));
+        }
+    }
+
+    private readonly HashSet<string> pins = new(StringComparer.Ordinal);
+    private static readonly Brush FuseLiveFill = Frozen(new SolidColorBrush(StudioTheme.Argb(0xCC, 0x2D, 0xE2, 0xFF)));
+    private static readonly Brush FuseApproxFill = Frozen(new SolidColorBrush(StudioTheme.Argb(0xCC, 0xFF, 0xB0, 0x2D)));
+    private static readonly Brush FuseTakeFill = Frozen(new SolidColorBrush(StudioTheme.Argb(0x99, 0x55, 0x55, 0x66)));
+    private static readonly Brush FuseRenderFill = Frozen(new SolidColorBrush(StudioTheme.Argb(0xCC, 0x9B, 0x6B, 0xFF)));
+    private static readonly Brush FuseStaleFill = Frozen(new SolidColorBrush(StudioTheme.Argb(0xCC, 0xB0, 0x5A, 0x3A)));
+
+    /// <summary>The word of the Fuse badge of a block (W64): LIVE, APPROX, TAKE, RENDER or STALE.</summary>
+    /// <param name="kind">The Fuse state.</param>
+    /// <returns>The word.</returns>
+    internal static string FuseBadge(FuseKind kind) => kind switch
+    {
+        FuseKind.Realtime => "LIVE",
+        FuseKind.Approximation => "APPROX",
+        FuseKind.Rendering => "RENDER",
+        FuseKind.Stale => "STALE",
+        _ => "TAKE",
+    };
+    private IReadOnlyDictionary<string, FuseKind> fuseStates = new Dictionary<string, FuseKind>();
+    private IReadOnlyDictionary<string, CardBuildState> buildStates = new Dictionary<string, CardBuildState>();
+
+    /// <summary>Tells the board the build state of the cards (a snapshot; one redraw).</summary>
+    /// <param name="states">The state of each block that has one.</param>
+    public void SetFuseStates(IReadOnlyDictionary<string, FuseKind> states)
+    {
+        fuseStates = states ?? throw new ArgumentNullException(nameof(states));
+        InvalidateVisual();
+    }
+
+    /// <summary>Gets the Fuse state shown on the card of a block (W64; a test and a picture).</summary>
+    /// <param name="block">The block.</param>
+    /// <returns>The state, or null when the block is not in the Fuse playback.</returns>
+    public FuseKind? FuseStateOf(string block) => fuseStates.TryGetValue(block, out FuseKind k) ? k : null;
+
+    /// <summary>Shows the build state of every card.</summary>
+    /// <param name="states">The states by block.</param>
+    public void SetBuildStates(IReadOnlyDictionary<string, CardBuildState> states)
+    {
+        buildStates = states ?? throw new ArgumentNullException(nameof(states));
+        InvalidateVisual();
+    }
+
+    /// <summary>Gets the build state shown on the card of a block (for a test and a picture).</summary>
+    /// <param name="block">The block.</param>
+    /// <returns>The state, or null.</returns>
+    public CardBuildState? BuildStateOf(string block) => buildStates.GetValueOrDefault(block);
+
+    /// <summary>Tells the board which blocks are pinned (read from the view block of the song): they cannot be dragged and show a pin.</summary>
+    /// <param name="names">The pinned blocks.</param>
+    public void SetPins(IReadOnlySet<string> names)
+    {
+        ArgumentNullException.ThrowIfNull(names);
+        if (pins.SetEquals(names)) return;
+        pins.Clear();
+        pins.UnionWith(names);
+        InvalidateVisual();
+    }
+
+    /// <summary>Gets or sets the items the document adds to the right-click menu of a block (bake, clock values); the board shows them after its own.</summary>
+    public Func<GraphNode, IEnumerable<(string Header, string Gesture, Action Run)>>? MoreBlockItems { get; set; }
+
+    /// <summary>The person pins or unpins blocks (the blocks and whether they are to be pinned).</summary>
+    public event Action<IReadOnlyList<string>, bool>? PinRequested;
+
+    /// <summary>The person asks Auto format for the selected blocks.</summary>
+    public event Action<IReadOnlyList<string>>? ArrangeRequested;
+
+    /// <summary>The links of the board for Auto format.</summary>
+    /// <returns>(from, to).</returns>
+    public IReadOnlyList<(string From, string To)> ArrangeLinks() => [.. graph.Links.Select(l => (l.From, l.To))];
+
+    /// <summary>The blocks of the board with their place and size, for Auto format (the master is marked to end in the last column).</summary>
+    /// <returns>The blocks.</returns>
+    public IReadOnlyList<ArrangeNode> ArrangeNodes() =>
+        [.. graph.Nodes.Select(n => new ArrangeNode(n.Name, Where(n).X, Where(n).Y, BlockGraph.NodeWidth, n.Height, n.Type == "master"))];
+
+    // the pin items of the menu of the selected blocks, and Auto format for two or more
+    private IEnumerable<(string Header, string Gesture, Action Run)> PinAndArrangeItems()
+    {
+        List<string> chosen = [.. selected];
+        bool allPinned = chosen.Count > 0 && chosen.All(pins.Contains);
+        string what = chosen.Count > 1 ? $" {chosen.Count} blocks" : string.Empty;
+        yield return (allPinned ? "Unpin" + what : "Pin" + what, string.Empty, () => PinRequested?.Invoke(chosen, !allPinned));
+        if (chosen.Count > 1) yield return ($"Auto format {chosen.Count} blocks", string.Empty, () => ArrangeRequested?.Invoke(chosen));
+    }
+
+    private void ShowMenu(params (string Header, string Gesture, Action Run)[] items)
+    {
+        menuTemplate ??= MakeMenuTemplate();
+        itemTemplate ??= MakeItemTemplate();
+        ContextMenu menu = new()
+        {
+            Template = menuTemplate,
+            PlacementTarget = this,
+            Placement = PlacementMode.MousePoint,
+            Foreground = TextBrush,
+            FontFamily = new FontFamily("Segoe UI"),
+            FontSize = 12,
+            HasDropShadow = true,
+        };
+        foreach ((string header, string gesture, Action run) in items)
+        {
+            MenuItem item = new() { Header = header, InputGestureText = gesture, Template = itemTemplate, Foreground = TextBrush };
+            item.Click += (_, _) => run();
+            menu.Items.Add(item);
+        }
+
+        menu.IsOpen = true;
+    }
+
+    private static ControlTemplate MakeMenuTemplate()
+    {
+        FrameworkElementFactory border = new(typeof(System.Windows.Controls.Border));
+        border.SetValue(System.Windows.Controls.Border.BackgroundProperty, MenuBack);
+        border.SetValue(System.Windows.Controls.Border.BorderBrushProperty, MenuEdge);
+        border.SetValue(System.Windows.Controls.Border.BorderThicknessProperty, new Thickness(1));
+        border.SetValue(System.Windows.Controls.Border.PaddingProperty, new Thickness(2));
+        border.AppendChild(new FrameworkElementFactory(typeof(ItemsPresenter)));
+        ControlTemplate template = new(typeof(ContextMenu)) { VisualTree = border };
+        template.Seal();
+        return template;
+    }
+
+    private static ControlTemplate MakeItemTemplate()
+    {
+        FrameworkElementFactory border = new(typeof(System.Windows.Controls.Border));
+        border.SetValue(System.Windows.Controls.Border.BackgroundProperty, new TemplateBindingExtension(Control.BackgroundProperty));
+        border.SetValue(System.Windows.Controls.Border.PaddingProperty, new Thickness(12, 5, 12, 5));
+        border.SetValue(FrameworkElement.MinWidthProperty, 180.0);
+        FrameworkElementFactory dock = new(typeof(DockPanel));
+        FrameworkElementFactory gesture = new(typeof(TextBlock));
+        gesture.SetValue(DockPanel.DockProperty, Dock.Right);
+        gesture.SetValue(TextBlock.TextProperty, new TemplateBindingExtension(MenuItem.InputGestureTextProperty));
+        gesture.SetValue(TextBlock.ForegroundProperty, Muted);
+        gesture.SetValue(FrameworkElement.MarginProperty, new Thickness(24, 0, 0, 0));
+        FrameworkElementFactory header = new(typeof(ContentPresenter));
+        header.SetValue(ContentPresenter.ContentSourceProperty, "Header");
+        header.SetValue(ContentPresenter.RecognizesAccessKeyProperty, true);
+        dock.AppendChild(gesture);
+        dock.AppendChild(header);
+        border.AppendChild(dock);
+        ControlTemplate template = new(typeof(MenuItem)) { VisualTree = border };
+        template.Triggers.Add(new Trigger { Property = MenuItem.IsHighlightedProperty, Value = true, Setters = { new Setter(Control.BackgroundProperty, OverlayHover) } });
+        template.Seal();
+        return template;
+    }
+
+    private void Select(string? block)
+    {
+        if (SelectedBlock == block) return;
+        SelectedBlock = block;
+        Announce();
+        SelectionChanged?.Invoke(block);
+    }
+
+    private bool Plays(GraphNode node) => playBar is { } bar && node.Parts.Any(p => bar >= p.At && bar < p.At + p.Length);
+
+    private Point Where(GraphNode node) => moved.TryGetValue(node.Name, out Point p) ? p : new Point(node.X, node.Y);
+
+    /// <summary>The centre of the "!" badge of a block (board coordinates): at the right end of its header.</summary>
+    private Point BadgeCentre(GraphNode node)
+    {
+        Point p = Where(node);
+        return new Point(p.X + BlockGraph.NodeWidth - 34 - BadgeRadius, p.Y + (BlockGraph.HeadHeight / 2));   // left of the power ring
+    }
+
+    /// <summary>The block whose "!" badge is under a screen point, or null.</summary>
+    private string? BadgeHit(Point screen)
+    {
+        if (graph.UnconnectedBlocks.Count == 0) return null;
+        Point b = ToBoard(screen);
+        double reach = Math.Max(BadgeRadius + 2, 8 / zoom);
+        for (int n = graph.Nodes.Count - 1; n >= 0; n--)   // the block drawn last is on top
+        {
+            GraphNode node = graph.Nodes[n];
+            if (!graph.UnconnectedBlocks.Contains(node.Name)) continue;
+            Point c = BadgeCentre(node);
+            if (Math.Abs(c.X - b.X) <= reach && Math.Abs(c.Y - b.Y) <= reach) return node.Name;
+        }
+
+        return null;
+    }
+
+    private Point FromBoard(Point board) => new((board.X * zoom) + panX, (board.Y * zoom) + panY);
+
+    private Point ToBoard(Point screen) => new((screen.X - panX) / zoom, (screen.Y - panY) / zoom);
+
+    private Point ToScreen(Point board) => new((board.X * zoom) + panX, (board.Y * zoom) + panY);
+
+    private (Point Start, Point End)? LinkEnds(GraphLink link, IReadOnlyDictionary<string, GraphNode> byName)
+    {
+        if (!byName.TryGetValue(link.From, out GraphNode? from) || !byName.TryGetValue(link.To, out GraphNode? to)) return null;
+        Point a = Where(from), b = Where(to);
+        if (from.OutputAt(link.Output, a.X, a.Y) is not { } o || to.InputAt(link.Input, b.X, b.Y) is not { } i) return null;
+        return (new Point(o.X, o.Y), new Point(i.X, i.Y));
+    }
+
+    // The curves and card clips of the last frames, frozen: the board draws the same links and cards every frame (and the lights ask for the same curves on every tick),
+    // so a shape is built when a card moves and not on every render.
+    private static readonly Dictionary<(Point, Point), StreamGeometry> Curves = [];
+    private static readonly Dictionary<Rect, RectangleGeometry> Clips = [];
+    private static readonly StreamGeometry PlayTriangle = BuildPlayTriangle();
+
+    private static StreamGeometry BuildPlayTriangle()
+    {
+        StreamGeometry triangle = new();
+        using (StreamGeometryContext g = triangle.Open())
+        {
+            g.BeginFigure(new Point(-4, -6), true, true);
+            g.LineTo(new Point(6, 0), true, false);
+            g.LineTo(new Point(-4, 6), true, false);
+        }
+
+        triangle.Freeze();
+        return triangle;
+    }
+
+    private static StreamGeometry Curve(Point start, Point end)
+    {
+        lock (Curves)
+        {
+            if (Curves.TryGetValue((start, end), out StreamGeometry? known)) return known;
+            if (Curves.Count > 4096) Curves.Clear();   // a long session of moving cards: start again instead of growing
+            return Curves[(start, end)] = BuildCurve(start, end);
+        }
+    }
+
+    private static StreamGeometry BuildCurve(Point start, Point end)
+    {
+        double bend = Math.Max(40, Math.Abs(end.X - start.X) / 2);
+        StreamGeometry curve = new();
+        using (StreamGeometryContext g = curve.Open())
+        {
+            g.BeginFigure(start, false, false);
+            g.BezierTo(new Point(start.X + bend, start.Y), new Point(end.X - bend, end.Y), end, true, true);
+        }
+
+        curve.Freeze();
+        return curve;
+    }
+
+    /// <summary>The block under a point of this view, or null (where Koda is pointed).</summary>
+    /// <param name="inView">The point.</param>
+    /// <returns>The block.</returns>
+    public string? BlockAt(Point inView) => HitTest(inView)?.Name;
+
+    private GraphNode? HitTest(Point screen)
+    {
+        Point b = ToBoard(screen);
+        return graph.Nodes.LastOrDefault(n => new Rect(Where(n), new Size(BlockGraph.NodeWidth, n.Height)).Contains(b));
+    }
+
+    private (string Block, string Port)? OutputHit(Point screen) =>
+        PortHit(screen, outputs: true, inputs: false) is { } hit ? (hit.Block, hit.Port) : null;
+
+    private (string Block, string Port)? InputHit(Point screen) =>
+        PortHit(screen, outputs: false, inputs: true) is { } hit ? (hit.Block, hit.Port) : null;
+
+    private (string Block, string Port, bool Output)? PortHit(Point screen, bool outputs, bool inputs)
+    {
+        Point b = ToBoard(screen);
+        double reach = Math.Max(PortRadius + 4, 10 / zoom);
+        for (int n = graph.Nodes.Count - 1; n >= 0; n--)   // the block drawn last is on top
+        {
+            GraphNode node = graph.Nodes[n];
+            Point p = Where(node);
+            if (outputs)
+            {
+                foreach (string port in node.Outputs)
+                {
+                    if (node.OutputAt(port, p.X, p.Y) is { } c && Math.Abs(c.X - b.X) <= reach && Math.Abs(c.Y - b.Y) <= reach) return (node.Name, port, true);
+                }
+            }
+
+            if (inputs)
+            {
+                foreach (string port in node.Inputs)
+                {
+                    if (node.InputAt(port, p.X, p.Y) is { } c && Math.Abs(c.X - b.X) <= reach && Math.Abs(c.Y - b.Y) <= reach) return (node.Name, port, false);
+                }
+            }
+        }
+
+        return null;
+    }
+
+    private GraphLink? LinkHit(Point screen)
+    {
+        Point b = ToBoard(screen);
+        Dictionary<string, GraphNode> byName = graph.Nodes.ToDictionary(n => n.Name, StringComparer.Ordinal);
+        Pen wide = new(Brushes.Black, Math.Max(8, 10 / zoom));
+        return graph.Links.LastOrDefault(l => LinkEnds(l, byName) is { } ends && Curve(ends.Start, ends.End).StrokeContains(wide, b));
+    }
+
+    /// <summary>A cached text: the board draws in board units under one transform, so a text does not depend on the zoom and is made once.</summary>
+    private FormattedText Text(string text, int style, double width, double dpi)
+    {
+        if (dpi != textDpi || texts.Count > 4000)
+        {
+            texts.Clear();
+            textDpi = dpi;
+        }
+
+        (string, int, int) key = (text, style, (int)Math.Max(1, Math.Round(width)));
+        if (!texts.TryGetValue(key, out FormattedText? formatted))
+        {
+            (Typeface face, double size, Brush brush) = Styles[style];
+            formatted = new FormattedText(text, CultureInfo.InvariantCulture, FlowDirection.LeftToRight, face, size, brush, dpi)
+            {
+                MaxTextWidth = key.Item3,
+                Trimming = TextTrimming.CharacterEllipsis,
+                MaxLineCount = 1,
+            };
+            texts[key] = formatted;
+        }
+
+        return formatted;
+    }
+
+    /// <summary>The family of a port type: "audio", "midi", "control", or "" when unknown.</summary>
+    private static string Family(string type) => type switch
+    {
+        "audio" => "audio",
+        _ when BlockGraph.IsNoteType(type) => "midi",
+        "control" or "number" or "data" or "region" or "render" or "text" => "control",
+        _ => "",
+    };
+
+    /// <summary>True when an input of a type may take a link from an output of a type: the same family, or one of them unknown.</summary>
+    private static bool Accepts(string outputType, string inputType)
+    {
+        string a = Family(outputType), b = Family(inputType);
+        return a.Length == 0 || b.Length == 0 || a == b;
+    }
+
+    private static Ink InkOf(string type) => Family(type) switch
+    {
+        "audio" => AudioInk,
+        "midi" => MidiInk,
+        "control" => ControlInk,
+        _ => OtherInk,
+    };
+
+    private static Role RoleOf(string category) => category switch
+    {
+        "source" => SourceRole,
+        "effect" => EffectRole,
+        "mix" => MixRole,
+        "midi" => MidiRole,
+        _ => OtherRole,
+    };
+
+    private static Color Alpha(Color c, byte a) => Color.FromArgb(a, c.R, c.G, c.B);
+
+    private static Pen LinkLine(Color c, double width) =>
+        Frozen(new Pen(new SolidColorBrush(c), width) { StartLineCap = PenLineCap.Round, EndLineCap = PenLineCap.Round });
+
+    private static Ink MakeInk(Color c) => new(
+        Fill: Frozen(new SolidColorBrush(c)),
+        Ring: Frozen(new Pen(new SolidColorBrush(c), 1.5)),
+        Halo: Frozen(new Pen(new SolidColorBrush(Alpha(c, 0x50)), 3)),
+        Link: LinkLine(Alpha(c, 0xA0), 2),
+        Hot: LinkLine(c, 2.75),
+        Glow: LinkLine(Alpha(c, 0x45), 9),
+        Chosen: LinkLine(c, 3.25),
+        Draft: Frozen(new Pen(new SolidColorBrush(Alpha(c, 0xD0)), 2) { DashStyle = DashStyles.Dash, StartLineCap = PenLineCap.Round, EndLineCap = PenLineCap.Round }));
+
+    private static Role MakeRole(Color c) => new(Frozen(new SolidColorBrush(c)), Frozen(new SolidColorBrush(Alpha(c, 0x30))), Frozen(new Pen(new SolidColorBrush(c), 2)));
+
+    private static T Frozen<T>(T freezable)
+        where T : Freezable
+    {
+        freezable.Freeze();
+        return freezable;
+    }
+
+    /// <summary>The brushes and pens of one port family.</summary>
+    private sealed record Ink(Brush Fill, Pen Ring, Pen Halo, Pen Link, Pen Hot, Pen Glow, Pen Chosen, Pen Draft);
+
+    /// <summary>The colours of one block category: the strip on the left edge and the tint over the header.</summary>
+    private sealed record Role(Brush Strip, Brush Tint, Pen Frame);
+
+    /// <summary>A drag of the selected blocks: where it was grabbed (board and screen), the block under the mouse and where every block started.</summary>
+    private sealed record DragState(Point Grab, Point Screen, string Primary, Dictionary<string, Point> Starts)
+    {
+        /// <summary>Gets or sets whether the mouse has moved far enough to count as a drag (a plain click does not snap or move a block).</summary>
+        public bool Started { get; set; }
+
+        /// <summary>Gets whether Ctrl or Shift was held when the drag began (then a plain click keeps the rest of the selection).</summary>
+        public bool Additive { get; init; }
+
+        /// <summary>Gets whether the whole group is dragged by its title strip (its blocks move as one change).</summary>
+        public bool Group { get; init; }
+    }
+
+    // ---- for an overlay that follows the board (the play lights, BoardLightsLayer) ----
+
+    /// <summary>
+    /// Raised after every draw of the board (a new graph, a pan or zoom, a moved block): an overlay reads <see cref="BoardTransform"/>, <see cref="CardRect"/> and
+    /// <see cref="LinkCurve"/> then.
+    /// </summary>
+    public event Action? Drawn;
+
+    /// <summary>Gets the transform from board coordinates to the view (zoom and pan).</summary>
+    public Matrix BoardTransform => new(zoom, 0, 0, zoom, panX, panY);
+
+    /// <summary>The rectangle of a block's card in board coordinates (where it is drawn now, also while it is dragged), or null when the board has no such block.</summary>
+    /// <param name="block">The block name.</param>
+    /// <returns>The rectangle.</returns>
+    public Rect? CardRect(string block) =>
+        derived.ByName.TryGetValue(block, out GraphNode? node) ? new Rect(Where(node), new Size(BlockGraph.NodeWidth, node.Height)) : null;
+
+    /// <summary>The curve of a link in board coordinates, as the board draws it, or null when one of its ends is not shown.</summary>
+    /// <param name="from">The sending block.</param>
+    /// <param name="output">Its output.</param>
+    /// <param name="to">The receiving block.</param>
+    /// <param name="input">Its input.</param>
+    /// <returns>The curve.</returns>
+    public Geometry? LinkCurve(string from, string output, string to, string input) =>
+        LinkEnds(new GraphLink(from, output, to, input), derived.ByName) is { } ends ? Curve(ends.Start, ends.End) : null;
+}

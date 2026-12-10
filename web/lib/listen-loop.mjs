@@ -90,14 +90,15 @@ export function createLoopPlayer(deps) {
   /**
    * Plays an entry { buffer, segments }. When something plays: timing 'boundary' waits for the end of the current loop, 'now' swaps at once at the same
    * place in the loop. `signal` is the token of the session that hands the entry in: when Stop (or a new Listen) cancelled it before or while the context
-   * resumed, nothing is queued or played and the player is left alone. Resolves false in that case.
+   * resumed, nothing is queued or played and the player is left alone. Resolves false in that case. `startAt`: where in the loop a start from silence
+   * begins, in seconds (a song that was already playing goes on from where it was).
    */
-  async function playEntry(entry, { timing = 'boundary', onStop = null, signal = null } = {}) {
+  async function playEntry(entry, { timing = 'boundary', onStop = null, signal = null, startAt = 0 } = {}) {
     const context = deps.context();
     if (!(await resumeUnlessCancelled(context, signal))) return false;
     if (P.playing) promote(context.currentTime);
     if (P.playing && timing === 'boundary') { P.pending = entry; emit(); return true; }
-    const into = P.playing ? Math.max(0, context.currentTime - P.lapStart) : 0;
+    const into = P.playing ? Math.max(0, context.currentTime - P.lapStart) : Math.max(0, Number(startAt) || 0);
     if (!P.playing) { P.version++; deps.beforeStart?.(); }
     silenceAll();
     P.entry = entry; P.next = null; P.pending = null; P.playing = true; P.onStop = onStop;

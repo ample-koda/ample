@@ -1,4 +1,4 @@
-composition "components-nested-notes" { ample 1  tempo 96  master-seed 12 }
+composition "components-nested-notes" { ample 2  tempo 96  master-seed 12 }
 
 # A component that calls other components: the fanfare calls octave-layers and echo-notes like functions
 # (emit koda.notes.echoNotes(koda.notes.octaveLayers(source, layers=layers), plays=plays, interval=2)).
@@ -17,5 +17,6 @@ koda.notes.fanfare fanfare at 1 for 8 {
 }
 
 piano lead at 1 for 8 {
+  ties restrike
   from fanfare.notes -> notes
 }

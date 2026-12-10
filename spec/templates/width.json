@@ -3,12 +3,17 @@
   "title": "Width",
   "category": "Effects",
   "class": "stable",
-  "version": "1.0",
+  "version": "2.0",
   "dynamic": false,
+  "pulse": {
+    "realtimeClass": [
+      "live"
+    ]
+  },
   "livePreview": true,
   "clientPreview": true,
   "plugin": null,
-  "description": "Widens or narrows the stereo image: 0 is mono, 100 is unchanged, more is wider. Takes audio and gives audio.",
+  "description": "Stereo width. 0 mono, 100 unchanged, above 100 wider. Audio in, audio out. 2.0 with sections.",
   "inputs": [
     {
       "name": "audio",
@@ -67,7 +72,8 @@
       "kind": "number",
       "min": 0,
       "max": 200,
-      "doc": "100 keeps the image, 0 is mono, 200 doubles the side signal. A mono input is left as it is."
+      "doc": "100 keeps the image, 0 is mono, 200 doubles the side signal. A mono input is left as it is. Can be a curve (auto, lfo, env), followed at every sample.",
+      "follows": "sample"
     },
     {
       "name": "channels",
@@ -84,5 +90,49 @@
   "innerGraph": null,
   "status": "provisional",
   "since": "1.0",
-  "example": "composition \"Width preview\" { ample 1  tempo 96  master-seed 17 }\n\nmidi-clip phrase {\n  chords C Am F G\n  bars 4\n}\n\nsynth source {\n  wave triangle\n  gain -9 dB\n  from phrase.notes -> notes\n}\n\npan spread {\n  pan -12\n  from source.audio -> audio\n}\n\nwidth widen {\n  width 150\n  from spread.audio -> audio\n}\n\nmaster master {\n  from widen.audio -> audio\n}\n"
+  "example": "composition \"Width preview\" { ample 2  tempo 96  master-seed 17 }\n\nmidi-clip phrase {\n  chords C Am F G\n  bars 4\n}\n\nsynth source {\n  wave triangle\n  gain -9 dB\n  from phrase.notes -> notes\n}\n\npan spread {\n  pan -12\n  from source.audio -> audio\n}\n\nwidth widen {\n  width 150\n  from spread.audio -> audio\n}\n\nmaster master {\n  tail off\n  from widen.audio -> audio\n}\n",
+  "sectionsSince": "2.0",
+  "sections": [
+    {
+      "kind": "image",
+      "label": "none",
+      "options": [
+        {
+          "name": "width",
+          "kind": "text",
+          "default": "100",
+          "doc": "The side signal in percent, 0 to 1000: 0 is mono, 100 unchanged. Takes a curve (auto, lfo, env).",
+          "min": 0,
+          "max": 1000
+        },
+        {
+          "name": "mid",
+          "kind": "number",
+          "unit": "%",
+          "min": 0,
+          "max": 400,
+          "default": "100 %",
+          "doc": "The level of the middle (what both sides share), after the width."
+        },
+        {
+          "name": "side",
+          "kind": "number",
+          "unit": "%",
+          "min": 0,
+          "max": 400,
+          "default": "100 %",
+          "doc": "The level of the side signal on top of width."
+        },
+        {
+          "name": "mono-below",
+          "kind": "number",
+          "unit": "Hz",
+          "min": 0,
+          "max": 1000,
+          "default": "0 Hz",
+          "doc": "Takes the side signal out below this frequency, so the lows stay in the middle (0 Hz: off)."
+        }
+      ]
+    }
+  ]
 }

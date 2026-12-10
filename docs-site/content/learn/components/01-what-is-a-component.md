@@ -17,7 +17,7 @@ Two rules shape it:
 ## Writing one, and using it
 
 {{amplet A component that repeats notes, and an instance of it}}
-composition "Component" { ample 1  tempo 100  master-seed 20261017 }
+composition "Component" { ample 2  tempo 100  master-seed 20261017 }
 
 /** Repeats the notes, one copy per step. */
 #[Category("Notes")]
@@ -58,12 +58,14 @@ alex.notes.tripleNotes triple at 1 for 3 {
 }
 
 synth voice at 1 for 3 {
+  ties ample-legacy-v0.1.32
   wave triangle
   gain -12 dB
   from triple.notes -> notes
 }
 
 master out {
+  tail off
   from voice.audio -> audio
 }
 {{/amplet}}

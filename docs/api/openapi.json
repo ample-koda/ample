@@ -4846,6 +4846,31 @@
         }
       }
     },
+    "/api/epiano/waves": {
+      "get": {
+        "tags": [
+          "effects"
+        ],
+        "summary": "Serves the waves of the mda-epiano block (MdaEPianoWaves.bin, built into AMPLE) so the browser can play it; the route takes no path.",
+        "description": "Read only.",
+        "security": [
+          {
+            "sessionToken": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success (JSON, or the raw data for /api/data)."
+          },
+          "default": {
+            "description": "Problem details (RFC 9457) with the AMP code in \u0027code\u0027.",
+            "content": {
+              "application/problem\u002Bjson": {}
+            }
+          }
+        }
+      }
+    },
     "/api/events": {
       "get": {
         "tags": [
@@ -6065,6 +6090,56 @@
         }
       }
     },
+    "/api/macro/tables": {
+      "get": {
+        "tags": [
+          "effects"
+        ],
+        "summary": "Serves the tables of the macro block (PlaitsTables.bin, built into AMPLE) so the browser preview can play it; the route takes no path.",
+        "description": "Read only.",
+        "security": [
+          {
+            "sessionToken": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success (JSON, or the raw data for /api/data)."
+          },
+          "default": {
+            "description": "Problem details (RFC 9457) with the AMP code in \u0027code\u0027.",
+            "content": {
+              "application/problem\u002Bjson": {}
+            }
+          }
+        }
+      }
+    },
+    "/api/mda-piano/waves": {
+      "get": {
+        "tags": [
+          "effects"
+        ],
+        "summary": "Serves the piano waves of the mda-piano block (MdaPianoWaves.bin, built into AMPLE) so the browser can play it live; the route takes no path.",
+        "description": "Read only.",
+        "security": [
+          {
+            "sessionToken": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success (JSON, or the raw data for /api/data)."
+          },
+          "default": {
+            "description": "Problem details (RFC 9457) with the AMP code in \u0027code\u0027.",
+            "content": {
+              "application/problem\u002Bjson": {}
+            }
+          }
+        }
+      }
+    },
     "/api/midi/clip-notes": {
       "post": {
         "tags": [
@@ -6247,6 +6322,31 @@
         ],
         "summary": "Validates and imports bounded MIDI bytes into assets/midi through the project command bus.",
         "description": "Changes state: journaled in AMPLE Redux as a command.",
+        "security": [
+          {
+            "sessionToken": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success (JSON, or the raw data for /api/data)."
+          },
+          "default": {
+            "description": "Problem details (RFC 9457) with the AMP code in \u0027code\u0027.",
+            "content": {
+              "application/problem\u002Bjson": {}
+            }
+          }
+        }
+      }
+    },
+    "/api/modal/samples": {
+      "get": {
+        "tags": [
+          "effects"
+        ],
+        "summary": "Serves the exciter samples of the modal block (ModalSamples.bin, built into AMPLE) so the browser preview can play it; the route takes no path.",
+        "description": "Read only.",
         "security": [
           {
             "sessionToken": []
@@ -8116,6 +8216,81 @@
         }
       }
     },
+    "/api/sampleset/file": {
+      "get": {
+        "tags": [
+          "project"
+        ],
+        "summary": "Streams one WAV file of a sample folder, found by its name in the folder\u0027s own list.",
+        "description": "Read only.",
+        "security": [
+          {
+            "sessionToken": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success (JSON, or the raw data for /api/data)."
+          },
+          "default": {
+            "description": "Problem details (RFC 9457) with the AMP code in \u0027code\u0027.",
+            "content": {
+              "application/problem\u002Bjson": {}
+            }
+          }
+        }
+      }
+    },
+    "/api/sampleset/list": {
+      "get": {
+        "tags": [
+          "project"
+        ],
+        "summary": "Lists a sample folder of the project or an installed pack (pack:...): its set.json, the names of its WAV files and, for a set of AMPLE\u0027s audio packs, a tip on how to use it.",
+        "description": "Read only.",
+        "security": [
+          {
+            "sessionToken": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success (JSON, or the raw data for /api/data)."
+          },
+          "default": {
+            "description": "Problem details (RFC 9457) with the AMP code in \u0027code\u0027.",
+            "content": {
+              "application/problem\u002Bjson": {}
+            }
+          }
+        }
+      }
+    },
+    "/api/sampleset/voices": {
+      "get": {
+        "tags": [
+          "project"
+        ],
+        "summary": "Reads a .ampledrum file of the project (the voices of a drum kit).",
+        "description": "Read only.",
+        "security": [
+          {
+            "sessionToken": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success (JSON, or the raw data for /api/data)."
+          },
+          "default": {
+            "description": "Problem details (RFC 9457) with the AMP code in \u0027code\u0027.",
+            "content": {
+              "application/problem\u002Bjson": {}
+            }
+          }
+        }
+      }
+    },
     "/api/server/shutdown": {
       "post": {
         "tags": [
@@ -8247,6 +8422,31 @@
           "effects"
         ],
         "summary": "Serves the installed General MIDI pack SoundFont (and only that file) with range support, so the browser can play General MIDI notes itself.",
+        "description": "Read only.",
+        "security": [
+          {
+            "sessionToken": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success (JSON, or the raw data for /api/data)."
+          },
+          "default": {
+            "description": "Problem details (RFC 9457) with the AMP code in \u0027code\u0027.",
+            "content": {
+              "application/problem\u002Bjson": {}
+            }
+          }
+        }
+      }
+    },
+    "/api/soundfont/subset": {
+      "get": {
+        "tags": [
+          "effects"
+        ],
+        "summary": "Serves a small .sf2 with only the presets asked (bank:program, at most 16) of a gm block\u0027s SoundFont, so the browser twin of the SoundFont player plays them without the whole font; kept in memory by the font\u0027s SHA-256 and the presets.",
         "description": "Read only.",
         "security": [
           {
@@ -8596,7 +8796,7 @@
         "tags": [
           "takes"
         ],
-        "summary": "Writes the audio of a take to a file in the project (WAV as it is, or MP3 encoded by ffmpeg) through the command bus; an existing name is refused. With download true nothing is written: the file comes back as a download.",
+        "summary": "Writes the audio of a take to a file in the project (WAV as it is, or MP3 encoded by ffmpeg) through the command bus; an existing name is refused. With tailOf (the master take of a song with tail on) a longer take ends where that master take ends. With download true nothing is written: the file comes back as a download.",
         "description": "Changes state: journaled in AMPLE Redux as a command.",
         "security": [
           {

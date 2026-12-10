@@ -52,7 +52,8 @@ sampler bass  using analog-808   { from chords.notes  pattern root-1-3 }
 sampler drums using kit/tape     { pattern beat-A }
 voice chorus_vox using anna      { lyrics chorus  melody chords.notes  style weather  at bar 9 for 8 bars }
 mixer mix { drums, bass, piano, chorus_vox  gains 0 0 -2 0 }
-master    { limiter -1 dB  target -14 LUFS }
+normalize loud { mix  mode loudness  loudness -14 }
+master    { loud  limiter -1 dB  target -14 LUFS }
 ```
 
 ## 8. What the sketch does and does not do

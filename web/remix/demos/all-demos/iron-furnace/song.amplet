@@ -1,4 +1,4 @@
-composition "Iron Furnace" { ample 1  tempo 140  master-seed 666 }
+composition "Iron Furnace" { ample 2  tempo 140  master-seed 666 }
 
 # IRON FURNACE: heavy metal in E minor at 140 BPM, 32 bars (about 55 seconds).
 #
@@ -66,24 +66,28 @@ midi-clip drumPart at 5 for 28 {
 
 # ---- the band (General MIDI) ----------------------------------------------------------------------
 gm rhythm at 1 for 32 {
+  ties ample-legacy-v0.1.32
   file pack:musescore-general
   program 30
   gain -14 dB
   from guitarPart.notes -> notes
 }
 gm leadGuitar at 13 for 20 {
+  ties ample-legacy-v0.1.32
   file pack:musescore-general
   program 29
   gain -13 dB
   from leadPart.notes -> notes
 }
 gm bassGuitar at 5 for 28 {
+  ties ample-legacy-v0.1.32
   file pack:musescore-general
   program 34
   gain -8 dB
   from bassPart.notes -> notes
 }
 gm drums at 5 for 28 {
+  ties ample-legacy-v0.1.32
   file pack:musescore-general
   program 0
   channel 9
@@ -91,6 +95,7 @@ gm drums at 5 for 28 {
   from drumPart.notes -> notes
 }
 gm bridgeDrums at 21 for 4 {
+  ties ample-legacy-v0.1.32
   file pack:musescore-general
   program 0
   channel 9
@@ -130,5 +135,6 @@ limiter brick {
   from room.audio -> audio
 }
 master out {
+  tail off
   from brick.audio -> audio
 }

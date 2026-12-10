@@ -37,17 +37,18 @@ public static class AmpleHome
     }
 
     /// <summary>Lists pack folders in the documented lookup order, without duplicate paths.</summary>
-    public static IReadOnlyList<string> PackFolders(string home, string? ampleRoot, string projectRoot)
+    public static IReadOnlyList<string> PackFolders(string home, string? ampleRoot, string? projectRoot)
     {
         List<string> folders = [];
+        if (!string.IsNullOrEmpty(projectRoot) && BuildPacks.TryGetValue(BuildKey(projectRoot), out string[]? extra)) foreach (string path in extra) Add(folders, path);
         foreach (string path in SplitEnvironmentFolders(Environment.GetEnvironmentVariable("AMPLE_PACKS"))) Add(folders, path);
         AmpleSettings settings = ReadSettings(home);
         if (!string.IsNullOrWhiteSpace(settings.PacksFolder)) Add(folders, settings.PacksFolder);
         Add(folders, Path.Combine(home, "audio-packs"));
         Add(folders, SystemPackFolder());
         if (!string.IsNullOrWhiteSpace(ampleRoot)) Add(folders, Path.Combine(ampleRoot, "audio-packs"));
-        foreach (string root in AncestorRoots(AppContext.BaseDirectory)) Add(folders, Path.Combine(root, "audio-packs"));
-        foreach (string root in AncestorRoots(projectRoot)) Add(folders, Path.Combine(root, "audio-packs"));
+        Add(folders, Path.Combine(AppContext.BaseDirectory, "audio-packs"));   // next to the program only; a folder above it is never searched
+        if (!string.IsNullOrEmpty(projectRoot)) Add(folders, Path.Combine(projectRoot, "audio-packs"));   // the project folder itself; a folder above it is never searched
         return folders;
     }
 
@@ -57,15 +58,66 @@ public static class AmpleHome
         if (Path.IsPathRooted(relativePath) || relativePath.Split('/', '\\').Any(part => part == "..")) throw new ArgumentException("The pack path must be relative.", nameof(relativePath));
         IReadOnlyList<string> folders = PackFolders(home, ampleRoot, projectRoot);
         IReadOnlyList<string> searched = [.. folders.Select(folder => Path.Combine(folder, relativePath.Replace('/', Path.DirectorySeparatorChar)))];
-        return new PackLookup(searched.FirstOrDefault(File.Exists), searched);
+        string? foundFile = searched.FirstOrDefault(File.Exists);
+        NotePackUse(projectRoot, foundFile);
+        return new PackLookup(foundFile, searched);
     }
 
     private static string[] SplitEnvironmentFolders(string? value) => string.IsNullOrWhiteSpace(value) ? [] : value.Split(Path.PathSeparator, StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
 
-    private static IEnumerable<string> AncestorRoots(string start)
+    private static readonly System.Collections.Concurrent.ConcurrentDictionary<string, string[]> BuildPacks =
+        new(OperatingSystem.IsWindows() ? StringComparer.OrdinalIgnoreCase : StringComparer.Ordinal);
+
+    private static string BuildKey(string root) => Path.GetFullPath(root).TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
+
+    /// <summary>Gives one build folder extra pack folders (the CLI's <c>--packs</c>): searched before every other folder, only for that build, never written.</summary>
+    public static void RegisterBuildPacks(string buildRoot, IReadOnlyList<string> folders) => BuildPacks[BuildKey(buildRoot)] = [.. folders];
+
+    /// <summary>Forgets the extra pack folders and what was read from them for a build folder.</summary>
+    public static void UnregisterBuildPacks(string buildRoot)
     {
-        DirectoryInfo? current = new(Path.GetFullPath(start));
-        for (int depth = 0; current is not null && depth < 12; depth++, current = current.Parent) yield return current.FullName;
+        BuildPacks.TryRemove(BuildKey(buildRoot), out _);
+        PackUses.TryRemove(BuildKey(buildRoot), out _);
+    }
+
+    private static readonly System.Collections.Concurrent.ConcurrentDictionary<string, System.Collections.Concurrent.ConcurrentDictionary<string, string>> PackUses =
+        new(OperatingSystem.IsWindows() ? StringComparer.OrdinalIgnoreCase : StringComparer.Ordinal);
+
+    /// <summary>
+    /// Notes that a build read a file or a folder from one of its <c>--packs</c> folders: its size and time (every file of a folder) and the names beside it are kept the first time,
+    /// to be compared after the build (<see cref="PackChange"/>). Anything outside the build's own pack folders is ignored.
+    /// </summary>
+    /// <param name="buildRoot">The build folder.</param>
+    /// <param name="path">The file or folder that was found, or null.</param>
+    public static void NotePackUse(string buildRoot, string? path)
+    {
+        if (path is null || !BuildPacks.TryGetValue(BuildKey(buildRoot), out string[]? extra)) return;
+        string full = Path.GetFullPath(path);
+        if (!extra.Any(e => full.StartsWith(Path.GetFullPath(e) + Path.DirectorySeparatorChar, OperatingSystem.IsWindows() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal))) return;
+        System.Collections.Concurrent.ConcurrentDictionary<string, string> uses = PackUses.GetOrAdd(BuildKey(buildRoot), _ => new(StringComparer.Ordinal));
+        uses.TryAdd(full, PackSnapshot(full));
+    }
+
+    private static string PackSnapshot(string path)
+    {
+        IEnumerable<string> files = Directory.Exists(path) ? LinkWalk.Files(path) : [path];
+        string[] lines = [.. files.Select(f => { FileInfo i = new(f); return $"{f}|{(i.Exists ? i.Length : -1)}|{(i.Exists ? i.LastWriteTimeUtc.Ticks : 0)}"; }).Order(StringComparer.Ordinal)];
+        string? parent = Path.GetDirectoryName(path.TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar));
+        string[] beside = parent is not null && Directory.Exists(parent) ? [.. Directory.EnumerateFileSystemEntries(parent).Order(StringComparer.Ordinal)] : [];
+        return string.Join('|', lines) + "||" + string.Join('|', beside);
+    }
+
+    /// <summary>The first thing a build changed in what it read from its <c>--packs</c> folders (a changed file, or a file created or removed beside it), or null.</summary>
+    /// <param name="buildRoot">The build folder.</param>
+    public static string? PackChange(string buildRoot)
+    {
+        if (!PackUses.TryGetValue(BuildKey(buildRoot), out System.Collections.Concurrent.ConcurrentDictionary<string, string>? uses)) return null;
+        foreach (KeyValuePair<string, string> use in uses)
+        {
+            if (PackSnapshot(use.Key) != use.Value) return use.Key;
+        }
+
+        return null;
     }
 
     private static void Add(List<string> folders, string path)

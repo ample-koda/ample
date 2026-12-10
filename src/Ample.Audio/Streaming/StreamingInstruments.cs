@@ -1,7 +1,63 @@
+using System.Globalization;
+using System.Text;
 using Ample.Audio.Engine;
+using Ample.Audio.Voice;
 using Ample.Language;
 
 namespace Ample.Audio.Streaming;
+
+/// <summary>
+/// An instrument that can start at any frame of its take (plan/pulse/segments-on-demand.md phase 3). Its voices are made from the notes and step on
+/// their own, so the voices that sound at a frame are rebuilt from the notes and their age (strategy 2: reconstruction), without playing the song
+/// before. State that several voices share (the synth's low pass on the sum) cannot be rebuilt that way: it is saved and restored (strategy 1: a
+/// checkpoint), and without it the start is approximate.
+/// </summary>
+public interface ISeekableInstrument : IStreamingInstrument
+{
+    /// <summary>Starts again at <paramref name="frame"/> of the take, as <see cref="IStreamingInstrument.Restart"/> does at frame 0.</summary>
+    /// <param name="frame">The frame of the take.</param>
+    /// <returns>True when the next frames are exactly the take's without a restored state; false when <see cref="RestoreState"/> must follow.</returns>
+    bool SkipTo(long frame);
+
+    /// <summary>Gets the state that the notes do not give (empty when there is none), at <see cref="IStreamingInstrument.Position"/>.</summary>
+    /// <returns>The values; the caller keeps them with the position and an identity of the instrument (its type, values and notes).</returns>
+    long[] SaveState();
+
+    /// <summary>Puts back a state saved at the frame the instrument was just moved to with <see cref="SkipTo"/>.</summary>
+    /// <param name="values">The values <see cref="SaveState"/> gave.</param>
+    void RestoreState(long[] values);
+
+    /// <summary>
+    /// Gets the most frames any one of the instrument's hits sounds from its start (held and released), an upper bound of how long a note can still be heard after it
+    /// started; -1 when it is not known (the default). A segment's key may leave out the notes that started earlier than this before the segment
+    /// (plan/pulse/segments-on-demand.md 11.1); -1 means it may not. It says nothing about what else a hit depends on (see the audited rules in the test planner).
+    /// </summary>
+    long LongestHitFrames => -1;
+
+    /// <summary>
+    /// Gets whether <see cref="SaveState"/> is empty at every frame and <see cref="SkipTo"/> always gives the take's next frames exactly: the notes (or the file)
+    /// are all there is, so the state at a bar line is found without playing the bars before it. False (the default) for an instrument whose state grows with what
+    /// it played.
+    /// </summary>
+    bool HasNoState => false;
+}
+
+/// <summary>
+/// An instrument twin that takes new values while it plays (plan/pulse-live P2): a twin made off the audio thread from the new text, with the same notes, takes over
+/// from the twin that plays, without a build and without a new tree. The notes that sound go on with the values they started with, except what the type changes in
+/// a sounding note (the synth's gain and the cutoff of its low pass, glided); the notes of the take that start from the place on play with the new values. The rest
+/// of the take is then the take of the new text.
+/// </summary>
+public interface IRetunableInstrument : ISeekableInstrument
+{
+    /// <summary>
+    /// Takes over from <paramref name="playing"/> at its place (audio thread: no allocation). This twin must be new (never played); <paramref name="playing"/> is
+    /// not played again afterwards.
+    /// </summary>
+    /// <param name="playing">The twin that plays now.</param>
+    /// <returns>False when it cannot (another kind of twin, other channels or another length, a value over time, too many sounding notes): nothing changed.</returns>
+    bool TakeOver(IStreamingInstrument playing);
+}
 
 /// <summary>
 /// An instrument that plays its notes buffer by buffer (Fuse and Pulse, W16/W18): the notes come from the take of the block that makes them (small musical data,
@@ -59,8 +115,12 @@ public static class StreamingInstruments
     /// </summary>
     public static IReadOnlyCollection<string> Sources { get; } = ["silence", "click", "ambience", "import-audio"];
 
+    /// <summary>Gets the mda instruments: their twin runs the build's own engine (voices with state, as the Delay Llama's; declared before Types: it reads them).</summary>
+    public static IReadOnlyCollection<string> Mda { get; } = [MdaEPianoRenderer.Type, MdaDX10Renderer.Type, MdaPianoRenderer.Type];
+
     /// <summary>Gets the block types with a streaming twin.</summary>
-    public static IReadOnlyCollection<string> Types { get; } = ["synth", "bass", "piano", "drums", "sampler", "guitar", .. SoundFonts, .. Sources];
+    public static IReadOnlyCollection<string> Types { get; } =
+        ["synth", "bass", "piano", "drums", "sampler", "guitar", "delay-llama", "physical", ModalRenderer.Type, "macro", .. Mda, .. SoundFonts, .. Sources];
 
     /// <summary>Gets the block types whose twin plays from the block's own text, without notes from another block (W20: the drums; W23: the sources).</summary>
     public static IReadOnlyCollection<string> OwnText { get; } = ["drums", "midi", .. Sources];
@@ -77,6 +137,17 @@ public static class StreamingInstruments
         "silence" or "click" or "ambience" => output is "audio" or "out",
         _ => output == "audio",
     };
+
+    /// <summary>Gets or sets whether a twin of added hits mixes a stretch at a time (the same samples as frame by frame, faster); off for comparisons.</summary>
+    public static bool BlockMix { get; set; } = Environment.GetEnvironmentVariable("AMPLE_PULSE_BLOCKMIX") != "0";
+
+    /// <summary>
+    /// A new twin at the start of the same take that shares the sampled sounds with the given one (a sampler on one file): making a twin reads the file, moves it to
+    /// every pitch and reads the notes, a second playhead needs none of that. Null for a twin of another kind. The given twin must never have been played.
+    /// </summary>
+    /// <param name="twin">A twin made by Create.</param>
+    /// <returns>The new twin, or null.</returns>
+    public static IStreamingInstrument? Again(IStreamingInstrument twin) => (twin as ToneStream)?.Again();
 
     /// <summary>
     /// Makes the streaming twin of an instrument block from the block itself (W18, W20, W21): the synth as before, and the instruments that add hits into
@@ -100,35 +171,42 @@ public static class StreamingInstruments
         ArgumentNullException.ThrowIfNull(block);
         ArgumentNullException.ThrowIfNull(template);
         ArgumentNullException.ThrowIfNull(timing);
+        if (SamplerTwoReason(block) is not null) return null;
+        if (GainCurveReason(block) is not null) return null;   // gm, piano, ..., midi-render: Build applies the curve after the render
+        if (block.Sections.Count > 0 && block.Type == "synth") return SynthTwoOf(block, template, notes, timing, bars, seed, projectRoot);
         if (block.Type == "synth")
         {
             string Text(string name) => block.Parameters.FirstOrDefault(p => p.Name == name)?.Value.Trim().Trim('"') is { Length: > 0 } v
                 ? v
                 : template.Parameters.GetValueOrDefault(name) ?? string.Empty;
-            return Create("synth", Text, notes, timing, bars);
+            return Create("synth", Text, notes, timing, bars, TieJoin.BlockFrames(block, timing.AmpleVersion));
         }
 
         if (!Types.Contains(block.Type)) return null;
+        if (block.Type == ModalRenderer.Type)
+        {
+            if (ModalReason(block) is not null) return null;
+            RenderRequest modal = RequestOf(block, template, notes, timing, bars, seed, projectRoot);
+            return ModalStream.Of(modal, (long)modal.BarCount * modal.SamplesPerBar);
+        }
+
         // a sample set (W21): the folder Build finds; a set that is named but not found plays from its take
         bool named = block.Parameters.Any(p => SampleSet.Parameters.Contains(p.Name) && p.Value.Contains('/', StringComparison.Ordinal));
         string? folder = named ? SampleSet.FolderOf(projectRoot, block) : null;
         if ((named && folder is null) || (block.Type == "guitar" && folder is null)) return null;
-        int rate = timing.DeviceRate;
-        int samplesPerBar = timing.DeviceRate == timing.SongRate
-            ? timing.SamplesPerBar
-            : (int)((long)timing.SamplesPerBar * timing.DeviceRate / timing.SongRate);
-        int count = Math.Max(1, bars);
-        Dictionary<string, byte[]> inputs = new(StringComparer.Ordinal);
-        if (notes is not null) inputs["notes"] = notes;
-        HashSet<int> active = [.. Enumerable.Range(timing.FirstBar, count)];
-        RenderRequest request = new(block, template, rate, samplesPerBar, timing.FirstBar, count, active, inputs, seed, projectRoot)
-        {
-            BeatsPerBar = timing.BeatsPerBar,
-        };
-        long length = (long)count * samplesPerBar;
+        RenderRequest request = RequestOf(block, template, notes, timing, bars, seed, projectRoot);
+        long length = (long)request.BarCount * request.SamplesPerBar;
         if (midi is not null) request = request with { MidiPpq = midi.Ppq, MidiTempoMap = midi.Tempos, PerformanceEvents = midi.Events };
+        if (block.Type == PhysicalRenderer.Type) return PhysicalStream.Of(request);
         if (SoundFonts.Contains(block.Type)) return SoundFontOf(request, notes, length, measures);
         if (Sources.Contains(block.Type)) return SourceOf(request);
+        if (block.Type == "delay-llama") return LlamaStream.Of(request, notes, length);
+        if (block.Type == "macro") return MacroStream.TakeReason(block) is null ? MacroStream.Of(request) : null;
+        if (block.Type == MdaEPianoRenderer.Type) return MdaEPianoRenderer.StreamOf(request, notes, length);
+        if (block.Type == MdaDX10Renderer.Type) return MdaDX10Renderer.StreamOf(request, notes, length);
+        if (block.Type == MdaPianoRenderer.Type) return MdaPianoStream.Of(request, length);
+        if (DrumsTakeReason(block, projectRoot) is not null) return null;
+        if (block.Type == "drums" && folder is null && !DrumKits.IsLegacy(block)) return KitOf(request, length);
         if (folder is not null) return SampleSetOf(request, folder, length);
         if (block.Type != "sampler")
         {
@@ -136,8 +214,16 @@ public static class StreamingInstruments
             return new ToneStream(block.Type, [hits], BuiltInRenderers.ToneGain(request), length, (p, v, n) => [BuiltInRenderers.LiveToneHit(request, p, v, n)]);
         }
 
-        // the sampler: a stereo file is played once per channel, as the renderer does (A02)
+        // the sampler 2.0 with a pan: one pass for each side, the pan gains in the voice (OneShotSamplerRenderer.PannedAsync)
         StereoProbe probe = new();
+        if (block.Sections.Count > 0 && OneShotSamplerRenderer.Panned(request))
+        {
+            ToneHit[] first = [.. OneShotSamplerRenderer.HitsOf(request with { PanSide = 1, SampleChannel = 1, Probe = probe })];
+            ToneHit[] second = [.. OneShotSamplerRenderer.HitsOf(request with { PanSide = 2, SampleChannel = 2, Probe = probe })];
+            return new ToneStream("sampler", [first, second], 0, length, null);
+        }
+
+        // the sampler: a stereo file is played once per channel, as the renderer does (A02)
         ToneHit[] left = [.. OneShotSamplerRenderer.HitsOf(request with { SampleChannel = 1, Probe = probe }, out OneShotSamplerRenderer.LiveSample? one)];
         if (!probe.Seen)
         {
@@ -164,6 +250,194 @@ public static class StreamingInstruments
                 _ => ImportAudioRenderer.TakeOf(request),
             };
             return new FrameStream(request.Block.Type, take);
+        }
+        catch (Ample.Core.Abstractions.AmpleException)
+        {
+            return null;
+        }
+        catch (IOException)
+        {
+            return null;
+        }
+    }
+
+    /// <summary>
+    /// Why a drums block has no live twin and plays from its take, or null when it has one (or is no drums block): a voice section, voices of another block
+    /// (<c>synth:</c>, which Build reads from the song and the twin cannot see), or a kit that is not found (its take is silence with AMP1129).
+    /// </summary>
+    /// <param name="block">The block.</param>
+    /// <param name="projectRoot">The project folder, or null.</param>
+    /// <returns>A short reason, or null.</returns>
+    public static string? DrumsTakeReason(BlockNode block, string? projectRoot)
+    {
+        ArgumentNullException.ThrowIfNull(block);
+        if (block.Type != "drums") return null;
+        if (block.Sections.Count > 0) return "a voice section";
+        if (block.Parameters.Any(p => p.Value.Contains(DrumKitSources.SynthPrefix, StringComparison.Ordinal))) return "voices of another block (synth:)";
+        return DrumKits.MissingKit(block, projectRoot, null) is { } missing ? $"the kit '{missing}' is not found" : null;
+    }
+
+    /// <summary>
+    /// Why an instrument block has no live twin and plays the take Build made of it, or null when it has one: the one rule for every front. A voice in a choke
+    /// group, a sampler 2.0 that reads its choke input, a synth 2.0 that follows its key, a gain curve and the drums blocks of <see cref="DrumsTakeReason"/>.
+    /// </summary>
+    /// <param name="block">The block.</param>
+    /// <param name="projectRoot">The project folder, or null.</param>
+    /// <returns>A short reason, or null.</returns>
+    public static string? TakeReason(BlockNode block, string? projectRoot)
+    {
+        ArgumentNullException.ThrowIfNull(block);
+        if (Ample.Language.ChokeGroup.Voices(block).Count > 0) return "a voice in a choke group";
+        return SamplerTwoReason(block) ?? GainCurveReason(block) ?? SynthTwoReason(block) ?? DrumsTakeReason(block, projectRoot) ?? ModalReason(block)
+            ?? (block.Type == "macro" ? MacroStream.TakeReason(block) : null);
+    }
+
+    /// <summary>
+    /// Why a modal block plays its take, or null when its twin plays it (plan/pulse-live P3): the twin gets the notes only, so a block that reads its blow,
+    /// strike or FM input plays its take. One rule for Create and <see cref="TakeReason"/>.
+    /// </summary>
+    /// <param name="block">The block.</param>
+    /// <returns>A short reason, or null.</returns>
+    public static string? ModalReason(BlockNode block)
+    {
+        ArgumentNullException.ThrowIfNull(block);
+        if (block.Type != ModalRenderer.Type) return null;
+        return block.Froms.Any(f => !f.Disabled && ModalStream.SoundInputs.Contains(f.Input)) ? "its blow-in, strike-in or fm-in is not read live" : null;
+    }
+
+    /// <summary>The most voices a modal block with the 64-mode resonator (model modal) plays live; more play from the take (see <see cref="LiveLoadReason"/>).</summary>
+    public const int MaxLiveModalVoices = 1;
+
+    /// <summary>
+    /// Why a block that has an exact twin still plays its take where the audio thread must keep up (the Fuse live tree): the resonator of model modal
+    /// costs about half a core per voice (64 band-pass modes at 32 kHz, 95 % of the time; twin cost bench of 2026-12-10), so two voices miss real
+    /// time on one core. The other models stay far below it (8 voices about 0.2 to 0.4 of a core). Not a rule of Build or of the segments, which render ahead.
+    /// </summary>
+    /// <param name="block">The block.</param>
+    /// <returns>A short reason, or null.</returns>
+    public static string? LiveLoadReason(BlockNode block)
+    {
+        ArgumentNullException.ThrowIfNull(block);
+        if (block.Type != ModalRenderer.Type) return null;
+        string Written(string name) => block.Parameters.LastOrDefault(p => p.Name == name)?.Value.Trim().Trim('"') ?? string.Empty;
+        string model = Written("model");
+        if (model.Length > 0 && !model.Equals("modal", StringComparison.OrdinalIgnoreCase)) return null;
+        if (!int.TryParse(Written("voices"), System.Globalization.NumberStyles.Integer, System.Globalization.CultureInfo.InvariantCulture, out int voices))
+        {
+            return null;
+        }
+
+        return voices > MaxLiveModalVoices
+            ? $"model modal with {voices} voices needs about {voices / 2.0:0.#} cores live (half a core per voice): it plays from its take"
+            : null;
+    }
+
+    /// <summary>
+    /// Why a sampler 2.0 block plays its take, or null when its twin plays it (plan instrument-depth ID15): the twin gets the notes only, so a block that
+    /// reads its choke input plays its take. One rule for Create and <see cref="TakeReason"/>.
+    /// </summary>
+    /// <param name="block">The block.</param>
+    /// <returns>A short reason, or null.</returns>
+    public static string? SamplerTwoReason(BlockNode block)
+    {
+        ArgumentNullException.ThrowIfNull(block);
+        if (block.Type != "sampler" || block.Sections.Count == 0) return null;
+        return block.Froms.Any(f => !f.Disabled && f.Input != "notes") ? "the choke input is not read live: it plays its take" : null;
+    }
+
+    /// <summary>
+    /// Why a synth 2.0 block plays its take, or null when its twin plays it (plan instrument-depth ID15): the follow source listens to the key input, which the twin
+    /// does not get. One rule for Create and <see cref="TakeReason"/>.
+    /// </summary>
+    /// <param name="block">The block.</param>
+    /// <returns>A short reason, or null.</returns>
+    public static string? SynthTwoReason(BlockNode block)
+    {
+        ArgumentNullException.ThrowIfNull(block);
+        if (block.Type != "synth" || block.Sections.Count == 0) return null;
+        bool follow = block.Sections.SelectMany(s => s.All().Prepend(s)).SelectMany(s => s.Parameters)
+            .Any(p => p.Value.Contains("follow", StringComparison.Ordinal));
+        return follow ? "the follow source listens to the key input: it plays its take" : null;
+    }
+
+    // a synth 2.0 (plan instrument-depth ID15): the chains of its take as voices that go on; null (the take plays) when Build refuses the block
+    private static SynthEngine.TakeStream? SynthTwoOf(
+        BlockNode block, TemplateSpec template, byte[]? notes, StreamTiming timing, int bars, ulong seed, string projectRoot)
+    {
+        if (SynthTwoReason(block) is not null) return null;
+
+        // takes float keeps the take of a synth 2.0 in float; the twin gives 16-bit steps, so the take plays (backlog: plan/instrument-depth/remaining.md)
+        if (FloatTake.Makes("synth", true, timing.FloatTakes)) return null;
+        RenderRequest request = RequestOf(block, template, notes, timing, bars, seed, projectRoot);
+        string Text(string name) => block.Parameters.FirstOrDefault(p => p.Name == name)?.Value.Trim().Trim('"') is { Length: > 0 } v
+            ? v
+            : template.Parameters.GetValueOrDefault(name) ?? string.Empty;
+        if (Text("enabled") == "off") return null;
+        int length = request.BarCount * request.SamplesPerBar;
+        try
+        {
+            SynthRenderer.Setup s = SynthRenderer.Prepare(request, Text, request.SampleRate, length);
+            SynthEngine.Take take = SynthEngine.Plan(
+                s.Patch, s.Notes, length, request.SampleRate, request.Seed, s.Bpm, s.BeatsPerBar, s.SongStart, s.Sidechain, s.Tables, s.Samples, s.OperatorSamples,
+                s.FilterCurves, s.Cc) ?? new SynthEngine.Take(null, [], length);
+            return new SynthEngine.TakeStream(take);
+        }
+        catch (Ample.Core.Abstractions.AmpleException)
+        {
+            return null;
+        }
+        catch (IOException)
+        {
+            return null;
+        }
+    }
+
+    /// <summary>
+    /// Why an instrument whose gain curve Build applies after the render (<see cref="GainCurve.Types"/>: gm, piano, bass, guitar, sampler, ...) plays its take, or null:
+    /// its live twin would play the gain as a number. One rule for Create
+    /// and <see cref="TakeReason"/>.
+    /// </summary>
+    /// <param name="block">The block.</param>
+    /// <returns>A short reason, or null.</returns>
+    public static string? GainCurveReason(BlockNode block) => GainCurve.Has(block) ? "a curve on its gain is applied by Build after the render: it plays its take" : null;
+
+    /// <summary>An instrument that plays a take as it is (a block with no live twin): exact, no live notes, no allocation while it plays.</summary>
+    /// <param name="blockType">The block type.</param>
+    /// <param name="channels">The samples of the take, one array per channel (1 or 2, of the same length).</param>
+    /// <returns>The instrument.</returns>
+    public static IStreamingInstrument FromTake(string blockType, short[][] channels)
+    {
+        ArgumentNullException.ThrowIfNull(channels);
+        if (channels.Length is < 1 or > 2 || channels.Any(c => c.Length != channels[0].Length)) throw new ArgumentException("one or two channels of one length", nameof(channels));
+        return new FrameStream(blockType, new TakeSamples(channels));
+    }
+
+    private sealed class TakeSamples(short[][] channels) : IFrameSource
+    {
+        public int Channels => channels.Length;
+
+        public long Length => channels[0].Length;
+
+        public short At(long frame, int channel) => frame >= 0 && frame < channels[0].Length ? channels[channel][frame] : (short)0;
+    }
+
+    // a drums block on a kit that is not the legacy sound (Renderers.Drums): a kit of voices with the set and hits Build makes, the Big Rusty pack and a
+    // .ampledrum file as a sample set; null (the block plays its take) when the kit cannot be read (DrumsTakeReason is asked before)
+    private static ToneStream? KitOf(RenderRequest request, long length)
+    {
+        BlockNode block = request.Block;
+        try
+        {
+            if (DrumKits.NameOf(block) is { } kit && DrumKits.IsVoiceKit(kit))
+            {
+                SampleSet set = DrumVoiceRenderer.SetOfKit(request, kit);
+                SampledInstruments.KitHits hits = SampledInstruments.KitHitsOf(request, set.Folder, set);
+                ToneHit[][] channels = hits.Right is null ? [[.. hits.Left]] : [[.. hits.Left], [.. hits.Right]];
+                Func<int, int, ulong, ToneHit?> live = SampledInstruments.LiveKit(request, set.Folder, set);
+                return new ToneStream("drums", channels, 0, length, (p, v, n) => live(p, v, n) is { } hit ? [hit] : null);
+            }
+
+            return SampleSet.FolderOf(request.ProjectRoot, request.AmpleRoot, block) is { } folder ? SampleSetOf(request, folder, length) : null;
         }
         catch (Ample.Core.Abstractions.AmpleException)
         {
@@ -237,6 +511,128 @@ public static class StreamingInstruments
     private static Func<int, int, ulong, ToneHit?> LiveOf(RenderRequest r, string folder) =>
         r.Block.Type == "drums" ? SampledInstruments.LiveKit(r, folder) : SampledInstruments.LiveSet(r, folder);
 
+    // the request a twin is made from: what Create plays and what GmIdentity names are the same take
+    private static RenderRequest RequestOf(BlockNode block, TemplateSpec template, byte[]? notes, StreamTiming timing, int bars, ulong seed, string projectRoot)
+    {
+        int rate = timing.DeviceRate;
+        int samplesPerBar = timing.DeviceRate == timing.SongRate
+            ? timing.SamplesPerBar
+            : (int)((long)timing.SamplesPerBar * timing.DeviceRate / timing.SongRate);
+        int count = Math.Max(1, bars);
+        Dictionary<string, byte[]> inputs = new(StringComparer.Ordinal);
+        if (notes is not null) inputs["notes"] = notes;
+        HashSet<int> active = [.. Enumerable.Range(timing.FirstBar, count)];
+        return new RenderRequest(block, template, rate, samplesPerBar, timing.FirstBar, count, active, inputs, seed, projectRoot)
+        {
+            BeatsPerBar = timing.BeatsPerBar,
+            AmpleVersion = timing.AmpleVersion,
+            FloatTakes = timing.FloatTakes,
+        };
+    }
+
+    /// <summary>
+    /// Everything that decides the sound of a <c>gm</c> take, as one identity: the block's values and the template's, the notes, the timing, the seed and the SoundFont
+    /// file (its path, size, write time and content). The take's level (<c>level auto</c>) and the fade at its end belong to the whole take, so a change anywhere in it
+    /// is a change of every frame; a key of a part of the take must use this and nothing smaller. The same rule keys the twin's measures.
+    /// </summary>
+    /// <param name="block">The block as the song has it.</param>
+    /// <param name="template">Its template.</param>
+    /// <param name="notes">The notes the block gets.</param>
+    /// <param name="timing">Where the take sits in the song.</param>
+    /// <param name="bars">The bars of the take.</param>
+    /// <param name="seed">The block's seed as the build gives it.</param>
+    /// <param name="projectRoot">The project (a SoundFont file of the project).</param>
+    /// <param name="content">The identity of a file's content (<see cref="SampleFingerprints.Identity"/>), or null for its hash by size and time.</param>
+    /// <returns>The identity.</returns>
+    public static string GmIdentity(BlockNode block, TemplateSpec template, byte[]? notes, StreamTiming timing, int bars, ulong seed, string projectRoot,
+        Func<string, string>? content = null)
+    {
+        ArgumentNullException.ThrowIfNull(block);
+        ArgumentNullException.ThrowIfNull(template);
+        ArgumentNullException.ThrowIfNull(timing);
+        RenderRequest request = RequestOf(block, template, notes, timing, bars, seed, projectRoot);
+        return TwinMeasures.KeyOf(request, GmFont(request), content);
+    }
+
+    /// <summary>
+    /// The identity of every sample file a block plays from (T5): its own <c>kit</c> or <c>set</c> folder, the kits of its voice map and its fallback, each WAV file
+    /// with its path, size, write time and content, the settings file of the folder, and for an <c>.sfz</c> set the file and the hashes of everything it reads. Empty for a block
+    /// that names no sample set. A change of any of these changes every frame of the take (a round robin or a layer is chosen over the whole take).
+    /// </summary>
+    /// <param name="block">The block as the song has it.</param>
+    /// <param name="projectRoot">The project (a set of the project, or the place a pack is searched from).</param>
+    /// <param name="content">The identity of a file's content (<see cref="SampleFingerprints.Identity"/>), or null for its hash by size and time.</param>
+    /// <param name="listOnly">True: only which files there are is wanted (<paramref name="content"/> is told each), so an <c>.sfz</c> is not read through.</param>
+    /// <returns>The identity text, or an empty text.</returns>
+    /// <exception cref="NotSupportedException">The block names a <c>.ampledrum</c> kit (made of voices; not keyed yet).</exception>
+    public static string SampleFilesIdentity(BlockNode block, string projectRoot, Func<string, string>? content = null, bool listOnly = false)
+    {
+        ArgumentNullException.ThrowIfNull(block);
+        string Stat(string path) => SampleFingerprints.Describe(path, content);
+        string? folder = SampleSet.FolderOf(projectRoot, block);
+        if (folder is null && block.Type is "sampler" or "import-audio")
+        {
+            // the one file of the block: its path, size, write time and what it holds
+            return ImportAudioRenderer.FileOf(projectRoot, block) is { } wav ? "file=" + Stat(wav) : "file=missing";
+        }
+
+        if (folder is null) return string.Empty;
+        if (folder.EndsWith(".ampledrum", StringComparison.OrdinalIgnoreCase))
+        {
+            throw new NotSupportedException($"{block.Name}: a kit made of voices ({folder}) is not yet audited for local keys");
+        }
+
+        StringBuilder s = new();
+        foreach (string name in new[] { folder }.Concat(SampledInstruments.ExtraKitFolders(block)).Distinct(StringComparer.Ordinal))
+        {
+            s.Append("folder=").Append(name).Append('\n');
+            string full;
+            try
+            {
+                full = SampleSet.ResolveFolder(projectRoot, null, name);
+            }
+            catch (Ample.Core.Abstractions.AmpleException)
+            {
+                s.Append("missing\n");   // Build refuses it with its own message; the key just must not equal one of a kit that is there
+                continue;
+            }
+
+            if (SampleSet.IsSfz(name))
+            {
+                s.Append(CultureInfo.InvariantCulture, $"sfz={Stat(full)}|reading={SampleSet.SfzReading}\n");
+                if (!listOnly) foreach ((string Name, string Hash) h in SampleSet.Hashes(projectRoot, null, name)) s.Append(h.Name).Append('=').Append(h.Hash).Append('\n');
+                continue;
+            }
+
+            foreach (string file in EngineFiles.FilesIn(full, "*.wav").Order(StringComparer.Ordinal)) s.Append(Stat(file)).Append('\n');
+            s.Append("settings=").Append(Stat(Path.Combine(full, SampleSet.SettingsFile))).Append('\n');
+        }
+
+        return s.ToString();
+    }
+
+    /// <summary>The SoundFont file a <c>gm</c>, <c>midi</c> or <c>midi-render</c> block plays, with its content; empty for another block or one whose font cannot be found.</summary>
+    /// <param name="block">The block.</param>
+    /// <param name="template">Its template.</param>
+    /// <param name="projectRoot">The project.</param>
+    /// <param name="content">The identity of a file's content, or null for its hash by size and time.</param>
+    /// <returns>The identity text.</returns>
+    public static string SoundFontIdentity(BlockNode block, TemplateSpec template, string projectRoot, Func<string, string>? content = null)
+    {
+        ArgumentNullException.ThrowIfNull(block);
+        ArgumentNullException.ThrowIfNull(template);
+        if (!SoundFonts.Contains(block.Type)) return string.Empty;
+        try
+        {
+            string path = GmFont(RequestOf(block, template, null, new StreamTiming(44100, 44100, 44100, 4, 1), 1, 0, projectRoot));
+            return "font=" + SampleFingerprints.Describe(path, content);
+        }
+        catch (Ample.Core.Abstractions.AmpleException)
+        {
+            return string.Empty;   // not installed or not a project path: the plan refuses the block with its own words
+        }
+    }
+
     // the SoundFont file of a gm block, for the key of its measures (as the plan finds it; an unknown one keys on its name, the plan refuses it anyway)
     private static string GmFont(RenderRequest r)
     {
@@ -269,7 +665,7 @@ public static class StreamingInstruments
 
             // a gm take measured before (the same block, notes, timing and font): its level and end fade are taken, the dry pass is not run again
             SoundFontStream? first = null;
-            IReadOnlyList<TwinMeasure> known = measures.Of(TwinMeasures.KeyOf(request, GmFont(request)), () =>
+            IReadOnlyList<TwinMeasure> known = measures.Of(TwinMeasures.KeyOf(request, GmFont(request), measures.Content), () =>
             {
                 first = new SoundFontStream(type, made.Plans, made.Summed, made.SoftLimit, made.Stereo, length, !made.Summed);
                 return first.Measured;
@@ -292,8 +688,9 @@ public static class StreamingInstruments
     /// <param name="notes">The notes the block gets (the take of the block that makes them), or null for none.</param>
     /// <param name="timing">Where the take sits in the song.</param>
     /// <param name="bars">The bars of the take (the song's length for a block that is not placed).</param>
+    /// <param name="tieFrames">The frames tied pieces may be apart (<see cref="TieJoin.BlockFrames(BlockNode, int)"/>); null reads the ties word of the text.</param>
     /// <returns>The instrument, or null.</returns>
-    public static IStreamingInstrument? Create(string blockType, Func<string, string> text, byte[]? notes, StreamTiming timing, int bars)
+    public static IStreamingInstrument? Create(string blockType, Func<string, string> text, byte[]? notes, StreamTiming timing, int bars, int? tieFrames = null)
     {
         ArgumentNullException.ThrowIfNull(text);
         ArgumentNullException.ThrowIfNull(timing);
@@ -304,11 +701,25 @@ public static class StreamingInstruments
         if (blockType != "synth") return null;
         if (T("enabled") == "off") return new SynthStream([], null, length, false, 0);
         SynthRenderer.SynthSettings settings = SynthRenderer.SettingsOf(T, rate);
+        // the curves as Synth.cs reads them (the same text tests, the same points and ranges): a gain curve scales the sum and the voices play at 0 dB, a cutoff curve
+        // gives the low pass a cutoff at every sample; a curve that cannot be followed live (a fade, a malformed text) gives no twin
+        LiveCurve? gains = null, cutoffs = null;
+        if (Automation.Is(T("gain")))
+        {
+            gains = LiveCurve.Of(T("gain"), timing, FixedAudio.GainFromCentiDb, fades: false, scale: 100);
+            if (gains is null) return null;
+            settings = settings with { Gain = 32768 };
+        }
+
+        if (Automation.Is(T("cutoff")) && (cutoffs = LiveCurve.OfCenti(T("cutoff"), timing, 40, 20000)) is null) return null;
+        if (Automation.Is(T("detune"))) return null;   // a curve on the detune: the take plays
         (List<SynthRenderer.SynthNote> notesOf, Dictionary<int, List<(int Start, int End, int Pitch)>> paths) = SynthRenderer.VoicesOf(
-            notes, timing.FirstBar, Math.Max(1, bars), samplesPerBar, (decimal)timing.BeatsPerBar, rate);
-        SynthRenderer.SynthVoice[] voices = [.. notesOf.Select((n, i) => new SynthRenderer.SynthVoice(n, paths.GetValueOrDefault(i), settings, rate))];
+            notes, timing.FirstBar, Math.Max(1, bars), samplesPerBar, (decimal)timing.BeatsPerBar, rate, tieFrames ?? TieJoin.FramesOf(T("ties"), timing.AmpleVersion));
+        long origin = (long)(timing.FirstBar - 1) * samplesPerBar;   // attack, decay, sustain and release as curves: read at each note's start, as Synth.cs does
+        SynthRenderer.SynthVoice[] voices = [.. notesOf.Select((n, i) => new SynthRenderer.SynthVoice(
+            n, paths.GetValueOrDefault(i), SynthRenderer.AtNote(settings, T, origin + n.Start, samplesPerBar, rate), rate))];
         long coefficient = settings.Cutoff < ((rate / 2) - 1) * 100 && settings.Cutoff < 1900000 ? AudioEffects.CoefficientCenti(settings.Cutoff, rate) : 0;
-        return new SynthStream(voices, settings, length, notesOf.Any(n => n.Pan != 0), coefficient, rate);
+        return new SynthStream(voices, settings, length, notesOf.Any(n => n.Pan != 0), coefficient, rate) { Gains = gains, Cutoffs = cutoffs, Timing = timing };
     }
 
     /// <summary>
@@ -325,9 +736,23 @@ public static class StreamingInstruments
 
     private sealed record ToneLiveEvent(ToneHit[]? Hits, int Pitch);
 
-    private sealed class SynthStream : IStreamingInstrument
+    /// <summary>Gets the frames a knob glides over in an instrument twin (the gain of a sounding synth voice, the synth's low pass; plan/pulse-live P2).</summary>
+    public const int KnobGlide = 256;
+
+    // the most sounding notes a twin carries over from the one it takes over from (plan/pulse-live P2); more: the swap fades instead
+    private const int MostCarried = 64;
+
+    private sealed class SynthStream : IRetunableInstrument
     {
         private readonly SynthRenderer.SynthVoice[] byStart;
+        // voices of the twin this one took over from that still sound (plan/pulse-live P2): their own values, the new gain glided in
+        private readonly SynthRenderer.SynthVoice[] carried = new SynthRenderer.SynthVoice[MostCarried];
+        private int carriedCount;
+        // the coefficient of the low pass gliding to this twin's after a take-over; Pass: no filter (the output is the input)
+        private long glideCoefficient;
+        private long glideTarget;
+        private int glideLeft;
+        private const long Pass = 32768;
         private readonly SynthRenderer.SynthVoice[] active;
         private readonly bool stereo;
         private readonly long coefficient;
@@ -342,6 +767,8 @@ public static class StreamingInstruments
         private int activeCount;
         private int next;
         private long liveCount;
+        private long curveCoefficient;
+        private int curveCenti = -1;
 
         // the most live notes at once; one more takes the place of the oldest (voice stealing, W16)
         private const int MaxLive = 32;
@@ -356,6 +783,18 @@ public static class StreamingInstruments
             this.stereo = stereo;
             this.coefficient = coefficient;
         }
+
+        /// <summary>Gets the curve on the gain of the sum (Q15), or null.</summary>
+        public LiveCurve? Gains { get; init; }
+
+        /// <summary>Gets the curve on the cutoff in hundredths of a hertz, or null.</summary>
+        public LiveCurve? Cutoffs { get; init; }
+
+        /// <summary>Gets where the take sits, which the curves need.</summary>
+        public StreamTiming? Timing { get; init; }
+
+        // the low pass on the sum is the one shared state: a constant cutoff below the top, or a curve
+        private bool Filtered => coefficient > 0 || Cutoffs is not null;
 
         public string BlockType => "synth";
 
@@ -388,6 +827,7 @@ public static class StreamingInstruments
                 while (next < byStart.Length && byStart[next].Start <= at)
                 {
                     SynthRenderer.SynthVoice v = byStart[next++];
+                    if (v.Start + v.Total <= at) continue;   // ended before now: nothing to step (a jump into the take, phase 3)
                     while (v.Start + v.Steps < at && v.Steps < v.Total) v.Step();   // a voice that began before the take: silent steps up to now
                     if (v.Steps < v.Total) active[activeCount++] = v;
                 }
@@ -413,6 +853,23 @@ public static class StreamingInstruments
                     }
                 }
 
+                for (int k = 0; k < carriedCount; k++)
+                {
+                    SynthRenderer.SynthVoice v = carried[k];
+                    int voiced = v.Step();
+                    if (stereo)
+                    {
+                        left += (int)((long)voiced * PanTable.LeftGain(v.Position) >> 15);
+                        right += (int)((long)voiced * PanTable.RightGain(v.Position) >> 15);
+                    }
+                    else
+                    {
+                        left += voiced;
+                    }
+
+                    if (v.Steps >= v.Total) carried[k--] = carried[--carriedCount];
+                }
+
                 for (int k = 0; k < MaxLive; k++)
                 {
                     if (played[k] is not { } v) continue;
@@ -433,19 +890,51 @@ public static class StreamingInstruments
                 }
 
                 int l = (int)left, r = stereo ? (int)right : l;
-                if (coefficient > 0)
+                long a = coefficient;
+                if (glideLeft > 0)
                 {
-                    low[0] += coefficient * (l - low[0]) >> 15;
+                    glideCoefficient += (glideTarget - glideCoefficient) / glideLeft;   // a knob turned: the last step lands on the new coefficient
+                    glideLeft--;
+                    a = glideCoefficient;
+                }
+
+                if (Cutoffs is { } cutoffs && Timing is { } timing)
+                {
+                    int centi = cutoffs.At(timing.SongSample(at));
+                    if (centi != curveCenti)
+                    {
+                        curveCoefficient = AudioEffects.CoefficientCenti(centi, rate);   // as LowPassCurve: worked out when the cutoff changes
+                        curveCenti = centi;
+                    }
+
+                    a = curveCoefficient;
+                }
+
+                if (a > 0 || Cutoffs is not null)
+                {
+                    low[0] += a * (l - low[0]) >> 15;
                     l = (int)low[0];
                     if (stereo)
                     {
-                        low[1] += coefficient * (r - low[1]) >> 15;
+                        low[1] += a * (r - low[1]) >> 15;
                         r = (int)low[1];
                     }
                     else
                     {
                         r = l;
                     }
+                }
+                else
+                {
+                    low[0] = l;   // no low pass: its state follows the sum, so a knob that brings the low pass in starts from where the sound is
+                    low[1] = r;
+                }
+
+                if (Gains is { } gains && Timing is { } songTime)
+                {
+                    int g = gains.At(songTime.SongSample(at));   // on the sum, after the low pass, as Build does
+                    l = (int)((long)l * g >> 15);
+                    r = stereo ? (int)((long)r * g >> 15) : l;
                 }
 
                 int i = f * channels;
@@ -481,8 +970,67 @@ public static class StreamingInstruments
             Position = 0;
             next = 0;
             activeCount = 0;
+            carriedCount = 0;   // the notes of the twin taken over from belong to its lap
+            glideLeft = 0;
             Array.Clear(low);
             foreach (SynthRenderer.SynthVoice v in byStart) v.Reset();
+        }
+
+        // the coefficient the low pass runs with now (Pass when there is none)
+        private long Coefficient => glideLeft > 0 ? glideCoefficient : coefficient > 0 ? coefficient : Pass;
+
+        // plan/pulse-live P2: the voices that sound go on here with their values and glide to this twin's gain; the low pass keeps its state and glides to this
+        // twin's cutoff; the voices of the take that start from the place on are this twin's. A curve on the gain or the cutoff is refused (the swap fades instead)
+        public bool TakeOver(IStreamingInstrument playing)
+        {
+            if (playing is not SynthStream old || settings is null || old.settings is null || old.stereo != stereo || old.rate != rate || old.LengthFrames != LengthFrames) return false;
+            if (Gains is not null || Cutoffs is not null || old.Gains is not null || old.Cutoffs is not null || Position != 0) return false;
+            old.TakeLive();   // keys pressed or let go in the last moment
+            if (old.activeCount + old.carriedCount > carried.Length) return false;
+            long at = old.Position;
+            Position = at;
+            while (next < byStart.Length && byStart[next].Start < at) next++;   // they sound on the old twin's voices, which go on here
+            for (int k = 0; k < old.activeCount; k++) carried[carriedCount++] = old.active[k];
+            for (int k = 0; k < old.carriedCount; k++) carried[carriedCount++] = old.carried[k];
+            for (int k = 0; k < carriedCount; k++) carried[k].GlideGain(settings.Gain, KnobGlide);
+            for (int k = 0; k < MaxLive; k++)
+            {
+                played[k] = old.played[k];
+                bentLive[k] = old.bentLive[k];
+                played[k]?.GlideGain(settings.Gain, KnobGlide);
+            }
+
+            liveCount = old.liveCount;
+            low[0] = old.low[0];
+            low[1] = old.low[1];
+            long from = old.Coefficient, to = coefficient > 0 ? coefficient : Pass;
+            if (from != to)
+            {
+                glideCoefficient = from;
+                glideTarget = to;
+                glideLeft = KnobGlide;
+            }
+
+            return true;
+        }
+
+        // the voices come back from the notes and their age; the low pass on the sum is the one shared state (exact only without it)
+        public bool SkipTo(long frame)
+        {
+            Restart();
+            Position = frame;
+            return !Filtered;
+        }
+
+        public long[] SaveState() => !Filtered ? [] : [low[0], low[1]];
+
+        public void RestoreState(long[] values)
+        {
+            ArgumentNullException.ThrowIfNull(values);
+            if (!Filtered) return;
+            if (values.Length != 2) throw new ArgumentException("a state of another length", nameof(values));
+            low[0] = values[0];
+            low[1] = values[1];
         }
     }
 
@@ -490,7 +1038,7 @@ public static class StreamingInstruments
     /// A source that plays a file or makes sound itself (W23): at every frame the sample its take has there, from the very function Build writes the
     /// take with. No live notes; no allocation while it plays.
     /// </summary>
-    private sealed class FrameStream(string blockType, IFrameSource source) : IStreamingInstrument
+    private sealed class FrameStream(string blockType, IFrameSource source) : ISeekableInstrument
     {
         public string BlockType { get; } = blockType;
 
@@ -516,6 +1064,21 @@ public static class StreamingInstruments
         }
 
         public void Restart() => Position = 0;
+
+        // every frame is read from the source at its place: nothing to rebuild
+        public bool SkipTo(long frame)
+        {
+            Position = frame;
+            return true;
+        }
+
+        public bool HasNoState => true;
+
+        public long[] SaveState() => [];
+
+        public void RestoreState(long[] values)
+        {
+        }
     }
 
     /// <summary>
@@ -523,7 +1086,7 @@ public static class StreamingInstruments
     /// At every frame the hits that sound are added in the renderer's order with a clip at every add (the take's saturating sum), then the block's gain.
     /// No allocation while it plays (a loop resets the hits).
     /// </summary>
-    private sealed class ToneStream : IStreamingInstrument
+    private sealed class ToneStream : IRetunableInstrument
     {
         // a let-go live note fades out over this many frames (no click)
         private const int Fade = 480;
@@ -547,6 +1110,11 @@ public static class StreamingInstruments
         private readonly BentStepper[] bentLive;
         private ulong liveCount;
         private long asked;
+        // hits of the twin this one took over from that still sound (plan/pulse-live P2), per channel, with the gain of that twin
+        private readonly ToneHit[][] carried;
+        private readonly int[][] carriedGain;
+        private readonly int[] carriedCount;
+        private int carriedAll;
 
         public ToneStream(string blockType, ToneHit[][] hits, int gain, long length, Func<int, int, ulong, ToneHit[]?>? live)
         {
@@ -560,9 +1128,102 @@ public static class StreamingInstruments
             activeCount = new int[hits.Length];
             next = new int[hits.Length];
             bentLive = new BentStepper[MaxLive * Math.Max(1, hits.Length)];
+            carried = [.. hits.Select(_ => new ToneHit[MostCarried])];
+            carriedGain = [.. hits.Select(_ => new int[MostCarried])];
+            carriedCount = new int[hits.Length];
+        }
+
+        // plan/pulse-live P2: the hits that sound go on here with the values (and the gain) they started with; the hits of the take that start from the place on, and
+        // new live notes, are this twin's. The instruments of hits cannot change a hit that sounds (owner decision 1: the next notes)
+        public bool TakeOver(IStreamingInstrument playing)
+        {
+            if (playing is not ToneStream old || old.BlockType != BlockType || old.hits.Length != hits.Length || old.LengthFrames != LengthFrames || Position != 0) return false;
+            for (int c = 0; c < hits.Length; c++)
+            {
+                if (old.activeCount[c] + old.carriedCount[c] > carried[c].Length) return false;
+            }
+
+            old.TakeLive();
+            long at = old.Position;
+            Position = at;
+            carriedAll = 0;
+            for (int c = 0; c < hits.Length; c++)
+            {
+                int[] order = byStart[c];
+                while (next[c] < order.Length && hits[c][order[next[c]]].Start < at) next[c]++;   // they sound on the old twin's hits, which go on here
+                int n = 0;
+                for (int i = 0; i < old.activeCount[c]; i++)
+                {
+                    carried[c][n] = old.hits[c][old.active[c][i]];
+                    carriedGain[c][n++] = old.gain;
+                }
+
+                for (int i = 0; i < old.carriedCount[c]; i++)
+                {
+                    carried[c][n] = old.carried[c][i];
+                    carriedGain[c][n++] = old.carriedGain[c][i];
+                }
+
+                carriedCount[c] = n;
+                carriedAll += n;
+            }
+
+            for (int k = 0; k < MaxLive; k++)
+            {
+                played[k] = old.played[k];
+                fading[k] = old.fading[k];
+                pitches[k] = old.pitches[k];
+            }
+
+            Array.Copy(old.bentLive, bentLive, Math.Min(old.bentLive.Length, bentLive.Length));
+            liveCount = old.liveCount;
+            asked = Interlocked.Read(ref old.asked);
+            return true;
+        }
+
+        // the carried hits of one channel at this frame: before the gain those with this twin's gain (as the take adds them), after it those with another
+        private int Carried(int c, int sample, bool beforeGain)
+        {
+            ToneHit[] list = carried[c];
+            int[] gains = carriedGain[c];
+            for (int i = 0; i < carriedCount[c]; i++)
+            {
+                if ((gains[i] == gain) != beforeGain || list[i].Steps >= list[i].Total) continue;
+                int v = list[i].Step();
+                if (!beforeGain && gains[i] != 0) v = (int)((long)v * gains[i] / 32768);
+                sample = FixedAudio.Clip(sample + v);
+            }
+
+            return sample;
+        }
+
+        // after a frame: a carried hit that is done leaves
+        private void EndCarried()
+        {
+            if (carriedAll == 0) return;
+            carriedAll = 0;
+            for (int c = 0; c < carried.Length; c++)
+            {
+                ToneHit[] list = carried[c];
+                int kept = 0;
+                for (int i = 0; i < carriedCount[c]; i++)
+                {
+                    if (list[i].Steps >= list[i].Total) continue;
+                    carriedGain[c][kept] = carriedGain[c][i];
+                    list[kept++] = list[i];
+                }
+
+                carriedCount[c] = kept;
+                carriedAll += kept;
+            }
         }
 
         public string BlockType { get; }
+
+        // a note keeps how far it has played, so every twin gets notes of its own (on the same samples); only the sampler's notes are known to hold nothing else
+        public ToneStream? Again() => hits.All(c => c.All(h => h is SamplerHit))
+            ? new(BlockType, [.. hits.Select(c => c.Select(h => (ToneHit)((SamplerHit)h).Copy()).ToArray())], gain, LengthFrames, live)
+            : null;
 
         public int Channels => hits.Length;
 
@@ -588,12 +1249,19 @@ public static class StreamingInstruments
         {
             TakeLive();
             bend.Begin(frames, 48000);   // the smoothing only needs the rate roughly
+            if (BlockMix && !bend.Active && carriedAll == 0 && Array.TrueForAll(played, p => p is null))
+            {
+                RenderBlocks(interleaved, frames, channels);
+                return;
+            }
+
             for (int f = 0; f < frames; f++, Position++)
             {
                 int first = 0;
                 for (int c = 0; c < hits.Length; c++)
                 {
                     int sample = Take(c, Position);
+                    if (carriedAll > 0) sample = Carried(c, sample, beforeGain: true);
                     for (int k = 0; k < MaxLive; k++)
                     {
                         if (played[k] is not { } note) continue;
@@ -616,13 +1284,78 @@ public static class StreamingInstruments
                     }
 
                     if (gain != 0) sample = FixedAudio.Clip((long)sample * gain / 32768);
+                    if (carriedAll > 0) sample = Carried(c, sample, beforeGain: false);
                     if (c == 0) first = sample;
                     if (c < channels) interleaved[(f * channels) + c] = sample;
                 }
 
                 for (int ch = hits.Length; ch < channels; ch++) interleaved[(f * channels) + ch] = first;   // a mono take on every channel
                 EndLive();
+                EndCarried();
             }
+        }
+
+        // the take with no live note and no wheel: a stretch at a time, hit by hit in the renderer's order, so every frame gets the same adds and clips as frame by frame
+        private void RenderBlocks(Span<int> interleaved, int frames, int channels)
+        {
+            Span<int> sum = stackalloc int[512];
+            for (int done = 0; done < frames;)
+            {
+                int n = Math.Min(sum.Length, frames - done);
+                for (int c = 0; c < hits.Length; c++)
+                {
+                    Span<int> mix = sum[..n];
+                    TakeBlock(c, Position, mix);
+                    for (int f = 0; f < n; f++)
+                    {
+                        int sample = gain != 0 ? FixedAudio.Clip((long)mix[f] * gain / 32768) : mix[f];
+                        int at = (done + f) * channels;
+                        if (c < channels) interleaved[at + c] = sample;
+                        if (c == 0)
+                        {
+                            for (int ch = hits.Length; ch < channels; ch++) interleaved[at + ch] = sample;   // a mono take on every channel
+                        }
+                    }
+                }
+
+                Position += n;
+                done += n;
+            }
+        }
+
+        private void TakeBlock(int c, long at, Span<int> mix)
+        {
+            mix.Clear();
+            ToneHit[] all = hits[c];
+            int[] order = byStart[c], on = active[c];
+            while (next[c] < order.Length && all[order[next[c]]].Start < at + mix.Length)
+            {
+                int k = order[next[c]++];
+                ToneHit v = all[k];
+                if (v.Start + v.Total <= at) continue;
+                while (v.Start + v.Steps < at && v.Steps < v.Total) v.Step();
+                if (v.Steps >= v.Total) continue;
+                int place = activeCount[c]++;
+                while (place > 0 && on[place - 1] > k)
+                {
+                    on[place] = on[place - 1];
+                    place--;
+                }
+
+                on[place] = k;
+            }
+
+            int kept = 0;
+            for (int i = 0; i < activeCount[c]; i++)
+            {
+                ToneHit v = all[on[i]];
+                int from = (int)Math.Max(0, v.Start + v.Steps - at);   // a hit that starts inside the stretch
+                int count = Math.Min(mix.Length - from, v.Total - v.Steps);
+                if (count > 0) v.AddTo(mix.Slice(from, count));
+                if (v.Steps < v.Total) on[kept++] = on[i];
+            }
+
+            activeCount[c] = kept;
         }
 
         // the take's sum at a frame on one channel: the hits that start now join the ones that sound, kept in the renderer's order
@@ -634,6 +1367,7 @@ public static class StreamingInstruments
             {
                 int k = order[next[c]++];
                 ToneHit v = all[k];
+                if (v.Start + v.Total <= at) continue;   // ended before now: nothing to step (a jump into the take, phase 3)
                 while (v.Start + v.Steps < at && v.Steps < v.Total) v.Step();   // a hit that began before the take: silent steps up to now
                 if (v.Steps >= v.Total) continue;
                 int place = activeCount[c]++;
@@ -712,10 +1446,30 @@ public static class StreamingInstruments
             Position = 0;
             Array.Clear(next);
             Array.Clear(activeCount);
+            Array.Clear(carriedCount);   // the hits of the twin taken over from belong to its lap
+            carriedAll = 0;
             foreach (ToneHit[] channel in hits)
             {
                 foreach (ToneHit v in channel) v.Reset();
             }
+        }
+
+        // every hit steps on its own and the sum is made again at every frame: the hits come back from their age, exactly
+        public bool SkipTo(long frame)
+        {
+            Restart();
+            Position = frame;
+            return true;
+        }
+
+        public long LongestHitFrames => hits.SelectMany(c => c).Select(h => (long)h.Total).DefaultIfEmpty(0).Max();
+
+        public bool HasNoState => true;
+
+        public long[] SaveState() => [];
+
+        public void RestoreState(long[] values)
+        {
         }
     }
 }

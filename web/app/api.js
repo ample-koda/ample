@@ -153,9 +153,10 @@ export const api = {
     if (!r.ok) { let problem = {}; try { problem = await r.json(); } catch { /* not JSON */ } throw new ApiError({ ...problem, status: r.status }); }
     return r.json();
   },
-  /** Renders the audio of a take as WAV or MP3 and hands it to the browser as a download (nothing is written in the project). */
-  downloadTake: async (take, name, format) => {
-    const r = await fetch(`/api/takes/${encodeURIComponent(take)}/export`, { method: 'POST', headers: { 'X-Ample-Token': token, 'Content-Type': 'application/json' }, body: JSON.stringify({ name, format, download: true }) });
+  /** Renders the audio of a take as WAV or MP3 and hands it to the browser as a download (nothing is written in the project). tailOf: the song's master take (tail on cuts it there). */
+  downloadTake: async (take, name, format, tailOf) => {
+    const body = JSON.stringify({ name, format, download: true, ...(tailOf ? { tailOf } : {}) });
+    const r = await fetch(`/api/takes/${encodeURIComponent(take)}/export`, { method: 'POST', headers: { 'X-Ample-Token': token, 'Content-Type': 'application/json' }, body });
     if (!r.ok) { let problem = {}; try { problem = await r.json(); } catch { /* not JSON */ } throw new ApiError({ ...problem, status: r.status }); }
     const blob = await r.blob(), url = URL.createObjectURL(blob), anchor = document.createElement('a');
     anchor.href = url; anchor.download = r.headers.get('Content-Disposition')?.match(/filename="?([^";]+)"?/)?.[1] || `${name}.${format}`; document.body.append(anchor); anchor.click(); anchor.remove(); setTimeout(() => URL.revokeObjectURL(url), 0);

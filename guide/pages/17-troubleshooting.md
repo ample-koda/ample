@@ -24,7 +24,7 @@ It means that block is out of date or has never been built. Press **Build**, or 
 ## The build failed
 
 - The red badge in the header says how many blocks failed. Click it: the **Log** opens.
-- A red line in the log is a link to the line of the song that the problem belongs to; **Show block** goes to the block instead. See Build, play and stop.
+- A red line in the log is a link to the line of the song that the problem belongs to; **Show block** goes to the block instead. See [Build, play and stop](build-play-stop).
 - Common causes: a file that is not in the project (a sample, a MIDI file, a sequence), a setting out of range, an input that is not connected.
 
 ## A message mentions a locked seed
@@ -41,7 +41,7 @@ The label next to Save tells where your change is:
 | **changed** | The song in the editor differs from the saved file |
 | (nothing) | What you see is what is saved |
 
-Applying puts the change in the working copy, and **Save** makes it a revision in the history. If a revision is not what you wanted, **Undo** or go back in the History tab (Versions).
+Applying puts the change in the working copy, and **Save** makes it a revision in the history. If a revision is not what you wanted, **Undo** or go back in the History tab ([Versions](versions)).
 
 ## Names that clash
 
@@ -63,4 +63,4 @@ The settings also hold **keepWarmS**: how many seconds the voice engine stays lo
 
 The **Log** tab keeps the last lines of every build. The reference help (the Help link in the header) has the code of every message, such as AMP5380: look it up there for the longer explanation.
 
-Next: song text by example, in Song text by example.
+Next: song text by example, in [Song text by example](code-examples).

@@ -1,0 +1,49 @@
+composition "freeverb a b" { ample 2  tempo 90  master-seed 2000 }
+
+# Freeverb two ways (room { model freeverb }): bars 1 to 4 play Jezar's original of 2000 (wet and dry knobs), bars 6 to 9 the same phrase
+# through the FreeVerb of the Synthesis ToolKit (freeverb { flavour stk }: one mix knob, a tail that starts sooner and sits louder).
+# Both rooms have the same size and damping, so what you hear change is the flavour. Measured: -16.2 LUFS, true peak -3.5 dBFS.
+
+midi-clip phrase-a at 1 for 4 {
+  melody "d5:0.5 r:0.5 f5:0.5 r:0.5 a5:1 r:1 g5:0.5 r:0.5 e5:0.5 r:0.5 c5:2 r:6"
+  bars 4
+}
+
+midi-clip phrase-b at 6 for 4 {
+  melody "d5:0.5 r:0.5 f5:0.5 r:0.5 a5:1 r:1 g5:0.5 r:0.5 e5:0.5 r:0.5 c5:2 r:6"
+  bars 4
+}
+
+piano keys-a at 1 for 4 {
+  gain 4
+  from phrase-a.notes -> notes
+}
+
+piano keys-b at 6 for 4 {
+  gain 4
+  from phrase-b.notes -> notes
+}
+
+reverb jezar {
+  room { model freeverb }
+  freeverb { room-size 0.8  damping 0.4  wet 0.3  dry 0.5 }
+  from keys-a.audio -> audio
+}
+
+reverb stk {
+  room { model freeverb }
+  freeverb { flavour stk  room-size 0.8  damping 0.4  mix 0.4 }
+  from keys-b.audio -> audio
+}
+
+mixer mix {
+  inputs 2
+  gains "0 0"
+  from jezar.audio -> audio1
+  from stk.audio -> audio2
+}
+
+master out {
+  tail off
+  from mix.audio -> audio
+}

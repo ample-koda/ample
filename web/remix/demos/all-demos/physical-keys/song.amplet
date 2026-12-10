@@ -1,0 +1,100 @@
+composition "physical keys and bells" { ample 2  tempo 100  master-seed 2335 }
+
+# More of the physical block: STK's FM keys (an electric piano and tubular bells), a marimba, a sung voice and a struck plate.
+# An electric piano plays the chords, a marimba runs eighths over them, tubular bells mark each bar and a voice sings the top line.
+# 8 bars at 100 BPM (21 s with the tail). Measured with ffmpeg ebur128: -15.7 LUFS integrated, peak -2.1 dBFS.
+
+midi-clip chords at 1 for 8 {
+  melody "[d3 f3 a3 c4]:4 [g2 f3 b3 d4]:4 [c3 e3 g3 b3]:4 [a2 e3 g3 c4]:4 [d3 f3 a3 c4]:4 [g2 f3 b3 d4]:4 [c3 e3 g3 b3]:4 [c3 e3 g3 c4]:4"
+  bars 8
+}
+
+midi-clip run at 1 for 8 {
+  melody "d4:0.5 a4:0.5 f4:0.5 a4:0.5 c5:0.5 a4:0.5 f4:0.5 a4:0.5 g4:0.5 d5:0.5 b4:0.5 d5:0.5 f5:0.5 d5:0.5 b4:0.5 d5:0.5 c5:0.5 g4:0.5 e4:0.5 g4:0.5 b4:0.5 g4:0.5 e4:0.5 g4:0.5 a4:0.5 e4:0.5 c5:0.5 e4:0.5 a4:0.5 e5:0.5 c5:0.5 a4:0.5"
+  bars 4
+  loop on
+}
+
+midi-clip bells at 1 for 8 {
+  melody "d5:4 g5:4 e5:4 a5:4 d5:4 g5:4 e5:4 c5:4"
+  bars 8
+}
+
+midi-clip line at 3 for 6 {
+  melody "a4:2 c5:1 d5:1 b4:3 g4:1 e5:2 d5:1 c5:1 e5:4 f5:2 e5:1 d5:1 d5:3 b4:1 c5:4"
+  bars 6
+}
+
+midi-clip hits at 1 for 8 {
+  melody "c3:1:100 r:1 c3:0.5:60 c3:0.5:70 r:1"
+  bars 1
+  loop on
+}
+
+# the Rhodes: modulation brightens the tine, a slow vibrato makes it wobble
+physical keys at 1 for 8 {
+  model rhodey
+  modulation 60 %
+  vibrato 15 %
+  vibrato-rate 5 Hz
+  voices 8
+  gain -4 dB
+  from chords.notes -> notes
+}
+
+physical marimba at 1 for 8 {
+  model modalbar
+  preset marimba
+  hardness 60 %
+  position 40 %
+  voices 4
+  gain -2 dB
+  from run.notes -> notes
+}
+
+physical bell at 1 for 8 {
+  model tubebell
+  voices 2
+  gain -6 dB
+  from bells.notes -> notes
+}
+
+# the voice: an "ooh" (vowel 30 %) with a little breath noise and vibrato
+physical voice at 3 for 6 {
+  model voicform
+  vowel 30 %
+  noise 10 %
+  vibrato 30 %
+  vibrato-rate 5 Hz
+  voices 1
+  gain -3 dB
+  from line.notes -> notes
+}
+
+# a struck plate (a 2D waveguide mesh) as the drum
+physical plate at 1 for 8 {
+  model mesh2d
+  size 40 %
+  position 20 %
+  voices 2
+  gain 0 dB
+  from hits.notes -> notes
+}
+
+mixer mix {
+  from keys.audio -> audio1
+  from marimba.audio -> audio2
+  from bell.audio -> audio3
+  from voice.audio -> audio4
+  from plate.audio -> audio5
+}
+
+reverb room {
+  size 50 %
+  mix 22 %
+  from mix.audio -> audio
+}
+
+master master {
+  from room.audio -> audio
+}

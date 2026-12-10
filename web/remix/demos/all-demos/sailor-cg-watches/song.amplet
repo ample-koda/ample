@@ -1,5 +1,5 @@
 # Traditional sea shanty; AMPLE arrangement. No third-party recording used. Slt, rms and awb each take a watch, and at the end all three sing together.
-composition "Watch by Watch" { ample 1  tempo 112  master-seed 20261017 }
+composition "Watch by Watch" { ample 2  tempo 112  master-seed 20261017 }
 
 # Offbeat accordion chords leave room for the voices.
 midi-clip chords_clip at 1 for 36 {
@@ -42,6 +42,7 @@ midi-clip mel_slt_watch1 at 3 for 4 {
   bars 4
 }
 speech slt_watch1 at 3 for 4 {
+  tuning voice
   engine flite
   voice slt
   mode words
@@ -58,6 +59,7 @@ midi-clip mel_slt_watch2 at 7 for 4 {
   bars 4
 }
 speech slt_watch2 at 7 for 4 {
+  tuning voice
   engine flite
   voice slt
   mode words
@@ -74,6 +76,7 @@ midi-clip mel_rms_watch1 at 11 for 4 {
   bars 4
 }
 speech rms_watch1 at 11 for 4 {
+  tuning voice
   engine flite
   voice rms
   mode words
@@ -90,6 +93,7 @@ midi-clip mel_rms_watch2 at 15 for 4 {
   bars 4
 }
 speech rms_watch2 at 15 for 4 {
+  tuning voice
   engine flite
   voice rms
   mode words
@@ -106,6 +110,7 @@ midi-clip mel_awb_watch1 at 19 for 4 {
   bars 4
 }
 speech awb_watch1 at 19 for 4 {
+  tuning voice
   engine flite
   voice awb
   mode words
@@ -122,6 +127,7 @@ midi-clip mel_awb_watch2 at 23 for 4 {
   bars 4
 }
 speech awb_watch2 at 23 for 4 {
+  tuning voice
   engine flite
   voice awb
   mode words
@@ -138,6 +144,7 @@ midi-clip mel_slt_finale1 at 27 for 4 {
   bars 4
 }
 speech slt_finale1 at 27 for 4 {
+  tuning voice
   engine flite
   voice slt
   mode words
@@ -154,6 +161,7 @@ midi-clip mel_rms_finale1 at 27 for 4 {
   bars 4
 }
 speech rms_finale1 at 27 for 4 {
+  tuning voice
   engine flite
   voice rms
   mode words
@@ -170,6 +178,7 @@ midi-clip mel_awb_finale1 at 27 for 4 {
   bars 4
 }
 speech awb_finale1 at 27 for 4 {
+  tuning voice
   engine flite
   voice awb
   mode words
@@ -186,6 +195,7 @@ midi-clip mel_slt_finale2 at 31 for 4 {
   bars 4
 }
 speech slt_finale2 at 31 for 4 {
+  tuning voice
   engine flite
   voice slt
   mode words
@@ -202,6 +212,7 @@ midi-clip mel_rms_finale2 at 31 for 4 {
   bars 4
 }
 speech rms_finale2 at 31 for 4 {
+  tuning voice
   engine flite
   voice rms
   mode words
@@ -218,6 +229,7 @@ midi-clip mel_awb_finale2 at 31 for 4 {
   bars 4
 }
 speech awb_finale2 at 31 for 4 {
+  tuning voice
   engine flite
   voice awb
   mode words
@@ -267,5 +279,6 @@ mixer band {
   from hall.audio -> audio4
 }
 master output {
+  tail off
   from band.audio -> audio
 }

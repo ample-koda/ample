@@ -1,5 +1,6 @@
 using System.CommandLine;
 using Ample.Audio.IO;
+using Ample.Engine.Library;
 
 namespace Ample.Cli;
 
@@ -52,7 +53,7 @@ internal static class PackCommands
         Argument<string> what = new("what")
         {
             Description = "What to install: soundfont (the General MIDI SoundFont, pinned by SHA-256), koda-browser (the optional browser of the assistant), "
-                + "audiveris (the reader of sheet music in a PDF or picture, unpacked for you) or dotnet-runtime (the .NET runtime bundle for Stairway and the tray hub, Windows x64).",
+                + "audiveris (the reader of sheet music in a PDF or picture, unpacked for you) or dotnet-runtime (the .NET runtime bundle for Serendipity and the tray hub, Windows x64).",
         };
         Option<string?> installHome = new("--home") { Description = "The AMPLE user folder (default: AMPLE_HOME, else the local application data of the user)." };
         Option<string?> from = new("--from") { Description = "Fetch from this base URL instead of the pinned one (a mirror; the SHA-256 is still checked). For koda-browser: the folder that holds the release manifest and the pack." };
@@ -126,6 +127,10 @@ internal static class PackCommands
         Option<bool> availableJson = new("--json") { Description = "Print the packs and whether each is installed as JSON (for the setup wizard)." };
         Command available = new("available", "Lists the sample packs AMPLE can download, and which are installed.") { availableHome, availableJson };
         available.SetAction(parse => SamplePacks.Available(output, parse.GetValue(availableHome) ?? AmpleHome.DefaultPath(), parse.GetValue(availableJson)));
+        Argument<string> infoWhat = new("pack") { Description = "The id of a sample pack (see 'ample packs available')." };
+        Option<string?> infoHome = new("--home") { Description = "The AMPLE user folder (default: AMPLE_HOME, else the local application data of the user)." };
+        Command info = new("info", "Shows a sample pack: its sets, the value a song writes for each (kit or set) and a tip on how to use it.") { infoWhat, infoHome };
+        info.SetAction(parse => SamplePacks.Info(output, parse.GetValue(infoHome) ?? AmpleHome.DefaultPath(), parse.GetValue(infoWhat)!));
         Argument<string> removeWhat = new("pack") { Description = "The id of an installed sample pack to remove (see 'ample packs available')." };
         Option<string?> removeHome = new("--home") { Description = "The AMPLE user folder (default: AMPLE_HOME, else the local application data of the user)." };
         Command remove = new("remove", "Removes an installed sample pack (its folder in the user's audio-packs folder).") { removeWhat, removeHome };
@@ -134,6 +139,7 @@ internal static class PackCommands
             : SamplePacks.Remove(output, parse.GetValue(removeHome) ?? AmpleHome.DefaultPath(), parse.GetValue(removeWhat)!));
         root.Subcommands.Add(install);
         root.Subcommands.Add(available);
+        root.Subcommands.Add(info);
         root.Subcommands.Add(remove);
         root.Subcommands.Add(list);
         root.Subcommands.Add(where);

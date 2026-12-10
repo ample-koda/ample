@@ -1,0 +1,82 @@
+{
+  "id": "mda-loudness",
+  "title": "mda Loudness",
+  "category": "Effects",
+  "class": "stable",
+  "version": "1.0",
+  "dynamic": false,
+  "pulse": {
+    "realtimeClass": [
+      "history"
+    ],
+    "note": "streaming twin (MdaLoudnessStream, the engine of the build in host blocks of 64 frames); its state is saved and put back (SaveState)"
+  },
+  "livePreview": true,
+  "clientPreview": true,
+  "plugin": null,
+  "strictChoices": true,
+  "description": "The mda Loudness of Paul Kellett (mda-vst2, MIT): an equal-loudness contour. Music played quieter than it was mixed loses its lows to the ear; a positive loudness puts them back (and some highs), a negative one takes them out as the ear would at a lower level. Exact against the compiled original. Not a level meter or a loudness normalizer (that is normalize). Takes audio and gives stereo audio.",
+  "inputs": [
+    {
+      "name": "audio",
+      "internalName": "in",
+      "type": "audio",
+      "required": false
+    }
+  ],
+  "outputs": [
+    {
+      "name": "audio",
+      "internalName": "out",
+      "type": "audio"
+    }
+  ],
+  "parameters": [
+    {
+      "name": "enabled",
+      "type": "text",
+      "default": "on",
+      "kind": "choice",
+      "options": [
+        "on",
+        "off"
+      ],
+      "doc": "Off passes the sound through untouched (bypass)."
+    },
+    {
+      "name": "loudness",
+      "type": "text",
+      "default": "9.6 dB",
+      "kind": "number",
+      "unit": "dB",
+      "min": -60,
+      "max": 60,
+      "doc": "How many dB quieter (negative: louder) the music is heard than it was mixed: positive boosts the lows and some highs as the ear needs them at a lower level, negative cuts them. The original's table runs from -60 to 60 dB."
+    },
+    {
+      "name": "output",
+      "type": "text",
+      "default": "0 dB",
+      "kind": "number",
+      "unit": "dB",
+      "min": -60,
+      "max": 60,
+      "doc": "The level of the result, -60 to 60 dB (with link on: this level minus the loudness, never above 0 dB)."
+    },
+    {
+      "name": "link",
+      "type": "text",
+      "default": "off",
+      "kind": "choice",
+      "options": [
+        "off",
+        "on"
+      ],
+      "doc": "On turns the level down by the loudness, so a boost of the lows does not make the whole louder (the gain is held at 0 dB or less)."
+    }
+  ],
+  "innerGraph": null,
+  "status": "provisional",
+  "since": "1.0",
+  "example": "composition \"mda Loudness\" { ample 2  tempo 100  master-seed 1 }\n\nmidi-clip chords {\n  chords Am7 D9 Gmaj7 Cmaj7\n  bars 4\n}\n\nmda-epiano keys {\n  preset bright\n  gain -8 dB\n  from chords.notes -> notes\n}\n\nmda-loudness contour {\n  loudness 20 dB\n  link on\n  from keys.audio -> audio\n}\n\nmaster output {\n  from contour.audio -> audio\n}\n"
+}

@@ -15,6 +15,7 @@ using Ample.Engine.Projects;
 using Ample.Language;
 using Ample.Plugins;
 using Ample.Plugins.Analysis;
+using Ample.Plugins.Package;
 using Ample.Storage.BlackBox;
 using Ample.Storage.History;
 using Ample.Storage.Projects;
@@ -110,8 +111,15 @@ public static class Routes
     private static readonly string[] CompressedAudioExtensions = [".mp3", ".ogg", ".flac", ".m4a"];
 
     /// <summary>Decodes a compressed audio file (MP3, Ogg, FLAC) to 16-bit PCM WAV with ffmpeg, keeping the sample rate and channels. FLAC is lossless; MP3 and Ogg were lossy already, so the WAV holds exactly what they decode to and nothing is lost on top of that.</summary>
-    private static async Task<byte[]> DecodeToWavAsync(byte[] data, string extension, CancellationToken cancellationToken)
+    internal static async Task<byte[]> DecodeToWavAsync(byte[] data, string extension, CancellationToken cancellationToken)
     {
+        // an allow-list, not the caller's text: the extension names a file in our own temp folder and nothing else
+        extension = extension.ToLowerInvariant();
+        if (!CompressedAudioExtensions.Contains(extension, StringComparer.Ordinal))
+        {
+            throw new AmpleException("AMP5290", "Only mp3, ogg, flac and m4a files are converted to WAV.");
+        }
+
         string root = Path.Combine(Path.GetTempPath(), "ample-decode-" + Guid.NewGuid().ToString("N"));
         string input = Path.Combine(root, "input" + extension);
         string output = Path.Combine(root, "output.wav");
@@ -119,8 +127,14 @@ public static class Routes
         try
         {
             await File.WriteAllBytesAsync(input, data, cancellationToken).ConfigureAwait(false);
-            string decoder = Environment.GetEnvironmentVariable("AMPLE_FFMPEG") is { Length: > 0 } configured ? configured : "ffmpeg";
-            ProcessStartInfo info = new(decoder, $"-y -hide_banner -loglevel error -i \"{input}\" -vn -map_metadata -1 -fflags +bitexact -flags:a +bitexact -c:a pcm_s16le \"{output}\"") { UseShellExecute = false, RedirectStandardError = true, CreateNoWindow = true };
+            // AMPLE_FFMPEG is the owner's own setting: it is used only when it is the full path of a file that exists, never as free text
+            string decoder = Environment.GetEnvironmentVariable("AMPLE_FFMPEG") is { Length: > 0 } configured && Path.IsPathFullyQualified(configured) && File.Exists(configured) ? configured : "ffmpeg";
+            ProcessStartInfo info = new(decoder) { UseShellExecute = false, RedirectStandardError = true, CreateNoWindow = true };
+            // the arguments one by one, no shell and no command line text: the paths are ours (a new temp folder, a fixed file name, an allowed extension)
+            foreach (string argument in new[] { "-y", "-hide_banner", "-loglevel", "error", "-i", input, "-vn", "-map_metadata", "-1", "-fflags", "+bitexact", "-flags:a", "+bitexact", "-c:a", "pcm_s16le", output })
+            {
+                info.ArgumentList.Add(argument);
+            }
             using Process process = new() { StartInfo = info };
             try
             {
@@ -506,16 +520,19 @@ public static class Routes
             }
         }
 
-        if (dataStart < 0 || format != 1 || channels is < 1 or > 32 || bits != 16 || rate is < 8000 or > 192000)
+        // 16-bit PCM, or the 32-bit float take of an ample 2 block (read as the 16-bit step a block reads)
+        bool isFloat = format == 3 && bits == 32;
+        if (dataStart < 0 || !(isFloat || (format == 1 && bits == 16)) || channels is < 1 or > 32 || rate is < 8000 or > 192000)
         {
-            throw new AmpleException("AMP5285", "Only 16-bit WAV data can be shown as a waveform.");
+            throw new AmpleException("AMP5285", "Only 16-bit or 32-bit float WAV data can be shown as a waveform.");
         }
 
-        long frames = dataLength / (2 * channels);
+        int width = isFloat ? 4 : 2;
+        long frames = dataLength / (width * channels);
         int n = (int)Math.Clamp(points, 1, Math.Max(1, frames));
         double[] pairs = new double[n * 2];
         stream.Position = dataStart;
-        int frameBytes = 2 * channels;
+        int frameBytes = width * channels;
         byte[] buffer = new byte[frameBytes * 8192];
         long perBucket = Math.Max(1, frames / n);
         short min = short.MaxValue, max = short.MinValue;
@@ -535,7 +552,7 @@ public static class Routes
 
             for (int i = 0; i + frameBytes <= got; i += frameBytes)
             {
-                short v = (short)(buffer[i] | (buffer[i + 1] << 8));
+                short v = isFloat ? Ample.Audio.Engine.FloatTake.Round(BitConverter.ToSingle(buffer, i)) : (short)(buffer[i] | (buffer[i + 1] << 8));
                 min = Math.Min(min, v);
                 max = Math.Max(max, v);
                 double x = v / 32768.0;
@@ -610,7 +627,10 @@ public static class Routes
     private static string WorkingPath(string path)
     {
         string clean = path.Replace('\\', '/').Trim('/');
-        if (clean.Length == 0 || clean.Split('/').Any(part => part.Equals(".ample", StringComparison.OrdinalIgnoreCase) || part == "..")) throw new AmpleException("AMP5285", "That path cannot have a working copy.");
+        if (clean.Length == 0 || ProjectPath.IsPrivate(clean, anyDepth: true) || clean.Split('/').Any(part => part == ".."))
+        {
+            throw new AmpleException("AMP5285", "That path cannot have a working copy.");
+        }
         return clean;
     }
 
@@ -641,6 +661,9 @@ public static class Routes
                 parts = b.Parts,
                 parameters = b.Parameters.Select(p => new { p.Name, p.Value, p.Line }),
                 froms = b.Froms.Select(f => new { f.Block, f.Output, f.Input, f.Disabled }),
+                // the browser reads a block with sections as the current version and plays it with the 2.0 twins (graph.js hasSections, blockVersion)
+                sections = b.Sections.Select(x => new { x.Kind, x.Label, x.Path }),
+                b.AmpleVersion,   // a block written in a module or component file: that file's version
                 controlRefs = b.ControlRefs.Select(c => new { c.Block, c.Output, c.Parameter }),
                 layout = parsed.Layout.TryGetValue(b.Name, out (int X, int Y) pos) ? new { x = pos.X, y = pos.Y } : null,
             }),
@@ -653,6 +676,7 @@ public static class Routes
                 parsed.Project.MeterNumerator,
                 parsed.Project.MeterDenominator,
                 parsed.Project.BeatsPerBar,
+                ample = AmpleVersions.Of(parsed.Project),   // the version the song is read as (1 when it states none): the browser reads its grids with it
             },
             settings = parsed.Settings,
             helpers = parsed.Helpers.Select(h => new { h.Name, h.Kind, h.Dynamic, h.Baked, h.Effect, h.Returns, h.Line, parameters = h.Params, dependencies = h.Dependencies }),
@@ -875,9 +899,39 @@ public static class Routes
             string relative = c.Request.Query["path"].ToString().Replace('\\', '/').Trim('/');
             string full = ProjectPath.Resolve(s.Fs, s.Root, relative);
             string extension = Path.GetExtension(relative).ToLowerInvariant();
-            string contentType = extension switch { ".wav" => "audio/wav", ".mp3" => "audio/mpeg", ".ogg" => "audio/ogg", ".m4a" => "audio/mp4", ".flac" => "audio/flac", ".aif" or ".aiff" => "audio/aiff", _ => string.Empty };
-            if (relative.Split('/').Any(part => part.Equals(".ample", StringComparison.OrdinalIgnoreCase)) || contentType.Length == 0 || !s.Fs.FileExists(full) || HasProjectLink(s.Fs, s.Root, relative)) throw new AmpleException("AMP5243", "The project audio file does not exist or cannot be played.");
+            string contentType = extension switch
+            {
+                ".wav" => "audio/wav",
+                ".mp3" => "audio/mpeg",
+                ".ogg" => "audio/ogg",
+                ".m4a" => "audio/mp4",
+                ".flac" => "audio/flac",
+                ".aif" or ".aiff" => "audio/aiff",
+                ".sfz" => "text/plain",
+                _ => string.Empty
+            };
+            if (ProjectPath.IsPrivate(relative, anyDepth: true) || contentType.Length == 0 || !s.Fs.FileExists(full) ||
+                HasProjectLink(s.Fs, s.Root, relative))
+            {
+                throw new AmpleException("AMP5243", "The project audio file does not exist or cannot be played.");
+            }
             return Results.File(s.Fs.OpenRead(full), contentType, enableRangeProcessing: true);
+        });
+        add("GET", "/api/sampleset/list", "project",
+            "Lists a sample folder of the project or an installed pack (pack:...): its set.json, the names of its WAV files and, for a set of AMPLE's "
+            + "audio packs, a tip on how to use it.", false,
+            s is null ? null : (HttpContext c) =>
+        {
+            Ample.Audio.Engine.SampleFolderFiles.Listing listing = Ample.Audio.Engine.SampleFolderFiles.List(s.Root, s.AmpleRoot, c.Request.Query["folder"].ToString());
+            string? tip = Ample.Audio.Engine.PackCatalog.TipOf(listing.Folder);
+            return Ok(new { folder = listing.Folder, settings = listing.Settings, names = listing.Names, stamps = listing.Stamps, tip });
+        });
+        add("GET", "/api/sampleset/voices", "project", "Reads a .ampledrum file of the project (the voices of a drum kit).", false, s is null ? null : (HttpContext c) =>
+            Ok(new { path = c.Request.Query["path"].ToString(), text = Ample.Audio.Engine.SampleFolderFiles.VoiceFile(s.Root, c.Request.Query["path"].ToString()) }));
+        add("GET", "/api/sampleset/file", "project", "Streams one WAV file of a sample folder, found by its name in the folder's own list.", false, s is null ? null : (HttpContext c) =>
+        {
+            string path = Ample.Audio.Engine.SampleFolderFiles.FileOf(s.Root, s.AmpleRoot, c.Request.Query["folder"].ToString(), c.Request.Query["name"].ToString());
+            return Results.File(File.OpenRead(path), "audio/wav");
         });
         add("GET", "/api/project/tree", "project", "Lists one project folder and its immediate contents without following links or entering .ample; names that start with a dot (such as .git) are left out unless hidden=1.", false, s is null ? null : (HttpContext c) =>
         {
@@ -894,14 +948,17 @@ public static class Routes
                 return Ok(new { path = relative.Replace('\\', '/'), link = true, children = Array.Empty<ProjectTreeItem>() });
             }
 
-            if (!Directory.Exists(full) || Path.GetRelativePath(s.Root, full).Split(Path.DirectorySeparatorChar).Any(part => part.Equals(".ample", StringComparison.OrdinalIgnoreCase))) throw new AmpleException("AMP5243", "The project folder does not exist.");
+            if (!Directory.Exists(full) || ProjectPath.IsPrivate(Path.GetRelativePath(s.Root, full), anyDepth: true)) throw new AmpleException("AMP5243", "The project folder does not exist.");
             return Ok(new { path = relative.Replace('\\', '/'), link = false, children = ProjectTree(s, full, depth, c.Request.Query["hidden"].ToString() == "1") });
         });
         add("GET", "/api/project/hash", "project", "Returns the SHA-256 digest of one project file without entering .ample or following links.", false, s is null ? null : async (HttpContext c) =>
         {
             string relative = c.Request.Query["path"].ToString().Replace('\\', '/').Trim('/');
             string full = ProjectPath.Resolve(s.Fs, s.Root, relative);
-            if (relative.Split('/').Any(part => part.Equals(".ample", StringComparison.OrdinalIgnoreCase)) || !s.Fs.FileExists(full) || HasProjectLink(s.Fs, s.Root, relative)) throw new AmpleException("AMP5243", "The project file does not exist or cannot be read.");
+            if (ProjectPath.IsPrivate(relative, anyDepth: true) || !s.Fs.FileExists(full) || HasProjectLink(s.Fs, s.Root, relative))
+            {
+                throw new AmpleException("AMP5243", "The project file does not exist or cannot be read.");
+            }
             await using Stream stream = s.Fs.OpenRead(full);
             byte[] digest = await System.Security.Cryptography.SHA256.HashDataAsync(stream, c.RequestAborted).ConfigureAwait(false);
             return Ok(new { path = relative, sha256 = Convert.ToHexStringLower(digest) });
@@ -911,7 +968,11 @@ public static class Routes
             string relative = c.Request.Query["path"].ToString().Replace('\\', '/').Trim('/');
             string full = ProjectPath.Resolve(s.Fs, s.Root, relative);
             FileInfo info = new(full);
-            if (relative.Split('/').Any(part => part.Equals(".ample", StringComparison.OrdinalIgnoreCase)) || !s.Fs.FileExists(full) || HasProjectLink(s.Fs, s.Root, relative) || Path.GetExtension(relative).ToLowerInvariant() is not (".wav" or ".mp3" or ".flac" or ".ogg" or ".aif" or ".aiff")) throw new AmpleException("AMP5285", "The file cannot be previewed.");
+            if (ProjectPath.IsPrivate(relative, anyDepth: true) || !s.Fs.FileExists(full) || HasProjectLink(s.Fs, s.Root, relative) ||
+                Path.GetExtension(relative).ToLowerInvariant() is not (".wav" or ".mp3" or ".flac" or ".ogg" or ".aif" or ".aiff"))
+            {
+                throw new AmpleException("AMP5285", "The file cannot be previewed.");
+            }
             string extension = Path.GetExtension(relative).ToLowerInvariant();
             if (info.Length > (extension == ".wav" ? 128L : 64L) * 1024 * 1024) throw new AmpleException("AMP5285", "This audio file is too large for a preview.");
             // the latest known summary of this file is kept on disk (one per file: a changed file replaces it); a compressed file is decoded once with ffmpeg
@@ -928,7 +989,10 @@ public static class Routes
             string full = ProjectPath.Resolve(s.Fs, s.Root, relative);
             FileInfo info = new(full);
             string extension = Path.GetExtension(relative).ToLowerInvariant();
-            if (relative.Split('/').Any(part => part.Equals(".ample", StringComparison.OrdinalIgnoreCase)) || !s.Fs.FileExists(full) || HasProjectLink(s.Fs, s.Root, relative)) throw new AmpleException("AMP5285", "The file cannot be previewed.");
+            if (ProjectPath.IsPrivate(relative, anyDepth: true) || !s.Fs.FileExists(full) || HasProjectLink(s.Fs, s.Root, relative))
+            {
+                throw new AmpleException("AMP5285", "The file cannot be previewed.");
+            }
             if (info.Length > SmfLimits.Standard.MaxFileBytes) throw new AmpleException("AMP5285", "This file is too large for a project preview.");
             JsonNode preview = ProjectPreviewStore.For(s.Root).Get(relative, full, "preview", () =>
             {
@@ -955,7 +1019,10 @@ public static class Routes
         {
             string requested = c.Request.Query["path"].ToString().Replace('\\', '/').Trim('/');
             string full = ProjectPath.Resolve(s.Fs, s.Root, requested);
-            if (requested.Split('/').Any(part => part.Equals(".ample", StringComparison.OrdinalIgnoreCase)) || (!s.Fs.FileExists(full) && !s.Fs.DirectoryExists(full))) throw new AmpleException("AMP5243", "The project file or folder does not exist.");
+            if (ProjectPath.IsPrivate(requested, anyDepth: true) || (!s.Fs.FileExists(full) && !s.Fs.DirectoryExists(full)))
+            {
+                throw new AmpleException("AMP5243", "The project file or folder does not exist.");
+            }
             bool isDirectory = s.Fs.DirectoryExists(full);
             string prefix = isDirectory ? requested + "/" : requested;
             List<object> users = [];
@@ -1026,7 +1093,7 @@ public static class Routes
             if (!UploadExtensions.Contains(extension, StringComparer.Ordinal)) throw new AmpleException("AMP5285", "This file extension is not supported by project upload.");
             string relative = (directory.Length == 0 ? name : directory + "/" + name);
             string full = ProjectPath.Resolve(s.Fs, s.Root, relative);
-            if (relative.Split('/').Any(part => part.Equals(".ample", StringComparison.OrdinalIgnoreCase))) throw new AmpleException("AMP5285", "Files cannot be uploaded into the private project folder.");
+            if (ProjectPath.IsPrivate(relative, anyDepth: true)) throw new AmpleException("AMP5285", "Files cannot be uploaded into the private project folder.");
             if (HasProjectLink(s.Fs, s.Root, relative)) throw new AmpleException("AMP5243", "Project files inside links cannot be changed.");
             string parent = Path.GetDirectoryName(full)!;
             SemaphoreSlim gate = UploadGates.GetOrAdd(full, _ => new SemaphoreSlim(1, 1));
@@ -1081,7 +1148,7 @@ public static class Routes
         add("DELETE", "/api/project/file", "project", "Deletes one project file through the command bus with a recoverable pre-image.", true, s is null ? null : async (HttpContext c) =>
         {
             string relative = c.Request.Query["path"].ToString().Replace('\\', '/').Trim('/');
-            if (relative.Split('/').Any(part => part.Equals(".ample", StringComparison.OrdinalIgnoreCase))) throw new AmpleException("AMP5285", "Files cannot be deleted from the private project folder.");
+            if (ProjectPath.IsPrivate(relative, anyDepth: true)) throw new AmpleException("AMP5285", "Files cannot be deleted from the private project folder.");
             if (Ample.Storage.Projects.DemoSongRules.IsDemo(relative) && Ample.Storage.Projects.DemoSongRules.IsProtected(s.Root)) throw new AmpleException("AMP5285", Ample.Storage.Projects.DemoSongRules.Refusal);
             string full = ProjectPath.Resolve(s.Fs, s.Root, relative);
             if (!s.Fs.FileExists(full) || HasProjectLink(s.Fs, s.Root, relative)) throw new AmpleException("AMP5243", "The project file does not exist or cannot be changed.");
@@ -1092,7 +1159,7 @@ public static class Routes
         add("DELETE", "/api/project/folder", "project", "Deletes one empty project folder through the command bus with a recoverable pre-image.", true, s is null ? null : async (HttpContext c) =>
         {
             string relative = c.Request.Query["path"].ToString().Replace('\\', '/').Trim('/');
-            if (relative.Split('/').Any(part => part.Equals(".ample", StringComparison.OrdinalIgnoreCase))) throw new AmpleException("AMP5285", "Private project folders cannot be deleted.");
+            if (ProjectPath.IsPrivate(relative, anyDepth: true)) throw new AmpleException("AMP5285", "Private project folders cannot be deleted.");
             string full = ProjectPath.Resolve(s.Fs, s.Root, relative);
             if (!s.Fs.DirectoryExists(full) || HasProjectLink(s.Fs, s.Root, relative) || s.Fs.GetFiles(full).Count != 0 || s.Fs.GetDirectories(full).Count != 0) throw new AmpleException("AMP5243", "Only an empty project folder can be deleted.");
             await s.Bus.ExecuteAsync(new DeleteFolderCommand(relative), c.RequestAborted).ConfigureAwait(false);
@@ -1103,7 +1170,7 @@ public static class Routes
         {
             JsonElement body = await Body(c);
             string relative = Str(body, "path").Replace('\\', '/').Trim('/');
-            if (relative.Split('/').Any(part => part.Equals(".ample", StringComparison.OrdinalIgnoreCase)) || Path.GetFileName(relative).Length is 0 or > 128) throw new AmpleException("AMP5285", "The folder path is invalid or private.");
+            if (ProjectPath.IsPrivate(relative, anyDepth: true) || Path.GetFileName(relative).Length is 0 or > 128) throw new AmpleException("AMP5285", "The folder path is invalid or private.");
             string full = ProjectPath.Resolve(s.Fs, s.Root, relative);
             string parent = Path.GetDirectoryName(full)!;
             if (!s.Fs.DirectoryExists(parent) || HasProjectLink(s.Fs, s.Root, relative) || s.Fs.DirectoryExists(full) || s.Fs.FileExists(full)) throw new AmpleException("AMP5243", "The parent folder must exist and the destination must be unused.");
@@ -1116,7 +1183,10 @@ public static class Routes
             JsonElement body = await Body(c);
             string relative = Str(body, "path").Replace('\\', '/').Trim('/');
             string extension = Path.GetExtension(relative).ToLowerInvariant();
-            if (!CompressedAudioExtensions.Contains(extension, StringComparer.Ordinal) || relative.Split('/').Any(part => part.Equals(".ample", StringComparison.OrdinalIgnoreCase))) throw new AmpleException("AMP5285", "Only an MP3, Ogg or FLAC file of the project can be converted.");
+            if (!CompressedAudioExtensions.Contains(extension, StringComparer.Ordinal) || ProjectPath.IsPrivate(relative, anyDepth: true))
+            {
+                throw new AmpleException("AMP5285", "Only an MP3, Ogg or FLAC file of the project can be converted.");
+            }
             string full = ProjectPath.Resolve(s.Fs, s.Root, relative);
             if (!s.Fs.FileExists(full) || HasProjectLink(s.Fs, s.Root, relative)) throw new AmpleException("AMP5243", "The audio file does not exist or cannot be used.");
             string wavRelative = relative[..^extension.Length] + ".wav";
@@ -1131,7 +1201,7 @@ public static class Routes
             JsonElement body = await Body(c);
             string source = Str(body, "source").Replace('\\', '/').Trim('/');
             string destination = Str(body, "destination").Replace('\\', '/').Trim('/');
-            bool Private(string path) => path.Split('/').Any(part => part.Equals(".ample", StringComparison.OrdinalIgnoreCase));
+            bool Private(string path) => ProjectPath.IsPrivate(path, anyDepth: true);
             if (source.Length == 0 || destination.Length == 0 || Private(source) || Private(destination) || Path.GetFileName(destination).Length is 0 or > 128) throw new AmpleException("AMP5285", "The source or the destination of the copy is not valid.");
             string from = ProjectPath.Resolve(s.Fs, s.Root, source), to = ProjectPath.Resolve(s.Fs, s.Root, destination);
             bool isFile = s.Fs.FileExists(from), isFolder = s.Fs.DirectoryExists(from);
@@ -1175,7 +1245,10 @@ public static class Routes
             }
 
             NewFile item = NewFileKinds.Build(kindId, name, folder, 100, s.Manifest.MasterSeed);
-            if (item.Path.Split('/').Any(part => part.Equals(".ample", StringComparison.OrdinalIgnoreCase)) || HasProjectLink(s.Fs, s.Root, item.Path)) throw new AmpleException("AMP5285", "Nothing can be created in the private project folder or inside a link.");
+            if (ProjectPath.IsPrivate(item.Path, anyDepth: true) || HasProjectLink(s.Fs, s.Root, item.Path))
+            {
+                throw new AmpleException("AMP5285", "Nothing can be created in the private project folder or inside a link.");
+            }
             string full = ProjectPath.Resolve(s.Fs, s.Root, item.Path);
             if (s.Fs.FileExists(full) || s.Fs.DirectoryExists(full)) throw new AmpleException("AMP5243", $"There is already something called {item.Path}.");
             // the default folders (lyrics, assets/midi...) are made when they are not there yet
@@ -1199,7 +1272,11 @@ public static class Routes
                 JsonElement body = await Body(c);
                 string source = Str(body, "source").Replace('\\', '/').Trim('/');
                 string destination = Str(body, "destination").Replace('\\', '/').Trim('/');
-                if (source.Split('/').Concat(destination.Split('/')).Any(part => part.Equals(".ample", StringComparison.OrdinalIgnoreCase)) || Path.GetFileName(destination).Length is 0 or > 128) throw new AmpleException("AMP5285", "The source or destination path is invalid or private.");
+                if (ProjectPath.IsPrivate(source, anyDepth: true) || ProjectPath.IsPrivate(destination, anyDepth: true) ||
+                    Path.GetFileName(destination).Length is 0 or > 128)
+                {
+                    throw new AmpleException("AMP5285", "The source or destination path is invalid or private.");
+                }
                 string from = ProjectPath.Resolve(s.Fs, s.Root, source), to = ProjectPath.Resolve(s.Fs, s.Root, destination);
                 bool directory = s.Fs.DirectoryExists(from);
                 if ((!directory && !s.Fs.FileExists(from)) || HasProjectLink(s.Fs, s.Root, source) || HasProjectLink(s.Fs, s.Root, destination)) throw new AmpleException("AMP5243", "The source does not exist or contains a link that cannot be moved.");
@@ -1259,6 +1336,33 @@ public static class Routes
             if (new FileInfo(file).Length > 32L * 1024 * 1024) throw new AmpleException("AMP5530", "The impulse response exceeds the local preview limit (32 MB).");
             return Results.File(file, "audio/wav");
         });
+        add("GET", "/api/macro/tables", "effects",
+            "Serves the tables of the macro block (PlaitsTables.bin, built into AMPLE) so the browser preview can play it; the route takes no path.",
+            false, s is null ? null : () =>
+            Results.Bytes(Ample.Audio.Mutable.TwinDataFile.Bytes(Ample.Audio.Mutable.TwinDataFile.Kind.MacroTables), "application/octet-stream"));
+        add("GET", "/api/modal/samples", "effects",
+            "Serves the exciter samples of the modal block (ModalSamples.bin, built into AMPLE) so the browser preview can play it; the route takes no path.",
+            false, s is null ? null : () =>
+            Results.Bytes(Ample.Audio.Mutable.TwinDataFile.Bytes(Ample.Audio.Mutable.TwinDataFile.Kind.ModalSamples), "application/octet-stream"));
+        add("GET", "/api/epiano/waves", "effects",
+            "Serves the waves of the mda-epiano block (MdaEPianoWaves.bin, built into AMPLE) so the browser can play it; the route takes no path.",
+            false, s is null ? null : () =>
+            Results.Bytes(Ample.Audio.Mutable.TwinDataFile.Bytes(Ample.Audio.Mutable.TwinDataFile.Kind.EPianoWaves), "application/octet-stream"));
+        add("GET", "/api/soundfont/subset", "effects",
+            "Serves a small .sf2 with only the presets asked (bank:program, at most 16) of a gm block's SoundFont, so the browser twin of the SoundFont player "
+            + "plays them without the whole font; kept in memory by the font's SHA-256 and the presets.",
+            false, s is null ? null : (HttpContext c) =>
+        {
+            IReadOnlyList<(int Bank, int Program)> asked = SoundFontSubsets.ParsePresets(c.Request.Query["presets"].ToString());
+            SoundFontSubsets.Subset subset = SoundFontSubsets.Get(s.Root, s.AmpleRoot, c.Request.Query["file"].ToString(), asked);
+            c.Response.Headers["X-Ample-Sf2-Presets"] = string.Join(',', subset.Presets);
+            c.Response.Headers.CacheControl = "private, max-age=86400";
+            return Results.Bytes(subset.Bytes, "application/octet-stream", entityTag: new Microsoft.Net.Http.Headers.EntityTagHeaderValue("\"" + subset.Key.Replace('/', '-') + "\""));
+        });
+        add("GET", "/api/mda-piano/waves", "effects",
+            "Serves the piano waves of the mda-piano block (MdaPianoWaves.bin, built into AMPLE) so the browser can play it live; the route takes no path.",
+            false, s is null ? null : () =>
+            Results.Bytes(Ample.Audio.Mutable.TwinDataFile.Bytes(Ample.Audio.Mutable.TwinDataFile.Kind.MdaPianoWaves), "application/octet-stream"));
         add("GET", "/api/soundfont/general-midi", "effects", "Serves the installed General MIDI pack SoundFont (and only that file) with range support, so the browser can play General MIDI notes itself.", false, s is null ? null : (HttpContext c) =>
         {
             string file = Ample.Audio.Instruments.SoundFontAsset.Resolve(s.Root, s.AmpleRoot, Ample.Audio.Instruments.SoundFontAsset.GeneralMidi);
@@ -1274,20 +1378,26 @@ public static class Routes
             int fromMs = body.TryGetProperty("fromMs", out JsonElement from) && from.TryGetInt32(out int fromValue) ? fromValue : 0;
             int toMs = body.TryGetProperty("toMs", out JsonElement to) && to.TryGetInt32(out int toValue) ? toValue : 30_000;
             if (fromMs < 0 || toMs <= fromMs || toMs - fromMs > 30_000) throw new AmpleException("AMP5530", "Effect previews must be a valid range of at most 30 seconds.");
-            AmpleDocument document = s.Parse(await s.DocAsync(songPath, c.RequestAborted).ConfigureAwait(false));
-            BlockNode block = document.Blocks.FirstOrDefault(candidate => candidate.Name == blockName) ?? throw new AmpleException("AMP5530", "The effect block is not in the selected song.");
-            IBlockRenderer renderer = AudioEffects.All.Concat(ExtraEffects.All).FirstOrDefault(candidate => candidate.BlockType == block.Type) ?? throw new AmpleException("AMP5530", "This block does not have a built-in audio effect preview.");
-            // the take the page shows for the input (the last build, a cache hit or the one chosen) is fine; it only has to exist
-            if (block.Froms.Count == 0) throw new AmpleException("AMP5530", "This effect block has no input to preview.");
-            takeId = s.Bank.ResolveTakeId(takeId);
+            // the panel sends the values as the song writes them, so they go on the written block first; then the block is read as the build reads it:
+            // an ample 1 or unversioned song gets the steps of its version (the same sound as its take)
+            AmpleDocument song = s.Parse(await s.DocAsync(songPath, c.RequestAborted).ConfigureAwait(false));
+            BlockNode written = song.Blocks.FirstOrDefault(candidate => candidate.Name == blockName) ?? throw new AmpleException("AMP5530", "The effect block is not in the selected song.");
             if (!body.TryGetProperty("params", out JsonElement parameters) || parameters.ValueKind != JsonValueKind.Object) throw new AmpleException("AMP5530", "Effect preview parameters must be an object.");
             foreach (JsonProperty parameter in parameters.EnumerateObject())
             {
-                if (!s.Spec.Templates[block.Type].Parameters.ContainsKey(parameter.Name)) throw new AmpleException("AMP5530", "An effect preview parameter is not supported by this block.");
+                if (!s.Spec.Templates[written.Type].Parameters.ContainsKey(parameter.Name)) throw new AmpleException("AMP5530", "An effect preview parameter is not supported by this block.");
                 string value = parameter.Value.ValueKind == JsonValueKind.String ? parameter.Value.GetString()! : parameter.Value.ToString();
-                block.Parameters.RemoveAll(existing => existing.Name == parameter.Name);
-                block.Parameters.Add(new Parameter(parameter.Name, value, block.Line));
+                written.Parameters.RemoveAll(existing => existing.Name == parameter.Name);
+                written.Parameters.Add(new Parameter(parameter.Name, value, written.Line));
             }
+
+            AmpleDocument document = AmpleVersions.ForBuild(song);
+            BlockNode block = document.Blocks.FirstOrDefault(candidate => candidate.Name == blockName) ?? throw new AmpleException("AMP5530", "The effect block is not in the selected song.");
+            IBlockRenderer renderer = AudioEffects.All.Concat(ExtraEffects.All).FirstOrDefault(candidate => candidate.BlockType == block.Type)
+                ?? throw new AmpleException("AMP5530", "This block does not have a built-in audio effect preview.");
+            // the take the page shows for the input (the last build, a cache hit or the one chosen) is fine; it only has to exist
+            if (block.Froms.Count == 0) throw new AmpleException("AMP5530", "This effect block has no input to preview.");
+            takeId = s.Bank.ResolveTakeId(takeId);
 
             Ample.Storage.Takes.TakeRecord takeRecord = s.Bank.GetTake(takeId);
             FromLine selectedInput = block.Froms.FirstOrDefault(input => !input.Disabled && input.Input is "in" or "render_in") ?? throw new AmpleException("AMP5530", "This effect block has no active audio or render input.");
@@ -1371,7 +1481,11 @@ public static class Routes
                             previewInputs["key"] = keyBytes;
                         }
 
-                        RenderRequest request = new(block, s.Spec.Templates[block.Type], sampleRate, samplesPerBar, 1, bars, Enumerable.Range(1, bars).ToHashSet(), previewInputs, 0, s.Root);
+                        RenderRequest request = new(block, s.Spec.Templates[block.Type], sampleRate, samplesPerBar, 1, bars, Enumerable.Range(1, bars).ToHashSet(), previewInputs, 0, s.Root)
+                        {
+                            AmpleVersion = AmpleVersions.Of(document.Project),
+                            FloatTakes = document.Project?.FloatTakes == true,
+                        };
                         IReadOnlyList<RenderOutput> outputs = await renderer.RenderAsync(request, c.RequestAborted).ConfigureAwait(false);
                         byte[] rendered = outputs.FirstOrDefault(output => output.Role == "out")?.Data ?? throw new AmpleException("AMP5530", "The effect renderer returned no audio preview.");
                         short[] renderedSamples;
@@ -1577,6 +1691,7 @@ public static class Routes
             {
                 string[] parts = artifact.Path.Split(['/', '\\']);
                 if (Path.IsPathRooted(artifact.Path) || parts.Any(part => part is "" or "." or "..")) throw new AmpleException("AMP5344", "The stored transcription path is invalid.");
+                // security-ok: parts checked above, IsInside and no link below
                 path = Path.GetFullPath(Path.Combine(folder, "out", artifact.Path.Replace('/', Path.DirectorySeparatorChar)));
             }
             else throw new AmpleException("AMP5344", "There is no WAV artifact with that role.");
@@ -1599,6 +1714,7 @@ public static class Routes
                 contentRoot = Path.Combine(folder, "out");
                 string[] parts = artifact.Path.Split(['/', '\\']);
                 if (Path.IsPathRooted(artifact.Path) || parts.Any(part => part is "" or "." or "..")) throw new AmpleException("AMP5344", "The stored transcription path is invalid.");
+                // security-ok: parts checked above, IsInside and no link below
                 path = Path.GetFullPath(Path.Combine(contentRoot, artifact.Path.Replace('/', Path.DirectorySeparatorChar)));
                 contentType = artifact.ContentType;
             }
@@ -1647,11 +1763,18 @@ public static class Routes
         {
             JsonElement body = await Body(c);
             DocSession session = await s.DocAsync(Str(body, "path"), c.RequestAborted).ConfigureAwait(false);
-            AmpleDocument document = s.ParseExpanded(session);
+            // the clip as the build reads it: an older song gets its steps (an ample 1 melody reads c4:1/8 as one beat), like the build, so the browser plays what the build plays
+            AmpleDocument document = AmpleVersions.ForBuild(s.ParseExpanded(session));
             BlockNode block = document.Blocks.FirstOrDefault(candidate => candidate.Name == Str(body, "block") && candidate.Type == "midi-clip") ?? throw new AmpleException("AMP5501", "The block is not a midi-clip of this song.");
             int bars = int.TryParse(UnitValues.Bare(block.Parameters.FirstOrDefault(p => p.Name == "bars")?.Value.Trim().Trim('"') ?? string.Empty, "bars"),
                 System.Globalization.NumberStyles.None, System.Globalization.CultureInfo.InvariantCulture, out int parsedBars) && parsedBars is > 0 and <= 512
                  ? parsedBars : 16;
+            // a looping clip plays for the length the build gives it (its placement), not for a fixed 16 bars
+            if (ClipLoop.TryParse(block.Parameters.FirstOrDefault(p => p.Name == "loop")?.Value, out ClipLoop? clipLoop) && clipLoop is { } looping && looping != new ClipLoop(1, int.MaxValue))
+            {
+                bars = Math.Clamp(BuildEngine.EffectiveBars(block, document, s.Root, s.Spec), 1, 512);
+            }
+
             long tempoMilli = (long)((document.Project?.Tempo ?? 120) * 1000 + 0.5);
             RenderRequest request = new(block, s.Spec.Templates["midi-clip"], 44_100, FixedAudio.SamplesPerBar(44_100, tempoMilli), 1, bars, new HashSet<int>(Enumerable.Range(1, bars)), new Dictionary<string, byte[]>(), 0, s.Root);
             IReadOnlyList<RenderOutput> rendered = await BuiltInRenderers.All.Single(renderer => renderer.BlockType == "midi-clip").RenderAsync(request, c.RequestAborted);
@@ -1665,8 +1788,11 @@ public static class Routes
 
             // origins: true also says, for a clip whose notes are a chain, which source note each note comes from (note-origin plan, step 3); the text stays as it was
             bool wantOrigins = body.TryGetProperty("origins", out JsonElement originsFlag) && originsFlag.ValueKind == JsonValueKind.True;
+            // steps: true (NT18) also gives what a pipeline makes in its own order (stepsText) and the step of every note of that text (steps), for the roll
+            bool wantSteps = body.TryGetProperty("steps", out JsonElement stepsFlag) && stepsFlag.ValueKind == JsonValueKind.True;
             object[] origins = [];
-            if (wantOrigins)
+            (string Text, IReadOnlyList<string> Steps)? made = null;
+            if (wantOrigins || wantSteps)
             {
                 Ample.Engine.Modules.ModuleService midi = new(s.Root, () => s.Library, s.Manifest.Id.ToString("D"));
                 string? ReadProjectFile(string relative)
@@ -1682,11 +1808,17 @@ public static class Routes
                     }
                 }
 
-                origins = [.. NoteBake.Origins(session.Text, s.Spec, Str(body, "block"), ReadProjectFile, NotePipeline.HardCap, midi.ReadMidiNotes, c.RequestAborted)
-                    .Select(n => (object)new { at = n.At, len = n.Len, pitch = n.Pitch, source = n.Origin?.Source, index = n.Origin?.Index, lap = n.Origin?.Lap })];
+                if (wantOrigins)
+                {
+                    origins = [.. NoteBake.Origins(session.Text, s.Spec, Str(body, "block"), ReadProjectFile, NotePipeline.HardCap, midi.ReadMidiNotes, c.RequestAborted)
+                        .Select(n => (object)new { at = n.At, len = n.Len, pitch = n.Pitch, source = n.Origin?.Source, index = n.Origin?.Index, lap = n.Origin?.Lap })];
+                }
+
+                if (wantSteps) made = NoteBake.Made(session.Text, s.Spec, Str(body, "block"), ReadProjectFile, NotePipeline.HardCap, midi.ReadMidiNotes, c.RequestAborted);
             }
 
             string joined = string.Join(' ', entries);
+            if (wantSteps) return Ok(new { text = joined, count = entries.Count, bars, origins = wantOrigins ? origins : null, stepsText = made?.Text, steps = made?.Steps });
             return Ok(wantOrigins ? new { text = joined, count = entries.Count, bars, origins = (object[]?)origins } : new { text = joined, count = entries.Count, bars, origins = (object[]?)null });
         });
         add("POST", "/api/notes/bake", "documents", "Bakes the note pipeline of a midi-clip up to a stage (or detaches it into plain notes) and returns the new text of the song and, for a bake into a file, that file; nothing is written.", false, s is null ? null : async (HttpContext c) =>
@@ -1721,7 +1853,7 @@ public static class Routes
             }
             catch (NoteBakeException e)
             {
-                throw new AmpleException(e.Code, e.Message);
+                throw new AmpleException(AmpleException.RuntimeCodeOr(e.Code, "AMP5702"), AmpleException.IsRuntimeCode(e.Code) ? e.Message : $"{e.Code}: {e.Message}");
             }
         });
         add("POST", "/api/notes/editable", "documents", "Rewrites one hand-written editable piece of a midi-clip's note pipeline (the roll writes here) and returns the new text of the song; nothing is written.", false, s is null ? null : async (HttpContext c) =>
@@ -1735,7 +1867,7 @@ public static class Routes
             }
             catch (NoteBakeException e)
             {
-                throw new AmpleException(e.Code, e.Message);
+                throw new AmpleException(AmpleException.RuntimeCodeOr(e.Code, "AMP5702"), AmpleException.IsRuntimeCode(e.Code) ? e.Message : $"{e.Code}: {e.Message}");
             }
         });
         add("POST", "/api/notes/random-seed", "documents", "Replaces every random-seed() of the song by a whole number chosen once from OS randomness (so the song stays reproducible) and returns the new text; nothing is written.", false, s is null ? null : async (HttpContext c) =>
@@ -1756,7 +1888,7 @@ public static class Routes
             }
             catch (NoteBakeException e)
             {
-                throw new AmpleException(e.Code, e.Message);
+                throw new AmpleException(AmpleException.RuntimeCodeOr(e.Code, "AMP5702"), AmpleException.IsRuntimeCode(e.Code) ? e.Message : $"{e.Code}: {e.Message}");
             }
         });
         add("POST", "/api/notes/provenance", "documents", "Where the randomness of a midi-clip comes from: every use of a seed with its derived key and the values drawn, its random-streams, and the stable names of the song with their use counts.", false, s is null ? null : async (HttpContext c) =>
@@ -2378,6 +2510,8 @@ public static class Routes
         add("GET", "/api/templates", "documents", "The block templates, port types and classes of the language (the palette is generated from this).", false, s is null ? null : () =>
         {
             Dictionary<string, string> categories = [];
+            // the sections of a template as its file writes them: the web editors and the browser twins of synth 2.0, sampler 2.0 and the effects read them
+            Dictionary<string, JsonElement> sections = [];
             string dir = Path.Combine(s.AmpleRoot, "spec", "templates");
             if (Directory.Exists(dir))
             {
@@ -2388,13 +2522,53 @@ public static class Routes
                     {
                         categories[id.GetString()!] = cat.GetString()!;
                     }
+
+                    if (id.ValueKind == JsonValueKind.String && t.RootElement.TryGetProperty("sections", out JsonElement list) && list.ValueKind == JsonValueKind.Array)
+                    {
+                        sections[id.GetString()!] = list.Clone();
+                    }
                 }
             }
 
             return Ok(new
             {
                 version = s.Spec.Version,
-                templates = s.Spec.Templates.Values.OrderBy(t => t.Id, StringComparer.Ordinal).Select(t => new { t.Id, t.Title, category = categories.GetValueOrDefault(t.Id, "Other"), t.Class, t.Version, t.Dynamic, t.Plugin, t.Description, inputs = t.Inputs, controlInputs = t.ControlInputs, outputs = t.Outputs, parameters = t.ParameterSpecs.Values.OrderBy(p => p.Name, StringComparer.Ordinal).Select(p => new { p.Name, p.Label, p.Type, @default = p.Default, documentation = p.Documentation, p.ModalEditor, p.Multiline, p.Kind, p.Options, p.Min, p.Max, p.Step, p.Unit, p.Placeholder, p.Accept, p.Count, p.Automatable }) }),
+                templates = s.Spec.Templates.Values.OrderBy(t => t.Id, StringComparer.Ordinal).Select(t => new
+                {
+                    t.Id,
+                    t.Title,
+                    category = categories.GetValueOrDefault(t.Id, "Other"),
+                    t.Class,
+                    t.Version,
+                    t.Dynamic,
+                    t.Plugin,
+                    t.Description,
+                    inputs = t.Inputs,
+                    controlInputs = t.ControlInputs,
+                    outputs = t.Outputs,
+                    parameters = t.ParameterSpecs.Values.OrderBy(p => p.Name, StringComparer.Ordinal).Select(p => new
+                    {
+                        p.Name,
+                        p.Label,
+                        p.Type,
+                        @default = p.Default,
+                        documentation = p.Documentation,
+                        p.ModalEditor,
+                        p.Multiline,
+                        p.Kind,
+                        p.Options,
+                        p.Min,
+                        p.Max,
+                        p.Step,
+                        p.Unit,
+                        p.Units,
+                        p.Placeholder,
+                        p.Accept,
+                        p.Count,
+                        p.Automatable,
+                    }),
+                    sections = sections.TryGetValue(t.Id, out JsonElement own) ? own : (JsonElement?)null,
+                }),
             });
         });
         add("POST", "/api/doc/parse", "documents", "Parses text that is not open (for example an older state read with peek) and returns the same view as a document, without opening or changing anything.", false, s is null ? null : async (HttpContext c) =>
@@ -2445,8 +2619,8 @@ public static class Routes
                 foreach (JsonProperty p in given.EnumerateObject())
                 {
                     string value = p.Value.ValueKind == JsonValueKind.String ? p.Value.GetString()! : p.Value.GetRawText();
-                    if (!ObservationConfig.IsOption(p.Name)) throw new AmpleException("AMP6030", $"{p.Name} is not a logging or diagnostics option.");
-                    if (ObservationConfig.Validate(p.Name, value) is { } problem) throw new AmpleException("AMP6030", problem);
+                    if (!ObservationConfig.IsOption(p.Name)) throw new AmpleException("AMP5732", $"{p.Name} is not a logging or diagnostics option.");
+                    if (ObservationConfig.Validate(p.Name, value) is { } problem) throw new AmpleException("AMP5732", problem);
                     values[p.Name] = value;
                 }
             }
@@ -2909,7 +3083,10 @@ public static class Routes
                 if (!s.Fs.FileExists(ProjectPath.Resolve(s.Fs, s.Root, path))) break;
             }
 
-            if (path.Split('/').Any(part => part.Equals(".ample", StringComparison.OrdinalIgnoreCase)) || HasProjectLink(s.Fs, s.Root, path)) throw new AmpleException("AMP5285", "Nothing can be created in the private project folder or through a link.");
+            if (ProjectPath.IsPrivate(path, anyDepth: true) || HasProjectLink(s.Fs, s.Root, path))
+            {
+                throw new AmpleException("AMP5285", "Nothing can be created in the private project folder or through a link.");
+            }
             if (folder.Length > 0 && !s.Fs.DirectoryExists(ProjectPath.Resolve(s.Fs, s.Root, folder))) await s.Bus.ExecuteAsync(new CreateFolderCommand(folder), c.RequestAborted).ConfigureAwait(false);
             await s.Bus.ExecuteAsync(new ImportFileCommand(path, bytes), c.RequestAborted).ConfigureAwait(false);
             events!.Publish("files.changed", new { paths = new[] { path } });
@@ -3191,7 +3368,7 @@ public static class Routes
             Dictionary<string, string> blocks = new(StringComparer.Ordinal);
             foreach (BlockNode b in doc.Blocks.Where(b => !b.Skipped))
             {
-                IReadOnlyList<string> files = Ample.Audio.Engine.BlockFiles.Of(s.Root, null, doc, b);
+                IReadOnlyList<string> files = Ample.Audio.Engine.BlockFiles.Of(s.Root, null, doc, b, null, s.Spec);
                 if (files.Count > 0) blocks[b.Name] = Convert.ToHexStringLower(System.Security.Cryptography.SHA256.HashData(System.Text.Encoding.UTF8.GetBytes(Ample.Audio.Engine.BlockFiles.Stamp(files))));
             }
 
@@ -3298,6 +3475,7 @@ public static class Routes
             BuildOptions buildOptions = new(Opt(b, "intent") ?? "bake", range, Opt(b, "only"), 0, renderers, Progress, control, forced, BlockDetail)
             {
                 ModuleSources = s.ModuleSources(),
+                PreRollBars = range is not null && b.TryGetProperty("preRoll", out JsonElement roll) && roll.TryGetInt32(out int bars) ? Math.Clamp(bars, 0, 64) : 0,
             };
             BuildReport report = await s.Engine.BuildAsync(parsed, buildOptions, c.RequestAborted);
             StorageApi.ForgetEstimate(s);   // the takes changed: the next estimate looks again
@@ -3519,7 +3697,12 @@ public static class Routes
 
             throw new AmpleException("AMP5285", "Download format must be wav or mp3.");
         });
-        add("POST", "/api/takes/{id}/export", "takes", "Writes the audio of a take to a file in the project (WAV as it is, or MP3 encoded by ffmpeg) through the command bus; an existing name is refused. With download true nothing is written: the file comes back as a download.", true, s is null ? null : async (string id, HttpContext c) =>
+        add("POST", "/api/takes/{id}/export", "takes", "Writes the audio of a take to a file in the project (WAV as it is, or MP3 encoded by ffmpeg) through the command bus; "
+            + "an existing name is refused. "
+            + "With tailOf (the master take of a song with tail on) a longer take ends where that master take ends. "
+            + "With download true nothing is written: the file comes back as a download.",
+            true,
+            s is null ? null : async (string id, HttpContext c) =>
         {
             JsonElement b = await Body(c);
             TakeRead take = s.Bank.ReadTake(s.Bank.ResolveTakeId(id));
@@ -3528,20 +3711,27 @@ public static class Routes
             string format = (Opt(b, "format") ?? "wav").ToLowerInvariant();
             if (format is not ("wav" or "mp3")) throw new AmpleException("AMP5285", "The format must be wav or mp3.");
             string name = (Opt(b, "name") ?? take.Take.TakeId).Trim();
+            // tail on: a take of the song (a mixer, a bus) ends where the build cut the master take (tailOf: that take); a shorter take stays as it is
+            (long Frames, int Rate)? tail = TailExport.Cut(s.Bank, Opt(b, "tailOf"));
+            async Task<byte[]> WavAsync()
+            {
+                await using Stream source = s.Bank.OpenData(audio);
+                using MemoryStream held = new();
+                await source.CopyToAsync(held, c.RequestAborted).ConfigureAwait(false);
+                return tail is { } cut ? TailExport.CutTo(held.ToArray(), cut) : held.ToArray();
+            }
+
             if (name.Length is 0 or > 100 || name.Any(ch => !(char.IsAsciiLetterOrDigit(ch) || ch is '_' or '-' or ' ' or '.' or '(' or ')'))) throw new AmpleException("AMP5285", "A file name is letters, digits, spaces, _, -, . and ( ) only.");
             if (b.TryGetProperty("download", out JsonElement downloadFlag) && downloadFlag.ValueKind == JsonValueKind.True)
             {
                 byte[] file;
                 if (format == "mp3")
                 {
-                    (file, _) = await EncodeMp3Async(s.Bank.OpenData(audio), c.RequestAborted).ConfigureAwait(false);
+                    (file, _) = await EncodeMp3Async(new MemoryStream(await WavAsync().ConfigureAwait(false)), c.RequestAborted).ConfigureAwait(false);
                 }
                 else
                 {
-                    await using Stream source = s.Bank.OpenData(audio);
-                    using MemoryStream held = new();
-                    await source.CopyToAsync(held, c.RequestAborted).ConfigureAwait(false);
-                    file = held.ToArray();
+                    file = await WavAsync().ConfigureAwait(false);
                 }
 
                 return Results.File(file, format == "mp3" ? "audio/mpeg" : "audio/wav", name + "." + format);
@@ -3549,7 +3739,11 @@ public static class Routes
 
             string folder = (Opt(b, "folder") ?? "renders").Replace('\\', '/').Trim('/');
             string relative = (folder.Length == 0 ? name : folder + "/" + name) + "." + format;
-            if (relative.Split('/').Any(part => part is "" or "." or ".." || part.Equals(".ample", StringComparison.OrdinalIgnoreCase)) || HasProjectLink(s.Fs, s.Root, relative)) throw new AmpleException("AMP5285", "The target must be a normal project folder.");
+            if (relative.Split('/').Any(part => part is "" or "." or "..") || ProjectPath.IsPrivate(relative, anyDepth: true) ||
+                HasProjectLink(s.Fs, s.Root, relative))
+            {
+                throw new AmpleException("AMP5285", "The target must be a normal project folder.");
+            }
             string full = ProjectPath.Resolve(s.Fs, s.Root, relative);
             if (s.Fs.FileExists(full) || s.Fs.DirectoryExists(full)) throw new AmpleException("AMP5243", $"There is already a file called {relative}.");
             string built = string.Empty;
@@ -3564,14 +3758,11 @@ public static class Routes
             string encoder = "none";
             if (format == "mp3")
             {
-                (bytes, encoder) = await EncodeMp3Async(s.Bank.OpenData(audio), c.RequestAborted).ConfigureAwait(false);
+                (bytes, encoder) = await EncodeMp3Async(new MemoryStream(await WavAsync().ConfigureAwait(false)), c.RequestAborted).ConfigureAwait(false);
             }
             else
             {
-                await using Stream data = s.Bank.OpenData(audio);
-                using MemoryStream copy = new();
-                await data.CopyToAsync(copy, c.RequestAborted).ConfigureAwait(false);
-                bytes = copy.ToArray();
+                bytes = await WavAsync().ConfigureAwait(false);
             }
 
             await s.Bus.ExecuteAsync(new ImportFileCommand(relative, bytes), c.RequestAborted).ConfigureAwait(false);

@@ -1,4 +1,4 @@
-composition "midi chains" { ample 1  tempo 118  master-seed 77 }
+composition "midi chains" { ample 2  tempo 118  master-seed 77 }
 
 # MIDI CHAINS: 16 bars at 118 BPM from ONE short clip of single notes (a root note per bar: 8 notes in all, played over four bars).
 # Everything else is made by chains of MIDI effects: each effect takes notes in and gives notes out, so they stack like pedals.
@@ -40,6 +40,7 @@ chord padChord {
 }
 
 synth pad at 1 for 16 {
+  ties ample-legacy-v0.1.32
   wave saw
   attack 500 ms
   release 800 ms
@@ -56,6 +57,7 @@ chord pluckChord {
 }
 
 arpeggiator pluckRun {
+  ties join
   rate 1/16
   pattern updown
   octaves 2
@@ -70,12 +72,14 @@ quantize pluckGrid {
 }
 
 midi-humanize pluckLoose {
+  ties restrike
   velocity 18
   timing 12
   from pluckGrid.notes -> notes
 }
 
 synth pluck at 5 for 12 {
+  ties ample-legacy-v0.1.32
   wave square
   attack 3 ms
   decay 140 ms
@@ -93,6 +97,7 @@ transpose bassDown {
 }
 
 synth bass at 1 for 16 {
+  ties ample-legacy-v0.1.32
   wave sine
   attack 6 ms
   release 200 ms
@@ -112,6 +117,7 @@ chord shimmerChord {
 }
 
 arpeggiator shimmerRun {
+  ties join
   rate 1/8
   pattern random
   octaves 3
@@ -120,6 +126,7 @@ arpeggiator shimmerRun {
 }
 
 synth shimmer at 9 for 8 {
+  ties ample-legacy-v0.1.32
   wave triangle
   attack 4 ms
   decay 300 ms
@@ -162,5 +169,6 @@ mixer sum {
 }
 
 master out {
+  tail off
   from sum.audio -> audio
 }

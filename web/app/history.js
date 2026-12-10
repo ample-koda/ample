@@ -274,7 +274,9 @@ export async function compareDialog(refA, refB) {
         const diff = binary ? [] : lineDiff(before, after);
         const stats = diffStats(diff);
         const file = el('details', { className: 'compare-file', open: index === 0, 'data-path': change.path });
-        file.append(el('summary', {}, [el('span', { className: 'compare-path', textContent: change.path }), el('span', { className: 'compare-change', textContent: change.change }), el('span', { className: 'compare-stats', textContent: binary ? 'binary file' : `+${stats.added} −${stats.removed}` })]));
+        file.append(el('summary', {}, [el('span', { className: 'compare-path', textContent: change.path }),
+          el('span', { className: 'compare-change', textContent: change.change }),
+          el('span', { className: 'compare-stats', textContent: binary ? 'binary file' : `+${stats.added} -${stats.removed}` })]));
         const code = el('div', { className: 'compare-code' });
         const renderLines = () => {
           if (code.childNodes.length) return;

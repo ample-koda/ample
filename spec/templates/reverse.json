@@ -5,6 +5,12 @@
   "class": "stable",
   "version": "1.0",
   "dynamic": false,
+  "pulse": {
+    "realtimeClass": [
+      "lookahead"
+    ],
+    "note": "unbounded: needs the whole input (prepared segments)"
+  },
   "clientPreview": true,
   "plugin": null,
   "description": "Plays the sound backwards: a reversed hit or cymbal makes a swell that lands on the beat.",
@@ -50,5 +56,5 @@
   "innerGraph": null,
   "status": "provisional",
   "since": "1.0",
-  "example": "composition \"Reverse preview\" { ample 1  tempo 96  master-seed 17 }\n\nmidi-clip phrase {\n  chords C Am F G\n  bars 4\n}\n\nsynth source {\n  wave triangle\n  gain -9 dB\n  from phrase.notes -> notes\n}\n\nreverse swell {\n  from source.audio -> audio\n}\n\nmaster master {\n  from swell.audio -> audio\n}\n"
+  "example": "composition \"Reverse preview\" { ample 2  tempo 96  master-seed 17 }\n\nmidi-clip phrase {\n  chords C Am F G\n  bars 4\n}\n\nsynth source {\n  wave triangle\n  gain -9 dB\n  from phrase.notes -> notes\n}\n\nreverse swell {\n  from source.audio -> audio\n}\n\nmaster master {\n  tail off\n  from swell.audio -> audio\n}\n"
 }

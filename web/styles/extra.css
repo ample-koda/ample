@@ -424,6 +424,7 @@ dialog.volume-dialog h3{margin:0 0 8px;font-size:13px}
 .ai-dialog select{min-width:260px}
 .ai-dialog .tx-opt.ai-model-choice{grid-template-columns:minmax(0,1fr);cursor:default}
 .ai-dialog .ai-model-choice>select{width:100%;min-width:0;box-sizing:border-box}
+.ai-model .tx-opt{grid-template-columns:minmax(0,1fr);cursor:default}.ai-model .tx-opt>select{width:100%;min-width:0;box-sizing:border-box}
 .ai-dialog small.tx-hint{display:block}
 .ai-dialog .hum-row{margin-top:12px}
 .ai-selection-preview{margin-top:10px;padding:8px;border:1px solid var(--line);border-radius:6px;background:var(--panel2)}
@@ -1131,7 +1132,8 @@ dialog.ask-dialog:has(textarea.notes-editor) #dlg-extra{max-width:100%}
 .cm-ample-gutter .ag-error{color:var(--bad)}.cm-ample-gutter .ag-warning{color:var(--warn)}.cm-ample-gutter .ag-note{color:var(--acc);cursor:pointer}
 
 /* the tooltip of a helper or built-in under the pointer in the source editor */
-#se-doctip{position:fixed;z-index:121;display:none;max-width:min(520px,calc(100vw - 16px));max-height:60vh;overflow:auto;pointer-events:none;padding:8px 11px;border-radius:8px;background:#0b0e24;border:1px solid var(--acc);color:#dfe5ff;font:12px/1.45 system-ui;box-shadow:0 8px 24px #000a}
+#se-doctip{position:fixed;z-index:121;display:none;max-width:min(520px,calc(100vw - 16px));max-height:60vh;overflow:auto;
+  padding:8px 11px;border-radius:8px;background:#0b0e24;border:1px solid var(--acc);color:#dfe5ff;font:12px/1.45 system-ui;box-shadow:0 8px 24px #000a}
 #se-doctip p{margin:0 0 6px}#se-doctip p:last-child,#se-doctip ul:last-child,#se-doctip pre:last-child{margin-bottom:0}
 #se-doctip ul{margin:0 0 6px;padding-left:16px}#se-doctip li{margin:2px 0}
 #se-doctip code{font:11.5px ui-monospace,Consolas,monospace;color:#9fe3ff}
@@ -1146,6 +1148,14 @@ dialog.ask-dialog:has(textarea.notes-editor) #dlg-extra{max-width:100%}
 #se-doctip .dt-value span{color:#7f89b8;flex:none}
 #se-doctip .dt-value code{white-space:pre-wrap;word-break:break-all;line-height:1.4}
 #se-doctip > :last-child{margin-bottom:0}
+/* the details of a value: a title, label and value rows, Play and Loop (value-details.js; Remix uses the same classes) */
+.vh-title{font:600 13.5px/1.35 system-ui;margin:0 0 7px;padding-block:.1em}
+.vh-rows{display:grid;grid-template-columns:auto 1fr;gap:3px 14px;line-height:1.45}
+.vh-label{color:#8d97c4}.vh-value{color:#dfe5ff;overflow-wrap:anywhere}
+.vh-buttons{display:flex;gap:6px;margin-top:10px}
+.vh-buttons button{font:12px/1.4 system-ui;padding:3px 11px;border-radius:5px;border:1px solid color-mix(in srgb,var(--acc,#27d3ff) 60%,transparent);background:#141a3c;color:#dfe5ff;cursor:pointer}
+.vh-buttons button[aria-pressed="true"]{background:color-mix(in srgb,var(--acc,#27d3ff) 35%,#141a3c)}
+.vh-buttons button[aria-disabled="true"]{opacity:.5;cursor:default}
 
 /* the tip of an error: roomier, and resizable by its corner (the message takes the room that is given, the header and the buttons keep theirs); the size is remembered */
 #se-errtip{display:none;flex-direction:column;width:min(620px,calc(100vw - 24px));min-width:340px;max-width:calc(100vw - 24px);min-height:120px;max-height:calc(100vh - 24px);padding:11px 14px 12px;resize:both;overflow:hidden;box-sizing:border-box}
@@ -1449,3 +1459,6 @@ kbd{font:600 12px ui-monospace,Consolas,monospace;padding:1px 7px;border:1px sol
 
 /* the hidden status of the arrangement lies inside its row: without that it sat at its place in the page and a bottom panel dragged down made the page scroll */
 #arr-ctl{position:relative}
+.studio-winbar{position:fixed;left:50%;bottom:8px;transform:translateX(-50%);z-index:9000;
+  display:flex;gap:4px;padding:4px 6px;background:var(--panel,#1b1d22);border:1px solid var(--line,#333);border-radius:8px;max-width:90vw;overflow-x:auto}
+.studio-winbar button{font-size:12px;line-height:1.4;padding:2px 8px;white-space:nowrap}

@@ -37,6 +37,8 @@ public static class NewFileKinds
         new("folder", "Folder", "", string.Empty, true, "none"),
     ];
 
+    private static readonly string CurrentAmple = Ample.Language.AmpleVersions.Current.ToString(System.Globalization.CultureInfo.InvariantCulture);
+
     /// <summary>Finds a kind by id.</summary>
     public static NewFileKind? Find(string id) => All.FirstOrDefault(k => k.Id == id);
 
@@ -62,7 +64,8 @@ public static class NewFileKinds
             "song" => StarterSong.Text(slug, tempo.ToString("0.###", System.Globalization.CultureInfo.InvariantCulture), masterSeed.ToString(System.Globalization.CultureInfo.InvariantCulture)),
             "lyrics" => $"[ti:{name}]\n",
             "chords" => $"{{title: {name}}}\n{{key: C}}\n{{tempo: 100}}\n{{start_of_verse}}\n[C]\n{{end_of_verse}}\n",
-            "module" => $"module {slug} version 1.0\nparam kit kit/tape\noutput audio drums.audio\n\ndrums drums {{\n  kit $kit\n  pattern beat-A\n}}\n",
+            // a new module states the current version (V3 of the review of #2021)
+            "module" => $"module {slug} version 1.0\nample {CurrentAmple}\nparam kit ample-circuit\noutput audio drums.audio\n\ndrums drums {{\n  kit $kit\n  pattern beat-A\n}}\n",
             "note" => $"# {name}\n\n",
             "sequence" => "sequencer 1\nchannel lead notes wave=square\nchannel kick drum sample=samples/kick.wav\npattern a bars=2\n  lead 1:0:1:60:96 1:1:1:64:96 1:2:1:67:96 1:3:1:64:96\n  kick x...x...x...x...\nplaylist\n  clip a track=1 at=1 for=2\n",
             "midi" => string.Empty,

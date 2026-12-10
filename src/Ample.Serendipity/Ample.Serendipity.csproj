@@ -1,0 +1,90 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- The native Windows Studio (experiment, plan/native-wpf-studio.md): a WPF window that edits, builds and plays a song with the engine in this process.
+       Not in Ample.sln yet (Windows only, like the tray hub). -->
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <TargetFramework>net9.0-windows</TargetFramework>
+    <UseWPF>true</UseWPF>
+    <AssemblyName>Ample.Serendipity</AssemblyName>
+    <RootNamespace>Ample.Serendipity</RootNamespace>
+    <!-- The program carries the version of AMPLE ($(Version) of Directory.Build.props, the one the installer carries); it has no version line of its own. -->
+    <Product>AMPLE Serendipity</Product>
+    <!-- The .NET runtime is looked for in the folder "runtime" next to the exe first (the runtime bundle that the Tune-up can fetch without administrator permission),
+         then in the installed one. Without that folder nothing changes. -->
+    <AppHostRelativeDotNet>runtime</AppHostRelativeDotNet>
+    <AppHostDotNetSearch>AppRelative;Global</AppHostDotNetSearch>
+    <ApplicationIcon>../../install/msi/ample.ico</ApplicationIcon>
+    <Nullable>enable</Nullable>
+    <TreatWarningsAsErrors>false</TreatWarningsAsErrors>
+    <EnforceCodeStyleInBuild>false</EnforceCodeStyleInBuild>
+    <GenerateDocumentationFile>false</GenerateDocumentationFile>
+    <EnableNETAnalyzers>false</EnableNETAnalyzers>
+    <!-- UI-LAG: the background builds of Pulse allocate about 500 MB/s of big arrays. Workstation GC paused the window for 2 s in 35 s (gen0 collections 717); the server GC with a few heaps
+         has a far larger budget for the young generation: 128 collections and 0.5 s of pause in the same run (plan/agent-findings/sl-2026-11-27.md). RetainVM is off and
+         ConserveMemory is 5 because the shared PC has little memory: working set 3.7 GB against 4.7 GB with RetainVM, at the same pause (417 ms against 403 ms). -->
+    <!-- Experimental: the unfinished features (Perform, Pulse) are built only with -p:Experimental=true; the first public release leaves them out (plan/native-studio-experimental.md). -->
+    <Experimental Condition="'$(Experimental)' == ''">false</Experimental>
+    <ServerGarbageCollection>true</ServerGarbageCollection>
+    <ConcurrentGarbageCollection>true</ConcurrentGarbageCollection>
+  </PropertyGroup>
+  <!-- A published Studio (install/msi/build-studio.ps1 publishes for win-x64) is compiled ahead of time: the start no longer waits for the JIT
+       (measured: board drawn at 1.5 s instead of 2.8 s, JIT 0.3 s instead of 1.3 s; the folder grows from 38 to 61 MB). A plain build stays as it is. -->
+  <PropertyGroup Condition="'$(RuntimeIdentifier)' != ''">
+    <PublishReadyToRun>true</PublishReadyToRun>
+  </PropertyGroup>
+  <ItemGroup>
+    <AssemblyMetadata Include="AmpleVersion" Value="$(Version)" />
+  </ItemGroup>
+  <ItemGroup>
+    <!-- spec/ comes next to the program on publish; a build gets spec, docs, web, plugins and content from Directory.Build.targets. -->
+    <Content Include="../../spec/**" LinkBase="spec" CopyToOutputDirectory="Never" CopyToPublishDirectory="PreserveNewest" />
+  </ItemGroup>
+  <ItemGroup>
+    <RuntimeHostConfigurationOption Include="System.GC.HeapCount" Value="4" />
+    <RuntimeHostConfigurationOption Include="System.GC.ConserveMemory" Value="5" />
+  </ItemGroup>
+  <ItemGroup>
+    <InternalsVisibleTo Include="Ample.Serendipity.Tests" />
+    <Resource Include="../../install/msi/ample.ico" Link="ample.ico" />
+    <EmbeddedResource Include="Plugins/Miauw/*.json" LogicalName="Ample.Serendipity.Miauw.%(Filename)%(Extension)" />
+    <!-- Experimental is a switch of this project only: a test project that sets it on its reference to the Studio (AdditionalProperties)
+         would otherwise build the libraries a second time, at once and into the same obj folder as its other references (CS2012) -->
+    <ProjectReference Include="../Ample.Engine/Ample.Engine.csproj" GlobalPropertiesToRemove="Experimental" />
+    <ProjectReference Include="../Ample.Docs/Ample.Docs.csproj" GlobalPropertiesToRemove="Experimental" />
+    <ProjectReference Include="../Ample.Plugins/Ample.Plugins.csproj" GlobalPropertiesToRemove="Experimental" />
+  </ItemGroup>
+  <ItemGroup>
+    <!-- W41: the signed-in client of a server's AMPLE, one copy with the Visual Studio extension (the https rule, the sign-in, the retries) -->
+    <!-- a WPF project has no implicit using of System.Net.Http, which the linked client needs -->
+    <Using Include="System.Net.Http" />
+    <Compile Include="../../editors/visualstudio/src/Ample.ProjectSystem/Remote/RemoteClient.cs" Link="Remote/RemoteClient.cs" />
+    <Compile Include="../../editors/visualstudio/src/Ample.ProjectSystem/Remote/SshTunnel.cs" Link="Remote/SshTunnel.cs" />
+    <Compile Include="../../editors/visualstudio/src/Ample.ProjectSystem/Remote/CredentialStore.cs" Link="Remote/CredentialStore.cs" />
+  </ItemGroup>
+  <ItemGroup>
+    <!-- WASAPI output (MIT licence) -->
+    <PackageReference Include="NAudio" />
+    <PackageReference Include="NAudio.Lame" />
+    <!-- Code editor control (MIT licence) -->
+    <PackageReference Include="AvalonEdit" />
+    <PackageReference Include="Dirkster.AvalonDock" />
+    <PackageReference Include="Dirkster.AvalonDock.Themes.VS2013" />
+    <PackageReference Include="Dirkster.AvalonDock.Serializer.Xml" />
+  </ItemGroup>
+  <!-- Perform is not in every copy of the sources: where its folder is missing, Experimental builds without it. -->
+  <PropertyGroup Condition="'$(Experimental)' == 'true' And Exists('$(MSBuildThisFileDirectory)Performance/PerformanceWindow.cs')">
+    <DefineConstants>$(DefineConstants);EXPERIMENTAL</DefineConstants>
+  </PropertyGroup>
+  <!-- The scripted demos (MainWindow.Demo*.cs) are not in every copy of the sources; the calls to them build only where they are. -->
+  <PropertyGroup Condition="'$(Experimental)' == 'true' And Exists('$(MSBuildThisFileDirectory)MainWindow.Demo.cs')">
+    <DefineConstants>$(DefineConstants);STUDIO_DEMOS</DefineConstants>
+  </PropertyGroup>
+  <ItemGroup Condition="'$(Experimental)' != 'true'">
+    <!-- Perform: the decks, pads, stage and the scripted demo -->
+    <Compile Remove="Performance/**" />
+    <Compile Remove="MainWindow.Performance.cs" />
+    <Compile Remove="MainWindow.Demo.cs" />
+    <Compile Remove="MainWindow.DemoDj.cs" />
+    <Compile Remove="MainWindow.DemoDjShort.cs" />
+  </ItemGroup>
+</Project>

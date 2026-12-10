@@ -1,0 +1,21 @@
+{
+  "about": "The mda-dx10 block from its option text to the 16-bit take: read by tests/Ample.Audio.Tests/MdaReferenceTests.cs and web/lib/test/mda-dx10-twin.test.mjs. text: what the block writes (the template gives the rest); notes: [start, held, pitch, velocity] in frames; hash: FNV-1a over the 16-bit samples of left, then right (the same mono samples).",
+  "cases": [
+    { "name": "nothing written", "rate": 44100, "length": 44100, "text": {},
+      "notes": [[0, 20000, 60, 100], [0, 20000, 64, 100], [0, 20000, 67, 100], [11025, 20000, 48, 70], [22050, 9000, 79, 127]], "hash": "0x6902e8d9" },
+    { "name": "jazz e-piano, quieter", "rate": 44100, "length": 44100, "text": { "preset": "jazz-e-piano", "gain": "-6 dB" },
+      "notes": [[0, 30000, 57, 90], [0, 30000, 60, 90], [0, 30000, 64, 90], [22050, 10000, 76, 60]], "hash": "0x91d3b299" },
+    { "name": "e-bass an octave up, tuned down, other ratio, mod thru", "rate": 48000, "length": 48000,
+      "text": { "preset": "e-bass", "octave": "1", "tune": "-30 cents", "coarse": "30 %", "fine": "70 %", "mod-thru": "40%" },
+      "notes": [[0, 20000, 36, 100], [24000, 12000, 43, 60]], "hash": "0x9da07901" },
+    { "name": "organ with vibrato, quoted values, a knob that is not a number, ten notes", "rate": 44100, "length": 44100,
+      "text": { "preset": "chiff-organ", "vibrato": "\"60 %\"", "lfo-rate": "90", "waveform": "x", "octave": "-9" },
+      "notes": [[0, 30000, 48, 80], [0, 30000, 52, 80], [0, 30000, 55, 80], [0, 30000, 60, 80], [0, 30000, 64, 80], [0, 30000, 67, 80],
+        [0, 30000, 72, 80], [0, 30000, 76, 80], [5000, 20000, 79, 100], [6000, 20000, 84, 100]], "hash": "0x457f34fd" },
+    { "name": "too loud clips", "rate": 44100, "length": 22050, "text": { "preset": "steel-drum", "gain": "24 dB" },
+      "notes": [[0, 10000, 60, 127], [0, 10000, 72, 127]], "hash": "0x33819d65" },
+    { "name": "an unknown preset is the first one", "rate": 44100, "length": 22050, "text": { "preset": "nope" },
+      "notes": [[0, 10000, 62, 100]], "hash": "0x9af2f401" },
+    { "name": "off", "rate": 44100, "length": 22050, "text": { "enabled": "off" }, "notes": [[0, 10000, 60, 100]], "hash": "0x35758215" }
+  ]
+}

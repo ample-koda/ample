@@ -5,6 +5,11 @@
   "class": "stable",
   "version": "1.0",
   "dynamic": false,
+  "pulse": {
+    "realtimeClass": [
+      "history"
+    ]
+  },
   "livePreview": true,
   "clientPreview": true,
   "plugin": null,
@@ -77,14 +82,15 @@
       "unit": "ms",
       "min": 100,
       "max": 10000,
-      "doc": "Time of one movement, in milliseconds. You can also write it as a speed: \"rate 0.5\" (Hz, cycles per second) is the same as \"period 2000 ms\".",
+      "doc": "Time of one movement, in milliseconds. You can also write it as a speed: \"rate 0.5\" (Hz, cycles per second) is the same as \"period 2000 ms\". Can be a curve (auto, lfo, env), followed at every sample: the sweep adds up its rate from the start of the render, so the sweep speeds up and slows down without a jump.",
       "label": "Period",
       "aliases": [
         {
           "name": "rate",
           "convert": "hz-to-period-ms"
         }
-      ]
+      ],
+      "follows": "sample"
     },
     {
       "name": "mix",
@@ -92,6 +98,7 @@
       "type": "text",
       "default": "50",
       "kind": "number",
+      "unit": "%",
       "min": 0,
       "max": 100,
       "doc": "Percent of the swirled sound."
@@ -111,5 +118,5 @@
   "innerGraph": null,
   "status": "provisional",
   "since": "1.0",
-  "example": "composition \"Phaser preview\" { ample 1  tempo 96  master-seed 17 }\n\nmidi-clip phrase {\n  chords C Am F G\n  bars 4\n}\n\nsynth source {\n  wave saw\n  gain -9 dB\n  from phrase.notes -> notes\n}\n\nphaser swirl {\n  stages 6\n  period 1800 ms\n  mix 65 %\n  from source.audio -> audio\n}\n\nmaster master {\n  from swirl.audio -> audio\n}\n"
+  "example": "composition \"Phaser preview\" { ample 2  tempo 96  master-seed 17 }\n\nmidi-clip phrase {\n  chords C Am F G\n  bars 4\n}\n\nsynth source {\n  wave saw\n  gain -9 dB\n  from phrase.notes -> notes\n}\n\nphaser swirl {\n  stages 6\n  period 1800 ms\n  mix 65 %\n  from source.audio -> audio\n}\n\nmaster master {\n  tail off\n  from swirl.audio -> audio\n}\n"
 }

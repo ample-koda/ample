@@ -1,4 +1,4 @@
-composition "A SoundFont of your own" { ample 1  tempo 76  master-seed 31 }
+composition "A SoundFont of your own" { ample 2  tempo 76  master-seed 31 }
 
 midi-clip chords at 1 for 8 {
   chords Am F C G Am F G E
@@ -32,5 +32,6 @@ mixer mix {
 }
 
 master out {
+  tail off
   from mix.audio -> audio
 }

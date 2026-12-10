@@ -10,7 +10,8 @@ namespace Ample.Storage.Takes;
 /// <summary>Per-project storage options, kept in <c>.ample/storage.json</c> (all optional; the defaults apply when the file or a key is missing).</summary>
 /// <param name="SoftLimitGb">The size of the takebank above which a clean-up is suggested (never deleted automatically); 0 turns the suggestion off.</param>
 /// <param name="KeepSuperseded">How many older takes of a block are kept besides the current one when a clean-up runs (0: only the current take).</param>
-/// <param name="KeepMinutes">Takes younger than this are never cleaned up (a running build, an open preview).</param>
+/// <param name="KeepMinutes">How long the take a block had before its current one is kept (an open preview may still play it); older takes of a
+/// block are not kept by it, so a clean-up right after a few builds gives back their space.</param>
 /// <param name="DataPath">Folder for the take data on another drive, or null for <c>.ample/data</c>.</param>
 /// <param name="ArchivePath">Folder a clean-up moves reclaimable data to instead of deleting it, or null to delete.</param>
 /// <param name="Intermediates"><c>wav</c> or <c>compressed</c>: how intermediate takes are stored (see the compression of take data).</param>
@@ -19,8 +20,8 @@ public sealed record StorageSettings(double SoftLimitGb, int KeepSuperseded, int
 {
     private static readonly JsonSerializerOptions Indented = new() { WriteIndented = true };
 
-    /// <summary>Gets the defaults: a 10 GB soft limit, only the current takes kept, takes of the last hour protected, plain data folder, compressed intermediates with silence runs.</summary>
-    public static StorageSettings Default { get; } = new(10, 0, 60, null, null, "compressed", true);
+    /// <summary>Gets the defaults: a 10 GB soft limit, only the current takes kept, takes of the last 15 minutes protected, plain data folder, compressed intermediates with silence runs.</summary>
+    public static StorageSettings Default { get; } = new(10, 0, 15, null, null, "compressed", true);
 
     /// <summary>Reads the settings of a project (the defaults when there is no file or it cannot be read).</summary>
     public static StorageSettings Load(string projectRoot)
@@ -33,14 +34,16 @@ public sealed record StorageSettings(double SoftLimitGb, int KeepSuperseded, int
                 return Default;
             }
 
-            DateTime written = File.GetLastWriteTimeUtc(path);
-            if (Cache.TryGetValue(path, out (DateTime Written, StorageSettings Settings) hit) && hit.Written == written)
+            // the time and the size of the file: two writes within one tick of the file system clock (a few ms on Linux) have the same time
+            FileInfo file = new(path);
+            Stamp stamp = new(file.LastWriteTimeUtc, file.Length);
+            if (Cache.TryGetValue(path, out (Stamp Stamp, StorageSettings Value) hit) && hit.Stamp == stamp)
             {
-                return hit.Settings;
+                return hit.Value;
             }
 
             StorageSettings loaded = Read(path);
-            Cache[path] = (written, loaded);
+            Cache[path] = (stamp, loaded);
             return loaded;
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
@@ -49,7 +52,9 @@ public sealed record StorageSettings(double SoftLimitGb, int KeepSuperseded, int
         }
     }
 
-    private static readonly System.Collections.Concurrent.ConcurrentDictionary<string, (DateTime Written, StorageSettings Settings)> Cache = new();
+    private static readonly System.Collections.Concurrent.ConcurrentDictionary<string, (Stamp Stamp, StorageSettings Value)> Cache = new();
+
+    private readonly record struct Stamp(DateTime Written, long Size);
 
     private static StorageSettings Read(string path)
     {
@@ -118,6 +123,7 @@ public sealed record StorageSettings(double SoftLimitGb, int KeepSuperseded, int
         string temp = path + ".tmp";
         File.WriteAllText(temp, json + "\n");
         File.Move(temp, path, true);
+        Cache.TryRemove(path, out _);   // what this process wrote is read again, also when the time and the size did not change
     }
 }
 
@@ -249,8 +255,9 @@ public sealed partial class StorageService(Takebank bank, string projectRoot, st
 
     /// <summary>
     /// Decides for every live take whether it is protected, and why. Protected: chosen or variant takes, takes named in the current sources or in any
-    /// history revision (baked and pinned takes), the current take of every block and what it was made from, finals, and everything younger than
-    /// <see cref="StorageSettings.KeepMinutes"/>. Reclaimable: older takes of a block (beyond <see cref="StorageSettings.KeepSuperseded"/>) and takes whose data is gone.
+    /// history revision (baked and pinned takes), the current take of every block and what it was made from, finals, and the take just before the
+    /// current one while it is younger than <see cref="StorageSettings.KeepMinutes"/>. Reclaimable: older takes of a block (beyond
+    /// <see cref="StorageSettings.KeepSuperseded"/>) and takes whose data is gone.
     /// </summary>
     public IReadOnlyList<StorageTake> Classify()
     {
@@ -426,7 +433,7 @@ public sealed partial class StorageService(Takebank bank, string projectRoot, st
             {
                 result.Add(new StorageTake(takeId, block, bytes, true, why, created));
             }
-            else if (now - created < TimeSpan.FromMinutes(settings.KeepMinutes))
+            else if (rank.GetValueOrDefault(takeId) <= 1 && now - created < TimeSpan.FromMinutes(settings.KeepMinutes))
             {
                 result.Add(new StorageTake(takeId, block, bytes, true, "recent", created));
             }
@@ -455,17 +462,7 @@ public sealed partial class StorageService(Takebank bank, string projectRoot, st
             .Where(d => !protectedData.Contains(d) && map.Exists(d)).Sum(map.Size);
         long data = takes.SelectMany(t => map.DataOf(t.TakeId)).Distinct(StringComparer.Ordinal).Where(map.Exists).Sum(map.Size);
         string ample = Path.Combine(projectRoot, ProjectLayout.AmpleFolder);
-        long free = 0, total = 0;
-        try
-        {
-            DriveInfo drive = new(Path.GetPathRoot(Path.GetFullPath(settings.DataPath ?? ample))!);
-            free = drive.AvailableFreeSpace;
-            total = drive.TotalSize;
-        }
-        catch (Exception ex) when (ex is IOException or ArgumentException or UnauthorizedAccessException)
-        {
-            // unknown drive: no numbers
-        }
+        (long free, long total) = DriveSpace(projectRoot, settings.DataPath ?? Path.Combine(ample, "data"));
 
         List<StorageLine> byReason = [.. takes.GroupBy(t => t.Reason).Select(g => new StorageLine(g.Key, g.Count(), g.Sum(t => t.Bytes))).OrderByDescending(l => l.Bytes)];
         List<StorageLine> byBlock = [.. takes.GroupBy(t => t.Block).Select(g => new StorageLine(g.Key, g.Count(), g.Sum(t => t.Bytes))).OrderByDescending(l => l.Bytes).Take(30)];
@@ -487,6 +484,45 @@ public sealed partial class StorageService(Takebank bank, string projectRoot, st
             byBlock,
             duplicates,
             settings.DataPath ?? Path.Combine(ample, "data"));
+    }
+
+    /// <summary>
+    /// The free and the total bytes of the drive that holds a folder: a relative path is read from the project folder (not from the working folder of the process),
+    /// a folder that does not exist yet is read at its nearest existing parent, and a link (junction, symlink) is followed to the drive it leads to.
+    /// </summary>
+    /// <param name="projectRoot">The project folder.</param>
+    /// <param name="folder">The folder (the take data folder).</param>
+    /// <returns>The free and total bytes, or (0, 0) when the drive is unknown.</returns>
+    public static (long Free, long Total) DriveSpace(string projectRoot, string folder)
+    {
+        try
+        {
+            string full = ExistingFolder(projectRoot, folder);
+            if (OperatingSystem.IsWindows() && NativeDisk.GetDiskFreeSpaceEx(full, out ulong available, out ulong total, out _))
+            {
+                // asked about the folder itself: a junction, a symlink or a mount point anywhere in the path leads to the volume the folder is really on
+                return ((long)Math.Min(available, long.MaxValue), (long)Math.Min(total, long.MaxValue));
+            }
+
+            if (Directory.ResolveLinkTarget(full, true) is { } target) full = target.FullName;
+            DriveInfo drive = new(Path.GetPathRoot(full)!);
+            return (drive.AvailableFreeSpace, drive.TotalSize);
+        }
+        catch (Exception ex) when (ex is IOException or ArgumentException or UnauthorizedAccessException)
+        {
+            return (0, 0);   // unknown drive: no numbers
+        }
+    }
+
+    /// <summary>The folder that is asked about: a relative path is read from the project folder, and a folder that does not exist yet becomes its nearest existing parent.</summary>
+    /// <param name="projectRoot">The project folder.</param>
+    /// <param name="folder">The folder (the take data folder).</param>
+    /// <returns>The full path of an existing folder, or of the last parent found.</returns>
+    public static string ExistingFolder(string projectRoot, string folder)
+    {
+        string full = Path.GetFullPath(folder, Path.GetFullPath(projectRoot));
+        while (!Directory.Exists(full) && Path.GetDirectoryName(full) is { Length: > 0 } parent) full = parent;
+        return full;
     }
 
     /// <summary>Plans a clean-up (a dry run): the takes to tombstone and the blobs that go with them, never anything protected.</summary>
@@ -533,8 +569,16 @@ public sealed partial class StorageService(Takebank bank, string projectRoot, st
         long bytes = dataIds.Sum(map.Size);
         long tempBytes = tempFolders?.Sum(f => f.Bytes) ?? 0;
         long free = Overview().FreeBytes;
-        List<StorageLine> byReason = [.. victims.GroupBy(v => v.Reason).Select(g => new StorageLine(g.Key, g.Count(), g.Sum(v => v.Bytes))).OrderByDescending(l => l.Bytes)];
-        List<StorageLine> byBlock = [.. victims.GroupBy(v => v.Block).Select(g => new StorageLine(g.Key, g.Count(), g.Sum(v => v.Bytes))).OrderByDescending(l => l.Bytes).Take(30)];
+        // what each line frees: a blob counts once (for the first take that uses it), and a blob a kept take also uses counts nowhere, so the lines add up to `bytes`
+        Dictionary<string, long> freedBy = new(StringComparer.Ordinal);
+        HashSet<string> counted = [], dataSet = [.. dataIds];
+        foreach (StorageTake v in victims.OrderBy(v => v.TakeId, StringComparer.Ordinal))
+        {
+            freedBy[v.TakeId] = map.DataOf(v.TakeId).Where(d => dataSet.Contains(d) && counted.Add(d)).Sum(map.Size);
+        }
+
+        List<StorageLine> byReason = [.. victims.GroupBy(v => v.Reason).Select(g => new StorageLine(g.Key, g.Count(), g.Sum(v => freedBy[v.TakeId]))).OrderByDescending(l => l.Bytes)];
+        List<StorageLine> byBlock = [.. victims.GroupBy(v => v.Block).Select(g => new StorageLine(g.Key, g.Count(), g.Sum(v => freedBy[v.TakeId]))).OrderByDescending(l => l.Bytes).Take(30)];
         string identity = string.Join(',', victimIds.Order(StringComparer.Ordinal)) + ";" + string.Join(',', dataIds) + ";" + string.Join(',', (tempFolders ?? []).Select(f => f.Path).Order(StringComparer.Ordinal));
         string fingerprint = Convert.ToHexStringLower(System.Security.Cryptography.SHA256.HashData(System.Text.Encoding.UTF8.GetBytes(identity)))[..16];
         return new StorageCleanPlan([.. victimIds.Order(StringComparer.Ordinal)], dataIds, bytes, byReason, byBlock, keepData.Where(map.Exists).Sum(map.Size), free, free + bytes + tempBytes, [.. tempFolders?.Select(f => f.Path) ?? []], tempBytes, fingerprint);
@@ -909,4 +953,11 @@ public sealed partial class StorageService(Takebank bank, string projectRoot, st
     }
 
     private static long FileBytes(string file) => File.Exists(file) ? new FileInfo(file).Length : 0;
+}
+
+internal static class NativeDisk
+{
+    [System.Runtime.InteropServices.DllImport("kernel32.dll", EntryPoint = "GetDiskFreeSpaceExW", CharSet = System.Runtime.InteropServices.CharSet.Unicode, SetLastError = true)]
+    [return: System.Runtime.InteropServices.MarshalAs(System.Runtime.InteropServices.UnmanagedType.Bool)]
+    internal static extern bool GetDiskFreeSpaceEx(string directory, out ulong available, out ulong total, out ulong free);
 }

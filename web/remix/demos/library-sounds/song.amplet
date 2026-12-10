@@ -1,4 +1,4 @@
-composition "library sounds" { ample 1  tempo 96  master-seed 21 }
+composition "library sounds" { ample 2  tempo 96  master-seed 21 }
 
 # SOUNDS THAT COME WITH REMIX. Besides the files of your project, a sound block can use the library of the server:
 # a name that starts with pack: (instead of a folder of your own). All of these are free to use (CC0, public domain).
@@ -67,5 +67,6 @@ mixer band {
 }
 
 master out {
+  tail off
   from band.audio -> audio
 }

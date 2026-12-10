@@ -21,6 +21,7 @@ The specification is at version 1.0 with the status **provisional**. When it bec
 Every block says since which version it exists and whether it is `provisional`, `stable`, `deprecated` or `retired`. You can ask for a version of a block, or of a component, with `pinned@` after its name. Without it a block follows the current version.
 
 {{amplet A block pinned to version 1}}
+# ample-ignore AMP1133
 composition "Pinned" { ample 1  tempo 100  master-seed 20261017 }
 
 midi-clip riff at 1 for 1 {

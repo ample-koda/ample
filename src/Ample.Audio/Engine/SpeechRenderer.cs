@@ -17,7 +17,7 @@ internal sealed class SpeechRenderer : IBlockRenderer, IConfigurableRenderer, IB
 
     public string Id => "builtin.speech";
 
-    public string Version => "1.9";
+    public string Version => "1.10";
 
     public string Determinism => "machine-exact";
 
@@ -62,24 +62,26 @@ internal sealed class SpeechRenderer : IBlockRenderer, IConfigurableRenderer, IB
         string text = Written("text"), phonemes = Written("phonemes");
         if (string.IsNullOrWhiteSpace(text) && string.IsNullOrWhiteSpace(phonemes)) return null;
         string engine = Written("engine").ToLowerInvariant() is { Length: > 0 } named ? named : "humanico";
-        string plannedVoice = Written("voice").ToLowerInvariant() is { Length: > 0 } namedVoice ? namedVoice : FliteSpeechEngine.VoiceName;
+        // the flite settings are read with engine flite only; next to another engine they are ignored (AMP2103 warns), in the plan as in the render
+        bool flitePlan = engine == "flite";
+        string plannedVoice = flitePlan && Written("voice").ToLowerInvariant() is { Length: > 0 } namedVoice ? namedVoice : FliteSpeechEngine.VoiceName;
         try
         {
             double plannedPitch = engine == "flite" && Written("pitch_hz").Length == 0 ? FliteSpeechEngine.DefaultPitchHzOf(plannedVoice) : Number("pitch_hz", 105);
             double plannedRange = engine == "flite" && Written("pitch_range").Length == 0
                 ? FliteSpeechEngine.DefaultPitchRangeHzOf(plannedVoice)
-                : Number("pitch_range", FliteSpeechEngine.DefaultPitchRangeHz);
+                : flitePlan ? Number("pitch_range", FliteSpeechEngine.DefaultPitchRangeHz) : FliteSpeechEngine.DefaultPitchRangeHz;
             SpeechRequest request = new(text, sampleRate, Number("rate", 1), plannedPitch)
             {
                 Engine = engine,
                 Voice = plannedVoice,
                 Phonemes = phonemes.Length == 0 ? null : phonemes,
                 PitchRangeHz = plannedRange,
-                LeadTrim = Written("lead_trim").Equals("on", StringComparison.OrdinalIgnoreCase),
-                PauseScale = Number("pause_scale", 1),
-                BrightnessDb = Number("brightness", 0),
-                Lexicon = Written("lexicon") is { Length: > 0 } plannedLexicon ? plannedLexicon : null,
-                Spell = Written("spell") is { Length: > 0 } plannedSpell ? plannedSpell : null
+                LeadTrim = flitePlan && Written("lead_trim").Equals("on", StringComparison.OrdinalIgnoreCase),
+                PauseScale = flitePlan ? Number("pause_scale", 1) : 1,
+                BrightnessDb = flitePlan ? Number("brightness", 0) : 0,
+                Lexicon = flitePlan && Written("lexicon") is { Length: > 0 } plannedLexicon ? plannedLexicon : null,
+                Spell = flitePlan && Written("spell") is { Length: > 0 } plannedSpell ? plannedSpell : null
             };
             SpeechPlan plan = SpeechPlanner.Plan(request);
             return plan.OutputSamples > 0 ? plan.OutputSamples : null;
@@ -95,8 +97,32 @@ internal sealed class SpeechRenderer : IBlockRenderer, IConfigurableRenderer, IB
         string Raw(string name) => request.Block.Parameters.FirstOrDefault(p => p.Name == name)?.Value
             ?? request.Template.Parameters.GetValueOrDefault(name) ?? string.Empty;
         string Text(string name) => Decode(Raw(name));
+        // where the speech starts: a curve on rate, pitch, pause or brightness is read there (and at each word in words mode)
+        int firstActiveBar = request.ActiveBars.Count == 0 ? request.FirstBar : request.ActiveBars.Min();
+        int originSample = checked((firstActiveBar - request.FirstBar) * request.SamplesPerBar);
+        (double Min, double Max) RangeOf(string name) => request.Template.ParameterSpecs.GetValueOrDefault(name) is { } spec
+            ? (spec.Min ?? double.MinValue, spec.Max ?? double.MaxValue)
+            : (double.MinValue, double.MaxValue);
+        Dictionary<string, double[]?> curves = [];
+        double[]? CurveOf(string name)
+        {
+            if (!curves.TryGetValue(name, out double[]? curve))
+            {
+                (double Min, double Max) range = RangeOf(name);
+                curve = CurveReader.PerSample(Decode(Raw(name)), request.SamplesPerBar, request.SampleRate, request.FirstBar, checked(request.BarCount * request.SamplesPerBar), range.Min, range.Max);
+                curves[name] = curve;
+            }
+
+            return curve;
+        }
+
         double Number(string name, double fallback)
         {
+            if (CurveOf(name) is { } curveValues)
+            {
+                return CurveReader.At(curveValues, originSample, fallback);
+            }
+
             string? unit = request.Template.ParameterSpecs.GetValueOrDefault(name)?.Unit;
             string value = UnitValues.Bare(Decode(Raw(name)), unit);
             return value.Length == 0 ? fallback : double.TryParse(value, NumberStyles.Float,
@@ -115,7 +141,9 @@ internal sealed class SpeechRenderer : IBlockRenderer, IConfigurableRenderer, IB
         string Written(string name) => Decode(request.Block.Parameters.FirstOrDefault(p => p.Name == name)?.Value ?? string.Empty);
         string inputText = Written("text");
         string phonemes = Written("phonemes");
-        string lexiconText = Written("lexicon"), spellText = Written("spell");
+        // the flite settings are read with engine flite only (AMP2103 warns next to another engine): the render is the one without them
+        bool fliteEngine = string.Equals(Text("engine"), "flite", StringComparison.OrdinalIgnoreCase);
+        string lexiconText = fliteEngine ? Written("lexicon") : string.Empty, spellText = fliteEngine ? Written("spell") : string.Empty;
         if (maxInputCharacters > 0 && (inputText.Length > maxInputCharacters || phonemes.Length > maxInputCharacters || lexiconText.Length + spellText.Length > maxInputCharacters))
             throw new SpeechResourceLimitException($"Speech input exceeds the configured limit of {maxInputCharacters} characters.");
         int length = checked(request.BarCount * request.SamplesPerBar);
@@ -131,18 +159,20 @@ internal sealed class SpeechRenderer : IBlockRenderer, IConfigurableRenderer, IB
         string engine = Text("engine").ToLowerInvariant() is { Length: > 0 } selectedEngine ? selectedEngine : "humanico";
         if (engine is not ("retro" or "humanico" or "flite")) throw new AmpleException("AMP5351", "The speech engine must be 'retro', 'humanico' or 'flite'.");
         // flite has its own pitch (the voice sits lower): a block that does not write pitch_hz gets that one, not the 105 Hz of the other engines
-        string voice = Text("voice").ToLowerInvariant() is { Length: > 0 } namedVoice ? namedVoice : FliteSpeechEngine.VoiceName;
+        string voice = fliteEngine && Text("voice").ToLowerInvariant() is { Length: > 0 } namedVoice ? namedVoice : FliteSpeechEngine.VoiceName;
         // a clustergen voice has the pitch and the range of its recording when the block does not say; the numbers are those of the data, so that the plain sound of the voice is what is rendered
         double rate = Number("rate", 1), pitch = engine == "flite" && Written("pitch_hz").Length == 0 ? FliteSpeechEngine.DefaultPitchHzOf(voice) : Number("pitch_hz", 105);
-        double pitchRange = engine == "flite" && Written("pitch_range").Length == 0 ? FliteSpeechEngine.DefaultPitchRangeHzOf(voice) : Number("pitch_range", FliteSpeechEngine.DefaultPitchRangeHz);
-        double gainDb = Number("gain", 0);
-        if (gainDb is < -60 or > 12) throw new AmpleException("AMP5351", "The speech gain must be between -60 and 12 dB.");
-        string leadTrimText = Text("lead_trim").ToLowerInvariant() is { Length: > 0 } leadTrimChoice ? leadTrimChoice : "off";
+        double pitchRange = engine == "flite" && Written("pitch_range").Length == 0 ? FliteSpeechEngine.DefaultPitchRangeHzOf(voice)
+            : fliteEngine ? Number("pitch_range", FliteSpeechEngine.DefaultPitchRangeHz) : FliteSpeechEngine.DefaultPitchRangeHz;
+        // a number outside the range of the template is cut to the nearest limit, as the check says (AMP2021) and as the other blocks do
+        double gainDb = Math.Clamp(Number("gain", 0), -60, 12);
+        pitchRange = Math.Clamp(pitchRange, 0, 200);
+        string leadTrimText = fliteEngine && Text("lead_trim").ToLowerInvariant() is { Length: > 0 } leadTrimChoice ? leadTrimChoice : "off";
         if (leadTrimText is not ("on" or "off")) throw new AmpleException("AMP5351", "The speech lead_trim must be 'on' or 'off'.");
         bool leadTrim = leadTrimText == "on";
-        double pauseScale = Number("pause_scale", 1), brightness = Number("brightness", 0);
+        double pauseScale = fliteEngine ? Math.Clamp(Number("pause_scale", 1), 0, 4) : 1, brightness = fliteEngine ? Math.Clamp(Number("brightness", 0), 0, 12) : 0;
         string level = Text("level").ToLowerInvariant() is { Length: > 0 } levelChoice ? levelChoice : SpeechLevels.Default;
-        if (level is not (SpeechLevels.Engine or SpeechLevels.Matched)) throw new AmpleException("AMP5351", "The speech level must be 'engine' or 'matched'.");
+        if (level is not (SpeechLevels.Engine or SpeechLevels.Matched or SpeechLevels.Peak)) throw new AmpleException("AMP5351", "The speech level must be 'engine', 'matched' or 'peak'.");
         double fitMaxRate = Number("fit_max_rate", 2);
         // plan 3.x: the text must be given on purpose. An explicit empty text (or one with no words in it) is silence; leaving it out is a mistake
         // owner decision 2026-11-19: text and phonemes are given on purpose and are never empty (leave the line out instead); never both
@@ -159,9 +189,6 @@ internal sealed class SpeechRenderer : IBlockRenderer, IConfigurableRenderer, IB
         if (mode == "words" && hasPhonemes) throw new AmpleException("AMP5351", "phonemes is only valid in text mode.");
         int originBar = request.ActiveBars.Count == 0 ? request.FirstBar : request.ActiveBars.Min();
         if (mode is not ("text" or "words")) throw new AmpleException("AMP5351", "The speech mode must be 'text' or 'words'.");
-        // a new block carries the template defaults (voice kal16, pitch_range 11): they are only an error when they ask for something else than the default, like duration_policy
-        bool fliteSettingsChanged = voice != FliteSpeechEngine.VoiceName || pitchRange != FliteSpeechEngine.DefaultPitchRangeHz;
-        if (engine != "flite" && fliteSettingsChanged) throw new AmpleException("AMP5351", "voice and pitch_range belong to the flite engine: remove those lines, or choose engine flite.");
         if (engine == "flite" && hasPhonemes && !FliteSpeechEngine.IsClustergen(voice))
         {
             try
@@ -177,19 +204,12 @@ internal sealed class SpeechRenderer : IBlockRenderer, IConfigurableRenderer, IB
         if (engine == "flite" && !FliteSpeechEngine.Voices.Contains(voice)) throw new AmpleException("AMP5351", "The voice of the flite engine must be kal16, slt, rms or awb.");
         if (engine == "flite" && FliteSpeechEngine.IsClustergen(voice) && hasPhonemes)
             throw new AmpleException("AMP5351", $"The voice {voice} speaks text: phonemes belong to the voice kal16.");
-        if (engine == "flite" && pitchRange is < 0 or > 200) throw new AmpleException("AMP5351", "The speech pitch_range must be between 0 and 200 Hz.");
-        // the shaping of the flite voice: a new block carries the template defaults (off, 1, 0), which are only an error next to another engine when they ask for something else
-        if (engine != "flite" && (leadTrim || pauseScale != 1 || brightness != 0)) throw new AmpleException("AMP5351", "lead_trim, pause_scale and brightness belong to the flite engine: "
-            + "remove those lines, or choose engine flite.");
-        if (pauseScale is < 0 or > 4) throw new AmpleException("AMP5351", "The speech pause_scale must be between 0 and 4.");
         if (mode == "words" && (leadTrim || pauseScale != 1))
             throw new AmpleException("AMP5351", "lead_trim and pause_scale shape the text of the flite voice: words mode already starts every word with its note.");
-        if (brightness is < 0 or > 12) throw new AmpleException("AMP5351", "The speech brightness must be between 0 and 12 dB.");
         // the words of the block: their own phones and the words that are read letter by letter (the flite engine; a new block has neither line)
         FliteUserLexicon userLexicon = FliteUserLexicon.Empty;
         if (lexiconText.Length > 0 || spellText.Length > 0)
         {
-            if (engine != "flite") throw new AmpleException("AMP5351", "lexicon and spell belong to the flite engine.");
             if (hasPhonemes) throw new AmpleException("AMP5351", "lexicon and spell work on a text: they do not apply to phonemes.");
             try
             {
@@ -239,18 +259,22 @@ internal sealed class SpeechRenderer : IBlockRenderer, IConfigurableRenderer, IB
             Progress = progress => request.Report?.Invoke(new ProgressReport(
                 (double)progress.Completed / Math.Max(1, progress.Total), progress.Stage, (double)progress.Completed / Math.Max(1, progress.Total)))
         };
+        // a curve on pitch_range or pause_scale is read at the start of each phrase (the text split at . , ? ! ; : and line breaks), flite text mode
+        bool perPhrase = mode == "text" && engine == "flite" && (CurveOf("pitch_range") is not null || CurveOf("pause_scale") is not null);
         SpeechResult speech = mode == "text" && request.ActiveBars.Count > 0
-            ? engine == "flite" ? FliteSpeechEngine.Render(speechRequest, cancellationToken) : HumanicoSpeechEngine.Render(speechRequest, cancellationToken)
+            ? perPhrase ? RenderPhrases(speechRequest, inputText, originSample, (name, fixedValue, sample) => CurveReader.At(CurveOf(name), sample, fixedValue), cancellationToken)
+            : engine == "flite" ? FliteSpeechEngine.Render(speechRequest, cancellationToken) : HumanicoSpeechEngine.Render(speechRequest, cancellationToken)
             : new([], request.SampleRate, [], IdentityOf(engine, voice));
         SpeechWordsRender musical = mode == "words" && request.ActiveBars.Count > 0
             ? RenderWords(request, output, inputText, rate, pitch, fitMaxRate, durationPolicy, engine,
-                maxWorkingSamples, maxNoteEvents, brightness, userLexicon, voice, cancellationToken)
+                maxWorkingSamples, maxNoteEvents, brightness, userLexicon, voice, (name, fixedValue, sample) => CurveReader.At(CurveOf(name), sample, fixedValue), cancellationToken)
             : new([], []);
         IReadOnlyList<SpeechWordTiming> musicalTimings = musical.Timings;
         if (mode != "words") CopyText(request, output, speech, cancellationToken);
         cancellationToken.ThrowIfCancellationRequested();
-        double levelDb = level == SpeechLevels.Matched ? SpeechLevels.OffsetDb(engine) : 0;   // level matched: the same gain is equally loud for every engine
-        long gainClipped = ApplyGain(output, gainDb + levelDb, cancellationToken);
+        double levelDb = level == SpeechLevels.Matched ? SpeechLevels.OffsetDb(engine) : level == SpeechLevels.Peak ? PeakOffsetDb(output) : 0;   // level matched: the same gain is equally loud for every engine
+        double[]? gainCurve = CurveOf("gain");
+        long gainClipped = gainCurve is null ? ApplyGain(output, gainDb + levelDb, cancellationToken) : ApplyGainCurve(output, gainCurve, levelDb, cancellationToken);
         // saturation is never the normal strategy and never silent: it is reported with the take (kind and the number of samples that were cut)
         List<SpeechWarning> reported = [.. musical.Warnings];
         if (musical.MixClippedSamples > 0) reported.Add(new("mix-clipped", -1) { Samples = musical.MixClippedSamples });
@@ -326,6 +350,111 @@ internal sealed class SpeechRenderer : IBlockRenderer, IConfigurableRenderer, IB
         }
     }
 
+    // the text split into phrases at . , ? ! ; : and line breaks; each phrase keeps its closing mark (the planner turns it into a pause), with its start in the text
+    internal static List<(string Text, int From)> Phrases(string text)
+    {
+        List<(string Text, int From)> phrases = [];
+        int start = 0;
+        for (int i = 0; i < text.Length; i++)
+        {
+            if (text[i] is '.' or ',' or '?' or '!' or ';' or ':' or '\n')
+            {
+                while (i + 1 < text.Length && text[i + 1] is '.' or '?' or '!' or '\n') i++;
+                if (text[start..(i + 1)].Any(char.IsLetterOrDigit)) phrases.Add((text[start..(i + 1)], start));
+                start = i + 1;
+            }
+        }
+
+        if (start < text.Length && text[start..].Any(char.IsLetterOrDigit)) phrases.Add((text[start..], start));
+        return phrases;
+    }
+
+    // renders the phrases one by one with the pitch_range the curve has where each phrase starts, and joins them. The gap between two phrases is the
+    // silence Flite put around their words (the tail of one and the lead of the next), times the pause_scale the curve has where the gap starts.
+    private static SpeechResult RenderPhrases(SpeechRequest whole, string text, int originSample, Func<string, double, long, double> follow, CancellationToken token)
+    {
+        List<short> samples = [];
+        List<SpeechWordTiming> words = [];
+        List<SpeechWordSpan> spans = [];
+        string identity = string.Empty;
+        int wordOffset = 0, pendingTail = 0;
+        bool first = true;
+        foreach ((string phrase, int from) in Phrases(text))
+        {
+            token.ThrowIfCancellationRequested();
+            double scale = Math.Clamp(follow("pause_scale", whole.PauseScale, originSample + samples.Count), 0, 4);
+            SpeechRequest one = whole with
+            {
+                Text = phrase,
+                PitchRangeHz = Math.Clamp(follow("pitch_range", whole.PitchRangeHz, originSample + samples.Count), 0, 200),
+                PauseScale = 1,
+            };
+            SpeechResult part = FliteSpeechEngine.Render(one, token);
+            identity = part.EngineIdentity;
+            if (part.Words.Count == 0)
+            {
+                continue;
+            }
+
+            int bodyStart = part.Words[0].StartSample, bodyEnd = part.Words[^1].EndSample;
+            if (first)
+            {
+                samples.AddRange(part.Samples.Take(bodyStart));
+            }
+            else
+            {
+                int gap = (int)Math.Round((pendingTail + bodyStart) * scale);
+                samples.AddRange(new short[gap]);
+            }
+
+            int shift = samples.Count - bodyStart;
+            foreach (SpeechWordTiming word in part.Words) words.Add(new(word.WordIndex + wordOffset, word.StartSample + shift, word.EndSample + shift, word.SourceWord));
+            foreach (SpeechWordSpan span in part.Spans ?? SpeechText.WordSpans(phrase)) spans.Add(new(span.Word, span.From + from, span.To + from));
+            samples.AddRange(part.Samples.Skip(bodyStart).Take(bodyEnd - bodyStart));
+            pendingTail = part.Samples.Length - bodyEnd;
+            wordOffset += part.Words.Count;
+            first = false;
+        }
+
+        samples.AddRange(new short[pendingTail]);
+        return new SpeechResult([.. samples], whole.SampleRate, words, identity) { Spans = spans };
+    }
+
+    // a gain in dB per sample (a curve on gain), plus the offset of the level; the samples are rounded and counted as in ApplyGain
+    private static long ApplyGainCurve(short[] samples, double[] gainDb, double offsetDb, CancellationToken token)
+    {
+        long clipped = 0;
+        double lastDb = double.NaN, factor = 1;
+        for (int i = 0; i < samples.Length; i++)
+        {
+            if ((i & 1023) == 0) token.ThrowIfCancellationRequested();
+            double db = Math.Clamp(gainDb[Math.Min(i, gainDb.Length - 1)], -60, 12) + offsetDb;
+            if (db != lastDb)
+            {
+                lastDb = db;
+                factor = db == 0 ? 1 : DeterministicMath.Exp10(db / 20);
+            }
+
+            double scaled = Math.Round(samples[i] * factor, MidpointRounding.ToEven);
+            if (scaled is > short.MaxValue or < short.MinValue) clipped++;
+            samples[i] = (short)Math.Clamp(scaled, short.MinValue, short.MaxValue);
+        }
+
+        return clipped;
+    }
+
+    /// <summary>The gain in dB that brings the loudest sample to <see cref="SpeechLevels.PeakDb"/>; 0 for silence.</summary>
+    internal static double PeakOffsetDb(short[] samples)
+    {
+        int peak = 0;
+        foreach (short s in samples)
+        {
+            peak = Math.Max(peak, Math.Abs((int)s));
+        }
+
+        return peak == 0 ? 0 : SpeechLevels.PeakDb - (20 * Math.Log10(peak / 32768.0));
+    }
+
     private static long ApplyGain(short[] samples, double gainDb, CancellationToken token)
     {
         if (gainDb == 0) return 0;
@@ -343,7 +472,8 @@ internal sealed class SpeechRenderer : IBlockRenderer, IConfigurableRenderer, IB
     }
 
     private static SpeechWordsRender RenderWords(RenderRequest request, short[] output, string text, double rate, double pitch,
-        double fitMaxRate, string policy, string engine, int maxWorkingSamples, int maxNoteEvents, double brightness, FliteUserLexicon userLexicon, string fliteVoice, CancellationToken token)
+        double fitMaxRate, string policy, string engine, int maxWorkingSamples, int maxNoteEvents, double brightness, FliteUserLexicon userLexicon, string fliteVoice,
+        Func<string, double, long, double> follow, CancellationToken token)
     {
         int[] mix = new int[output.Length];
         string[] words = [.. SpeechText.Words(text)];
@@ -370,7 +500,12 @@ internal sealed class SpeechRenderer : IBlockRenderer, IConfigurableRenderer, IB
         }
         if (events.Count == 0) throw new AmpleException("AMP5351", "Words mode needs at least one positive Notes event.");
         int referenceMidi = (int)Math.Round(ReadNumber(request, "reference_midi", 60));
-        double referenceHz = ReadNumber(request, "reference_hz", pitch);
+        // tuning concert (the default from ample 2): note 69 is 440 Hz, unless reference_hz is written; tuning voice: pitch_hz is the reference as before
+        string tuning = request.Block.Parameters.LastOrDefault(p => p.Name == "tuning")?.Value.Trim().Trim('"').ToLowerInvariant() is { Length: > 0 } writtenTuning
+            ? writtenTuning : AmpleVersions.OfBlock(request.Block, request.AmpleVersion) >= 2 ? "concert" : "voice";
+        if (tuning is not ("concert" or "voice")) throw new AmpleException("AMP5351", "The speech tuning must be 'concert' or 'voice'.");
+        bool concert = tuning == "concert" && request.Block.Parameters.All(p => p.Name != "reference_hz");
+        double referenceHz = concert ? FliteSpeechEngine.NotePitchHz(referenceMidi, 69, 440) : ReadNumber(request, "reference_hz", pitch);
         IReadOnlyList<SpeechWordNote> assignments = [.. HumanicoWordNotePlanner.Assign(words, events.Select(e => e.Note))];
         if (maxWorkingSamples > 0 && engine != "flite")   // flite cannot count the samples of a word before it speaks it: it keeps the budget while it renders
         {
@@ -402,31 +537,36 @@ internal sealed class SpeechRenderer : IBlockRenderer, IConfigurableRenderer, IB
             request.Report?.Invoke(new ProgressReport(progress, "words-synthesis", progress));
             token.ThrowIfCancellationRequested();
             (SpeechNoteEvent Note, long Start, long Gate) placement = events.Single(e => e.Note.Ordinal == assignment.Note.Ordinal);
-            SpeechNotePitch mapped = HumanicoNotePitchMapper.Map(placement.Note, referenceMidi, referenceHz);
+            // a curve on rate, reference_hz, fit_max_rate or brightness is read at the start of each word (the note of the word)
+            double wordRate = follow("rate", rate, placement.Start), wordFit = follow("fit_max_rate", fitMaxRate, placement.Start), wordBrightness = follow("brightness", brightness, placement.Start);
+            // reference_hz not written: pitch_hz is the reference
+            string referenceName = request.Block.Parameters.Any(p => p.Name == "reference_hz") ? "reference_hz" : "pitch_hz";
+            double wordReferenceHz = concert ? referenceHz : follow(referenceName, referenceHz, placement.Start);
+            SpeechNotePitch mapped = HumanicoNotePitchMapper.Map(placement.Note, referenceMidi, wordReferenceHz);
             short[] samples;
             if (engine == "flite")
             {
                 // the pitch of the note is made without a library function (the mapper above checks the note and gives the amplitude)
-                double noteHz = FliteSpeechEngine.NotePitchHz(placement.Note.MidiPitch, referenceMidi, referenceHz);
-                samples = RenderFliteWord(request, assignment, noteHz, rate, policy, fitMaxRate, placement.Gate, warnings, ref fliteWorkingSamples,
-                    maxWorkingSamples, brightness, userLexicon, fliteVoice, token);
+                double noteHz = FliteSpeechEngine.NotePitchHz(placement.Note.MidiPitch, referenceMidi, wordReferenceHz);
+                samples = RenderFliteWord(request, assignment, noteHz, wordRate, policy, wordFit, placement.Gate, warnings, ref fliteWorkingSamples,
+                    maxWorkingSamples, wordBrightness, userLexicon, fliteVoice, token);
             }
             else
             {
                 IReadOnlyList<SpeechPhone> phones = HumanicoFrontEnd.WordToPhones(assignment.Word);
                 int frameLimit = maxWorkingSamples > 0 ? Math.Max(1, maxWorkingSamples / 50) : 0;
-                double effectiveRate = rate;
+                double effectiveRate = wordRate;
                 int frameCount = engine == "humanico"
-                    ? HumanicoCalibratedVoice.PlanPhones(phones, rate, frameLimit, token).Count
-                    : SpeechPlanner.PlanWord(assignment.Word, mapped.FundamentalHz, rate, token).Count;
+                    ? HumanicoCalibratedVoice.PlanPhones(phones, wordRate, frameLimit, token).Count
+                    : SpeechPlanner.PlanWord(assignment.Word, mapped.FundamentalHz, wordRate, token).Count;
                 int internalSamples = checked(frameCount * 50);
                 if (maxWorkingSamples > 0 && internalSamples > maxWorkingSamples)
                     throw new SpeechResourceLimitException($"Speech word {assignment.WordIndex + 1} requires {internalSamples} working samples, above the configured limit of {maxWorkingSamples}.");
                 if (policy == "fit")
                 {
                     double naturalSamples = frameCount * 50d * request.SampleRate / 10_000d;
-                    double fitRate = Math.Min(fitMaxRate, rate * naturalSamples / placement.Gate);
-                    if (fitRate > rate)
+                    double fitRate = Math.Min(wordFit, wordRate * naturalSamples / placement.Gate);
+                    if (fitRate > wordRate)
                     {
                         warnings.Add(new("fit-accelerated", assignment.WordIndex));
                         effectiveRate = fitRate;

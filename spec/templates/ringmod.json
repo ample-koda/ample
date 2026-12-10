@@ -1,0 +1,148 @@
+{
+  "id": "ringmod",
+  "title": "Ring mod",
+  "category": "Effects",
+  "class": "stable",
+  "version": "1.0",
+  "dynamic": false,
+  "pulse": {
+    "realtimeClass": [
+      "history"
+    ],
+    "note": "the carrier phase sits on the song clock; varying branches run state from the start (live for a steady tone)"
+  },
+  "livePreview": false,
+  "clientPreview": true,
+  "plugin": null,
+  "strictChoices": true,
+  "description": "Multiplies the sound by a tone: metallic, bell-like, the classic robot voice. The tone has a fixed frequency, follows a curve or a control, or follows the pitch of incoming notes so it sounds tuned; presets robot, bell, alien and radio.",
+  "inputs": [
+    {
+      "name": "audio",
+      "internalName": "in",
+      "type": "audio",
+      "required": false
+    },
+    {
+      "name": "notes",
+      "type": "midi",
+      "required": false
+    }
+  ],
+  "outputs": [
+    {
+      "name": "audio",
+      "internalName": "out",
+      "type": "audio"
+    }
+  ],
+  "parameters": [
+    {
+      "name": "enabled",
+      "type": "text",
+      "default": "on",
+      "kind": "choice",
+      "options": [
+        "on",
+        "off"
+      ],
+      "doc": "Off passes the sound through untouched (bypass)."
+    },
+    {
+      "name": "preset",
+      "type": "text",
+      "default": "none",
+      "kind": "choice",
+      "options": [
+        "none",
+        "robot",
+        "bell",
+        "alien",
+        "radio"
+      ],
+      "doc": "A starting point; every parameter the block writes itself wins over the preset. robot: 30 Hz, the classic robot voice. bell: 620 Hz (with follow notes 1.41 times the note), metallic and bell-like. alien: 180 Hz that wobbles 3 times a second. radio: a square tone at 1500 Hz, mixed in lightly, like a broken radio."
+    },
+    {
+      "name": "frequency",
+      "automatable": true,
+      "type": "text",
+      "default": "440 Hz",
+      "kind": "number",
+      "unit": "Hz",
+      "min": 0.01,
+      "max": 5000,
+      "doc": "The frequency of the tone (0.01 to 5000 Hz) the sound is multiplied by: low (10 to 50 Hz) gives a robot or a fast tremolo, higher values a metallic, bell-like sound. Can follow a curve (auto(1:30, 9:600)) or a control. With follow notes it is used when no note is held."
+    },
+    {
+      "name": "follow",
+      "type": "text",
+      "default": "off",
+      "kind": "choice",
+      "options": [
+        "off",
+        "notes"
+      ],
+      "doc": "notes: the tone follows the pitch of the notes on the notes input (the last note held wins), times ratio, so the effect sounds in tune with the music."
+    },
+    {
+      "name": "ratio",
+      "type": "text",
+      "default": "1",
+      "kind": "number",
+      "follows": "sample",
+      "min": 0.125,
+      "max": 8,
+      "step": 0.01,
+      "doc": "With follow notes: the tone is the note's frequency times this (1 is the note itself, 2 an octave up, 1.41 a bell-like interval)."
+    },
+    {
+      "name": "shape",
+      "type": "text",
+      "default": "sine",
+      "kind": "choice",
+      "options": [
+        "sine",
+        "square"
+      ],
+      "doc": "The shape of the tone: sine is smooth, square is harsher and buzzier."
+    },
+    {
+      "name": "mix",
+      "type": "text",
+      "default": "100 %",
+      "kind": "number",
+      "unit": "%",
+      "min": 0,
+      "max": 100,
+      "doc": "How much of the ring-modulated sound is heard: 100 is only the effect, lower values keep some of the original. Can be a curve (auto, lfo, env), followed at every sample.",
+      "follows": "sample"
+    },
+    {
+      "name": "wobble_rate",
+      "type": "text",
+      "default": "0 Hz",
+      "kind": "number",
+      "unit": "Hz",
+      "min": 0,
+      "max": 20,
+      "step": 0.05,
+      "doc": "How fast the tone's frequency wobbles up and down (0 is no wobble). Can be a curve (auto, lfo, env), followed at every sample: the wobble adds up its rate from the start of the song, so it speeds up and slows down without a jump.",
+      "follows": "sample"
+    },
+    {
+      "name": "wobble_depth",
+      "type": "text",
+      "default": "0 %",
+      "kind": "number",
+      "unit": "%",
+      "min": 0,
+      "max": 100,
+      "doc": "How far the frequency wobbles, as a part of the frequency (50 moves it between half and one and a half times). Can be a curve (auto, lfo, env), followed at every sample.",
+      "follows": "sample"
+    }
+  ],
+  "innerGraph": null,
+  "status": "provisional",
+  "since": "1.0",
+  "example": "composition \"Robot voice\" { ample 2  tempo 110  master-seed 17 }\n\nmidi-clip phrase {\n  chords Am F C G\n  bars 4\n}\n\nsynth pad {\n  wave saw\n  gain -12 dB\n  from phrase.notes -> notes\n}\n\nringmod robot {\n  preset robot\n  from pad.audio -> audio\n}\n\nmaster master {\n  tail off\n  from robot.audio -> audio\n}\n"
+}

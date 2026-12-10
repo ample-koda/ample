@@ -3,12 +3,17 @@
   "title": "Reverb",
   "category": "Effects",
   "class": "stable",
-  "version": "1.1",
+  "version": "2.0",
   "dynamic": false,
+  "pulse": {
+    "realtimeClass": [
+      "history"
+    ]
+  },
   "livePreview": true,
   "clientPreview": true,
   "plugin": null,
-  "description": "Puts the sound in a room: size and decay set the space, mix sets how much of the room you hear. Takes audio and gives audio.",
+  "description": "Reverb. Size and decay set the room; mix sets the level. Audio in, audio out. 2.0 with sections.",
   "inputs": [
     {
       "name": "audio",
@@ -79,7 +84,8 @@
       "unit": "%",
       "min": 1,
       "max": 100,
-      "doc": "Size of the room."
+      "doc": "Size of the room. Can be a curve (auto, lfo, env): every 512 samples each comb takes its new length and fades to it, so the room grows and shrinks without a click.",
+      "follows": "block"
     },
     {
       "name": "decay",
@@ -89,7 +95,8 @@
       "unit": "%",
       "min": 0,
       "max": 95,
-      "doc": "How long the room rings."
+      "doc": "How long the room rings. Can be a curve (auto, lfo, env): followed sample by sample.",
+      "follows": "sample"
     },
     {
       "name": "mix",
@@ -117,5 +124,455 @@
   "innerGraph": null,
   "status": "provisional",
   "since": "1.0",
-  "example": "composition \"Reverb preview\" { ample 1  tempo 96 master-seed 17 }\n\nmidi-clip phrase {\n  chords C Am F G\n  bars 4\n}\n\nsynth source {\n  wave triangle\n  gain -9 dB\n  from phrase.notes -> notes\n}\n\nreverb room {\n  size 50%\n  decay 60%\n  mix 25%\n  from source.audio -> audio\n}\n\nmaster master {\n  from room.audio -> audio\n}\n"
+  "example": "composition \"Reverb preview\" { ample 2  tempo 96 master-seed 17 }\n\nmidi-clip phrase {\n  chords C Am F G\n  bars 4\n}\n\nsynth source {\n  wave triangle\n  gain -9 dB\n  from phrase.notes -> notes\n}\n\nreverb room {\n  size 50%\n  decay 60%\n  mix 25%\n  from source.audio -> audio\n}\n\nmaster master {\n  tail off\n  from room.audio -> audio\n}\n",
+  "sectionsSince": "2.0",
+  "sections": [
+    {
+      "kind": "room",
+      "label": "none",
+      "options": [
+        {
+          "name": "time",
+          "kind": "number",
+          "unit": "s",
+          "min": 0.1,
+          "max": 20,
+          "default": "1.5 s",
+          "doc": "The time the tail takes to fall by 60 dB."
+        },
+        {
+          "name": "predelay",
+          "kind": "number",
+          "unit": "ms",
+          "min": 0,
+          "max": 500,
+          "default": "0 ms",
+          "doc": "How long before the room answers."
+        },
+        {
+          "name": "damping",
+          "kind": "number",
+          "unit": "%",
+          "min": 0,
+          "max": 100,
+          "default": "30 %",
+          "doc": "How much sooner the highs die than the lows."
+        },
+        {
+          "name": "diffusion",
+          "kind": "number",
+          "unit": "%",
+          "min": 0,
+          "max": 100,
+          "default": "70 %",
+          "doc": "How much the echoes are smeared into one tail."
+        },
+        {
+          "name": "dry",
+          "kind": "number",
+          "unit": "%",
+          "min": 0,
+          "max": 100,
+          "default": "100 %",
+          "doc": "The level of the sound itself; mix is the level of the room."
+        },
+        {
+          "name": "type",
+          "kind": "choice",
+          "options": [
+            "room",
+            "hall",
+            "plate",
+            "chamber",
+            "spring"
+          ],
+          "default": "room",
+          "doc": "room: the plain room. hall: longer and darker. plate: short and bright with dense echoes. chamber: a little longer and darker than a room. spring: a short room with a chirp."
+        },
+        {
+          "name": "freeze",
+          "kind": "text",
+          "default": "off",
+          "doc": "Stops new sound going into the room and holds the tail: off, on, a percent or a curve (auto, lfo, env)."
+        },
+        {
+          "name": "model",
+          "kind": "choice",
+          "options": [
+            "ample",
+            "nectar",
+            "freeverb",
+            "kcybercity",
+            "alien-spaceship"
+          ],
+          "default": "ample",
+          "doc": "ample: this room. nectar: the measured reverb, set by the nectar section (knobs 0 to 1). freeverb: Jezar's Freeverb, set by the freeverb section (knobs 0 to 1). kcybercity: the Airwindows kCyberCity (a 3264 seat arena), set by the kcybercity section (knobs 0 to 1). alien-spaceship: the Airwindows kAlienSpaceship, set by the alien-spaceship section (knobs 0 to 1). With nectar, freeverb, kcybercity or alien-spaceship the other room options and sections are an error."
+        }
+      ]
+    },
+    {
+      "kind": "nectar",
+      "label": "none",
+      "options": [
+        {
+          "name": "low-cut",
+          "kind": "number",
+          "min": 0,
+          "max": 1,
+          "default": "0",
+          "doc": "Low cut of the room, outside its loop: 0 is 20 Hz, 1 is 2989 Hz (first order)."
+        },
+        {
+          "name": "high-cut",
+          "kind": "number",
+          "min": 0,
+          "max": 1,
+          "default": "1",
+          "doc": "High cut of the room, outside its loop: 0 is 450 Hz, 1 is off (first order)."
+        },
+        {
+          "name": "predelay",
+          "kind": "number",
+          "min": 0,
+          "max": 1,
+          "default": "0",
+          "doc": "Time before the room answers: 1 is 250 ms."
+        },
+        {
+          "name": "size",
+          "kind": "number",
+          "min": 0,
+          "max": 1,
+          "default": "0.402",
+          "doc": "Size of the room: the first answer comes 1.7 ms (0) to 13.3 ms (1) after the sound."
+        },
+        {
+          "name": "diffusion",
+          "kind": "number",
+          "min": 0,
+          "max": 1,
+          "default": "1",
+          "doc": "Early echoes smeared into one tail; 0 has no early part."
+        },
+        {
+          "name": "colour",
+          "kind": "number",
+          "min": 0,
+          "max": 1,
+          "default": "0.5",
+          "doc": "Below 0.5 the lows die sooner and start louder; 0.5 and up is neutral."
+        },
+        {
+          "name": "decay",
+          "kind": "number",
+          "min": 0,
+          "max": 1,
+          "default": "0.086",
+          "doc": "Length of the tail: 0.05 is about 1.5 s, 0.086 about 2.6 s, 0.2267 about 6.2 s (measured up to 0.25)."
+        },
+        {
+          "name": "damping",
+          "kind": "number",
+          "min": 0,
+          "max": 1,
+          "default": "0.166",
+          "doc": "How much sooner the highs die: 0 dark, 1 none."
+        },
+        {
+          "name": "dry",
+          "kind": "number",
+          "min": 0,
+          "max": 1,
+          "default": "1",
+          "doc": "Level of the sound itself."
+        },
+        {
+          "name": "wet",
+          "kind": "number",
+          "min": 0,
+          "max": 1,
+          "default": "0.25",
+          "doc": "Level of the room."
+        },
+        {
+          "name": "modulation-rate",
+          "kind": "number",
+          "unit": "Hz",
+          "min": 0,
+          "max": 10,
+          "default": "0 Hz",
+          "doc": "Speed of the slow movement of the room's lines (0 Hz: still). Needs modulation-depth."
+        },
+        {
+          "name": "modulation-depth",
+          "kind": "number",
+          "unit": "ms",
+          "min": 0,
+          "max": 5,
+          "default": "0 ms",
+          "doc": "How far the room's lines move: a held note rings shorter and less on one pitch (0 ms: still). Needs modulation-rate."
+        },
+        {
+          "name": "shape",
+          "kind": "choice",
+          "options": [
+            "lines",
+            "tank"
+          ],
+          "default": "lines",
+          "doc": "lines: eight lines. tank: one loop read at fourteen taps per side, the input summed to mono."
+        }
+      ]
+    },
+    {
+      "kind": "freeverb",
+      "label": "none",
+      "options": [
+        {
+          "name": "room-size",
+          "kind": "number",
+          "min": 0,
+          "max": 1,
+          "default": "0.5",
+          "doc": "Size of the room: the combs feed back 0.7 + 0.28 x this (0.84 at 0.5, 0.98 at 1)."
+        },
+        {
+          "name": "damping",
+          "kind": "number",
+          "min": 0,
+          "max": 1,
+          "default": "0.5",
+          "doc": "How much sooner the highs die: the low pass in the combs is 0.4 x this."
+        },
+        {
+          "name": "width",
+          "kind": "number",
+          "min": 0,
+          "max": 1,
+          "default": "1",
+          "doc": "Stereo width of the room: 0 the same tail on both sides, 1 each side its own."
+        },
+        {
+          "name": "wet",
+          "kind": "number",
+          "min": 0,
+          "max": 1,
+          "default": "0.333",
+          "doc": "Level of the room: 3 x this (the original starts at 1/3)."
+        },
+        {
+          "name": "dry",
+          "kind": "number",
+          "min": 0,
+          "max": 1,
+          "default": "0.5",
+          "doc": "Level of the sound itself: 2 x this, so 0.5 is the sound as it is and 0 the room alone (the original starts at 0)."
+        },
+        {
+          "name": "freeze",
+          "kind": "text",
+          "default": "off",
+          "doc": "Holds the tail and lets no new sound in: off, on, a percent or a curve (auto, lfo, env); from 50 % it holds, as the original's mode."
+        },
+        {
+          "name": "flavour",
+          "kind": "choice",
+          "options": [
+            "jezar",
+            "stk"
+          ],
+          "default": "jezar",
+          "doc": "jezar: the original of 2000 (wet and dry). stk: the FreeVerb of the Synthesis ToolKit: one mix knob, a tail about 4.8 dB louder that starts sooner, room-size 0.75 and damping 0.25 when not written."
+        },
+        {
+          "name": "mix",
+          "kind": "number",
+          "min": 0,
+          "max": 1,
+          "default": "0.75",
+          "doc": "Only with flavour stk: 0 the sound itself, 1 only the room (STK starts at 0.75). jezar reads wet and dry instead."
+        }
+      ]
+    },
+    {
+      "kind": "kcybercity",
+      "label": "none",
+      "options": [
+        {
+          "name": "regen",
+          "kind": "number",
+          "min": 0,
+          "max": 1,
+          "default": "0.5",
+          "doc": "How long the room holds its tail: the feedback of the 6 by 6 matrix and the movement of the air in it (the plugin's Regen)."
+        },
+        {
+          "name": "position",
+          "kind": "number",
+          "min": 0,
+          "max": 1,
+          "default": "1",
+          "doc": "Where you sit in the arena: one of 28 arrangements of the early reflections (the plugin's Positin), 0 to 1."
+        },
+        {
+          "name": "dry-wet",
+          "kind": "number",
+          "min": 0,
+          "max": 1,
+          "default": "0.5",
+          "doc": "Balance of the sound itself and the room: 0 only the sound, 1 only the room (the plugin's Dry/Wet)."
+        }
+      ]
+    },
+    {
+      "kind": "alien-spaceship",
+      "label": "none",
+      "options": [
+        {
+          "name": "regen",
+          "kind": "number",
+          "min": 0,
+          "max": 1,
+          "default": "0.5",
+          "doc": "Feedback of the big room (72 lines, 18 to 377 ms): 0 a short tail, 1 a very long one."
+        },
+        {
+          "name": "derez",
+          "kind": "number",
+          "min": 0,
+          "max": 1,
+          "default": "0.5",
+          "doc": "Rate the room runs at: 1 the full rate, lower is coarser and darker (the plugin's undersampling)."
+        },
+        {
+          "name": "filter",
+          "kind": "number",
+          "min": 0,
+          "max": 1,
+          "default": "0.5",
+          "doc": "Second undersampler, on the sound between the early reflections and the room: lower is darker."
+        },
+        {
+          "name": "early",
+          "kind": "number",
+          "min": 0,
+          "max": 1,
+          "default": "0.5",
+          "doc": "Level of the early reflections mixed into the tail (the plugin's EarlyRF)."
+        },
+        {
+          "name": "position",
+          "kind": "number",
+          "min": 0,
+          "max": 1,
+          "default": "0.5",
+          "doc": "Where you stand: picks the nine early reflection lengths from a table of 36."
+        },
+        {
+          "name": "wet",
+          "kind": "number",
+          "min": 0,
+          "max": 1,
+          "default": "0.5",
+          "doc": "Mix: 0 the sound itself, 1 only the room."
+        }
+      ]
+    },
+    {
+      "kind": "reflections",
+      "label": "none",
+      "options": [
+        {
+          "name": "early",
+          "kind": "number",
+          "unit": "%",
+          "min": 0,
+          "max": 100,
+          "default": "0 %",
+          "doc": "The level of the early reflections, six taps in the first 50 ms."
+        },
+        {
+          "name": "late",
+          "kind": "number",
+          "unit": "%",
+          "min": 0,
+          "max": 100,
+          "default": "100 %",
+          "doc": "The level of the late tail."
+        }
+      ]
+    },
+    {
+      "kind": "image",
+      "label": "none",
+      "options": [
+        {
+          "name": "width",
+          "kind": "number",
+          "unit": "%",
+          "min": 0,
+          "max": 200,
+          "default": "100 %",
+          "doc": "The width of the room: 0 is mono, 100 as it is, 200 twice the side signal."
+        }
+      ]
+    },
+    {
+      "kind": "modulation",
+      "label": "none",
+      "options": [
+        {
+          "name": "rate",
+          "kind": "number",
+          "unit": "Hz",
+          "min": 0,
+          "max": 10,
+          "default": "0 Hz",
+          "doc": "The speed of the slow movement of the comb times (0 Hz: still)."
+        },
+        {
+          "name": "depth",
+          "kind": "number",
+          "unit": "ms",
+          "min": 0,
+          "max": 5,
+          "default": "0 ms",
+          "doc": "How far the comb times move."
+        }
+      ]
+    },
+    {
+      "kind": "tone",
+      "label": "none",
+      "options": [
+        {
+          "name": "low-cut",
+          "kind": "number",
+          "unit": "Hz",
+          "min": 0,
+          "max": 20000,
+          "default": "160 Hz",
+          "doc": "Takes the lows out of what goes into the room (0 Hz: off)."
+        },
+        {
+          "name": "high-cut",
+          "kind": "number",
+          "unit": "Hz",
+          "min": 0,
+          "max": 20000,
+          "default": "0 Hz",
+          "doc": "Takes the highs out of what goes into the room (0 Hz: off)."
+        },
+        {
+          "name": "colour",
+          "kind": "number",
+          "unit": "%",
+          "min": -100,
+          "max": 100,
+          "default": "0 %",
+          "doc": "Tilts the tail: below 0 darker, above 0 brighter."
+        }
+      ]
+    }
+  ]
 }

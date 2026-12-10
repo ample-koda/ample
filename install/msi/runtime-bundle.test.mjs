@@ -1,4 +1,4 @@
-// The runtime bundle: Stairway and the tray hub look for the .NET runtime in a folder "runtime" next to the install folder's programs first, and then in the installed one.
+// The runtime bundle: Serendipity and the tray hub look for the .NET runtime in a folder "runtime" next to the install folder's programs first, and then in the installed one.
 // The script that makes the bundle never removes what is in its -Out folder.
 import test from 'node:test';
 import assert from 'node:assert/strict';
@@ -9,8 +9,8 @@ import { join } from 'node:path';
 
 const read = (relative) => readFileSync(new URL(relative, import.meta.url), 'utf8');
 
-test('Stairway looks for the runtime next to its exe first, then in the installed one', () => {
-  const project = read('../../src/Ample.Stairway/Ample.Stairway.csproj');
+test('Serendipity looks for the runtime next to its exe first, then in the installed one', () => {
+  const project = read('../../src/Ample.Serendipity/Ample.Serendipity.csproj');
   assert.match(project, /<AppHostRelativeDotNet>runtime<\/AppHostRelativeDotNet>/);
   assert.match(project, /<AppHostDotNetSearch>AppRelative;Global<\/AppHostDotNetSearch>/);
 });

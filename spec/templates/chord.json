@@ -5,6 +5,11 @@
   "class": "stable",
   "version": "1.0",
   "dynamic": false,
+  "pulse": {
+    "realtimeClass": [
+      "live"
+    ]
+  },
   "plugin": null,
   "description": "Turns every incoming note into a chord of the chosen type (for example major) and inversion. It takes notes between a clip and an instrument and gives notes back.",
   "inputs": [
@@ -63,5 +68,5 @@
   "innerGraph": null,
   "status": "provisional",
   "since": "1.0",
-  "example": "composition \"Chord preview\" { ample 1  tempo 96  master-seed 17 }\n\nmidi-clip phrase {\n  chords C Am F G\n  bars 4\n}\n\nchord triads {\n  type major\n  inversion 1\n  from phrase.notes -> notes\n}\n\nsynth instrument {\n  wave triangle\n  gain -9 dB\n  from triads.notes -> notes\n}\n\nmaster master {\n  from instrument.audio -> audio\n}\n"
+  "example": "composition \"Chord preview\" { ample 2  tempo 96  master-seed 17 }\n\nmidi-clip phrase {\n  chords C Am F G\n  bars 4\n}\n\nchord triads {\n  type major\n  inversion 1\n  from phrase.notes -> notes\n}\n\nsynth instrument {\n  wave triangle\n  gain -9 dB\n  from triads.notes -> notes\n}\n\nmaster master {\n  tail off\n  from instrument.audio -> audio\n}\n"
 }

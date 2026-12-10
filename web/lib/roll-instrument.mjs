@@ -1,5 +1,5 @@
-const effects = new Set(['transpose', 'chord', 'quantize', 'midi-humanize', 'arpeggiator']);
-const instruments = new Set(['gm', 'synth', 'piano', 'bass', 'sampler', 'guitar', 'delay-llama']);
+const effects = new Set(['transpose', 'chord', 'quantize', 'midi-humanize', 'arpeggiator', 'strum']);
+const instruments = new Set(['gm', 'synth', 'piano', 'bass', 'sampler', 'guitar', 'delay-llama', 'physical', 'modal', 'mda-epiano', 'mda-dx10', 'mda-piano']);
 const disabled = (node) => !node || node.disabledBy || node.flags?.includes('disabled');
 
 /** Every instrument the clip's active MIDI routing reaches (each with the midi effects in front of it, in order): the blocks that can sound this clip. */
@@ -42,6 +42,7 @@ export function firstRollInstrument(graph, clipId) {
 }
 
 /** Include effective seeds and every instrument setting in preview cache identity. */
-export function rollVoiceKey(route, seeds, note, bpm, sampleRate) {
-  return JSON.stringify({ instrument: route.node, effects: route.chain, seeds, note, bpm, sampleRate });
+// sections: the section text of a block with sections (a slice count, a zone), which the node's flat params do not carry
+export function rollVoiceKey(route, seeds, note, bpm, sampleRate, sections) {
+  return JSON.stringify({ instrument: route.node, effects: route.chain, seeds, note, bpm, sampleRate, sections });
 }

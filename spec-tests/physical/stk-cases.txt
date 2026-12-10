@@ -1,0 +1,389 @@
+# Reference cases of the physical block: STK 5.0.1 (github.com/thestk/stk, commit 6aacd35) rendered by tools/stk-reference/harness.cpp.
+# note <on> <off> <midi> <velocity 0-128>; cc <at> <number> <value 0-128>; ccramp <from> <to> <step> <number> <v0> <v1>.
+# At one sample: controls first, then note-offs, then note-ons. A note-off sends velocity 64. Noise: srand(seed) after the voices are made.
+
+case clarinet-one
+model clarinet
+rate 48000
+seed 11
+length 36000
+note 100 24000 60 100
+end
+
+case clarinet-controls
+model clarinet
+rate 44100
+seed 12
+length 33075
+cc 0 2 90
+cc 0 4 20
+cc 0 11 40
+cc 0 1 30
+note 0 14000 67 120
+note 16000 30000 55 70
+end
+
+case clarinet-breath
+model clarinet
+rate 48000
+seed 13
+length 30000
+note 0 26000 62 90
+ccramp 2000 24000 64 128 40 110
+end
+
+case clarinet-voicer
+model clarinet
+rate 48000
+voices 3
+seed 14
+length 36000
+note 0 20000 60 100
+note 4000 24000 64 90
+note 8000 28000 67 80
+note 12000 30000 72 110
+end
+
+case stifkarp-one
+model stifkarp
+rate 48000
+seed 21
+length 48000
+note 0 40000 52 100
+end
+
+case stifkarp-controls
+model stifkarp
+rate 44100
+seed 22
+length 44100
+cc 0 4 20
+cc 0 11 120
+cc 0 1 60
+note 0 20000 40 120
+note 22050 40000 64 64
+end
+
+case stifkarp-voicer
+model stifkarp
+rate 48000
+voices 8
+seed 23
+length 48000
+note 0 40000 40 100
+note 2000 40000 45 100
+note 4000 40000 50 100
+note 6000 40000 55 100
+note 8000 40000 59 100
+note 10000 40000 64 100
+end
+
+case shakers-maracas
+model shakers
+rate 48000
+seed 31
+length 24000
+note 0 3000 64 110
+note 6000 9000 64 80
+note 12000 15000 64 127
+end
+
+case shakers-cabasa-controls
+model shakers
+rate 48000
+seed 32
+length 24000
+note 0 20000 65 120
+cc 0 11 90
+cc 0 4 30
+cc 0 1 80
+end
+
+case shakers-tambourine
+model shakers
+rate 44100
+seed 33
+length 22050
+note 0 10000 67 127
+note 11025 20000 67 90
+end
+
+case shakers-sleigh
+model shakers
+rate 48000
+seed 34
+length 24000
+note 0 20000 68 127
+end
+
+case shakers-bamboo
+model shakers
+rate 48000
+seed 35
+length 24000
+note 0 20000 69 127
+end
+
+case shakers-water
+model shakers
+rate 48000
+seed 36
+length 24000
+note 0 20000 85 127
+ccramp 0 20000 400 2 100 100
+end
+
+case shakers-guiro
+model shakers
+rate 48000
+seed 37
+length 24000
+note 0 20000 83 127
+cc 100 2 64
+cc 6000 2 20
+end
+
+case shakers-angklung
+model shakers
+rate 48000
+seed 38
+length 24000
+note 0 20000 86 127
+end
+
+case shakers-coins
+model shakers
+rate 48000
+voices 2
+seed 39
+length 24000
+note 0 20000 77 127
+note 3000 20000 82 127
+end
+
+# group 1: winds, bowed and plucked strings
+case flute-one
+model flute
+length 48000
+note 0 30000 72 100
+end
+
+case flute-controls
+model flute
+length 48000
+cc 0 2 80
+cc 0 4 20
+cc 0 1 40
+cc 0 11 50
+note 100 30000 67 110
+cc 20000 128 60
+end
+
+case saxofony-one
+model saxofony
+length 48000
+note 0 30000 58 100
+end
+
+case saxofony-controls
+model saxofony
+length 48000
+cc 0 2 90
+cc 0 26 40
+cc 0 11 50
+cc 0 4 30
+cc 0 29 60
+cc 0 1 30
+note 50 30000 63 120
+cc 24000 128 70
+end
+
+case brass-one
+model brass
+length 48000
+note 0 30000 60 120
+end
+
+case brass-controls
+model brass
+length 48000
+note 0 30000 55 127
+cc 1 2 70
+cc 1 4 60
+cc 1 1 20
+cc 1 11 50
+cc 20000 128 90
+end
+
+case recorder-one
+model recorder
+rate 44100
+length 44100
+note 0 28000 79 100
+end
+
+case recorder-controls
+model recorder
+length 48000
+cc 0 2 80
+cc 0 16 30
+cc 0 4 40
+cc 0 1 30
+cc 0 11 50
+note 10 30000 74 110
+cc 25000 128 50
+end
+
+case blowbotl-one
+model blowbotl
+length 48000
+note 0 30000 64 100
+end
+
+case blowbotl-controls
+model blowbotl
+length 48000
+cc 0 4 40
+cc 0 1 50
+cc 0 11 60
+note 10 30000 60 120
+cc 22000 128 40
+end
+
+case blowhole-one
+model blowhole
+length 48000
+note 0 30000 55 100
+end
+
+case blowhole-controls
+model blowhole
+length 48000
+cc 0 2 80
+cc 0 4 30
+cc 0 11 40
+cc 0 1 64
+note 10 30000 57 110
+cc 25000 128 50
+end
+
+# the pea of the whistle moves chaotically: a difference in the last bit of exp/atan2 grows, so these cases stop before it shows
+case whistle-one
+model whistle
+length 6000
+note 0 4500 84 100
+end
+
+case whistle-controls
+model whistle
+length 6000
+cc 0 4 80
+cc 0 11 30
+cc 0 1 90
+cc 0 2 100
+note 10 4500 79 120
+cc 2500 64 2
+cc 3500 128 40
+end
+
+case bowed-one
+model bowed
+length 48000
+note 0 30000 55 100
+end
+
+case bowed-controls
+model bowed
+length 48000
+cc 0 2 90
+cc 0 4 20
+cc 0 1 30
+cc 0 11 50
+note 10 30000 62 120
+cc 15000 2 0
+cc 20000 2 50
+cc 25000 128 40
+end
+
+case bowed-voicer
+model bowed
+voices 3
+length 48000
+note 0 20000 55 100
+note 6000 26000 59 90
+note 12000 30000 62 110
+note 22000 40000 67 80
+end
+
+case plucked-one
+model plucked
+length 48000
+note 0 30000 64 100
+end
+
+case plucked-voicer
+model plucked
+voices 3
+length 48000
+note 0 12000 52 110
+note 4000 16000 57 90
+note 8000 20000 62 100
+note 16000 30000 67 120
+end
+
+case sitar-one
+model sitar
+length 48000
+note 0 30000 50 110
+end
+
+case mandolin-one
+model mandolin
+length 48000
+note 0 30000 67 100
+end
+
+case mandolin-controls
+model mandolin
+length 48000
+cc 0 2 80
+cc 0 4 30
+cc 0 11 100
+cc 0 1 40
+cc 0 128 70
+note 10 30000 69 120
+note 20000 40000 74 90
+end
+
+case mandolin-22k
+model mandolin
+rate 22050
+length 22050
+note 0 15000 62 110
+end
+
+case guitar-one
+model guitar
+voices 6
+length 48000
+note 0 30000 40 100
+note 2000 30000 45 100
+note 4000 30000 50 100
+note 6000 30000 55 100
+note 8000 30000 59 100
+note 10000 30000 64 100
+end
+
+case guitar-controls
+model guitar
+voices 3
+length 48000
+cc 0 2 100
+cc 0 1 60
+cc 0 4 20
+note 0 10000 52 120
+note 5000 20000 57 90
+note 10000 15000 60 110
+cc 12000 11 30
+note 16000 30000 64 127
+end

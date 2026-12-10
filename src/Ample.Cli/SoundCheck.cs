@@ -33,7 +33,7 @@ internal static class SoundCheck
                 return 1;
             }
 
-            SpecData spec = (rootFolder is null ? SpecRoot.Find(Directory.GetCurrentDirectory()) : SpecRoot.At(rootFolder)).LoadSpecData();
+            SpecData spec = (rootFolder is null ? SpecRoot.Find() : SpecRoot.At(rootFolder)).LoadSpecData();
             using Ample.Engine.Modules.ModuleService modules = Ample.Engine.Modules.ModuleService.WithUserLibrary(projectRoot, Clock);
             string text = await File.ReadAllTextAsync(song, token);
             AmpleDocument doc = modules.ParseExpanded(text, spec);
@@ -45,7 +45,7 @@ internal static class SoundCheck
 
             using OpenProject open = await ProjectStore.OpenAsync(Fs, Clock, projectRoot, readOnly: false, token);
             Takebank bank = Takebank.Open(Fs, Clock, projectRoot);
-            BuildReport report = await new BuildEngine(bank, spec, open.Manifest.Id, projectRoot).BuildAsync(doc, new BuildOptions("bake", null, null), token);
+            BuildReport report = await new BuildEngine(bank, spec, open.Manifest.Id, projectRoot) { ShowProjectPaths = true }.BuildAsync(doc, new BuildOptions("bake", null, null), token);
             (IReadOnlyList<SoundFinding> findings, MasterLevels? master) = await SoundAnalysis.AnalyseAsync(doc, spec, bank, report, token);
             if (json)
             {

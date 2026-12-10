@@ -1,4 +1,4 @@
-composition "Sugar Rush" { ample 1  tempo 170  master-seed 170170 }
+composition "Sugar Rush" { ample 2  tempo 170  master-seed 170170 }
 
 # SUGAR RUSH: happy hardcore at 170 BPM, 32 bars (about 45 seconds) in F major: I - V - vi - IV, all the way up.
 #
@@ -76,6 +76,7 @@ midi-clip leadPart at 9 for 24 {
 
 # ---- the instruments ------------------------------------------------------------------------------
 synth superSaw at 9 for 24 {
+  ties ample-legacy-v0.1.32
   wave saw
   detune 30
   attack 20 ms
@@ -87,6 +88,7 @@ synth superSaw at 9 for 24 {
   from sawPart.notes -> notes
 }
 synth arpSaw at 17 for 8 {
+  ties ample-legacy-v0.1.32
   wave saw
   detune 18
   attack 2 ms
@@ -98,6 +100,7 @@ synth arpSaw at 17 for 8 {
   from arpPart.notes -> notes
 }
 synth leadSaw at 9 for 24 {
+  ties ample-legacy-v0.1.32
   wave saw
   detune 12
   attack 5 ms
@@ -109,6 +112,7 @@ synth leadSaw at 9 for 24 {
   from leadPart.notes -> notes
 }
 synth bassSaw at 1 for 32 {
+  ties ample-legacy-v0.1.32
   wave saw
   attack 2 ms
   decay 120 ms
@@ -119,12 +123,14 @@ synth bassSaw at 1 for 32 {
   from bassPart.notes -> notes
 }
 gm piano at 1 for 32 {
+  ties ample-legacy-v0.1.32
   file pack:musescore-general
   program 0
   gain -12 dB
   from stabPart.notes -> notes
 }
 gm drums at 1 for 32 {
+  ties ample-legacy-v0.1.32
   file pack:musescore-general
   program 0
   channel 9
@@ -132,6 +138,7 @@ gm drums at 1 for 32 {
   from drumPart.notes -> notes
 }
 gm snares at 21 for 4 {
+  ties ample-legacy-v0.1.32
   file pack:musescore-general
   program 0
   channel 9
@@ -169,5 +176,6 @@ mixer all {
   from snares.audio -> audio3
 }
 master out {
+  tail off
   from all.audio -> audio
 }

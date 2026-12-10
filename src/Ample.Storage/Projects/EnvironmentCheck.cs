@@ -177,7 +177,7 @@ public static class EnvironmentCheck
         list.Add(python);
 
         // 4. the General MIDI sound font
-        string[] roots = [Path.Combine(programFolder, "audio-packs"), Path.Combine(AppContext.BaseDirectory, "..", "..", "..", "..", "..", "audio-packs"), Path.Combine(Environment.GetEnvironmentVariable("LOCALAPPDATA") ?? string.Empty, "ample", "audio-packs")];
+        string[] roots = [Path.Combine(programFolder, "audio-packs"), Path.Combine(Environment.GetEnvironmentVariable("LOCALAPPDATA") ?? string.Empty, "ample", "audio-packs")];
         bool font = Ample.Audio.IO.AmpleHome.LookupPackFile(Ample.Audio.IO.AmpleHome.DefaultPath(), null, projectRoot ?? Directory.GetCurrentDirectory(), "licensed/musescore-general/MuseScore_General.sf2").Path is not null
             || roots.Any(r => Directory.Exists(Path.Combine(r, "licensed", "musescore-general")) || Directory.Exists(Path.Combine(r, "free", "musescore-general")));
         string? fontVersion = font ? SoundFontVersion([.. roots, Path.Combine(Ample.Audio.IO.AmpleHome.DefaultPath(), "audio-packs")]) : null;

@@ -76,6 +76,7 @@ public static class LiteApi
 
         string? workerPath = isolate && ampleRoot is not null ? LiteIsolation.FindWorker() : null;
         LiteIsolation? isolation = workerPath is null ? null : new LiteIsolation(workerPath, ampleRoot!);
+        LiteBuildTail tail = new();   // the block cache of a build in this process is filled after its answer
         if (isolate && isolation is null) Console.Error.WriteLine("[AMPLE] Remix: no worker program found (this is not Ample.Cli and AMPLE_LITE_WORKER is not set): builds run in this process.");
         try
         {
@@ -129,11 +130,13 @@ public static class LiteApi
                 // the rate limits first (cheap, before the files are read), then the files, then the place in the queue
                 governor.Spend("build", keys, [(TimeSpan.FromMinutes(1), lim.BuildsPerMinute, "a minute"), (TimeSpan.FromMinutes(5), lim.BuildsPerFiveMinutes, "5 minutes"), (TimeSpan.FromMinutes(15), lim.BuildsPerFifteenMinutes, "15 minutes"), (TimeSpan.FromHours(1), lim.BuildsPerHour, "an hour")]);
                 (string entry, List<LiteFile> files, Dictionary<string, string> options) = await Read(context, lim, blobs).ConfigureAwait(false);
-                if (context.Request.Query["stream"] == "1") return await StreamBuild(context, spec, libraryHome, entry, files, options, lim, outputs, governor, keys, isolation).ConfigureAwait(false);
+                if (context.Request.Query["stream"] == "1")
+                    return await StreamBuild(context, spec, libraryHome, entry, files, options, lim, outputs, governor, keys, isolation, tail).ConfigureAwait(false);
                 using IDisposable slot = await governor.EnterBuildAsync(keys, null, context.RequestAborted).ConfigureAwait(false);
                 LiteBuildResult result = isolation is not null
                     ? await isolation.BuildAsync(libraryHome, entry, files, lim, outputs, null, context.RequestAborted, options, LiteBuildCache.CacheFolder(libraryHome)).ConfigureAwait(false)
-                    : await LiteBuilder.BuildAsync(spec, libraryHome, entry, files, lim, outputs, context.RequestAborted, null, options, LiteBuildCache.CacheFolder(libraryHome)).ConfigureAwait(false);
+                    : await LiteBuilder.BuildAsync(spec, libraryHome, entry, files, lim, outputs, context.RequestAborted, null, options, LiteBuildCache.CacheFolder(libraryHome),
+                        tail).ConfigureAwait(false);
                 return Results.Json(Shape(result), Json);
             }
             catch (LiteRejectedException rejected)
@@ -203,7 +206,9 @@ public static class LiteApi
     };
 
     /// <summary>A build that tells the page what it does: one JSON object per line (<c>log</c> with text and how far the build is, then <c>result</c>). The page cancels by closing the request.</summary>
-    private static async Task<IResult> StreamBuild(HttpContext context, SpecData spec, string libraryHome, string entry, List<LiteFile> files, Dictionary<string, string> options, LiteLimits lim, LiteOutputs outputs, LiteGovernor governor, IReadOnlyList<string> keys, LiteIsolation? isolation)
+    private static async Task<IResult> StreamBuild(HttpContext context, SpecData spec, string libraryHome, string entry, List<LiteFile> files,
+        Dictionary<string, string> options, LiteLimits lim, LiteOutputs outputs, LiteGovernor governor, IReadOnlyList<string> keys, LiteIsolation? isolation,
+        LiteBuildTail tail)
     {
         context.Response.ContentType = "application/x-ndjson";
         context.Response.Headers.CacheControl = "no-store";
@@ -245,7 +250,8 @@ public static class LiteApi
 
                 return isolation is not null
                     ? await isolation.BuildAsync(libraryHome, entry, files, lim, outputs, Told, context.RequestAborted, options, LiteBuildCache.CacheFolder(libraryHome)).ConfigureAwait(false)
-                    : await LiteBuilder.BuildAsync(spec, libraryHome, entry, files, lim, outputs, context.RequestAborted, Told, options, LiteBuildCache.CacheFolder(libraryHome)).ConfigureAwait(false);
+                    : await LiteBuilder.BuildAsync(spec, libraryHome, entry, files, lim, outputs, context.RequestAborted, Told, options, LiteBuildCache.CacheFolder(libraryHome),
+                        tail).ConfigureAwait(false);
             }
             finally
             {

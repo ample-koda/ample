@@ -243,6 +243,7 @@ public sealed class SetSettingsCommand(ProjectSettings settings, ProjectSettings
             Koda = Equals(settings.Koda, was.Koda) ? current.Koda : settings.Koda,
             Ai = Equals(settings.Ai, was.Ai) ? current.Ai : settings.Ai,
             BuildParallelism = settings.BuildParallelism == was.BuildParallelism ? current.BuildParallelism : settings.BuildParallelism,
+            Pulse = Equals(settings.Pulse, was.Pulse) ? current.Pulse : settings.Pulse,
         };
     }
 

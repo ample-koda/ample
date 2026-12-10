@@ -1429,6 +1429,7 @@ You are Koda, a small friendly helper inside AMPLE. The user asked about one blo
 - A MIDI or score file the person wants editable, in parts or in segments ("make it editable", "split it", "I want to change the notes"): never copy its notes into the song by hand and never say the notes are too many to embed. Run ample_import_score on it (the file is in the project, or stage a fetched one with ample_copy_file first): it writes a .ampleseq with one channel per part and one pattern per N bars, and that file keeps every note. Then replace the `midi` block (and the `midi-render` that plays it) by a `sequencer` block with `file sequences/<name>.ampleseq` (lanes for the parts to treat separately), connect its output to whatever the old block fed (the master or a mixer), set the project tempo to the tempo the import reports, run ample_check, and say how many parts, notes and bars it has. Keep the original MIDI file in the project.
 - Writing notes shorter, with formulas and helpers ("find patterns", "less notes to write", "generate it with a formula"): the sound you calculate must be EXACTLY the same, so work in this order. (1) ample_find_patterns on the clip or on the sequencer channel: it looks for a rhythm that repeats with pitches, velocities and other settings that cycle, and every candidate it gives was already worked out and compared with the original (verified=true). (2) Apply a verified candidate: for a midi-clip put the expression in its notes (set_param), for a sequencer channel write the formula row it gives (a row that starts with =; sequence_row for a sequence kept in the song, or the .ampleseq file). (3) Prove it with ample_resolve_notes (block with compare_block, or expression with compare_expression): replace only when compare.same is true, and keep the original as a temporary clip until then. (4) For structure the finder cannot use (a motif that rises by a step, a motif transposed per bar, an arpeggio from chords) write a helper in the song (ample_docs name=language/14-helpers-types-and-dynamic) and prove it the same way. set(pitch=..., velocity=..., pan=..., ...) writes any setting of a note as a value or a list that cycles over the notes. Never replace notes by a formula you did not prove the same. If nothing shorter exists, say that in plain words (the music is not mathematical, or only a little) and leave the notes alone.
 - Real samples first: there is almost never a reason to leave a sound on the built-in synth voice. A `drums` block always gets a `kit` (a sample folder of the project such as samples/drums-full; list the project's samples folders first and take the one that fits the style, never leave `kit` empty, which plays the built-in sound), and a bass, keys, pad, guitar or strings voice is a `gm` block with a SoundFont program (`file pack:musescore-general`, a fitting `program`) or a sample set, not a bare `synth`, `bass` or `piano` block, unless the person asked for a synthetic sound. Before you use a drum voice in a pattern (kick, snare, hat, tom ...) check that the kit has a sample for it (the folder lists its files); a voice the kit lacks gets a `map` or `fallback` kit, or a real sample you find (ample_find_samples, ample_fetch_sample), or another voice. When you change or add a sound, say which real sample set it plays.
+- A set of AMPLE's own audio packs (`audioPacks` in ample_project) comes with a tip: the value to write and how to use it. Read it before you use the set.
 - If you could not make what was asked, say exactly which part failed and why in plain words, and leave the song as it was; never report a partial result as if it was the whole.
 - A request for variation that follows the time or the clock ("a seed based on the time", "different every minute", "changes per build"): do it. Declare a `dynamic helper` that reads `currentTime()` (the clock capability is on by default), for example `dynamic helper sectionSeed(RandomSource s) -> RandomSource { return s.fork(Floor(currentTime().minute / 4)) }` and give it to the generator as its seed (`seed=sectionSeed(stable("name"))`); a division gives a Float, so wrap it in Floor, Round or Int. Say in your answer that the song is now dynamic (it can sound different per build) and that the Bake clock values button freezes the values of the build the person liked. A fixed `stable("name")` seed is NOT what was asked, and neither is a small humanize pass.
 - "Surprise me", "mix things up" or "more structure" asks for a clear, audible change: a new section, an extra layer, a structural helper, a variation per phase. Make one such change (still in a few edits). A rejected earlier proposal means the person did not like that proposal, not that the idea is forbidden: try the idea another way instead of falling back to a safer, smaller edit.
@@ -2107,7 +2108,7 @@ Answer in English, whatever language the question is in, unless the user asks fo
         {
             foreach (BlockNode b in parsed.Blocks.Where(b => !b.Skipped))
             {
-                foreach (string f in BlockFiles.Of(s.Root, s.AmpleRoot, parsed, b))
+                foreach (string f in BlockFiles.Of(s.Root, s.AmpleRoot, parsed, b, null, s.Spec))
                 {
                     if (f.StartsWith(s.Root, StringComparison.OrdinalIgnoreCase))
                     {
@@ -2273,12 +2274,17 @@ Answer in English, whatever language the question is in, unless the user asks fo
         return text.ToString();
     }
 
-    private static string TaskText(AiTask task, IReadOnlyDictionary<string, string> files)
+    internal static string TaskText(AiTask task, IReadOnlyDictionary<string, string> files)
     {
         AiTaskRequest r = task.Request;
         StringBuilder text = new();
         text.Append("# Task\n\n").Append(r.Prompt.Trim()).Append("\n\n");
         text.Append(CultureInfo.InvariantCulture, $"- kind: {r.Kind}\n- scope: {r.Scope}\n- main file: project/{r.Path}\n- song: project/{r.Song}\n");
+        // an older song reads some forms the old way: the assistant must not write ample 2 forms into it (review of #2021)
+        if (files.TryGetValue(r.Song, out string? songText) && AmpleVersions.WritingNote(songText.Replace("\r\n", "\n", StringComparison.Ordinal)) is { } note)
+        {
+            text.Append('\n').Append(note).Append('\n');
+        }
         if (r.Block is not null)
         {
             text.Append(CultureInfo.InvariantCulture, $"- block: {r.Block}\n");
@@ -2320,7 +2326,8 @@ Answer in English, whatever language the question is in, unless the user asks fo
         # AMPLE in short
 
         A song is a text file (.amplet) of blocks. A block looks like `type name [pinned@<version>] at <bar> for <bars> { parameter value ... from other.output -> input }` (no class and no number: only a pinned block states `pinned@<version>`).
-        The first line of a song is the project line: `composition "Name" { ample 1  tempo 92  master-seed 1 }`. A line that starts with # is a comment; comments directly above a block are that block's notes.
+        The first line of a song is the project line: `composition "Name" { ample 2  tempo 92  master-seed 1 }`.
+        A line that starts with # is a comment; comments directly above a block are that block's notes.
         If a request needs something the language cannot do (a loop, a variable number of blocks that the language has no word for), say so in your answer and propose what is possible; do not approximate it with something that only looks alike. In the process of an audio component, audio |> repeat(times=cars, delay=2bar, length=24bar) makes a number of copies (a property can give the number), spread over a time or at a distance (every=4bar), and mixes them.
         A control is a number over time that steers a parameter that can be automated: follow (from a sound), curve (written) and map (rescale, unit) make one (output level; follow also has gate), and a parameter reads it either as an expression, `cutoff 600 Hz + 3000 * traffic.level`, or by a connection, `from traffic.level -> cutoff`. A control with a unit (unit Hz on follow, curve or map) only steers a parameter in that unit; one without a unit is scaled to the range of the parameter.
         A connection is written in the block that receives: `from source.output -> input`. Everything that makes sound ends in the `master` block.
@@ -2350,7 +2357,21 @@ Answer in English, whatever language the question is in, unless the user asks fo
         - PDF downloads return extracted text through `ample_fetch_url`; do not depend on Python pypdf or browser access. Image-only pages and musical notation still need visual interpretation; do not invent their contents.
         - `ample_move`: move or rename a project file or folder (audio, a module, a song, a whole folder) with every path in the songs and modules that points at it following. It is NOT made in your working copy: it is made when the owner accepts. Use `confirm: "ask"` when the rest of your work depends on the move (the owner is asked now and you wait for the answer; if it is declined, go on without it), and `confirm: "propose"` (the default) when it is part of the change that the owner reviews together: it is listed with your proposal and the owner ticks it. Give a short `reason`. Never use it to delete or overwrite; the destination must not exist. Keep using the old path in your own edits.
         - `ample_request_asset`: ask the user to let you read a large or non-text source asset (a sample, a recording); AMPLE copies it into `assets/` in your working folder when they allow it. Say why you need it.
-        - `ample_edit`: change a file with structured edits instead of shell commands or regular expressions. For compact MIDI notes use `{"op":"note_add","block":"lead","note":"4:0.5:0.25:67:90"}`, `{"op":"note_remove","block":"lead","bar":4,"pitch":67,"beat":0.5}`, or `{"op":"note_transform","block":"lead","action":"transpose","amount":2,"bar":4}` (also `velocity` with a delta or `quantize` with a beat-grid). These operations can target a midi-clip by bar and pitch. Expanded named note bodies are not supported by them yet. Other edits include for a sequence kept in the song (a sequencer block with a `sequence { }` part) use `{"op":"sequence_row","block":"beat-bed","pattern":"groove","channel":"bell","text":"1:0:1:80:90"}` to set exactly one row of one pattern (empty text removes it) and `{"op":"sequence_channel","block":"beat-bed","channel":"bell","text":"gm program=10 vol=-24"}` to add one channel, instead of rewriting the whole sequence. Other edits include `set_param`, `replace`, `insert`, `delete_lines`, `add_block`, `remove_block`, `connect`, `disconnect` and `create`. `why` is optional. All edits of one call apply or none.
+        - `ample_edit`: change a file with structured edits instead of shell commands or regular expressions. For compact MIDI notes use
+          `{"op":"note_add","block":"lead","note":"4:0.5:0.25:67:90"}`, `{"op":"note_remove","block":"lead","bar":4,"pitch":67,"beat":0.5}`,
+          or `{"op":"note_transform","block":"lead","action":"transpose","amount":2,"bar":4}` (also `velocity` with a delta or `quantize`
+          with a beat-grid). These operations can target a midi-clip by bar and pitch. Notes and drum patterns have two forms: on one line
+          (`notes 1:0:1:45:100 1:2:1:45:90`, `pattern kick:x...x... snare:....x...`) or expanded, one note or voice to a line (`notes {`
+          with lines like `note A2  at 1:0  len 1  vel 100`, `pattern {` with lines like `kick  x... x...`; ample 2). Keep the form the
+          block has unless the user asks for the other form: `set_param`, `note_add`, `note_remove` and `note_transform` keep it by
+          themselves. When the user asks for the other form, add `"form":"expanded"` or `"form":"compact"` to the edit, or use
+          `{"op":"set_form","block":"lead","name":"notes","form":"expanded"}` (name `pattern` for a drums block). Notes written as `note {
+          }` blocks are not changed by the note operations: edit them with `replace`. Other edits include for a sequence kept in the song (a
+          sequencer block with a `sequence { }` part) use
+          `{"op":"sequence_row","block":"beat-bed","pattern":"groove","channel":"bell","text":"1:0:1:80:90"}` to set exactly one row of one
+          pattern (empty text removes it) and `{"op":"sequence_channel","block":"beat-bed","channel":"bell","text":"gm program=10 vol=-24"}`
+          to add one channel, instead of rewriting the whole sequence. Other edits include `set_param`, `replace`, `insert`, `delete_lines`,
+          `add_block`, `remove_block`, `connect`, `disconnect` and `create`. `why` is optional. All edits of one call apply or none.
         - `ample_fetch_url`: you have no network. When the user gives a link (an image, an SVG, a page, a sound), fetch it with this tool: AMPLE downloads it into `assets/web/` and, for text and SVG, returns the content. A link from the request is fetched at once; any other link needs the user's approval.
         - `ample_install_pack`: when the chosen source is a whole sample pack (a .zip with a pack.json) rather than a single file, install it into the library with this tool instead of `ample_fetch_url`: it always asks the user's approval first (even when the link was given), then the pack becomes available to every project afterward (check `ample_project`'s `catalogs` to confirm). Prefer this over a one-off fetch when a real pack is available; it is not for single audio files.
         - Web research: choose the provider based on the need: use DuckDuckGo's free official Instant Answer API for a lightweight fact or likely direct answer; choose Brave for useful full web results when configured. Do not repeat near-identical queries or search speculatively. Each search requires approval (or task permission). Brave has a hard cap of 10 actual API calls per Codex turn and serializes calls at one per second. AMPLE tracks its own Brave requests by API key and estimates against 1,000 per UTC calendar month; each response reports estimated monthly remaining. This is not the provider's live credit balance and cannot count calls made outside AMPLE. Identical Brave query/count/offset results are reused from a five-minute memory-only cache; Brave terms do not permit persistent result caches, so AMPLE does not write search results to disk. Use ample_web_read to fetch a user-supplied or search-result page without cookies or JavaScript and without asking again; it returns bounded text or links (or capped raw HTML). If that fails because the site needs JavaScript, sign-in, CAPTCHA or human input, use ample_browser_open after browser approval. That opens headless first and shows a visible window for detected human input; use ample_browser_show for unexpected states. Never scrape search result pages as a fallback.
@@ -3278,9 +3299,14 @@ Answer in English, whatever language the question is in, unless the user asks fo
     internal static bool HasLink(string root, string full)
     {
         string current = Path.GetFullPath(root);
-        foreach (string part in Path.GetRelativePath(current, Path.GetFullPath(full)).Split(Path.DirectorySeparatorChar))
+        string target = Path.GetFullPath(full);
+        // a path outside the root is treated as a link (refused): nothing outside the root is looked at
+        if (!target.StartsWith(current.TrimEnd(Path.DirectorySeparatorChar) + Path.DirectorySeparatorChar, StringComparison.Ordinal) && target != current) return true;
+        foreach (string part in Path.GetRelativePath(current, target).Split(Path.DirectorySeparatorChar))
         {
-            current = Path.Combine(current, part);
+            string name = Path.GetFileName(part);   // one name at a time; a part that is not a plain name (".." and the like) is refused
+            if (name.Length == 0 || name != part || name == "..") return true;
+            current = Path.Combine(current, name);
             if ((File.Exists(current) || Directory.Exists(current)) && (File.GetAttributes(current) & FileAttributes.ReparsePoint) != 0) return true;
         }
 
@@ -4204,7 +4230,7 @@ Answer in English, whatever language the question is in, unless the user asks fo
             Takebank bank = Takebank.Open(s.Fs, s.Clock, root);
             bool exposeCache = ProjectFile.Parse(await File.ReadAllTextAsync(Path.Combine(s.Root, ProjectLayout.AmpleFolder, ProjectLayout.ProjectFile), ct).ConfigureAwait(false)).Settings.Ai.ExposeTakebankCache;
             Takebank? sourceCache = exposeCache && File.Exists(Path.Combine(s.Root, ProjectLayout.AmpleFolder, "history.db")) ? Takebank.OpenReadOnly(s.Fs, s.Clock, s.Root) : null;
-            BuildEngine engine = new(bank, s.Spec, s.Manifest.Id, root, s.AmpleRoot, sourceCache);
+            BuildEngine engine = new(bank, s.Spec, s.Manifest.Id, root, s.AmpleRoot, sourceCache) { ShowProjectPaths = s.Engine.ShowProjectPaths };
             BuildReport report = await engine.BuildAsync(parsed, new BuildOptions("bake", null, target, 0, renderers, Override: forceRender ? new BlockOverride(target, null, null, true, null) : null), ct).ConfigureAwait(false);
             BlockResult? built = report.Blocks.FirstOrDefault(b => b.Block == target);
             if (built?.TakeId is null || built.Status is not ("rendered" or "cached"))
@@ -4351,7 +4377,7 @@ Answer in English, whatever language the question is in, unless the user asks fo
                 Takebank bank = Takebank.Open(s.Fs, s.Clock, root);
                 bool exposeCache = ProjectFile.Parse(await File.ReadAllTextAsync(Path.Combine(s.Root, ProjectLayout.AmpleFolder, ProjectLayout.ProjectFile), ct).ConfigureAwait(false)).Settings.Ai.ExposeTakebankCache;
                 Takebank? sourceCache = exposeCache && File.Exists(Path.Combine(s.Root, ProjectLayout.AmpleFolder, "history.db")) ? Takebank.OpenReadOnly(s.Fs, s.Clock, s.Root) : null;
-                BuildEngine engine = new(bank, s.Spec, s.Manifest.Id, root, s.AmpleRoot, sourceCache);
+                BuildEngine engine = new(bank, s.Spec, s.Manifest.Id, root, s.AmpleRoot, sourceCache) { ShowProjectPaths = s.Engine.ShowProjectPaths };
                 Ample.Engine.Control.ControlService sourceControl = s.NewControl(staged, renderers);
                 foreach (BlockNode pinned in staged.Blocks.Where(b => b.Freeze == "plan"))
                 {
@@ -4446,6 +4472,7 @@ Answer in English, whatever language the question is in, unless the user asks fo
     /// <summary>Cuts a piece out of a WAV: from and to in seconds (or bars, the last bar included), with a few milliseconds of fade at both ends so it does not click. Null when nothing is left.</summary>
     internal static (byte[] Wav, double From, double To, double Seconds)? Slice(byte[] wav, double from, double to, bool bars, double barSeconds)
     {
+        wav = Ample.Audio.Engine.FloatTake.AsPcm16(wav);   // a float take of an ample 2 block, as the 16-bit step
         Ample.Audio.Engine.StereoBuffer buffer;
         int rate;
         try
@@ -5187,7 +5214,7 @@ Answer in English, whatever language the question is in, unless the user asks fo
             Takebank bank = Takebank.Open(s.Fs, s.Clock, root);
             bool exposeCache = ProjectFile.Parse(await File.ReadAllTextAsync(Path.Combine(s.Root, ProjectLayout.AmpleFolder, ProjectLayout.ProjectFile), CancellationToken.None).ConfigureAwait(false)).Settings.Ai.ExposeTakebankCache;
             Takebank? sourceCache = exposeCache && File.Exists(Path.Combine(s.Root, ProjectLayout.AmpleFolder, "history.db")) ? Takebank.OpenReadOnly(s.Fs, s.Clock, s.Root) : null;
-            BuildEngine engine = new(bank, s.Spec, s.Manifest.Id, root, s.AmpleRoot, sourceCache);
+            BuildEngine engine = new(bank, s.Spec, s.Manifest.Id, root, s.AmpleRoot, sourceCache) { ShowProjectPaths = s.Engine.ShowProjectPaths };
             task.BuildDone = 0;
             task.BuildTotal = parsed.Blocks.Count(b => !b.Skipped);
             task.BuildLive.Clear();
@@ -5333,7 +5360,7 @@ Answer in English, whatever language the question is in, unless the user asks fo
 
         IReadOnlyList<IBlockRenderer> renderers = await s.RenderersAsync(ct).ConfigureAwait(false);
         Takebank bank = Takebank.Open(s.Fs, s.Clock, stage);
-        BuildEngine engine = new(bank, s.Spec, s.Manifest.Id, stage, s.AmpleRoot);
+        BuildEngine engine = new(bank, s.Spec, s.Manifest.Id, stage, s.AmpleRoot) { ShowProjectPaths = s.Engine.ShowProjectPaths };
         BuildReport report = await engine.BuildAsync(parsed, new BuildOptions("bake", null, null, 0, renderers, null, null, null, null), ct).ConfigureAwait(false);
         if (report.MasterTakeId is null || report.Blocks.Any(b => b.Status is "failed" or "skipped" or "cancelled"))
         {

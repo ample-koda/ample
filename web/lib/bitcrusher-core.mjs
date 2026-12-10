@@ -20,11 +20,12 @@ export class BitcrusherCore {
     this.off = params.enabled === 'off';
     this.shift = 16 - Math.round(read(params.bits, 8, 2, 16));
     this.hold = Math.round(read(params.downsample, 1, 1, 64));
-    this.mix = read(params.mix, 100, 0, 100) / 100;
+    // the mix in hundredths of a percent, as Effects.Crush reads it (0 to 10000): dry and wet are each cut to a whole sample value there
+    this.mixQ = Math.round(read(params.mix, 100, 0, 100) * 100);
   }
 
   /** True when the block changes nothing: bypassed, or the mix is dry. */
-  get passes() { return this.off || this.mix === 0; }
+  get passes() { return this.off || this.mixQ === 0; }
 
   /** Processes the samples [from, to) of every channel; inputs and outputs are lists of arrays of the same length. */
   process(inputs, outputs, from, to) {
@@ -36,7 +37,7 @@ export class BitcrusherCore {
       for (let n = from, i = this.index; n < to; n++, i++) {
         const dry = Math.trunc(clamp(source[n], -1, 1) * 32768);
         if (i % this.hold === 0) held = (dry >> this.shift) << this.shift;
-        out[n] = clamp((dry * (1 - this.mix) + held * this.mix) / 32768, -1, 1);
+        out[n] = clamp((Math.trunc(dry * (10000 - this.mixQ) / 10000) + Math.trunc(held * this.mixQ / 10000)) / 32768, -1, 1);
       }
 
       this.held[c] = held;

@@ -1,4 +1,4 @@
-composition "components-chain" { ample 1  tempo 96  master-seed 2 }
+composition "components-chain" { ample 2  tempo 96  master-seed 2 }
 
 # Components chained: every instance reads the notes of the one before it.
 # intro -> triple -> echo -> octave layers -> mirror tail -> piano
@@ -35,5 +35,6 @@ koda.notes.mirrorTail mirror at 2 for 16 {
 }
 
 piano lead at 2 for 16 {
+  ties restrike
   from mirror.notes -> notes
 }

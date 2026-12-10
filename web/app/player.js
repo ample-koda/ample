@@ -169,6 +169,7 @@ async function selectTake(takeId) {
 }
 
 export async function play(takeId, from = 0) {
+  window.dispatchEvent(new Event('ample:song-plays'));   // the hover of a value stops what it plays (one sound at a time)
   const version = ++playVersion;
   pendingPlay = { takeId, version };
   emit();

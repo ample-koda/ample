@@ -1,4 +1,4 @@
-composition "hello melody" { ample 1  tempo 110  master-seed 1 }
+composition "hello melody" { ample 2  tempo 110  master-seed 1 }
 
 # Your first AMPLE song. A clip holds notes: bar:beat:length:pitch:velocity (pitch 60 is the middle C).
 midi-clip tune at 1 for 4 {
@@ -17,5 +17,6 @@ synth lead at 1 for 4 {
 }
 
 master out {
+  tail off
   from lead.audio -> audio
 }

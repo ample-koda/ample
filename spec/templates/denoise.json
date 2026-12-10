@@ -5,6 +5,13 @@
   "class": "stable",
   "version": "1.0",
   "dynamic": false,
+  "pulse": {
+    "realtimeClass": [
+      "lookahead",
+      "analysis"
+    ],
+    "note": "uncertain: learned noise profile is an analysis"
+  },
   "clientPreview": true,
   "plugin": null,
   "description": "Takes steady noise (hiss, room tone, rain on a recording) away: the noise level of every frequency band is estimated and subtracted.",
@@ -116,5 +123,5 @@
   "innerGraph": null,
   "status": "provisional",
   "since": "1.0",
-  "example": "composition \"Denoise preview\" { ample 1  tempo 96 master-seed 17 }\n\nmidi-clip phrase {\n  melody C4:1/4 D4:1/4 E4:1/4 G4:1/4\n  bars 4\n}\n\nsynth source {\n  wave triangle\n  gain -9 dB\n  from phrase.notes -> notes\n}\n\ndenoise cleanup {\n  reduction 12 dB\n  sensitivity 50 %\n  noise auto\n  from source.audio -> audio\n}\n\nmaster master {\n  from cleanup.audio -> audio\n}\n"
+  "example": "composition \"Denoise preview\" { ample 2  tempo 96 master-seed 17 }\n\nmidi-clip phrase {\n  melody C4:1/4 D4:1/4 E4:1/4 G4:1/4\n  bars 4\n}\n\nsynth source {\n  wave triangle\n  gain -9 dB\n  from phrase.notes -> notes\n}\n\ndenoise cleanup {\n  reduction 12 dB\n  sensitivity 50 %\n  noise auto\n  from source.audio -> audio\n}\n\nmaster master {\n  tail off\n  from cleanup.audio -> audio\n}\n"
 }

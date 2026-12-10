@@ -15,6 +15,7 @@ export const LIVE_PARAMETERS = {
   distortion: only('drive', 'mode', 'tone', 'level', 'mix'),
   delay: only('time', 'sync', 'feedback', 'mix'),
   reverb: only('size', 'decay', 'mix'),
+  'reverb nectar': only(),   // the knobs of its sections go to the worklet as one message (live-chain.js nectarOf)
   chorus: only('depth', 'period', 'mix'),
   convolution: { param: ['predelay', 'level', 'mix'], rebuild: ['length', 'normalize', 'ir', 'file'] },
   pan: only('pan'),
@@ -25,15 +26,22 @@ export const LIVE_PARAMETERS = {
   limiter: only('ceiling', 'lookahead', 'release'),
   master: only('limiter'),
   deesser: only('frequency', 'threshold', 'ratio'),
+  talkbox: { rebuild: '*' },   // its worklet is made from the block's options (talkbox-worklet.mjs): a turned knob makes it again
   bitcrusher: only('bits', 'downsample', 'mix'),
-  mixer: only('gains', 'pan', 'mutes', 'solos'),
+  basskit: only('drive', 'voicing', 'bass', 'sub'),
+  orbitkick: only('drop', 'shape', 'start', 'finish', 'threshold', 'mix'),
+  galactic: only('replace', 'brightness', 'detune', 'bigness', 'mix'),
+  'mda-loudness': only('loudness', 'output', 'link'),
+  'mda-leslie': only('speed', 'lo-width', 'lo-throb', 'hi-width', 'hi-depth', 'hi-throb', 'crossover', 'output', 'rotor-speed'),
+  tape: only('input', 'tilt', 'shape', 'flutter', 'flutter-speed', 'bias', 'head-bump', 'head-frequency', 'output', 'dust'),
+  mixer: only('gains', 'pan', 'mutes', 'solos', 'fader', 'fader-curve'),
   send: only('levels'),
-  bus: only('gains', 'pan', 'gain', 'mute', 'solo'),
-  // made again in the browser (live chain, live-local.js): every knob re-renders the block, a moment after you stop
+  bus: only('gains', 'pan', 'gain', 'mute', 'solo', 'fader', 'fader-curve'),
+  // made again in the browser (Fuse chain, live-local.js): every knob re-renders the block, a moment after you stop
   drums: { rebuild: '*' }, sampler: { rebuild: '*' }, cut: { rebuild: '*' }, fade: { rebuild: '*' }, shift: { rebuild: '*' }, reverse: { rebuild: '*' }, chop: { rebuild: '*' }, rewind: { rebuild: '*' }, scratch: { rebuild: '*' },
   click: { rebuild: '*' }, 'import-audio': { rebuild: '*' }, ambience: { rebuild: '*' }, join: { rebuild: '*' }, crossfade: { rebuild: '*' }, splitter: { rebuild: '*' },
   normalize: { rebuild: '*' }, autotune: { rebuild: '*' }, midi: { rebuild: '*' }, pitch: { rebuild: '*' }, vocoder: { rebuild: '*' }, trim: { rebuild: '*' }, silence: { rebuild: '*' }, stretch: { rebuild: '*' }, granular: { rebuild: '*' }, denoise: { rebuild: '*' }, sequencer: { rebuild: '*' }, synth: { rebuild: '*' }, piano: { rebuild: '*' }, bass: { rebuild: '*' }, guitar: { rebuild: '*' },
-  transpose: { rebuild: '*' }, chord: { rebuild: '*' }, quantize: { rebuild: '*' }, 'midi-humanize': { rebuild: '*' }, arpeggiator: { rebuild: '*' },
+  transpose: { rebuild: '*' }, chord: { rebuild: '*' }, quantize: { rebuild: '*' }, 'midi-humanize': { rebuild: '*' }, arpeggiator: { rebuild: '*' }, strum: { rebuild: '*' },
 };
 
 /** 'param' | 'rebuild' | 'offline' for one parameter of a block type. */

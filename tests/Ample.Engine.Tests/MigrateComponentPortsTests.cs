@@ -25,6 +25,10 @@ public sealed class MigrateComponentPortsTests
             string song = Path.Combine(folder, "seed-garden.amplet");
             // the stream names the song should end up with (the demo itself may still be in the old form)
             string current = File.ReadAllText(song).Replace("\r\n", "\n", StringComparison.Ordinal);
+            // the demo itself is ample 2 since #2366; take it back to the ample 1 text it was migrated from
+            current = current.Replace("{ ample 2  ", "{ ample 1  ", StringComparison.Ordinal)
+                .Replace("seed=6, ties=restrike)", "seed=6)", StringComparison.Ordinal)
+                .Replace("\nmaster out {\n  tail off\n", "\nmaster out {\n", StringComparison.Ordinal);
             foreach ((string was, string now) in new[] { ("-> in1", "-> audio1"), ("-> in2", "-> audio2"), ("-> in3", "-> audio3"), ("-> in4", "-> audio4"), ("final.mix ->", "final.audio ->"), ("finish.audio -> mix", "finish.audio -> audio") })
             {
                 current = current.Replace(was, now, StringComparison.Ordinal);
@@ -36,8 +40,18 @@ public sealed class MigrateComponentPortsTests
             using ModuleService service = new(folder, (Ample.Storage.Library.Library?)null);
             (IReadOnlyList<ComponentDefinition> imported, _) = service.ComponentsForEditors(old, EngineRig.Spec);
 
-            Assert.Equal(old, AmpleMigration.Plan(old, EngineRig.Spec).Text);   // without the components the song alone shows nothing to rename
-            Assert.Equal(current, AmpleMigration.Plan(old, EngineRig.Spec, null, imported).Text);
+            // a migration also writes ample 2 (issue 1837); without the components the song alone shows nothing to rename.
+            // The pad clip writes tied pieces (;tie=), so the humanize step keeps the ample 1 reading with ties=restrike
+            // (ample 2 joins them when the word is left out)
+            const string humanize = "humanize(timing=12ms, velocity=8, seed=6)";
+            Assert.Contains(humanize, old, StringComparison.Ordinal);
+            Assert.Contains(";tie=", old, StringComparison.Ordinal);
+            // and the master gets tail off, so the migrated song still ends at its last bar (#2282)
+            static string Two(string text) => text.Replace("{ ample 1  ", "{ ample 2  ", StringComparison.Ordinal)
+                .Replace(humanize, "humanize(timing=12ms, velocity=8, seed=6, ties=restrike)", StringComparison.Ordinal)
+                .Replace("\nmaster out {\n", "\nmaster out {\n  tail off\n", StringComparison.Ordinal);
+            Assert.Equal(Two(old), AmpleMigration.Plan(old, EngineRig.Spec).Text);
+            Assert.Equal(Two(current), AmpleMigration.Plan(old, EngineRig.Spec, null, imported).Text);
         }
         finally
         {

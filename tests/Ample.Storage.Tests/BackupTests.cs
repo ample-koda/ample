@@ -447,4 +447,44 @@ public sealed class BackupTests : IDisposable
         Console.WriteLine($"backup throughput ({mb:F0} MB, {r.Files} files): create {createMs} ms ({mb / Math.Max(1, createMs) * 1000:F0} MB/s), verify {verifyMs} ms, restore {restoreMs} ms");
         Assert.True(r.NewBytes >= big.Length);
     }
+
+    // finding 100: a manifest is input from a folder anyone may change; its id and hashes become paths of the store
+    [Theory]
+    [InlineData("id", "../../outside")]
+    [InlineData("hash", "sha256:../../../outside.txt")]
+    [InlineData("hash", "sha256:a")]
+    [InlineData("hash", "sha256:AB12")]
+    public async Task A_manifest_whose_id_or_hash_is_not_a_plain_name_is_refused_before_any_path_is_made(string field, string value)
+    {
+        string root = await ProjectWithFilesAsync();
+        (Guid id, string name) = Identity(root);
+        string target = Path2("target");
+        BackupStore store = new(target, clock);
+        BackupReport report = store.Create(root, id, name);
+        string outside = Path2("outside.json");
+        File.WriteAllText(outside, "{}");
+        string file = Path.Combine(target, "backups", report.Id + ".json");
+        System.Text.Json.Nodes.JsonNode doc = System.Text.Json.Nodes.JsonNode.Parse(File.ReadAllText(file))!;
+        if (field == "id") doc["id"] = value;
+        else doc["entries"]![0]!["hash"] = value;
+        File.WriteAllText(file, doc.ToJsonString());
+
+        AmpleException refused = Assert.Throws<AmpleException>(() => store.List());
+        Assert.Equal("AMP5301", refused.DiagnosticCode);
+        Assert.Equal("AMP5301", Assert.Throws<AmpleException>(() => store.RestoreToFolder(report.Id, Path2("restored"))).DiagnosticCode);
+        Assert.Equal("AMP5301", Assert.Throws<AmpleException>(() => store.PlanPrune(new PruneRules(0, 0))).DiagnosticCode);
+        Assert.True(File.Exists(outside));
+        Assert.False(Directory.Exists(Path2("restored")) && Directory.EnumerateFileSystemEntries(Path2("restored")).Any());
+    }
+
+    [Fact]
+    public void The_manifest_check_takes_a_good_manifest_and_refuses_a_huge_one()
+    {
+        BackupEntry good = new("song.amplet", "sha256:" + new string('a', 64), 3);
+        BackupManifest ok = new(1, "20261003-090000-abc", Guid.NewGuid(), "p", DateTimeOffset.UnixEpoch, true, [good]);
+        Assert.Null(BackupStore.Checked(ok, "20261003-090000-abc"));
+        Assert.NotNull(BackupStore.Checked(ok, "other"));
+        Assert.NotNull(BackupStore.Checked(ok with { Entries = [good with { Size = -1 }] }, ok.Id));
+        Assert.NotNull(BackupStore.Checked(ok with { Entries = [.. Enumerable.Repeat(good, BackupStore.MaxEntries + 1)] }, ok.Id));
+    }
 }

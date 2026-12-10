@@ -23,11 +23,11 @@ public sealed record RenderChain(BlockNode Source, IReadOnlyList<BlockNode> Effe
         while (current.Froms.Where(f => !f.Disabled).FirstOrDefault(f => f.Input == "render_in") is { } input)
         {
             if (!visited.Add(current.Name)) throw new AmpleException("AMP5250", "The render recipe contains a cycle.");
-            if (current.Froms.Where(f => !f.Disabled).Any(f => f.Input == "in")) throw new AmpleException("AMP2020", "An effect accepts audio or render input, not both.");
+            if (current.Froms.Where(f => !f.Disabled).Any(f => f.Input == "in")) throw new AmpleException("AMP5721", "An effect accepts audio or render input, not both.");
             if (!AudioEffects.All.Any(r => r.BlockType == current.Type)) throw new AmpleException("AMP5251", "The block cannot process a render recipe.");
             effects.Add(current);
             current = document.Blocks.FirstOrDefault(b => b.Name == input.Block) ?? throw new AmpleException("AMP5251", "The render source is missing.");
-            if (!spec.Templates[current.Type].Outputs.Any(p => p.Name == input.Output && p.Type == "render")) throw new AmpleException("AMP2007", "The recipe must come from a render output.");
+            if (!spec.Templates[current.Type].Outputs.Any(p => p.Name == input.Output && p.Type == "render")) throw new AmpleException("AMP5720", "The recipe must come from a render output.");
         }
         if (!visited.Add(current.Name)) throw new AmpleException("AMP5250", "The render recipe contains a cycle.");
         effects.Reverse();

@@ -41,6 +41,7 @@ public static class NoteTools
             {
                 Tempo = tempo,
                 BeatsPerBar = (decimal)(doc.Project?.BeatsPerBar ?? 4.0),
+                AmpleVersion = AmpleVersions.Of(doc),
                 Limit = NotePipeline.DefaultBuildLimit,
                 Source = name => ClipSource(doc, name, tempo),
                 Helpers = doc.HelperTable

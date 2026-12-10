@@ -16,7 +16,8 @@ permissions:
 jobs:
   check:
     # The sources are checked on Ubuntu: the build with warnings as errors, the format check, the node and spec checks and the dependency audit. The test projects
-    # and the browser tests are NOT repeated here: the public CI runs them for every commit on main (a release is made from a commit that has been through it).
+    # are NOT repeated here: the public CI (ci.yml) runs them for every commit on main. The long UI runs (Playwright browser tests, native Serendipity tests) are in ui-tests.yml
+    # (push to main, nightly, by hand); the release never waits for them.
     # Nothing is retried, no time-out is lengthened.
     name: Check the sources (Ubuntu)
     runs-on: ubuntu-24.04
@@ -109,18 +110,18 @@ jobs:
       - name: Build the tray hub and the setup wizard
         shell: pwsh
         run: ./install/msi/build-hub.ps1 -Out (Join-Path $env:RUNNER_TEMP 'hub')
-      - name: Build the Windows studio (Stairway) for the MSI
+      - name: Build the Windows studio (Serendipity) for the MSI
         shell: pwsh
         run: |
           # framework dependent, the LAME dll next to it; the folder does not exist yet (the script refuses a folder with something in it)
-          ./install/msi/build-studio.ps1 -Out (Join-Path $env:RUNNER_TEMP 'stairway')
-          if ($LASTEXITCODE -ne 0) { throw 'the Windows studio (Stairway) did not build' }
+          ./install/msi/build-studio.ps1 -Out (Join-Path $env:RUNNER_TEMP 'serendipity')
+          if ($LASTEXITCODE -ne 0) { throw 'the Windows studio (Serendipity) did not build' }
       - name: Build the MSI from the Windows zip
         shell: pwsh
         env:
           VERSION: ${{ needs.build.outputs.version }}
         run: |
-          ./install/msi/build-msi.ps1 -Zip "dist/ample-$env:VERSION-win-x64.zip" -Out "dist/ample-$env:VERSION-win-x64.msi" -Wix (Join-Path $env:RUNNER_TEMP 'wix\wix.exe') -HubDir (Join-Path $env:RUNNER_TEMP 'hub') -StudioDir (Join-Path $env:RUNNER_TEMP 'stairway')
+          ./install/msi/build-msi.ps1 -Zip "dist/ample-$env:VERSION-win-x64.zip" -Out "dist/ample-$env:VERSION-win-x64.msi" -Wix (Join-Path $env:RUNNER_TEMP 'wix\wix.exe') -HubDir (Join-Path $env:RUNNER_TEMP 'hub') -StudioDir (Join-Path $env:RUNNER_TEMP 'serendipity')
       - name: Test the MSI (silent install without extras, run, uninstall, nothing left)
         shell: pwsh
         env:
@@ -132,9 +133,9 @@ jobs:
           if ($p.ExitCode -ne 0) { throw "install failed: $($p.ExitCode)" }
           & "$dir\ample.exe" --version
           if ($LASTEXITCODE -ne 0) { throw 'the installed program does not run' }
-          # the Windows studio (Stairway) is a feature of the same MSI: it is in the install folder with the LAME dll next to it (it is not started here: it needs a desktop)
-          foreach ($file in 'Ample.Stairway.exe', 'libmp3lame.64.dll') {
-            if (-not (Test-Path -LiteralPath (Join-Path $dir $file))) { throw "the Windows studio (Stairway) is not installed: $file is missing" }
+          # the Windows studio (Serendipity) is a feature of the same MSI: it is in the install folder with the LAME dll next to it (it is not started here: it needs a desktop)
+          foreach ($file in 'Ample.Serendipity.exe', 'libmp3lame.64.dll') {
+            if (-not (Test-Path -LiteralPath (Join-Path $dir $file))) { throw "the Windows studio (Serendipity) is not installed: $file is missing" }
           }
           $p = Start-Process msiexec -ArgumentList '/x', "`"$msi`"", '/qn' -Wait -PassThru
           if ($p.ExitCode -ne 0) { throw "uninstall failed: $($p.ExitCode)" }
@@ -183,15 +184,15 @@ jobs:
           sh tools/build-deb.sh --version "$VERSION" --program "work/ample-${VERSION}-linux-x64" --out debs \
             --soundfont "$RUNNER_TEMP/ample-home/audio-packs/licensed/musescore-general/MuseScore_General.sf2" \
             --licence LICENSE
-      - name: Build the sample packs package (the pack zips come from the public release audio-packs-1; the build checks each against audio-packs/packs-index.json)
+      - name: Build the sample packs package (the pack zips come from the public release audio-packs-2; the build checks each against audio-packs/packs-index.json)
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -eu
           mkdir -p packs
-          gh release download audio-packs-1 --repo ample-koda/ample --pattern '*.zip' --dir packs
+          gh release download audio-packs-2 --repo ample-koda/ample --pattern '*.zip' --dir packs
           cp audio-packs/packs-index.json packs/packs-index.json
-          sh tools/build-sample-packs-deb.sh --zips packs --out debs
+          sh tools/build-sample-packs-deb.sh --zips packs --out debs --version 2.0
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: debs

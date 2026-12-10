@@ -13,8 +13,8 @@ synth source {
 
 fade fade_in {
   direction in
-  start 1
-  length 1
+  start 1 bar
+  length 1 bar
   shape equal
   from source.audio -> audio
 }

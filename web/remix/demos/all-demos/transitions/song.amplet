@@ -1,4 +1,4 @@
-composition "transitions" { ample 1  tempo 124  master-seed 9 }
+composition "transitions" { ample 2  tempo 124  master-seed 9 }
 
 # TRANSITIONS: 24 bars at 124 BPM about the moves between sections, built from effects on audio (the notes are four short riffs, about 60 notes, repeated by a loop component).
 #
@@ -64,6 +64,7 @@ koda.demo.loop padLoop at 17 for 4 {
 
 # ------------------------------------------------------------------ the groove (bars 1-16)
 synth keysA at 1 for 16 {
+  ties ample-legacy-v0.1.32
   wave triangle
   attack 15 ms
   release 400 ms
@@ -74,6 +75,7 @@ synth keysA at 1 for 16 {
 }
 
 synth bassA at 1 for 16 {
+  ties ample-legacy-v0.1.32
   wave saw
   attack 4 ms
   release 110 ms
@@ -90,6 +92,7 @@ drums kitA at 1 for 16 {
 }
 
 synth leadA at 9 for 8 {
+  ties ample-legacy-v0.1.32
   wave square
   attack 6 ms
   release 240 ms
@@ -104,8 +107,8 @@ bitcrusher leadCrush {
 }
 
 crossfade leadSlide at 9 for 8 {
-  start 13
-  length 4
+  start 13 bars
+  length 4 bars
   shape equal
   from leadA.audio -> a
   from leadCrush.audio -> b
@@ -122,7 +125,7 @@ mixer grooveMix {
 
 # the DJ rewind at bar 16.5 (events are counted in bars from the start of this block)
 rewind pull at 1 for 16 {
-  events "at 15.5 scratch 500ms back 1.9s"
+  events "at 15.5bars scratch 500ms back 1.9s"
   sound spin
   brake 200 ms
   from grooveMix.audio -> audio
@@ -147,13 +150,20 @@ reverse swell at 8 for 1 {
 
 # ------------------------------------------------------------------ the break (bars 17-20): a pad turned into clouds
 synth padBreak at 17 for 4 {
+  ties ample-legacy-v0.1.32
   wave saw
   attack 800 ms
   release 1200 ms
   detune 16
-  cutoff auto(17:500, 21:3000)
   gain -14
   from padLoop.notes -> notes
+}
+
+# the break opens up: the cutoff of a synth is fixed, so the sweep is a filter after it (bars count from 1 inside the block: 17 for 4)
+filter padSweep at 17 for 4 {
+  type lowpass
+  cutoff auto(1:500, 5:3000)
+  from padBreak.audio -> audio
 }
 
 granular clouds at 17 for 4 {
@@ -161,7 +171,7 @@ granular clouds at 17 for 4 {
   density 70
   scatter 85
   pitch 7
-  from padBreak.audio -> audio
+  from padSweep.audio -> audio
 }
 
 tremolo drift at 17 for 4 {
@@ -173,6 +183,7 @@ tremolo drift at 17 for 4 {
 
 # ------------------------------------------------------------------ the groove returns (bars 21-24) and fades out
 synth keysB at 21 for 4 {
+  ties ample-legacy-v0.1.32
   wave triangle
   attack 15 ms
   release 400 ms
@@ -183,6 +194,7 @@ synth keysB at 21 for 4 {
 }
 
 synth bassB at 21 for 4 {
+  ties ample-legacy-v0.1.32
   wave saw
   attack 4 ms
   release 110 ms
@@ -192,6 +204,7 @@ synth bassB at 21 for 4 {
 }
 
 synth leadB at 21 for 4 {
+  ties ample-legacy-v0.1.32
   wave square
   attack 6 ms
   release 240 ms
@@ -217,8 +230,8 @@ mixer returnMix {
 
 fade outro at 21 for 4 {
   direction out
-  start 23
-  length 2
+  start 23 bars
+  length 2 bars
   shape equal
   from returnMix.audio -> audio
 }
@@ -234,5 +247,6 @@ mixer sum {
 }
 
 master out {
+  tail off
   from sum.audio -> audio
 }

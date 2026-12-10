@@ -5,6 +5,11 @@
   "class": "stable",
   "version": "1.0",
   "dynamic": false,
+  "pulse": {
+    "realtimeClass": [
+      "live"
+    ]
+  },
   "livePreview": true,
   "clientPreview": true,
   "plugin": null,
@@ -86,6 +91,29 @@
       "doc": "Output gain, from -60 to +48 dB (a very quiet recording may need more than +12). Positive gain can clip. fadein and fadeout work here and on an effect mix only."
     },
     {
+      "name": "fader",
+      "automatable": true,
+      "type": "text",
+      "default": "100 %",
+      "kind": "number",
+      "unit": "%",
+      "min": 0,
+      "max": 100,
+      "doc": "A fader knob from 0 to 100 %, times gain. fader-curve says how the knob becomes a level. Can be a curve (auto, lfo, env): it moves in a straight line in knob space, at every sample. No fades.",
+      "follows": "sample"
+    },
+    {
+      "name": "fader-curve",
+      "type": "text",
+      "default": "linear",
+      "kind": "choice",
+      "options": [
+        "linear",
+        "nectar"
+      ],
+      "doc": "linear: the knob is the amplitude (50 % is -6 dB). nectar: (11^x - 1) / 10 with x the knob 0..1 (100 % is 0 dB, 37.5 % is -16.73 dB)."
+    },
+    {
       "name": "left_gain",
       "type": "text",
       "default": "0 dB",
@@ -93,7 +121,8 @@
       "unit": "dB",
       "min": -60,
       "max": 48,
-      "doc": "Left output gain, applied after mono and common gain."
+      "doc": "Left output gain, applied after mono and common gain. Can be a curve (auto, lfo, env), followed at every sample.",
+      "follows": "sample"
     },
     {
       "name": "right_gain",
@@ -103,7 +132,8 @@
       "unit": "dB",
       "min": -60,
       "max": 48,
-      "doc": "Right output gain, applied after mono and common gain."
+      "doc": "Right output gain, applied after mono and common gain. Can be a curve (auto, lfo, env), followed at every sample.",
+      "follows": "sample"
     },
     {
       "name": "linked",
@@ -164,5 +194,5 @@
   "innerGraph": null,
   "status": "provisional",
   "since": "1.0",
-  "example": "composition \"Volume preview\" { ample 1  tempo 96  master-seed 17 }\n\nmidi-clip phrase {\n  chords C Am F G\n  bars 4\n}\n\nsynth source {\n  wave triangle\n  gain -9 dB\n  from phrase.notes -> notes\n}\n\nvolume channels {\n  gain 3 dB\n  left_gain 0 dB\n  right_gain -3 dB\n  mono off\n  left on\n  right on\n  from source.audio -> audio\n}\n\nmaster master {\n  from channels.audio -> audio\n}\n"
+  "example": "composition \"Volume preview\" { ample 2  tempo 96  master-seed 17 }\n\nmidi-clip phrase {\n  chords C Am F G\n  bars 4\n}\n\nsynth source {\n  wave triangle\n  gain -9 dB\n  from phrase.notes -> notes\n}\n\nvolume channels {\n  gain 3 dB\n  left_gain 0 dB\n  right_gain -3 dB\n  mono off\n  left on\n  right on\n  from source.audio -> audio\n}\n\nmaster master {\n  tail off\n  from channels.audio -> audio\n}\n"
 }

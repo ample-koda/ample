@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { BitcrusherCore } from '../bitcrusher-core.mjs';
 import { bitcrusherAudio } from '../clientside-bitcrusher.mjs';
+import { sameSamples } from './sample-compare.mjs';
 
 const wave = (n) => Float32Array.from({ length: n }, (_, i) => Math.sin(i * 0.37) * 0.9 + Math.sin(i * 1.9) * 0.05);
 
@@ -13,7 +14,7 @@ test('the live core in blocks of 128 gives exactly what the offline render gives
   core.configure(params);
   const live = new Float32Array(source.length);
   for (let start = 0; start < source.length; start += 128) core.process([source], [live], start, Math.min(source.length, start + 128));
-  assert.deepEqual([...live], [...offline]);
+  sameSamples([...live], [...offline]);
 });
 
 test('every channel keeps its own held value', () => {
@@ -31,10 +32,10 @@ test('a dry mix and a bypass pass the sound on unchanged, and a knob that moves 
   const input = Float32Array.of(0.3, -0.2, 0.8, 0.1), out = new Float32Array(4);
   core.configure({ mix: '0' });
   core.process([input], [out], 0, 4);
-  assert.deepEqual([...out], [...input]);
+  sameSamples([...out], [...input]);
   core.configure({ enabled: 'off', mix: '100' });
   core.process([input], [out], 0, 4);
-  assert.deepEqual([...out], [...input]);
+  sameSamples([...out], [...input]);
   assert.equal(core.index, 8);   // the counter runs on, also while it passes
 });
 

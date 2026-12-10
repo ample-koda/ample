@@ -1,0 +1,81 @@
+composition "physical models" { ample 2  tempo 96  master-seed 2338 }
+
+# The physical block: instruments of the Synthesis ToolKit (STK, Perry R. Cook and Gary P. Scavone), each a model of how the sound is made.
+# A clarinet blown harder over the tune, a guitar whose strings share one body, a bowed string for the bass and shakers on the eighths.
+# 8 bars at 96 BPM (21 s). Measured with ffmpeg ebur128: -15.6 LUFS integrated, peak -4.4 dBFS.
+
+midi-clip changes at 1 for 8 {
+  melody "a3:1 c4:1 e4:1 a4:1 f3:1 a3:1 c4:1 f4:1 c3:1 e3:1 g3:1 c4:1 g3:1 b3:1 d4:1 g4:1 a3:1 c4:1 e4:1 a4:1 f3:1 a3:1 c4:1 f4:1 e3:1 g#3:1 b3:1 e4:1 a3:4"
+  bars 8
+}
+
+midi-clip roots at 1 for 8 {
+  melody "a2:4 f2:4 c3:4 g2:4 a2:4 f2:4 e2:4 a2:4"
+  bars 8
+}
+
+midi-clip tune at 3 for 6 {
+  melody "e5:1 c5:0.5 d5:0.5 e5:2 g5:1 f5:1 e5:2 d5:1.5 c5:0.5 b4:2 c5:1 d5:1 e5:2 a4:4 c5:2 b4:2 a4:4"
+  bars 6
+}
+
+midi-clip shake at 1 for 8 {
+  melody "c4:0.5:90 c4:0.5:50 c4:0.5:80 c4:0.5:50 c4:0.5:90 c4:0.5:50 c4:0.5:80 c4:0.5:60"
+  bars 1
+  loop on
+}
+
+# the clarinet: the breath follows a curve, softer at the start of the tune and stronger towards bar 7
+physical lead at 3 for 6 {
+  model clarinet
+  pressure auto(1:60, 5:95, 6:70)
+  vibrato 20 %
+  voices 1
+  gain -13 dB
+  from tune.notes -> notes
+}
+
+# the guitar: notes go to its six strings in turn and the strings ring into each other
+physical strings at 1 for 8 {
+  model guitar
+  voices 6
+  coupling 70 %
+  pickup 30 %
+  gain 2 dB
+  from changes.notes -> notes
+}
+
+physical bass at 1 for 8 {
+  model bowed
+  bow-pressure 40 %
+  bow-position 20 %
+  voices 1
+  gain -3 dB
+  from roots.notes -> notes
+}
+
+physical shaker at 1 for 8 {
+  model shakers
+  instrument maracas
+  energy 70 %
+  voices 2
+  gain 10 dB
+  from shake.notes -> notes
+}
+
+mixer mix {
+  from lead.audio -> audio1
+  from strings.audio -> audio2
+  from bass.audio -> audio3
+  from shaker.audio -> audio4
+}
+
+reverb room {
+  size 45 %
+  mix 20 %
+  from mix.audio -> audio
+}
+
+master master {
+  from room.audio -> audio
+}

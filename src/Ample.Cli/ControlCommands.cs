@@ -24,7 +24,7 @@ internal static class ControlCommands
         Argument<string> song = new("song") { Description = "The .amplet song file." };
         Argument<string> block = new("block") { Description = "The block." };
         Option<string?> project = new("--project") { Description = "The project folder (default: found above the song)." };
-        Option<string?> root = new("--root") { Description = "The AMPLE folder with spec/." };
+        Option<string?> root = new("--root") { Description = "Not used here: these commands write the project (use --project). An AMPLE folder still works for one release: use --spec." };
         Option<string> reason = new("--reason") { Description = "Why (recorded in the history).", DefaultValueFactory = _ => "changed by hand" };
 
         Option<bool> unlock = new("--unlock") { Description = "Unlock the seed (changing it probably makes reproduction impossible)." };
@@ -164,15 +164,16 @@ internal static class ControlCommands
         try
         {
             string songFile = Path.GetFullPath(songPath);
-            string projectRoot = projectFolder is not null ? Path.GetFullPath(projectFolder) : FindProject(Path.GetDirectoryName(songFile)!);
-            SpecData spec = (rootFolder is null ? SpecRoot.Find(Directory.GetCurrentDirectory()) : SpecRoot.At(rootFolder)).LoadSpecData();
+            if (CliSpec.FilesRoot is not null) throw new AmpleException("AMP5492", "These commands write the project (takes, history, the journal): use --project, not --root.");
+            string projectRoot = projectFolder is not null ? Path.GetFullPath(projectFolder) : BuildContext.FindProject(Path.GetDirectoryName(songFile)!);
+            SpecData spec = SpecRoot.Find().LoadSpecData();
             using Ample.Engine.Modules.ModuleService modules = Ample.Engine.Modules.ModuleService.WithUserLibrary(projectRoot, Clock);
             AmpleDocument doc = modules.ParseExpanded(await File.ReadAllTextAsync(songFile), spec);
             using OpenProject open = await ProjectStore.OpenAsync(Fs, Clock, projectRoot);
             using Journal journal = await Journal.OpenAsync(Fs, Clock, projectRoot, open.Manifest.Id.ToString("D"));
             Takebank bank = Takebank.Open(Fs, Clock, projectRoot);
             CommandBus bus = new(journal, new CommandContext(Fs, projectRoot, Clock), "cli");
-            ControlService control = new(Clock, projectRoot, bank, new BuildEngine(bank, spec, open.Manifest.Id, projectRoot), bus, (ulong)(doc.Project?.MasterSeed ?? 0));
+            ControlService control = new(Clock, projectRoot, bank, new BuildEngine(bank, spec, open.Manifest.Id, projectRoot) { ShowProjectPaths = true }, bus, (ulong)(doc.Project?.MasterSeed ?? 0));
             return await action(control, doc);
         }
         catch (AmpleException ex)
@@ -180,18 +181,5 @@ internal static class ControlCommands
             output.WriteLine($"{ex.DiagnosticCode}: {ex.Message}");
             return 1;
         }
-    }
-
-    private static string FindProject(string start)
-    {
-        for (DirectoryInfo? dir = new(start); dir is not null; dir = dir.Parent)
-        {
-            if (File.Exists(Path.Combine(dir.FullName, ProjectLayout.AmpleFolder, ProjectLayout.ProjectFile)))
-            {
-                return dir.FullName;
-            }
-        }
-
-        throw new AmpleException("AMP5210", $"No AMPLE project found at or above '{start}'.");
     }
 }

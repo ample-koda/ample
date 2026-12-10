@@ -13,6 +13,11 @@ public static class FileHashCache
 {
     private static readonly ConcurrentDictionary<string, (long Length, long Ticks, string Hash)> Known = new(StringComparer.Ordinal);
 
+    // what a project's fingerprint memory knows better than size and time: a file that was written again, or read again
+    internal static void Forget(string path) => Known.TryRemove(Path.GetFullPath(path), out _);
+
+    internal static void Learn(string path, long length, long ticks, string hash) => Known[Path.GetFullPath(path)] = (length, ticks, hash);
+
     /// <summary>Gets the lower-case hex sha256 of the file's bytes.</summary>
     /// <param name="path">The file.</param>
     public static string Sha256Hex(string path)

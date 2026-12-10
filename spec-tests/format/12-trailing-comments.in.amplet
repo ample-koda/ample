@@ -1,0 +1,15 @@
+composition "x" { ample 2  tempo 100  master-seed 1 }   # the song
+
+midi-clip m {   # melody
+  notes "1:0:1:60:100"    # first note
+  bars 1
+}
+
+synth s {  # lead
+  from m.notes   ->   notes   # wire
+  gain   -3 dB    # quieter
+}  # end
+
+master output {
+  from s.audio -> audio
+}

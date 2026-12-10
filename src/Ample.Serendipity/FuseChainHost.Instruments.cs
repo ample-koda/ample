@@ -1,0 +1,149 @@
+using Ample.Audio.Streaming;
+using Ample.Language;
+using Ample.Serendipity.Playback;
+
+namespace Ample.Serendipity;
+
+/// <summary>
+/// The knobs of the instruments that play live (plan/pulse-live P2): a value is heard while the song plays, without a build and without a new tree. A twin of the new
+/// values is made off the UI thread from the notes the instrument plays, and takes over from the one that plays (the sounding notes go on) or fades in.
+/// </summary>
+public sealed partial class FuseChainHost
+{
+    private HashSet<string> liveInstruments = new(StringComparer.Ordinal);   // the instruments that play live in the tree, not from their take
+    private readonly Dictionary<string, string> instrumentPrints = new(StringComparer.Ordinal);   // the values each live instrument plays now
+    private readonly Dictionary<string, InstrumentDraft> instrumentWanted = new(StringComparer.Ordinal);   // per instrument, the newest values not made yet
+    private bool instrumentBusy;
+
+    private sealed record InstrumentDraft(IFuseProject Current, FuseChainVoice Voice, AmpleDocument Song, BlockNode Node, long Version, bool Written);
+
+    // a new tree: which instruments play live, and the values they play
+    private void KnowInstruments(FuseChainVoice made, AmpleDocument parsed)
+    {
+        liveInstruments = made.LiveInstruments();
+        instrumentPrints.Clear();
+        foreach (string name in liveInstruments)
+        {
+            if (parsed.Blocks.FirstOrDefault(b => b.Name == name) is { } node) instrumentPrints[name] = Fingerprint(node);
+        }
+    }
+
+    private void ForgetInstruments()
+    {
+        liveInstruments = new HashSet<string>(StringComparer.Ordinal);
+        instrumentPrints.Clear();
+        instrumentWanted.Clear();
+    }
+
+    /// <summary>
+    /// The block with some of its values replaced, as the text would have them once written (plan/pulse-live P2): a value that is written is replaced, one that is not
+    /// is added, <c>default</c> takes the line away (the template's value plays). Null when a value is not a parameter the block's template has (a section value):
+    /// such a knob is heard once it is written.
+    /// </summary>
+    /// <param name="node">The block as the song has it.</param>
+    /// <param name="template">Its template.</param>
+    /// <param name="values">The parameters and their values.</param>
+    /// <returns>The copy, or null.</returns>
+    internal static BlockNode? Drafted(BlockNode node, TemplateSpec template, IReadOnlyList<(string Name, string Value)> values)
+    {
+        ArgumentNullException.ThrowIfNull(node);
+        ArgumentNullException.ThrowIfNull(template);
+        ArgumentNullException.ThrowIfNull(values);
+        if (values.Any(v => !template.Parameters.ContainsKey(v.Name) && node.Parameters.All(p => p.Name != v.Name))) return null;
+        BlockNode copy = node.CopyHeader();
+        copy.Parts.AddRange(node.Parts);
+        copy.Flags.AddRange(node.Flags);
+        copy.Froms.AddRange(node.Froms);
+        copy.ControlRefs.AddRange(node.ControlRefs);
+        copy.Directives.AddRange(node.Directives);
+        foreach (Parameter p in node.Parameters)
+        {
+            int at = Last(values, p.Name);
+            if (at < 0) copy.Parameters.Add(p);
+            else if (!IsDefault(values[at].Value)) copy.Parameters.Add(p with { Value = values[at].Value, Written = null });
+        }
+
+        foreach ((string name, string value) in values.Where((v, i) => Last(values, v.Name) == i))
+        {
+            if (node.Parameters.All(p => p.Name != name) && !IsDefault(value)) copy.Parameters.Add(new Parameter(name, value, node.Line));
+        }
+
+        return copy;
+    }
+
+    private static int Last(IReadOnlyList<(string Name, string Value)> values, string name)
+    {
+        for (int i = values.Count - 1; i >= 0; i--)
+        {
+            if (values[i].Name == name) return i;
+        }
+
+        return -1;
+    }
+
+    private static bool IsDefault(string value) => value.Trim().Trim('"') == "default";
+
+    // UI thread: a knob of an instrument that plays live is dragged; the twin of the newest values is made off the UI thread, one at a time
+    private bool PreviewInstrument(IFuseProject current, FuseChainVoice v, string block, IReadOnlyList<(string Name, string Value)> values)
+    {
+        AmpleDocument song = Heard(current);
+        if (song.Blocks.FirstOrDefault(b => b.Name == block) is not { } node || !current.Spec.Templates.TryGetValue(node.Type, out TemplateSpec? template)) return false;
+        if (Drafted(node, template, values) is not { } drafted) return false;
+        instrumentWanted[block] = new InstrumentDraft(current, v, song, drafted, version, Written: false);
+        if (!instrumentBusy) MakeInstrument();
+        return true;
+    }
+
+    // UI thread: an edit was read; a live instrument whose values changed takes them while it plays (one that heard them while dragged has nothing to do)
+    private void TurnInstruments(IFuseProject current, FuseChainVoice v, AmpleDocument parsed)
+    {
+        foreach (string name in liveInstruments)
+        {
+            if (parsed.Blocks.FirstOrDefault(b => b.Name == name) is not { } node) continue;
+            string print = Fingerprint(node);
+            if (instrumentPrints.GetValueOrDefault(name) == print) continue;
+            instrumentWanted[name] = new InstrumentDraft(current, v, parsed, node, version, Written: true);
+            if (!instrumentBusy) MakeInstrument();
+        }
+    }
+
+    // UI thread: makes the newest draft's twin off the UI thread and hands it to the places the instrument plays; then the next draft
+    private void MakeInstrument()
+    {
+        if (instrumentWanted.Count == 0) return;
+        InstrumentDraft want = instrumentWanted.Values.First();
+        instrumentWanted.Remove(want.Node.Name);
+        instrumentBusy = true;
+        System.Windows.Threading.Dispatcher ui = System.Windows.Threading.Dispatcher.CurrentDispatcher;
+        string block = want.Node.Name;
+        _ = Task.Run(() => want.Voice.RetuneInstrument(block, (notes, playing) => FuseInstruments.Create(
+                want.Current.Spec, want.Current.ProjectRoot, want.Song, want.Node, notes, want.Voice.Input.SampleRate,
+                playing is IMeasuredInstrument { Measured.Count: > 0 } had ? TwinMeasures.Holding(had.Measured) : want.Current.Measures)))
+            .ContinueWith(
+                t =>
+                {
+                    bool done = t.Status == TaskStatus.RanToCompletion && t.Result;
+                    string why = t.Exception?.InnerException?.Message ?? "its twin cannot take these values while it plays";
+                    ui.BeginInvoke(() =>
+                    {
+                        instrumentBusy = false;
+                        bool same = want.Version == version && ReferenceEquals(voice, want.Voice);
+                        if (same && done)
+                        {
+                            instrumentPrints[block] = Fingerprint(want.Node);
+                            if (want.Node.Type is "gm" or "midi" or "midi-render")
+                            {
+                                Log("info", $"{block}: new values play; level auto keeps the level measured before until Listen again", block);
+                            }
+                        }
+                        else if (same && want.Written)
+                        {
+                            Relisten($"{block} changed: {why}");   // a written value must be heard: the tree is made again
+                        }
+
+                        MakeInstrument();
+                    });
+                },
+                TaskScheduler.Default);
+    }
+}

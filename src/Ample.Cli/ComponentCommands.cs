@@ -16,11 +16,11 @@ internal static class ComponentCommands
 
     internal static IReadOnlyList<Command> Create(TextWriter output) => [Components(output)];
 
-    private static Option<string?> RootOption() => new("--root") { Description = "The AMPLE folder (default: found from the current folder upwards)." };
+    private static Option<string?> RootOption() => new("--root") { Description = "Old name of --app (works for one more release, with a warning)." };
 
     private static Option<string?> VersionOption() => new("--version") { Description = "The version of the component (needed when the file has several)." };
 
-    private static SpecData Spec(string? root) => (root is not null ? SpecRoot.At(root) : SpecRoot.Find(Directory.GetCurrentDirectory())).LoadSpecData();
+    private static SpecData Spec(string? root) => (root is not null ? SpecRoot.At(root) : SpecRoot.Find()).LoadSpecData();
 
     private static async Task<int> Guard(TextWriter output, Func<Task<int>> body)
     {
@@ -101,7 +101,7 @@ internal static class ComponentCommands
             }
 
             ComponentEditResult result = ComponentEdits.Seal(text, parse.GetValue(sealName)!, parse.GetValue(sealVersion), Spec(parse.GetValue(sealRoot)), sign);
-            if (!result.Ok) throw new AmpleException("AMP2224", result.Message);
+            if (!result.Ok) throw new AmpleException("AMP5731", result.Message);
             await File.WriteAllTextAsync(file, result.Text, token);
             output.WriteLine(result.Message);
             return 0;
@@ -116,7 +116,7 @@ internal static class ComponentCommands
         {
             string file = Path.GetFullPath(parse.GetValue(unsealFile)!);
             ComponentEditResult result = ComponentEdits.Unseal(await File.ReadAllTextAsync(file, token), parse.GetValue(unsealName)!, parse.GetValue(unsealVersion), Spec(parse.GetValue(unsealRoot)));
-            if (!result.Ok) throw new AmpleException("AMP2210", result.Message);
+            if (!result.Ok) throw new AmpleException("AMP5724", result.Message);
             await File.WriteAllTextAsync(file, result.Text, token);
             output.WriteLine(result.Message);
             return 0;
@@ -132,7 +132,7 @@ internal static class ComponentCommands
         {
             string file = Path.GetFullPath(parse.GetValue(newFile)!);
             ComponentEditResult result = ComponentEdits.NewVersion(await File.ReadAllTextAsync(file, token), parse.GetValue(newName)!, parse.GetValue(newFrom), parse.GetValue(newVersionNumber)!, Spec(parse.GetValue(newRoot)));
-            if (!result.Ok) throw new AmpleException("AMP2223", result.Message);
+            if (!result.Ok) throw new AmpleException("AMP5730", result.Message);
             await File.WriteAllTextAsync(file, result.Text, token);
             output.WriteLine(result.Message);
             return 0;
@@ -155,13 +155,13 @@ internal static class ComponentCommands
             List<ComponentDefinition> roots = [];
             foreach (string n in parse.GetValue(embedNames)!)
             {
-                roots.Add(ComponentVersions.Default(imported.Where(d => d.DeclaredName == n || d.Name == n)) ?? throw new AmpleException("AMP2216", $"No imported file has the component \"{n}\"."));
+                roots.Add(ComponentVersions.Default(imported.Where(d => d.DeclaredName == n || d.Name == n)) ?? throw new AmpleException("AMP5726", $"No imported file has the component \"{n}\"."));
             }
 
             IReadOnlyList<ComponentDefinition> closure = parse.GetValue(embedWhole) ? [.. imported.Where(d => roots.Any(r => r.Origin == d.Origin))] : ComponentEmbedding.Closure(imported, roots);
             string module = parse.GetValue(embedModule) ?? (Path.GetFileNameWithoutExtension(roots[0].Origin) is { Length: > 0 } stem ? stem : "embedded");
             ComponentEditResult result = ComponentEmbedding.Embed(text, closure, module, null, null, spec);
-            if (!result.Ok) throw new AmpleException("AMP2212", result.Message);
+            if (!result.Ok) throw new AmpleException("AMP5725", result.Message);
             await File.WriteAllTextAsync(song, result.Text, token);
             output.WriteLine(result.Message);
             return 0;
@@ -179,9 +179,11 @@ internal static class ComponentCommands
             (IReadOnlyList<ComponentDefinition> imported, _) = service.ComponentsForEditors(text, spec);
             string name = parse.GetValue(sourceName)!;
             string? version = parse.GetValue(sourceVersion);
-            ComponentDefinition template = imported.FirstOrDefault(d => d.DeclaredName == name && (version is null || (SemVer.TryParse(version, out SemVer v) && d.Version.SameAs(v)))) ?? throw new AmpleException("AMP2216", $"No imported file has the component \"{name}\": import the template first.");
+            ComponentDefinition template = imported.FirstOrDefault(d => d.DeclaredName == name
+                    && (version is null || (SemVer.TryParse(version, out SemVer v) && d.Version.SameAs(v))))
+                ?? throw new AmpleException("AMP5726", $"No imported file has the component \"{name}\": import the template first.");
             ComponentEditResult result = ComponentEmbedding.UseTemplate(text, template, spec);
-            if (!result.Ok) throw new AmpleException("AMP2212", result.Message);
+            if (!result.Ok) throw new AmpleException("AMP5725", result.Message);
             await File.WriteAllTextAsync(song, result.Text, token);
             output.WriteLine(result.Message);
             return 0;
@@ -193,9 +195,9 @@ internal static class ComponentCommands
         {
             string song = Path.GetFullPath(parse.GetValue(songArg)!);
             string target = Path.GetFullPath(Path.Combine(Path.GetDirectoryName(song)!, parse.GetValue(extractFile)!));
-            if (File.Exists(target)) throw new AmpleException("AMP2216", $"{target} exists already: nothing is overwritten.");
+            if (File.Exists(target)) throw new AmpleException("AMP5726", $"{target} exists already: nothing is overwritten.");
             ComponentExtraction result = ComponentEmbedding.Extract(await File.ReadAllTextAsync(song, token), parse.GetValue(sourceName)!, parse.GetValue(sourceVersion), parse.GetValue(extractFile)!, Spec(parse.GetValue(sourceRoot)));
-            if (!result.Ok) throw new AmpleException("AMP2208", result.Message);
+            if (!result.Ok) throw new AmpleException("AMP5723", result.Message);
             Directory.CreateDirectory(Path.GetDirectoryName(target)!);
             await File.WriteAllTextAsync(target, result.FileText, token);
             await File.WriteAllTextAsync(song, result.SongText, token);
@@ -208,7 +210,7 @@ internal static class ComponentCommands
         {
             string song = Path.GetFullPath(parse.GetValue(songArg)!);
             ComponentEditResult result = ComponentEmbedding.Detach(await File.ReadAllTextAsync(song, token), parse.GetValue(sourceName)!, parse.GetValue(sourceVersion), Spec(parse.GetValue(sourceRoot)));
-            if (!result.Ok) throw new AmpleException("AMP2210", result.Message);
+            if (!result.Ok) throw new AmpleException("AMP5724", result.Message);
             await File.WriteAllTextAsync(song, result.Text, token);
             output.WriteLine(result.Message);
             return 0;
@@ -227,13 +229,16 @@ internal static class ComponentCommands
             using ModuleService service = ModuleService.WithUserLibrary(Path.GetDirectoryName(song)!, Clock);
             (IReadOnlyList<ComponentDefinition> imported, _) = service.ComponentsForEditors(text, spec);
             MigrationPlan plan = ComponentMigrations.Plan(text, imported, parse.GetValue(migrateBlock)!, parse.GetValue(migrateTarget)!, spec);
-            if (!plan.Ok) throw new AmpleException(plan.Problem.StartsWith("AMP2221", StringComparison.Ordinal) ? "AMP2221" : "AMP2222", plan.Problem);
+            if (!plan.Ok) throw new AmpleException(plan.Problem.StartsWith("AMP2221", StringComparison.Ordinal) ? "AMP5728" : "AMP5729", plan.Problem);
             output.WriteLine($"impact {plan.Impact}{(plan.NeedsAcknowledgement ? " (needs --acknowledge)" : string.Empty)}");
             foreach (MigrationStep step in plan.Steps) output.WriteLine($"  step {step.FromId} {step.From} -> {step.ToId} {step.To}  [{step.Impact}]{(step.Message.Length > 0 ? "  " + step.Message : string.Empty)}");
             foreach (MigrationChange change in plan.Changes) output.WriteLine($"  {change.Kind} {change.Target}{(change.Before is not null || change.After is not null ? $": {change.Before ?? "-"} => {change.After ?? "-"}" : string.Empty)}");
             foreach (string warning in plan.Warnings) output.WriteLine($"  warning: {warning}");
             if (!parse.GetValue(migrateApply)) return 0;
-            if (plan.NeedsAcknowledgement && !parse.GetValue(migrateAcknowledge)) throw new AmpleException("AMP2222", $"The impact is {plan.Impact}: look at the preview, then run again with --acknowledge. Nothing was changed.");
+            if (plan.NeedsAcknowledgement && !parse.GetValue(migrateAcknowledge))
+            {
+                throw new AmpleException("AMP5729", $"The impact is {plan.Impact}: look at the preview, then run again with --acknowledge. Nothing was changed.");
+            }
             await File.WriteAllTextAsync(song, plan.Text, token);
             output.WriteLine($"Migrated {parse.GetValue(migrateBlock)} to {plan.BlockType} {plan.BlockVersion}.");
             return 0;

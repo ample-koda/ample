@@ -65,6 +65,7 @@ public static partial class StreamingEffects
     {
         "compressor" => "key",
         "vocoder" => "modulator",
+        "talkbox" => "modulator",
         "crossfade" => "b",
         _ => null,
     };
@@ -82,14 +83,18 @@ public static partial class StreamingEffects
     /// <param name="text">The block's parameters.</param>
     /// <param name="keyed">Whether its second sound input is connected.</param>
     /// <param name="songRate">The song's rate.</param>
+    /// <param name="partitioned">True when a long response may play cut in short pieces (an approximation): its length is then no reason.</param>
     /// <returns>The reason (after the block name), or null.</returns>
-    public static string? MeasuredReason(string blockType, Func<string, string> text, bool keyed, int songRate)
+    public static string? MeasuredReason(string blockType, Func<string, string> text, bool keyed, int songRate, bool partitioned = false)
     {
         ArgumentNullException.ThrowIfNull(text);
         string T(string name) => (text(name) ?? string.Empty).Trim().Trim('"');
         if (T("enabled") == "off") return null;
         if (blockType == "vocoder" && !keyed) return "has no voice on its modulator: it plays from its take.";
-        if (blockType == "convolution" && ConvolutionBlockBound(text, songRate) > MaxConvolutionBlock)
+        // the build applies the gain and then a look-ahead limiter over the whole input in rounds (ExtraNormalize.Process); the live twin has no limiter
+        if (blockType == "normalize" && T("mode") == "loudness" && T("limit") == "on")
+            return "limits its gain with a look-ahead limiter over its whole input (limit on), which has no live form: it plays from its take.";
+        if (blockType == "convolution" && !partitioned && ConvolutionBlockBound(text, songRate) > MaxConvolutionBlock)
         {
             double most = (double)MaxConvolutionBlock / songRate;
             return string.Create(
@@ -139,9 +144,10 @@ public static partial class StreamingEffects
     /// <param name="channels">The channels.</param>
     /// <param name="timing">Where the take sits (for the rate rule of W62), or null.</param>
     /// <param name="worker">False: every block is convolved on the audio thread when it is needed (the late path, for a test).</param>
-    /// <returns>The effect, or null when its block is longer than <see cref="MaxConvolutionBlock"/>.</returns>
+    /// <param name="anyBlock">True: no limit on the block (the segment planner works off the audio thread, where the look-ahead of a long response costs nothing).</param>
+    /// <returns>The effect, or null when its block is longer than <see cref="MaxConvolutionBlock"/> (and <paramref name="anyBlock"/> is false).</returns>
     public static IStreamingEffect? Convolution(
-        Func<string, string> text, ConvolutionImpulse impulse, int channels, StreamTiming? timing = null, bool worker = true)
+        Func<string, string> text, ConvolutionImpulse impulse, int channels, StreamTiming? timing = null, bool worker = true, bool anyBlock = false)
     {
         ArgumentNullException.ThrowIfNull(text);
         ArgumentNullException.ThrowIfNull(impulse);
@@ -149,7 +155,7 @@ public static partial class StreamingEffects
         int partition = (int)Math.Clamp(ExtraEffect.NumberOf((text(ConvolutionPartition) ?? string.Empty).Trim(), 0), 0, MaxConvolutionBlock);
         IStreamingEffect made;
         if (partition > 0) made = new PartitionedConvolutionStream(impulse, Math.Clamp(channels, 1, 2), partition);
-        else if (impulse.Block > MaxConvolutionBlock) return null;
+        else if (impulse.Block > MaxConvolutionBlock && !anyBlock) return null;
         else made = new ConvolutionStream(impulse, Math.Clamp(channels, 1, 2), worker);
         return timing is not null && timing.DeviceRate != timing.SongRate ? new OffRateStream(made) : made;
     }
@@ -275,7 +281,7 @@ public static partial class StreamingEffects
     /// The vocoder (W29): the carrier in the chain and the voice beside it, the engine's bank a frame at a time, the measured scale and the mix, rounded as
     /// Build rounds. The noise of the consonants is at the take frame (two draws per frame from the seed), so a seek finds the same noise.
     /// </summary>
-    private sealed class VocoderStream : IKeyedStreamingEffect
+    private sealed class VocoderStream : IKeyedStreamingEffect, IStatefulEffect
     {
         private readonly VocoderInput input;
         private readonly double[] scales;
@@ -321,9 +327,23 @@ public static partial class StreamingEffects
                 for (int ch = 0; ch < channels; ch++)
                 {
                     double scale = scales[Math.Min(ch, scales.Length - 1)];
-                    interleaved[at + ch] = Engine.Vocoder.Round(Engine.Vocoder.Final(x[ch], y[ch], scale, input.Settings));
+                    interleaved[at + ch] = Engine.Vocoder.Limited(Engine.Vocoder.Final(x[ch], y[ch], scale, input.Settings));
                 }
             }
+        }
+
+        public long[] SaveState() => StateIo.Save(Walk);
+
+        public void RestoreState(long[] state) => StateIo.Restore(state, Walk);
+
+        // the position, and every running value of the bank (the noise stream and the detector included); the scale and settings come with the twin
+        private void Walk(StateIo io)
+        {
+            io.Io(ref expected);
+            double[] v = new double[bank.StateLength];
+            bank.Export(v);
+            for (int i = 0; i < v.Length; i++) io.Io(ref v[i]);
+            if (io.Loading) bank.Import(v);
         }
 
         public void Reset()

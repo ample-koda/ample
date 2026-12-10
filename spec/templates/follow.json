@@ -5,6 +5,12 @@
   "class": "stable",
   "version": "1.0",
   "dynamic": false,
+  "pulse": {
+    "realtimeClass": [
+      "history"
+    ],
+    "note": "uncertain: envelope with a window"
+  },
   "clientPreview": true,
   "plugin": null,
   "description": "Listens to a sound and makes a control that follows how loud it is: a car passing, a kick, a voice. Choose the band (so the cars count, not the rain), subtract the steady background, and say how fast it rises and falls. The control steers any parameter that can be automated, and the gate is on while the sound is above a level.",
@@ -145,7 +151,8 @@
       "unit": "%",
       "min": 1,
       "max": 100,
-      "doc": "Where the gate switches on (a part of the loudest moment)."
+      "doc": "Where the gate switches on (a part of the loudest moment). Can be a curve (auto, lfo, env), followed at every value of the gate (1000 a second).",
+      "follows": "sample"
     },
     {
       "name": "hold",
@@ -161,5 +168,5 @@
   "innerGraph": null,
   "status": "provisional",
   "since": "1.0",
-  "example": "composition \"Follow\" { ample 1  tempo 100  master-seed 77 }\n\nmidi-clip phrase {\n  chords C Am F G\n  bars 4\n}\n\nsynth source {\n  wave triangle\n  gain -9 dB\n  from phrase.notes -> notes\n}\n\nfollow listen {\n  band mid\n  baseline off\n  attack 60 ms\n  release 700 ms\n  from source.audio -> audio\n}\n\nsynth pad {\n  wave saw\n  gain -12 dB\n  from phrase.notes -> notes\n}\n\nvolume padDuck {\n  gain -11 dB * listen.level\n  from pad.audio -> audio\n}\n\nmixer room {\n  inputs 4\n  from source.audio -> audio1\n  from padDuck.audio -> audio2\n}\n\nmaster output {\n  from room.audio -> audio\n}\n"
+  "example": "composition \"Follow\" { ample 2  tempo 100  master-seed 77 }\n\nmidi-clip phrase {\n  chords C Am F G\n  bars 4\n}\n\nsynth source {\n  wave triangle\n  gain -9 dB\n  from phrase.notes -> notes\n}\n\nfollow listen {\n  band mid\n  baseline off\n  attack 60 ms\n  release 700 ms\n  from source.audio -> audio\n}\n\nsynth pad {\n  wave saw\n  gain -12 dB\n  from phrase.notes -> notes\n}\n\nvolume padDuck {\n  gain -11 dB * listen.level\n  from pad.audio -> audio\n}\n\nmixer room {\n  inputs 4\n  from source.audio -> audio1\n  from padDuck.audio -> audio2\n}\n\nmaster output {\n  tail off\n  from room.audio -> audio\n}\n"
 }

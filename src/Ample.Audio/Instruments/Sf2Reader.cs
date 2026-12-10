@@ -280,6 +280,14 @@ internal static class Sf2Reader
         }
     }
 
+    // a file that was replaced, also with the same size and time: the next ReadShared reads it again
+    internal static void Forget(string path)
+    {
+        string full = Path.GetFullPath(path);
+        StringComparison how = OperatingSystem.IsWindows() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal;
+        foreach ((string, long, long) key in Shared.Keys.Where(k => string.Equals(k.Path, full, how)).ToList()) Shared.TryRemove(key, out _);
+    }
+
     /// <summary>Reads from a bytes array (tests, embedded fonts).</summary>
     public static Sf2Bank Read(byte[] data) => Read(() => new MemoryStream(data, writable: false));
 
