@@ -111,8 +111,15 @@ public static class Routes
     private static readonly string[] CompressedAudioExtensions = [".mp3", ".ogg", ".flac", ".m4a"];
 
     /// <summary>Decodes a compressed audio file (MP3, Ogg, FLAC) to 16-bit PCM WAV with ffmpeg, keeping the sample rate and channels. FLAC is lossless; MP3 and Ogg were lossy already, so the WAV holds exactly what they decode to and nothing is lost on top of that.</summary>
-    private static async Task<byte[]> DecodeToWavAsync(byte[] data, string extension, CancellationToken cancellationToken)
+    internal static async Task<byte[]> DecodeToWavAsync(byte[] data, string extension, CancellationToken cancellationToken)
     {
+        // an allow-list, not the caller's text: the extension names a file in our own temp folder and nothing else
+        extension = extension.ToLowerInvariant();
+        if (!CompressedAudioExtensions.Contains(extension, StringComparer.Ordinal))
+        {
+            throw new AmpleException("AMP5290", "Only mp3, ogg, flac and m4a files are converted to WAV.");
+        }
+
         string root = Path.Combine(Path.GetTempPath(), "ample-decode-" + Guid.NewGuid().ToString("N"));
         string input = Path.Combine(root, "input" + extension);
         string output = Path.Combine(root, "output.wav");
@@ -120,8 +127,14 @@ public static class Routes
         try
         {
             await File.WriteAllBytesAsync(input, data, cancellationToken).ConfigureAwait(false);
-            string decoder = Environment.GetEnvironmentVariable("AMPLE_FFMPEG") is { Length: > 0 } configured ? configured : "ffmpeg";
-            ProcessStartInfo info = new(decoder, $"-y -hide_banner -loglevel error -i \"{input}\" -vn -map_metadata -1 -fflags +bitexact -flags:a +bitexact -c:a pcm_s16le \"{output}\"") { UseShellExecute = false, RedirectStandardError = true, CreateNoWindow = true };
+            // AMPLE_FFMPEG is the owner's own setting: it is used only when it is the full path of a file that exists, never as free text
+            string decoder = Environment.GetEnvironmentVariable("AMPLE_FFMPEG") is { Length: > 0 } configured && Path.IsPathFullyQualified(configured) && File.Exists(configured) ? configured : "ffmpeg";
+            ProcessStartInfo info = new(decoder) { UseShellExecute = false, RedirectStandardError = true, CreateNoWindow = true };
+            // the arguments one by one, no shell and no command line text: the paths are ours (a new temp folder, a fixed file name, an allowed extension)
+            foreach (string argument in new[] { "-y", "-hide_banner", "-loglevel", "error", "-i", input, "-vn", "-map_metadata", "-1", "-fflags", "+bitexact", "-flags:a", "+bitexact", "-c:a", "pcm_s16le", output })
+            {
+                info.ArgumentList.Add(argument);
+            }
             using Process process = new() { StartInfo = info };
             try
             {

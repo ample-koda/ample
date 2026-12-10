@@ -181,8 +181,9 @@ for (const [t,s,items] of nav) for (const [slug,title] of items) { const k = '/'
 
 const side = document.getElementById('side'), main = document.getElementById('main'), toc = document.getElementById('toc');
 function render() {
-  let path = location.hash.replace(/^#/, '') || '/';
-  if (!P[path]) path = '/';
+  const wanted = location.hash.replace(/^#/, '') || '/';
+  // the page is the key of our own table that equals the hash, never the hash itself: no name from the address bar reaches a method call or the markup
+  const path = Object.keys(P).find(k => k === wanted) ?? '/';
   main.innerHTML = P[path]();
   main.querySelectorAll('.run').forEach(b => b.onclick = () => alert('In the real site this opens the example in the playground.'));
   const s = path.split('/')[1] || '';
@@ -190,7 +191,19 @@ function render() {
   const cur = nav.find(n => n[1] === s);
   side.innerHTML = cur ? `<h4>${cur[0]}</h4>` + cur[2].map(([slug,title,tag]) => { const k='/'+s+(slug?'/'+slug:''); return `<a href="#${k}" class="${k===path?'on':''}"><span>${/blocks/.test(s)&&slug?'<code>'+title+'</code>':title}</span>${tag?'<span class="tag new">new</span>':''}</a>`; }).join('') : nav.map(n => `<h4>${n[0]}</h4>` + n[2].slice(0,3).map(([slug,title]) => `<a href="#/${n[1]}${slug?'/'+slug:''}">${title}</a>`).join('')).join('');
   const hs = [...main.querySelectorAll('h2')];
-  toc.innerHTML = hs.length ? '<b>On this page</b>' + hs.map(h => `<a href="#${path}" onclick="document.getElementById('${h.id}')?.scrollIntoView({behavior:'smooth'});return false">${h.textContent}</a>`).join('') : '';
+  toc.replaceChildren();
+  if (hs.length) {
+    const label = document.createElement('b');
+    label.textContent = 'On this page';
+    toc.append(label);
+    for (const h of hs) {
+      const a = document.createElement('a');
+      a.href = '#' + path;
+      a.textContent = h.textContent;
+      a.addEventListener('click', e => { e.preventDefault(); h.scrollIntoView({behavior: 'smooth'}); });
+      toc.append(a);
+    }
+  }
   window.scrollTo(0, 0);
 }
 window.addEventListener('hashchange', () => { render(); onPage(); });

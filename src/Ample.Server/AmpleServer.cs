@@ -319,7 +319,8 @@ public static class AmpleServer
             IResult ServeGuide(string? path)
             {
                 string full = Path.GetFullPath(Path.Combine(guideRoot, string.IsNullOrEmpty(path) ? "index.html" : path.Replace('/', Path.DirectorySeparatorChar)));
-                if (!full.StartsWith(guideRoot + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase) || !File.Exists(full)) return Results.NotFound();
+                if (!full.StartsWith(guideRoot + Path.DirectorySeparatorChar, StringComparison.Ordinal)) return Results.NotFound();   // the full path stays under the guide folder, checked before the file is touched
+                if (!File.Exists(full)) return Results.NotFound();
                 return Results.File(full, guideTypes.TryGetContentType(full, out string? type) ? type : "application/octet-stream");
             }
 

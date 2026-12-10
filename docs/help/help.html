@@ -20698,7 +20698,6 @@ ample lsp                                                          language serv
   var index = JSON.parse(document.getElementById('search-index').textContent);
   var q = document.getElementById('q'), results = document.getElementById('results');
   var pages = Array.prototype.slice.call(document.querySelectorAll('.page'));
-  function esc(s) { return s.replace(/[&<>"]/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]; }); }
   function search(text) {
     var words = text.toLowerCase().split(/\s+/).filter(Boolean);
     if (!words.length) { results.hidden = true; return; }
@@ -20713,11 +20712,26 @@ ample lsp                                                          language serv
       return { e: e, score: score, first: first };
     }).filter(Boolean).sort(function (a, b) { return b.score - a.score; }).slice(0, 25);
     results.hidden = false;
-    results.innerHTML = '<h2>' + hits.length + ' result' + (hits.length === 1 ? '' : 's') + '</h2>' + hits.map(function (h) {
-      var snip = h.first >= 0 ? esc(h.e.text.substr(Math.max(0, h.first - 60), 180)) : '';
-      words.forEach(function (w) { snip = snip.replace(new RegExp('(' + w.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + ')', 'ig'), '<mark>$1</mark>'); });
-      return '<div class="hit"><a href="#' + h.e.id + '">' + esc(h.e.title) + '</a><small>' + esc(h.e.section) + '</small><span>' + snip + '</span></div>';
-    }).join('');
+    // built with the DOM, text nodes only: the words of the search and the text of the index never become markup
+    results.replaceChildren();
+    var heading = document.createElement('h2');
+    heading.textContent = hits.length + ' result' + (hits.length === 1 ? '' : 's');
+    results.append(heading);
+    var wordPattern = new RegExp('(' + words.map(function (w) { return w.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'); }).join('|') + ')', 'ig');
+    hits.forEach(function (h) {
+      var hit = document.createElement('div'), link = document.createElement('a'), section = document.createElement('small'), snippet = document.createElement('span');
+      hit.className = 'hit';
+      link.href = '#' + h.e.id;
+      link.textContent = h.e.title;
+      section.textContent = h.e.section;
+      var raw = h.first >= 0 ? h.e.text.substr(Math.max(0, h.first - 60), 180) : '';
+      raw.split(wordPattern).forEach(function (part, n) {
+        if (part === '') { return; }
+        if (n % 2 === 1) { var mark = document.createElement('mark'); mark.textContent = part; snippet.append(mark); } else { snippet.append(document.createTextNode(part)); }
+      });
+      hit.append(link, section, snippet);
+      results.append(hit);
+    });
   }
   q.addEventListener('input', function () { search(q.value); });
   results.addEventListener('click', function (e) { if (e.target.tagName === 'A') { q.value = ''; search(''); } });

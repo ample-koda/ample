@@ -1248,6 +1248,7 @@ internal sealed partial class AiService(ProjectSession s) : IAsyncDisposable
             ["modeLabel"] = ModeLabel(ai.Mode),
             ["device"] = DeviceJson(),
         };
+        // codeql[cs/user-controlled-bypass] checkAuth only decides whether this status report also asks Codex about its login (a slow probe, ?auth=1 of the status route); it guards no action and no data: starting a task refuses an account that is not signed in by itself (AMP5452), whatever this report was asked
         if (checkAuth && ai.Assistant != "none" && version is not null && problems.Count == 0)
         {
             o["auth"] = await AuthAsync(ai, policy, ct).ConfigureAwait(false);
@@ -3299,7 +3300,10 @@ Answer in English, whatever language the question is in, unless the user asks fo
     internal static bool HasLink(string root, string full)
     {
         string current = Path.GetFullPath(root);
-        foreach (string part in Path.GetRelativePath(current, Path.GetFullPath(full)).Split(Path.DirectorySeparatorChar))
+        string target = Path.GetFullPath(full);
+        // a path outside the root is treated as a link (refused): nothing outside the root is looked at
+        if (!target.StartsWith(current.TrimEnd(Path.DirectorySeparatorChar) + Path.DirectorySeparatorChar, StringComparison.Ordinal) && target != current) return true;
+        foreach (string part in Path.GetRelativePath(current, target).Split(Path.DirectorySeparatorChar))
         {
             current = Path.Combine(current, part);
             if ((File.Exists(current) || Directory.Exists(current)) && (File.GetAttributes(current) & FileAttributes.ReparsePoint) != 0) return true;
