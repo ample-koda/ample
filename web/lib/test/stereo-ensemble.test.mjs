@@ -9,6 +9,7 @@ import { chorusAudio } from '../clientside-chorus.mjs';
 import { liveEnsemble } from '../clientside-chorus-two.mjs';
 import { sectionsOfText } from '../effect-sections.mjs';
 import { chainNodes, planChain } from '../live-chain-model.mjs';
+import { sameSamples } from './sample-compare.mjs';
 
 let Processor;
 globalThis.AudioWorkletProcessor = class { constructor() { this.port = {}; } };
@@ -58,8 +59,8 @@ test('a chorus with the model renders the stage; the worklet plays that render a
     got[0].set(out[0], from); got[1].set(out[1], from);
     turned.process([left, right], want, from, from + n);
   }
-  assert.deepEqual(got[0].subarray(0, 12800), offline.channels[0].subarray(0, 12800));
-  assert.deepEqual(got[1].subarray(0, 12800), offline.channels[1].subarray(0, 12800));
+  sameSamples(got[0].subarray(0, 12800), offline.channels[0].subarray(0, 12800));
+  sameSamples(got[1].subarray(0, 12800), offline.channels[1].subarray(0, 12800));
   assert.deepEqual(got, want);
   assert.equal(liveEnsemble(sectionsOfText('  voices { count 2 }\n'), specs), null);
 });

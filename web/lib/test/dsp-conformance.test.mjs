@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { loadVectors, offlineDeviations, OFFLINE_LIMITS_DB, serverChannels, quantizedInput, deviationDb } from '../dsp-conformance.mjs';
 import { CONFORMANCE_PARAMS } from '../dsp-references.mjs';
+import { sameSamples } from './sample-compare.mjs';
 
 const vectors = loadVectors();
 
@@ -41,7 +42,7 @@ test('every reference gets the take the build hands over: the signal and silence
   const input = quantizedInput(), take = buildTake(input, 120);
   // 120 bpm at 44.1 kHz: a bar of 4 * 60 * 44100 / 120 = 88200 frames, the 0.4 s (17640) first and silence after it
   assert.equal(take.channels[0].length, 88200);
-  assert.deepEqual(take.channels[1].subarray(0, input.channels[1].length), input.channels[1]);
+  sameSamples(take.channels[1].subarray(0, input.channels[1].length), input.channels[1]);
   assert.ok(take.channels.every((c) => c.subarray(input.channels[0].length).every((v) => v === 0)));
   // the deviations feed every case through it: a reference that echoes its input, measured against the signal itself
   // (chop is an offline reference only: no parity reference comes first)

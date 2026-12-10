@@ -1,0 +1,2 @@
+// A stereo sample whose sides differ (the right side is the left one 300 frames later, inverted, at half level): ample 2 plays each side.
+<region> sample=stereo-c4.wav lokey=0 hikey=127 pitch_keycenter=60

@@ -118,4 +118,4 @@ The check starts in the background when you go to a song that uses one of those 
 
 The choice is remembered for the project, on this computer only. Change it in **Project settings**, under **Check samples when a song opens** (**Check everything** or **Size and date only**). While less is checked, an icon in the status bar says so and offers **Check now**.
 
-Next: back to Build, play and stop, which makes the sound you can rely on.
+Next: back to [Build, play and stop](build-play-stop), which makes the sound you can rely on.

@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { tremoloAudio, syncedPeriod } from '../clientside-tremolo.mjs';
+import { sameSamples } from './sample-compare.mjs';
 
 test('tremolo supports synchronized sine gain and keeps the expected mono output', async () => {
   const audio = { sampleRate: 4, channels: [Float32Array.of(1, 1, 1, 1)] };
@@ -88,7 +89,7 @@ test('a range has the phase of the whole song at its first bar', async () => {
     const tail = { sampleRate: 16000, channels: noise.map((c) => c.slice(n)) };
     const range = await run(tail, params, 2, 45);
     if (params.sync !== '1/8t') assert.notDeepEqual([...(await run(tail, params, 1, 45)).channels[0]], [...range.channels[0]]);   // the test can tell
-    assert.deepEqual([...range.channels[0]], [...whole.channels[0].slice(n)]);
-    assert.deepEqual([...range.channels[1]], [...whole.channels[1].slice(n)]);
+    sameSamples([...range.channels[0]], [...whole.channels[0].slice(n)]);
+    sameSamples([...range.channels[1]], [...whole.channels[1].slice(n)]);
   }
 });

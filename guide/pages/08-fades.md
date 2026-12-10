@@ -51,4 +51,4 @@ crossfade change {
 
 The song plays `groove-a`, and from bar 5 for one bar it blends into `groove-b`.
 
-Next: a different way of making music, in The sequencer.
+Next: a different way of making music, in [The sequencer](sequencer).

@@ -47,9 +47,11 @@
     <InternalsVisibleTo Include="Ample.Serendipity.Tests" />
     <Resource Include="../../install/msi/ample.ico" Link="ample.ico" />
     <EmbeddedResource Include="Plugins/Miauw/*.json" LogicalName="Ample.Serendipity.Miauw.%(Filename)%(Extension)" />
-    <ProjectReference Include="../Ample.Engine/Ample.Engine.csproj" />
-    <ProjectReference Include="../Ample.Docs/Ample.Docs.csproj" />
-    <ProjectReference Include="../Ample.Plugins/Ample.Plugins.csproj" />
+    <!-- Experimental is a switch of this project only: a test project that sets it on its reference to the Studio (AdditionalProperties)
+         would otherwise build the libraries a second time, at once and into the same obj folder as its other references (CS2012) -->
+    <ProjectReference Include="../Ample.Engine/Ample.Engine.csproj" GlobalPropertiesToRemove="Experimental" />
+    <ProjectReference Include="../Ample.Docs/Ample.Docs.csproj" GlobalPropertiesToRemove="Experimental" />
+    <ProjectReference Include="../Ample.Plugins/Ample.Plugins.csproj" GlobalPropertiesToRemove="Experimental" />
   </ItemGroup>
   <ItemGroup>
     <!-- W41: the signed-in client of a server's AMPLE, one copy with the Visual Studio extension (the https rule, the sign-in, the retries) -->

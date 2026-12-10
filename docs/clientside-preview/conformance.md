@@ -352,8 +352,8 @@ Distance in dB below the server render (more negative is closer; at or below -60
 | tremolo | -87.3 dB (exact) | -87.3 dB (exact) |
 | tremolo~curves | -86.9 dB (exact) | - |
 | trim~curve | -232.9 dB (exact) | - |
-| vocoder | -87.8 dB (exact) | - |
-| vocoder~shift | -84.2 dB (exact) | - |
+| vocoder | -86.8 dB (exact) | - |
+| vocoder~shift | -83.8 dB (exact) | - |
 | volume | -77.1 dB (exact) | -77.1 dB (exact) |
 | volume~auto | -78.3 dB (exact) | -78.3 dB (exact) |
 | volume~decimalcurve | -78.0 dB (exact) | - |

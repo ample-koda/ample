@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import { decodeFloatTake, ditherChannel, encodeFloatTake, floatMaster, floatMasterLimit, isFloatTake, roundSample } from '../float-take.mjs';
+import { sameSamples } from './sample-compare.mjs';
 
 // the input of the shared case (also in tests/Ample.Engine.Tests/FloatTakeTests.cs): only additions, multiplications and divisions, rounded to float
 const sharedInput = (frames, amplitude, step) => Float32Array.from({ length: frames }, (_, i) => Math.fround(((Number(BigInt(i) * BigInt(step) % 20001n)) - 10000) / 10000 * amplitude));
@@ -22,8 +23,8 @@ test('a float take keeps its samples and a 16-bit reader gets the nearest step',
   const right = left.map((v) => -v);
   const take = decodeFloatTake(encodeFloatTake(left, right, 8000));
   assert.ok(isFloatTake(encodeFloatTake(left, null, 8000)));
-  assert.deepEqual(Array.from(take.left), Array.from(left));
-  assert.deepEqual(Array.from(take.right), Array.from(right));
+  sameSamples(Array.from(take.left), Array.from(left));
+  sameSamples(Array.from(take.right), Array.from(right));
   assert.deepEqual(Array.from(left, roundSample), [0, 1, -2, 8192, -32768, 32767, 0]);
 });
 
@@ -31,7 +32,7 @@ test('the dither keeps digital silence and a range gets the noise of the same fr
   assert.ok(ditherChannel(new Float32Array(500), 9, 1, 77).every((v) => v === 0));
   const whole = sharedInput(1600, 0.0003, 31);
   const all = ditherChannel(whole, 5, 1, 0), range = ditherChannel(whole.subarray(800), 5, 1, 800);
-  assert.deepEqual(Array.from(range), Array.from(all.subarray(800)));
+  sameSamples(Array.from(range), Array.from(all.subarray(800)));
 });
 
 // the chain case of tests/Ample.Engine.Tests/FloatTakeChainTests.cs: a quiet take, +18 dB of volume, a mixer with a second input panned right at -3 dB, the master

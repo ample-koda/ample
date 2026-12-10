@@ -6,6 +6,7 @@ import { readFileSync } from 'node:fs';
 import { sfzDrumKit, MissingFile } from '../sfz-twin.mjs';
 import { setFromData } from '../drum-sample-set.mjs';
 import { kitPlay } from '../drum-kits.mjs';
+import { sameSamples } from './sample-compare.mjs';
 
 const FIXTURES = new URL('../../../spec-tests/drum-kit-folders/project/', import.meta.url), KIT = 'samples/sfzkit/kit.sfz';
 
@@ -59,7 +60,7 @@ test('the stereo tom of an .sfz kit plays each side from ample 2 on, and its lef
     activeBars: [1], folderSets: new Map([[KIT, data]]), context: { version } });
   const two = take(2), one = take(1);
   assert.ok(two.right, 'ample 2: two channels');
-  assert.deepEqual([...two.right.find((h) => h.voice === 'tom').samples.slice(0, 2000)], [...tom.right.slice(0, 2000)]);
+  sameSamples([...two.right.find((h) => h.voice === 'tom').samples.slice(0, 2000)], [...tom.right.slice(0, 2000)]);
   assert.ok(!one.right, 'ample 1: one channel, the left side');
-  assert.deepEqual([...one.left.find((h) => h.voice === 'tom').samples.slice(0, 2000)], [...tom.samples.slice(0, 2000)]);
+  sameSamples([...one.left.find((h) => h.voice === 'tom').samples.slice(0, 2000)], [...tom.samples.slice(0, 2000)]);
 });

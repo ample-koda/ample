@@ -12,6 +12,7 @@ import { PITCH_RATIO_HIGH, PITCH_RATIO_LOW } from '../macro-pitch-tables.mjs';
 import { Voice, makePatch, makeModulations } from '../macro-voice.mjs';
 import { StmRandom, f } from '../macro-stmlib.mjs';
 import { loadNodeTables } from '../macro-tables.mjs';
+import { sameSamples } from './sample-compare.mjs';
 
 const root = fileURLToPath(new URL('../../../', import.meta.url));
 
@@ -116,7 +117,7 @@ test('the resampler copies at the same rate and keeps the look-ahead', () => {
   assert.equal(sourceLength(44100, 48000, 44100), 48018);   // 48000 + 16 + 2
   const input = Float32Array.from({ length: 100 }, (_, i) => i / 100), out = new Float32Array(120);
   resample(input, 44100, out, 44100);
-  assert.deepEqual([...out.subarray(0, 100)], [...input]);
+  sameSamples([...out.subarray(0, 100)], [...input]);
   assert.equal(out[110], 0);
   // a DC input stays DC inside (the kernel taps sum to 1)
   const dc = new Float32Array(4800).fill(0.5), down = new Float32Array(4410);

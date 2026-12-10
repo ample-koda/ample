@@ -62,4 +62,4 @@ reverb room {
 }
 ```
 
-Next: the whole song on one timeline, in The arrangement.
+Next: the whole song on one timeline, in [The arrangement](arrangement).

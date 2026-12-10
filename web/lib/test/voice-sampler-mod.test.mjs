@@ -6,6 +6,7 @@ import { shapeSamplerVoice, movedNote } from '../voice-sampler.mjs';
 import { readSampler } from '../voice-sampler-patch.mjs';
 import { sectionsOfText } from '../effect-sections.mjs';
 import { readFileSync } from 'node:fs';
+import { sameSamples } from './sample-compare.mjs';
 
 const specs = JSON.parse(readFileSync(new URL('../../../spec/templates/sampler.json', import.meta.url), 'utf8')).sections;
 const lfo = readSampler('s', sectionsOfText('lfo 1 { shape sine  rate 5 }\nmod 1 { from lfo1  to amp.level }'), specs, 120, 4).voice.lfos[0];
@@ -36,7 +37,7 @@ test('a slot opens a shaper written at mix 0 as far as the shaper written at tha
   const run = (s) => shapeSamplerVoice(wave, s, 8000, 60, 100, Number.MAX_SAFE_INTEGER, 0, 120, 4, 0, false, 0);
   const a = run(opened), b = run(written), dry = run(read('shaper { type soft  drive 12 dB  mix 0 % }'));
   assert.notDeepEqual(Array.from(dry.slice(10, 400)), Array.from(b.slice(10, 400)), 'the written shaper changes the sound');
-  assert.deepEqual(Array.from(a.slice(10)), Array.from(b.slice(10)));
+  sameSamples(Array.from(a.slice(10)), Array.from(b.slice(10)));
   const moved = run(read('shaper { type soft  drive 12 dB  mix 100 % }\nmod 1 { from constant  to shaper.drive  amount -50 % }'));
   assert.notDeepEqual(Array.from(moved.slice(10, 400)), Array.from(b.slice(10, 400)), 'the drive moves');
   assert.throws(() => read('mod 1 { from constant  to shaper.mix  amount 100 % }'), /shaper\.mix/);

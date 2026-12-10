@@ -53,7 +53,7 @@ The piano now plays in two stretches, bars 1 to 8 and bars 9 to 16. Those named 
 
 ## Steps: bars inside a bar
 
-For drums a bar is cut into **16 steps** (you can change that with the **steps** field of a drums block, see Drums and patterns). Each step is a sixteenth of a bar, so every beat has four of them. In a drum pattern each step either has a hit (`x`) or stays quiet (`.`):
+For drums a bar is cut into **16 steps** (you can change that with the **steps** field of a drums block, see [Drums and patterns](drums-patterns)). Each step is a sixteenth of a bar, so every beat has four of them. In a drum pattern each step either has a hit (`x`) or stays quiet (`.`):
 
 ```
 kick:x...x...x...x...
@@ -61,4 +61,4 @@ kick:x...x...x...x...
 
 This kick hits on steps 1, 5, 9 and 13: once on every beat.
 
-Next: what happens when you press Build, Play and Stop, in Build, play and stop.
+Next: what happens when you press Build, Play and Stop, in [Build, play and stop](build-play-stop).

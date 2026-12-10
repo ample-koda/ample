@@ -7,6 +7,7 @@ import { freeverbProcess } from '../clientside-reverb-freeverb.mjs';
 import { liveFreeverb } from '../clientside-reverb-two.mjs';
 import { sectionsOfText } from '../effect-sections.mjs';
 import { chainNodes, planChain } from '../live-chain-model.mjs';
+import { sameSamples } from './sample-compare.mjs';
 
 let Processor;
 globalThis.AudioWorkletProcessor = class { constructor() { this.port = {}; } };
@@ -62,7 +63,7 @@ test('a knob turn keeps the tail, and a woken room is empty', () => {
   const after = live('  room { model freeverb }\n  freeverb { room-size 0.95  wet 0.5 }\n'), at = 100, cut = at * 128;
   const turned = played(before, left, right, at, after)[0], plain = played(before, left, right)[0];
   const fresh = freeverbProcess(after.knobs, left.subarray(cut), right.subarray(cut), 44100)[0];
-  assert.deepEqual(turned.subarray(0, cut), plain.subarray(0, cut));
+  sameSamples(turned.subarray(0, cut), plain.subarray(0, cut));
   assert.notDeepEqual(turned.subarray(cut, cut + 2000), plain.subarray(cut, cut + 2000), 'the turn is not heard');
   assert.notDeepEqual(turned.subarray(cut, cut + 2000), fresh.subarray(0, 2000), 'the tail was dropped');
   const silence = new Float32Array(20000), woken = played(before, left, right, at, { suspended: true });
@@ -94,10 +95,10 @@ test('the stk flavour plays live as the render, and a turn to the other flavour 
   const k = live('  room { model freeverb }\n  freeverb { flavour stk  room-size 0.8  mix 0.5 }\n');
   const [wl, wr] = played(k, left, right);
   const [rl, rr] = freeverbProcess(k.knobs, left, right, 44100);
-  assert.deepEqual(wl, Float32Array.from(rl, (v) => Math.max(-1, Math.min(1, v))));
-  assert.deepEqual(wr, Float32Array.from(rr, (v) => Math.max(-1, Math.min(1, v))));
+  sameSamples(wl, Float32Array.from(rl, (v) => Math.max(-1, Math.min(1, v))));
+  sameSamples(wr, Float32Array.from(rr, (v) => Math.max(-1, Math.min(1, v))));
   const jezar = live('  room { model freeverb }\n  freeverb { room-size 0.8 }\n');
   const [sl] = played(k, left, right, 120, jezar);
   const [jl] = freeverbProcess(jezar.knobs, new Float32Array(30000 - 120 * 128), new Float32Array(30000 - 120 * 128), 44100);
-  assert.deepEqual(sl.subarray(120 * 128), jl.map((v) => Math.max(-1, Math.min(1, v))));
+  sameSamples(sl.subarray(120 * 128), jl.map((v) => Math.max(-1, Math.min(1, v))));
 });

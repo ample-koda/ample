@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { PHYSICAL_DEFAULTS, PhysicalLive, blockText, gainOf } from '../physical-stream.mjs';
 import { knobsOf, MODELS, PhysicalPlayer } from '../stk/stk-models.mjs';
+import { sameSamples } from './sample-compare.mjs';
 
 const template = JSON.parse(readFileSync(new URL('../../../spec/templates/physical.json', import.meta.url), 'utf8'));
 const RATE = 44100;
@@ -36,14 +37,14 @@ test('the defaults of the live block are the defaults of the template', () => {
 test('a live note plays the samples of the same note in the take, for every model', () => {
   for (const model of Object.keys(MODELS)) {
     const params = { model, voices: '2' };
-    assert.deepEqual(live(params, 60, 300, 9000, 12000), take(params, 60, 300, 9000, 12000), model);
+    sameSamples(live(params, 60, 300, 9000, 12000), take(params, 60, 300, 9000, 12000), model);
   }
 });
 
 test('the options and the gain of the block reach the live note', () => {
   const params = { model: 'flute', jet: '30 %', vibrato: '40 %', gain: '-6 dB' };
   const played = live(params, 67, 0, 6000, 8000);
-  assert.deepEqual(played, take(params, 67, 0, 6000, 8000));
+  sameSamples(played, take(params, 67, 0, 6000, 8000));
   assert.notDeepEqual(played, live({ model: 'flute' }, 67, 0, 6000, 8000));
 });
 

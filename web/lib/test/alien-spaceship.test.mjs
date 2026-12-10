@@ -3,6 +3,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { AlienSpaceshipModel, alienProcess } from '../clientside-reverb-alien.mjs';
+import { sameSamples } from './sample-compare.mjs';
 
 const knobsOf = (k) => ({ regen: k[0], derez: k[1], filter: k[2], early: k[3], position: k[4], wet: k[5] });
 
@@ -52,7 +53,7 @@ test('clear empties the room as a new model, and the render runs the model on th
   const used = new AlienSpaceshipModel(44100, k), fresh = new AlienSpaceshipModel(44100, k);
   for (let i = 0; i < 5000; i++) used.next(...input(44100, i));
   used.clear();
-  for (let i = 0; i < 5000; i++) assert.deepEqual([...used.next(...input(44100, i))], [...fresh.next(...input(44100, i))]);
+  for (let i = 0; i < 5000; i++) sameSamples([...used.next(...input(44100, i))], [...fresh.next(...input(44100, i))]);
   const left = Float32Array.from({ length: 3000 }, (_, i) => input(44100, i)[0]), right = Float32Array.from({ length: 3000 }, (_, i) => input(44100, i)[1]);
   const [outL, outR] = alienProcess(k, left, right, 44100), model = new AlienSpaceshipModel(44100, k);
   for (let i = 0; i < 3000; i++) {

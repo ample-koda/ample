@@ -660,8 +660,8 @@ const GUITAR_FILES = Object.fromEntries(['e2', 'gb2', 'a2', 'c3', 'eb3', 'gb3', 
 const GUITAR_SONG = (body) => 'composition "vec" { ample 1  tempo 120  master-seed 17 }' + NL + NL
   + 'midi-clip m at 1 for 1 {' + NL + '  notes "1:0:4:48:96 1:0:4:52:96 1:0:4:55:96"' + NL + '  bars 1' + NL + '}' + NL
   + NL + 'guitar fx {' + NL + '  set recordings/guitar' + NL + '  from m.notes -> notes' + NL + body + '}' + NL + NL + 'master master {' + NL + '  from fx.audio -> audio' + NL + '}' + NL;
-// the vocoder: two recordings at 44.1 kHz of docs-site/example-assets (a passing car speaks through a synth minuet), the defaults and fewer bands with a shift
-const VOCODER_FILES = { 'recordings/voice.wav': 'docs-site/example-assets/files/passing-car.wav', 'recordings/sound.wav': 'docs-site/example-assets/files/minuet-synth.wav' };
+// the vocoder: two recordings at 44.1 kHz (the drum hits of tools/dsp-fixtures speak through the synth minuet of docs-site/example-assets), the defaults and fewer bands with a shift
+const VOCODER_FILES = { 'recordings/voice.wav': 'tools/dsp-fixtures/hits.wav', 'recordings/sound.wav': 'docs-site/example-assets/files/minuet-synth.wav' };
 const VOCODER_SONG = (body) => 'composition "vec" { ample 1  tempo 120  master-seed 17 }' + NL + NL
   + 'import-audio voice at 1 for 1 {' + NL + '  file recordings/voice.wav' + NL + '}' + NL + NL + 'import-audio sound at 1 for 1 {' + NL + '  file recordings/sound.wav' + NL + '}' + NL
   + NL + 'vocoder fx {' + NL + '  from voice.audio -> modulator' + NL + '  from sound.audio -> carrier' + NL + body + '}' + NL

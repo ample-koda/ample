@@ -18,7 +18,7 @@ test('an auto(...) curve on the cutoff opens the sound in the second bar, as the
 test('a curve on the detune: 0 equals leaving it out, a flat curve is the fixed detune, a moving one changes the sound', () => {
   const rate = 16000, notes = [{ bar: 1, beat: 0, beats: 4, pitch: 45, velocity: 100 }];
   const render = (detune) => Array.from(renderSynthNotes(notes, { wave: 'saw', ...(detune === undefined ? {} : { detune }) }, rate, 1, 2, rate * 2)[0]);
-  assert.deepEqual(render('auto(1:0, 3:0)'), render(undefined));
+  sameSamples(render('auto(1:0, 3:0)'), render(undefined));
   const fixed = render('12'), flat = render('auto(1:12, 3:12)');
   assert.ok(fixed.every((v, i) => Math.abs(v - flat[i]) < 1e-3), 'the curve adds its phase per sample: the same sound within float rounding');
   const moving = render('auto(1:0, 2:30)');

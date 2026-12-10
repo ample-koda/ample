@@ -6,6 +6,7 @@ import { createShaper } from '../voice-shaper.mjs';
 import { readSection, sectionStart } from '../sections.mjs';
 import { readSynthPatch, readSectionText } from '../voice-synth-patch.mjs';
 import { renderSynth } from '../voice-synth.mjs';
+import { sameSamples } from './sample-compare.mjs';
 
 // The shaper as a destination of the matrix (plan instrument-depth M6 and M8): shaper.drive, shaper.bias, shaper.mix.
 // The C# side is Ample.Audio.Tests.WaveshaperModTests; both read spec-tests/voice-synth/cases.json for the rendered cases.
@@ -72,6 +73,6 @@ test('a slot on the shaper mix changes the render, a slot of 0 % leaves it as wi
   const plain = render('osc 1 { wave saw }\nshaper { type soft  drive 12 dB  mix 50 % }\nlfo 1 { rate 2 Hz }');
   const zero = render('osc 1 { wave saw }\nshaper { type soft  drive 12 dB  mix 50 % }\nlfo 1 { rate 2 Hz }\nmod 1 { from lfo1  to shaper.mix  amount 0 % }');
   const moved = render('osc 1 { wave saw }\nshaper { type soft  drive 12 dB  mix 50 % }\nlfo 1 { rate 2 Hz }\nmod 1 { from lfo1  to shaper.mix  amount 50 % }');
-  assert.deepEqual(Array.from(zero), Array.from(plain));
+  sameSamples(Array.from(zero), Array.from(plain));
   assert.notDeepEqual(Array.from(moved), Array.from(plain));
 });

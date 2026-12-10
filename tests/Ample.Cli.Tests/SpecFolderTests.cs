@@ -27,7 +27,8 @@ public sealed class SpecFolderTests : IDisposable
     {
         string target = Path.Combine(folder, name);
         Directory.CreateDirectory(Path.GetDirectoryName(target)!);
-        File.Copy(Path.Combine(Repo, "release-paths.txt"), Path.Combine(Path.GetDirectoryName(target)!, "release-paths.txt"), overwrite: true);
+        string list = Path.Combine(Repo, "release-paths.txt");
+        if (File.Exists(list)) File.Copy(list, Path.Combine(Path.GetDirectoryName(target)!, "release-paths.txt"), overwrite: true);   // only the private repository has it
         foreach (string file in Directory.EnumerateFiles(Path.Combine(Repo, "spec"), "*", SearchOption.AllDirectories))
         {
             string to = Path.Combine(target, Path.GetRelativePath(Path.Combine(Repo, "spec"), file));
@@ -49,6 +50,7 @@ public sealed class SpecFolderTests : IDisposable
     [Fact]
     public void The_marker_never_names_a_file_that_release_paths_marks_private_and_the_private_file_is_the_only_extra_that_is_excused()
     {
+        if (!File.Exists(Path.Combine(Repo, "release-paths.txt"))) return;   // the public tree has no list and nothing private
         string spec = CopyOfSpec();
         string text = File.ReadAllText(Path.Combine(spec, SpecMarker.FileName));
         string[] privateFiles = [.. SpecMarker.PrivateFiles(spec)];

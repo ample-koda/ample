@@ -13,11 +13,26 @@ public sealed class DistortionCurveTests
     private static byte[] Tone() =>
         Wav.Encode([.. Enumerable.Range(0, 4 * Rate).Select(i => (short)(3000 * Math.Sin(2 * Math.PI * 220 * i / Rate)))], Rate);
 
+    // the convolution reads ir.wav of this folder (a decaying noise, the same bytes everywhere), so the test needs no installed pack
+    private static readonly Lazy<string> Project = new(() =>
+    {
+        string folder = Path.Combine(Path.GetTempPath(), "ample-distortion-curve-tests");
+        Directory.CreateDirectory(folder);
+        uint seed = 1;
+        short[] impulse = [.. Enumerable.Range(0, Rate / 4).Select(i =>
+        {
+            seed = (seed * 1103515245) + 12345;
+            return (short)(((seed >> 16) % 20000 - 10000) * Math.Exp(-i / (Rate * 0.05)));
+        })];
+        File.WriteAllBytes(Path.Combine(folder, "ir.wav"), Wav.Encode(impulse, Rate));
+        return folder;
+    });
+
     private static async Task<short[]> RenderAsync(string type, string lines)
     {
         string song = "composition \"x\" { ample 1  tempo 120  master-seed 7 }\n\n" + type + " b {\n" + lines + "}\n";
         BlockNode block = Parser.Parse(song, EngineRig.Spec).Blocks.Single(b => b.Name == "b");
-        RenderRequest request = new(block, EngineRig.Spec.Templates[type], Rate, 2 * Rate, 1, 2, new HashSet<int> { 1, 2 }, new Dictionary<string, byte[]> { ["in"] = Tone() }, 1, Path.GetTempPath());
+        RenderRequest request = new(block, EngineRig.Spec.Templates[type], Rate, 2 * Rate, 1, 2, new HashSet<int> { 1, 2 }, new Dictionary<string, byte[]> { ["in"] = Tone() }, 1, Project.Value);
         IReadOnlyList<RenderOutput> outputs = await BuiltInRenderers.All.Single(r => r.BlockType == type).RenderAsync(request, CancellationToken.None);
         return ChannelAudio.Decode(outputs.First(o => o.Role == "out").Data).Buffer.Left;
     }
@@ -48,9 +63,9 @@ public sealed class DistortionCurveTests
     [Fact]
     public async Task A_curve_on_the_mix_of_a_convolution_blends_dry_to_wet()
     {
-        short[] dry = await RenderAsync("convolution", "  ir room\n  mix 0\n");
-        short[] wet = await RenderAsync("convolution", "  ir room\n  mix 100\n");
-        short[] curved = await RenderAsync("convolution", "  ir room\n  mix auto(1:0, 3:100)\n");
+        short[] dry = await RenderAsync("convolution", "  file \"ir.wav\"\n  mix 0\n");
+        short[] wet = await RenderAsync("convolution", "  file \"ir.wav\"\n  mix 100\n");
+        short[] curved = await RenderAsync("convolution", "  file \"ir.wav\"\n  mix auto(1:0, 3:100)\n");
         double Diff(short[] x, short[] y, int from) => Enumerable.Range(from, 1000).Sum(i => Math.Abs(x[i] - y[i])) / (double)Math.Max(1, Enumerable.Range(from, 1000).Sum(i => Math.Abs(y[i])));
         Assert.True(Diff(dry, wet, 5000) > 0.2, "dry and wet differ");
         Assert.True(Diff(curved, dry, 500) < 0.1, "dry at the start");

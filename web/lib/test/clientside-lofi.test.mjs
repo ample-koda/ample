@@ -7,6 +7,7 @@ import { readFileSync } from 'node:fs';
 import { LofiCore, knobDefaults } from '../lofi-core.mjs';
 import { signal, hash } from './clientside-saturation.test.mjs';
 import { lofiAudio, lofiPatch } from '../clientside-lofi.mjs';
+import { sameSamples } from './sample-compare.mjs';
 
 const knobsOf = (model, text) => (text === '' ? knobDefaults(model) : text.split(' ').map(Number));
 function run(model, rate, knobs) {
@@ -154,6 +155,6 @@ test('lofiAudio runs the core on each channel and leaves a mono source mono', as
   }
   const mono = await lofiAudio({ sampleRate: 44100, channels: [l] }, params, undefined, { specs });
   assert.equal(mono.channels.length, 1);
-  assert.deepEqual(Array.from(mono.channels[0]), Array.from(out.channels[0]));
+  sameSamples(Array.from(mono.channels[0]), Array.from(out.channels[0]));
   assert.equal(await lofiAudio(input, { ...params, enabled: 'off' }, undefined, { specs }), input);
 });

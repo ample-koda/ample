@@ -6,6 +6,7 @@ import { tapeAudio } from '../clientside-tape.mjs';
 import { TapeStage } from '../tape-core.mjs';
 import { LIVE_PARAMETERS } from '../live-parameters.mjs';
 import { CHAIN_EFFECTS } from '../live-chain-model.mjs';
+import { sameSamples } from './sample-compare.mjs';
 
 let Processor;
 globalThis.AudioWorkletProcessor = class { constructor() { this.port = {}; } };
@@ -31,8 +32,8 @@ test('the worklet plays the samples of the offline render, also with dust', asyn
   for (const params of [{}, { input: '90 %', flutter: '80 %', dust: '40 %', bias: '20 %' }]) {
     const offline = await tapeAudio({ sampleRate: 44100, channels: [left, right] }, params);
     const [l, r] = played({ params }, left, right);
-    assert.deepEqual(l, offline.channels[0]);
-    assert.deepEqual(r, offline.channels[1]);
+    sameSamples(l, offline.channels[0]);
+    sameSamples(r, offline.channels[1]);
   }
 });
 

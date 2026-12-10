@@ -58,4 +58,4 @@ Press **Play**. The master block plays from the start. You can also press the sm
 
 > **Tip** The space bar plays and stops. Ctrl+B builds.
 
-Next: how the song is counted, in Bars and time.
+Next: how the song is counted, in [Bars and time](bars-and-time).

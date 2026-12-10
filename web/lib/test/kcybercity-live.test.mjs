@@ -8,6 +8,7 @@ import { KCyberCityModel, KCYBERCITY_DEFAULTS } from '../clientside-reverb-kcybe
 import { liveKCyberCity, reverbWithSections } from '../clientside-reverb-two.mjs';
 import { sectionsOfText } from '../effect-sections.mjs';
 import { chainNodes, planChain } from '../live-chain-model.mjs';
+import { sameSamples } from './sample-compare.mjs';
 
 let Processor;
 globalThis.AudioWorkletProcessor = class { constructor() { this.port = {}; } };
@@ -95,7 +96,7 @@ test('the worklet gives the samples of the model, a turn keeps the tail and a wo
   const plain = played(before, left, right);
   for (let i = 0; i < left.length; i++) assert.equal(plain[0][i], Math.fround(Math.max(-1, Math.min(1, model.next(left[i], right[i])[0]))));
   const at = 50, cut = at * 128, turned = played(before, left, right, at, after);
-  assert.deepEqual(turned[0].subarray(0, cut), plain[0].subarray(0, cut));
+  sameSamples(turned[0].subarray(0, cut), plain[0].subarray(0, cut));
   assert.notDeepEqual(turned[0].subarray(cut, cut + 2000), plain[0].subarray(cut, cut + 2000), 'the turn is not heard');
   const fresh = new KCyberCityModel();
   fresh.set(0.9, 0.5, 0.8, 44100);

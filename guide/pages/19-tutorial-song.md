@@ -36,7 +36,7 @@ ample new rooftop-light
 
 The choir needs no files: it uses the General MIDI sound font that AMPLE can install (`node tools/fetch-gm-soundfont.mjs --download`), which a block reaches with `file pack:musescore-general`.
 
-> **Tip** In the **Project** tab you can add the folders with a drag and drop, or look at Files and the project panel.
+> **Tip** In the **Project** tab you can add the folders with a drag and drop, or look at [Files and the project panel](files).
 
 The tempo and the master seed go in the first line of the song, the project line:
 
@@ -57,7 +57,7 @@ sequencer band at 1 for 40 {
 
 ![[shot:tut-code-band|The first part of the song text: the sequencer block with its five lanes, and the start of the drum chain.]]
 
-Press **Open the sequencer**. This is where the band is made. Read The sequencer if the workspace is new to you.
+Press **Open the sequencer**. This is where the band is made. Read [The sequencer](sequencer) if the workspace is new to you.
 
 > **Tip** Lines that start with `#` in the sequence file are comments, notes for yourself. The workspace keeps them above the line they belong to, so you can explain a pattern in the file and keep editing it with the mouse. The `band.seq` of this song has one above every pattern.
 
@@ -250,6 +250,6 @@ Useful ways of listening:
 - **Swap the drum kit**: point the `kit` of the channels at another sample folder. The song is built again with it.
 - **Replace the choir by guitars**: take the two `gm` blocks out and put two `guitar` blocks in their place, reading the same notes. A guitar block builds a chord from the first two notes of a bar, so give it the root and the third of each chord. This makes a completely different song from the same arrangement.
 - **Change the key**: change the chords of the patterns and the pitches of the choir notes. Move everything three semitones up and the song is in C minor.
-- **Save the band as a bundle** (see Library bundles) and place it in another song.
+- **Save the band as a bundle** (see [Library bundles](bundles)) and place it in another song.
 
-Next: read the text of the song from top to bottom. The complete song is in `docs/examples/24-tutorial-song`, and every line of it is explained on this page. When a word is new, hover over it for its meaning or open the dictionary.
+Next: read the text of the song from top to bottom. The complete song is in `docs/examples/24-tutorial-song`, and every line of it is explained on this page. When a word is new, hover over it for its meaning or open the [dictionary](glossary).

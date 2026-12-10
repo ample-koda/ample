@@ -65,4 +65,4 @@ A sequence normally lives in a file of its own (`sequences/band.ampleseq`). You 
 
 Press **Apply and back** to write the file and return, or **Undo and back** to throw away what you changed in the workspace.
 
-Next: reuse your best ideas in other songs, in Library bundles.
+Next: reuse your best ideas in other songs, in [Library bundles](bundles).

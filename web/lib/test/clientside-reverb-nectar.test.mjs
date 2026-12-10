@@ -150,7 +150,7 @@ test('reverb nectar: without a rate or a depth the lines stand still bit for bit
     assert.deepEqual(nectarWet({ ...song, modulationRate: 0.7 }, x, rate, right, 12345), still);
     assert.deepEqual(nectarWet({ ...song, modulationDepth: 1.2 }, x, rate, right, 12345), still);
     const moving = nectarWet({ ...song, modulationRate: 0.7, modulationDepth: 1.2 }, x, rate, right);
-    assert.deepEqual(moving.subarray(0, rate / 50), still.subarray(0, rate / 50));
+    sameSamples(moving.subarray(0, rate / 50), still.subarray(0, rate / 50));
     assert.notDeepEqual(moving, still);
     // the phase runs on the song clock: another origin moves other lines
     assert.notDeepEqual(nectarWet({ ...song, modulationRate: 0.7, modulationDepth: 1.2 }, x, rate, right, 12345), moving);

@@ -6,6 +6,7 @@ import { alienProcess } from '../clientside-reverb-alien.mjs';
 import { liveFreeverb } from '../clientside-reverb-two.mjs';
 import { sectionsOfText } from '../effect-sections.mjs';
 import { chainNodes, planChain } from '../live-chain-model.mjs';
+import { sameSamples, sameChannels } from './sample-compare.mjs';
 
 let Processor;
 globalThis.AudioWorkletProcessor = class { constructor() { this.port = {}; } };
@@ -39,7 +40,7 @@ test('the worklet gives the samples of the offline render, bit for bit', () => {
   const left = noise(20000, 7919), right = noise(20000, 104729);
   for (const text of ['  room { model alien-spaceship }\n', '  room { model alien-spaceship }\n  alien-spaceship { regen 0.9  derez 0.4  filter 0.7  position 0.9  wet 0.8 }\n']) {
     const options = live(text);
-    assert.deepEqual(played({ knobs: options.alien }, left, right), render(options.alien, left, right), text);
+    sameChannels(played({ knobs: options.alien }, left, right), render(options.alien, left, right), text);
   }
 });
 
@@ -48,7 +49,7 @@ test('a knob turn keeps the tail, and a woken room is empty', () => {
   const knobs = live('  room { model alien-spaceship }\n').alien, turned = { ...knobs, regen: 0.9 };
   const [l] = played({ knobs }, left, right, 40, { knobs: turned });
   const [plain] = played({ knobs }, left, right);
-  assert.deepEqual(l.subarray(0, 40 * 128), plain.subarray(0, 40 * 128));
+  sameSamples(l.subarray(0, 40 * 128), plain.subarray(0, 40 * 128));
   assert.notDeepEqual(l.subarray(40 * 128), plain.subarray(40 * 128));
   assert.ok(l.subarray(40 * 128, 41 * 128).some((v) => v !== 0));   // the tail goes on through the turn
   const [woken] = played({ knobs }, left, right, 30, { suspended: true });

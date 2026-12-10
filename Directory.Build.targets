@@ -1,0 +1,22 @@
+<Project>
+  <!-- A dev build gets the same layout as an install: spec/, docs/, web/, plugins/ and content/ next to every program and test dll. The program reads them there; nothing is searched for. -->
+  <PropertyGroup>
+    <AppFolderExclude>**/node_modules/**;**/.git/**;**/*.log</AppFolderExclude>
+  </PropertyGroup>
+  <Target Name="CopyAppFolders" AfterTargets="Build" Condition="'$(OutputType)' == 'Exe' Or '$(OutputType)' == 'WinExe' Or '$(IsTestProject)' == 'true'">
+    <ItemGroup>
+      <AppSpecFile Include="$(MSBuildThisFileDirectory)spec/**" Exclude="$(AppFolderExclude)" />
+      <AppDocsFile Include="$(MSBuildThisFileDirectory)docs/**" Exclude="$(AppFolderExclude)" />
+      <AppWebFile Include="$(MSBuildThisFileDirectory)web/**" Exclude="$(AppFolderExclude)" />
+      <AppPluginsFile Include="$(MSBuildThisFileDirectory)plugins/**" Exclude="$(AppFolderExclude)" />
+      <AppContentFile Include="$(MSBuildThisFileDirectory)content/**" Exclude="$(AppFolderExclude)" />
+    </ItemGroup>
+    <!-- release-paths.txt next to spec/: the spec marker leaves out the files it marks private (spec/templates/plugin-instrument.json), and the check reads the same list. -->
+    <Copy SourceFiles="$(MSBuildThisFileDirectory)release-paths.txt" DestinationFolder="$(OutDir)" SkipUnchangedFiles="true" Condition="Exists('$(MSBuildThisFileDirectory)release-paths.txt')" />
+    <Copy SourceFiles="@(AppSpecFile)" DestinationFiles="@(AppSpecFile->'$(OutDir)spec/%(RecursiveDir)%(Filename)%(Extension)')" SkipUnchangedFiles="true" />
+    <Copy SourceFiles="@(AppDocsFile)" DestinationFiles="@(AppDocsFile->'$(OutDir)docs/%(RecursiveDir)%(Filename)%(Extension)')" SkipUnchangedFiles="true" />
+    <Copy SourceFiles="@(AppWebFile)" DestinationFiles="@(AppWebFile->'$(OutDir)web/%(RecursiveDir)%(Filename)%(Extension)')" SkipUnchangedFiles="true" />
+    <Copy SourceFiles="@(AppPluginsFile)" DestinationFiles="@(AppPluginsFile->'$(OutDir)plugins/%(RecursiveDir)%(Filename)%(Extension)')" SkipUnchangedFiles="true" />
+    <Copy SourceFiles="@(AppContentFile)" DestinationFiles="@(AppContentFile->'$(OutDir)content/%(RecursiveDir)%(Filename)%(Extension)')" SkipUnchangedFiles="true" />
+  </Target>
+</Project>

@@ -4,6 +4,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { SaturationCore, knobDefaults, exactPow } from '../saturation-core.mjs';
+import { sameSamples } from './sample-compare.mjs';
 
 export const FRAMES = 40000;
 
@@ -262,6 +263,6 @@ test('saturationAudio runs the core on each channel and leaves a mono source mon
   }
   const mono = await saturationAudio({ sampleRate: 44100, channels: [l] }, params, undefined, { specs });
   assert.equal(mono.channels.length, 1);
-  assert.deepEqual(Array.from(mono.channels[0]), Array.from(out.channels[0]));
+  sameSamples(Array.from(mono.channels[0]), Array.from(out.channels[0]));
   assert.equal(await saturationAudio(input, { ...params, enabled: 'off' }, undefined, { specs }), input);
 });

@@ -109,7 +109,8 @@ export const OFFLINE_LIMITS_DB = {
   galactic: -213.1, 'galactic~small-dark': -218.7,   // measured -216.1 and -221.7, +3 (batch 24)
   basskit: -230.8, 'basskit~inverted': -229.5,   // measured -233.8 and -232.5 dB, +3
   orbitkick: -225.5, 'orbitkick~brief': -229.5,   // measured -228.5 and -232.5 dB, +3
-  talkbox: -66.5, 'talkbox~options': -79.3, 'talkbox~swap': -62.5, 'talkbox~limit': -63.2,   // measured -69.5, -82.3, -65.5, -66.2, +3 (batch 24)
+  // the voice of the talkbox and vocoder vectors is tools/dsp-fixtures/hits.wav (passing-car.wav stays private): talkbox~options measured -59.8, +3
+  talkbox: -66.5, 'talkbox~options': -56.8, 'talkbox~swap': -62.5, 'talkbox~limit': -63.2,   // measured -69.5, -82.3, -65.5, -66.2, +3 (batch 24)
   bitcrusher: -150, 'bitcrusher~crushed': -150, bass: -237.1, 'bass~gain': -231.1,   // measured -240.1 and -234.1 dB, + 3 (batch 4, 2026-12-08)
   guitar: -53.7, 'guitar~power': -49.5,   // measured -56.7 and -52.5 dB, + 3 (batch 3, 2026-12-08)
   'guitar~gain-curve': -53.3,   // measured -56.3 dB, + 3 (batch 4, 2026-12-08)

@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { freeverbProcess, freeverbCoefficients, freeverbLength } from '../clientside-reverb-freeverb.mjs';
 import { processReverbBuffer } from '../clientside-reverb.mjs';
+import { sameSamples } from './sample-compare.mjs';
 
 const rate = 44100;
 
@@ -65,8 +66,8 @@ test('reverb freeverb block: the model with the defaults of the template, a mono
   for (let i = 0; i < 2000; i++) x[i] = ((((i * 7919) % 2001) - 1000) * 10) / 32768;
   const [l, r] = block('  room { model freeverb }', [x]);
   const [el, er] = freeverbProcess({ roomSize: 0.5, damping: 0.5, width: 1, wet: 0.333, dry: 0.5, freeze: 'off' }, x, x, rate);
-  assert.deepEqual([...l], [...el]);
-  assert.deepEqual([...r], [...er]);
+  sameSamples([...l], [...el]);
+  sameSamples([...r], [...er]);
   assert.notDeepEqual([...l.slice(2000, 4000)], [...r.slice(2000, 4000)]);
   assert.throws(() => block('  room { model freeverb }' + NL + '  freeverb { room-size 2 }', [x]), /room-size 2 is outside 0 to 1/);
 });
