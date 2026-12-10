@@ -69,7 +69,13 @@ const changed = blocks.filter((b) => old.spec[b.id] && old.spec[b.id] !== man.sp
 const added = blocks.filter((b) => !old.spec[b.id]).map((b) => b.id), gone = Object.keys(old.spec).filter((id) => !man.spec[id]);
 const cchanged = Object.keys(man.content).filter((k) => old.content[k] !== man.content[k]);
 const noPv = learn.flatMap((l) => l.pages).filter((p) => !p.previews).map((p) => p.file);
-const stubs = learn.flatMap((l) => l.pages).filter((p) => p.body.replace(/<[^>]+>/g, '').replace(/[<>]/g, '').length < 120).map((p) => p.file);
+/* characters outside <...> */
+const textLength = (h) => {
+  let n = 0, tag = false;
+  for (const c of h) { if (c === '<') tag = true; else if (c === '>' && tag) tag = false; else if (!tag) n++; }
+  return n;
+};
+const stubs = learn.flatMap((l) => l.pages).filter((p) => textLength(p.body) < 120).map((p) => p.file);
 const summary = `spec blocks: ${blocks.length} (new ${added.length}, changed ${changed.length}, removed ${gone.length}) | music pages: ${music.flatMap((l) => l.pages).length} | learn pages: ${learn.flatMap((l) => l.pages).length} (changed ${cchanged.length}, thin ${stubs.length}, without preview ${noPv.length})`;
 console.log(summary); if (added.length) console.log('new blocks:', added.join(' ')); if (changed.length) console.log('changed blocks:', changed.join(' ')); if (gone.length) console.log('removed blocks:', gone.join(' '));
 if (stubs.length) console.log('thin pages (write more):', stubs.join(' '));
