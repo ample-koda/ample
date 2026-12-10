@@ -318,9 +318,14 @@ public static class AmpleServer
             app.MapGet("/guide", (HttpContext c) => c.Request.Path.Value!.EndsWith('/') ? ServeGuide("index.html") : Results.Redirect("/guide/"));
             IResult ServeGuide(string? path)
             {
-                string full = Path.GetFullPath(Path.Combine(guideRoot, string.IsNullOrEmpty(path) ? "index.html" : path.Replace('/', Path.DirectorySeparatorChar)));
-                if (!full.StartsWith(guideRoot + Path.DirectorySeparatorChar, StringComparison.Ordinal)) return Results.NotFound();   // the full path stays under the guide folder, checked before the file is touched
-                if (!File.Exists(full)) return Results.NotFound();
+                // the file is picked from the files of the guide folder by its relative name: the request text is only compared, it never becomes a path
+                string wanted = string.IsNullOrEmpty(path) ? "index.html" : path;
+                StringComparison same = OperatingSystem.IsWindows() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal;
+                string? full = Directory.Exists(guideRoot)
+                    ? Directory.EnumerateFiles(guideRoot, "*", SearchOption.AllDirectories)
+                        .FirstOrDefault(f => Path.GetRelativePath(guideRoot, f).Replace(Path.DirectorySeparatorChar, '/').Equals(wanted, same))
+                    : null;
+                if (full is null) return Results.NotFound();
                 return Results.File(full, guideTypes.TryGetContentType(full, out string? type) ? type : "application/octet-stream");
             }
 

@@ -20721,7 +20721,7 @@ ample lsp                                                          language serv
     hits.forEach(function (h) {
       var hit = document.createElement('div'), link = document.createElement('a'), section = document.createElement('small'), snippet = document.createElement('span');
       hit.className = 'hit';
-      link.href = '#' + h.e.id;
+      link.href = '#' + encodeURIComponent(h.e.id);
       link.textContent = h.e.title;
       section.textContent = h.e.section;
       var raw = h.first >= 0 ? h.e.text.substr(Math.max(0, h.first - 60), 180) : '';

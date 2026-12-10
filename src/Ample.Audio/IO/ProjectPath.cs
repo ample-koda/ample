@@ -190,9 +190,8 @@ public static class ProjectPath
         int links = 0;
         while (parts.Count > 0)
         {
-            string next = Path.Combine(current, parts[0]);
+            string next = Path.Combine(current, Path.GetFileName(parts[0]));   // one name at a time: a part is a single file name, never a path
             parts.RemoveAt(0);
-            // codeql[cs/path-injection] this walk only reads whether each part of a path is a link, to find where a path really ends; the callers (LinkWalk, EngineFiles, the project routes) check the result against the project root
             FileSystemInfo info = Directory.Exists(next) ? new DirectoryInfo(next) : new FileInfo(next);
             string? target = info.Exists ? info.LinkTarget : null;
             if (target is null)

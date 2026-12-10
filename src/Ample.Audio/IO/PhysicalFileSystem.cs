@@ -106,7 +106,6 @@ public sealed class PhysicalFileSystem : IFileSystem
     /// <inheritdoc />
     public string? GetLinkTarget(string path)
     {
-        // codeql[cs/path-injection] this is the file system layer: it reads the link state of exactly the path its caller gives; every caller is a path check of the project (ProjectPath.Resolve, LinkWalk) that has already kept the path inside its root
         FileSystemInfo info = Directory.Exists(path) ? new DirectoryInfo(path) : new FileInfo(path);
         // where the link really ends: a link in a folder on the way to its target is followed too (ProjectPath.Physical)
         return info.LinkTarget is null ? null : ProjectPath.Physical(path);

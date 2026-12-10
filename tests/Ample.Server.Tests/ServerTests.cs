@@ -541,6 +541,17 @@ public sealed class ServerTests : IAsyncLifetime, IDisposable
         Assert.Contains("id=\"cv\"", index, StringComparison.Ordinal);
     }
 
+    [RepoFact("docs/guide/index.html")]
+    public async Task The_guide_serves_its_own_pages_and_nothing_outside_its_folder()
+    {
+        Assert.Equal(HttpStatusCode.OK, (await http.GetAsync("/guide/", CancellationToken.None)).StatusCode);
+        Assert.Equal(HttpStatusCode.OK, (await http.GetAsync("/guide/bars-and-time.html", CancellationToken.None)).StatusCode);
+        foreach (string bad in new[] { "/guide/../help/help.html", "/guide/%2e%2e/help/help.html", "/guide/..%2fhelp%2fhelp.html", "/guide/nothing.html", "/guide/%2fetc%2fpasswd" })
+        {
+            Assert.Equal(HttpStatusCode.NotFound, (await http.GetAsync(bad, CancellationToken.None)).StatusCode);
+        }
+    }
+
     [Fact]
     public async Task A_dangerous_act_cannot_be_confirmed_without_a_dry_run()
     {
