@@ -238,7 +238,7 @@ function letsGo(summary, groups, onClick, onHover) {
  * being looked at (a page, or the pointer over a group), and onHear(on) that the pointer is on something that may be heard.
  */
 export function draftBubble({ summary, note, checked = false, canPreview = false, onToggle, onFocus = null, onHear = null, more = '', diff = '', applyNow = false }, onPick, onClose) {
-  const mark = { add: '+', link: '→', change: '~', remove: '−' };
+  const mark = { add: '+', link: '→', change: '~', remove: '-' };
   const switches = summary.some((c) => c.hunk !== undefined) && onToggle;
   const groups = groupChanges(summary);
   const root = el('div', { className: 'chgs' });

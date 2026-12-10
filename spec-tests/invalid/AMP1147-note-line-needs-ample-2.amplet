@@ -1,0 +1,6 @@
+composition "demo" { ample 1  tempo 92  master-seed 1 }
+midi-clip lead {
+  notes {
+    note A2  at 1:0  len 1  vel 100
+  }
+}

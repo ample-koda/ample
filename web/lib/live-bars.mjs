@@ -1,11 +1,11 @@
 /** The live preview renders at most 90% of the 128 MiB working-set net of the offline renderers; the worst voice (the synth: 12 bytes per frame and channel, 2 channels) sets the bar cap. */
 export const LIVE_BYTES = 128 * 1024 * 1024 * 0.9, LIVE_BYTES_PER_FRAME = 24;
-/** The bars the live chain plays: all of the song, or the bars that fit (at least 1). */
+/** The bars the Fuse chain plays: all of the song, or the bars that fit (at least 1). */
 export function fitLiveBars(songBars, samplesPerBar) {
   return Math.min(songBars, Math.max(1, Math.floor(LIVE_BYTES / LIVE_BYTES_PER_FRAME / samplesPerBar)));
 }
 /**
- * The first bar (1-based) of the window of `liveBars` bars that the live chain renders when the song is longer than that: `wanted` (the loop range start the user set on the chain bar),
+ * The first bar (1-based) of the window of `liveBars` bars that the Fuse chain renders when the song is longer than that: `wanted` (the loop range start the user set on the chain bar),
  * kept inside the song so the window is always full. A song that fits entirely has no window: 1.
  */
 export function windowStart(songBars, liveBars, wanted = 1) {

@@ -1,3 +1,5 @@
+import { unitNumber } from './unit-values.mjs';
+import { curvePerSample } from './curve-reader.mjs';
 const DEFAULT_PATTERN = 'x.x.b...x.x.r...';
 
 export function scratchWorkingSetBytes(frames, channels) {
@@ -5,8 +7,11 @@ export function scratchWorkingSetBytes(frames, channels) {
 }
 
 export function processScratchBuffer(inputChannels, params, sampleRate, samplesPerBar, firstBar, signal) {
-  const groups = parseGroups(params.pattern), bars = parseBars(params.bars), depth = Math.trunc(clamp(Number.parseFloat(params.depth ?? 120) || 120, 10, 600) * sampleRate / 1000);
+  const groups = parseGroups(params.pattern), bars = parseBars(params.bars), depthFixed = Math.trunc(clamp(unitNumber(params.depth ?? 120, 'ms', 120) || 120, 10, 600) * sampleRate / 1000);
   const mix = clamp(Number.parseFloat(params.mix ?? 100) || 0, 0, 100);
+  // curves on mix (percent, per sample) and depth (ms, read at the start of each step)
+  const frames0 = inputChannels[0]?.length ?? 0;
+  const mixCurve = curvePerSample(params.mix, samplesPerBar, sampleRate, firstBar, frames0, 0, 100), depthCurve = curvePerSample(params.depth, samplesPerBar, sampleRate, firstBar, frames0, 10, 600);
   return inputChannels.map((input) => {
     const frames = input.length, source = new Int32Array(frames), output = new Float32Array(frames);
     for (let i = 0; i < frames; i++) { if ((i & 0xFFFF) === 0) signal?.throwIfAborted(); source[i] = inputPcm(input[i]); output[i] = source[i] / 32768; }
@@ -21,6 +26,7 @@ export function processScratchBuffer(inputChannels, params, sampleRate, samplesP
         const start = barOffset * samplesPerBar + Math.floor(step * samplesPerBar / steps), end = barOffset * samplesPerBar + Math.floor((step + 1) * samplesPerBar / steps), length = end - start, half = Math.max(1, Math.floor(length / 2));
         const previous = grid[(step - 1 + grid.length) % grid.length], next = grid[(step + 1) % grid.length];
         const rampIn = step === 0 || !'xcbfr-'.includes(previous), rampOut = step === steps - 1 || !'xcbfr-'.includes(next);
+        const depth = depthCurve ? Math.trunc(Math.round(depthCurve[Math.min(start, frames0 - 1)] * 100) * sampleRate / 100000) : depthFixed;
         for (let i = 0; i < length && start + i < frames; i++) {
           if ((i & 0xFFFF) === 0) signal?.throwIfAborted();
           const triangle = i < half ? Math.trunc(depth * 256 * i / half) : Math.trunc(depth * 256 * (length - i) / Math.max(1, length - half));
@@ -31,7 +37,8 @@ export function processScratchBuffer(inputChannels, params, sampleRate, samplesP
           const scratched = open ? Math.floor(Math.floor((a * (256 - fraction) + b * fraction) / 256) * amount / 256) : 0;
           const ramp = Math.min(256, Math.floor(Math.min(rampIn ? i : edge, rampOut ? length - 1 - i : edge) * 256 / edge));
           const wet = Math.floor((scratched * ramp + source[start + i] * (256 - ramp)) / 256);
-          output[start + i] = clipPcm(Math.trunc((wet * mix + source[start + i] * (100 - mix)) / 100)) / 32768;
+          const mixNow = mixCurve ? Math.round(mixCurve[start + i] * 100) / 100 : mix;
+          output[start + i] = clipPcm(Math.trunc((wet * mixNow + source[start + i] * (100 - mixNow)) / 100)) / 32768;
         }
       }
     }

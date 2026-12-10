@@ -12,7 +12,9 @@ import { withoutSilenced } from '../lib/ignore-comments.mjs';
 import { blankBlocks, docDiagnostics, docMarkdown, docsOf, hoverText } from '../lib/doc-comments.mjs';
 import { NOTE_BUILTINS } from '../lib/note-catalog.mjs';
 import { variableHover, variableSpots } from '../lib/variable-types.mjs';
-import { docTipShown, hideDocTip, showDocTip } from './doc-tip.js';
+import { docTipShown, hideDocTip, hideDocTipSoon, showDocTip } from './doc-tip.js';
+import { valueAudition } from './value-audition.js';
+import { placePopup } from './value-details.js';
 import { evaluate, seedSites, stableNameOf } from '../lib/note-pipeline.mjs';
 import { api } from './api.js';
 import { FORMAT_STALE_MESSAGE, formatStillApplies } from '../lib/source-guards.mjs';
@@ -22,7 +24,8 @@ import { LspClient } from './lsp.js';
 import { registerView, setView, V } from './views.js';
 import { focusNode, showConnectionContextMenu } from './canvas.js';
 import { linkAt, linksIn } from '../lib/source-links.js';
-import { hasValidInlineNotesAt, openMidiNotesAtLine } from './midi-editors.js';
+import { openMidiNotesAtLine } from './midi-editors.js';
+import { inlineNoteLines } from '../lib/inline-midi-notes.mjs';
 import { applyDrop, dropTargets, nearestTarget } from '../lib/drop-targets.mjs';
 import { formatValue, kindById, kindOf } from '../lib/file-kinds.mjs';
 import { UPLOAD_FOLDER, draggedFile, outsideDragKind } from './dragfile.js';
@@ -40,6 +43,8 @@ import { consumeRecoveryAcceptance } from '../lib/work-state.mjs';
 import { recentFilePaths, rememberRecentFile } from './recent-files.js';
 import { diffHunks, diffStats, lineDiff } from './diff.js';
 import { barBeats } from '../lib/meter.mjs';
+import { instrumentOf, valueDetails } from '../lib/value-hover.mjs';
+import { songVersion } from '../lib/drum-grid.mjs';
 
 const SE = { file: null, textFile: null, shownFor: null, text: '', orig: '', edit: true, diags: [], lsp: null, files: [], ctrl: false, comp: null, timer: 0, loadedFor: '', fontSize: 12 };
 let sourceParseTimer = 0, sourceParseSeq = 0;
@@ -68,9 +73,33 @@ function hideKeyboardForMenu() {
   host.addEventListener('pointerdown', () => content.setAttribute('inputmode', 'text'), { once: true, capture: true });
 }
 
+/** The code actions of the language server at a place, about the text as it is now (a change that waits is sent first). */
+async function noteCodeActions(line, character) {
+  const ta = $('#se-ta');
+  if (!ta || !SE.lsp || !isSong()) return [];
+  if (SE.timer) { clearTimeout(SE.timer); SE.timer = 0; }
+  if (SE.sentText !== ta.value) { SE.sentText = ta.value; await SE.lsp.change(ta.value); }
+  const range = { start: { line, character }, end: { line, character } };
+  return (await SE.lsp.ask('textDocument/codeAction', { range, context: { diagnostics: [] } })) || [];
+}
+
+/** The quick actions at a point of the editor, as the first section of its menu. */
+async function quickMenuItems(x, y) {
+  const ta = $('#se-ta');
+  const at = ta?.posAt?.(x, y);
+  if (!SE.noteView || at == null) return [];
+  const before = ta.value.slice(0, at).split('\n');
+  const items = await SE.noteView.quickItems(before.length - 1, before[before.length - 1].length);
+  const listed = items.length ? items.map((q) => ({ label: q.label, fn: q.run })) : [{ head: 'No quick actions' }];
+  return [{ head: 'Quick actions' }, ...listed, '-'];
+}
+
 async function openEditorMenu(x, y) {
   const ta = $('#se-ta');
   if (!ta) return;
+  const quick = await quickMenuItems(x, y).catch(() => []);
+  const at = ta.posAt?.(x, y), row = at == null ? null : ta.coordsAt?.(at);
+  if (row) y = Math.max(y, row.bottom + 2);   // the menu opens under the line, never over it
   hideErrTip();   // the tooltip of an error must not lie over the menu
   const start = ta.selectionStart, end = ta.selectionEnd, has = start !== end, locked = readOnly(), snap = editorSelection();
   const selectionText = snap ? lines(ta.value).slice(snap.from - 1, snap.to).join('\n') : '';
@@ -80,6 +109,7 @@ async function openEditorMenu(x, y) {
   void ai.aiStatus(true).catch(() => {});
   hideKeyboardForMenu();
   showMenu(x, y, [
+    ...quick,
     has ? { label: 'Ask Koda about this', fn: () => import('./koda.js').then((m) => m.ask(m.codeSubject(ta.value, start, end))) } : null,
     // the menu works on the text of the editor itself (the textarea is a hidden stand-in of CodeMirror: the browser's cut, copy and insertText commands depend on its own selection)
     has && !locked ? { label: 'Cut', fn: async () => { back(); try { await navigator.clipboard.writeText(ta.value.slice(start, end)); ta.setRangeText('', start, end, 'end'); ta.oninput(); } catch { toast('The browser did not allow writing the clipboard: use Ctrl+X.'); } } } : { head: 'Cut' },
@@ -364,7 +394,7 @@ export function showRecoveryDiff(path, savedText, draftText, when, kind) {
       const diff = lineDiff(savedT, draftT), stats = diffStats(diff);
       toolbarName.textContent = shownPath;
       headInfo.textContent = `${shownPath} · last saved ${new Blob([savedT]).size.toLocaleString()} bytes / ${count(savedT)} lines · recovered ${new Blob([draftT]).size.toLocaleString()} bytes / ${count(draftT)} lines${shownWhen ? ` · draft from ${shownWhen}` : ''}`;
-      headStats.textContent = `Changes: +${stats.added} lines, −${stats.removed} lines`;
+      headStats.textContent = `Changes: +${stats.added} lines, -${stats.removed} lines`;
       savedCode.replaceChildren(); recoveredCode.replaceChildren(); unifiedCode.replaceChildren();
       for (const hunk of diffHunks(diff, 3)) for (const line of hunk.lines) {
         savedCode.append(row('saved', line)); recoveredCode.append(row('recovered', line));
@@ -506,7 +536,16 @@ async function build() {
     const codeMirror = await import('../vendor/codemirror-ample.js');
     const made = codeMirror.createAmpleEditor(cmHost, ta, SE.text);
     const { installTouchMenu, installKeyboardGuard } = await import('./editor-touch-menu.js');
-    if (made?.view) { installTouchMenu(made.view); installKeyboardGuard(made.view, closeComp); }   // a long press on a phone: copy, cut, paste, select all; selecting text brings no keyboard and closes the suggestions
+    // a long press on a phone: copy, cut, paste, select all; selecting text brings no keyboard and closes the suggestions
+    if (made?.view) { installTouchMenu(made.view); installKeyboardGuard(made.view, closeComp); }
+    // notes: hints, folds, the controls in the gutter and the quick actions (Alt+Enter, Ctrl+.), with the code actions of the language server
+    const { attachNoteView } = await import('./note-view.js');
+    SE.noteView = attachNoteView(ta, {
+      text: () => ta.value,
+      codeActions: noteCodeActions,
+      apply: (action) => applyEdits(Object.values(action.edit.changes).flat()),
+      readOnly: () => readOnly() || !SE.edit,
+    });
   } finally { editorMade(); }
   connectEditor({
     setMarks: setPlaybackMarks, text: () => ($('#se-ta') ? $('#se-ta').value : SE.text),
@@ -516,8 +555,12 @@ async function build() {
   ta.onselectionchange = syncSourceCursor;
   ta.onscroll = () => { gut.scrollTop = ta.scrollTop; hl.scrollTop = ta.scrollTop; hl.scrollLeft = ta.scrollLeft; lk.scrollTop = ta.scrollTop; lk.scrollLeft = ta.scrollLeft; ghost.scrollTop = ta.scrollTop; ghost.scrollLeft = ta.scrollLeft; };
   ta.onclick = async (e) => { if (e.ctrlKey || e.metaKey) { e.preventDefault(); await ctrlClick(); } else closeComp(); };
-  ta.onmousemove = async (e) => { if (!(e.ctrlKey || e.metaKey) || !isSong()) { $('#se-tip').style.display = 'none'; ta.style.cursor = ''; return; } const t = await hoverAt(e); const tip = $('#se-tip'); ta.style.cursor = t ? 'pointer' : ''; if (t) { tip.textContent = t; tip.style.display = 'block'; tip.style.left = `${e.clientX + 14}px`; tip.style.top = `${e.clientY + 16}px`; } else tip.style.display = 'none'; };
-  ta.onmouseleave = () => { hideDoc(); $('#se-tip').style.display = 'none'; if (timeTip) timeTip.style.display = 'none'; hideErrTipSoon(); };
+  ta.onmousemove = async (e) => {
+    if (!(e.ctrlKey || e.metaKey) || !isSong()) { $('#se-tip').style.display = 'none'; ta.style.cursor = ''; return; }
+    const t = await hoverAt(e); const tip = $('#se-tip'); ta.style.cursor = t ? 'pointer' : '';
+    if (t) { tip.textContent = t; tip.style.display = 'block'; placePopup(tip, pointerAnchor(e)); } else tip.style.display = 'none';
+  };
+  ta.onmouseleave = () => { docPointer = null; hideDocSoon(); $('#se-tip').style.display = 'none'; if (timeTip) timeTip.style.display = 'none'; hideErrTipSoon(); };
   ta.addEventListener('mousemove', (e) => { showTimeTip(e); docHover(e); const ctrl = e.ctrlKey || e.metaKey; const i = lineAt(e); const built = buildMarks()[i], mark = built || diagMark(i); const note = mark?.head === 'Note'; if (ctrl && !note) return; if (note && !ctrl) { hideErrTipSoon(); return; } if (built || (mark && ctrl)) showErrTip(mark, i); else hideErrTipSoon(); });
   ta.addEventListener('input', hideErrTip);
   ta.addEventListener('input', hideDoc);
@@ -755,7 +798,7 @@ function gutter() {
   const n = lines(ta.value).length;
   const by = {};
   const noteLines = new Set();
-  if (SE.edit) for (let i = 0; i < n; i++) if (hasValidInlineNotesAt(ta.value, i)) noteLines.add(i);
+  if (SE.edit) for (const i of inlineNoteLines(ta.value)) noteLines.add(i);
   if (hasDiags()) SE.diags.forEach((d) => { const l = d.range.start.line + 1; const rank = { error: 3, warning: 2, info: 1 }; if (!by[l] || rank[sev(d)] > rank[by[l]]) by[l] = sev(d); });
   Object.keys(buildMarks()).forEach((i) => { by[Number(i) + 1] = 'error'; });
   let s = '';
@@ -823,7 +866,7 @@ function diagMark(line) {
 }
 function showErrTip(mark, lineIndex) {
   clearTimeout(errTipTimer);
-  const ta = $('#se-ta'), rect = ta.getBoundingClientRect(), tip = errTipFor();
+  const tip = errTipFor();
   const message = mark.messages.join('\n');
   tip.replaceChildren(
     el('div', { className: 'et-head' }, [el('b', { textContent: mark.head || 'Build error' }), el('span', { className: 'et-blocks', textContent: mark.blocks.join(', ') }), mark.code ? el('span', { className: 'et-code', textContent: mark.code }) : '']),
@@ -877,10 +920,24 @@ function showErrTip(mark, lineIndex) {
   tip.style.width = size ? Math.min(size.w, window.innerWidth - 24) + 'px' : '';
   tip.style.height = size ? Math.min(size.h, window.innerHeight - 24) + 'px' : '';
   tip.style.display = 'flex';
-  const top = rect.top + TEXT_TOP + (lineIndex + 1) * textLine() - ta.scrollTop + 4;
-  const height = tip.offsetHeight;
-  tip.style.left = Math.max(8, Math.min(rect.left + 24, window.innerWidth - tip.offsetWidth - 12)) + 'px';
-  tip.style.top = (top + height > window.innerHeight - 8 ? Math.max(8, top - height - textLine() - 8) : top) + 'px';
+  // below the line, else above, else the side with more room, capped: never over the line (tip-place.mjs, the rule of every tip of the editor)
+  const text = lines(SE.text || '')[lineIndex] || '', first = text.length - text.trimStart().length;
+  placePopup(tip, textAnchor(lineIndex, first, Math.max(first + 1, text.trimEnd().length)));
+}
+
+/** The line (0-based) and the columns s to e of it as boxes in the window, for placing a tip by the rule of tip-place.mjs. */
+function textAnchor(lineNo, s, e) {
+  const ta = $('#se-ta'), r = ta.getBoundingClientRect(), cw = charWidth();
+  const top = r.top + TEXT_TOP + lineNo * textLine() - ta.scrollTop, left = r.left + 8 + s * cw - ta.scrollLeft;
+  return { line: { top, bottom: top + textLine() }, token: { left, right: left + Math.max(1, e - s) * cw, top, bottom: top + textLine() } };
+}
+/** The word under the pointer (or the character) as the anchor of a tip. */
+function pointerAnchor(e) {
+  const ta = $('#se-ta'), r = ta.getBoundingClientRect();
+  const lineNo = Math.max(0, Math.floor((e.clientY - r.top + ta.scrollTop - TEXT_TOP) / textLine()));
+  const ch = Math.max(0, Math.floor((e.clientX - r.left + ta.scrollLeft - 8) / charWidth()));
+  const hit = wordUnder(lines(SE.text || '')[lineNo] || '', ch);
+  return hit ? textAnchor(lineNo, hit.start, hit.start + hit.word.length) : textAnchor(lineNo, ch, ch + 1);
 }
 
 /** The log of the build leads here: open the code with the line of this block's failure in view. */
@@ -910,6 +967,11 @@ const songTempo = () => Number(new RegExp('^(?:composition|project)\\s[^{]*{[^}]
 /* ---------- the tooltip of what is under the pointer: a helper or built-in with its signature, doc comment and parameters (a tap on a touch screen) ---------- */
 let docTimer = 0, docKey = '', docWidth = { size: 0, w: 0 };
 const hideDoc = () => { clearTimeout(docTimer); docKey = ''; hideDocTip(); };
+let docToken = null, docPointer = null;   // the box of the token the tip belongs to, and where the pointer is (window coordinates)
+const onDocToken = () => !!docToken && !!docPointer && docPointer.x >= docToken.left - 2 && docPointer.x <= docToken.right + 2
+  && docPointer.y >= docToken.top && docPointer.y <= docToken.bottom;
+// off the token (not into the tip): it closes after a short grace; back on the token or into the tip keeps it
+const hideDocSoon = () => { clearTimeout(docTimer); hideDocTipSoon(() => onDocToken()); if (!docTipShown()) docKey = ''; };
 function charWidth() {
   if (docWidth.size === SE.fontSize && docWidth.w) return docWidth.w;
   // measured inside the editor itself, so that it has the font of the editor (the size the editor really uses)
@@ -919,9 +981,10 @@ function charWidth() {
   docWidth = { size: SE.fontSize, w };
   return w;
 }
-/** The word under a column; a quantity such as 2bars is one word (its unit is what is explained). */
+/** The word under a column; a quantity such as 2bars is one word (its unit is what is explained); else a number, a note (1:0:1:45:100) or a point (1:100). */
 function wordUnder(text, ch) {
   for (const m of text.matchAll(/[0-9.]*[A-Za-z_][A-Za-z0-9_-]*/g)) if (ch >= m.index && ch < m.index + m[0].length) return { word: m[0], start: m.index };
+  for (const m of text.matchAll(/[0-9][0-9.:]*/g)) if (ch >= m.index && ch < m.index + m[0].length) return { word: m[0], start: m.index };
   return null;
 }
 /** Where a # comment starts in a line (outside a string, not right after a letter or digit), or -1. */
@@ -933,7 +996,10 @@ function commentAt(text) {
   }
   return -1;
 }
-/** The hover text of a word of the song: from the language server, or built here (the same text) when it cannot be reached. Null when there is nothing to say. */
+/**
+ * The hover of a word of the song: { text, detail } from the language server (detail: the details of a value, the server's "ample" field), or built here
+ * (the same) when it cannot be reached. Null when there is nothing to say.
+ */
 async function docTextAt(lineNo, ch) {
   const all = lines(String(SE.text || '').replace(/\r\n/g, '\n'));
   const text = all[lineNo] ?? '';
@@ -943,10 +1009,34 @@ async function docTextAt(lineNo, ch) {
     try {
       const r = await SE.lsp.ask('textDocument/hover', { position: { line: lineNo, character: hit.start + 1 } });
       const value = r?.contents?.value;
-      return value && value.startsWith('`') ? value : null;   // what the server says about a word of a block in general is not worth a tooltip
+      // what the server says about a word of a block in general is not worth a tooltip
+      return value && value.startsWith('`') ? { text: value, detail: r.ample ? { text: value, ...r.ample } : null } : null;
     } catch { /* offline: built here */ }
   }
-  return offlineHover(all, lineNo, hit, text);
+  const detail = offlineValueDetail(lineNo, hit, text);
+  if (detail) return { text: detail.text, detail };
+  const other = offlineHover(all, lineNo, hit, text);
+  return other ? { text: other, detail: null } : null;
+}
+/** The block whose body holds a line (0-based), or undefined. */
+const ownerAt = (lineNo) => (S.doc?.blocks || []).filter((b) => b.line < lineNo && (b.closeLine == null || b.closeLine < 0 || b.closeLine >= lineNo)).at(-1);
+/** The hover of a value (a note, a drum lane, a point of auto, a plain number) built here: value-hover.mjs, the twin of the server's. */
+function offlineValueDetail(lineNo, hit, text) {
+  const owner = ownerAt(lineNo);
+  const params = owner ? S.tpl?.[owner.type]?.parameters ?? [] : null;
+  const unitOf = params && ((name) => {
+    const p = params.find((x) => x.name === name);
+    return p ? { unit: p.unit ?? null, units: p.units ?? null, min: p.min ?? null, max: p.max ?? null } : null;
+  });
+  const param = (name) => owner?.parameters?.find((q) => q.name === name)?.value ?? null;
+  const graph = flat(), beatsPerBar = barBeats();
+  const blocks = graph.nodes.map((n) => ({ name: n.id, type: n.tpl, froms: graph.links.filter((l) => l.to === n.id).map((l) => l.from) }));
+  const self = owner && blocks.find((b) => b.name === owner.name);
+  return valueDetails(text, Math.min(text.length, hit.start + 1), {
+    blockType: owner?.type ?? null, unitOf, version: songVersion(S.doc?.project), blockName: owner?.name ?? null, tempo: songTempo() || null, beatsPerBar,
+    stepsPerBar: Number(param('steps')) || Math.round(4 * beatsPerBar), kit: param('kit'), pattern: param('pattern'),
+    instrument: self ? instrumentOf(blocks, (type) => S.tpl?.[type] ?? null, self) : null,
+  });
 }
 function offlineHover(all, lineNo, hit, text) {
   const docs = docsOf(all);
@@ -965,17 +1055,28 @@ function offlineHover(all, lineNo, hit, text) {
 function docHover(e, immediate = false) {
   const ta = $('#se-ta');
   if (!ta || !isSong() || e.ctrlKey || e.metaKey) { hideDoc(); return; }
+  docPointer = { x: e.clientX, y: e.clientY };
   const r = ta.getBoundingClientRect();
   const lineNo = Math.floor((e.clientY - r.top + ta.scrollTop - TEXT_TOP) / textLine());
   const ch = Math.floor((e.clientX - r.left + ta.scrollLeft - 8) / charWidth());
   const hit = lineNo >= 0 && ch >= 0 ? wordUnder(lines(SE.text || '')[lineNo] || '', ch) : null;
-  if (!hit) { hideDoc(); return; }
+  if (!hit) { hideDocSoon(); return; }
   const key = `${lineNo}:${hit.start}`;
-  if (key === docKey) return;
-  hideDoc();
+  if (key === docKey) return;   // still on the token: the tip stays as it is
+  hideDocSoon();
   docKey = key;
-  const x = e.clientX, y = e.clientY;
-  const run = async () => { const text = await docTextAt(lineNo, hit.start + 1).catch(() => null); if (text && docKey === key) showDocTip(text, x, y); };
+  // the line and the token as boxes in the window: the tip never covers them
+  const top = r.top + TEXT_TOP + lineNo * textLine() - ta.scrollTop, left = r.left + 8 + hit.start * charWidth() - ta.scrollLeft;
+  const token = { left, right: left + hit.word.length * charWidth(), top, bottom: top + textLine() };
+  const anchor = { line: { top, bottom: top + textLine() }, token };
+  const run = async () => {
+    const hover = await docTextAt(lineNo, hit.start + 1).catch(() => null);
+    if (!hover || docKey !== key) return;
+    docToken = token;
+    const owner = ownerAt(lineNo);
+    const details = hover.detail?.title ? { detail: hover.detail, audition: owner ? valueAudition(owner.name) : null } : null;
+    showDocTip(hover.text, e.clientX, e.clientY, { anchor, details });
+  };
   if (immediate) run(); else docTimer = setTimeout(run, 380);
 }
 
@@ -995,8 +1096,7 @@ function showTimeTip(e) {
   if (!timeTip) { timeTip = el('div', { id: 'se-timetip', role: 'tooltip' }); document.body.append(timeTip); }
   timeTip.textContent = sp.text;
   timeTip.style.display = 'block';
-  timeTip.style.left = `${Math.min(e.clientX + 12, innerWidth - 20 - timeTip.offsetWidth)}px`;
-  timeTip.style.top = `${e.clientY + 18}px`;
+  placePopup(timeTip, textAnchor(lineNo, sp.s, sp.e));
   return true;
 }
 

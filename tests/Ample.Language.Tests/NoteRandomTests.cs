@@ -127,4 +127,14 @@ public sealed class NoteRandomTests
     [InlineData("Amaj9x")]
     [InlineData("")]
     public void Wrong_chord_symbols_are_refused(string symbol) => Assert.False(NoteTheory.TryChord(symbol, out _, out _));
+
+    [Fact]
+    public void ChanceHit_gives_the_golden_pattern_and_the_edges()
+    {
+        ulong key = NoteRandom.Explicit(7);
+        string half = string.Concat(Enumerable.Range(0, 16).Select(i => NoteRandom.ChanceHit(key, "chance.note", "a" + i, 1, 2) ? "1" : "0"));
+        Assert.Equal("1100110011000010", half);
+        Assert.All(Enumerable.Range(0, 64), i => Assert.True(NoteRandom.ChanceHit(key, "x", "a" + i, 1, 1)));
+        Assert.All(Enumerable.Range(0, 64), i => Assert.False(NoteRandom.ChanceHit(key, "x", "a" + i, 0, 1)));
+    }
 }

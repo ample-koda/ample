@@ -17,7 +17,7 @@ export function createVirtualKeyboard({ onNoteOn, onNoteOff, onRange = () => {},
   const label = el('output', { className: 'vkb-octave', 'aria-live': 'polite' });
   const down = el('button', { type: 'button', className: 'vkb-btn', textContent: '◀', title: 'Octave down', 'aria-label': 'Keyboard octave down' });
   const up = el('button', { type: 'button', className: 'vkb-btn', textContent: '▶', title: 'Octave up', 'aria-label': 'Keyboard octave up' });
-  const fewer = el('button', { type: 'button', className: 'vkb-btn vkb-fewer', textContent: '−', title: 'Fewer keys: bigger keys', 'aria-label': 'Fewer keys' });
+  const fewer = el('button', { type: 'button', className: 'vkb-btn vkb-fewer', textContent: '-', title: 'Fewer keys: bigger keys', 'aria-label': 'Fewer keys' });
   const more = el('button', { type: 'button', className: 'vkb-btn vkb-more', textContent: '+', title: 'More keys: smaller keys', 'aria-label': 'More keys' });
   const mode = el('select', { className: 'vkb-mode', title: 'Velocity: how hard a key sounds', 'aria-label': 'Keyboard velocity' }, [
     el('option', { value: 'touch', textContent: 'Touch height' }), el('option', { value: 'fixed', textContent: 'Fixed 100' }),

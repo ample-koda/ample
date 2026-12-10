@@ -9,12 +9,19 @@ const SIGNAL_TYPES = new Set(['audio', 'midi', 'render', 'midi-sequence']);
 export const FX_KINDS = ['pulse', 'low', 'note', 'wave', 'sweep', 'echo', 'squash', 'merge', 'master', 'quiet'];
 
 const KIND_OF = {
-  pulse: ['drums', 'sampler', 'scratch', 'click'],
-  low: ['bass'],
-  note: ['midi-clip', 'midi', 'arpeggiator', 'chord', 'quantize', 'transpose', 'midi-humanize', 'piano', 'guitar', 'gm', 'synth', 'delay-llama', 'midi-render', 'fire', 'miauw'],
+  pulse: ['drums', 'drum-voice', 'sampler', 'scratch', 'click', 'orbitkick'],
+  low: ['bass', 'basskit'],
+  note: [
+    'midi-clip', 'midi', 'arpeggiator', 'strum', 'chord', 'quantize', 'transpose', 'midi-humanize', 'piano', 'mda-piano', 'mda-epiano', 'mda-dx10', 'guitar', 'gm',
+    'synth', 'macro', 'modal', 'physical', 'delay-llama', 'midi-render', 'fire', 'miauw'
+  ],
   wave: ['ace-music', 'ai-voice', 'choir', 'voice-clone', 'speech', 'import-audio', 'ambience', 'granular'],
-  sweep: ['trim', 'follow', 'curve', 'map', 'rewind', 'filter', 'eq', 'peq', 'deesser', 'denoise', 'gate', 'tremolo', 'phaser', 'flanger', 'chorus', 'pitch', 'autotune', 'vocoder', 'chop', 'shift', 'stretch', 'reverse', 'bitcrusher', 'distortion', 'normalize', 'fade', 'cut', 'crossfade', 'width', 'pan', 'volume', 'meter'],
-  echo: ['delay', 'reverb', 'convolution'],
+  sweep: [
+    'trim', 'follow', 'curve', 'map', 'rewind', 'filter', 'eq', 'peq', 'deesser', 'denoise', 'gate', 'tremolo', 'mda-leslie', 'mda-loudness', 'ringmod',
+    'phaser', 'flanger', 'chorus', 'pitch', 'autotune', 'vocoder', 'talkbox', 'chop', 'shift', 'stretch', 'reverse', 'bitcrusher',
+    'distortion', 'tape', 'normalize', 'fade', 'cut', 'crossfade', 'width', 'pan', 'volume', 'meter'
+  ],
+  echo: ['delay', 'reverb', 'galactic', 'convolution'],
   squash: ['compressor', 'limiter', 'duck'],
   merge: ['mixer', 'bus', 'join', 'region-merge', 'send', 'splitter', 'sequencer', 'variants'],
   master: ['master'],

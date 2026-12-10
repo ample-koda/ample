@@ -3,12 +3,18 @@
   "title": "Distortion",
   "category": "Effects",
   "class": "stable",
-  "version": "1.0",
+  "version": "2.0",
   "dynamic": false,
+  "pulse": {
+    "realtimeClass": [
+      "history"
+    ],
+    "note": "uncertain: may be pointwise (then live); the twin keeps filter state"
+  },
   "livePreview": true,
   "clientPreview": true,
   "plugin": null,
-  "description": "Warm saturation up to heavy distortion; also useful to make a voice rougher.",
+  "description": "Warm saturation up to heavy distortion; also useful to make a voice rougher. With sections, saturation { model } picks an Airwindows saturation. 2.0 with sections.",
   "inputs": [
     {
       "name": "audio",
@@ -68,7 +74,8 @@
       "unit": "dB",
       "min": 0,
       "max": 36,
-      "doc": "How hard the sound is pushed."
+      "doc": "How hard the sound is pushed. Can be a curve (auto, lfo, env), followed at every sample.",
+      "follows": "sample"
     },
     {
       "name": "mode",
@@ -89,7 +96,8 @@
       "unit": "Hz",
       "min": 500,
       "max": 16000,
-      "doc": "Darkens the result: lower is duller."
+      "doc": "Darkens the result: lower is duller. Can be a curve (auto, lfo, env), followed at every sample.",
+      "follows": "sample"
     },
     {
       "name": "level",
@@ -99,7 +107,8 @@
       "unit": "dB",
       "min": -24,
       "max": 12,
-      "doc": "Output level."
+      "doc": "Output level. Can be a curve (auto, lfo, env), followed at every sample.",
+      "follows": "sample"
     },
     {
       "name": "mix",
@@ -109,7 +118,8 @@
       "unit": "%",
       "min": 0,
       "max": 100,
-      "doc": "How much of the effect is heard against the original."
+      "doc": "How much of the effect is heard against the original. Can be a curve (auto, lfo, env), followed at every sample.",
+      "follows": "sample"
     },
     {
       "name": "channels",
@@ -126,5 +136,179 @@
   "innerGraph": null,
   "status": "provisional",
   "since": "1.0",
-  "example": "composition \"Distortion preview\" { ample 1  tempo 96  master-seed 17 }\n\nmidi-clip phrase {\n  melody C3:1/4 G3:1/4 C4:1/4 G3:1/4\n  bars 1\n}\n\nsynth source {\n  wave saw\n  gain -12 dB\n  from phrase.notes -> notes\n}\n\ndistortion drive {\n  drive 18\n  mode soft\n  tone 7000 Hz\n  level 0 dB\n  mix 60 %\n  from source.audio -> audio\n}\n\nmaster master {\n  from drive.audio -> audio\n}\n"
+  "example": "composition \"Distortion preview\" { ample 2  tempo 96  master-seed 17 }\n\nmidi-clip phrase {\n  melody C3:1/4 G3:1/4 C4:1/4 G3:1/4\n  bars 1\n}\n\nsynth source {\n  wave saw\n  gain -12 dB\n  from phrase.notes -> notes\n}\n\ndistortion drive {\n  drive 18\n  mode soft\n  tone 7000 Hz\n  level 0 dB\n  mix 60 %\n  from source.audio -> audio\n}\n\nmaster master {\n  tail off\n  from drive.audio -> audio\n}\n",
+  "sectionsSince": "2.0",
+  "sections": [
+    {
+      "kind": "saturation",
+      "label": "none",
+      "options": [
+        {
+          "name": "model",
+          "kind": "choice",
+          "options": [
+            "ample",
+            "density3",
+            "purestdrive",
+            "mackity",
+            "tube2",
+            "desk4",
+            "peaksonly"
+          ],
+          "default": "ample",
+          "doc": "ample: this distortion, set by drive, mode, tone, level and mix. density3, purestdrive, mackity, tube2, desk4: a saturation of Airwindows (MIT), set by the section of the same name (knobs 0 to 1, the plugin's own); peaksonly (Airwindows PeaksOnly) has no knobs and no section; the flat options and the other sections are then an error."
+        }
+      ]
+    },
+    {
+      "kind": "density3",
+      "label": "none",
+      "options": [
+        {
+          "name": "density",
+          "kind": "number",
+          "min": 0,
+          "max": 1,
+          "default": "0",
+          "doc": "The amount, the plugin's Density x 5 - 1: 0 is its minimum (-1, the 1 - cos curve of the sound, even harmonics), 0.2 leaves the sound as it is, above 0.2 a sine saturation blends in, from 0.4 it is the whole sound and it gets harder up to 1."
+        },
+        {
+          "name": "highpass",
+          "kind": "number",
+          "min": 0,
+          "max": 1,
+          "default": "0",
+          "doc": "Takes the lows out before the saturation (a first order high pass; 0 is off, the knob is cubed)."
+        },
+        {
+          "name": "output",
+          "kind": "number",
+          "min": 0,
+          "max": 1,
+          "default": "1",
+          "doc": "The level of the saturated sound."
+        },
+        {
+          "name": "dry-wet",
+          "kind": "number",
+          "min": 0,
+          "max": 1,
+          "default": "1",
+          "doc": "How much of the saturated sound is heard against the original."
+        }
+      ]
+    },
+    {
+      "kind": "purestdrive",
+      "label": "none",
+      "options": [
+        {
+          "name": "drive",
+          "kind": "number",
+          "min": 0,
+          "max": 1,
+          "default": "0",
+          "doc": "How much of the sine saturation is let in (0 is the sound as it is); less when the sample before was low or of the other sign, so the highs stay bright."
+        }
+      ]
+    },
+    {
+      "kind": "mackity",
+      "label": "none",
+      "options": [
+        {
+          "name": "in-trim",
+          "kind": "number",
+          "min": 0,
+          "max": 1,
+          "default": "0.1",
+          "doc": "The level into the stage (the knob times 10, squared: 0.1 is unity)."
+        },
+        {
+          "name": "out-pad",
+          "kind": "number",
+          "min": 0,
+          "max": 1,
+          "default": "1",
+          "doc": "The level out of the stage."
+        }
+      ]
+    },
+    {
+      "kind": "tube2",
+      "label": "none",
+      "options": [
+        {
+          "name": "input",
+          "kind": "number",
+          "min": 0,
+          "max": 1,
+          "default": "0.5",
+          "doc": "The level into the tube."
+        },
+        {
+          "name": "tube",
+          "kind": "number",
+          "min": 0,
+          "max": 1,
+          "default": "0.5",
+          "doc": "How far the tube is pushed: the power of the curve (1 to 10) and how lopsided the clipping is."
+        }
+      ]
+    },
+    {
+      "kind": "desk4",
+      "label": "none",
+      "options": [
+        {
+          "name": "overdrive",
+          "kind": "number",
+          "min": 0,
+          "max": 1,
+          "default": "0.27",
+          "doc": "How hard the desk is driven (the knob is squared): 0 is the sound as it is, up to a strong sine saturation; the output is trimmed to match."
+        },
+        {
+          "name": "hi-choke",
+          "kind": "number",
+          "min": 0,
+          "max": 1,
+          "default": "0.18",
+          "doc": "How much the fast edges of the sound are rounded off (a slew limit, the knob is cubed)."
+        },
+        {
+          "name": "power-sag",
+          "kind": "number",
+          "min": 0,
+          "max": 1,
+          "default": "0.26",
+          "doc": "How far loud passages sag: a rectified level that thins the sound and clamps it down (the knob is raised to the sixth power)."
+        },
+        {
+          "name": "frequency",
+          "kind": "number",
+          "min": 0,
+          "max": 1,
+          "default": "0.54",
+          "doc": "How long the power sag takes to follow the level (the knob is raised to the fourth power, up to about 0.1 s at 44.1 kHz)."
+        },
+        {
+          "name": "output-trim",
+          "kind": "number",
+          "min": 0,
+          "max": 1,
+          "default": "0.84",
+          "doc": "The level out of the desk."
+        },
+        {
+          "name": "dry-wet",
+          "kind": "number",
+          "min": 0,
+          "max": 1,
+          "default": "1",
+          "doc": "How much of the effect is heard against the original."
+        }
+      ]
+    }
+  ]
 }

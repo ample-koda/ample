@@ -23,11 +23,13 @@ internal static class ServeCommands
         return new Ample.Storage.Projects.InstanceRelaunch(exe, args);
     }
 
+    private static readonly string[] AppParts = ["web", "plugins", "content"];
+
     internal static IReadOnlyList<Command> Create(TextWriter output)
     {
         Option<string?> project = new("--project") { Description = "The project folder (default: the current folder)." };
         Option<bool> create = new("--create") { Description = "Create the project in the project folder first when it is not a project yet (a new folder for a first run or a debug session in an IDE)." };
-        Option<string?> root = new("--root") { Description = "The AMPLE folder (default: found from the current folder upwards)." };
+        Option<string?> root = new("--root") { Description = "Old name of --app (works for one more release, with a warning)." };
         Option<string?> home = new("--home") { Description = "The AMPLE user data folder (default: AMPLE_HOME or the local application data folder)." };
         Option<int> port = new("--port") { Description = "Port on 127.0.0.1 (default: a free one).", DefaultValueFactory = _ => 0 };
         Option<int> maxUploadMb = new("--max-upload-mb") { Description = "Maximum project file upload size in MiB (1 to 512).", DefaultValueFactory = _ => 512 };
@@ -42,6 +44,7 @@ internal static class ServeCommands
         Option<bool> allowAll = new("--allow-all") { Description = "Listen on every address and accept any host name (for a tunnel). Only together with --login." };
         Option<string?> bind = new("--bind") { Description = "The IP address to listen on (default: 0.0.0.0 with --allow-lan or --allow-all, else 127.0.0.1). Behind a reverse proxy on the same machine use 127.0.0.1 together with --allow-all." };
         Option<int?> parallelism = new("--parallelism") { Description = "How many blocks a build may render at the same time on this server: at most the number of cores of the machine, which is also the default (one per core). A project can ask for fewer, never for more. The environment variable AMPLE_PARALLELISM does the same." };
+        Option<bool> allowExperimental = new("--allow-experimental") { Description = "Let a project switch on experimental features. Without it a server that others can reach ignores the setting." };
         Option<bool> liteOnly = new("--lite-only") { Description = "The public Remix: only the Remix page, its API and its language server exist (everything else is a 404), no sign-in or token is asked, the limits of the public profile hold and every build runs in a process of its own. Listens on 127.0.0.1 only: put a reverse proxy in front." };
         Option<string?> logFile = new("--log-file") { Description = "Write server output to this rolling log file." };
         Option<string> startedBy = new("--started-by") { Description = "Start source for launcher integration.", DefaultValueFactory = _ => "cli" };
@@ -51,7 +54,7 @@ internal static class ServeCommands
         Option<string?> openapi = new("--openapi") { Description = "Write the OpenAPI document to this file and exit (no project needed)." };
         Command serve = new("serve", "Starts the local server with the web UI, the API and the help (127.0.0.1 only).") { project,
             create, root, home, port, maxUploadMb, forbidCapabilities, envAllow, noBrowser, visible, noTokenOutput, noConsoleOutput,
-            allowLan, login, allowAll, bind, parallelism, liteOnly, logFile, startedBy, agentName, agentReason, noHub, openapi };
+            allowLan, login, allowAll, bind, parallelism, liteOnly, allowExperimental, logFile, startedBy, agentName, agentReason, noHub, openapi };
         serve.SetAction(async (p, t) =>
         {
             try
@@ -97,14 +100,23 @@ internal static class ServeCommands
                     return 2;
                 }
 
-                string ample = (p.GetValue(root) is string r ? SpecRoot.At(r) : SpecRoot.Find(Directory.GetCurrentDirectory())).Path;
+                string ample = SpecRoot.Find().Path;
+                foreach (string part in AppParts)
+                {
+                    if (!Directory.Exists(Path.Combine(ample, part)))
+                    {
+                        output.WriteLine($"Incomplete install: {part}/ is missing in '{ample}'. Give the app folder with --app.");
+                        return 1;
+                    }
+                }
+
                 if (p.GetValue(create))
                 {
                     string projectPath = Path.GetFullPath(p.GetValue(project) ?? Directory.GetCurrentDirectory());
                     if (!File.Exists(Path.Combine(projectPath, ProjectLayout.AmpleFolder, ProjectLayout.ProjectFile)))
                     {
                         using OpenProject made = await ProjectStore.CreateAsync(new Ample.Audio.IO.PhysicalFileSystem(), new Ample.Audio.IO.SystemClock(), new Ample.Audio.IO.GuidV7Generator(), projectPath, Path.GetFileName(projectPath.TrimEnd('/', '\\')), null, t);
-                        try { if (Ample.Server.DemoSong.SeedNew(projectPath, SpecRoot.Find(Directory.GetCurrentDirectory()).Path)) output.WriteLine($"Added the demo song {DemoSongRules.FileName}."); }
+                        try { if (Ample.Server.DemoSong.SeedNew(projectPath, SpecRoot.Find().Path)) output.WriteLine($"Added the demo song {DemoSongRules.FileName}."); }
                         catch (DirectoryNotFoundException) { /* no AMPLE folder with spec/ near the program: no demo */ }
                         output.WriteLine($"Created a new project at {projectPath} (--create).");
                     }
@@ -112,7 +124,26 @@ internal static class ServeCommands
 
                 InstanceAgent? agent = source == "agent" ? new InstanceAgent(name!, reason!, null) : null;
                 Ample.Engine.Engine.BuildParallelism.ConfigureServer(p.GetValue(parallelism) ?? (int.TryParse(Environment.GetEnvironmentVariable("AMPLE_PARALLELISM"), out int fromEnvironment) ? fromEnvironment : null));
-                ServerOptions options = new(Path.GetFullPath(p.GetValue(project) ?? Directory.GetCurrentDirectory()), ample, p.GetValue(port), null, p.GetValue(allowLan), p.GetValue(home) ?? Library.DefaultHome(), maxUploadMegabytes * 1024L * 1024) { StartedBy = source, Agent = agent, Login = p.GetValue(login), AllowAll = p.GetValue(allowAll), BindAddress = p.GetValue(bind), LiteOnly = p.GetValue(liteOnly), SeedDemo = true, NoHub = p.GetValue(noHub) || Environment.GetEnvironmentVariable("AMPLE_NO_HUB") == "1", Relaunch = RelaunchRecipe() };
+                ServerOptions options = new(
+                    Path.GetFullPath(p.GetValue(project) ?? Directory.GetCurrentDirectory()),
+                    ample,
+                    p.GetValue(port),
+                    null,
+                    p.GetValue(allowLan),
+                    p.GetValue(home) ?? Library.DefaultHome(),
+                    maxUploadMegabytes * 1024L * 1024)
+                {
+                    StartedBy = source,
+                    Agent = agent,
+                    Login = p.GetValue(login),
+                    AllowAll = p.GetValue(allowAll),
+                    BindAddress = p.GetValue(bind),
+                    LiteOnly = p.GetValue(liteOnly),
+                    AllowExperimental = p.GetValue(allowExperimental),
+                    SeedDemo = true,
+                    NoHub = p.GetValue(noHub) || Environment.GetEnvironmentVariable("AMPLE_NO_HUB") == "1",
+                    Relaunch = RelaunchRecipe(),
+                };
                 await using RunningServer server = await AmpleServer.StartAsync(options, t);
                 if (p.GetValue(noConsoleOutput))
                 {

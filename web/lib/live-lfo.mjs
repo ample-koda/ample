@@ -1,6 +1,7 @@
 // The LFO waves of the server's modulation effects, sample for sample, as value functions of the sample index counted from the start of the take (local-preview follow-up F4).
 // The live graph plays them from a looping buffer that starts with the loop, so the sweep of a chorus, flanger, phaser, tremolo or filter LFO has the phase it has in the render
 // (an OscillatorNode starts wherever the graph was built). Values are -1..1, the same signal the oscillator had.
+import { tremoloShape, panGainsOf } from './clientside-tremolo.mjs';
 
 /**
  * The integer triangle of ModDelay (chorus, flanger) exactly as the server reads it: t = 0..32767 rising over half a period, the delay moves by (t - 16384) / 16384 of the depth
@@ -26,13 +27,21 @@ export function filterWave(shape, cycles, barSamples) {
   };
 }
 
-/** The tremolo LFO: hz, shape sine, triangle (starts at +1) or square, phase in degrees. */
-export function tremoloWave(shape, hz, rate, phaseDegrees = 0) {
+/**
+ * The tremolo LFO: hz, shape sine, triangle (starts at +1), square, saw-up or saw-down, phase in degrees; `origin` is the song sample of the first sample of the
+ * take (the wave follows the song, so a range has the phase of the whole song).
+ */
+export function tremoloWave(shape, hz, rate, phaseDegrees = 0, origin = 0) {
   const phase = phaseDegrees / 360;
   return (i) => {
-    const t = i * hz / rate + phase, frac = t - Math.floor(t);
-    return shape === 'triangle' ? 4 * Math.abs(frac - .5) - 1 : shape === 'square' ? (frac < .5 ? 1 : -1) : Math.sin(2 * Math.PI * frac);
+    const t = (origin + i) * hz / rate + phase;
+    return tremoloShape(shape, t - Math.floor(t));
   };
+}
+
+/** The gain of one side of the autopan along the tremolo wave (side 0 left, 1 right), linear or equal-power, as the build (TremoloMath.PanGains). */
+export function autopanWave(side, wave, depth, equalPower) {
+  return (i) => panGainsOf(depth, wave(i), equalPower)[side];
 }
 
 /** Fills a mono buffer of `length` samples with a wave (value function of the sample index). */

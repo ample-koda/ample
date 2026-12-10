@@ -5,6 +5,12 @@
   "class": "live",
   "version": "1.0",
   "dynamic": true,
+  "pulse": {
+    "realtimeClass": [
+      "cannot"
+    ],
+    "note": "external AI: not a function of the song in a time budget; the newest compatible take plays"
+  },
   "plugin": "acestep",
   "description": "Creates intended backing music or a full song. Lyrics are optional: without them it makes instrumental music.",
   "inputs": [
@@ -220,7 +226,7 @@
   "innerGraph": "music",
   "status": "provisional",
   "since": "1.0",
-  "example": "# ACE-Step generation stays on the configured server; effects after the existing take can preview locally.\ncomposition \"ACE music hybrid preview\" { ample 1  tempo 96  master-seed 20261017 }\n\nsettings { acestep.backend server }\n\nlyrics words {\n  lang en\n  timing per-line\n  file lyrics/preview.lyr\n}\n\nmood-scene scene {\n  direction Warm, restrained singer-songwriter pop; felt piano, muted bass, soft strings, intimate vocal, steady 96 BPM.\n}\n\nace-music song at 1 for 8 {\n  music_direction A complete warm pop ballad with gentle piano, muted bass, brushed percussion and soft strings; keep the lead intimate, maintain a steady pulse, and avoid abrupt arrangement changes.\n  steps 50\n  guidance 7\n  shift 1\n  solver euler\n  lm_temperature 0.85\n  lm_cfg_scale 2\n  lm_top_p 0.9\n  lm_top_k 0\n  lm_seed 2026101701\n  seed 2026101702\n  from words.words -> lyrics\n  from scene.style -> style\n}\n\nchorus local_width {\n  depth 5 ms\n  period 1500 ms\n  mix 25 %\n  from song.audio -> audio\n}\n\nmaster output {\n  from local_width.audio -> audio\n}\n",
+  "example": "# ACE-Step generation stays on the configured server; effects after the existing take can preview locally.\ncomposition \"ACE music hybrid preview\" { ample 2  tempo 96  master-seed 20261017 }\n\nsettings { acestep.backend server }\n\nlyrics words {\n  lang en\n  timing per-line\n  file lyrics/preview.lyr\n}\n\nmood-scene scene {\n  direction \"Warm, restrained singer-songwriter pop; felt piano, muted bass, soft strings, intimate vocal, steady 96 BPM.\"\n}\n\nace-music song at 1 for 8 {\n  music_direction \"A complete warm pop ballad with gentle piano, muted bass, brushed percussion and soft strings; keep the lead intimate, maintain a steady pulse, and avoid abrupt arrangement changes.\"\n  steps 50\n  guidance 7\n  shift 1\n  solver euler\n  lm_temperature 0.85\n  lm_cfg_scale 2\n  lm_top_p 0.9\n  lm_top_k 0\n  lm_seed 2026101701\n  seed 2026101702\n  from words.words -> lyrics\n  from scene.style -> style\n}\n\nchorus local_width {\n  depth 5 ms\n  period 1500 ms\n  mix 25 %\n  from song.audio -> audio\n}\n\nmaster output {\n  tail off\n  from local_width.audio -> audio\n}\n",
   "needs": [
     "The ACE-Step plugin."
   ]

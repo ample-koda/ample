@@ -1,0 +1,20 @@
+{
+  "$comment": "One click in a drum step editor (plan note-tools NT11): [pattern, voice, step, cycle (drum or velocity), the text the editor writes]. The web (web/lib/stepseq-model.js: parseDrums, cycleCell, formatDrums) and Serendipity (StepPatterns.ParseDrums, CycleCell, FormatDrums) must write the same text, and every step the click did not touch keeps its text. Read by web/lib/test/drum-grid.test.mjs and tests/Ample.Serendipity.Tests/StepPatternsGridTests.cs.",
+  "width": 16,
+  "cases": [
+    ["kick:x7<?25%__.r3f5x?30%o_ hat:x?x?x?x?@l-3", 0, 1, "drum", "kick:x7<?25%__xr3f5x?30%o_ hat:x?x?x?x?@l-3"],
+    ["kick:x7<?25%__.r3f5x?30%o_ hat:x?x?x?x?@l-3", 0, 0, "drum", "kick:..r3f5x?30%o_ hat:x?x?x?x?@l-3"],
+    ["kick:x7<?25%__.r3f5x?30%o_ hat:x?x?x?x?@l-3", 0, 2, "drum", "kick:x7<?25%__.Xf5x?30%o_ hat:x?x?x?x?@l-3"],
+    ["kick:x7<?25%__.r3f5x?30%o_ hat:x?x?x?x?@l-3", 0, 5, "velocity", "kick:x7<?25%__.r3f5x?30%. hat:x?x?x?x?@l-3"],
+    ["kick:x7<?25%__.r3f5x?30%o_ hat:x?x?x?x?@l-3", 1, 2, "drum", "kick:x7<?25%__.r3f5x?30%o_ hat:x?x?Xx?@l-3"],
+    ["kick:x...x...x...x... snare:....x.......x...", 1, 0, "drum", "kick:x...x...x...x... snare:x...x.......x..."],
+    ["hat:x>>?40%_.......", 0, 1, "velocity", "hat:x>>?40%_3......"],
+    ["kick:x...............", 0, 1, "velocity", "kick:xx3.............."]
+  ],
+  "$comment1": "The same click in an ample 1 song (issue 1837): a digit is a step of its own, so x7 shows two steps and a digit is written as it is.",
+  "ample1": [
+    ["kick:x7..............", 0, 2, "velocity", "kick:x73............."],
+    ["kick:x...............", 0, 1, "velocity", "kick:x3.............."],
+    ["kick:x7..............", 0, 1, "drum", "kick:x..............."]
+  ]
+}

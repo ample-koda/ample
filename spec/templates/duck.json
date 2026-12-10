@@ -5,6 +5,11 @@
   "class": "stable",
   "version": "1.0",
   "dynamic": false,
+  "pulse": {
+    "realtimeClass": [
+      "history"
+    ]
+  },
   "livePreview": true,
   "clientPreview": true,
   "plugin": null,
@@ -68,13 +73,15 @@
       "unit": "dB",
       "min": 0,
       "max": 40,
-      "doc": "How far the sound dips at a hit."
+      "doc": "How far the sound dips at a hit. Can be a curve (auto, lfo, env), followed at every sample.",
+      "follows": "sample"
     },
     {
       "name": "release",
       "type": "text",
       "default": "160 ms",
       "kind": "number",
+      "follows": "note",
       "unit": "ms",
       "min": 10,
       "max": 2000,
@@ -103,5 +110,5 @@
   "innerGraph": null,
   "status": "provisional",
   "since": "1.0",
-  "example": "composition \"Duck preview\" { ample 1  tempo 96  master-seed 17 }\n\nmidi-clip phrase {\n  chords C Am F G\n  bars 4\n}\n\nsynth source {\n  wave saw\n  gain -12 dB\n  from phrase.notes -> notes\n}\n\nduck pump {\n  depth 12 dB\n  release 160 ms\n  pattern x...x...x...x...\n  from source.audio -> audio\n}\n\nmaster master {\n  from pump.audio -> audio\n}\n"
+  "example": "composition \"Duck preview\" { ample 2  tempo 96  master-seed 17 }\n\nmidi-clip phrase {\n  chords C Am F G\n  bars 4\n}\n\nsynth source {\n  wave saw\n  gain -12 dB\n  from phrase.notes -> notes\n}\n\nduck pump {\n  depth 12 dB\n  release 160 ms\n  pattern x...x...x...x...\n  from source.audio -> audio\n}\n\nmaster master {\n  tail off\n  from pump.audio -> audio\n}\n"
 }

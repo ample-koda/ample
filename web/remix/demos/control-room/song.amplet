@@ -1,4 +1,4 @@
-composition "llama control room" { ample 1  tempo 100  master-seed 77 }
+composition "llama control room" { ample 2  tempo 100  master-seed 77 }
 
 # LLAMA CONTROL ROOM: 24 bars at 100 BPM (58 seconds) played by curves.
 #
@@ -114,6 +114,7 @@ mixer choir {
 
 # ------------------------------------------------------------------ the beat and the pad
 synth thump at 1 for 24 {
+  ties ample-legacy-v0.1.32
   wave sine
   attack 5 ms
   release 450 ms
@@ -190,5 +191,6 @@ mixer room {
 }
 
 master out {
+  tail off
   from room.audio -> audio
 }

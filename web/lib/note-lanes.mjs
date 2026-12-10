@@ -7,6 +7,12 @@ export const LANE_DEFS = {
   fine: { key: 'fine', min: -100, max: 100, mid: true, reset: 0, label: 'Fine pitch (cents)', short: 'fine' },
   release: { key: 'rel', min: 0, max: 5000, mid: false, reset: undefined, label: 'Release (ms)', short: 'rel' },
   cutoff: { key: 'cut', min: 0, max: 100, mid: false, reset: 100, label: 'Cutoff', short: 'cut' },
+  x: { key: 'x', min: 0, max: 100, mid: false, reset: 0, label: 'X (percent)', short: 'x', range: '0 to 100 percent', curve: 'xcurve' },
+  y: { key: 'y', min: 0, max: 100, mid: false, reset: 0, label: 'Y (percent)', short: 'y', range: '0 to 100 percent', curve: 'ycurve' },
+  pressure: { key: 'pressure', min: 0, max: 100, mid: false, reset: 0, label: 'Pressure (percent)', short: 'press', range: '0 to 100 percent', curve: 'pressurecurve' },
+  timbre: { key: 'timbre', min: 0, max: 100, mid: false, reset: 50, label: 'Timbre (percent, 50 is the middle)', short: 'timbre', range: '0 to 100, 50 is mid', curve: 'timbrecurve' },
+  gain: { key: 'gain', min: -240, max: 120, mid: true, reset: 0, label: 'Gain (tenths of a dB)', short: 'gain', range: '-24 to +12 dB', zeroLabel: '0 dB' },
+  pitch: { key: null, min: -2400, max: 2400, mid: true, reset: 0, label: 'Pitch (cents, a curve only)', short: 'pitch', range: 'cents', zeroLabel: '0', curve: 'pitchcurve', curveOnly: true },
 };
 
 /** The value a note shows in a lane: its own, or the lane's default when the note has none. */

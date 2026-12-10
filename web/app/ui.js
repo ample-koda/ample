@@ -82,6 +82,13 @@ export function toast(msg, action = null) {
   toastTimer = setTimeout(() => t.classList.remove('on'), Math.min(14000, Math.max(failure || action ? 8000 : 0, 2800 + String(msg).length * 45)));   // a long message stays long enough to read, a failure a little longer
 }
 
+/** Hides the toast when it still shows `msg`: a notice that is no longer true (the chain it refused has started since). */
+export function clearToast(msg) {
+  const t = $('#toast');
+  if (!t?.classList.contains('on') || t.textContent !== String(msg)) return;
+  t.classList.remove('on'); clearTimeout(toastTimer);
+}
+
 const menuIconPaths = {
   add: '<path d="M12 5v14M5 12h14"/>', open: '<path d="M3 7h7l2 2h9v10H3zM3 7V5h7l2 2"/>', folder: '<path d="M3 7h7l2 2h9v10H3z"/>',
   delete: '<path d="M4 7h16M9 7V4h6v3m3 0-1 13H7L6 7m4 4v5m4-5v5"/>', edit: '<path d="m4 16-.8 4.8L8 20l11-11-4-4zM13.5 6.5l4 4"/>',

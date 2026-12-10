@@ -66,6 +66,12 @@ public static class DeterministicMath
     /// <exception cref="ArgumentOutOfRangeException">The angle is not a number, or is beyond a million radians.</exception>
     public static double Cos(double x) => SinCos(x).Cos;
 
+    /// <summary>The correctly rounded sine and cosine of <paramref name="x"/> radians in one go (one series for both: half the work of Sin and Cos).</summary>
+    /// <param name="x">The angle, a number from -1,000,000 to 1,000,000.</param>
+    /// <returns>sin x and cos x.</returns>
+    /// <exception cref="ArgumentOutOfRangeException">The angle is not a number, or is beyond a million radians.</exception>
+    public static (double Sin, double Cos) SinAndCos(double x) => SinCos(x);
+
     private static void CheckExponent(double x)
     {
         if (!double.IsFinite(x) || Math.Abs(x) > 700) throw new ArgumentOutOfRangeException(nameof(x), "The exponent must be a number whose power fits a double (from about -700 to 700 in e).");

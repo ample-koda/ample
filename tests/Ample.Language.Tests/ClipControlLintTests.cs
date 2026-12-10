@@ -31,4 +31,18 @@ public sealed class ClipControlLintTests
         Assert.DoesNotContain(Parse(Song("  modwheel 50\n", "gm")).Diagnostics, d => d.Code == "L012");
         Assert.DoesNotContain(Parse(Song("  volume -6\n  pan 20\n", "synth")).Diagnostics, d => d.Code == "L012");
     }
+
+    private static string WithSection(string song) => song.Replace("lead at 1 for 1 {\n", "lead at 1 for 1 {\n  osc 1 { wave saw }\n", StringComparison.Ordinal);
+
+    [Fact]
+    public void A_synth_or_sampler_with_sections_follows_the_cc_controllers_and_a_plain_one_still_warns()
+    {
+        const string controls = "  cc \"74=auto(1:0, 2:127)\"\n";
+        using IDisposable gate = SyntaxGate.Use(SyntaxGate.Implemented);
+        Assert.DoesNotContain(Parse(WithSection(Song(controls, "synth"))).Diagnostics, d => d.Code == "L012");
+        Assert.Contains(Parse(Song(controls, "synth")).Diagnostics, d => d.Code == "L012");
+        Diagnostic warning = Assert.Single(Parse(WithSection(Song("  modwheel 50\n" + controls, "synth"))).Diagnostics, d => d.Code == "L012");
+        Assert.Contains("modwheel", warning.Message, StringComparison.Ordinal);
+        Assert.DoesNotContain("cc", warning.Message.Split(';')[1].Replace("need a gm block", string.Empty, StringComparison.Ordinal), StringComparison.Ordinal);
+    }
 }

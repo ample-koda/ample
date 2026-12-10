@@ -1,4 +1,4 @@
-composition "audio-nested" { ample 1  tempo 100  master-seed 9 }
+composition "audio-nested" { ample 2  tempo 100  master-seed 9 }
 
 # An Audio component that calls another Audio component: big room holds a dream echo and a gain.
 import "components/dream-echo.amplec"

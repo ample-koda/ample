@@ -47,7 +47,7 @@ The rest of its settings:
 A small chant, with the vowel and the mouth as curves:
 
 ```ample
-composition "Delay Llama" { ample 1  tempo 84  master-seed 20261025 }
+composition "Delay Llama" { ample 2  tempo 84  master-seed 20261025 }
 
 midi-clip chant at 1 for 4 {
   bars 4
@@ -65,6 +65,7 @@ delay-llama llama {
 }
 
 master output {
+  tail off
   from llama.audio -> audio
 }
 ```

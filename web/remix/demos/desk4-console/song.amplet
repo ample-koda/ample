@@ -1,0 +1,68 @@
+composition "desk4 console" { ample 2  tempo 100  master-seed 23 }
+
+# The same two-bar line three times, each time through the mixing-desk saturation Desk4 of Airwindows (MIT): saturation { model desk4 } with
+# the plugin's own 0 to 1 knobs, from a light touch to a hot desk that sags. The whole song measures about -16 LUFS.
+
+midi-clip line1 at 1 for 2 {
+  melody "a3:0.5 c4:0.5 e4:1 a4:1 g4:1 e4:1 d4:1 c4:2"
+  bars 2
+}
+
+synth saw1 at 1 for 2 {
+  wave saw
+  cutoff 5000 Hz
+  from line1.notes -> notes
+}
+
+distortion desk1 {
+  saturation { model desk4 }
+  desk4 { overdrive 0.15  hi-choke 0.1  power-sag 0.1  frequency 0.54  output-trim 0.84  dry-wet 1 }
+  from saw1.audio -> audio
+}
+
+midi-clip line2 at 3 for 2 {
+  melody "a3:0.5 c4:0.5 e4:1 a4:1 g4:1 e4:1 d4:1 c4:2"
+  bars 2
+}
+
+synth saw2 at 3 for 2 {
+  wave saw
+  cutoff 5000 Hz
+  from line2.notes -> notes
+}
+
+distortion desk2 {
+  saturation { model desk4 }
+  desk4 { overdrive 0.35  hi-choke 0.3  power-sag 0.3  frequency 0.54  output-trim 0.84  dry-wet 1 }
+  from saw2.audio -> audio
+}
+
+midi-clip line3 at 5 for 2 {
+  melody "a3:0.5 c4:0.5 e4:1 a4:1 g4:1 e4:1 d4:1 c4:2"
+  bars 2
+}
+
+synth saw3 at 5 for 2 {
+  wave saw
+  cutoff 5000 Hz
+  from line3.notes -> notes
+}
+
+distortion desk3 {
+  saturation { model desk4 }
+  desk4 { overdrive 0.6  hi-choke 0.5  power-sag 0.6  frequency 0.4  output-trim 0.8  dry-wet 1 }
+  from saw3.audio -> audio
+}
+
+mixer mix {
+  inputs 3
+  gains "0.6 0.6 0.6"
+  from desk1.audio -> audio1
+  from desk2.audio -> audio2
+  from desk3.audio -> audio3
+}
+
+master out {
+  tail off
+  from mix.audio -> audio
+}

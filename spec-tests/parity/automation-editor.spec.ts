@@ -42,7 +42,7 @@ test('the Fade... button writes a fadeout formula, opens again as the fade edito
   await page.getByLabel('Shape').selectOption('equal');
   await expect(page.locator('svg.automation-plot path.studio-response-line')).toHaveAttribute('d', /M/);
   await page.locator('#dlg-btns').getByRole('button', { name: 'Apply' }).click();
-  await expect.poll(() => valueOf('vol', 'gain')).toBe('fadeout(3, 2s, equal)');
+  await expect.poll(() => valueOf('vol', 'gain')).toBe('fadeout(3 bars, 2s, equal)');
   // the same editor opens for a formula that is already there; "Back to a plain value" removes it
   await page.getByRole('button', { name: 'Automate gain' }).click();
   await expect(page.getByLabel('Start', { exact: true })).toHaveValue('3');

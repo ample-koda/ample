@@ -7,6 +7,7 @@ namespace Ample.Server.Tests;
 
 /// <summary>Remix and the log view (plan/diagnostics WP8): a build may ask for a log level and for assertions for itself only; the answer carries the events of the log view;
 /// none of it changes the music; the same holds through the isolated worker.</summary>
+[Collection("AMPLE_HOME env")]
 public sealed class LiteObservationTests : IDisposable
 {
     private readonly string home = Path.Combine(Path.GetTempPath(), "ample-lite-observe-" + Guid.NewGuid().ToString("N"));

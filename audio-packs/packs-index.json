@@ -12,7 +12,10 @@
     "files": 8,
     "sha256": "ae6a1906f9412ff370281c5e963ff7ab9c5982d672b8fb6db0b4ae7449c5b23d",
     "asset": "big-rusty-drums.zip",
-    "author": "Karoryfer Samples"
+    "author": "Karoryfer Samples",
+    "tips": {
+      "kit": "Drums: kit pack:big-rusty (short alias). Voices kick snare hat open tom. Loudest pack (+13 dB applied automatically); open and tom near 0 dBFS alone, keep other lanes @l-3 when stacking."
+    }
   },
   {
     "id": "black-and-blue-basses",
@@ -28,7 +31,11 @@
     "files": 445,
     "sha256": "02289548ceb8d2f08bb2caf6f2b8b2c704457733f7ea4dde9c9c59b1fd4be847",
     "asset": "black-and-blue-basses.zip",
-    "author": "Karoryfer Samples"
+    "author": "Karoryfer Samples",
+    "tips": {
+      "babyblue": "Pitched: set pack:free/black-and-blue-basses/babyblue in a bass or piano block. Electric bass, b1-eb5 every semitone, single hit. Gain 0.",
+      "darkblack": "Pitched: set pack:free/black-and-blue-basses/darkblack in a bass or piano block. Dark aggressive bass, b1-e5 natural notes only, 4 layers x 4 RR. Hot at velocity 127."
+    }
   },
   {
     "id": "black-and-green-guitars",
@@ -43,7 +50,10 @@
     "files": 50,
     "sha256": "88071c3ff69da4f7d37aa2c598e3a806d0960eb803039f3f513e4e5429cbd9ad",
     "asset": "black-and-green-guitars.zip",
-    "author": "Karoryfer Samples"
+    "author": "Karoryfer Samples",
+    "tips": {
+      "green-electric": "Pitched: set pack:free/black-and-green-guitars/green-electric in a guitar or piano block. Electric guitar, e3-d7 every semitone. Quiet: gain 8 to 12 dB."
+    }
   },
   {
     "id": "emilyguitar",
@@ -58,7 +68,10 @@
     "files": 21,
     "sha256": "7f0ba91cc8627b3916e216ecb21dcd8437b211af5971be3e1cce34681b7c1aa0",
     "asset": "emilyguitar.zip",
-    "author": "D. Smolken (played and mapped), Karoryfer Samples"
+    "author": "D. Smolken (played and mapped), Karoryfer Samples",
+    "tips": {
+      "emily": "Pitched: set pack:free/emilyguitar/emily in a guitar or piano block. Electric guitar, db2-d6 every 3rd semitone. Gain 0."
+    }
   },
   {
     "id": "frankensnare",
@@ -73,7 +86,10 @@
     "files": 47,
     "sha256": "ac1a9452ae9b0dd280f34bc4d069dbae4c21dd40c4c4bdf8468387339c7f9306",
     "asset": "frankensnare.zip",
-    "author": "Karoryfer Samples"
+    "author": "Karoryfer Samples",
+    "tips": {
+      "snare": "Drums: kit pack:free/frankensnare/snare. Snare only (11 layers x 4 RR, very dynamic). Use it in another kit with map snare:pack:free/frankensnare/snare/snare."
+    }
   },
   {
     "id": "growlybass",
@@ -88,7 +104,10 @@
     "files": 115,
     "sha256": "f74c3b6303fa45a15d1da2d6ee9028d5a7ab77ec162078317c7ac818c085ac26",
     "asset": "growlybass.zip",
-    "author": "Karoryfer Samples"
+    "author": "Karoryfer Samples",
+    "tips": {
+      "sustain": "Pitched: set pack:free/growlybass/sustain in a bass or piano block. Aggressive bass, only 7 notes (e2 a2 c3 a3 c4 a4 c5; others pitch-shifted), 4 layers x 4 RR. Hot: gain -3 dB for headroom."
+    }
   },
   {
     "id": "headroom-piano",
@@ -119,7 +138,11 @@
     "files": 242,
     "sha256": "11b9dce052c4462eb83986f133606e157bf852b75e06b185cbfab7a71012b399",
     "asset": "meatbass.zip",
-    "author": "Drogomir Smolken (played), Ludwik Zamenhof (recorded), Karoryfer Samples"
+    "author": "Drogomir Smolken (played), Ludwik Zamenhof (recorded), Karoryfer Samples",
+    "tips": {
+      "pizzicato": "Pitched: set pack:free/meatbass/pizzicato in a bass or piano block. Double bass pizzicato, a0-c4 every 3rd semitone, single layer. Prefer pizzicato-deep.",
+      "pizzicato-deep": "Pitched: set pack:free/meatbass/pizzicato-deep in a bass or piano block. Double bass pizzicato, a0-c4 every 3rd semitone, 4 layers x 4 RR. Gain 0."
+    }
   },
   {
     "id": "naked-drums",
@@ -149,7 +172,10 @@
     "files": 55,
     "sha256": "042dca8a64b811a2b036ed0d8ffe03cb12dcd357e6ac050b8482fa543ac39b31",
     "asset": "osiris-piano.zip",
-    "author": "Osiris Piano (sfzinstruments)"
+    "author": "Osiris Piano (sfzinstruments)",
+    "tips": {
+      "upright": "Pitched: set pack:free/osiris-piano/upright in a piano block. Upright piano, a-1 to c7 natural notes only (sharps shifted from a neighbour). Gain +6 dB."
+    }
   },
   {
     "id": "salamander-grand-piano",
@@ -179,7 +205,10 @@
     "files": 147,
     "sha256": "09e55bad91fcb32cf3d7d0987c90e4ae2c3b6fa7ea51aaee0d4fcaca3b054a3d",
     "asset": "shinyguitar.zip",
-    "author": "Karoryfer Samples"
+    "author": "Karoryfer Samples",
+    "tips": {
+      "electric": "Pitched: set pack:free/shinyguitar/electric in a guitar or piano block. Electric guitar, 9 notes e2-c6 (others pitch-shifted), 4 layers x 4 RR. Hot (peak about -2 dBFS)."
+    }
   },
   {
     "id": "swirly-drums",
@@ -194,7 +223,10 @@
     "files": 363,
     "sha256": "79a8bfa06462d43ffb8a6bcab77e5ed2002a1c61a1dc8ef88186092532acb0d9",
     "asset": "swirly-drums.zip",
-    "author": "Karoryfer Samples"
+    "author": "Karoryfer Samples",
+    "tips": {
+      "kit": "Drums: kit pack:free/swirly-drums/kit. Voices kick snare hat open crash ride tom; percussive (kick is a cajon, tom a djembe). Cymbals quiet at x: write X or @l+6. Long tails."
+    }
   },
   {
     "id": "the-hat-with-the-phat",
@@ -209,7 +241,10 @@
     "files": 39,
     "sha256": "29ce5ca5638d446916c9bfb80e3c1d6f231c57ffc4e1ee7786074ad4bf2d5670",
     "asset": "the-hat-with-the-phat.zip",
-    "author": "Karoryfer Samples"
+    "author": "Karoryfer Samples",
+    "tips": {
+      "hihat": "Drums: kit pack:free/the-hat-with-the-phat/hihat. Voices hat open only. Use in another kit with map hat:pack:free/the-hat-with-the-phat/hihat/hat. Add choke open: self, hat if open must stop the hat."
+    }
   },
   {
     "id": "unruly-drums",
@@ -224,7 +259,10 @@
     "files": 175,
     "sha256": "c1a84eb899e31c6d8773f3473983479915dd2c34fc24081cdf95027e6ada8513",
     "asset": "unruly-drums.zip",
-    "author": "Karoryfer Samples"
+    "author": "Karoryfer Samples",
+    "tips": {
+      "kit": "Drums: kit pack:free/unruly-drums/kit. Voices kick snare hat open crash ride (no tom). Full-dynamic acoustic kit, good default for rock. Write crash/ride as X (quiet at x)."
+    }
   },
   {
     "id": "virtuosity-drums",
@@ -240,22 +278,34 @@
     "files": 123,
     "sha256": "2888a7e58a9e102f72ce17160d9177c65798417f1046f9862dd5d89130af6cfb",
     "asset": "virtuosity-drums.zip",
-    "author": "Austin McMahon (drums), Virtuosity Musical Instruments, Boston"
+    "author": "Austin McMahon (drums), Virtuosity Musical Instruments, Boston",
+    "tips": {
+      "jazz-kit": "Drums: kit pack:free/virtuosity-drums/jazz-kit. Voices kick snare hat open crash ride tom floor pedal rim. Single samples and quiet: use X and @l+12 (hat about -35 dBFS at x).",
+      "studio-kit": "Drums: kit pack:free/virtuosity-drums/studio-kit. Voices kick snare hat open crash ride tom floor. Known issue: snare, tom and floor play only their softest layer (files have _vN but no _rN); for a loud snare copy the folder into the project and rename those files to name_vN_r1.wav. Hats are quiet: X and @l+12."
+    }
   },
   {
     "id": "vsco-2-ce",
     "tier": "free",
     "title": "VSCO 2 Community Edition (Versilian Studios)",
     "license": "CC0 1.0 (public domain dedication, from the LICENSE file of the repository)",
-    "description": "Upright piano (dynamic layer 2 of 3, first round robin) and violin ensemble pizzicato (velocity 2). Credit to the authors is encouraged, not required.",
+    "author": "Versilian Studios LLC; the upright piano was sampled by Simon Dalzell of Ivy Audio",
+    "description": "Upright piano (dynamic layer 2 of 3, first round robin), violin ensemble pizzicato (velocity 2), solo violin arco with vibrato (violin: p and f layers, measured tuning and sustain loops, stereo) and solo violin spiccato (violin-short: 2 layers, 2 round robins, stereo). Credit to the authors is encouraged, not required.",
     "instruments": [
       "upright-piano",
-      "violin-pizzicato"
+      "violin-pizzicato",
+      "violin",
+      "violin-short"
     ],
-    "bytes": 8872761,
-    "files": 39,
-    "sha256": "36ad0c762da7bb1b73c1e20b41173bb34cfd6b0096527d75df66d095357ca3e7",
+    "bytes": 74385028,
+    "files": 133,
+    "sha256": "ef6c7bc15fde9108be1b97d8dcb391ec27d8858c54050008b80a5e6a700bba5d",
     "asset": "vsco-2-ce.zip",
-    "author": "Versilian Studios LLC; the upright piano was sampled by Simon Dalzell of Ivy Audio"
+    "tips": {
+      "upright-piano": "Pitched: set pack:free/vsco-2-ce/upright-piano in a piano block. Upright piano, a0-c#8 every 3rd semitone. Quiet: gain 12 dB.",
+      "violin-pizzicato": "Pitched: set pack:free/vsco-2-ce/violin-pizzicato in a piano block. Violin ensemble pizzicato, 11 notes g2-d5; use short notes. Gain 6 to 12 dB.",
+      "violin": "Pitched: set pack:free/vsco-2-ce/violin in a piano block. Solo violin arco with vibrato, g3-c7 (15 notes), p and f layers, looped sustain, stereo. Quiet: gain 6 dB.",
+      "violin-short": "Pitched: set pack:free/vsco-2-ce/violin-short in a piano block. Solo violin spiccato, g3-c7 (15 notes), 2 layers x 2 RR, stereo; use short notes. Quiet: gain 6 to 9 dB."
+    }
   }
 ]

@@ -39,7 +39,7 @@ public static class NoteEvents
         {
             if (!notes[i].Tied) continue;
             int before = notes.FindLastIndex(i - 1, x => x.Note == notes[i].Note);
-            if (before < 0 || Math.Abs(notes[before].End - notes[i].Start) > 2) continue;
+            if (before < 0 || !TieJoin.Continues(notes[before].End, notes[i].Start)) continue;
             notes[before] = notes[before] with { End = notes[i].End };
             notes.RemoveAt(i);
         }

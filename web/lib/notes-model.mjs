@@ -5,6 +5,8 @@
 // Twin of web/lib/expanded-midi-notes.js (the validation) and of the engine reader. @ample:notes-model
 
 import { barBeats } from './meter.mjs';
+import { CURVE_LANES, parseCurve } from './note-curves.mjs';
+import { chordDrop, chordInversion, chordVoicing } from './chord-voicings.mjs';
 export const MAX_NOTES = 100_000;
 export const MAX_TEXT = 4_000_000;
 
@@ -15,18 +17,31 @@ const PLAIN = /^\d+$/;
 // verbatim (in `note.extra`, appended after the known keys on write) so a text written by a newer or different reader is never dropped.
 // `grp` (PR18, colour groups 1-8) is a roll-only convention, not part of PR00's acoustic grammar, but it round-trips the same way and the
 // engine already treats any key it does not name as "unknown but must be a valid integer" (StructuredMidiNotes.cs), so no engine change is needed.
-const EXT_KEYS = ['pan', 'fine', 'rel', 'cut', 'slide', 'port', 'bend', 'grp', 'tie'];
-const EXT_RANGES = { pan: [-100, 100], fine: [-100, 100], rel: [0, 5000], cut: [0, 100], slide: [0, 1], port: [0, 2000], bend: [-2400, 2400], grp: [1, 8], tie: [0, 2_000_000] };
-const EXT_DEFAULT = { pan: 0, fine: 0, cut: 100, slide: 0, port: 0, bend: 0 };   // rel and grp have no fixed default: never suppressed
+const EXT_KEYS = ['pan', 'fine', 'rel', 'cut', 'slide', 'port', 'bend', 'x', 'y', 'pressure', 'timbre', 'gain', ...CURVE_LANES.map((l) => l.key), 'grp', 'tie'];
+const EXT_RANGES = {
+  pan: [-100, 100], fine: [-100, 100], rel: [0, 5000], cut: [0, 100], slide: [0, 1], port: [0, 2000], bend: [-2400, 2400],
+  x: [0, 100], y: [0, 100], pressure: [0, 100], timbre: [0, 100], gain: [-240, 120],
+  grp: [1, 8], tie: [0, 2_000_000],
+};
+const EXT_DEFAULT = { pan: 0, fine: 0, cut: 100, slide: 0, port: 0, bend: 0, x: 0, y: 0, pressure: 0, timbre: 50, gain: 0 };   // rel and grp have no fixed default: never suppressed
 
 /** Reads the `;key=value` pairs after a note entry. Returns null when a known key has an invalid or out-of-range value (the whole entry is then
  * raw, never repaired silently); unknown keys need only a valid integer and are kept as opaque text in the returned `extra`. */
 function parseExtensions(text) {
   const known = {}, extraParts = [], seen = new Set();
   for (const pair of text.split(';')) {
+    const curve = /^([a-z]+)=(auto\([-0-9.:,]{1,250}\))$/.exec(pair), lane = curve && CURVE_LANES.find((l) => l.key === curve[1]);
+    if (lane) {
+      // a curve inside the note: kept as its text once it reads
+      if (seen.has(lane.key) || !parseCurve(curve[2], lane.min, lane.max)) return null;
+      seen.add(lane.key);
+      known[lane.key] = curve[2];
+      continue;
+    }
     const m = /^([a-z]+)=(-?\d+)$/.exec(pair);
     if (!m) return null;
     const [, key, valueText] = m, value = Number(valueText);
+    if (CURVE_LANES.some((l) => l.key === key)) return null;   // a curve mark needs a curve
     if (EXT_KEYS.includes(key)) {
       if (seen.has(key)) return null;
       seen.add(key);
@@ -146,7 +161,7 @@ export function updateNote(model, index, changes) {
 export function updateMany(model, changes) {
   if (!changes.size) return model;
   const edits = new Map(changes);
-  const expression = ['pitch', 'velocity', 'pan', 'fine', 'rel', 'cut', 'slide', 'port', 'grp'];
+  const expression = ['pitch', 'velocity', 'pan', 'fine', 'rel', 'cut', 'slide', 'port', 'x', 'y', 'pressure', 'timbre', 'gain', 'grp'];
   for (const [index, change] of changes) {
     if (model.notes[index]?.note.tie === undefined) continue;
     const fields = Object.fromEntries(Object.entries(change).filter(([key]) => expression.includes(key)));
@@ -310,3 +325,56 @@ export function recordedToNotes(played, bpm, ppq, from = 0, grid = 0) {
 /** The pitch a computer key plays in step input: two rows of keys as a piano (a w s e d f t g y h u j k o l), relative to a base octave. */
 export const KEY_PITCH = { a: 0, w: 1, s: 2, e: 3, d: 4, f: 5, t: 6, g: 7, y: 8, h: 9, u: 10, j: 11, k: 12, o: 13, l: 14 };
 export const keyToPitch = (key, octave) => (key in KEY_PITCH ? Math.max(0, Math.min(127, 12 * (octave + 1) + KEY_PITCH[key])) : null);
+
+/** NT18: why the one selected note of a pipeline is here, for the status line of the roll: the step that made or last moved it (steps: one per note of the
+ * text, from the evaluator's noteSteps; selected: the indexes of the selected notes). Empty without steps or with another number of selected notes. */
+export function whyNoteText(steps, selected) {
+  if (!steps || selected?.size !== 1) return '';
+  const step = steps[[...selected][0]];
+  return step ? ` · made by ${step}` : ' · from the source (no step changed it)';
+}
+
+/** NT19b: the notes of the chords of the selected notes: every note with the same `;chord=N` mark as a selected one, and for a note without a mark the
+ * notes that start at the same moment (as the evaluators group a chord without a mark). `indexes` and the result are indexes into model.notes. */
+export function chordIndexes(model, indexes) {
+  const markOf = (item) => /;chord=(\d+)/.exec(item.note.extra ?? '')?.[1] ?? null;
+  const picked = new Set();
+  for (const index of indexes) {
+    const item = model.notes[index];
+    if (!item) continue;
+    const mark = markOf(item);
+    model.notes.forEach((other, i) => {
+      const same = mark !== null ? markOf(other) === mark : markOf(other) === null && other.note.bar === item.note.bar && other.note.start === item.note.start;
+      if (same) picked.add(i);
+    });
+  }
+  return picked;
+}
+
+/** NT19 part 2 (twin of NotesText.Voiced): the pitch of every note after a chord action (inversion-up, inversion-down, drop2, close, open) on the chords
+ * of the selected notes, by the rule of the note steps; notes outside those chords keep their pitch. */
+export function voicedPitches(model, indexes, action) {
+  const voice = { 'inversion-up': (p) => chordInversion(p, 1), 'inversion-down': (p) => chordInversion(p, -1), drop2: (p) => chordDrop(p, [2]),
+    close: (p) => chordVoicing(p, 'close'), open: (p) => chordVoicing(p, 'open') }[action];
+  if (!voice) throw new Error(`There is no chord action "${action}".`);
+  const pitches = model.notes.map((item) => item.note.pitch), groups = new Map();
+  for (const i of [...chordIndexes(model, indexes)].sort((a, b) => a - b)) {
+    const item = model.notes[i], mark = /;chord=(\d+)/.exec(item.note.extra ?? '')?.[1];
+    const key = mark != null ? `c${mark}` : `t${item.note.bar}:${item.note.start}`;
+    if (!groups.has(key)) groups.set(key, []);
+    groups.get(key).push(i);
+  }
+  for (const members of groups.values()) {
+    if (members.length < 2) continue;
+    const tones = [...members].sort((a, b) => pitches[a] - pitches[b] || a - b), before = tones.map((i) => pitches[i]), moved = voice([...before]);
+    if (!moved) continue;
+    tones.forEach((i, k) => { if (moved[k] >= 0 && moved[k] <= 127) pitches[i] = moved[k]; });
+  }
+  return pitches;
+}
+
+/** NT18 (owner): the hover tip of a note of a pipeline: "E3 · made by echo#1", or "E3 · from the source (no step changed it)"; null without steps. */
+export function whyNoteTip(steps, index, name) {
+  if (!steps || index == null || index < 0 || index >= steps.length) return null;
+  return steps[index] ? `${name} · made by ${steps[index]}` : `${name} · from the source (no step changed it)`;
+}

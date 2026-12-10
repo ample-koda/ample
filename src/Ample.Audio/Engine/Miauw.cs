@@ -40,6 +40,9 @@ internal sealed class Miauw
     private readonly int rate;
     private readonly double tempo;
     private int write;
+    private readonly Dictionary<string, double[]> sampleCurves = new(StringComparer.Ordinal);
+    private readonly Dictionary<string, double[]> noteCurves = new(StringComparer.Ordinal);
+    private int frame;
     private double chorusPhase;
     private uint random;
 
@@ -78,8 +81,37 @@ internal sealed class Miauw
         p[id] = Math.Clamp(value, min, max);
     }
 
+    /// <summary>The ranges of the parameters that can follow a curve (the same as in <see cref="Set"/>).</summary>
+    internal static (double Min, double Max) RangeOf(string id) => id switch
+    {
+        "attack" => (0.001, 1.0),
+        "decay" => (0.05, 5.0),
+        "speed" => (0.0, 4.0),
+        "vibratoDelay" => (0.0, 2.0),
+        _ => (0.0, 1.0),
+    };
+
+    /// <summary>Gives a parameter a curve per sample (the sample rate of the render): <paramref name="perSample"/> true follows it at every sample, false reads it at each note start.</summary>
+    internal void Follow(string id, double[] curve, bool perSample)
+    {
+        if (!p.ContainsKey(id))
+        {
+            return;
+        }
+
+        (perSample ? sampleCurves : noteCurves)[id] = curve;
+    }
+
+    /// <summary>Sets the sample the next note or render starts at (the curves are read there).</summary>
+    internal void At(int sample) => frame = sample;
+
     internal void NoteOn(int note, int velocity)
     {
+        foreach ((string id, double[] curve) in noteCurves)
+        {
+            p[id] = curve[Math.Clamp(frame, 0, curve.Length - 1)];   // attack, decay and glide change from note to note, not inside a note
+        }
+
         held.RemoveAll(h => h.Note == note);
         held.Add((note, velocity));
         if (p["poly"] < 0.5)
@@ -123,6 +155,11 @@ internal sealed class Miauw
         double glide = p["glide"] <= 0 ? 1 : 1 - EngineMath.Exp(-1.0 / (p["glide"] * 0.12 * rate));
         for (int i = from; i < to; i++)
         {
+            foreach ((string id, double[] curve) in sampleCurves)
+            {
+                p[id] = curve[i];
+            }
+
             double sum = 0;
             for (int k = voices.Count - 1; k >= 0; k--)
             {
@@ -356,7 +393,7 @@ internal sealed class MiauwRenderer : IBlockRenderer
 
     public string Id => "builtin.miauw";
 
-    public string Version => "1";
+    public string Version => "2";
 
     public string Determinism => "machine-exact";
 
@@ -372,6 +409,17 @@ internal sealed class MiauwRenderer : IBlockRenderer
         double tempo = 60.0 * r.SampleRate * r.BeatsPerBar / r.SamplesPerBar;
         Miauw cat = new(r.SampleRate, tempo, r.Seed & long.MaxValue);
         foreach (string id in Miauw.Parameters) cat.Set(id, Text(id));
+        // a curve (auto, lfo or env) on a number parameter: per sample for the sound, at each note start for attack, decay and glide
+        foreach (string id in new[] { "resonance", "vibrato", "gain", "meow", "bend", "speed", "chorus", "noise", "glide", "attack", "decay" })
+        {
+            (double min, double max) = Miauw.RangeOf(id);
+            double[]? curve = CurveReader.PerSample(Text(id), r.SamplesPerBar, r.SampleRate, r.FirstBar, length, min, max);
+            if (curve is not null)
+            {
+                cat.Follow(id, curve, perSample: id is not ("glide" or "attack" or "decay"));
+            }
+        }
+
         double[] left = new double[length], right = new double[length];
         int done = 0;
         foreach ((int at, bool on, int note, int velocity) in NoteEvents.Of(r, length))
@@ -380,6 +428,7 @@ internal sealed class MiauwRenderer : IBlockRenderer
             int when = Math.Clamp(at, done, length);
             cat.Render(left, right, done, when);
             done = when;
+            cat.At(when);
             if (on) cat.NoteOn(note, velocity);
             else cat.NoteOff(note);
         }

@@ -35,6 +35,8 @@ public sealed record BuildOptions(string Intent = "bake", BarRange? Range = null
 {
     /// <summary>Gets unsaved project module sources to use for this build, keyed by relative project path.</summary>
     public IReadOnlyDictionary<string, string>? ModuleSources { get; init; }
+    /// <summary>Gets the folder of the song file, when known (the AMP5350 text names it when a file is there but the folder is not the project).</summary>
+    public string? SongFolder { get; init; }
 
     /// <summary>Gets host-enforced renderer settings, keyed by renderer settings prefix and name.</summary>
     public IReadOnlyDictionary<string, string>? RendererSettings { get; init; }
@@ -55,6 +57,13 @@ public sealed record BuildOptions(string Intent = "bake", BarRange? Range = null
     /// </summary>
     public Func<string, IReadOnlyList<RenderOutput>?>? Adopt { get; init; }
 
+    /// <summary>
+    /// Gets the bars of a fast draft of a range (0: exact). With a range, the blocks after a mixer are made from this many bars before the range to one bar
+    /// after it instead of over the whole song, and the master take is cut from that: faster, and the same as the exact take only when no state reaches back
+    /// further and no look-ahead reaches past the bar after the range. Its plans differ from the exact ones, so a draft is never taken for the exact take.
+    /// </summary>
+    public int PreRollBars { get; init; }
+
     /// <summary>Gets a recorder of the sample files and SoundFont presets the blocks use. With it the build renders every block again (no take is reused), so the record is complete.</summary>
     public UsageTrace? Trace { get; init; }
 
@@ -63,6 +72,16 @@ public sealed record BuildOptions(string Intent = "bake", BarRange? Range = null
     /// this build runs alone. It changes no plan and no take: only who renders first.
     /// </summary>
     public PlanClaims? Claims { get; init; }
+
+    /// <summary>
+    /// Gets whether a finished full build also records the checkpoints Pulse seeks from (plan/pulse/segments-on-demand.md, T1b): after the takes are made, the planner's walk takes the saved
+    /// state of every instrument and effect at the bar lines and keeps it in the project's private cache (<see cref="Segments.CheckpointRecorder"/>). It reads the takes and changes none of them.
+    /// Off by default: it costs about as much again as the build.
+    /// </summary>
+    public bool RecordCheckpoints { get; init; }
+
+    /// <summary>Gets how many threads the checkpoint walk uses (0: the cores, at most 4).</summary>
+    public int CheckpointLanes { get; init; }
 }
 
 /// <summary>One sub-step of a block and how far it is (null: busy, end unknown).</summary>
@@ -131,11 +150,17 @@ public sealed record BuildReport(IReadOnlyList<BlockResult> Blocks, string? Mast
 {
     /// <summary>The wall time of the build from the start of <c>BuildAsync</c> to its report, also for a build that only read the cache (issue 291).</summary>
     public double ElapsedSeconds { get; init; }
+
+    /// <summary>Gets what recording the checkpoints did (null: it was not asked for). Its time is not in <see cref="ElapsedSeconds"/>.</summary>
+    public Segments.CheckpointRecord? Checkpoints { get; init; }
 }
 
 /// <summary>Builds a song: orders the blocks by their connections, and for each block either finds the take of an identical plan (cache hit) or stores the plan first (the Always rule), renders and commits a take. The cache key is the plan id, which includes the source of the block, the takes of its inputs, its seeds, the renderer and its settings, so changing one block re-renders it and what depends on it, and nothing else.</summary>
 public sealed class BuildEngine(Takebank bank, SpecData spec, Guid projectId, string projectRoot, string? ampleRoot, Takebank? readOnlyCache)
 {
+    /// <summary>Gets whether an error of this engine may name folders of this machine (AMP5350): the CLI and the Studio set it; Lite and a server others reach do not.</summary>
+    public bool ShowProjectPaths { get; init; }
+
     // What a disabled source does to an input is decided here and only here: a required input disables the block (and says so with AMP5253), an optional one is just left out.
     // A later template flag per input (for example onMissing: silence | error) plugs into NeedsInput without touching the callers.
     private static bool NeedsInput(TemplateSpec template, string input) => template.Inputs.Any(p => p.Name == input && p.Required);
@@ -266,6 +291,60 @@ public sealed class BuildEngine(Takebank bank, SpecData spec, Guid projectId, st
         return File.Exists(full) ? full : null;
     }
 
+    /// <summary>
+    /// The files the voice sections of a drums block read through their sources: the samples and wavetables of a synth block a lane plays
+    /// (<c>source synth:bell</c>) and the WAVs of a folder a lane takes its sound from (<c>source samples/kit.kick</c>, as the renderer reads it).
+    /// </summary>
+    private static IEnumerable<PlanInput> DrumSectionFiles(AmpleDocument doc, BlockNode block, string? projectRoot, string? ampleRoot)
+    {
+        if (projectRoot is null) yield break;
+        foreach (string source in DrumKitSources.SectionSources(block))
+        {
+            string bare = DrumKitSources.Bare(source);
+            if (DrumKitSources.IsSynth(source))
+            {
+                if (doc.Blocks.FirstOrDefault(b => !b.Skipped && b.Type == "synth" && b.Name == bare) is not { } synth) continue;
+                foreach (string name in Ample.Audio.Voice.SynthFiles.Of(synth))
+                {
+                    string? full = null;
+                    try
+                    {
+                        full = EngineFiles.Resolve(projectRoot, name);
+                    }
+                    catch (AmpleException)
+                    {
+                        // the renderer of the synth says why the file cannot be read
+                    }
+
+                    if (full is not null && File.Exists(full))
+                    {
+                        yield return new PlanInput("sample", "sha256:" + FileHashCache.Sha256Hex(full), Path.GetRelativePath(projectRoot, full).Replace('\\', '/'));
+                    }
+                }
+
+                continue;
+            }
+
+            // a built-in kit or a .ampledrum file is in the plan through DrumKitSources.PlanOfSections; a folder is the whole value or the part before its last dot
+            int dot = source.LastIndexOf('.');
+            string? folder = SampleSet.IsFound(projectRoot, ampleRoot, source) ? source
+                : dot > 0 && SampleSet.IsFound(projectRoot, ampleRoot, source[..dot]) ? source[..dot] : null;
+            if (folder is null || DrumKits.IsVoiceKit(folder) || DrumVoiceFile.IsPath(folder)) continue;
+            if (folder == DrumKits.Rusty) folder = DrumKits.RustyFolder;
+            IReadOnlyList<(string Name, string Hash)> hashes;
+            try
+            {
+                hashes = SampleSet.Hashes(projectRoot, ampleRoot, folder);
+            }
+            catch (Exception ex) when (ex is AmpleException or IOException)
+            {
+                continue;   // the renderer says why the folder cannot be read
+            }
+
+            foreach ((string name, string hash) in hashes) yield return new PlanInput("sample", hash, "drum-source:" + folder + "/" + name);
+        }
+    }
+
     /// <summary>The recording a block takes as reference: the voice to clone (voice-clone, parameter file) or the voice an ACE voice should come close to (ai-voice, parameter voice_sample).</summary>
     private static string? ReferenceFile(string projectRoot, BlockNode block) => block.Type switch
     {
@@ -281,6 +360,7 @@ public sealed class BuildEngine(Takebank bank, SpecData spec, Guid projectId, st
     private static readonly HashSet<string> SeedFree = new(StringComparer.Ordinal)
     {
         "midi-clip", "midi", "midi-render", "mixer", "bus", "master", "group", "lyrics", "mood-scene", "splitter", "synth", "click", "import-audio", "sampler", "send", "volume", "duck", "scratch", "pan", "fade", "crossfade", "sequencer",
+        "mda-piano", "mda-epiano", "mda-dx10",
     };
 
     /// <summary>Gets whether a block type never reads its seed (the plan then carries seed 0, whatever the master seed is).</summary>
@@ -380,10 +460,50 @@ public sealed class BuildEngine(Takebank bank, SpecData spec, Guid projectId, st
         return placed ? BlockTiming.Origin(upstream!, doc, []) : 0;
     }
 
+    /// <summary>
+    /// How many bars an audio input of a placed block that is not on the song's time (an effect <c>at 17 for 8</c>) is moved,
+    /// so that the block reads the bars of its own placement: its first part minus the origin of the block that feeds it.
+    /// 0 when the block has no placement of its own, is arranged, or starts where its input starts (the input then plays as it is).
+    /// </summary>
+    /// <param name="doc">The song.</param>
+    /// <param name="spec">The templates.</param>
+    /// <param name="owner">The block the input goes into.</param>
+    /// <param name="from">The input.</param>
+    /// <returns>The shift in bars (negative when the block starts before its input).</returns>
+    public static int InputShift(AmpleDocument doc, SpecData spec, BlockNode owner, FromLine from)
+    {
+        ArgumentNullException.ThrowIfNull(doc);
+        ArgumentNullException.ThrowIfNull(spec);
+        ArgumentNullException.ThrowIfNull(owner);
+        ArgumentNullException.ThrowIfNull(from);
+        if (owner.Parts.Count == 0 || BlockTiming.IsTimeline(owner) || BlockTiming.IsArranged(owner, doc, [])) return 0;
+        BlockNode? upstream = doc.Blocks.FirstOrDefault(b => b.Name == from.Block);
+        if (upstream is null || BlockTiming.IsArranged(upstream, doc, [])) return 0;
+        bool audio = spec.Templates.TryGetValue(upstream.Type, out TemplateSpec? template)
+            && template.Outputs.Any(p => p.Name == from.Output && p.Type == "audio");
+        return audio ? owner.Parts.Min(p => p.At) - BlockTiming.Origin(upstream, doc, []) : 0;
+    }
+
+    /// <summary>
+    /// The bar of the song where the first frame of a block's take sits (a full build): 1 for a block on the song's time (a mixer, bus or master, or a
+    /// block fed by one), else its origin (its first part, or that of the block that feeds it), because such a block is made from its own start
+    /// (<c>BlockTiming.Local</c>) and placed by the mixer. A part at bar <c>at</c> is at <c>at - TakeStartBar</c> bars into the take.
+    /// </summary>
+    /// <param name="doc">The song.</param>
+    /// <param name="block">The block.</param>
+    /// <returns>The bar (1 is the start of the song).</returns>
+    public static int TakeStartBar(AmpleDocument doc, BlockNode block)
+    {
+        ArgumentNullException.ThrowIfNull(doc);
+        ArgumentNullException.ThrowIfNull(block);
+        return BlockTiming.IsArranged(block, doc, []) ? 1 : BlockTiming.Origin(block, doc, []);
+    }
+
     /// <summary>Builds the document.</summary>
     public async Task<BuildReport> BuildAsync(AmpleDocument doc, BuildOptions? options = null, CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(doc);
+        doc = AmpleVersions.ForBuild(doc);   // an older song builds with its blocks carried to the current version (the same sound; the text stays)
         options ??= new BuildOptions();
         bool preview = options.Intent == "preview";
         long buildStarted = Stopwatch.GetTimestamp();
@@ -403,8 +523,16 @@ public sealed class BuildEngine(Takebank bank, SpecData spec, Guid projectId, st
         List<List<BlockNode>> levels = Levels(blocks.Where(b => wanted.Contains(b.Name)).ToList());
 
         int songBars = SongBars(blocks, InferredBars(doc, renderers, spec, ReadProjectFile(projectRoot)));
-        BarRange range = options.Range ?? new BarRange(1, songBars);
         int spb = Clock(doc, options.Intent).SamplesPerBar;
+        // tail on: the mix runs on after the last bar (up to MasterTail.CapSeconds) and the master take is cut where it is quiet (TailCutAsync); a range keeps its bars
+        BlockNode? tailMaster = options.Range is null ? blocks.LastOrDefault(b => b.Type == "master" && MasterTail.IsOn(b)) : null;
+        int tailBars = tailMaster is null ? 0 : MasterTail.Bars(rate, spb);
+        BarRange range = options.Range ?? new BarRange(1, songBars + tailBars);
+        // every block is made over the whole song, also for a range: an effect after a mixer and the master's limiter carry state from the bars before the
+        // range into it and look past its end, so a range is the same bars of the full build only when it is cut from the full takes (same plans, so a full
+        // build's takes are reused). The master take of a range is that cut (RangeCutAsync)
+        BarRange whole = new(1, songBars + tailBars);
+        BarRange made = DraftSpan(options, songBars) ?? whole;   // the bars the blocks after a mixer are made over (a fast draft: around the range)
         ConcurrentDictionaryLike results = new();
         List<BlockResult> report = [];
         using SemaphoreSlim gate = new(BuildParallelism.Effective(options.Parallelism, BuildParallelism.OfProject(projectRoot)));
@@ -430,7 +558,11 @@ public sealed class BuildEngine(Takebank bank, SpecData spec, Guid projectId, st
                 FromLine? disabledInput = b.Froms.FirstOrDefault(f => (f.Disabled || results.Get(f.Block)?.Status == "disabled") && (NeedsInput(spec.Templates[b.Type], f.Input) || spec.Templates[b.Type].Inputs.Any(p => p.Name == "render_in") && f.Input is "in" or "render_in"));
                 if (disabledInput is not null) return new BlockResult(b.Name, "disabled", null, ImplicitlyDisabled(disabledInput.Input, disabledInput.Block));
                 if (RenderChain.IsDeferred(b, doc, spec, wanted, options.Only)) return new BlockResult(b.Name, "deferred", null, null);
-                try { return await BuildBlockAsync(b, doc, renderers, results, preview, rate, spb, range, songBars, tempoMilli, midiModules, options.Intent, options, cancellationToken).ConfigureAwait(false); }
+                try
+                {
+                    return await BuildBlockAsync(b, doc, renderers, results, preview, rate, spb, made, songBars, tempoMilli, midiModules, options.Intent, options, cancellationToken)
+                        .ConfigureAwait(false);
+                }
                 catch (OperationCanceledException) { return new BlockResult(b.Name, "cancelled", null, "The build was cancelled before this block completed."); }
             }
             finally
@@ -457,7 +589,8 @@ public sealed class BuildEngine(Takebank bank, SpecData spec, Guid projectId, st
 
         foreach (BlockNode block in inOrder)
         {
-            Task<BlockResult>[] inputs = [.. block.Dependencies().Where(f => !f.Disabled).Select(f => f.Block).Distinct(StringComparer.Ordinal).Select(name => running.GetValueOrDefault(name)).OfType<Task<BlockResult>>()];
+            IEnumerable<string> inputNames = Needs(block, doc.Blocks).Where(f => !f.Disabled).Select(f => f.Block).Distinct(StringComparer.Ordinal);
+            Task<BlockResult>[] inputs = [.. inputNames.Select(name => running.GetValueOrDefault(name)).OfType<Task<BlockResult>>()];
             running[block.Name] = RunWhenReadyAsync(block, inputs);
         }
 
@@ -485,7 +618,108 @@ public sealed class BuildEngine(Takebank bank, SpecData spec, Guid projectId, st
             BuildStages.Remove(options);
         }
         BlockNode? master = blocks.LastOrDefault(b => b.Type == "master") ?? blocks.LastOrDefault(b => spec.Templates[b.Type].Outputs.Any(o => o.Type == "audio"));
-        return new BuildReport(report, master is null ? null : results.Get(master.Name)?.TakeId, report.Count(r => r.Status is "cached" or "frozen" or "adopted"), report.Count(r => r.Status is "rendered" or "failed" or "cancelled")) { ElapsedSeconds = Stopwatch.GetElapsedTime(buildStarted).TotalSeconds };
+        string? masterTake = master is null ? null : results.Get(master.Name)?.TakeId;
+        if (masterTake is not null && range != made && !options.PlanOnly)
+        {
+            // the take starts where the block renders from: an arranged block (a mixer, a master, an effect after one) over the bars made, any other block
+            // from its own origin (BlockTiming.Origin: its placement, or the block that feeds it), whatever the range or the draft
+            int from = BlockTiming.IsArranged(master!, doc, []) ? made.FirstBar : BlockTiming.Origin(master!, doc, []);
+            masterTake = await RangeCutAsync(master!, masterTake, from, range, spb, options.Intent, cancellationToken).ConfigureAwait(false);
+        }
+        if (masterTake is not null && tailMaster is not null && master == tailMaster && !options.PlanOnly)
+            masterTake = await TailCutAsync(master, masterTake, (long)songBars * spb, options.Intent, cancellationToken).ConfigureAwait(false);
+        int hits = report.Count(r => r.Status is "cached" or "frozen" or "adopted");
+        int misses = report.Count(r => r.Status is "rendered" or "failed" or "cancelled");
+        BuildReport built = new(report, masterTake, hits, misses) { ElapsedSeconds = Stopwatch.GetElapsedTime(buildStarted).TotalSeconds };
+        // after the report is final: the takes are done and nothing below changes them (a range, one block, a preview or a dry run has no checkpoints a seek could use)
+        if (options.RecordCheckpoints && !options.PlanOnly && !preview && options.Range is null && options.Only is null && options.OnlyBlocks is null)
+        {
+            built = built with { Checkpoints = Segments.CheckpointRecorder.Record(bank, spec, projectRoot, doc, built, options.CheckpointLanes, 0, null, 2, cancellationToken) };
+        }
+
+        return built;
+    }
+
+    /// <summary>The take of <paramref name="range"/> cut from the master take of the whole song (a take of its own, kept like any other).</summary>
+    /// <param name="master">The master block.</param>
+    /// <param name="takeId">Its take, made from bar <paramref name="from"/>.</param>
+    /// <param name="from">The first bar of that take (1, or the start of a fast draft).</param>
+    /// <param name="range">The bars wanted.</param>
+    /// <param name="spb">Samples per bar.</param>
+    /// <param name="intent">The build's intent.</param>
+    /// <param name="cancellationToken">Cancels the cut.</param>
+    /// <returns>The take of the range.</returns>
+    private async Task<string> RangeCutAsync(BlockNode master, string takeId, int from, BarRange range, int spb, string intent, CancellationToken cancellationToken)
+    {
+        string settings = JsonSerializer.Serialize(new { firstBar = range.FirstBar, bars = range.Bars, samplesPerBar = spb, from });
+        PlanRecord plan = new(projectId, "range:" + master.Name, master.Name, "range-cut-v1", [new PlanInput("take", takeId, "master")], [], RngVersion.Current,
+            "range-cut", "1", "{}", settings, intent, null);
+        if (bank.FindTakeForPlan(PlanCanonical.PlanId(plan)) is { } kept) return kept.TakeId;
+        TakeRecord whole = bank.GetTake(takeId);
+        List<(string Role, Stream Data)> outputs = [];
+        foreach (TakeDataRef data in whole.Data)
+        {
+            await using Stream read = bank.OpenData(data.DataId);   // only the frames of the range are read (a long take is not held in memory)
+            outputs.Add((data.Role, new MemoryStream(await BlockTiming.PlaceAsync(read, from, range, spb, cancellationToken).ConfigureAwait(false))));
+        }
+
+        TakeTicket ticket = await bank.BeginAsync(plan, cancellationToken).ConfigureAwait(false);
+        try
+        {
+            return (await ticket.CommitAsync(outputs, "{\"cut\":\"range\"}", cancellationToken).ConfigureAwait(false)).TakeId;
+        }
+        catch (OperationCanceledException)
+        {
+            await ticket.CancelAsync("the build was cancelled").ConfigureAwait(false);
+            throw;
+        }
+    }
+
+    /// <summary>Cuts the master take of a song with <c>tail on</c> where its tail is quiet (<see cref="MasterTail.Cut"/>); the cut is a take of its own.</summary>
+    /// <param name="master">The master block.</param>
+    /// <param name="takeId">Its take, made over the song and the tail bars.</param>
+    /// <param name="songEnd">The first sample after the last bar.</param>
+    /// <param name="intent">The build's intent.</param>
+    /// <param name="cancellationToken">Cancels the cut.</param>
+    /// <returns>The take of the song with its tail.</returns>
+    private async Task<string> TailCutAsync(BlockNode master, string takeId, long songEnd, string intent, CancellationToken cancellationToken)
+    {
+        string settings = JsonSerializer.Serialize(new { songEnd, capSeconds = MasterTail.CapSeconds, quietSeconds = MasterTail.QuietSeconds, quietDb = MasterTail.QuietDb });
+        PlanRecord plan = new(projectId, "tail:" + master.Name, master.Name, "tail-cut-v1", [new PlanInput("take", takeId, "master")], [], RngVersion.Current,
+            TailExport.CutPlugin, "1", "{}", settings, intent, null);
+        if (bank.FindTakeForPlan(PlanCanonical.PlanId(plan)) is { } kept) return kept.TakeId;
+        TakeRecord whole = bank.GetTake(takeId);
+        List<(string Role, Stream Data)> outputs = [];
+        foreach (TakeDataRef data in whole.Data)
+        {
+            await using Stream read = bank.OpenData(data.DataId);
+            using MemoryStream copy = new();
+            await read.CopyToAsync(copy, cancellationToken).ConfigureAwait(false);
+            outputs.Add((data.Role, new MemoryStream(MasterTail.Cut(copy.ToArray(), songEnd))));
+        }
+
+        TakeTicket ticket = await bank.BeginAsync(plan, cancellationToken).ConfigureAwait(false);
+        try
+        {
+            return (await ticket.CommitAsync(outputs, "{\"cut\":\"tail\"}", cancellationToken).ConfigureAwait(false)).TakeId;
+        }
+        catch (OperationCanceledException)
+        {
+            await ticket.CancelAsync("the build was cancelled").ConfigureAwait(false);
+            throw;
+        }
+    }
+
+    /// <summary>The bars a fast draft makes the blocks after a mixer over: PreRollBars before the range to one bar after it, inside the song; null when exact.</summary>
+    /// <param name="options">The build's options.</param>
+    /// <param name="songBars">The song's bars.</param>
+    /// <returns>The bars, or null.</returns>
+    internal static BarRange? DraftSpan(BuildOptions options, int songBars)
+    {
+        if (options.Range is not { } asked || options.PreRollBars <= 0) return null;
+        int first = Math.Max(1, asked.FirstBar - options.PreRollBars);
+        int end = Math.Min(songBars, asked.FirstBar + asked.Bars);   // one bar after the range, for a look-ahead
+        return new BarRange(first, Math.Max(asked.FirstBar + asked.Bars - first, end - first + 1));
     }
 
     private const long InputBlobBudgetBytes = 512L * 1024 * 1024;
@@ -496,7 +730,12 @@ public sealed class BuildEngine(Takebank bank, SpecData spec, Guid projectId, st
 
     // the input bytes of recent takes, by data id (content addressed, so the same id is always the same bytes): blocks that read the same take, in this build or the next, share one decode.
     // The arrays are shared: readers never write into them. The oldest go out when the cache is over its budget.
-    private static readonly InputBlobs SharedInputs = new(InputBlobBudgetBytes);
+    /// <summary>Lets go of the input bytes the builds of a project kept (call it when the project is closed; they would only be pushed out by the 512 MB budget).</summary>
+    /// <param name="projectRoot">The project folder the engine was made with.</param>
+    /// <returns>The bytes that were let go.</returns>
+    public static long DropProjectInputs(string projectRoot) => SharedInputs.DropProject(projectRoot);
+
+    internal static readonly InputBlobs SharedInputs = new(InputBlobBudgetBytes);   // internal: the resource tests read its counters
 
     private async Task<BlockResult> BuildBlockAsync(BlockNode block, AmpleDocument doc, Dictionary<string, IBlockRenderer> renderers, ConcurrentDictionaryLike results, bool preview, int rate, int spb, BarRange range, int songBars, long tempoMilli, IReadOnlyDictionary<string, ModuleMidiSource> midiModules, string intent, BuildOptions options, CancellationToken cancellationToken)
     {
@@ -522,7 +761,8 @@ public sealed class BuildEngine(Takebank bank, SpecData spec, Guid projectId, st
         if (block.Flags.Contains("disabled")) return new BlockResult(block.Name, "disabled", null, "AMP5254: this block is disabled.");
         if (!renderers.TryGetValue(block.Type, out IBlockRenderer? renderer) || (template.Dynamic && !renderers.ContainsKey(block.Type)))
         {
-            return new BlockResult(owner.Name, "skipped", null, $"AMP5251: there is no renderer for '{block.Type}' blocks.");
+            string needs = template.Plugin is { Length: > 0 } plugin ? $" They need the plugin '{plugin}', which is not installed or did not start." : string.Empty;
+            return new BlockResult(owner.Name, "skipped", null, $"AMP5251: there is no renderer for '{block.Type}' blocks.{needs}");
         }
 
         // a router (the ACE blocks) picks the renderer and the model for this block from its engine parameter; the plan below then holds that choice
@@ -561,10 +801,11 @@ public sealed class BuildEngine(Takebank bank, SpecData spec, Guid projectId, st
         SortedDictionary<string, (string TakeId, string Role)> sources = new(StringComparer.Ordinal);
         FromLine? dropped = null;
         Dictionary<string, byte[]> inputs = [];
+        List<PlanInput> shifts = [];   // inputs of a placed effect that are moved to its placement: part of its plan
         Dictionary<string, InputPlacement> placements = [];   // inputs of a mixer or bus that are not padded to the range but start in it (issue 294)
         List<Func<Task>> loads = [];   // audio is read only when the block must render: a cache hit resolves from take ids alone
         TimeSpan loading = TimeSpan.Zero;
-        foreach (FromLine f in block.Dependencies().Where(f => !f.Disabled))
+        foreach (FromLine f in Needs(block, doc.Blocks).Where(f => !f.Disabled))
         {
             BlockResult? up = results.Get(f.Block);
             if (up?.TakeId is null)
@@ -593,6 +834,9 @@ public sealed class BuildEngine(Takebank bank, SpecData spec, Guid projectId, st
             BlockNode? upstream = doc.Blocks.FirstOrDefault(b => b.Name == f.Block);
             string slot = f.Input == "region_in" ? "in" : f.Input;   // a region goes through an effect as the sound it is
             inputs[slot] = [];
+            // a placed effect reads the bars of its own placement from its input, not the first bars of the input's take
+            int shift = f.Input == "region_in" ? 0 : InputShift(doc, spec, owner, f);
+            if (shift != 0) shifts.Add(new PlanInput("setting", "input-shift:" + shift.ToString(CultureInfo.InvariantCulture), slot));
             if (!options.PlanOnly)
             {
                 string dataId = data.DataId;
@@ -619,6 +863,12 @@ public sealed class BuildEngine(Takebank bank, SpecData spec, Guid projectId, st
                     {
                         input = BlockTiming.Place(input, BlockTiming.Origin(upstream!, doc, []), range, spb);
                     }
+                    else if (shift != 0)
+                    {
+                        // the input's take starts at its origin; the block's own take starts at its first part and lasts its bars
+                        int origin = BlockTiming.Origin(upstream!, doc, []);
+                        input = BlockTiming.Place(input, origin, new BarRange(origin + shift, localBars), spb);
+                    }
 
                     inputs[slot] = input;
                 });
@@ -640,7 +890,7 @@ public sealed class BuildEngine(Takebank bank, SpecData spec, Guid projectId, st
             }
         }
 
-        List<PlanInput> pinned = [];
+        List<PlanInput> pinned = [.. shifts];
         if (BlockTiming.IsTimeline(owner))
         {
             string placement = string.Join('\n', owner.Froms.Where(f => !f.Disabled).Select(f => $"{f.Input}:{BlockTiming.Origin(doc.Blocks.First(b => b.Name == f.Block), doc, [])}"));
@@ -668,7 +918,7 @@ public sealed class BuildEngine(Takebank bank, SpecData spec, Guid projectId, st
         }
 
         // The samples a block plays are part of its plan: change a sample and the block is a new take; the plan says which files were used.
-        if (SampleSet.FolderOf(projectRoot, ampleRoot, block) is { } sampleFolder)
+        if (SampleSet.FolderOf(projectRoot, ampleRoot, block) is { } sampleFolder && !sampleFolder.EndsWith(".ampledrum", StringComparison.OrdinalIgnoreCase))
         {
             pinned.AddRange(SampleSet.Hashes(projectRoot!, ampleRoot, sampleFolder).Select(h => new PlanInput("sample", h.Hash, SamplePlanPath(sampleFolder, h.Name))));
             if (SampleSet.SettingsHash(projectRoot!, ampleRoot, sampleFolder) is { } settingsHash)
@@ -716,6 +966,52 @@ public sealed class BuildEngine(Takebank bank, SpecData spec, Guid projectId, st
             }
         }
 
+        // a built-in drum kit is a table of voices in the code: its fingerprint is part of the plan, so a changed voice makes a new take
+        if (block.Type == "drums" && DrumKits.NameOf(block) is { } builtInKit && DrumKits.IsVoiceKit(builtInKit))
+        {
+            pinned.Add(new PlanInput("setting", "drum-kit:" + DrumKits.TableKitOf(builtInKit) + ":" + DrumKits.Fingerprint(builtInKit), "kit"));
+        }
+
+        // a drums block with a synth: kit and a drum-voice block with a kit start from the voices of other blocks, files and built-in kits: all of them are part of the plan
+        if ((block.Type == "drums" && DrumKitSources.IsSynth(DrumKitSources.KitOf(block))) || (block.Type == "drum-voice" && DrumKitSources.KitOf(block).Length > 0))
+        {
+            foreach ((string label, string hash) in DrumKitSources.PlanOf(DrumKitSources.KitOf(block), projectRoot, DrumKitSources.VoiceBlocks(doc.Blocks)))
+            {
+                pinned.Add(new PlanInput("setting", hash, "drum-kit:" + label));
+            }
+        }
+
+        // the voice sections of a drums block name sources of their own (kits, files, drum-voice blocks, synth blocks)
+        if (block.Type == "drums" && block.Sections.Count > 0)
+        {
+            foreach ((string label, string hash) in DrumKitSources.PlanOfSections(block, projectRoot, doc.Blocks))
+            {
+                pinned.Add(new PlanInput("setting", hash, "drum-source:" + label));
+            }
+
+            // the files those sources read: the samples and wavetables of a synth block a lane plays, and a folder of samples a lane takes its sound from
+            foreach (PlanInput input in DrumSectionFiles(doc, block, projectRoot, ampleRoot).Where(i => !pinned.Contains(i)))
+            {
+                pinned.Add(input);
+            }
+        }
+
+        // the .ampledrum file of a drum-voice (NT9) is part of its plan: a change of its voices makes a new take (a path the project refuses is reported by the renderer)
+        if ((block.Type == "drum-voice" ? block.Parameters.LastOrDefault(p => p.Name == "file")?.Value.Trim().Trim('"')
+            : block.Type == "drums" ? block.Parameters.LastOrDefault(p => p.Name == "kit")?.Value.Trim().Trim('"') : null) is { Length: > 0 } drumFile
+            && (block.Type == "drum-voice" || DrumVoiceFile.IsPath(drumFile)))
+        {
+            try
+            {
+                string full = EngineFiles.Resolve(projectRoot!, drumFile);
+                if (File.Exists(full)) pinned.Add(new PlanInput("file", "sha256:" + FileHashCache.Sha256Hex(full), Path.GetRelativePath(projectRoot!, full).Replace('\\', '/')));
+            }
+            catch (AmpleException)
+            {
+                // the renderer says why the file cannot be read
+            }
+        }
+
         // The lyrics file a block reads is part of its plan too, so editing the words in the lyrics editor makes a new take.
         if (BuiltInRenderers.LyricsFile(projectRoot, block) is { } lyricsFile)
         {
@@ -726,6 +1022,27 @@ public sealed class BuildEngine(Takebank bank, SpecData spec, Guid projectId, st
         if (block.Type is "import-audio" or "sampler" or "convolution" or "ambience" && ImportAudioRenderer.FileOf(projectRoot, block, ampleRoot) is { } audioFile)
         {
             pinned.Add(new PlanInput("sample", "sha256:" + FileHashCache.Sha256Hex(audioFile), Path.GetRelativePath(projectRoot!, audioFile).Replace('\\', '/')));
+        }
+
+        // the samples and wavetables a synth 2.0 names in its sections
+        foreach (string name in Ample.Audio.Voice.SynthFiles.Of(block))
+        {
+            try
+            {
+                string full = EngineFiles.Resolve(projectRoot!, name);
+                if (File.Exists(full)) pinned.Add(new PlanInput("sample", "sha256:" + FileHashCache.Sha256Hex(full), Path.GetRelativePath(projectRoot!, full).Replace('\\', '/')));
+            }
+            catch (AmpleException)
+            {
+                // the renderer says why the file cannot be read
+            }
+        }
+
+        // the WAVs and the SFZ file (with its includes and samples) a sampler 2.0 names in its sections
+        foreach ((string samplerPath, string samplerHash) in Ample.Audio.Voice.SamplerFiles.Of(projectRoot!, block, template.Sections))
+        {
+            pinned.Add(new PlanInput("sample", samplerHash, samplerPath));
+            if (SampleSet.IsSfz(samplerPath)) pinned.Add(new PlanInput("setting", "sfz-reading:" + SampleSet.SfzReading, "sfz"));   // how the file is read is the sound too
         }
 
         if (ReferenceFile(projectRoot!, block) is { } voiceSampleFile)
@@ -801,6 +1118,7 @@ public sealed class BuildEngine(Takebank bank, SpecData spec, Guid projectId, st
         Dictionary<string, object?> settings = new(StringComparer.Ordinal)
         {
             ["timeline"] = "local-v1",
+            ["codeBuild"] = EngineBuild.For(renderer),   // a rebuilt engine whose code changed renders again
             ["sampleRate"] = rate,
             ["firstBar"] = first,
             ["barCount"] = count,
@@ -812,6 +1130,8 @@ public sealed class BuildEngine(Takebank bank, SpecData spec, Guid projectId, st
             ["pluginSettings"] = songSettings,
             ["source"] = new { block.Type, block.Name, block.Class, block.Version, block.Parts, Froms = block.Froms.Select(f => new { f.Block, f.Output, f.Input, f.Disabled }) },
         };
+        if (block.Sections.Count > 0) settings["sections"] = UnitValues.SectionValues(block.Sections, template.Sections);   // the voices of a drum-voice and the like are the sound too
+        if (FloatTake.Makes(block.Type, block.Sections.Count > 0, doc.Project?.FloatTakes == true)) settings["take"] = "float";
         if (doc.Project is { } meterOf && (meterOf.MeterNumerator != 4 || meterOf.MeterDenominator != 4)) settings["meter"] = $"{meterOf.MeterNumerator}/{meterOf.MeterDenominator}";
         if (ov?.Parameters is { Count: > 0 } effectiveParameters)
             settings["variantChanges"] = effectiveParameters.Select(parameter => new { name = parameter.Key, from = ov.ParameterOriginals?.GetValueOrDefault(parameter.Key) ?? string.Empty, to = parameter.Value }).ToArray();
@@ -899,13 +1219,38 @@ public sealed class BuildEngine(Takebank bank, SpecData spec, Guid projectId, st
             ProgressTracker tracker = new(owner.Name, options.Detail);
             tracker.Report(new ProgressReport(0));
             // the controls that steer parameters of this block become curves of the song for the renderer (it follows them like auto(...))
-            (BlockNode renderBlock, IReadOnlyDictionary<string, IReadOnlyList<(long Sample, int Value)>> controlPoints) = ControlBinding.Resolve(block, template, inputs, rate, spb, first, count);
+            // a value with a prefixed unit (1 kHz for Hz) is written in the declared unit before a renderer reads it
+            BlockNode unitBlock = UnitValues.Normalize(block, template.Sections);   // flat parameters and section options: one unit rule
+            (BlockNode renderBlock, IReadOnlyDictionary<string, IReadOnlyList<(long Sample, int Value)>> controlPoints) =
+                ControlBinding.Resolve(unitBlock, template, inputs, rate, spb, first, count);
             using IDisposable controls = ControlBinding.Use(controlPoints);
-            RenderRequest request = new(renderBlock, template, rate, spb, first, count, active, inputs, seed, projectRoot, options.Detail is null ? null : tracker.Report, songSettings) { BeatsPerBar = doc.Project?.BeatsPerBar ?? 4.0, AmpleRoot = ampleRoot, ForceRender = ov?.Force == true, Placements = placements.Count > 0 ? placements : null };
+            // a curve on the gain of an instrument that plays its gain as a number: the renderer runs at the default gain and the curve is applied to its audio afterwards
+            // (a flat curve is its value: exactly the samples of the fixed gain)
+            renderBlock = GainCurve.Settle(renderBlock, template, spb, rate, first, count * spb);
+            bool gainCurve = GainCurve.Has(renderBlock);
+            BlockNode curveBlock = renderBlock;
+            if (gainCurve) renderBlock = GainCurve.Without(renderBlock);
+            IReadOnlyDictionary<string, BlockNode>? voiceBlocks = block.Type is "drums" or "drum-voice" ? DrumKitSources.VoiceBlocks(doc.Blocks) : null;
+            RenderRequest request = new(renderBlock, template, rate, spb, first, count, active, inputs, seed, projectRoot,
+                options.Detail is null ? null : tracker.Report, songSettings)
+            {
+                BeatsPerBar = doc.Project?.BeatsPerBar ?? 4.0,
+                AmpleVersion = AmpleVersions.Of(doc.Project),
+                FloatTakes = doc.Project?.FloatTakes == true,
+                ExactSamplesPerBar = (doc.Project?.BeatsPerBar ?? 4.0) * 60.0 * rate * 1000 / tempoMilli,
+                Blocks = voiceBlocks,
+                SynthSound = block.Type == "drums" ? DrumSynthSounds.For(doc, spec, renderers, rate, projectRoot, ampleRoot, spb, cancellationToken) : null,
+                AmpleRoot = ampleRoot,
+                SongFolder = options.SongFolder,
+                ShowProjectPaths = ShowProjectPaths,
+                ForceRender = ov?.Force == true,
+                Placements = placements.Count > 0 ? placements : null,
+            };
             if (moduleMidi is not null) request = request with { MidiPpq = moduleMidi.Ppq, MidiTempoMap = moduleMidi.Tempos, PerformanceEvents = PerformanceEvents(block, moduleMidi, rate, spb, first + BlockTiming.Origin(owner, doc, []) - 1, count) };
             // a pitch bend that comes with the notes (the curve of a midi-clip, the bend of single notes) bends the sound of the block that plays them, whatever instrument it is
             long renderStart = Stopwatch.GetTimestamp();
             IReadOnlyList<RenderOutput> outputs = ChannelMode.Apply(PitchBend.Apply(ClipControls.Apply(await renderer.RenderAsync(request, cancellationToken).ConfigureAwait(false), request, cancellationToken), request, cancellationToken), channelMode);
+            if (gainCurve) outputs = GainCurve.Apply(outputs, request, curveBlock);
             string metadata = JsonSerializer.Serialize(outputs.Where(o => o.MetadataJson is not null).ToDictionary(o => o.Role, o => JsonSerializer.Deserialize<JsonElement>(o.MetadataJson!)));
             // a stream that exposes its buffer (publiclyVisible) lets the takebank see which roles share one buffer
             List<(string Role, Stream Data)> storedOutputs =
@@ -913,9 +1258,20 @@ public sealed class BuildEngine(Takebank bank, SpecData spec, Guid projectId, st
             if (metadata != "{}" && !outputs.Any(o => o.Role == "render-recipe")) storedOutputs.Add(("render-recipe", new MemoryStream(Encoding.UTF8.GetBytes(metadata))));
             TimeSpan rendering = Stopwatch.GetElapsedTime(renderStart);
             long storeStart = Stopwatch.GetTimestamp();
-            TakeRecord take = await ticket.CommitAsync(storedOutputs, metadata, cancellationToken).ConfigureAwait(false);
+            OutputGauge.Enter(outputs, out int heldCount, out long heldBytes);
+            TakeRecord take;
+            try
+            {
+                take = await ticket.CommitAsync(storedOutputs, metadata, cancellationToken).ConfigureAwait(false);
+            }
+            finally
+            {
+                OutputGauge.Exit(heldCount, heldBytes);
+            }
+
             TimeSpan storing = Stopwatch.GetElapsedTime(storeStart);
-            string? report = owner.Type is "meter" or "trim" && outputs.FirstOrDefault(o => o.Role == "report") is { } measured ? System.Text.Encoding.UTF8.GetString(measured.Data) : null;
+            bool reports = owner.Type is "meter" or "trim" or "normalize";
+            string? report = reports && outputs.FirstOrDefault(o => o.Role == "report") is { } measured ? System.Text.Encoding.UTF8.GetString(measured.Data) : null;
             return new BlockResult(owner.Name, "rendered", take.TakeId, report, (loading + Stopwatch.GetElapsedTime(workStart)).TotalSeconds)
             {
                 LoadSeconds = loading.TotalSeconds,
@@ -929,12 +1285,36 @@ public sealed class BuildEngine(Takebank bank, SpecData spec, Guid projectId, st
             await ticket.CancelAsync("the build was cancelled").ConfigureAwait(false);
             return new BlockResult(owner.Name, "cancelled", null, "cancelled");
         }
+        catch (OutOfMemoryException)
+        {
+            string message = OutOfMemoryText(owner, songBars, BuildParallelism.Effective(options.Parallelism, BuildParallelism.OfProject(projectRoot)));
+            await ticket.FailAsync(message).ConfigureAwait(false);
+            return new BlockResult(owner.Name, "failed", null, message);
+        }
         catch (Exception ex) when (ex is not AmpleException || ex.Message.Length > 0)
         {
             string message = ex is AmpleException known ? $"{known.DiagnosticCode}: {known.Message}" : ex.Message;
             await ticket.FailAsync(message).ConfigureAwait(false);
             return new BlockResult(owner.Name, "failed", null, message);
         }
+    }
+
+    /// <summary>The text of AMP5608: a block that ran out of memory, with what the runtime reports, instead of the bare exception.</summary>
+    /// <param name="owner">The block.</param>
+    /// <param name="songBars">The length of the song in bars.</param>
+    /// <param name="parallelism">How many blocks may render at the same time.</param>
+    /// <returns>The message, starting with the code.</returns>
+    internal static string OutOfMemoryText(BlockNode owner, int songBars, int parallelism)
+    {
+        GCMemoryInfo info = GC.GetGCMemoryInfo();
+        const double Mb = 1048576.0;
+        string where = FormattableString.Invariant(
+            $"AMP5608: The block '{owner.Name}' ({owner.Type}) ran out of memory while it rendered a song of {songBars} bars with {parallelism} block(s) rendering at the same time. ");
+        string available = FormattableString.Invariant($"The runtime reports {info.TotalAvailableMemoryBytes / Mb:0} MB available to this process and ");
+        string heap = FormattableString.Invariant($"a managed heap of {GC.GetTotalMemory(false) / Mb:0} MB (as of the last collection: {info.HeapSizeBytes / Mb:0} MB). ");
+        return where + available + heap
+            + "Lower the build parallelism (settings.build.parallelism of the project, or ample serve --parallelism 1), "
+            + "build a range of bars instead of the whole song, or free memory on this machine; a long song with many effects needs several gigabytes.";
     }
 
     private static BlockNode WithParameters(BlockNode block, IReadOnlyDictionary<string, string> values)
@@ -1053,7 +1433,7 @@ public sealed class BuildEngine(Takebank bank, SpecData spec, Guid projectId, st
     /// (the last line is given as many bars as the one before it, 2 when it is the only one). The block is copied with the number in place of the word, so the plan holds the real length.
     /// </summary>
     /// <summary>When one bus of the song has solo on, every other bus is muted (the mute is put on the copy that is built, the song text stays as written).</summary>
-    private static BlockNode ApplyBusSolo(BlockNode block, AmpleDocument doc)
+    internal static BlockNode ApplyBusSolo(BlockNode block, AmpleDocument doc)
     {
         static bool Is(BlockNode b, string name, string value) => b.Type == "bus" && b.Parameters.Any(p => p.Name == name && p.Value.Trim().Trim('"') == value);
         if (block.Type != "bus" || Is(block, "solo", "on") || !doc.Blocks.Any(b => Is(b, "solo", "on"))) return block;
@@ -1131,8 +1511,9 @@ public sealed class BuildEngine(Takebank bank, SpecData spec, Guid projectId, st
     // the value a parameter has in the identity of a take: "-3 dB" and "-3" sound the same, so they name the same take
     private static string IdentityValue(string type, Parameter parameter)
     {
-        string value = UnitValues.Bare(parameter.Value, BlockUnits.All.GetValueOrDefault(type)?.GetValueOrDefault(parameter.Name));
-        return type != "speech" && HasFractionalLevel(type, parameter) ? value + " (decimals)" : value;
+        string? unit = BlockUnits.All.GetValueOrDefault(type)?.GetValueOrDefault(parameter.Name);
+        string value = UnitValues.Bare(UnitValues.Normalize(parameter.Value, unit), unit);
+        return type != "speech" && HasFractionalLevel(type, parameter with { Value = UnitValues.Normalize(parameter.Value, unit) }) ? value + " (decimals)" : value;
     }
 
     // levels with a decimal part were cut off or rounded before; the mark (Fine.HasFraction) makes such a take again, and no other take
@@ -1175,6 +1556,12 @@ public sealed class BuildEngine(Takebank bank, SpecData spec, Guid projectId, st
         return bars == 0 ? 8 : bars;
     }
 
+    /// <summary>
+    /// What a block needs before it can be built: its connections, the controls it reads and the links of its choke group (<see cref="ChokeGroup.Links"/>:
+    /// the notes of the samplers whose cuts names its group). Every place of the build that orders, waits for or reads inputs uses this one list.
+    /// </summary>
+    internal static IEnumerable<FromLine> Needs(BlockNode block, IEnumerable<BlockNode> blocks) => block.Dependencies().Concat(ChokeGroup.Links(block, blocks));
+
     private static HashSet<string> Needed(List<BlockNode> blocks, string only)
     {
         HashSet<string> set = [];
@@ -1182,7 +1569,7 @@ public sealed class BuildEngine(Takebank bank, SpecData spec, Guid projectId, st
         {
             if (set.Add(name))
             {
-                foreach (FromLine f in blocks.FirstOrDefault(b => b.Name == name)?.Dependencies() ?? [])
+                foreach (FromLine f in blocks.FirstOrDefault(b => b.Name == name) is { } named ? Needs(named, blocks) : [])
                 {
                     Walk(f.Block);
                 }
@@ -1208,7 +1595,7 @@ public sealed class BuildEngine(Takebank bank, SpecData spec, Guid projectId, st
                 throw new AmpleException("AMP5250", $"The blocks form a cycle at '{b.Name}'.");
             }
 
-            int value = b.Dependencies().Where(f => !f.Disabled).Select(f => blocks.FirstOrDefault(x => x.Name == f.Block)).OfType<BlockNode>().Select(x => Depth(x, path) + 1).DefaultIfEmpty(0).Max();
+            int value = Needs(b, blocks).Where(f => !f.Disabled).Select(f => blocks.FirstOrDefault(x => x.Name == f.Block)).OfType<BlockNode>().Select(x => Depth(x, path) + 1).DefaultIfEmpty(0).Max();
             path.Remove(b.Name);
             return depth[b.Name] = value;
         }

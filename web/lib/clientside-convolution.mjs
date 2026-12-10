@@ -1,8 +1,17 @@
-export function processConvolutionBuffer(inputChannels, impulse, params, sampleRate, signal) {
+import { roundEven } from './fixed-math.mjs';
+import { unitNumber } from './unit-values.mjs';
+import { curvePerSample } from './curve-reader.mjs';
+import { barBeats } from './meter.mjs';
+
+/** timing { tempo, firstBar }: a curve on mix (percent) or level (dB) is read per sample from there, as ExtraConvolution.cs; the impulse stays the one of the block. */
+export function processConvolutionBuffer(inputChannels, impulse, params, sampleRate, signal, timing = {}) {
   const frames = inputChannels[0].length, channels = inputChannels.length, result = inputChannels.map(() => new Float32Array(frames));
   const block = nextPowerOfTwo(Math.max(impulse.length, 4096)), size = block * 2, filterReal = new Float64Array(size), filterImaginary = new Float64Array(size);
   filterReal.set(impulse); fft(filterReal, filterImaginary, false);
-  const mix = clamp(value(params.mix, 30), 0, 100) / 100, level = 10 ** (value(params.level, 0) / 20), pre = Math.trunc(clamp(value(params.predelay, 0), 0, 500) * sampleRate / 1000);
+  const mix = clamp(value(params.mix, 30), 0, 100) / 100, level = 10 ** (value(params.level, 0) / 20), pre = Math.trunc(clamp(value(params.predelay, 0, 'ms'), 0, 500) * sampleRate / 1000);
+  const samplesPerBar = Math.floor(sampleRate * (barBeats() * 60) / (Number(timing.tempo) || 120)), firstBar = timing.firstBar || 1;
+  const mixCurve = curvePerSample(params.mix, samplesPerBar, sampleRate, firstBar, frames, 0, 100);
+  const levelCurve = curvePerSample(params.level, samplesPerBar, sampleRate, firstBar, frames, -24, 12);
   for (let channel = 0; channel < channels; channel++) {
     const input = inputChannels[channel], wet = new Float64Array(frames), real = new Float64Array(size), imaginary = new Float64Array(size);
     for (let start = 0; start < frames; start += block) {
@@ -16,8 +25,9 @@ export function processConvolutionBuffer(inputChannels, impulse, params, sampleR
     }
     for (let i = 0; i < frames; i++) {
       if ((i & 0xFFFF) === 0) signal?.throwIfAborted();
-      const wetIndex = i - pre, wetSample = wetIndex >= 0 ? wet[wetIndex] * level : 0;
-      result[channel][i] = clipPcm(roundEven((inputPcm(input[i]) * (1 - mix)) + (wetSample * mix))) / 32768;
+      const m = mixCurve ? mixCurve[i] / 100 : mix, l = levelCurve ? 10 ** (levelCurve[i] / 20) : level;
+      const wetIndex = i - pre, wetSample = wetIndex >= 0 ? wet[wetIndex] * l : 0;
+      result[channel][i] = clipPcm(roundEven((inputPcm(input[i]) * (1 - m)) + (wetSample * m))) / 32768;
     }
   }
   return result;
@@ -28,9 +38,24 @@ export function convolutionWorkingSetBytes(frames, channels, impulseLength) {
   return (size * 32) + (frames * 8) + (frames * channels * 8) + (impulseLength * 4);
 }
 
-export function mapConvolutionImpulse(inputChannels, inputRate, targetRate, params) {
+/** The rate of the build: it gives an impulse unit energy at this rate (ExtraConvolution.cs). */
+export const BUILD_RATE = 44100;
+
+/**
+ * The factor that gives an impulse made at `targetRate` the wet level of the build: unit energy of the impulse as the build reads it (its channels at
+ * BUILD_RATE, cut to `length`), times BUILD_RATE / targetRate (a convolution at another rate sums that many more or fewer samples). Null without energy.
+ */
+export function buildImpulseScale(buildChannels, params, targetRate) {
+  const count = buildChannels.length, length = Math.min(Math.floor(clamp(value(params.length, 3, 's'), .05, 20) * BUILD_RATE), buildChannels[0]?.length || 0);
+  let energy = 0;
+  for (let i = 0; i < length; i++) { let v = 0; for (const channel of buildChannels) v += channel[i] / count; energy += v * v; }
+  return energy > 0 ? (BUILD_RATE / targetRate) / Math.sqrt(energy) : null;
+}
+
+/** buildChannels: the impulse decoded at BUILD_RATE, so the wet level is the build's at any rate (without it: unit energy at `targetRate`). */
+export function mapConvolutionImpulse(inputChannels, inputRate, targetRate, params, buildChannels = null) {
   const inputLength = inputChannels[0]?.length || 0, ratio = inputRate / targetRate;
-  const length = Math.max(1, Math.min(Math.floor(clamp(value(params.length, 3), .05, 20) * targetRate), Math.ceil(inputLength / ratio)));
+  const length = Math.max(1, Math.min(Math.floor(clamp(value(params.length, 3, 's'), .05, 20) * targetRate), Math.ceil(inputLength / ratio)));
   const output = new Float32Array(length), count = inputChannels.length;
   if (!count) return output;
   let energy = 0;
@@ -39,11 +64,13 @@ export function mapConvolutionImpulse(inputChannels, inputRate, targetRate, para
     for (const channel of inputChannels) output[index] += (channel[first] * (1 - fraction) + channel[next] * fraction) / count;
     energy += output[index] * output[index];
   }
-  if (params.normalize !== 'off' && energy > 0) for (let index = 0; index < length; index++) output[index] /= Math.sqrt(energy);
+  const scale = params.normalize !== 'off' && buildChannels ? buildImpulseScale(buildChannels, params, targetRate) : null;
+  if (scale !== null) for (let index = 0; index < length; index++) output[index] *= scale;
+  else if (params.normalize !== 'off' && energy > 0) for (let index = 0; index < length; index++) output[index] /= Math.sqrt(energy);
   return output;
 }
 
-export async function processConvolutionChannels(inputChannels, impulse, params, sampleRate, signal) {
+export async function processConvolutionChannels(inputChannels, impulse, params, sampleRate, signal, timing = {}) {
   signal?.throwIfAborted();
   const worker = new Worker(new URL('./clientside-convolution-worker.js', import.meta.url), { type: 'module' });
   let abort = () => {};
@@ -54,7 +81,8 @@ export async function processConvolutionChannels(inputChannels, impulse, params,
       worker.onmessage = ({ data }) => data.error ? reject(new Error(data.error)) : resolve(data.channels.map((channel) => new Float32Array(channel)));
       worker.onerror = (event) => reject(new Error(event.message || 'The local convolution preview failed.'));
       const channels = inputChannels.map((channel) => channel.slice()), response = impulse.slice();
-      worker.postMessage({ channels: channels.map((channel) => channel.buffer), impulse: response.buffer, params, sampleRate }, [...channels.map((channel) => channel.buffer), response.buffer]);
+      const buffers = channels.map((channel) => channel.buffer);
+      worker.postMessage({ channels: buffers, impulse: response.buffer, params, sampleRate, timing }, [...buffers, response.buffer]);
     });
   } finally { signal?.removeEventListener('abort', abort); worker.terminate(); }
 }
@@ -70,8 +98,7 @@ function fft(real, imaginary, inverse) {
 }
 
 function nextPowerOfTwo(number) { let size = 1; while (size < number) size *= 2; return size; }
-function value(value, fallback) { const parsed = Number.parseFloat(value); return Number.isFinite(parsed) ? parsed : fallback; }
+function value(value, fallback, unit = '') { const parsed = unitNumber(value, unit, Number.NaN); return Number.isFinite(parsed) ? parsed : fallback; }
 function clamp(number, minimum, maximum) { return Math.max(minimum, Math.min(maximum, number)); }
 function inputPcm(number) { return clamp(number * (number < 0 ? 32768 : 32767), -32768, 32767); }
 function clipPcm(number) { return clamp(number, -32768, 32767); }
-function roundEven(number) { const lower = Math.floor(number), fraction = number - lower; return fraction < .5 ? lower : fraction > .5 ? lower + 1 : lower % 2 === 0 ? lower : lower + 1; }

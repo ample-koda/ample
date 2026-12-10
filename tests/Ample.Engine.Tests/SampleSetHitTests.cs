@@ -126,13 +126,19 @@ public sealed class SampleSetHitTests : IDisposable
         Assert.Equal(expected, await Digest(type, parameters, inputs, 4.0));
     }
 
+    // The four digests of "samples/kit" changed once: its kick_r2.wav is now round robin 2 of the kick (name_rN alone, docs/samples.md),
+    // not a separate unplayed voice, so the kick hits alternate between kick.wav and kick_r2.wav. With kick_r2.wav left out of the kit
+    // the old digests come back, so nothing else changed. The kits samples/kitenv, kitst and the sfz kit have no such file.
     [Theory]
-    [InlineData("kit samples/kit|pattern beat-A", 4.0, "87fa24fb3070c678")]
-    [InlineData("kit samples/kit|pattern beat-B|swing 30|humanize 60", 4.0, "403c09740993b97b")]
-    [InlineData("kit samples/kit|pattern \"kick:X..x..x. snare:....X..o hat:xxxxxxxxxxxxxxxx open:..x...x.@l-3,p-20 hat:x@p30\"|choke open:hat", 4.0, "8d2754d18a4e83d2")]
+    [InlineData("kit samples/kit|pattern beat-A", 4.0, "3b87c19900e19216")]
+    [InlineData("kit samples/kit|pattern beat-B|swing 30|humanize 60", 4.0, "21432d58f3fa7b00")]
+    [InlineData("kit samples/kit|pattern \"kick:X..x..x. snare:....X..o hat:xxxxxxxxxxxxxxxx open:..x...x.@l-3,p-20 hat:x@p30\"|choke open:hat", 4.0, "17d0fe8a1576c843")]
     [InlineData("kit samples/kitenv|pattern \"kick:x.x.x.x. hat:xxxxxxxx@t3\"|steps 12", 3.0, "9146b2c1f5ae09e6")]
     [InlineData("kit samples/kitst|pattern \"kick:x...x... hat:..x...x.@p-10\"", 4.0, "c7c43bdac4e8fa5e")]
     [InlineData("kit samples/drumkit.sfz|pattern \"kick:xxxx hat:x.x.x.x. hat-open:.x.x snare:..x.\"", 4.0, "2eeb7f1879d4a488")]
+    [InlineData("kit samples/kit|pattern \"kick:x.x.x.x. hat:xxxxxxxxxxxxxxxx@s45\"|swing 30", 4.0, "ef3f1626088697fd")]   // NT3: swing moved into one shared function
+    [InlineData("kit samples/kit|pattern \"hat:xxxxxxxxxxxxxxxx snare:.x.x.x.x@s12.5\"|swing 17.5", 4.0, "6d79fd8aeeaf96bb")]
+    [InlineData("kit samples/kitenv|pattern \"kick:x.x.x.x. hat:xxxxxxxx\"|steps 12|swing 55|humanize 30", 3.0, "94e029315e96db43")]
     public async Task A_kit_renders_the_same_bytes_as_before_the_shared_stepper(string parameters, double beatsPerBar, string expected) =>
         Assert.Equal(expected, await Digest("drums", parameters, new Dictionary<string, byte[]>(StringComparer.Ordinal), beatsPerBar));
 
@@ -184,6 +190,37 @@ public sealed class SampleSetHitTests : IDisposable
         string full = Path.Combine(root, path);
         Directory.CreateDirectory(Path.GetDirectoryName(full)!);
         File.WriteAllBytes(full, StereoWav.Encode(new StereoBuffer(left, right), Rate));
+    }
+
+    [Fact]
+    public async Task A_kit_in_an_ample_1_song_plays_its_grid_as_0_1_32_did_and_as_its_migration()
+    {
+        // issue 1837: the sample kit read one character per step in 0.1.32 (x7 was two hits)
+        Dictionary<string, byte[]> none = new(StringComparer.Ordinal);
+        Task<string> Play(string grid) => Digest("drums", "kit samples/kit|pattern \"" + grid + "\"", none, 4.0);
+        string song = DrumStepTests.Song(1, DrumStepTests.OldGrid, "samples/kit");
+        string played = await Play(DrumStepTests.BuiltPattern(song));
+        Assert.Equal(await Play(DrumStepTests.OneCharacterPerStep(DrumStepTests.OldGrid)), played);
+        Assert.Equal(played, await Play(DrumStepTests.BuiltPattern(AmpleMigration.Plan(song, EngineRig.Spec).Text)));
+        Assert.NotEqual(played, await Play(DrumStepTests.OldGrid));
+    }
+
+    [Fact]
+    public async Task A_kit_reads_the_full_steps_of_NT11()
+    {
+        Dictionary<string, byte[]> none = new(StringComparer.Ordinal);
+        string Kit(string grid, string more = "") => "kit samples/kit|pattern \"" + grid + "\"" + more;
+        Assert.Equal(await Digest("drums", Kit("kick:7.......x......."), none, 4.0), await Digest("drums", Kit("kick:x7.......x......."), none, 4.0));
+        Assert.Equal(await Digest("drums", Kit("kick:x..............."), none, 4.0), await Digest("drums", Kit("kick:x?100%..............."), none, 4.0));
+        Assert.Equal(await Digest("drums", Kit("kick:................"), none, 4.0), await Digest("drums", Kit("kick:x0..............."), none, 4.0));
+        string plain = await Digest("drums", Kit("hat:....x..........."), none, 4.0);
+        Assert.NotEqual(plain, await Digest("drums", Kit("hat:....r3..........."), none, 4.0));
+        Assert.NotEqual(plain, await Digest("drums", Kit("hat:....f..........."), none, 4.0));
+        Assert.NotEqual(plain, await Digest("drums", Kit("hat:....x<..........."), none, 4.0));
+        string chance = await Digest("drums", Kit("hat:x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?", "|seed 7"), none, 4.0);
+        Assert.Equal(chance, await Digest("drums", Kit("hat:x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?", "|seed 7"), none, 4.0));
+        Assert.NotEqual(chance, await Digest("drums", Kit("hat:x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?x?", "|seed 8"), none, 4.0));
+        await Assert.ThrowsAnyAsync<Exception>(() => Digest("drums", Kit("hat:r40..............."), none, 4.0));
     }
 
     private async Task<string> Digest(string type, string parameters, Dictionary<string, byte[]> inputs, double beatsPerBar)

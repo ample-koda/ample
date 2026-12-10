@@ -1,0 +1,369 @@
+{
+  "id": "macro",
+  "title": "Macro",
+  "category": "Instruments",
+  "class": "stable",
+  "version": "1.0",
+  "dynamic": false,
+  "pulse": {
+    "realtimeClass": [
+      "history"
+    ],
+    "note": "no twin listed in StreamingInstruments.Types; same state needs as the other instruments"
+  },
+  "clientPreview": true,
+  "plugin": null,
+  "description": "Plaits of Mutable Instruments (Emilie Gillet, MIT), ported to C#: a macro oscillator with synthesis engines chosen by `engine`, each shaped by harmonics, timbre and morph, with the internal decay envelope and low pass gate of the module. Needs notes: the pitch is the note, the length of the note the trigger, the velocity the loudness. Gives stereo audio. Runs at 48 kHz as the module and is resampled to the song rate.",
+  "inputs": [
+    {
+      "name": "notes",
+      "type": "midi",
+      "required": true
+    },
+    {
+      "name": "engine-in",
+      "type": "audio",
+      "required": false,
+      "pulse": {
+        "role": "key",
+        "range": "same",
+        "optional": true
+      },
+      "title": "Engine in",
+      "description": "The MODEL CV: moves the engine along the engine list, full scale = 1.03 x 23 places. With a trigger, read at each trigger."
+    },
+    {
+      "name": "fm-in",
+      "type": "audio",
+      "required": false,
+      "pulse": {
+        "role": "key",
+        "range": "same",
+        "optional": true
+      },
+      "title": "FM in",
+      "description": "The FM CV: moves the pitch, full scale = 60 semitones, scaled by pitch-env."
+    },
+    {
+      "name": "harmonics-in",
+      "type": "audio",
+      "required": false,
+      "pulse": {
+        "role": "key",
+        "range": "same",
+        "optional": true
+      },
+      "title": "Harmonics in",
+      "description": "The HARMONICS CV: added to harmonics, full scale = 100 %."
+    },
+    {
+      "name": "timbre-in",
+      "type": "audio",
+      "required": false,
+      "pulse": {
+        "role": "key",
+        "range": "same",
+        "optional": true
+      },
+      "title": "Timbre in",
+      "description": "The TIMBRE CV: added to timbre, full scale = 160 %, scaled by timbre-env (which then no longer applies the internal envelope)."
+    },
+    {
+      "name": "morph-in",
+      "type": "audio",
+      "required": false,
+      "pulse": {
+        "role": "key",
+        "range": "same",
+        "optional": true
+      },
+      "title": "Morph in",
+      "description": "The MORPH CV: added to morph, full scale = 160 %, scaled by morph-env (which then no longer applies the internal envelope)."
+    },
+    {
+      "name": "trigger-in",
+      "type": "audio",
+      "required": false,
+      "pulse": {
+        "role": "key",
+        "range": "same",
+        "optional": true
+      },
+      "title": "Trigger in",
+      "description": "The TRIG input: a rise above 0.5 triggers (x 0.6 against the threshold 0.3). Plays one voice: the notes give the pitch, the input the trigger."
+    },
+    {
+      "name": "level-in",
+      "type": "audio",
+      "required": false,
+      "pulse": {
+        "role": "key",
+        "range": "same",
+        "optional": true
+      },
+      "title": "Level in",
+      "description": "The LEVEL CV: opens the low pass gate (x 0.6) in place of the notes, also without a trigger; the voice then runs without notes too."
+    }
+  ],
+  "outputs": [
+    {
+      "name": "audio",
+      "type": "audio"
+    }
+  ],
+  "parameters": [
+    {
+      "name": "enabled",
+      "type": "text",
+      "default": "on",
+      "kind": "choice",
+      "options": [
+        "on",
+        "off"
+      ],
+      "doc": "Off makes silence."
+    },
+    {
+      "name": "engine",
+      "type": "text",
+      "default": "analog",
+      "kind": "choice",
+      "options": [
+        "analog-filter",
+        "phase-distortion",
+        "six-op-1",
+        "six-op-2",
+        "six-op-3",
+        "wave-terrain",
+        "string-machine",
+        "chiptune",
+        "analog",
+        "waveshaping",
+        "fm",
+        "grain",
+        "additive",
+        "wavetable",
+        "chords",
+        "speech",
+        "swarm",
+        "noise",
+        "particles",
+        "string",
+        "modal",
+        "bass-drum",
+        "snare",
+        "hi-hat"
+      ],
+      "doc": "The synthesis engine. analog-filter: a VA voice through a resonant filter; phase-distortion: phase distortion and phase modulation; six-op-1, six-op-2, six-op-3: six-operator FM, the three built-in banks of 32 patches; wave-terrain: a path over a 2D terrain; string-machine: divide-down string chords with a chorus/filter; chiptune: square chords with an arpeggiator and NES-style triangle; analog: two classic waveforms; waveshaping: a slope through a waveshaper and wavefolder; fm: two-operator FM; grain: granular formants; additive: 24 sine harmonics; wavetable: 4 banks of 8x8 waves; chords: four-note chords; speech: formant, SAM and LPC speech, then words; swarm: 8 detuned saws or sines; noise: filtered noise; particles: dust through resonant filters; string: inharmonic Karplus-Strong strings; modal: a modal resonator struck or bowed; bass-drum: analog and synthetic kicks; snare: analog and synthetic snares; hi-hat: metallic noise hats."
+    },
+    {
+      "name": "harmonics",
+      "type": "text",
+      "default": "50 %",
+      "kind": "number",
+      "unit": "%",
+      "min": 0,
+      "max": 100,
+      "doc": "HARMONICS: the first control of the engine (analog: detuning; fm: frequency ratio; six-op: the patch of the bank; chords: the chord; speech: synthesis type, then word bank; string: inharmonicity). The patch and ratio tables are in docs/macro.md. Can be a curve (auto, lfo, env): read once per block of the module (12 samples at 48 kHz).",
+      "follows": "block"
+    },
+    {
+      "name": "timbre",
+      "type": "text",
+      "default": "50 %",
+      "kind": "number",
+      "unit": "%",
+      "min": 0,
+      "max": 100,
+      "doc": "TIMBRE: the second control of the engine (analog: variable square; fm: modulation index; chords: inversion; speech: formant shift; string: brightness). Can be a curve (auto, lfo, env): read once per block of the module (12 samples at 48 kHz).",
+      "follows": "block"
+    },
+    {
+      "name": "morph",
+      "type": "text",
+      "default": "50 %",
+      "kind": "number",
+      "unit": "%",
+      "min": 0,
+      "max": 100,
+      "doc": "MORPH: the third control of the engine (analog: variable saw; fm: feedback; chords: waveform; speech: phoneme or word; string: decay). Can be a curve (auto, lfo, env): read once per block of the module (12 samples at 48 kHz).",
+      "follows": "block"
+    },
+    {
+      "name": "decay",
+      "type": "text",
+      "default": "50 %",
+      "kind": "number",
+      "unit": "%",
+      "min": 0,
+      "max": 100,
+      "doc": "DECAY: the length of the internal envelope and of the low pass gate ping."
+    },
+    {
+      "name": "colour",
+      "type": "text",
+      "default": "50 %",
+      "kind": "number",
+      "unit": "%",
+      "min": 0,
+      "max": 100,
+      "doc": "LPG COLOUR: 0 % is a VCA, 100 % a low pass filter."
+    },
+    {
+      "name": "pitch-env",
+      "type": "text",
+      "default": "0 %",
+      "kind": "number",
+      "unit": "%",
+      "min": -100,
+      "max": 100,
+      "doc": "FM attenuverter: how far the internal envelope moves the pitch (speech words: the prosody)."
+    },
+    {
+      "name": "timbre-env",
+      "type": "text",
+      "default": "0 %",
+      "kind": "number",
+      "unit": "%",
+      "min": -100,
+      "max": 100,
+      "doc": "TIMBRE attenuverter: how far the internal envelope moves timbre."
+    },
+    {
+      "name": "morph-env",
+      "type": "text",
+      "default": "0 %",
+      "kind": "number",
+      "unit": "%",
+      "min": -100,
+      "max": 100,
+      "doc": "MORPH attenuverter: how far the internal envelope moves morph (speech words: the speed)."
+    },
+    {
+      "name": "chord-set",
+      "type": "text",
+      "default": "module",
+      "kind": "choice",
+      "options": [
+        "module",
+        "extended"
+      ],
+      "doc": "The chords of the chords engine. module: the 11 chords of the module. extended: 17 chords (a build option of the source)."
+    },
+    {
+      "name": "mode",
+      "type": "text",
+      "default": "ping",
+      "kind": "choice",
+      "options": [
+        "ping",
+        "gate",
+        "drone",
+        "free"
+      ],
+      "doc": "ping: a note triggers the envelope and pings the low pass gate. gate: the gate stays open while the note is held. drone: no trigger, the gate follows the held note. free: no trigger and no gate, notes only set the pitch."
+    },
+    {
+      "name": "output",
+      "type": "text",
+      "default": "main",
+      "kind": "choice",
+      "options": [
+        "main",
+        "aux",
+        "mix",
+        "stereo"
+      ],
+      "doc": "main: OUT; aux: AUX (the variant of the engine); mix: both; stereo: OUT left, AUX right."
+    },
+    {
+      "name": "voices",
+      "type": "text",
+      "default": "1",
+      "kind": "number",
+      "min": 1,
+      "max": 8,
+      "doc": "Notes at once. 1 is the module: a new note takes over."
+    },
+    {
+      "name": "velocity",
+      "type": "text",
+      "default": "100 %",
+      "kind": "number",
+      "unit": "%",
+      "min": 0,
+      "max": 100,
+      "doc": "How much the velocity sets the loudness. 0 %: every note the same."
+    },
+    {
+      "name": "tune",
+      "type": "text",
+      "default": "0 cents",
+      "kind": "number",
+      "unit": "cents",
+      "min": -100,
+      "max": 100,
+      "doc": "Fine tuning."
+    },
+    {
+      "name": "wavetable-bank",
+      "type": "text",
+      "default": "",
+      "kind": "file",
+      "accept": [
+        ".bin"
+      ],
+      "placeholder": "choose a wavetable bank file of the project",
+      "doc": "The user data of the wavetable engine (4096 bytes): 64 wave numbers for its fourth bank (0-191 built-in waves, 192-206 the waves of the file), then 15 waves of 132 16-bit samples. Empty: the built-in fourth bank."
+    },
+    {
+      "name": "terrain",
+      "type": "text",
+      "default": "",
+      "kind": "file",
+      "accept": [
+        ".bin"
+      ],
+      "placeholder": "choose a terrain file of the project",
+      "doc": "The user data of the wave-terrain engine: 64 x 64 signed bytes (4096). The terrain becomes the ninth, at the top of harmonics. As in the module, its last two bytes are replaced by the storage mark."
+    },
+    {
+      "name": "six-op-bank",
+      "type": "text",
+      "default": "",
+      "kind": "file",
+      "accept": [
+        ".syx",
+        ".bin"
+      ],
+      "placeholder": "choose a 32-voice bank of the project",
+      "doc": "The user data of the six-op engine chosen by engine: 32 patches, 4096 packed bytes or a 4104-byte 32-voice .syx (header and checksum checked). It takes the place of the built-in bank of that engine."
+    },
+    {
+      "name": "octave",
+      "type": "text",
+      "default": "0",
+      "kind": "number",
+      "min": -9,
+      "max": 4,
+      "doc": "Moves every note by octaves. -9 reaches the LFO range of the module (its lowest frequency range starts near note -108)."
+    },
+    {
+      "name": "gain",
+      "type": "text",
+      "default": "0 dB",
+      "kind": "number",
+      "unit": "dB",
+      "min": -36,
+      "max": 24,
+      "doc": "Output level."
+    }
+  ],
+  "innerGraph": null,
+  "status": "provisional",
+  "since": "1.0",
+  "example": "composition \"Macro\" { ample 2  tempo 100  master-seed 1 }\n\nmidi-clip melody {\n  notes \"1:0:1:48:100 1:1:1:55:90 1:2:2:60:110\"\n  bars 2\n}\n\nmacro lead {\n  from melody.notes -> notes\n  engine fm\n  timbre 40 %\n  decay 60 %\n}\n\nmaster output {\n  from lead.audio -> audio\n}\n",
+  "needs": [],
+  "soundSource": true,
+  "strictChoices": true
+}

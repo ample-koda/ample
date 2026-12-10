@@ -9,6 +9,9 @@
     <!-- the connection layer of the Visual Studio extension (plain classes, no Visual Studio types) is tested here, compiled from its sources -->
     <Compile Include="../../editors/visualstudio/src/Ample.ProjectSystem/Remote/*.cs" LinkBase="VsRemote" />
     <Compile Include="../../editors/visualstudio/src/Ample.ProjectSystem/AmpleCli.cs" LinkBase="VsRemote" />
+    <!-- the SoundFont fonts made in code (the subset route) -->
+    <Compile Include="../Ample.Audio.Tests/Instruments/Sf2Fixture.cs" Link="Shared/Sf2Fixture.cs" />
+    <Compile Include="../Ample.Audio.Tests/Instruments/Sf2Songs.cs" Link="Shared/Sf2Songs.cs" />
     <ProjectReference Include="../../src/Ample.Server/Ample.Server.csproj" />
     <ProjectReference Include="../../src/Ample.Engine/Ample.Engine.csproj" />
   </ItemGroup>

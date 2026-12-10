@@ -1,11 +1,19 @@
 [
   {
+    "code": "AMP1133",
+    "severity": "warning",
+    "line": 1,
+    "col": 19,
+    "endCol": 24,
+    "message": "Written for ample 1; this is most likely not on purpose. Migrate to ample 2 (`ample migrate`), or add `# ample-ignore AMP1133` above the composition line to keep ample 1 on purpose."
+  },
+  {
     "code": "L001",
     "severity": "info",
     "line": 7,
     "col": 11,
     "endCol": 12,
-    "message": "The output of \u0022b\u0022 is not used by any block.  [unused-output]"
+    "message": "The output of \"b\" is not used by any block.  [unused-output]"
   },
   {
     "code": "AMP1111",

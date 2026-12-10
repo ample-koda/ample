@@ -13,7 +13,11 @@ internal static class AiEdit
     /// <summary>What an edit call did: the new text and one line per edit.</summary>
     public sealed record Result(string Text, List<string> Summary);
 
-    private static readonly string[] Ops = ["replace", "insert", "delete_lines", "set_param", "note_transform", "note_add", "note_remove", "add_block", "remove_block", "set_flag", "sequence_row", "sequence_channel", "connect", "disconnect", "create"];
+    private static readonly string[] Ops =
+    [
+        "replace", "insert", "delete_lines", "set_param", "set_form", "note_transform", "note_add", "note_remove",
+        "add_block", "remove_block", "set_flag", "sequence_row", "sequence_channel", "connect", "disconnect", "create"
+    ];
 
     public static Result Apply(string original, JsonArray edits, SpecData spec)
     {
@@ -65,8 +69,29 @@ internal static class AiEdit
         return new Result(crlf ? text.Replace("\n", "\r\n", StringComparison.Ordinal) : cr ? text.Replace('\n', '\r') : text, summary);
     }
 
-    private static string Run(string op, string text, JsonObject e, SpecData spec, List<string> summary) => op switch
+    // an op, then the form asked for with "form" (expanded or compact) on set_param of notes or pattern and on the note ops; without it the block keeps its form
+    private static string Run(string op, string text, JsonObject e, SpecData spec, List<string> summary)
     {
+        string form = Str(e, "form");
+        if (form.Length > 0 && op is not ("set_param" or "set_form" or "note_transform" or "note_add" or "note_remove"))
+            throw new AmpleException("AMP5460", "form goes with set_param (notes or pattern), set_form and the note ops.");
+        string next = RunOp(op, text, e, spec, summary);
+        return form.Length == 0 || op == "set_form" ? next : Shape(next, Str(e, "block"), op == "set_param" ? Str(e, "name") : "notes", form, spec, summary);
+    }
+
+    // writes the notes or the pattern of a block in a form (BlockForms); nothing when it is in that form already
+    private static string Shape(string text, string block, string name, string form, SpecData spec, List<string> summary)
+    {
+        EditResult shaped = BlockForms.To(Parser.Parse(text, spec), block, name, form);
+        if (!shaped.Ok) throw new AmpleException("AMP5460", shaped.Error!);
+        if (shaped.Edits.Count == 0) return text;
+        summary.Add($"form: {block}.{name} {form}");
+        return Edits.Apply(text, shaped.Edits);
+    }
+
+    private static string RunOp(string op, string text, JsonObject e, SpecData spec, List<string> summary) => op switch
+    {
+        "set_form" => Shape(text, Str(e, "block"), Str(e, "name"), Str(e, "form"), spec, summary),
         "replace" => Replace(text, e, summary),
         "insert" => Insert(text, e, summary),
         "delete_lines" => DeleteLines(text, e, summary),
@@ -344,6 +369,15 @@ internal static class AiEdit
         }
 
         BlockNode b = FindBlock(text, block, spec);
+        if (BlockForms.Takes(name) && b.Parameters.FirstOrDefault(p => p.Name == name) is { } multi && multi.EndLine > multi.Line)
+        {
+            // notes or a pattern over several lines: the shared edit writes the new value in the form the block has
+            EditResult set = Edits.SetParameter(Parser.Parse(text, spec), block, name, value);
+            if (!set.Ok) throw new AmpleException("AMP5460", set.Error!);
+            summary.Add($"set_param: {block}.{name}: '{Cut(multi.Value)}' -> '{Cut(value)}'");
+            return Edits.Apply(text, set.Edits);
+        }
+
         List<string> lines = [.. text.Split('\n')];
         int close = b.CloseLine < 0 ? b.Line : b.CloseLine;
         for (int i = b.Line + 1; i < close && i < lines.Count; i++)
@@ -436,11 +470,9 @@ internal static class AiEdit
             string entry = $"{n.Bar}:{beat}:{length}:{n.Pitch}:{n.Velocity}";
             return n.Channel < 0 ? entry : $"{entry}:{n.Channel}:{n.Bank}:{n.Program}{(n.TieId < 0 ? string.Empty : $":{n.TieId}")}";
         }).ToList();
-        List<string> lines = [.. text.Split('\n')];
-        string indent = new([.. lines[parameter.Line].TakeWhile(char.IsWhiteSpace)]);
-        lines[parameter.Line] = $"{indent}notes {string.Join(' ', entries)}";
+        string written = WriteNotes([.. text.Split('\n')], parameter, entries);
         summary.Add($"note_transform: {action} {(action == "quantize" ? $"{beats} beat grid" : amount)} on {updated.Count(n => (!bar.HasValue || n.Bar == bar) && (!pitch.HasValue || n.Pitch == pitch))} note(s) in {name}");
-        return string.Join('\n', lines);
+        return written;
     }
 
     private static string DecimalBeat(long ticks) => (ticks / 1_000_000).ToString(System.Globalization.CultureInfo.InvariantCulture) + (ticks % 1_000_000 == 0 ? string.Empty : "." + (ticks % 1_000_000).ToString("D6", System.Globalization.CultureInfo.InvariantCulture).TrimEnd('0'));
@@ -456,8 +488,22 @@ internal static class AiEdit
         return ([.. text.Split('\n')], parameter, ppq, parameter.Value.Trim().Trim('"').Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries).ToList());
     }
 
-    private static string WriteNotes(List<string> lines, Parameter parameter, List<string> entries) =>
-        string.Join('\n', lines.Select((line, index) => index == parameter.Line ? $"{new string([.. line.TakeWhile(char.IsWhiteSpace)])}notes {string.Join(' ', entries)}" : line));
+    // the notes line gets the new entries; notes one to a line stay one to a line (the lines of unchanged notes are kept), and a body of note { } blocks
+    // is refused, because one line written there would leave its blocks behind
+    private static string WriteNotes(List<string> lines, Parameter parameter, List<string> entries)
+    {
+        if (parameter.EndLine > parameter.Line)
+        {
+            List<string> block = lines.GetRange(parameter.Line, parameter.EndLine - parameter.Line + 1);
+            if (NoteLines.Rewrite(block, string.Join(' ', entries)) is not { } rewritten)
+                throw new AmpleException("AMP5460", "These notes are written as note { } blocks: edit them as text.");
+            lines.RemoveRange(parameter.Line, block.Count);
+            lines.InsertRange(parameter.Line, rewritten);
+            return string.Join('\n', lines);
+        }
+
+        return string.Join('\n', lines.Select((line, index) => index == parameter.Line ? $"{new string([.. line.TakeWhile(char.IsWhiteSpace)])}notes {string.Join(' ', entries)}" : line));
+    }
 
     private static string AddNote(string text, JsonObject e, SpecData spec, List<string> summary)
     {

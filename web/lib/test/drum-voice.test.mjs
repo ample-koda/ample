@@ -1,0 +1,31 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { renderDrumVoice, drumPattern, DRUM_VOICE_PRESETS } from '../drum-voice.mjs';
+import { sameSamples } from './sample-compare.mjs';
+
+// The shared corpus of the drum voices (NT9); tests/Ample.Audio.Tests/DrumVoiceTests.cs reads the same file.
+const corpus = JSON.parse(readFileSync(new URL('../../../spec-tests/drum-voice/cases.json', import.meta.url), 'utf8'));
+
+test('every preset and changed voice of the corpus gives the same samples', () => {
+  for (const c of corpus.cases) {
+    const o = renderDrumVoice({ ...(c.preset ? DRUM_VOICE_PRESETS[c.preset] : {}), ...(c.changes ?? {}) }, c.velocity, corpus.rate, BigInt(corpus.seed));
+    assert.equal(o.length, c.frames, c.id);
+    assert.ok(Math.abs(Math.sqrt(o.reduce((s, x) => s + x * x, 0) / o.length) - c.rms) <= 1e-9, `${c.id} rms`);
+    c.head.forEach((x, i) => assert.ok(Math.abs(o[i] - x) <= 1e-9, `${c.id} ${i}`));
+    c.every97.forEach((x, i) => assert.ok(Math.abs(o[i * 97] - x) <= 1e-9, `${c.id} ${i * 97}`));
+  }
+});
+
+test('a drum voice is the same for its seed and another seed gives other noise', () => {
+  const hat = DRUM_VOICE_PRESETS['808-hat'];
+  sameSamples(renderDrumVoice(hat, 100, 44100, 3n), renderDrumVoice(hat, 100, 44100, 3n));
+  assert.notDeepEqual(renderDrumVoice(hat, 100, 44100, 3n), renderDrumVoice(hat, 100, 44100, 4n));
+});
+
+test('the step row puts the hit on every step that is on (twin of DrumVoice.Pattern)', () => {
+  // 120 BPM at 8 Hz: a sixteenth is one frame
+  assert.deepEqual(Array.from(drumPattern([1, 0.5], [true, false, true, false], 120, 8)), [1, 0.5, 1, 0.5, 0, 0]);
+  assert.deepEqual(Array.from(drumPattern([1, 0.5, 0.25], [true, true], 120, 8)), [1, 1.5, 0.75, 0.25, 0]);   // overlapping hits are added
+  assert.equal(drumPattern([1], [false, false], 120, 44100).length, 2 * 5513 + 1);
+});

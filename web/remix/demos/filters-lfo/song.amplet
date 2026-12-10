@@ -1,4 +1,4 @@
-composition "filters" { ample 1  tempo 120  master-seed 12 }
+composition "filters" { ample 2  tempo 120  master-seed 12 }
 
 midi-clip chords at 1 for 8 {
   chords Am F C G Am F G E
@@ -31,5 +31,6 @@ filter open {
 }
 
 master out {
+  tail off
   from open.audio -> audio
 }

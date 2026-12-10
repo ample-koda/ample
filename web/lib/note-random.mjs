@@ -3,12 +3,13 @@
 
 import { sha256 } from './sha256.mjs';
 
-const encoder = new TextEncoder();
+// made when first used: an AudioWorklet scope has no TextEncoder, and a module that throws while it loads never registers its processor (fx-worklet.mjs imports this one)
+let encoder = null;
 const DOMAIN = 'ample-seed/1';
 
 /** The first 8 bytes (big endian) of the SHA-256 of the domain and the parts, one per line, as a BigInt. */
 export function hash64(...parts) {
-  const h = sha256(encoder.encode(`${DOMAIN}\n${parts.join('\n')}`));
+  const h = sha256((encoder ??= new TextEncoder()).encode(`${DOMAIN}\n${parts.join('\n')}`));
   let value = 0n;
   for (let i = 0; i < 8; i++) value = (value << 8n) | BigInt(h[i]);
   return value;
@@ -26,8 +27,12 @@ export const stableKey = (master, name) => hash64('stable', hex(rootKey(master))
 export const forkKey = (key, label) => hash64('fork', hex(key), label);
 /** One draw: what is drawn (the purpose) and where (the address) are part of the derivation, nothing else is. */
 export const drawBits = (key, purpose, address) => hash64('draw', hex(key), purpose, address);
+/** The one keep-or-drop decision (twin of NoteRandom.ChanceHit): true when the draw falls inside the chance num/den (0 never, 1 always). */
+export const chanceHit = (key, purpose, address, num, den) => drawBits(key, purpose, address) * BigInt(den) < BigInt(num) * (1n << 64n);
 /** A whole number below n from 64 random bits. */
 export const below = (bits, n) => bits % BigInt(n);
+/** The one seeded step generator (twin of NoteRandom.Step): the whole number below count of step index of a stream. */
+export const seededStep = (key, purpose, index, count) => Number(below(drawBits(key, purpose, String(index)), count));
 /** The top 53 bits as the numerator of a fraction of 2^53. */
 export const unitNumerator = (bits) => bits >> 11n;
 export const UNIT_DENOMINATOR = 1n << 53n;
@@ -51,6 +56,37 @@ export const SCALES = {
   'diminished-wh': [0, 2, 3, 5, 6, 8, 9, 11],
   'diminished-hw': [0, 1, 3, 4, 6, 7, 9, 10],
   chromatic: [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11],
+};
+
+/**
+ * The one rule that puts a pitch on a scale (twin of NoteTheory.SnapDelta): the semitone move to the tone chosen by direction.
+ * nearest takes the closest tone (a tie goes down), up the first tone at or above the pitch, down the first at or below.
+ */
+export const snapDelta = (pitch, root, degrees, direction) => {
+  const rel = (((pitch - root) % 12) + 12) % 12;
+  let best = 0, bestDistance = Infinity;
+  for (const d of degrees) {
+    let delta = d - rel;
+    if (direction === 'up') { if (delta < 0) delta += 12; }
+    else if (direction === 'down') { if (delta > 0) delta -= 12; }
+    else {
+      if (delta > 6) delta -= 12;
+      if (delta <= -6) delta += 12;
+    }
+    if (Math.abs(delta) < bestDistance || (Math.abs(delta) === bestDistance && delta < best)) { best = delta; bestDistance = Math.abs(delta); }
+  }
+  return best;
+};
+
+/**
+ * Moves a pitch by whole steps of a scale (twin of NoteTheory.StepPitch): the pitch first goes to the nearest tone (a tie goes down), then up or down by the number of
+ * tones; the octave follows. The result may pass 0..127: the caller clamps it.
+ */
+export const stepPitch = (pitch, root, degrees, steps) => {
+  const base = pitch + snapDelta(pitch, root, degrees, 'nearest');
+  const octave = Math.floor((base - root) / 12), index = degrees.indexOf((((base - root) % 12) + 12) % 12);
+  const total = octave * degrees.length + index + steps;
+  return root + 12 * Math.floor(total / degrees.length) + degrees[((total % degrees.length) + degrees.length) % degrees.length];
 };
 
 const QUALITIES = [

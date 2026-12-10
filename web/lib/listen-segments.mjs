@@ -18,12 +18,16 @@ export function barsLoop(range, barSec, takeFirstBar = 1) {
 /**
  * How to hear bars a..b when no full render can be cut: the range to build and where the bars are in that take.
  * From the start (default): bars 1 to b + 1, so the engine works through the whole song up to the range (`before` bars are rendered and never played)
- * and the end of the take falls after the range. A fast draft builds a..b + 1 alone.
- * @returns {{ build: { firstBar: number, bars: number }, takeFirstBar: number, before: number, method: 'from-start'|'fast-draft' }}
+ * and the end of the take falls after the range. A fast draft builds a..b with the blocks after a mixer made from DRAFT_PRE_ROLL bars before a to the bar
+ * after b (`preRoll`, BuildOptions.PreRollBars): faster and not exact; the exact take replaces it (`upgrade`).
+ * @returns {{ build: { firstBar: number, bars: number }, takeFirstBar: number, before: number, method: 'from-start'|'fast-draft', preRoll?: number }}
  */
+/** The bars before a range that a fast draft makes the blocks after a mixer from. */
+export const DRAFT_PRE_ROLL = 2;
+
 export function rangeBuild(range, { fastDraft = false } = {}) {
   const last = range.firstBar + range.bars - 1;
-  if (fastDraft) return { build: { firstBar: range.firstBar, bars: range.bars + 1 }, takeFirstBar: range.firstBar, before: 0, method: 'fast-draft' };
+  if (fastDraft) return { build: { ...range }, takeFirstBar: range.firstBar, before: 0, method: 'fast-draft', preRoll: DRAFT_PRE_ROLL };
   return { build: { firstBar: 1, bars: last + 1 }, takeFirstBar: 1, before: range.firstBar - 1, method: 'from-start' };
 }
 

@@ -1,4 +1,4 @@
-composition "Pitch and stretch" { ample 1  tempo 84  master-seed 44 }
+composition "Pitch and stretch" { ample 2  tempo 84  master-seed 44 }
 
 midi-clip chant at 1 for 8 {
   bars 8
@@ -36,5 +36,6 @@ mixer mix {
 }
 
 master out {
+  tail off
   from mix.audio -> audio
 }

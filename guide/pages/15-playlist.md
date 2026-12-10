@@ -53,4 +53,4 @@ Press **Routing** to see how the lines connect. A cable runs from each line to t
 
 > **Tip** The Playlist is for working on a whole song. For one sound, the node editor and the piano roll are still the place.
 
-Next: the keys that make all this faster, in Keyboard shortcuts.
+Next: the keys that make all this faster, in [Keyboard shortcuts](shortcuts).

@@ -1,0 +1,22 @@
+{
+  "about": "The mda-epiano block from its option text to the 16-bit take: read by tests/Ample.Audio.Tests/MdaReferenceTests.cs and web/lib/test/mda-epiano-twin.test.mjs. text: what the block writes (the template gives the rest); notes: [start, held, pitch, velocity] in frames; hash: FNV-1a over the 16-bit samples of left, then right.",
+  "cases": [
+    { "name": "nothing written", "rate": 44100, "length": 44100, "text": {},
+      "notes": [[0, 20000, 60, 100], [0, 20000, 64, 100], [0, 20000, 67, 100], [11025, 20000, 48, 70], [22050, 9000, 79, 127]], "hash": "0xe97cf2b5" },
+    { "name": "tremolo, quieter", "rate": 44100, "length": 44100, "text": { "preset": "tremolo", "gain": "-6 dB" },
+      "notes": [[0, 30000, 57, 90], [0, 30000, 60, 90], [0, 30000, 64, 90], [22050, 10000, 76, 60]], "hash": "0xd52b3a29" },
+    { "name": "bright, short decay, tuned down, nearest, few voices", "rate": 48000, "length": 48000,
+      "text": { "preset": "bright", "decay": "20%", "tune": "-12 cents", "rounding": "nearest", "polyphony": "5 %" },
+      "notes": [[0, 20000, 50, 100], [100, 20000, 53, 100], [200, 20000, 57, 100], [300, 20000, 60, 100], [24000, 12000, 88, 30]], "hash": "0x51ab4e39" },
+    { "name": "autopan, quoted rate, wide, a knob that is not a number", "rate": 44100, "length": 44100,
+      "text": { "preset": "autopan", "lfo-rate": "\"80 %\"", "width": "100", "overdrive": "x", "detune": "60 %" },
+      "notes": [[0, 40000, 36, 110], [5000, 30000, 72, 80], [10000, 20000, 96, 100]], "hash": "0xccf8049b" },
+    { "name": "too loud: clipped, no velocity sense, overdrive", "rate": 44100, "length": 22050,
+      "text": { "gain": "40 dB", "sensitivity": "0%", "overdrive": "100%", "hardness": "100 %", "treble": "100%" },
+      "notes": [[0, 15000, 40, 20], [0, 15000, 52, 127], [7000, 8000, 100, 90]], "hash": "0x3ae4c4ef" },
+    { "name": "an unknown preset is the default, tune past the end", "rate": 44100, "length": 22050,
+      "text": { "preset": "warm", "tune": "90 cents", "release": "100%", "modulation": "100%" },
+      "notes": [[0, 5000, 62, 64], [6000, 5000, 62, 64], [12000, 5000, 74, 99]], "hash": "0x39a093e1" },
+    { "name": "off", "rate": 44100, "length": 4410, "text": { "enabled": "off" }, "notes": [[0, 4000, 60, 100]], "hash": "0x72e677d5" }
+  ]
+}

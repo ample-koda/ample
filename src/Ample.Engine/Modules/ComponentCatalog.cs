@@ -149,10 +149,10 @@ public static class ComponentCatalog
         ArgumentNullException.ThrowIfNull(spec);
         (IReadOnlyList<ComponentDefinition> imported, _) = service.ComponentsForEditors(songText, spec);
         AmpleDocument doc = Parser.Parse(songText, spec, new ParseOptions { Components = imported, RequireProjectLine = false });
-        BlockNode node = doc.Blocks.FirstOrDefault(b => b.Name == block) ?? throw new AmpleException("AMP2200", $"There is no block \"{block}\".");
+        BlockNode node = doc.Blocks.FirstOrDefault(b => b.Name == block) ?? throw new AmpleException("AMP5722", $"There is no block \"{block}\".");
         List<ComponentDefinition> family = [.. imported.Concat(doc.Components).Where(d => d.Name == node.Type)];
         ComponentDefinition? def = family.Count == 0 ? null : VersionRequest.TryParse(node.Version, out VersionRequest request) ? ComponentVersions.Pick(family, request) : ComponentVersions.Default(family);
-        if (def is null || !def.IsAudio) throw new AmpleException("AMP2217", $"The block \"{block}\" is not an instance of an Audio component.");
+        if (def is null || !def.IsAudio) throw new AmpleException("AMP5727", $"The block \"{block}\" is not an instance of an Audio component.");
         Dictionary<string, string> values = new(StringComparer.Ordinal);
         foreach (ComponentProperty p in def.Properties) values[p.Name] = (node.Parameters.LastOrDefault(x => x.Name == p.Name)?.Value ?? p.Default ?? string.Empty).Trim().Trim('"');
         // values that are not written in the song yet (a knob that is being moved): the graph the song would have with them

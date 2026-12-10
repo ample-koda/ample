@@ -5,6 +5,11 @@
   "class": "stable",
   "version": "1.0",
   "dynamic": false,
+  "pulse": {
+    "realtimeClass": [
+      "live"
+    ]
+  },
   "plugin": null,
   "description": "Moves the start of notes to the nearest point of a grid (for example 1/16), fully or partly, so that loose playing becomes tight. It takes notes and gives notes back.",
   "inputs": [
@@ -51,6 +56,7 @@
       "type": "text",
       "default": "100",
       "kind": "number",
+      "unit": "%",
       "min": 0,
       "max": 100,
       "doc": "How far a note moves towards the grid: 100 snaps fully."
@@ -65,10 +71,21 @@
         "off"
       ],
       "doc": "On also rounds the length of every note to the grid."
+    },
+    {
+      "name": "meter",
+      "type": "text",
+      "default": "song",
+      "kind": "choice",
+      "options": [
+        "song",
+        "ample-legacy-v0.1.32"
+      ],
+      "doc": "How far a moved note may go: song keeps its start inside the bar of the song (a 3/4 song has three beats); ample-legacy-v0.1.32 keeps it inside four beats whatever the meter, as AMPLE 0.1.32 did."
     }
   ],
   "innerGraph": null,
   "status": "provisional",
   "since": "1.0",
-  "example": "composition \"Quantize preview\" { ample 1  tempo 96  master-seed 17 }\n\nmidi-clip loose_phrase {\n  bars 2\n  notes 1:0.13:0.7:60:96 1:0.68:0.6:64:88 1:2.11:0.8:67:100 2:1.07:0.6:72:92\n}\n\nquantize grid {\n  grid 1/16\n  strength 100\n  lengths on\n  from loose_phrase.notes -> notes\n}\n\nsynth instrument {\n  wave triangle\n  gain -9 dB\n  from grid.notes -> notes\n}\n\nmaster master {\n  from instrument.audio -> audio\n}\n"
+  "example": "composition \"Quantize preview\" { ample 2  tempo 96  master-seed 17 }\n\nmidi-clip loose_phrase {\n  bars 2\n  notes 1:0.13:0.7:60:96 1:0.68:0.6:64:88 1:2.11:0.8:67:100 2:1.07:0.6:72:92\n}\n\nquantize grid {\n  grid 1/16\n  strength 100\n  lengths on\n  from loose_phrase.notes -> notes\n}\n\nsynth instrument {\n  ties ample-legacy-v0.1.32\n  wave triangle\n  gain -9 dB\n  from grid.notes -> notes\n}\n\nmaster master {\n  tail off\n  from instrument.audio -> audio\n}\n"
 }

@@ -5,6 +5,13 @@
   "class": "stable",
   "version": "1.0",
   "dynamic": false,
+  "pulse": {
+    "realtimeClass": [
+      "lookahead",
+      "not-yet"
+    ],
+    "note": "windowed algorithm; stretch exact needs the whole input (uncertain)"
+  },
   "clientPreview": true,
   "plugin": null,
   "description": "Moves the pitch up or down and keeps the length. The method matters: wsola is clean for instruments and sounds, voice keeps the character of a singing or speaking voice, granular is the simple first one.",
@@ -67,7 +74,7 @@
       "kind": "number",
       "min": -24,
       "max": 24,
-      "doc": "Semitones to move, with decimals: 12 is an octave up, -12 an octave down, 1.5 a semitone and a half. Or a curve that changes over time: auto(1:0, 4:12) bends up an octave from bar 1 to bar 4 (points in bars, or seconds such as 2.5s); with range the values of the curve are percent of the range.",
+      "doc": "Semitones to move, with decimals: 12 is an octave up, -12 an octave down, 1.5 a semitone and a half. Or a curve that changes over time: auto(1:0, 4:12) bends up an octave from bar 1 to bar 4 (points in bars, or seconds such as 2.5s); with range set, a curve value of 100 is range semitones.",
       "step": 0.1
     },
     {
@@ -77,7 +84,7 @@
       "kind": "number",
       "min": 0,
       "max": 48,
-      "doc": "Only for a curve: when set, the values of auto(...) are percent of this many semitones (auto(1:0, 4:100) with range 12 is an octave up, -100 an octave down), like the pitch knob and range of a sampler. Empty: the values are semitones."
+      "doc": "Only for a curve, in semitones: how far a curve value of 100 goes (auto(1:0, 4:100) with range 12 is an octave up, -100 an octave down), like the pitch knob and range of a sampler. Empty: the values are semitones."
     },
     {
       "name": "method",
@@ -87,9 +94,61 @@
       "options": [
         "wsola",
         "voice",
-        "granular"
+        "granular",
+        "repsycho"
       ],
-      "doc": "wsola: grains that are lined up with each other, clean for instruments and sounds. voice: one pitch period at a time (PSOLA), keeps the colour of a voice; use it for one singer or speaker. granular: the simple overlap-add of before, a little grainy and metallic. A curve (auto(...)) is moved with a phase vocoder: voice keeps the colour of a voice, the others move the colour along like a tape."
+      "doc": "wsola: grains that are lined up with each other, clean for instruments and sounds. voice: one pitch period at a time (PSOLA), keeps the colour of a voice; use it for one singer or speaker. granular: the simple overlap-add of before, a little grainy and metallic. A curve (auto(...)) is moved with a phase vocoder: voice keeps the colour of a voice, the others move the colour along like a tape. repsycho: the mda RePsycho! of Paul Kellett (MIT), sample for sample: each hit above the threshold is recorded and played back lower (semitones -24 to 0, with decimals), for drums and percussion; it takes decay, threshold, hold, mix and quality, fixed values only."
+    },
+    {
+      "name": "decay",
+      "type": "text",
+      "default": "0 %",
+      "kind": "number",
+      "unit": "%",
+      "min": -50,
+      "max": 50,
+      "doc": "Method repsycho only: how each played-back hit changes over its length (the original's Decay). Below 0 it fades out, above 0 it grows; 0 keeps it level."
+    },
+    {
+      "name": "threshold",
+      "type": "text",
+      "default": "-12 dB",
+      "kind": "number",
+      "unit": "dB",
+      "min": -30,
+      "max": 0,
+      "doc": "Method repsycho only: a hit starts a new chunk when the sum of the two channels goes above this level (the original's Thresh; only the rise of the wave counts)."
+    },
+    {
+      "name": "hold",
+      "type": "text",
+      "default": "100 ms",
+      "kind": "number",
+      "unit": "ms",
+      "min": 10,
+      "max": 260,
+      "doc": "Method repsycho only: the shortest chunk; a hit inside it does not start a new one (the original's Hold, counted in samples as at 44.1 kHz)."
+    },
+    {
+      "name": "mix",
+      "type": "text",
+      "default": "100 %",
+      "kind": "number",
+      "unit": "%",
+      "min": 0,
+      "max": 100,
+      "doc": "Method repsycho only: how much of the lowered sound is heard against the dry sound, equal power (the original's Mix)."
+    },
+    {
+      "name": "quality",
+      "type": "text",
+      "default": "high",
+      "kind": "choice",
+      "options": [
+        "high",
+        "low"
+      ],
+      "doc": "Method repsycho only: high plays each channel with interpolation; low plays the sum of the channels in both, without interpolation, grainier (the original's Quality)."
     },
     {
       "name": "channels",
@@ -106,5 +165,5 @@
   "innerGraph": null,
   "status": "provisional",
   "since": "1.0",
-  "example": "composition \"Pitch preview\" { ample 1  tempo 96 master-seed 29 }\n\nmidi-clip phrase {\n  melody C4:1/2 E4:1/2 G4:1/2 C5:1/2\n  bars 4\n}\n\nsynth source {\n  wave triangle\n  gain -9 dB\n  from phrase.notes -> notes\n}\n\npitch shifted at 1 for 4 {\n  semitones 3.5\n  method wsola\n  from source.audio -> audio\n}\n\nmaster master {\n  from shifted.audio -> audio\n}\n"
+  "example": "composition \"Pitch preview\" { ample 2  tempo 96 master-seed 29 }\n\nmidi-clip phrase {\n  melody-lengths ample-legacy-v0.1.32\n  melody C4:1/2 E4:1/2 G4:1/2 C5:1/2\n  bars 4\n}\n\nsynth source {\n  wave triangle\n  gain -9 dB\n  from phrase.notes -> notes\n}\n\npitch shifted at 1 for 4 {\n  semitones 3.5\n  method wsola\n  from source.audio -> audio\n}\n\nmaster master {\n  tail off\n  from shifted.audio -> audio\n}\n"
 }

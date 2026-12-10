@@ -20,6 +20,13 @@ try {
   dotnet build $solution --no-restore -warnaserror -p:SourceRevisionId=$sourceRevision
   if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
+  # Serendipity is not in the solution, so the build above never compiled it: build it with warnings as errors too (Experimental, so Perform and Pulse are compiled)
+  $serendipityProject = Join-Path $repositoryRoot 'src/Ample.Serendipity/Ample.Serendipity.csproj'
+  if (Test-Path -LiteralPath $serendipityProject) {
+    dotnet build $serendipityProject -warnaserror -p:Experimental=true -p:EnableWindowsTargeting=true -p:SourceRevisionId=$sourceRevision
+    if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+  }
+
   if ($Full) {
     dotnet test $solution --no-build -p:SourceRevisionId=$sourceRevision
   } else {
@@ -28,18 +35,18 @@ try {
   }
   if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
-  # Stairway (the native Windows Studio) is not in the solution: its tests build it here, so a change it compiles can never go unchecked
+  # Serendipity (the native Windows Studio) is not in the solution: its tests build it here, so a change it compiles can never go unchecked
   if ($IsWindows -ne $false) {
-    dotnet test (Join-Path $repositoryRoot 'tests/Ample.Stairway.Tests') --filter 'FullyQualifiedName!~Twenty_minutes'
+    dotnet test (Join-Path $repositoryRoot 'tests/Ample.Serendipity.Tests') --filter 'FullyQualifiedName!~Twenty_minutes'
     if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
     # the release build leaves Perform out: it must compile on its own and must not hold it
-    $plain = Join-Path ([IO.Path]::GetTempPath()) ('ample-stairway-plain-' + [Guid]::NewGuid().ToString('N'))
+    $plain = Join-Path ([IO.Path]::GetTempPath()) ('ample-serendipity-plain-' + [Guid]::NewGuid().ToString('N'))
     try {
-      dotnet build (Join-Path $repositoryRoot 'src/Ample.Stairway/Ample.Stairway.csproj') -c Release -o $plain -nologo -v q
+      dotnet build (Join-Path $repositoryRoot 'src/Ample.Serendipity/Ample.Serendipity.csproj') -c Release -o $plain -nologo -v q
       if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-      $bytes = [Text.Encoding]::ASCII.GetString([IO.File]::ReadAllBytes((Join-Path $plain 'Ample.Stairway.dll')))
-      if ($bytes.Contains('PerformanceWindow')) { Write-Error 'Stairway still holds Perform.'; exit 1 }
+      $bytes = [Text.Encoding]::ASCII.GetString([IO.File]::ReadAllBytes((Join-Path $plain 'Ample.Serendipity.dll')))
+      if ($bytes.Contains('PerformanceWindow')) { Write-Error 'Serendipity still holds Perform.'; exit 1 }
     } finally { Remove-Item -LiteralPath $plain -Recurse -Force -ErrorAction SilentlyContinue }
   }
 
@@ -69,6 +76,14 @@ try {
     node --test @nodeIsolation (Join-Path $repositoryRoot 'tools\check-security-patterns.test.mjs')
     if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
     node (Join-Path $repositoryRoot 'tools\check-security-patterns.mjs')
+    if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+  }
+
+  # a deepEqual of two takes prints a diff of the whole array when it fails (one run grew to 9 GB): web tests use sameSamples
+  if (Test-Path (Join-Path $repositoryRoot 'tools\check-sample-asserts.mjs')) {
+    node --test @nodeIsolation (Join-Path $repositoryRoot 'tools\check-sample-asserts.test.mjs')
+    if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+    node (Join-Path $repositoryRoot 'tools\check-sample-asserts.mjs')
     if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
   }
 
@@ -106,7 +121,7 @@ try {
   }
 
   if (Test-Path -LiteralPath (Join-Path $repositoryRoot 'spec\.docs-check-enabled')) {
-    dotnet run --project (Join-Path $repositoryRoot 'src\Ample.Cli\Ample.Cli.csproj') --no-build -- docs check
+    dotnet run --project (Join-Path $repositoryRoot 'src\Ample.Cli\Ample.Cli.csproj') --no-build -- docs check --app $repositoryRoot
     if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
   } else {
     Write-Host 'AMPLE docs check is not available until chunk 12.'

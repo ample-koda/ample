@@ -1,4 +1,4 @@
-// Opt-in rehearsal check for the live chain (issue 281). Pure: the caller feeds it load readings and scheduling misses
+// Opt-in rehearsal check for the Fuse chain (issue 281). Pure: the caller feeds it load readings and scheduling misses
 // while it plays the armed scenes and a steady section, and gets a report back. Nothing runs unless the user starts it.
 import { estimateLoad, costOf, WARN, BYPASS } from './cpu-monitor.mjs';
 

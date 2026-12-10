@@ -105,7 +105,8 @@ const SEED = 20261017; // the same master seed in every demo, so a copy/paste so
         plan.forEach((s) => { seen[s.name] = (seen[s.name] || 0) + 1; s.label = s.name + (times[s.name] > 1 ? seen[s.name] : ''); s.end = s.start + s.bars - 1; });
         const INFO = {
           pad: ['PAD', 'soft chords, one chord a bar: the floor under everything', ['wave sine', 'attack 120 ms', 'release 900 ms', 'gain -16 dB']],
-          arp: ['ARPEGGIO', 'the chord notes one by one in eighth notes (half as many in the first verse): the movement', ['wave ' + th.wave, 'attack 10 ms', 'release 200 ms', 'cutoff 4000 Hz', 'gain -18 dB']],
+          arp: ['ARPEGGIO', 'the chord notes one by one in eighth notes (half as many in the first verse): the movement',
+            ['wave ' + (WAVE[th.wave] || th.wave), 'attack 10 ms', 'release 200 ms', 'cutoff 4000 Hz', 'gain -18 dB']],
           bass: ['BASS', 'the root of every chord, low down: the weight', ['wave sine', 'attack 5 ms', 'release 150 ms', 'gain -12 dB']],
           bell: ['BELL', 'a short high note now and then: the sparkle', ['wave sine', 'attack 2 ms', 'decay 400 ms', 'sustain 0', 'release 300 ms', 'gain -22 dB']],
           lead: ['LEAD', 'the melody of the song, on top of the chords', ['wave triangle', 'attack 15 ms', 'release 250 ms', 'cutoff 5000 Hz', 'gain -17 dB']],
@@ -205,7 +206,10 @@ const SEED = 20261017; // the same master seed in every demo, so a copy/paste so
       const ln = lines[i];
       if (/^composition\s/.test(ln)) {
         const tempo = (/\btempo\s+([\d.]+)/.exec(ln) || [])[1];
-        out.push('# The composition line: the name of the song, the AMPLE version it is written for (ample 1), the tempo in beats per minute and the master seed.', '# tip: change the tempo' + (tempo ? ' (' + tempo + ')' : '') + ' to hear it faster or slower; the notes keep their place in the bars.', ln);
+        out.push(
+          '# The composition line: the name of the song, the AMPLE version it is written for (ample 2), the tempo in beats per minute and the master seed.',
+          '# tip: change the tempo' + (tempo ? ' (' + tempo + ')' : '') + ' to hear it faster or slower; the notes keep their place in the bars.',
+          ln);
         continue;
       }
       const m = /^([a-z][\w-]*)\s+([A-Za-z_]\w*)\b.*\{\s*$/.exec(ln);
@@ -235,7 +239,7 @@ const SEED = 20261017; // the same master seed in every demo, so a copy/paste so
       else if (FXMAP[fx]) { const lines = FXMAP[fx](p); if (lines) add(fx, fx, lines, [[last, 'audio']]); }
     }
     const title = (spec.title || 'preview').replace(/[^\w ,.'()+\/-]/g, '');
-    const head = 'composition ' + q(title) + ' { ample 1  tempo ' + s.tempo + (s.meter ? '  meter ' + s.meter : '') + '  master-seed ' + SEED + ' }';
+    const head = 'composition ' + q(title) + ' { ample 2  tempo ' + s.tempo + (s.meter ? '  meter ' + s.meter : '') + '  master-seed ' + SEED + ' }';
     const code = [head, ...(notes.length ? ['', ...notes] : []), '', blocks.join('\n\n'), '', block('master', 'out', '', ['from ' + last + '.audio -> audio'])].join('\n') + '\n';
     return { code: annotate(code), deps: s.deps, bpm: s.tempo, bars: s.bars, seconds: s.seconds, id: hash(spec, wet) + (wet ? '' : '-dry') };
   }
@@ -376,7 +380,7 @@ const SEED = 20261017; // the same master seed in every demo, so a copy/paste so
       volNames.push(vol);
     });
     const title = layers.map((L) => String(L.title || 'sound').replace(/[^\w ,.'()+\/-]/g, '')).join(' + ');
-    const head = 'composition ' + q(title) + ' { ample 1  tempo ' + T + '  master-seed ' + SEED + ' }';
+    const head = 'composition ' + q(title) + ' { ample 2  tempo ' + T + '  master-seed ' + SEED + ' }';
     const mix = block('mixer', 'layers', '', ['gains ' + volNames.map(() => '0').join(' '), ...volNames.map((v, k) => 'from ' + v + '.audio -> audio' + (k + 1))]);
     return annotate([head, '', '# ' + layers.length + ' layered sounds, ' + TOTAL + ' bars at ' + T + ' bpm (' + +((TOTAL * 240) / T).toFixed(2) + ' s, it loops)', '', blocksOut.join('\n\n'), '', mix, '', block('master', 'out', '', ['from layers.audio -> audio'])].join('\n') + '\n'); // the composition line, the volume of each layer, the mixer and the master get their explanation too
   }

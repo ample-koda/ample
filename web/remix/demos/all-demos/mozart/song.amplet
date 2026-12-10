@@ -1,4 +1,4 @@
-composition "Mozart K525 - the exposition" { ample 1  tempo 144  master-seed 525144 }
+composition "Mozart K525 - the exposition" { ample 2  tempo 144  master-seed 525144 }
 
 # MOZART: Eine kleine Nachtmusik (K525), first movement, the exposition: 55 bars, about a minute and a half, for a string quintet (two violins, viola, cello, double bass).
 # The notes are not typed one by one: a sequencer block plays a .ampleseq file (mozart.ampleseq: named patterns and a playlist of them) and gives every voice its own lane.
@@ -107,7 +107,7 @@ reverb chamber {
 }
 
 master master {
-  target -20 LUFS
+  tail off
   limiter -2 dB
   slice_from 1
   slice_to 55

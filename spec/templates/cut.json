@@ -5,6 +5,12 @@
   "class": "stable",
   "version": "1.0",
   "dynamic": false,
+  "pulse": {
+    "realtimeClass": [
+      "history"
+    ],
+    "note": "uncertain: a loop or \"last\" needs the end of the input"
+  },
   "clientPreview": true,
   "plugin": null,
   "description": "Keep a stretch of the input: from a start to an end, or only the first or the last seconds, once or repeated.",
@@ -121,5 +127,5 @@
   "innerGraph": null,
   "status": "provisional",
   "since": "1.0",
-  "example": "composition \"Cut preview\" { ample 1  tempo 96  master-seed 17 }\n\nmidi-clip phrase {\n  chords C Am F G\n  bars 4\n}\n\nsynth source {\n  wave triangle\n  gain -9 dB\n  from phrase.notes -> notes\n}\n\ncut opening {\n  first 2s\n  loop on\n  from source.audio -> audio\n}\n\nmaster master {\n  from opening.audio -> audio\n}\n"
+  "example": "composition \"Cut preview\" { ample 2  tempo 96  master-seed 17 }\n\nmidi-clip phrase {\n  chords C Am F G\n  bars 4\n}\n\nsynth source {\n  wave triangle\n  gain -9 dB\n  from phrase.notes -> notes\n}\n\ncut opening {\n  first 2s\n  loop on\n  from source.audio -> audio\n}\n\nmaster master {\n  tail off\n  from opening.audio -> audio\n}\n"
 }

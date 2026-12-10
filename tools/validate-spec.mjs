@@ -47,7 +47,7 @@ const templates = walk(path.join(spec, 'templates')).filter(f => f.endsWith('.js
 const tplSchema = schemaOf('template'); const tplIds = new Set();
 for (const { f, t } of templates) { check(t, tplSchema, rel(f)); if (path.basename(f, '.json') !== t.id) fail(rel(f), 'file name must equal id'); if (tplIds.has(t.id)) fail(rel(f), 'duplicate id'); tplIds.add(t.id); }
 const types = readJson(path.join(spec, 'types.json')); const typeIds = new Set((types?.types ?? []).map(t => t.id));
-for (const { f, t } of templates) for (const p of [...t.inputs, ...t.outputs]) if (!typeIds.has(p.type)) fail(rel(f), `unknown port type ${p.type}`);
+for (const { f, t } of templates) for (const p of [...t.inputs, ...t.outputs]) if (!typeIds.has(p.type.replace(/<[^>]*>$/, ""))) fail(rel(f), `unknown port type ${p.type}`);
 
 // 2. grammar equals the EBNF block in the prose
 const ebnfFile = path.join(spec, 'grammar.ebnf'); const syntaxPage = path.join(docs, '03-syntax.md');

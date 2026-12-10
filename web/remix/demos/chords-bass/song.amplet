@@ -1,4 +1,4 @@
-composition "chords and a bass" { ample 1  tempo 96  master-seed 2 }
+composition "chords and a bass" { ample 2  tempo 96  master-seed 2 }
 
 # Chords from names: one chord per bar.
 midi-clip chords at 1 for 4 {
@@ -35,5 +35,6 @@ mixer mix {
 }
 
 master out {
+  tail off
   from mix.audio -> audio
 }

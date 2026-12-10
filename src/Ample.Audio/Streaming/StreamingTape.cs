@@ -1,0 +1,57 @@
+using Ample.Audio.Engine;
+
+namespace Ample.Audio.Streaming;
+
+public static partial class StreamingEffects
+{
+    // the tape block live: the engine's ToTape9Core and TapeDustCore themselves, one frame at a time with every state kept between buffers, so the
+    // output is the build's take sample for sample (the build runs the same cores over the whole take and rounds each frame the same way). The dust
+    // runs also at 0 %, where it hands the sound on unchanged, so a turn of the dust knob keeps the grain's place.
+    private static IStreamingEffect? TapeTwin(Func<string, string> text, int sampleRate, int channels, bool off)
+    {
+        string T(string name) => (text(name) ?? string.Empty).Trim().Trim('"');
+        if (TapeRenderer.Knobs.Any(k => Automation.Is(T(k.Name))) || Automation.Is(T("dust"))) return null;
+        if (off) return new PassStream("tape");   // the build hands its input on as it is
+        if (channels < 2) return null;   // the build writes a stereo take also for a mono input: the chain gives it two channels
+        double Unit(string name, double fallback) => Math.Clamp(ExtraEffect.NumberOf(T(name), fallback), 0, 100) / 100;
+        double[] knobs = new double[TapeRenderer.Knobs.Length];
+        for (int k = 0; k < knobs.Length; k++) knobs[k] = Unit(TapeRenderer.Knobs[k].Name, TapeRenderer.Knobs[k].Default);
+        return new TapeStream(new ToTape9Core(sampleRate, knobs), new TapeDustCore(Unit("dust", 0)));
+    }
+
+    private sealed class TapeStream(ToTape9Core tape, TapeDustCore dust) : IRetunableEffect, IStatefulEffect
+    {
+        private readonly ToTape9Core tape = tape;
+        private readonly TapeDustCore dust = dust;
+
+        public string BlockType => "tape";
+
+        public bool Exact => true;
+
+        public int LatencyFrames => 0;
+
+        public bool TryRetune(IStreamingEffect fresh) => fresh is TapeStream other && tape.Retune(other.tape) && dust.Retune(other.dust);
+
+        public long[] SaveState() => StateWalk.Save(this);
+
+        public void RestoreState(long[] state) => StateWalk.Restore(this, state);
+
+        public void Process(Span<int> interleaved, int frames)
+        {
+            for (int f = 0; f < frames; f++)
+            {
+                int i = f * 2;
+                (double inL, double inR) = dust.Next(interleaved[i] / 32768.0, interleaved[i + 1] / 32768.0);
+                (double l, double r) = tape.Next(inL, inR);
+                interleaved[i] = FixedAudio.Clip((long)Math.Round(l * 32768.0));
+                interleaved[i + 1] = FixedAudio.Clip((long)Math.Round(r * 32768.0));
+            }
+        }
+
+        public void Reset()
+        {
+            tape.Reset();
+            dust.Reset();
+        }
+    }
+}

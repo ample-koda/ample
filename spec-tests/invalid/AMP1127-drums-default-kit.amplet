@@ -1,0 +1,9 @@
+composition "x" { ample 2  tempo 100  master-seed 1 }
+
+drums d at 1 for 4 {
+  pattern kick:x...x...x...x...
+}
+
+master master {
+  from d.audio -> audio
+}

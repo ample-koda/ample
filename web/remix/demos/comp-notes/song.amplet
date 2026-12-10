@@ -1,4 +1,4 @@
-composition "components-basic" { ample 1  tempo 100  master-seed 1 }
+composition "components-basic" { ample 2  tempo 100  master-seed 1 }
 
 # One component used once: two notes, three copies one bar apart = 6 notes
 import "components/triple-notes.amplec"
@@ -14,5 +14,6 @@ koda.notes.tripleNotes introTriple at 2 for 3 {
 }
 
 piano lead at 2 for 3 {
+  ties restrike
   from introTriple.notes -> notes
 }

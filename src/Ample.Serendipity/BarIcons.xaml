@@ -1,0 +1,23 @@
+<ResourceDictionary xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+                    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+  <!-- The icons of the transport bar, in a 24 x 24 box: the path data of the mock (B4/F4), copied as they are (BarThemeTests checks them).
+       The bar, the » menu and the View menu draw them with BarGlyph: filled (transport) or stroked 2 wide with round ends (toggles, views). -->
+  <!-- transport: filled -->
+  <Geometry x:Key="IconPlay">M8 5v14l11-7z</Geometry>
+  <Geometry x:Key="IconPause">M7 5h3v14H7zM14 5h3v14h-3z</Geometry>
+  <Geometry x:Key="IconStop">M6 6h12v12H6z</Geometry>
+  <Geometry x:Key="IconRec">M12 7a5 5 0 1 0 0.01 0z</Geometry>
+  <!-- toggles: stroked -->
+  <Geometry x:Key="IconLoop">M4 12a6 6 0 0 1 6-6h8M15 3l3 3-3 3M20 12a6 6 0 0 1-6 6H6M9 21l-3-3 3-3</Geometry>
+  <Geometry x:Key="IconLive">M13 3L5 14h6l-1 7 8-11h-6z</Geometry>
+  <Geometry x:Key="IconMidiIn">M3 6h18v12H3zM8 6v7M12 6v7M16 6v7</Geometry>
+  <Geometry x:Key="IconMonitor">M4 15v-3a8 8 0 0 1 16 0v3M4 15h3v5H4zM17 15h3v5h-3z</Geometry>
+  <!-- views: stroked -->
+  <Geometry x:Key="IconBlocks">M4 4h6v6H4zM14 14h6v6h-6zM7 10v4h7</Geometry>
+  <Geometry x:Key="IconSource">M9 7l-5 5 5 5M15 7l5 5-5 5</Geometry>
+  <Geometry x:Key="IconArrangement">M3 6h10M7 12h12M3 18h8</Geometry>
+  <Geometry x:Key="IconPianoRoll">M4 4h16v16H4zM4 9h7M4 14h11M4 19h5</Geometry>
+  <Geometry x:Key="IconMixer">M6 4v16M12 4v16M18 4v16M4 9h4M10 15h4M16 7h4</Geometry>
+  <Geometry x:Key="IconPlaylist">M4 6h12M4 12h12M4 18h9</Geometry>
+  <Geometry x:Key="IconWave">M2 12h3l2-6 3 12 3-14 3 16 2-8h4</Geometry>
+</ResourceDictionary>

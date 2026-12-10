@@ -1,0 +1,995 @@
+{
+ "$comment": "Sections inside a block (plan instrument-depth D1): what the reader makes of each text, and what the one edit function writes. Generated once by web/lib/sections.mjs and checked by both runtimes: web/lib/test/sections.test.mjs and tests/Ample.Language.Tests/SectionsTests.cs. Cases with the same \"same\" read to the same options and paths whatever their layout.",
+ "cases": [
+  {
+   "id": "one line",
+   "same": "kick",
+   "lines": [
+    "  voice kick { preset 808-kick  decay 900ms }"
+   ],
+   "tree": {
+    "kind": "voice",
+    "label": "kick",
+    "path": "voice.kick",
+    "line": 0,
+    "closeLine": 0,
+    "params": [
+     [
+      "preset",
+      "808-kick",
+      0,
+      22
+     ],
+     [
+      "decay",
+      "900ms",
+      0,
+      38
+     ]
+    ],
+    "sections": []
+   },
+   "endLine": 0,
+   "problems": []
+  },
+  {
+   "id": "several lines",
+   "same": "kick",
+   "lines": [
+    "  voice kick {",
+    "    preset 808-kick",
+    "    decay 900ms",
+    "  }"
+   ],
+   "tree": {
+    "kind": "voice",
+    "label": "kick",
+    "path": "voice.kick",
+    "line": 0,
+    "closeLine": 3,
+    "params": [
+     [
+      "preset",
+      "808-kick",
+      1,
+      11
+     ],
+     [
+      "decay",
+      "900ms",
+      2,
+      10
+     ]
+    ],
+    "sections": []
+   },
+   "endLine": 3,
+   "problems": []
+  },
+  {
+   "id": "mixed, with a comment and a blank line",
+   "same": "kick",
+   "lines": [
+    "  voice kick { preset 808-kick",
+    "",
+    "    # the body",
+    "    decay 900ms   # long tail",
+    "  }"
+   ],
+   "tree": {
+    "kind": "voice",
+    "label": "kick",
+    "path": "voice.kick",
+    "line": 0,
+    "closeLine": 4,
+    "params": [
+     [
+      "preset",
+      "808-kick",
+      0,
+      22
+     ],
+     [
+      "decay",
+      "900ms",
+      3,
+      10
+     ]
+    ],
+    "sections": []
+   },
+   "endLine": 4,
+   "problems": []
+  },
+  {
+   "id": "the brace on the line of the last option",
+   "same": "kick",
+   "lines": [
+    "  voice kick {",
+    "    preset 808-kick",
+    "    decay 900ms }"
+   ],
+   "tree": {
+    "kind": "voice",
+    "label": "kick",
+    "path": "voice.kick",
+    "line": 0,
+    "closeLine": 2,
+    "params": [
+     [
+      "preset",
+      "808-kick",
+      1,
+      11
+     ],
+     [
+      "decay",
+      "900ms",
+      2,
+      10
+     ]
+    ],
+    "sections": []
+   },
+   "endLine": 2,
+   "problems": []
+  },
+  {
+   "id": "nested on one line",
+   "same": "osc",
+   "lines": [
+    "  osc 1 { wave saw  level 0 dB  unison { voices 7  detune 18  curve supersaw  spread 80 % } }"
+   ],
+   "tree": {
+    "kind": "osc",
+    "label": "1",
+    "path": "osc1",
+    "line": 0,
+    "closeLine": 0,
+    "params": [
+     [
+      "wave",
+      "saw",
+      0,
+      15
+     ],
+     [
+      "level",
+      "0 dB",
+      0,
+      26
+     ]
+    ],
+    "sections": [
+     {
+      "kind": "unison",
+      "label": null,
+      "path": "osc1.unison",
+      "line": 0,
+      "closeLine": 0,
+      "params": [
+       [
+        "voices",
+        "7",
+        0,
+        48
+       ],
+       [
+        "detune",
+        "18",
+        0,
+        58
+       ],
+       [
+        "curve",
+        "supersaw",
+        0,
+        68
+       ],
+       [
+        "spread",
+        "80 %",
+        0,
+        85
+       ]
+      ],
+      "sections": []
+     }
+    ]
+   },
+   "endLine": 0,
+   "problems": []
+  },
+  {
+   "id": "nested over several lines",
+   "same": "osc",
+   "lines": [
+    "  osc 1 {",
+    "    wave saw",
+    "    level 0 dB",
+    "    unison { voices 7  detune 18",
+    "      curve supersaw  spread 80 %",
+    "    }",
+    "  }"
+   ],
+   "tree": {
+    "kind": "osc",
+    "label": "1",
+    "path": "osc1",
+    "line": 0,
+    "closeLine": 6,
+    "params": [
+     [
+      "wave",
+      "saw",
+      1,
+      9
+     ],
+     [
+      "level",
+      "0 dB",
+      2,
+      10
+     ]
+    ],
+    "sections": [
+     {
+      "kind": "unison",
+      "label": null,
+      "path": "osc1.unison",
+      "line": 3,
+      "closeLine": 5,
+      "params": [
+       [
+        "voices",
+        "7",
+        3,
+        20
+       ],
+       [
+        "detune",
+        "18",
+        3,
+        30
+       ],
+       [
+        "curve",
+        "supersaw",
+        4,
+        12
+       ],
+       [
+        "spread",
+        "80 %",
+        4,
+        29
+       ]
+      ],
+      "sections": []
+     }
+    ]
+   },
+   "endLine": 6,
+   "problems": []
+  },
+  {
+   "id": "a value in quotes keeps its braces and double spaces",
+   "lines": [
+    "  voice kick { name \"a  {b}\"  decay 1s }"
+   ],
+   "tree": {
+    "kind": "voice",
+    "label": "kick",
+    "path": "voice.kick",
+    "line": 0,
+    "closeLine": 0,
+    "params": [
+     [
+      "name",
+      "\"a  {b}\"",
+      0,
+      20
+     ],
+     [
+      "decay",
+      "1s",
+      0,
+      36
+     ]
+    ],
+    "sections": []
+   },
+   "endLine": 0,
+   "problems": []
+  },
+  {
+   "id": "a number label joins the kind, a section without a label",
+   "lines": [
+    "  env 2 { attack 5 ms }"
+   ],
+   "tree": {
+    "kind": "env",
+    "label": "2",
+    "path": "env2",
+    "line": 0,
+    "closeLine": 0,
+    "params": [
+     [
+      "attack",
+      "5 ms",
+      0,
+      17
+     ]
+    ],
+    "sections": []
+   },
+   "endLine": 0,
+   "problems": []
+  },
+  {
+   "id": "a section without a label",
+   "lines": [
+    "  unison { voices 3 }"
+   ],
+   "tree": {
+    "kind": "unison",
+    "label": null,
+    "path": "unison",
+    "line": 0,
+    "closeLine": 0,
+    "params": [
+     [
+      "voices",
+      "3",
+      0,
+      18
+     ]
+    ],
+    "sections": []
+   },
+   "endLine": 0,
+   "problems": []
+  },
+  {
+   "id": "not closed",
+   "lines": [
+    "  voice kick { decay 900ms",
+    "    level 1"
+   ],
+   "tree": {
+    "kind": "voice",
+    "label": "kick",
+    "path": "voice.kick",
+    "line": 0,
+    "closeLine": 1,
+    "params": [
+     [
+      "decay",
+      "900ms",
+      0,
+      21
+     ],
+     [
+      "level",
+      "1",
+      1,
+      10
+     ]
+    ],
+    "sections": []
+   },
+   "endLine": 1,
+   "problems": [
+    "not-closed"
+   ]
+  },
+  {
+   "id": "an option without a value",
+   "lines": [
+    "  voice kick { preset 808-kick  decay }"
+   ],
+   "tree": {
+    "kind": "voice",
+    "label": "kick",
+    "path": "voice.kick",
+    "line": 0,
+    "closeLine": 0,
+    "params": [
+     [
+      "preset",
+      "808-kick",
+      0,
+      22
+     ]
+    ],
+    "sections": []
+   },
+   "endLine": 0,
+   "problems": [
+    "missing-value"
+   ]
+  },
+  {
+   "id": "an option written twice",
+   "lines": [
+    "  voice kick { decay 1s  decay 2s }"
+   ],
+   "tree": {
+    "kind": "voice",
+    "label": "kick",
+    "path": "voice.kick",
+    "line": 0,
+    "closeLine": 0,
+    "params": [
+     [
+      "decay",
+      "1s",
+      0,
+      21
+     ]
+    ],
+    "sections": []
+   },
+   "endLine": 0,
+   "problems": [
+    "duplicate"
+   ]
+  },
+  {
+   "id": "a child section written twice",
+   "lines": [
+    "  osc 1 { unison { voices 2 }  unison { voices 3 } }"
+   ],
+   "tree": {
+    "kind": "osc",
+    "label": "1",
+    "path": "osc1",
+    "line": 0,
+    "closeLine": 0,
+    "params": [],
+    "sections": [
+     {
+      "kind": "unison",
+      "label": null,
+      "path": "osc1.unison",
+      "line": 0,
+      "closeLine": 0,
+      "params": [
+       [
+        "voices",
+        "2",
+        0,
+        26
+       ]
+      ],
+      "sections": []
+     },
+     {
+      "kind": "unison",
+      "label": null,
+      "path": "osc1.unison",
+      "line": 0,
+      "closeLine": 0,
+      "params": [
+       [
+        "voices",
+        "3",
+        0,
+        47
+       ]
+      ],
+      "sections": []
+     }
+    ]
+   },
+   "endLine": 0,
+   "problems": [
+    "duplicate"
+   ]
+  },
+  {
+   "id": "something that is not an option",
+   "lines": [
+    "  voice kick { = 3 }"
+   ],
+   "tree": {
+    "kind": "voice",
+    "label": "kick",
+    "path": "voice.kick",
+    "line": 0,
+    "closeLine": 0,
+    "params": [],
+    "sections": []
+   },
+   "endLine": 0,
+   "problems": [
+    "bad-item",
+    "missing-value"
+   ]
+  },
+  {
+   "id": "too deep",
+   "lines": [
+    "  a { b { c { d { e { f { g { h { i { x 1 } } } } } } } } }"
+   ],
+   "tree": {
+    "kind": "a",
+    "label": null,
+    "path": "a",
+    "line": 0,
+    "closeLine": 0,
+    "params": [],
+    "sections": [
+     {
+      "kind": "b",
+      "label": null,
+      "path": "a.b",
+      "line": 0,
+      "closeLine": 0,
+      "params": [],
+      "sections": [
+       {
+        "kind": "c",
+        "label": null,
+        "path": "a.b.c",
+        "line": 0,
+        "closeLine": 0,
+        "params": [],
+        "sections": [
+         {
+          "kind": "d",
+          "label": null,
+          "path": "a.b.c.d",
+          "line": 0,
+          "closeLine": 0,
+          "params": [],
+          "sections": [
+           {
+            "kind": "e",
+            "label": null,
+            "path": "a.b.c.d.e",
+            "line": 0,
+            "closeLine": 0,
+            "params": [],
+            "sections": [
+             {
+              "kind": "f",
+              "label": null,
+              "path": "a.b.c.d.e.f",
+              "line": 0,
+              "closeLine": 0,
+              "params": [],
+              "sections": [
+               {
+                "kind": "g",
+                "label": null,
+                "path": "a.b.c.d.e.f.g",
+                "line": 0,
+                "closeLine": 0,
+                "params": [],
+                "sections": [
+                 {
+                  "kind": "h",
+                  "label": null,
+                  "path": "a.b.c.d.e.f.g.h",
+                  "line": 0,
+                  "closeLine": 0,
+                  "params": [],
+                  "sections": [
+                   {
+                    "kind": "i",
+                    "label": null,
+                    "path": "a.b.c.d.e.f.g.h.i",
+                    "line": 0,
+                    "closeLine": 0,
+                    "params": [
+                     [
+                      "x",
+                      "1",
+                      0,
+                      40
+                     ]
+                    ],
+                    "sections": []
+                   }
+                  ]
+                 }
+                ]
+               }
+              ]
+             }
+            ]
+           }
+          ]
+         }
+        ]
+       }
+      ]
+     }
+    ]
+   },
+   "endLine": 0,
+   "problems": [
+    "too-deep"
+   ]
+  },
+  {
+   "id": "one line with ;",
+   "same": "kick",
+   "lines": [
+    "  voice kick { preset 808-kick; decay 900ms }"
+   ],
+   "tree": {
+    "kind": "voice",
+    "label": "kick",
+    "path": "voice.kick",
+    "line": 0,
+    "closeLine": 0,
+    "params": [
+     [
+      "preset",
+      "808-kick",
+      0,
+      22
+     ],
+     [
+      "decay",
+      "900ms",
+      0,
+      38
+     ]
+    ],
+    "sections": []
+   },
+   "endLine": 0,
+   "problems": []
+  },
+  {
+   "id": "one line with ; at the end",
+   "same": "kick",
+   "lines": [
+    "  voice kick { preset 808-kick; decay 900ms; }"
+   ],
+   "tree": {
+    "kind": "voice",
+    "label": "kick",
+    "path": "voice.kick",
+    "line": 0,
+    "closeLine": 0,
+    "params": [
+     [
+      "preset",
+      "808-kick",
+      0,
+      22
+     ],
+     [
+      "decay",
+      "900ms",
+      0,
+      38
+     ]
+    ],
+    "sections": []
+   },
+   "endLine": 0,
+   "problems": []
+  },
+  {
+   "id": "several lines with ;",
+   "same": "kick",
+   "lines": [
+    "  voice kick {",
+    "    preset 808-kick;",
+    "    decay 900ms;",
+    "  }"
+   ],
+   "tree": {
+    "kind": "voice",
+    "label": "kick",
+    "path": "voice.kick",
+    "line": 0,
+    "closeLine": 3,
+    "params": [
+     [
+      "preset",
+      "808-kick",
+      1,
+      11
+     ],
+     [
+      "decay",
+      "900ms",
+      2,
+      10
+     ]
+    ],
+    "sections": []
+   },
+   "endLine": 3,
+   "problems": []
+  },
+  {
+   "id": "a mark ; stays in the value",
+   "lines": [
+    "  osc 1 { note 60:100;tie=1  level -6 dB }"
+   ],
+   "tree": {
+    "kind": "osc",
+    "label": "1",
+    "path": "osc1",
+    "line": 0,
+    "closeLine": 0,
+    "params": [
+     [
+      "note",
+      "60:100;tie=1",
+      0,
+      15
+     ],
+     [
+      "level",
+      "-6 dB",
+      0,
+      35
+     ]
+    ],
+    "sections": []
+   },
+   "endLine": 0,
+   "problems": []
+  }
+ ],
+ "edits": [
+  {
+   "id": "one line: change a value",
+   "lines": [
+    "  voice kick { preset 808-kick  decay 900ms }"
+   ],
+   "path": "voice.kick",
+   "name": "decay",
+   "value": "500 ms",
+   "expected": [
+    "  voice kick { preset 808-kick  decay 500 ms }"
+   ]
+  },
+  {
+   "id": "one line: add an option",
+   "lines": [
+    "  voice kick { preset 808-kick  decay 900ms }"
+   ],
+   "path": "voice.kick",
+   "name": "drive",
+   "value": "20 %",
+   "expected": [
+    "  voice kick { preset 808-kick  decay 900ms  drive 20 % }"
+   ]
+  },
+  {
+   "id": "one line: remove an option",
+   "lines": [
+    "  voice kick { preset 808-kick  decay 900ms }"
+   ],
+   "path": "voice.kick",
+   "name": "decay",
+   "value": "",
+   "expected": [
+    "  voice kick { preset 808-kick }"
+   ]
+  },
+  {
+   "id": "one line: remove the first option",
+   "lines": [
+    "  voice kick { preset 808-kick  decay 900ms }"
+   ],
+   "path": "voice.kick",
+   "name": "preset",
+   "value": "",
+   "expected": [
+    "  voice kick { decay 900ms }"
+   ]
+  },
+  {
+   "id": "one line: an addition that makes it too long breaks it into lines",
+   "lines": [
+    "  voice kick { preset 808-kick  decay 900ms }"
+   ],
+   "path": "voice.kick",
+   "name": "noise-decay",
+   "value": "180 ms",
+   "maxLine": 50,
+   "expected": [
+    "  voice kick {",
+    "    preset 808-kick",
+    "    decay 900ms",
+    "    noise-decay 180 ms",
+    "  }"
+   ]
+  },
+  {
+   "id": "several lines: change a value",
+   "lines": [
+    "  voice kick {",
+    "    preset 808-kick",
+    "    decay 900ms",
+    "  }"
+   ],
+   "path": "voice.kick",
+   "name": "decay",
+   "value": "1.2 s",
+   "expected": [
+    "  voice kick {",
+    "    preset 808-kick",
+    "    decay 1.2 s",
+    "  }"
+   ]
+  },
+  {
+   "id": "several lines: add an option",
+   "lines": [
+    "  voice kick {",
+    "    preset 808-kick",
+    "    decay 900ms",
+    "  }"
+   ],
+   "path": "voice.kick",
+   "name": "drive",
+   "value": "20 %",
+   "expected": [
+    "  voice kick {",
+    "    preset 808-kick",
+    "    decay 900ms",
+    "    drive 20 %",
+    "  }"
+   ]
+  },
+  {
+   "id": "several lines: remove an option",
+   "lines": [
+    "  voice kick {",
+    "    preset 808-kick",
+    "    decay 900ms",
+    "  }"
+   ],
+   "path": "voice.kick",
+   "name": "preset",
+   "value": "",
+   "expected": [
+    "  voice kick {",
+    "    decay 900ms",
+    "  }"
+   ]
+  },
+  {
+   "id": "mixed: add keeps the comment",
+   "lines": [
+    "  voice kick { preset 808-kick",
+    "",
+    "    # the body",
+    "    decay 900ms   # long tail",
+    "  }"
+   ],
+   "path": "voice.kick",
+   "name": "level",
+   "value": "-3 dB",
+   "expected": [
+    "  voice kick { preset 808-kick",
+    "",
+    "    # the body",
+    "    decay 900ms   # long tail",
+    "    level -3 dB",
+    "  }"
+   ]
+  },
+  {
+   "id": "mixed: change the value before a comment",
+   "lines": [
+    "  voice kick { preset 808-kick",
+    "",
+    "    # the body",
+    "    decay 900ms   # long tail",
+    "  }"
+   ],
+   "path": "voice.kick",
+   "name": "decay",
+   "value": "1 s",
+   "expected": [
+    "  voice kick { preset 808-kick",
+    "",
+    "    # the body",
+    "    decay 1 s   # long tail",
+    "  }"
+   ]
+  },
+  {
+   "id": "nested one line: change an inner value",
+   "lines": [
+    "  osc 1 { wave saw  level 0 dB  unison { voices 7  detune 18  curve supersaw  spread 80 % } }"
+   ],
+   "path": "osc1.unison",
+   "name": "voices",
+   "value": "9",
+   "expected": [
+    "  osc 1 { wave saw  level 0 dB  unison { voices 9  detune 18  curve supersaw  spread 80 % } }"
+   ]
+  },
+  {
+   "id": "nested one line: add an inner option",
+   "lines": [
+    "  osc 1 { wave saw  level 0 dB  unison { voices 7  detune 18  curve supersaw  spread 80 % } }"
+   ],
+   "path": "osc1.unison",
+   "name": "blend",
+   "value": "50 %",
+   "expected": [
+    "  osc 1 { wave saw  level 0 dB  unison { voices 7  detune 18  curve supersaw  spread 80 %  blend 50 % } }"
+   ]
+  },
+  {
+   "id": "nested several lines: add to the inner section",
+   "lines": [
+    "  osc 1 {",
+    "    wave saw",
+    "    level 0 dB",
+    "    unison { voices 7  detune 18",
+    "      curve supersaw  spread 80 %",
+    "    }",
+    "  }"
+   ],
+   "path": "osc1.unison",
+   "name": "phase",
+   "value": "random",
+   "expected": [
+    "  osc 1 {",
+    "    wave saw",
+    "    level 0 dB",
+    "    unison { voices 7  detune 18",
+    "      curve supersaw  spread 80 %",
+    "      phase random",
+    "    }",
+    "  }"
+   ]
+  },
+  {
+   "id": "nested several lines: add to the outer section",
+   "lines": [
+    "  osc 1 {",
+    "    wave saw",
+    "    level 0 dB",
+    "    unison { voices 7  detune 18",
+    "      curve supersaw  spread 80 %",
+    "    }",
+    "  }"
+   ],
+   "path": "osc1",
+   "name": "pan",
+   "value": "-10",
+   "expected": [
+    "  osc 1 {",
+    "    wave saw",
+    "    level 0 dB",
+    "    unison { voices 7  detune 18",
+    "      curve supersaw  spread 80 %",
+    "    }",
+    "    pan -10",
+    "  }"
+   ]
+  },
+  {
+   "id": "brace on the last option line: add",
+   "lines": [
+    "  voice kick {",
+    "    preset 808-kick",
+    "    decay 900ms }"
+   ],
+   "path": "voice.kick",
+   "name": "drive",
+   "value": "1",
+   "expected": [
+    "  voice kick {",
+    "    preset 808-kick",
+    "    decay 900ms  drive 1 }"
+   ]
+  }
+ ]
+}

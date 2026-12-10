@@ -1,7 +1,7 @@
 # 26 - Funk It Up: a 90 second funk demo. Drums, slap bass, clavinet, muted guitar, electric piano and horns are General MIDI sounds
 # (the MuseScore General sound font, pack:musescore-general); the lyrics are sung by the local speech block (words mode: one word per note).
 # 106 BPM, E dorian, 40 bars: intro, verse, chorus, break, chorus, outro.
-composition "Funk It Up" { ample 1  tempo 106  master-seed 20261118 }
+composition "Funk It Up" { ample 2  tempo 106  master-seed 20261118 }
 
 # ---- the band: written as notes, played by General MIDI programs ----
 midi-clip drum_notes at 1 for 40 {
@@ -79,6 +79,7 @@ midi-clip outro_melody at 33 for 2 {
 }
 
 speech verse_words at 5 for 8 {
+  tuning voice
   mode "words"
   text "Check the clock its time to move Leave the worries by the door Bass line calling feel the groove Nobody here is keeping score"
   duration_policy "fit"
@@ -86,6 +87,7 @@ speech verse_words at 5 for 8 {
   from verse_melody.notes -> notes
 }
 speech chorus_words at 13 for 8 {
+  tuning voice
   mode "words"
   text "Get down get funky get up get loud Dance with the robots dance with the crowd One more time now take it higher Funky funky light the fire"
   duration_policy "fit"
@@ -93,6 +95,7 @@ speech chorus_words at 13 for 8 {
   from chorus_melody.notes -> notes
 }
 speech break_words at 23 for 2 {
+  tuning voice
   mode "words"
   text "Hold it hold it now go"
   duration_policy "fit"
@@ -100,6 +103,7 @@ speech break_words at 23 for 2 {
   from break_melody.notes -> notes
 }
 speech chorus2_words at 25 for 8 {
+  tuning voice
   mode "words"
   text "Get down get funky get up get loud Dance with the robots dance with the crowd One more time now take it higher Funky funky never stop"
   duration_policy "fit"
@@ -107,6 +111,7 @@ speech chorus2_words at 25 for 8 {
   from chorus2_melody.notes -> notes
 }
 speech outro_words at 33 for 2 {
+  tuning voice
   mode "words"
   text "Thats the groove see you later"
   duration_policy "fit"
@@ -188,8 +193,9 @@ compressor mastercomp {
 }
 volume finale {
   from mastercomp.audio -> audio
-  gain fadeout(38, 3, exp)
+  gain fadeout(38 bars, 3 bars, exp)
 }
 master master {
+  tail off
   from finale.audio -> audio
 }

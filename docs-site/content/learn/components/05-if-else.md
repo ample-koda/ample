@@ -14,7 +14,7 @@ A `let` in a branch is available after it, so every branch should give the same 
 `silence()` is blank audio as long as the block it is in; `silence(10s)` is as long as you say. It stands where a branch has no sound.
 
 {{amplet A reverb bed that can be switched off with a property}}
-composition "If else" { ample 1  tempo 120  master-seed 20261017 }
+composition "If else" { ample 2  tempo 120  master-seed 20261017 }
 
 component alex.fx.roomBed version 1.0.0 {
   input audio: Audio
@@ -49,6 +49,7 @@ alex.fx.roomBed space at 1 for 2 {
 }
 
 master out {
+  tail off
   from space.audio -> audio
 }
 {{/amplet}}

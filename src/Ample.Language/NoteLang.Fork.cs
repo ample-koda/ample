@@ -25,7 +25,7 @@ public static partial class NotePipeline
     internal static AssertionCondition EvaluateAssertionCondition(string expression, Context context)
     {
         string clean = StripComments(expression);
-        Node condition = Typed(new ExprParser(clean, Tokenize(clean)).Parse());
+        Node condition = Typed(new ExprParser(clean, Tokenize(clean)).Parse(), context.Helpers);
         Rat tempo = ParseDecimal(context.Tempo) ?? Rat.Of(120);
         Interp interpreter = new(context, tempo, [], [], clean);
         return interpreter.CheckAssertionCondition(condition);
@@ -154,7 +154,7 @@ public static partial class NotePipeline
                 try
                 {
                     sourceText = StripComments(expression);
-                    Node value = Typed(new ExprParser(sourceText, Tokenize(sourceText)).Parse());
+                    Node value = Typed(new ExprParser(sourceText, Tokenize(sourceText)).Parse(), context.Helpers);
                     Val result = Coerce(Eval(value, defaults!), property.Type.TrimEnd('?'), value, name);
                     loaded.Add(name, result);
                     return result;

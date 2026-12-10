@@ -5,7 +5,14 @@
   "class": "stable",
   "version": "1.0",
   "dynamic": false,
+  "pulse": {
+    "realtimeClass": [
+      "history"
+    ],
+    "note": "streaming twin (StreamingInstruments); needs its voice state at a bar (checkpoints)"
+  },
   "plugin": null,
+  "strictChoices": true,
   "description": "Plays MIDI notes (or a MIDI sequence) through a SoundFont and gives audio, using only integer calculations so that the result is the same on every machine. It needs a SoundFont file.",
   "inputs": [
     {
@@ -66,6 +73,7 @@
       "min": -24,
       "max": 48,
       "unit": "dB",
+      "follows": "sample",
       "doc": "Output gain in decibels."
     },
     {
@@ -76,7 +84,8 @@
         "soft",
         "off"
       ],
-      "doc": "Integer soft limiter at the PCM output; off keeps hard clipping."
+      "doc": "Integer soft limiter at the PCM output; off keeps hard clipping.",
+      "kind": "choice"
     },
     {
       "name": "engine",
@@ -96,6 +105,17 @@
       "doc": "all or a zero-based sequence track number."
     },
     {
+      "name": "ties",
+      "type": "text",
+      "default": "join",
+      "kind": "choice",
+      "options": [
+        "join",
+        "ample-legacy-v0.1.32"
+      ],
+      "doc": "Where a tied slide over a bar line goes on. join (ample 2): the next piece goes on with the slide when it starts within two samples of its end, so a slide that starts off the beat holds too. ample-legacy-v0.1.32: only on the exact sample, as in ample 1 (migrating an ample 1 song writes it where a tie can reach the block)."
+    },
+    {
       "name": "channels",
       "type": "text",
       "default": "auto",
@@ -110,7 +130,7 @@
   "innerGraph": null,
   "status": "settled",
   "since": "1.0",
-  "example": "composition \"MIDI sequence render preview\" { ample 1  tempo 120  master-seed 20261017 }\n\n# Provide a Standard MIDI File at midi/input.mid before building.\nmidi performance {\n  file midi/input.mid\n  track all\n  bars 4\n}\n\nmidi-render soundfont {\n  file pack:musescore-general\n  track all\n  from performance.sequence -> sequence\n}\n\nmaster output {\n  from soundfont.audio -> audio\n}\n",
+  "example": "composition \"MIDI sequence render preview\" { ample 2  tempo 120  master-seed 20261017 }\n\n# Provide a Standard MIDI File at midi/input.mid before building.\nmidi performance {\n  file midi/input.mid\n  track all\n  bars 4\n}\n\nmidi-render soundfont {\n  file pack:musescore-general\n  track all\n  from performance.sequence -> sequence\n}\n\nmaster output {\n  tail off\n  from soundfont.audio -> audio\n}\n",
   "needs": [
     "A SoundFont 2 (.sf2) file (parameter file; the default is the MuseScore General pack)."
   ],

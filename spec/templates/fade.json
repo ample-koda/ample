@@ -5,6 +5,12 @@
   "class": "stable",
   "version": "1.0",
   "dynamic": false,
+  "pulse": {
+    "realtimeClass": [
+      "live"
+    ]
+  },
+  "strictChoices": true,
   "clientPreview": true,
   "plugin": null,
   "description": "Fades a sound in or out, in bars or seconds, and ends in exact silence. The same as a volume gain with fadein(...) or fadeout(...).",
@@ -51,16 +57,24 @@
       "type": "text",
       "default": "1",
       "kind": "text",
-      "doc": "Where the fade starts: a bar position (1 is the first bar, 5.5 is half way through bar 5) or seconds from the beginning of the song (12s).",
-      "placeholder": "5 or 12s"
+      "units": [
+        "bars",
+        "s"
+      ],
+      "doc": "Where the fade starts: a bar position (1 bar is the first bar, 5.5 bars is half way through bar 5) or seconds from the beginning of the song (12s).",
+      "placeholder": "5 bars or 12s"
     },
     {
       "name": "length",
       "type": "text",
       "default": "2",
       "kind": "text",
-      "doc": "How long the fade takes: bars (2, 0.5) or seconds (1.5s).",
-      "placeholder": "2 or 1.5s"
+      "units": [
+        "bars",
+        "s"
+      ],
+      "doc": "How long the fade takes: bars (2 bars, 0.5 bars) or seconds (1.5s).",
+      "placeholder": "2 bars or 1.5s"
     },
     {
       "name": "shape",
@@ -89,5 +103,5 @@
   "innerGraph": null,
   "status": "provisional",
   "since": "1.0",
-  "example": "composition \"Fade preview\" { ample 1  tempo 96  master-seed 17 }\n\nmidi-clip phrase {\n  chords C Am F G\n  bars 4\n}\n\nsynth source {\n  wave triangle\n  gain -9 dB\n  from phrase.notes -> notes\n}\n\nfade fade_in {\n  direction in\n  start 1\n  length 1\n  shape equal\n  from source.audio -> audio\n}\n\nmaster master {\n  from fade_in.audio -> audio\n}\n"
+  "example": "composition \"Fade preview\" { ample 2  tempo 96  master-seed 17 }\n\nmidi-clip phrase {\n  chords C Am F G\n  bars 4\n}\n\nsynth source {\n  wave triangle\n  gain -9 dB\n  from phrase.notes -> notes\n}\n\nfade fade_in {\n  direction in\n  start 1 bar\n  length 1 bar\n  shape equal\n  from source.audio -> audio\n}\n\nmaster master {\n  tail off\n  from fade_in.audio -> audio\n}\n"
 }

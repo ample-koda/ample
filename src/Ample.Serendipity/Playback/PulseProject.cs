@@ -1,0 +1,944 @@
+using System.IO;
+using Ample.Language;
+
+namespace Ample.Serendipity.Playback;
+
+/// <summary>Where the take of a block a Pulse tree plays from stands (plan/pulse/README.md 1, 3).</summary>
+public enum PulseTake
+{
+    /// <summary>Its take was in the cache: it plays.</summary>
+    Ready,
+
+    /// <summary>No take yet: it plays silent and its take is built in the background (RENDER on the board).</summary>
+    Rendering,
+
+    /// <summary>The text changed under it: the take of before plays while the new one is built (STALE on the board).</summary>
+    Stale,
+}
+
+/// <summary>
+/// The project as Pulse sees it (plan/pulse/README.md 3.1, "compile, do not render"): a Fuse tree asks it for the take of every block that cannot run live
+/// (reverse, join, trim, a placed instrument, a block the budget cut). A take in the cache is given at once; for one that is not, the tree gets the take of
+/// before (while the text changed under it) or silence, and the take is built in the background, the blocks nearest the playhead and the smallest
+/// builds first. When one lands <see cref="Landed"/> is raised (on a pool thread) and the next tree finds it in the cache. Everything else (the notes, the
+/// templates, the files) is the inner project's. It builds only what a Build builds, through the same engine, so no plan hash changes.
+/// </summary>
+public sealed class PulseProject : IFuseProject
+{
+    private readonly IFuseProject inner;
+    private readonly object gate = new();
+    private readonly Dictionary<string, WaveSource> lastGood = new(StringComparer.Ordinal);   // block + port: the take of before (STALE while a new one builds)
+    private readonly Dictionary<string, Job> queue = new(StringComparer.Ordinal);
+    private readonly Dictionary<string, PulseTake> states = new(StringComparer.Ordinal);
+    private readonly Dictionary<string, (Job Job, CancellationTokenSource Stop)> running = new(StringComparer.Ordinal);   // the background builds now
+    private string text = string.Empty;
+    private int holds;   // the trees being made (Hold)
+    private readonly Dictionary<string, WaveSource> ready = new(StringComparer.Ordinal);   // block + port: found or built for the text now
+    private Task<PulsePass?>? pass;   // the one pass of the text now (the notes, the takes in the cache)
+    private string passText = string.Empty;
+    private bool askedEarly;   // a tree asked before the pass was there: it is made again when the pass lands
+    private readonly Dictionary<string, byte[]> early = new(StringComparer.Ordinal);   // PULSE2: the notes the pass handed on before it ended
+    private static readonly AsyncLocal<HashSet<string>?> Waits = new();   // what the branch being made waits for (PULSE2)
+    private static readonly AsyncLocal<HashSet<string>?> RemadeWaits = new();   // what a branch made again still waits for
+
+    /// <summary>The data id of a silent take (no take in the cache yet).</summary>
+    public const string SilentPrefix = "pulse-silent:";
+
+    /// <summary>
+    /// A Pulse project for branches that are not a song tree of the host (H5, a Performance set's clips): the rate and the length of a silent take, the
+    /// frame heard now and the line a branch comes in at are given here, so whoever plays the clips does not set what the host sets around a tree.
+    /// </summary>
+    /// <param name="inner">The project.</param>
+    /// <param name="rate">The song's rate (a silent take's).</param>
+    /// <param name="frames">The length of a silent take (the song's length).</param>
+    /// <param name="playhead">The frame heard now, for the order of the background builds; null for 0.</param>
+    /// <param name="nextLine">The line a branch that is ready comes in at; null for 0 (then give each <see cref="SwapInput.LineAfter"/>).</param>
+    /// <returns>The project.</returns>
+    public static PulseProject ForClips(IFuseProject inner, int rate, long frames, Func<long>? playhead = null, Func<long>? nextLine = null) =>
+        new(inner) { SilentRate = rate, SilentFrames = frames, Playhead = playhead ?? (() => 0), NextLine = nextLine ?? (() => 0) };
+
+    /// <summary>Initializes a new instance of the <see cref="PulseProject"/> class.</summary>
+    /// <param name="inner">The project.</param>
+    public PulseProject(IFuseProject inner) => this.inner = inner ?? throw new ArgumentNullException(nameof(inner));
+
+    /// <summary>
+    /// Gets or sets the line every branch of this project comes in at when its own <see cref="SwapInput.LineAfter"/> is not set (H1 for a Performance set: the
+    /// next bar of the clip's own clock after the frame the swap plays), or null for <see cref="NextLine"/>.
+    /// </summary>
+    public Func<long, long>? BranchLine { get; set; }
+
+    /// <summary>Gets the project behind it.</summary>
+    public IFuseProject Inner => inner;
+
+    /// <summary>Gets or sets the take frame that is heard now (from bar 1 at the song's rate), for the order of the background builds.</summary>
+    public Func<long> Playhead { get; set; } = () => 0;
+
+    /// <summary>Raised on a pool thread when a take that was missing is built (the block; the tree can be made again to play it).</summary>
+    public event Action<string>? Landed;
+
+    /// <summary>Gets the last background build that failed (the block and why), or null.</summary>
+    public string? LastError { get; private set; }
+
+    /// <summary>Gets the block whose take is being built in the background now, or an empty text.</summary>
+    public string Building
+    {
+        get
+        {
+            lock (gate) return string.Join(',', running.Keys.Order(StringComparer.Ordinal));
+        }
+    }
+
+    /// <summary>Gets or sets what opens a run in the Build Log for a background build (the block), or null for none.</summary>
+    public Func<string, BuildRun?>? OpenRun { get; set; }
+
+    private readonly List<LaterBranch> laters = [];
+    private readonly List<List<Stream>> streams = [];
+    private static readonly AsyncLocal<string?> Remaking = new();
+    private static readonly SemaphoreSlim Making = new(Math.Max(1, Environment.ProcessorCount - 2));   // half the cores left 64 branches waiting after 30 s
+
+    /// <summary>Gets or sets the song frame of the bar line a branch that is ready comes in at (the host: the next bar line at least half a second ahead).</summary>
+    public Func<long> NextLine { get; set; } = () => 0;
+
+    /// <summary>Raised on a pool thread when a branch came in on its own (the block it ends in).</summary>
+    public event Action<string>? CameIn;
+
+    /// <summary>Gets how many branches wait to come in on their own.</summary>
+    public int Late
+    {
+        get
+        {
+            lock (gate) return laters.Count;
+        }
+    }
+
+    /// <summary>A new list for the streams a branch that comes in later opens (closed with <see cref="Cancel"/>).</summary>
+    public List<Stream> Streams
+    {
+        get
+        {
+            List<Stream> mine = [];
+            lock (gate) streams.Add(mine);
+            return mine;
+        }
+    }
+
+    /// <summary>Keeps the streams of a branch made late until Pulse ends.</summary>
+    /// <param name="opened">The streams.</param>
+    public void KeepStreams(List<Stream> opened)
+    {
+        lock (gate) streams.Add(opened);
+    }
+
+    /// <summary>Forgets what was said about a block's source, so a branch being made says it again.</summary>
+    /// <param name="block">The block.</param>
+    public void Unmark(string block)
+    {
+        lock (gate) states.Remove(block);
+    }
+
+    /// <summary>A branch that plays silence, as long as a silent take (a branch that is not made yet).</summary>
+    /// <param name="rate">The rate.</param>
+    /// <param name="channels">The channels.</param>
+    /// <returns>The voice.</returns>
+    public FuseChainVoice Silent(int rate, int channels) =>
+        new(new TakeInput(new TakeStream(new NAudio.Wave.WaveFileReader(new SilentWave(rate, 2, SilentFrames)), rate, channels, "pulse silent")), []);
+
+    /// <summary>
+    /// The branch of a source as the tree gets it: as it is when its source is there; when its notes or its take are not there yet, a voice that plays it
+    /// (silent, or the take of before) and changes to the real branch on a bar line when they come (<see cref="SwapInput"/>), without the tree being
+    /// made again.
+    /// </summary>
+    /// <param name="source">The block at the bottom of the branch.</param>
+    /// <param name="branch">The branch as it was made now.</param>
+    /// <param name="make">Makes the branch again (when what it waits for is there).</param>
+    /// <returns>The voice for the tree.</returns>
+    public FuseChainVoice Later(string source, FuseChainVoice branch, Func<Task<FuseChainVoice?>> make) => Later(source, branch, make, null);
+
+    /// <summary>
+    /// The branch of a source as the tree gets it (<see cref="Later(string, FuseChainVoice, Func{Task{FuseChainVoice}})"/>), with what it waits for
+    /// (<see cref="BeginWaits"/>): it is made again only when one of those lands (PULSE2: every landing made all 172 waiting branches again).
+    /// </summary>
+    /// <param name="source">The block at the bottom of the branch.</param>
+    /// <param name="branch">The branch as it was made now.</param>
+    /// <param name="make">Makes the branch again.</param>
+    /// <param name="waits">What it waits for ("notes:", "pass:" or "take:" and a key), or null when that is not known (then every landing tries it).</param>
+    /// <returns>The voice for the tree.</returns>
+    public FuseChainVoice Later(string source, FuseChainVoice branch, Func<Task<FuseChainVoice?>> make, IReadOnlySet<string>? waits)
+    {
+        ArgumentNullException.ThrowIfNull(branch);
+        if (Remaking.Value == source)
+        {
+            if (waits is not null && RemadeWaits.Value is { } still)
+            {
+                lock (still) still.UnionWith(waits);
+            }
+
+            return branch;   // being made again for its hand-over: the hand-over decides
+        }
+
+        SwapInput swap;
+        lock (gate)
+        {
+            if (!states.TryGetValue(source, out PulseTake take) || take == PulseTake.Ready) return branch;
+            swap = new SwapInput(branch);
+            laters.Add(new LaterBranch(source, swap, make) { Waits = waits is null ? null : [.. waits] });
+        }
+
+        // what it waits for may have landed while it was made (the pass ended, its notes or its take came): it is tried at once, or it would wait for good
+        if (waits is { Count: > 0 }) TryLaters(Answered);
+        return Outer(source, swap, branch.MonoOut);
+    }
+
+    /// <summary>
+    /// The voice around a branch that comes in later: one stage that passes the sound on, so the branch is heavy and gets a ring of its own (the
+    /// workers render it ahead, not the audio thread; a benchmark of a song of 324 blocks had 28 late buffers without it).
+    /// </summary>
+    /// <param name="source">The block at the bottom of the branch.</param>
+    /// <param name="swap">The bottom.</param>
+    /// <param name="mono">Whether the branch is mono.</param>
+    /// <returns>The voice.</returns>
+    public static FuseChainVoice Outer(string source, SwapInput swap, bool mono) =>
+        new(swap, [("pulse " + source, new Pass(), new BlockMeter())]) { MonoOut = mono };
+
+    // passes the sound on as it is
+    private sealed class Pass : Ample.Audio.Streaming.IStreamingEffect
+    {
+        public string BlockType => "pulse";
+
+        public bool Exact => true;
+
+        public int LatencyFrames => 0;
+
+        public void Process(Span<int> interleaved, int frames)
+        {
+        }
+
+        public void Reset()
+        {
+        }
+    }
+
+    // what the tree waited for may be there now: every waiting branch is made again off the audio thread, and the ones whose source is there come in
+    private void TryLaters(Func<string, bool> concerns)
+    {
+        LaterBranch[] waiting;
+        lock (gate) waiting = [.. laters.Where(l => !l.Busy && (l.Waits is not { Count: > 0 } w || w.Any(concerns)))];
+        Interlocked.Add(ref retried, waiting.Length);
+        foreach (LaterBranch later in waiting)
+        {
+            later.Busy = true;
+            _ = Task.Run(async () =>
+            {
+                Remaking.Value = later.Source;
+                HashSet<string> still = new(StringComparer.Ordinal);
+                RemadeWaits.Value = still;
+                FuseChainVoice? made = null;
+                await Making.WaitAsync().ConfigureAwait(false);   // a few at a time, in the order they were asked for: the audio and the rings come first
+                try
+                {
+                    made = await later.Make().ConfigureAwait(false);
+                }
+#pragma warning disable CA1031 // a branch that cannot be made again keeps playing what it plays
+                catch (Exception ex)
+#pragma warning restore CA1031
+                {
+                    LastError = later.Source + ": " + ex.GetType().Name + ": " + ex.Message;
+                }
+                finally
+                {
+                    Making.Release();
+                }
+
+                bool stillWaits;
+                lock (gate) stillWaits = made is null || (states.TryGetValue(later.Source, out PulseTake take) && take != PulseTake.Ready);
+                if (stillWaits)
+                {
+                    made?.RetireAll();
+                    lock (still) later.Waits = still.Count > 0 ? [.. still] : null;   // what it waits for now (its notes came, its take did not)
+                    later.Busy = false;
+                    return;
+                }
+
+                lock (gate) laters.Remove(later);
+                HandOver(later.Source, later.Swap, made!);
+            });
+        }
+    }
+
+    /// <summary>
+    /// Lets a branch that is ready come in on its own at the next bar line (<see cref="NextLine"/>); the branch it replaces is retired once the line
+    /// went by. When no line can be had in time, the new branch is retired and the old one plays on.
+    /// </summary>
+    /// <param name="source">The block at the bottom of the branch.</param>
+    /// <param name="swap">Where it comes in.</param>
+    /// <param name="made">The branch.</param>
+    public void HandOver(string source, SwapInput swap, FuseChainVoice made)
+    {
+        ArgumentNullException.ThrowIfNull(swap);
+        ArgumentNullException.ThrowIfNull(made);
+        FuseChainVoice old = swap.Current;
+        if (old.MonoOut != made.MonoOut) Interlocked.Increment(ref monoChanged);   // the tree above was made with the stand-in's channels
+        for (int tries = 0; tries < 8; tries++)
+        {
+            long at = (swap.LineAfter ?? BranchLine) is { } line ? line(swap.Frame) : NextLine();   // H1: a branch on a clock of its own
+            if (!swap.ComeIn(made, at))
+            {
+                Thread.Sleep(50);
+                continue;
+            }
+
+            lock (gate) states[source] = PulseTake.Ready;
+            _ = Task.Run(async () =>
+            {
+                for (int wait = 0; wait < 1200 && swap.Frame <= at; wait++) await Task.Delay(50).ConfigureAwait(false);
+                if (ReferenceEquals(swap.Current, made)) made.Heard?.Invoke();   // not when it was taken back (H7)
+                old.RetireAll();
+            });
+            try
+            {
+                CameIn?.Invoke(source);
+            }
+#pragma warning disable CA1031 // a listener's failure is its own
+            catch (Exception ex)
+#pragma warning restore CA1031
+            {
+                LastError = "CameIn: " + ex.GetType().Name + ": " + ex.Message;
+            }
+
+            return;
+        }
+
+        made.RetireAll();
+    }
+
+    private sealed class LaterBranch(string source, SwapInput swap, Func<Task<FuseChainVoice?>> make)
+    {
+        public string Source => source;
+
+        public SwapInput Swap => swap;
+
+        public Func<Task<FuseChainVoice?>> Make => make;
+
+        public bool Busy { get; set; }
+
+        public HashSet<string>? Waits { get; set; }
+    }
+
+    private long retried;
+
+    private static readonly AsyncLocal<int> Background = new();
+
+    /// <summary>Gets whether the build that runs in this flow is a Pulse background build (Z116: the project builds it on fewer cores).</summary>
+    public static bool InBackground => Background.Value > 0;
+
+    /// <summary>
+    /// Gets how many blocks the Pulse background build that runs in this flow may render at once: its share of <see cref="BackgroundParallelism"/>
+    /// (the budget is shared by the background builds of a project that run side by side), or 0 when this flow is not one.
+    /// </summary>
+    public static int BackgroundShare => Background.Value;
+
+    /// <summary>Gets how many background builds of one project run side by side: two when the budget has room for two of at least two cores each.</summary>
+    public static int BackgroundJobs => Math.Max(1, BackgroundParallelism / 2);
+
+    /// <summary>
+    /// Gets or sets how many blocks a Pulse background build renders at once (Z116): a quarter of the cores, so the workers of the live tree keep theirs
+    /// and the build allocates at a pace the GC follows without long pauses; it takes longer.
+    /// </summary>
+    public static int BackgroundParallelism { get; set; } = Math.Max(1, Environment.ProcessorCount / 4);
+    private long monoChanged;
+
+    /// <summary>Gets how many branches came in mono where their stand-in was stereo, or the other way (the blocks above them were made for the stand-in).</summary>
+    public long MonoChanged => Interlocked.Read(ref monoChanged);
+
+    /// <summary>Gets how many times a waiting branch was made again (a test, the benchmark).</summary>
+    public long Retried => Interlocked.Read(ref retried);
+
+    /// <summary>
+    /// Starts the list of what the branch being made waits for (PULSE2): the notes, the pass or a take this project could not give yet are added to it
+    /// while the branch is made (in this async flow); give it to <see cref="Later(string, FuseChainVoice, Func{Task{FuseChainVoice}}, IReadOnlySet{string})"/>.
+    /// </summary>
+    /// <returns>The list.</returns>
+    public static HashSet<string> BeginWaits()
+    {
+        HashSet<string> mine = new(StringComparer.Ordinal);
+        Waits.Value = mine;
+        return mine;
+    }
+
+    private static void Wait(string what)
+    {
+        if (Waits.Value is { } w)
+        {
+            lock (w) w.Add(what);
+        }
+    }
+
+    /// <summary>A tree is made: the states start again (a block the tree before asked for, such as an instrument whose notes were not there yet, may run live now).</summary>
+    public void BeginTree()
+    {
+        lock (gate) states.Clear();
+    }
+
+    /// <summary>Marks a block whose branch plays silent until the tree is made again (it was not made in time) as RENDER.</summary>
+    /// <param name="block">The block.</param>
+    public void MarkRendering(string block)
+    {
+        lock (gate) states[block] = PulseTake.Rendering;
+    }
+
+    /// <inheritdoc/>
+    public string ProjectRoot => inner.ProjectRoot;
+
+    /// <inheritdoc/>
+    public SpecData Spec => inner.Spec;
+
+    /// <inheritdoc/>
+    public IReadOnlySet<string> StaleBlocks => inner.StaleBlocks;
+
+    /// <inheritdoc/>
+    public Ample.Audio.Streaming.TwinMeasures? Measures => inner.Measures;
+
+    /// <summary>Gets how the take of every block asked for stands (since the text was last changed).</summary>
+    /// <returns>The states by block.</returns>
+    public IReadOnlyDictionary<string, PulseTake> States()
+    {
+        lock (gate) return new Dictionary<string, PulseTake>(states, StringComparer.Ordinal);
+    }
+
+    /// <summary>Gets how many takes wait to be built (the one that builds included).</summary>
+    public int Waiting
+    {
+        get
+        {
+            lock (gate) return queue.Count + running.Count;
+        }
+    }
+
+    /// <summary>
+    /// Holds the background builds while a tree is made (they would share the cores with the notes of the tree, which come first): the one
+    /// that builds stops and waits again (what it finished under it stays in the cache), or lets them go on.
+    /// </summary>
+    /// <param name="hold">Whether to hold them (each hold is let go once).</param>
+    public void Hold(bool hold)
+    {
+        lock (gate)
+        {
+            holds = Math.Max(0, holds + (hold ? 1 : -1));
+            if (hold)
+            {
+                foreach ((string key, (Job job, CancellationTokenSource stop)) in running)
+                {
+                    queue[key] = job;
+                    stop.Cancel();
+                }
+            }
+        }
+
+        if (!hold) Next();
+    }
+
+    /// <summary>Gets whether the background builds are held (a tree is being made).</summary>
+    public bool Held
+    {
+        get
+        {
+            lock (gate) return holds > 0;
+        }
+    }
+
+    /// <inheritdoc/>
+    public AmpleDocument Parse(string text) => inner.Parse(text);
+
+    /// <inheritdoc />
+    public AmpleDocument ParseForPlay(string text) => inner.ParseForPlay(text);
+
+    /// <summary>
+    /// Starts the one pass of a text (the notes of the note blocks, the takes in the cache: <see cref="IFuseProject.PulsePassAsync"/>), or gives the one
+    /// that runs. A tree made before it ends plays what is not known yet silent (RENDER), and <see cref="Landed"/> is raised when it ends.
+    /// </summary>
+    /// <param name="songPath">The song.</param>
+    /// <param name="now">The text.</param>
+    /// <param name="notes">The note blocks and outputs of the live instruments.</param>
+    /// <returns>The pass.</returns>
+    public Task Prepare(string songPath, string now, IReadOnlyCollection<(string Block, string Output)> notes)
+    {
+        Forget(now);
+        lock (gate)
+        {
+            if (pass is not null && passText == now) return pass;
+            passText = now;
+            askedEarly = false;
+            early.Clear();
+            Task<PulsePass?> started = Task.Run(() => inner.PulsePassAsync(songPath, now, notes, (key, data) => EarlyNotes(now, key, data)));
+            pass = started;
+            _ = started.ContinueWith(
+                done =>
+                {
+                    bool early;
+                    lock (gate)
+                    {
+                        early = askedEarly && passText == now;
+                        askedEarly = false;
+                    }
+
+                    if (early && done.IsCompletedSuccessfully && done.Result is not null) Tell("the notes and the takes in the cache", FromThePass);
+                },
+                TaskScheduler.Default);
+            return started;
+        }
+    }
+
+    // whether what a branch waits for is there now (the pass of the text has ended, the notes were handed on, the take was built)
+    private bool Answered(string wait)
+    {
+        lock (gate)
+        {
+            bool passDone = pass is { IsCompleted: true } && passText == text;
+            if (wait.StartsWith("pass:", StringComparison.Ordinal)) return passDone;
+            if (wait.StartsWith("notes:", StringComparison.Ordinal)) return passDone || early.ContainsKey(wait["notes:".Length..]);
+            return wait.StartsWith("take:", StringComparison.Ordinal) && ready.ContainsKey(wait["take:".Length..]);
+        }
+    }
+
+    // what the end of the pass answers: what waited for the pass, and notes it did not hand on before (they failed: the take plays)
+    private static bool FromThePass(string wait) => wait.StartsWith("pass:", StringComparison.Ordinal) || wait.StartsWith("notes:", StringComparison.Ordinal);
+
+    /// <summary>The keys of the notes that are there and the first bytes of one (a diagnostic).</summary>
+    /// <returns>The text.</returns>
+    public string NoteDebug()
+    {
+        lock (gate)
+        {
+            string pass1 = pass is { IsCompletedSuccessfully: true } done && done.Result is { } found ? string.Join(',', found.Notes.Keys.Take(6)) : "no pass";
+            byte[]? one = early.Values.FirstOrDefault();
+            return $"early {early.Count} [{string.Join(',', early.Keys.Take(6))}] pass [{pass1}] head {(one is null ? "-" : Convert.ToHexString(one.AsSpan(0, Math.Min(16, one.Length))))}";
+        }
+    }
+
+    /// <summary>The notes of a block the pass made (the file the pass handed on), or null while they are not there.</summary>
+    /// <param name="key">The block, a dot and the output (<c>kick_n.notes</c>).</param>
+    /// <returns>The notes as a standard MIDI file.</returns>
+    public byte[]? NoteBytes(string key)
+    {
+        lock (gate)
+        {
+            if (early.TryGetValue(key, out byte[]? known)) return known;
+            if (pass is { IsCompletedSuccessfully: true } done && done.Result is { } found && found.Notes.TryGetValue(key, out byte[]? later)) return later;
+        }
+
+        return null;
+    }
+
+    // the notes of one block the pass handed on before it ended: the branches that wait for them come in now (PULSE2)
+    private void EarlyNotes(string now, string key, byte[] data)
+    {
+        lock (gate)
+        {
+            if (passText != now) return;
+            early[key] = data;
+        }
+
+        TryLaters(w => w == "notes:" + key);
+    }
+
+    // the pass of a text: done (with what it found, or null when the project has none), still running, or not started
+    private (PulsePass? Found, bool Pending) PassOf(string now)
+    {
+        if (pass is not { } p || passText != now) return (null, false);
+        if (!p.IsCompleted) return (null, true);
+        return (p.IsCompletedSuccessfully ? p.Result : null, false);
+    }
+
+    /// <inheritdoc/>
+    public Task<(byte[]? Data, int Bars, string Message)> BuildBlockDataAsync(
+        string songPath, string text, string block, string output, CancellationToken cancellationToken = default)
+    {
+        lock (gate)
+        {
+            (PulsePass? found, bool pending) = PassOf(text);
+            if (found is not null && found.Notes.TryGetValue(block + "." + output, out byte[]? data)) return Task.FromResult<(byte[]?, int, string)>((data, found.Bars, string.Empty));
+            if (pending && passText == text && early.TryGetValue(block + "." + output, out byte[]? handed))
+            {
+                return Task.FromResult<(byte[]?, int, string)>((handed, 0, string.Empty));   // PULSE2: its block is built, the pass goes on
+            }
+
+            if (pending)
+            {
+                askedEarly = true;
+                Wait("notes:" + block + "." + output);
+                return Task.FromResult<(byte[]?, int, string)>((null, 0, "Pulse makes the notes of the song in one pass; it comes in on a bar line"));
+            }
+        }
+
+        return inner.BuildBlockDataAsync(songPath, text, block, output, cancellationToken);
+    }
+
+    /// <summary>
+    /// The take of a block in the cache (a tree asks it for the length of a target, Z99): from the one pass of this text, which made a dry run of the
+    /// whole song anyway (while it runs: not known yet, the branch is made again when it lands), or from a background build; a dry run of the project only when there is no pass of this text.
+    /// Measured on a song of 141 blocks: ten dry runs of about a second each per Play, all of them beside the pass and the instruments being made.
+    /// </summary>
+    /// <param name="songPath">The song.</param>
+    /// <param name="text">The text.</param>
+    /// <param name="block">The block.</param>
+    /// <param name="port">One output port, or null.</param>
+    /// <param name="cancellationToken">Stops the look.</param>
+    /// <returns>The sound, or null when the block has no take in the cache.</returns>
+    public async Task<WaveSource?> CachedBlockAsync(string songPath, string text, string block, string? port = null, CancellationToken cancellationToken = default)
+    {
+        lock (gate)
+        {
+            if (text == this.text && ready.TryGetValue(Key(block, port), out WaveSource? built)) return built;
+            (PulsePass? found, bool pending) = PassOf(text);
+            if (found is not null) return found.Sound(block, port);
+            if (pending)
+            {
+                // the pass runs: not known yet (a tree made now has a stand-in under it and is made again when the pass lands). Waiting here held a
+                // tree whose pass waited for that tree (a deadlock in a test), and a dry run of its own is what this saves.
+                Wait("pass:" + Key(block, port));
+                return null;
+            }
+        }
+
+        return await inner.CachedBlockAsync(songPath, text, block, port, cancellationToken).ConfigureAwait(false);
+    }
+
+    /// <summary>
+    /// The take of a block as Pulse plays it: from the cache, else the take of before or silence while it is built in the background. Never renders
+    /// in the caller's time.
+    /// </summary>
+    /// <param name="songPath">The song.</param>
+    /// <param name="text">The text as it is now.</param>
+    /// <param name="block">The block.</param>
+    /// <param name="port">One output port, or null.</param>
+    /// <param name="cancellationToken">Stops the look.</param>
+    /// <param name="run">The run in the Build Log the tree opened for it: it says where the take comes from and is closed (the background build has its own).</param>
+    /// <returns>The sound to play now.</returns>
+    public async Task<(WaveSource? Sound, string Message)> BuildBlockAsync(
+        string songPath, string text, string block, string? port = null, CancellationToken cancellationToken = default, BuildRun? run = null)
+    {
+        string key = Key(block, port);
+        Forget(text);
+        WaveSource? cached = null;
+        bool known = false, pending = false;
+        lock (gate)
+        {
+            (PulsePass? found, pending) = PassOf(text);
+            if (ready.TryGetValue(key, out WaveSource? built)) (cached, known) = (built, true);
+            else if (found is not null) (cached, known) = (found.Sound(block, port), true);
+            if (pending && !known) askedEarly = true;
+            if (pending && !known) Wait("pass:" + key);
+        }
+
+        if (!known && !pending) cached = await inner.CachedBlockAsync(songPath, text, block, port, cancellationToken).ConfigureAwait(false);
+        if (cached is not null)
+        {
+            lock (gate)
+            {
+                lastGood[key] = cached;
+                ready[key] = cached;
+                states[block] = PulseTake.Ready;
+            }
+
+            run?.Note("info", $"Pulse: {block} plays from its take in the cache.", block);
+            run?.Close();
+            return (cached, $"{block} plays from its take.");
+        }
+
+        WaveSource heard;
+        (long Distance, int Size) order = pending ? default : Order(text, block);   // UI-LAG: outside the gate (it parses the song)
+        lock (gate)
+        {
+            bool before = lastGood.TryGetValue(key, out WaveSource? old);
+            heard = before ? old! : new WaveSource(block, SilentPrefix + key);
+            states[block] = before ? PulseTake.Stale : PulseTake.Rendering;
+            if (!pending && !running.ContainsKey(key)) queue[key] = new Job(songPath, text, block, port, order);
+        }
+
+        if (!pending) Wait("take:" + key);
+
+        run?.Note("info", $"Pulse: {block} has no take yet: it is built in the background (its own run) and comes in on a bar line.", block);
+        run?.Close();
+        Next();
+        return (heard, $"{block} has no take yet: it is built in the background and comes in on a bar line.");
+    }
+
+    /// <inheritdoc/>
+    public Stream OpenBlockSound(WaveSource source, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(source);
+        return source.DataId.StartsWith(SilentPrefix, StringComparison.Ordinal) ? new SilentWave(SilentRate, 2, SilentFrames) : inner.OpenBlockSound(source, cancellationToken);
+    }
+
+    /// <summary>Gets or sets the rate of a silent take (the song's rate, set by the host before a tree is made).</summary>
+    public int SilentRate { get; set; } = 44100;
+
+    /// <summary>Gets or sets the frames of a silent take (the song's length).</summary>
+    public long SilentFrames { get; set; } = 44100L * 60;
+
+    /// <summary>Stops the background builds and forgets them (Stop, another song).</summary>
+    public void Cancel()
+    {
+        List<Stream>[] open;
+        lock (gate)
+        {
+            open = [.. streams];
+            streams.Clear();
+            laters.Clear();
+        }
+
+        _ = Task.Delay(500).ContinueWith(_ => { foreach (List<Stream> list in open) foreach (Stream st in list) st.Dispose(); }, TaskScheduler.Default);
+        lock (gate)
+        {
+            queue.Clear();
+            states.Clear();
+            foreach ((_, CancellationTokenSource stop) in running.Values) stop.Cancel();
+        }
+    }
+
+    // a new text: the builds of the old one are dropped (their takes would not be heard) and the states start again; the takes of before stay for STALE
+    private void Forget(string now)
+    {
+        lock (gate)
+        {
+            if (now == text) return;
+            text = now;
+            queue.Clear();
+            states.Clear();
+            ready.Clear();
+            foreach ((_, CancellationTokenSource stop) in running.Values) stop.Cancel();
+        }
+    }
+
+    // the order of a background build: the blocks that sound nearest the playhead first (one that already sounds: 0), then the smallest builds
+    private (long Distance, int Size) Order(string now, string block)
+    {
+        try
+        {
+            if (OrderDoc(now) is not { } doc) return (long.MaxValue, int.MaxValue);
+            (int _, int samplesPerBar) = Ample.Engine.Engine.BuildEngine.Clock(doc);
+            (int startBar, int size) = Reach(doc, block);
+            long start = (long)(startBar - 1) * samplesPerBar;
+            return (Math.Max(0, start - Playhead()), size);
+        }
+        catch (Ample.Core.Abstractions.AmpleException)
+        {
+            return (long.MaxValue, int.MaxValue);
+        }
+    }
+
+    // UI-LAG: the song of the order, parsed once per text (each block of a cold song parsed it again, inside the gate: the UI thread's States() waited
+    // seconds for it, and the parses of 324 blocks filled the heap)
+    private (string Text, Lazy<AmpleDocument?> Doc)? orderParse;
+    private readonly object orderGate = new();
+
+    private AmpleDocument? OrderDoc(string now)
+    {
+        Lazy<AmpleDocument?> doc;
+        lock (orderGate)
+        {
+            if (orderParse is not { } known || !string.Equals(known.Text, now, StringComparison.Ordinal))
+            {
+                orderParse = (now, new Lazy<AmpleDocument?>(() =>
+                {
+                    try
+                    {
+                        return inner.ParseForPlay(now);
+                    }
+                    catch (Ample.Core.Abstractions.AmpleException)
+                    {
+                        return null;
+                    }
+                }));
+            }
+
+            doc = orderParse.Value.Doc;
+        }
+
+        return doc.Value;
+    }
+
+    /// <summary>The first bar a block sounds at (the earliest placement in it or under it; bar 1 when none) and how many blocks its build needs.</summary>
+    /// <param name="doc">The song.</param>
+    /// <param name="block">The block.</param>
+    /// <returns>The bar and the count.</returns>
+    public static (int StartBar, int Size) Reach(AmpleDocument doc, string block)
+    {
+        ArgumentNullException.ThrowIfNull(doc);
+        HashSet<string> seen = new(StringComparer.Ordinal);
+        Stack<string> todo = new([block]);
+        int first = int.MaxValue;
+        while (todo.TryPop(out string? name))
+        {
+            if (!seen.Add(name) || doc.Blocks.FirstOrDefault(b => b.Name == name && !b.Skipped) is not { } node) continue;
+            foreach (Part part in node.Parts) first = Math.Min(first, part.At);
+            foreach (FromLine f in node.Froms) if (!f.Disabled) todo.Push(f.Block);
+        }
+
+        return (first == int.MaxValue ? 1 : first, seen.Count);
+    }
+
+    /// <summary>The order of the waiting builds (for a test): the keys, most urgent first.</summary>
+    /// <returns>The keys.</returns>
+    public IReadOnlyList<string> Queue()
+    {
+        lock (gate) return [.. queue.OrderBy(j => j.Value.Order.Distance).ThenBy(j => j.Value.Order.Size).ThenBy(j => j.Key, StringComparer.Ordinal).Select(j => j.Key)];
+    }
+
+    // the most urgent waiting builds, BackgroundJobs at a time, each on its share of the cores (Z116: the live tree and the GC keep theirs; a long
+    // build, such as a convolution over the whole song, no longer holds up the others)
+    private void Next()
+    {
+        while (StartOne())
+        {
+        }
+    }
+
+    private bool StartOne()
+    {
+        Job job;
+        CancellationTokenSource stop;
+        string key;
+        int jobs = BackgroundJobs;
+        lock (gate)
+        {
+            if (holds > 0 || running.Count >= jobs || queue.Count == 0) return false;
+            key = queue.OrderBy(j => j.Value.Order.Distance).ThenBy(j => j.Value.Order.Size).ThenBy(j => j.Key, StringComparer.Ordinal).First().Key;
+            job = queue[key];
+            queue.Remove(key);
+            stop = new CancellationTokenSource();
+            running[key] = (job, stop);
+        }
+
+        int share = Math.Max(1, BackgroundParallelism / jobs);
+        _ = Task.Run(async () =>
+        {
+            WaveSource? built = null;
+            try
+            {
+                BuildRun? log = OpenRun?.Invoke(job.Block);
+                Background.Value = share;   // Z116: its share of the cores, so the live tree and the GC keep up
+                (built, _) = await inner.BuildBlockAsync(job.Path, job.Text, job.Block, job.Port, stop.Token, log).ConfigureAwait(false);
+            }
+#pragma warning disable CA1031 // a background build that fails in any way stays RENDER: the queue must go on (one failure stopped every build after it)
+            catch (Exception ex)
+#pragma warning restore CA1031
+            {
+                built = null;   // a failed build stays RENDER; the next Play or edit asks again
+                if (ex is not OperationCanceledException) LastError = job.Block + ": " + ex.GetType().Name + ": " + ex.Message;
+            }
+
+            bool mine;
+            lock (gate)
+            {
+                if (running.TryGetValue(key, out var now) && ReferenceEquals(now.Stop, stop)) running.Remove(key);
+                mine = !stop.IsCancellationRequested && job.Text == text && built is not null;
+                if (mine)
+                {
+                    lastGood[key] = built!;
+                    ready[key] = built!;
+                    states[job.Block] = PulseTake.Ready;
+                }
+            }
+
+            stop.Dispose();
+            Next();   // first: a listener that fails must not stop the queue (it did in a benchmark)
+            if (mine) Tell(job.Block, w => w == "take:" + key);
+        });
+        return true;
+    }
+
+    // raises Landed; a listener that throws is noted and does not stop what raised it
+    private void Tell(string what, Func<string, bool> concerns)
+    {
+        TryLaters(concerns);   // a branch that waited for this comes in on its own
+        try
+        {
+            Landed?.Invoke(what);
+        }
+#pragma warning disable CA1031 // a listener's failure is its own; the queue and the pass go on
+        catch (Exception ex)
+#pragma warning restore CA1031
+        {
+            LastError = "Landed: " + ex.GetType().Name + ": " + ex.Message;
+        }
+    }
+
+    private static string Key(string block, string? port) => port is null ? block : block + "." + port;
+
+    private sealed record Job(string Path, string Text, string Block, string? Port, (long Distance, int Size) Order);
+
+    /// <summary>A WAV of silence of a given length that is never held in memory: the header, then zeros (a take that is not built yet).</summary>
+    public sealed class SilentWave : Stream
+    {
+        private readonly byte[] header;
+        private readonly long length;
+        private long position;
+
+        public SilentWave(int rate, int channels, long frames)
+        {
+            long data = Math.Max(0, frames) * channels * 2;
+            data = Math.Min(data, uint.MaxValue - 36);
+            using MemoryStream h = new();
+            using (BinaryWriter w = new(h, System.Text.Encoding.ASCII, leaveOpen: true))
+            {
+                w.Write("RIFF"u8);
+                w.Write((uint)(36 + data));
+                w.Write("WAVEfmt "u8);
+                w.Write(16);
+                w.Write((short)1);
+                w.Write((short)channels);
+                w.Write(rate);
+                w.Write(rate * channels * 2);
+                w.Write((short)(channels * 2));
+                w.Write((short)16);
+                w.Write("data"u8);
+                w.Write((uint)data);
+            }
+
+            header = h.ToArray();
+            length = header.Length + data;
+        }
+
+        public override bool CanRead => true;
+
+        public override bool CanSeek => true;
+
+        public override bool CanWrite => false;
+
+        public override long Length => length;
+
+        public override long Position
+        {
+            get => position;
+            set => position = Math.Clamp(value, 0, length);
+        }
+
+        public override int Read(byte[] buffer, int offset, int count) => Read(buffer.AsSpan(offset, count));
+
+        public override int Read(Span<byte> buffer)
+        {
+            int n = (int)Math.Min(buffer.Length, length - position);
+            if (n <= 0) return 0;
+            int fromHeader = position < header.Length ? (int)Math.Min(n, header.Length - position) : 0;
+            if (fromHeader > 0) header.AsSpan((int)position, fromHeader).CopyTo(buffer);
+            buffer[fromHeader..n].Clear();
+            position += n;
+            return n;
+        }
+
+        public override long Seek(long offset, SeekOrigin origin)
+        {
+            Position = origin switch { SeekOrigin.Begin => offset, SeekOrigin.Current => position + offset, _ => length + offset };
+            return position;
+        }
+
+        public override void Flush()
+        {
+        }
+
+        public override void SetLength(long value) => throw new NotSupportedException();
+
+        public override void Write(byte[] buffer, int offset, int count) => throw new NotSupportedException();
+    }
+}

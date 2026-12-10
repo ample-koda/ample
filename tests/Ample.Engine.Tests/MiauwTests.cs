@@ -48,6 +48,10 @@ public sealed class MiauwTests : IDisposable
         Assert.Equal(await RenderAsync(new() { ["voice"] = "1" }), await RenderAsync(new() { ["voice"] = "Milo" }));
         Assert.Equal(await RenderAsync(new() { ["say"] = "4" }), await RenderAsync(new() { ["say"] = "bruno" }));
         Assert.Equal(await RenderAsync(new() { ["poly"] = "0" }), await RenderAsync(new() { ["poly"] = "off" }));
+        Assert.Equal(await RenderAsync(new() { ["voice"] = "2" }), await RenderAsync(new() { ["voice"] = "Luna" }));
+        Assert.Equal(await RenderAsync(new() { ["voice"] = "milo" }), await RenderAsync(new() { ["voice"] = "Milo" }));
+        Assert.Equal(await RenderAsync(new() { ["say"] = "0" }), await RenderAsync(new() { ["say"] = "nothing" }));
+        Assert.Equal(await RenderAsync(new() { ["say"] = "2" }), await RenderAsync(new() { ["say"] = "Milo" }));
         Assert.NotEqual(await RenderAsync(new() { ["voice"] = "Milo" }), await RenderAsync(new() { ["voice"] = "Luna" }));
         Assert.NotEqual(await RenderAsync([]), await RenderAsync(new() { ["say"] = "Molly" }));
         Assert.Equal(0, Peak(await RenderAsync(new() { ["enabled"] = "off" })));

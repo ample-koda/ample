@@ -1,0 +1,14 @@
+{
+  "about": "The mda-leslie block from its option text to the 16-bit take: read by tests/Ample.Audio.Tests/MdaReferenceTests.cs and web/lib/test/mda-leslie-twin.test.mjs. text: what the block writes (the template gives the rest); input: saw, noise and gap of the test input of tools/mda-reference/fxref.cpp (16-bit samples); hash: FNV-1a over the 16-bit samples of left, then right.",
+  "cases": [
+    { "name": "nothing written", "rate": 44100, "length": 44100, "text": {}, "input": [30, 10, 0], "hash": "0xb1df754a" },
+    { "name": "slow, deep horn, quoted crossover", "rate": 44100, "length": 44100, "input": [40, 0, 4000],
+      "text": { "speed": "slow", "hi-depth": "90 %", "crossover": "\"70 %\"", "output": "-6 dB" }, "hash": "0x16d3d37f" },
+    { "name": "stop at 48 kHz, fast rotors, a knob that is not a number", "rate": 48000, "length": 24000, "input": [20, 20, 0],
+      "text": { "speed": "stop", "rotor-speed": "200 %", "lo-throb": "x", "lo-width": "100" }, "hash": "0x96c062cf" },
+    { "name": "too loud clips, values past the ends", "rate": 44100, "length": 22050, "input": [100, 100, 0],
+      "text": { "output": "30 dB", "hi-throb": "150 %", "crossover": "-10 %" }, "hash": "0xe8e7f7ff" },
+    { "name": "an unknown speed is the default", "rate": 44100, "length": 11025, "input": [30, 30, 1000], "text": { "speed": "medium" }, "hash": "0xb63728c4" },
+    { "name": "off", "rate": 44100, "length": 4410, "input": [30, 30, 0], "text": { "enabled": "off" }, "hash": "0x06c9ffba" }
+  ]
+}

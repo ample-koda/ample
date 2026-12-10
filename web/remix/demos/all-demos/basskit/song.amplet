@@ -1,0 +1,60 @@
+composition "basskit" { ample 2  tempo 92  master-seed 6203 }
+
+# BassKit: a bass enhancer (Airwindows BassKit, MIT). The same thin saw bass twice: bars 1-4 as it is, bars 5-8 through the basskit block, which adds a driven
+# head bump and a sub-octave. 8 bars at 92 BPM.
+
+midi-clip line at 1 for 4 {
+  melody "a1:1:100 a1:1:90 c2:1:100 e2:1:100 g1:1:100 g1:1:90 b1:1:100 d2:1:100 f1:1:100 f1:1:90 a1:1:100 c2:1:100 e1:2:100 e2:2:90"
+  bars 4
+}
+
+midi-clip line2 at 5 for 4 {
+  melody "a1:1:100 a1:1:90 c2:1:100 e2:1:100 g1:1:100 g1:1:90 b1:1:100 d2:1:100 f1:1:100 f1:1:90 a1:1:100 c2:1:100 e1:2:100 e2:2:90"
+  bars 4
+}
+
+synth thin at 1 for 4 {
+  wave saw
+  gain -14 dB
+  from line.notes -> notes
+}
+
+synth thick at 5 for 4 {
+  wave saw
+  gain -14 dB
+  from line2.notes -> notes
+}
+
+basskit weight at 5 for 4 {
+  drive 70 %
+  voicing 45 %
+  bass 70 %
+  sub 45 %
+  from thick.audio -> audio
+}
+
+drums kit at 1 for 8 {
+  kit builtin
+  pattern kick:X...x...X..x.... snare:....X.......X... hat:x.x.x.x.x.x.x.x.
+}
+
+mixer mix {
+  inputs 3
+  gains "0 0 -6"
+  from thin.audio -> audio1
+  from weight.audio -> audio2
+  from kit.audio -> audio3
+}
+
+normalize level {
+  mode loudness
+  loudness -16
+  limit on
+  peak -1.5
+  from mix.audio -> audio
+}
+
+master out {
+  tail off
+  from level.audio -> audio
+}

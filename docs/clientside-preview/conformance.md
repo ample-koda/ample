@@ -6,53 +6,369 @@ Distance in dB below the server render (more negative is closer; at or below -60
 
 | Block | Offline JS vs server | Live vs server |
 |---|---|---|
+| ambience | -235.2 dB (exact) | - |
+| ambience~short | -234.6 dB (exact) | - |
+| ambience~stereo | -232.2 dB (exact) | - |
+| autotune | -88.6 dB (exact) | - |
+| autotune~psola | -88.9 dB (exact) | - |
+| bass | -240.1 dB (exact) | - |
+| basskit | -233.8 dB (exact) | -233.8 dB (exact) |
+| basskit~inverted | -232.5 dB (exact) | -232.5 dB (exact) |
+| bass~gain | -234.1 dB (exact) | - |
+| bitcrusher | -232.9 dB (exact) | - |
+| bitcrusher~bitglitter | -93.2 dB (exact) | - |
+| bitcrusher~crushed | -232.8 dB (exact) | - |
+| bitcrusher~derez5 | -85.9 dB (exact) | - |
+| bitcrusher~pockey2 | -89.0 dB (exact) | - |
+| bus~fader-fixed | -63.5 dB (exact) | - |
+| bus~fader-nectar | -73.8 dB (exact) | - |
+| chop | -232.9 dB (exact) | - |
+| chop~pattern | -89.0 dB (exact) | - |
 | chorus | -80.2 dB (exact) | -58.3 dB (close) |
+| chorus~curves | -79.5 dB (exact) | - |
 | chorus~decimals | -76.9 dB (exact) | - |
 | chorus~deep | -77.4 dB (exact) | -59.7 dB (close) |
+| chorus~random-rate | -86.3 dB (exact) | - |
+| chorus~sine-feedback | -85.2 dB (exact) | - |
+| chorus~square-negative | -85.8 dB (exact) | - |
+| chorus~stereo-ensemble | -235.7 dB (exact) | - |
+| chorus~synced-saw | -84.5 dB (exact) | - |
+| chorus~voices | -87.7 dB (exact) | - |
+| click | -219.2 dB (exact) | - |
+| click~off-four | -226.2 dB (exact) | - |
 | compressor | -74.0 dB (exact) | -74.0 dB (exact) |
+| compressor~ahead-hold | -70.9 dB (exact) | - |
+| compressor~curves | -64.0 dB (exact) | - |
 | compressor~decimals | -75.5 dB (exact) | - |
+| compressor~expand-range | -94.4 dB (exact) | - |
+| compressor~knee | -82.0 dB (exact) | - |
+| compressor~knee-db | -219.2 dB (exact) | - |
+| compressor~knee-linear | -222.2 dB (exact) | - |
+| compressor~midside-mix | -94.0 dB (exact) | - |
+| compressor~mode-nectar | -226.1 dB (exact) | - |
+| compressor~mode-nectar-hard | -230.6 dB (exact) | - |
+| compressor~mode-nectar-hard-sections | -84.9 dB (exact) | - |
+| compressor~mode-nectar-sections | -82.9 dB (exact) | - |
+| compressor~reduction-db | -219.9 dB (exact) | - |
+| compressor~rms-link | -77.9 dB (exact) | - |
+| convolution | -85.2 dB (exact) | - |
+| convolution~curves | -87.6 dB (exact) | - |
+| convolution~flat | -85.2 dB (exact) | - |
 | deesser | -76.9 dB (exact) | -56.9 dB (close) |
+| deesser~curve | -77.2 dB (exact) | - |
 | deesser~decimals | -77.0 dB (exact) | - |
+| deesser~mda | -232.4 dB (exact) | - |
 | delay | -87.7 dB (exact) | -61.7 dB (exact) |
+| delay~alternate | -90.9 dB (exact) | - |
+| delay~cross-count | -90.7 dB (exact) | - |
+| delay~curves | -81.7 dB (exact) | - |
 | delay~decimals | -85.7 dB (exact) | - |
+| delay~freeze | -90.5 dB (exact) | - |
+| delay~inverted | -90.9 dB (exact) | - |
+| delay~loop | -90.5 dB (exact) | - |
+| delay~modes | -87.8 dB (exact) | - |
+| delay~mono | -91.2 dB (exact) | - |
 | delay~odd | -83.0 dB (exact) | -58.2 dB (close) |
+| delay~synced | -92.8 dB (exact) | - |
+| delay~taps | -90.5 dB (exact) | - |
+| delay~taps-pitch | -91.0 dB (exact) | - |
+| delay~wobble-duck | -89.9 dB (exact) | - |
 | distortion | -77.4 dB (exact) | -77.4 dB (exact) |
+| distortion~curves | -43.4 dB (close) | - |
 | distortion~decimals | -74.8 dB (exact) | - |
+| distortion~density3 | -95.2 dB (exact) | - |
+| distortion~desk4 | -89.5 dB (exact) | - |
+| distortion~mackity | -97.9 dB (exact) | - |
+| distortion~peaksonly | -86.8 dB (exact) | - |
+| distortion~purestdrive | -89.9 dB (exact) | - |
+| distortion~tone-curve | -75.6 dB (exact) | - |
+| distortion~tube2 | -93.0 dB (exact) | - |
+| duck | -82.0 dB (exact) | - |
+| duck~curves | -81.4 dB (exact) | - |
 | eq | -80.6 dB (exact) | -61.1 dB (exact) |
+| eq~curve | -80.6 dB (exact) | - |
 | eq~decimals | -82.6 dB (exact) | - |
+| eq~mid-curve | -88.7 dB (exact) | - |
+| eq~shapes | -91.0 dB (exact) | - |
 | filter | -82.9 dB (exact) | -61.5 dB (exact) |
+| filter~curves | -56.0 dB (close) | - |
 | filter~decimals | -68.0 dB (exact) | - |
+| filter~depth | -63.6 dB (exact) | - |
 | filter~highpass | -75.5 dB (exact) | -57.3 dB (close) |
 | filter~resonant | -89.4 dB (exact) | -89.4 dB (exact) |
 | filter~slope24 | -89.1 dB (exact) | -89.1 dB (exact) |
 | filter~sweep | -82.7 dB (exact) | -69.9 dB (exact) |
+| filter~vowel | -84.7 dB (exact) | - |
 | flanger | -73.2 dB (exact) | -55.2 dB (close) |
+| flanger~curves | -77.9 dB (exact) | - |
 | flanger~decimals | -74.5 dB (exact) | - |
+| galactic | -216.1 dB (exact) | -216.1 dB (exact) |
+| galactic~small-dark | -221.7 dB (exact) | -221.7 dB (exact) |
 | gate | -91.0 dB (exact) | -232.9 dB (exact) |
+| gate~curves | -232.9 dB (exact) | - |
 | gate~decimals | -232.9 dB (exact) | - |
+| gate~hysteresis-ahead | -232.9 dB (exact) | - |
+| gate~key-curve | -232.9 dB (exact) | - |
+| gate~ratio-knee | -232.9 dB (exact) | - |
+| gate~rms-link-mix | -232.9 dB (exact) | - |
+| granular | -83.7 dB (exact) | - |
+| granular~curves | -81.6 dB (exact) | - |
+| guitar | -56.7 dB (close) | - |
+| guitar~gain-curve | -56.3 dB (close) | - |
+| guitar~power | -52.5 dB (close) | - |
+| import-audio | -235.2 dB (exact) | - |
+| import-audio~crop-offset | -232.7 dB (exact) | - |
+| import-audio~resample | -210.8 dB (exact) | - |
+| import-audio~stereo-loop | -232.5 dB (exact) | - |
 | limiter | -81.8 dB (exact) | -81.8 dB (exact) |
+| limiter~auto-link-mix | -82.4 dB (exact) | - |
 | limiter~decimals | -81.1 dB (exact) | - |
+| limiter~gain-knee | -88.1 dB (exact) | - |
+| limiter~key-slow | -92.7 dB (exact) | - |
+| limiter~true-peak-clip | -92.7 dB (exact) | - |
+| macro | -233.1 dB (exact) | - |
+| macro~chords-curves | -229.1 dB (exact) | - |
+| macro~gate-options | -221.1 dB (exact) | - |
+| macro~kick-free | -240.4 dB (exact) | - |
+| macro~off | -Infinity dB (unknown) | - |
+| macro~six-op-syx | -229.1 dB (exact) | - |
+| macro~user-data | -229.4 dB (exact) | - |
+| macro~voices-seed | -211.9 dB (exact) | - |
+| macro~wavetable-bank | -221.1 dB (exact) | - |
+| mda-dx10 | -231.7 dB (exact) | - |
+| mda-dx10~knobs | -229.0 dB (exact) | - |
+| mda-dx10~off | -Infinity dB (unknown) | - |
+| mda-dx10~organ-vibrato | -227.9 dB (exact) | - |
+| mda-epiano | -234.1 dB (exact) | - |
+| mda-epiano~bright-few-voices | -232.2 dB (exact) | - |
+| mda-epiano~off | -Infinity dB (unknown) | - |
+| mda-epiano~tremolo | -228.6 dB (exact) | - |
+| mda-leslie | -234.4 dB (exact) | - |
+| mda-leslie~slow | -230.5 dB (exact) | - |
+| mda-leslie~stop | -227.1 dB (exact) | - |
+| mda-loudness | -233.1 dB (exact) | - |
+| mda-loudness~cut | -234.5 dB (exact) | - |
+| mda-loudness~link | -205.8 dB (exact) | - |
+| mixer~fader-fixed | -68.0 dB (exact) | - |
+| mixer~fader-linear | -79.0 dB (exact) | - |
+| modal | -220.1 dB (exact) | - |
+| modal~blow-string | -243.2 dB (exact) | - |
+| modal~bow-strings | -223.7 dB (exact) | - |
+| modal~freeze | -222.2 dB (exact) | - |
+| modal~off | -Infinity dB (unknown) | - |
+| modal~ominous | -230.8 dB (exact) | - |
+| modal~strike-options | -213.6 dB (exact) | - |
+| normalize | -88.6 dB (exact) | - |
+| normalize~limit-max-gain | -235.8 dB (exact) | - |
+| normalize~limit-on | -238.1 dB (exact) | - |
+| orbitkick | -228.5 dB (exact) | -228.5 dB (exact) |
+| orbitkick~brief | -232.5 dB (exact) | -232.5 dB (exact) |
 | pan | -84.5 dB (exact) | -84.5 dB (exact) |
 | pan~auto | -81.6 dB (exact) | -81.6 dB (exact) |
 | pan~decimalcurve | -82.0 dB (exact) | - |
 | pan~decimals | -81.2 dB (exact) | - |
 | pan~lfo | -82.0 dB (exact) | -82.0 dB (exact) |
 | peq | -92.7 dB (exact) | -92.7 dB (exact) |
+| peq~band-curve | -89.2 dB (exact) | - |
+| peq~bandpass-tilt | -77.0 dB (exact) | - |
+| peq~bands78-midside | -88.2 dB (exact) | - |
+| peq~curve | -89.1 dB (exact) | - |
+| peq~dynamic | -88.8 dB (exact) | - |
+| peq~linear | -90.6 dB (exact) | - |
+| peq~linear-curve | -89.2 dB (exact) | - |
+| peq~linear-dynamic | -88.8 dB (exact) | - |
+| peq~linear-midside | -89.2 dB (exact) | - |
+| peq~q | -89.3 dB (exact) | - |
+| peq~slopes | -90.9 dB (exact) | - |
 | phaser | -69.0 dB (exact) | -65.9 dB (exact) |
+| phaser~curves | -60.5 dB (exact) | - |
 | phaser~decimals | -70.2 dB (exact) | - |
+| physical | -243.9 dB (exact) | - |
+| physical~bandedwg | -190.5 dB (exact) | - |
+| physical~bandedwg-pluck | -224.1 dB (exact) | - |
+| physical~beethree | -233.4 dB (exact) | - |
+| physical~blowbotl | -237.5 dB (exact) | - |
+| physical~blowhole | -242.0 dB (exact) | - |
+| physical~bowed | -230.4 dB (exact) | - |
+| physical~brass | -203.0 dB (exact) | - |
+| physical~flute | -239.1 dB (exact) | - |
+| physical~fmvoices | -239.9 dB (exact) | - |
+| physical~guitar | -222.3 dB (exact) | - |
+| physical~hevymetl | -236.7 dB (exact) | - |
+| physical~mandolin | -226.8 dB (exact) | - |
+| physical~mesh2d | -212.9 dB (exact) | - |
+| physical~modalbar | -236.7 dB (exact) | - |
+| physical~modalbar-agogo | -226.0 dB (exact) | - |
+| physical~off | -Infinity dB (unknown) | - |
+| physical~percflut | -231.9 dB (exact) | - |
+| physical~plucked | -230.3 dB (exact) | - |
+| physical~pressure-gain | -235.9 dB (exact) | - |
+| physical~recorder | -234.4 dB (exact) | - |
+| physical~resonate | -234.8 dB (exact) | - |
+| physical~rhodey | -233.9 dB (exact) | - |
+| physical~saxofony | -245.6 dB (exact) | - |
+| physical~shakers | -212.0 dB (exact) | - |
+| physical~sitar | -222.5 dB (exact) | - |
+| physical~stifkarp | -226.9 dB (exact) | - |
+| physical~tubebell | -234.4 dB (exact) | - |
+| physical~voicform | -223.0 dB (exact) | - |
+| physical~whistle | -239.7 dB (exact) | - |
+| physical~wurley | -229.3 dB (exact) | - |
+| piano~gain | -12.7 dB (differs) | - |
+| piano~gain-curve | -12.0 dB (differs) | - |
+| piano~gain-flat | -12.7 dB (differs) | - |
+| pitch | -98.4 dB (exact) | - |
+| pitch~curve | -85.9 dB (exact) | - |
+| pitch~granular | -98.1 dB (exact) | - |
+| pitch~repsycho | -232.8 dB (exact) | - |
 | reverb | -89.9 dB (exact) | -81.1 dB (exact) |
+| reverb~alien-spaceship | -81.3 dB (exact) | - |
+| reverb~chamber-mixcurve | -84.7 dB (exact) | - |
+| reverb~curves | -90.5 dB (exact) | - |
 | reverb~decimals | -89.9 dB (exact) | - |
+| reverb~early-width | -90.0 dB (exact) | - |
+| reverb~freeverb | -89.8 dB (exact) | - |
+| reverb~freeverb-stk | -88.3 dB (exact) | - |
+| reverb~freeverb-wide | -90.7 dB (exact) | - |
+| reverb~freeze | -89.1 dB (exact) | - |
+| reverb~hall-colour | -89.2 dB (exact) | - |
+| reverb~kcybercity | -83.4 dB (exact) | - |
+| reverb~modulation | -89.5 dB (exact) | - |
+| reverb~nectar | -91.1 dB (exact) | - |
+| reverb~nectar-dark | -91.7 dB (exact) | - |
+| reverb~nectar-large | -91.1 dB (exact) | - |
+| reverb~nectar-moving | -89.3 dB (exact) | - |
+| reverb~nectar-tank | -89.6 dB (exact) | - |
+| reverb~spring | -87.7 dB (exact) | - |
+| reverb~tone | -89.2 dB (exact) | - |
+| rewind | -94.2 dB (exact) | - |
+| rewind~back | -94.3 dB (exact) | - |
+| ringmod | -84.7 dB (exact) | - |
+| ringmod~alien | -86.1 dB (exact) | - |
+| ringmod~curves | -86.6 dB (exact) | - |
+| ringmod~radio | -90.0 dB (exact) | - |
+| sampler~amp-envelope | -216.7 dB (exact) | - |
+| sampler~choke-group-self | -223.3 dB (exact) | - |
+| sampler~choke-self | -223.3 dB (exact) | - |
+| sampler~filter | -221.5 dB (exact) | - |
+| sampler~fit-keep-pitch | -216.6 dB (exact) | - |
+| sampler~fit-resample | -214.6 dB (exact) | - |
+| sampler~formant-keep | -221.9 dB (exact) | - |
+| sampler~formant-keep-loop | -222.0 dB (exact) | - |
+| sampler~gain | -218.3 dB (exact) | - |
+| sampler~gain-curve | -225.1 dB (exact) | - |
+| sampler~gain-flat | -218.3 dB (exact) | - |
+| sampler~loop | -223.3 dB (exact) | - |
+| sampler~loop-backward | -223.6 dB (exact) | - |
+| sampler~loop-forward | -223.6 dB (exact) | - |
+| sampler~mod-targets | -222.3 dB (exact) | - |
+| sampler~nectar-env-law | -224.5 dB (exact) | - |
+| sampler~pan | -223.3 dB (exact) | - |
+| sampler~region-reverse | -221.8 dB (exact) | - |
+| sampler~release-sample | -224.7 dB (exact) | - |
+| sampler~sfz | -223.8 dB (exact) | - |
+| sampler~sfz-controllers | -218.7 dB (exact) | - |
+| sampler~sfz-controllers-shaper | -233.1 dB (exact) | - |
+| sampler~sfz-groups | -224.5 dB (exact) | - |
+| sampler~sfz-rand | -220.6 dB (exact) | - |
+| sampler~sfz-stereo | -224.0 dB (exact) | - |
+| sampler~sfz-voice | -224.8 dB (exact) | - |
+| sampler~shaper-after | -235.8 dB (exact) | - |
+| sampler~shaper-bits | -228.4 dB (exact) | - |
+| sampler~shaper-fold | -235.2 dB (exact) | - |
+| sampler~shaper-level | -229.2 dB (exact) | - |
+| sampler~shaper-mod | -237.8 dB (exact) | - |
+| sampler~shaper-soft | -239.1 dB (exact) | - |
+| sampler~slices | -208.9 dB (exact) | - |
+| sampler~slices-points | -215.1 dB (exact) | - |
+| sampler~slices-transients | -221.1 dB (exact) | - |
+| sampler~slices-transients-count | -222.8 dB (exact) | - |
+| sampler~tracking | -223.5 dB (exact) | - |
+| sampler~tune | -223.7 dB (exact) | - |
+| sampler~tune-slices | -218.2 dB (exact) | - |
+| sampler~zone-group-names | -224.3 dB (exact) | - |
+| sampler~zone-groups | -224.3 dB (exact) | - |
+| sampler~zone-loop | -225.3 dB (exact) | - |
+| sampler~zones | -221.9 dB (exact) | - |
+| scratch | -99.0 dB (exact) | - |
+| scratch~curves | -97.9 dB (exact) | - |
+| sequencer~gain | -240.3 dB (exact) | - |
+| sequencer~gain-curve | -243.1 dB (exact) | - |
+| sequencer~gain-flat | -240.3 dB (exact) | - |
+| stretch | -98.6 dB (exact) | - |
+| stretch~curve | -95.8 dB (exact) | - |
+| stretch~slow | -93.7 dB (exact) | - |
+| synth~controllers | -91.7 dB (exact) | - |
+| synth~filter-curves | -85.5 dB (exact) | - |
+| synth~fm-algorithm4 | -85.7 dB (exact) | - |
+| synth~fm-algorithm5 | -89.3 dB (exact) | - |
+| synth~fm-coarse-fine | -89.5 dB (exact) | - |
+| synth~fm-drawn | -89.0 dB (exact) | - |
+| synth~fm-files | -78.0 dB (exact) | - |
+| synth~fm-filters | -86.2 dB (exact) | - |
+| synth~fm-high | -89.5 dB (exact) | - |
+| synth~fm-link-types | -80.8 dB (exact) | - |
+| synth~fm-mod-targets | -80.6 dB (exact) | - |
+| synth~fm-modulated | -83.1 dB (exact) | - |
+| synth~fm-sample-file-22k-high | -77.9 dB (exact) | - |
+| synth~fm-sample-file-48k | -77.9 dB (exact) | - |
+| synth~fm-waves-keys | -90.7 dB (exact) | - |
+| synth~nectar-am | -88.1 dB (exact) | - |
+| synth~nectar-curves | -94.0 dB (exact) | - |
+| synth~nectar-dc-block | -92.5 dB (exact) | - |
+| synth~nectar-env-law | -88.4 dB (exact) | - |
+| synth~nectar-fast | -88.2 dB (exact) | - |
+| synth~nectar-note-end | -87.0 dB (exact) | - |
+| synth~nectar-note-start | -87.7 dB (exact) | - |
+| synth~nectar-quality | -93.2 dB (exact) | - |
+| synth~nectar-right-detune | -86.9 dB (exact) | - |
+| synth~nectar-right-phase | -88.9 dB (exact) | - |
+| synth~nectar-right-random | -87.7 dB (exact) | - |
+| synth~nectar-svf | -88.5 dB (exact) | - |
+| synth~one-cutoff-curve | -232.2 dB (exact) | - |
+| synth~one-cutoff-decimal-curve | -232.0 dB (exact) | - |
+| synth~one-gain-curve | -234.1 dB (exact) | - |
+| synth~one-gain-loud | -245.3 dB (exact) | - |
+| synth~one-noise | -233.6 dB (exact) | - |
+| synth~one-off | -Infinity dB (unknown) | - |
+| synth~one-saw | -232.8 dB (exact) | - |
+| synth~one-sine-detune | -231.7 dB (exact) | - |
+| synth~one-square-release | -234.3 dB (exact) | - |
+| synth~one-triangle-cutoff | -231.7 dB (exact) | - |
+| synth~osc-sample-file | -78.0 dB (exact) | - |
+| synth~osc-sample-file-22k | -77.9 dB (exact) | - |
+| synth~osc-sample-file-48k | -77.9 dB (exact) | - |
+| synth~osc-sample-file-96k-high | -77.8 dB (exact) | - |
+| synth~osc-wavetable-file | -88.3 dB (exact) | - |
+| synth~random-sources | -89.1 dB (exact) | - |
+| synth~tie-off-grid-join | -80.4 dB (exact) | - |
+| synth~tie-off-grid-legacy | -81.1 dB (exact) | - |
+| talkbox | -69.5 dB (exact) | - |
+| talkbox~limit | -66.2 dB (exact) | - |
+| talkbox~options | -82.3 dB (exact) | - |
+| talkbox~swap | -65.5 dB (exact) | - |
+| tape | -237.3 dB (exact) | - |
+| tape~hot-dusty | -237.2 dB (exact) | - |
 | tremolo | -87.3 dB (exact) | -87.3 dB (exact) |
+| tremolo~curves | -86.9 dB (exact) | - |
+| trim~curve | -232.9 dB (exact) | - |
+| vocoder | -86.8 dB (exact) | - |
+| vocoder~shift | -83.8 dB (exact) | - |
 | volume | -77.1 dB (exact) | -77.1 dB (exact) |
 | volume~auto | -78.3 dB (exact) | -78.3 dB (exact) |
 | volume~decimalcurve | -78.0 dB (exact) | - |
 | volume~decimals | -79.8 dB (exact) | - |
 | volume~fadein | -78.5 dB (exact) | -78.5 dB (exact) |
 | volume~fadeout | -81.8 dB (exact) | -81.8 dB (exact) |
+| volume~fader-fixed | -61.9 dB (exact) | - |
+| volume~fader-nectar | -73.8 dB (exact) | - |
 | volume~fractional | -71.2 dB (exact) | -71.1 dB (exact) |
 | volume~lfo | -73.6 dB (exact) | -73.6 dB (exact) |
+| volume~lrcurve | -77.6 dB (exact) | - |
 | width | -83.4 dB (exact) | -83.4 dB (exact) |
+| width~curve | -85.2 dB (exact) | - |
 | width~decimals | -82.2 dB (exact) | - |
+| width~image | -93.1 dB (exact) | - |
 | drums (built-in, 3 songs) | exact (sample for sample, drum-hits.test.mjs) | exact (the same hits, triggered on the audio clock) |
 
 ## Measured on a real song (2026-11-12)

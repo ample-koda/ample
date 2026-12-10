@@ -1,4 +1,4 @@
-composition "Chop a voice" { ample 1  tempo 84  master-seed 43 }
+composition "Chop a voice" { ample 2  tempo 84  master-seed 43 }
 
 midi-clip chant at 1 for 8 {
   bars 8
@@ -30,5 +30,6 @@ mixer mix {
 }
 
 master out {
+  tail off
   from mix.audio -> audio
 }

@@ -2,25 +2,31 @@
 // so several blocks in a row can be tuned while they play and bypassed one by one (a dry/wet crossfade: the nodes stay in the graph). The plan (which blocks, in what order)
 // is web/lib/live-chain-model.mjs; the song text stays the truth: a knob preview is local, the written value arrives through the store and clears the preview.
 // Advisory like every live preview: nothing is built or written here. @ample:live-chain
-import { liveEffectGraph, decodedInput, fetchTakeAudio, prepareWorklets, decodePreviewBlob } from './studio/preview/audio.js';
+import { liveEffectGraph, decodedInput, fetchTakeAudio, prepareWorklets, decodePreviewBlob, decodeImpulseBlob } from './studio/preview/audio.js';
 import { api } from './api.js';
 import { bumpRevision, runRenderJob, createCompareGate } from '../lib/chain-render-jobs.mjs';
 import { failedAlready } from '../lib/chain-start-guard.mjs';
 import { liveAudioContext } from './live-play.js';
 import { playbackOutput } from './playback-volume.js';
 import { flat, S, subscribe, subscribeSelection } from './store.js';
+import { blockSectionsAsRead } from '../lib/synth-editing.mjs';
+import { readReverb } from '../lib/effect-sections.mjs';
 import { setExternalPlayer, stop as stopPlayer } from './player.js';
-import { toast } from './ui.js';
-import { planChain, CHAIN_EFFECTS, SUM_TYPES, baseId, soloInPlan, upstreamOf, changedSources } from '../lib/live-chain-model.mjs';
+import { clearToast, toast } from './ui.js';
+import { onlyVoiceSections } from './drum-song.js';
+import { chainNodes, planChain, CHAIN_EFFECTS, SUM_TYPES, baseId, soloInPlan, upstreamOf, changedSources } from '../lib/live-chain-model.mjs';
 import { mixerGraph, regionMergeGraph, sendGraph } from '../lib/live-mixer.mjs';
 import { getToken } from './api.js';
 import { padChannels } from '../lib/live-pad.mjs';
+import { matchGain, voiceOf } from '../lib/talkbox-stream.mjs';
 import { localInfo, renderLocal, toAudio, toBuffer, drumVoicePlan, liveFirstBar, liveBars, songBars, setLiveWindow } from './live-local.js';
 import { barAt, songSeconds } from '../lib/live-bars.mjs';
 import { createDrumVoice } from './live-drums.js';
 import { latencyReport } from '../lib/chain-latency.mjs';
 import { outputLatency, getContext } from '../lib/audio-engine.mjs';
 import { barBeats } from '../lib/meter.mjs';
+import { playedParams } from '../lib/ample-steps.mjs';
+import { songVersion } from '../lib/drum-grid.mjs';
 import { chainLevel, chainTyped, controlTargets, controlledValue } from '../lib/control-live.mjs';
 import { followSeries } from '../lib/control-follow.mjs';
 import { parameterLive } from '../lib/live-parameters.mjs';
@@ -28,6 +34,9 @@ import { gainAtSeconds } from '../lib/live-auto.mjs';
 import { isAutomation } from '../lib/automation-model.mjs';
 import { regionAt, positionIn } from '../lib/loop-region.mjs';
 import { createCpuMonitor, estimateLoad, heaviest } from '../lib/cpu-monitor.mjs';
+import { synth2OrTake } from '../lib/synth2-take-fallback.mjs';
+import { liveEnsemble } from '../lib/clientside-chorus-two.mjs';
+import { liveFreeverb, liveKCyberCity } from '../lib/clientside-reverb-two.mjs';
 
 let session = null;
 const listeners = new Set();
@@ -35,7 +44,45 @@ const emit = () => listeners.forEach((f) => f(chainState()));
 /** Told when the chain starts, stops or its blocks change (the bar follows it). */
 export const onChain = (f) => { listeners.add(f); return () => listeners.delete(f); };
 
-const paramsOf = (id) => ({ ...(flat().nodes.find((n) => n.id === id)?.params || {}) });
+// the values a block plays: an ample 1 song reads them through the steps (AmpleVersions.ForBuild), like the build does
+const nodeOf = (id) => flat().nodes.find((n) => n.id === id);
+// the knobs of a reverb with room { model nectar }, read from the song text as the build reads them (null for another block); the live chain plays them in a worklet
+const nectarOf = (node) => {
+  if (!node || node.tpl !== 'reverb' || !node.hasSections) return null;
+  try {
+    const header = S.doc?.blocks.find((b) => b.name === node.title)?.line, specs = S.tpl?.reverb?.sections;
+    return header === undefined || !specs ? null : readReverb(node.title, blockSectionsAsRead(String(S.doc.text).split(/\r?\n/), header), specs).nectar ?? null;
+  } catch { return null; }
+};
+const withNectar = (id, params) => { const k = nectarOf(nodeOf(baseId(id))); return k ? { ...params, $nectar: k } : params; };
+const chainNodesNow = () => chainNodes(flat().nodes.map((n) => { const k = nectarOf(n); return k ? { ...n, nectar: k } : n; }), onlyVoiceSections, liveOf, kcityOf);
+/** The live StereoEnsemble of a chorus 2.0 (voices { model stereo-ensemble }): { depth, level } from its sections in the song text, or null (liveEnsemble). */
+const ensembleOf = (id) => {
+  const header = S.doc?.blocks?.find((b) => b.name === id)?.line, specs = S.tpl?.chorus?.sections;
+  if (header === undefined || !specs) return null;
+  try { return liveEnsemble(blockSectionsAsRead(String(S.doc.text).split(/\r?\n/), header), specs); } catch { return null; }
+};
+// a StereoEnsemble gets its knobs next to the flat values (the worklet reads $ensemble)
+const withEnsemble = (id, params) => (nodeOf(id)?.tpl === 'chorus' && nodeOf(id)?.hasSections ? { ...params, $ensemble: ensembleOf(id) } : params);
+/**
+ * The live room of a reverb 2.0 from its sections in the song text (liveFreeverb): { knobs, freeze } for room { model freeverb }, { alien } for
+ * room { model alien-spaceship }, or null.
+ */
+const freeverbOf = (id) => {
+  const header = S.doc?.blocks?.find((b) => b.name === id)?.line, specs = S.tpl?.reverb?.sections;
+  if (header === undefined || !specs) return null;
+  try { return liveFreeverb(blockSectionsAsRead(String(S.doc.text).split(/\r?\n/), header), specs); } catch { return null; }
+};
+/** The live kCyberCity room of a reverb 2.0 (room { model kcybercity }): its knobs from the sections in the song text, or null (liveKCyberCity). */
+const kcityOf = (id) => {
+  const header = S.doc?.blocks?.find((b) => b.name === id)?.line, specs = S.tpl?.reverb?.sections;
+  if (header === undefined || !specs) return null;
+  try { return liveKCyberCity(blockSectionsAsRead(String(S.doc.text).split(/\r?\n/), header), specs); } catch { return null; }
+};
+// a Freeverb or kCyberCity room gets its knobs next to the flat values (the worklet reads $freeverb or $kcybercity)
+const withFreeverb = (id, params) => (nodeOf(id)?.tpl === 'reverb' && nodeOf(id)?.hasSections ? { ...params, $freeverb: freeverbOf(id), $kcybercity: kcityOf(id) } : params);
+const liveOf = (id) => (nodeOf(id)?.tpl === 'chorus' ? ensembleOf(id) : nodeOf(id)?.tpl === 'reverb' ? freeverbOf(id) : null);
+const paramsOf = (id) => withFreeverb(id, withEnsemble(id, withNectar(id, playedParams(nodeOf(id), {}, songVersion(S.doc?.project)))));
 /** A volume gain written as auto(...) / fadein(...) / fadeout(...) is a number at the loop position (the server applies the curve per sample; the live graph follows it every 40 ms). */
 const withAuto = (id, params, s = session) => {
   if (!s || flat().nodes.find((n) => n.id === id)?.tpl !== 'volume' || !isAutomation(params.gain)) return params;
@@ -43,8 +90,21 @@ const withAuto = (id, params, s = session) => {
   return db === null ? params : { ...params, gain: `${Math.round(Math.max(-60, db) * 10) / 10} dB` };
 };
 const takeOf = (id) => S.build?.takes?.[id];
-const planNow = (target) => planChain({ nodes: flat().nodes.map((n) => ({ id: n.id, tpl: n.tpl, params: n.params })), links: flat().links, target, takeOf });
-const signatureOf = (plan) => JSON.stringify(plan.items.map((i) => [i.id, i.kind, i.take || '', i.role || '', i.inputs, i.midi || null, i.key || null]));
+const planNow = (target) => planChain({ nodes: chainNodesNow(), links: flat().links, target, takeOf });
+// the take of a local block (a synth 2.0 plays it only when its twin refuses) is not part of it: a rebuild of that block does not restart the chain
+// the level each talkbox gives its whole voice (TalkBox.MatchGain), when its modulator is a take the chain has whole; a voice that is made live is estimated
+function voiceGains(plan, buffers) {
+  const gains = new Map();
+  for (const item of plan.items.filter((i) => i.tpl === 'talkbox' && i.key)) {
+    const take = buffers.get(item.key);
+    if (!take?.getChannelData) continue;
+    const channels = Array.from({ length: take.numberOfChannels }, (_, c) => take.getChannelData(c));
+    gains.set(item.id, matchGain(voiceOf(channels), take.sampleRate));
+  }
+  return gains;
+}
+
+const signatureOf = (plan) => JSON.stringify(plan.items.map((i) => [i.id, i.kind, i.kind === 'local' ? '' : i.take || '', i.role || '', i.inputs, i.midi || null, i.key || null]));
 
 const blockLatency = () => [...session.built.values()].reduce((sum, entry) => sum + (entry.graph.latency || 0), 0);
 const contextLatency = () => { try { return outputLatency(); } catch { return { base: 0, output: 0 }; } };
@@ -196,7 +256,13 @@ subscribeSelection(() => { const id = S.sel; const node = id && flat().nodes.fin
 /** Plays the chain that ends at `target`. Returns whether it started. */
 // pendingTarget: the chain being prepared, so a song change restarts that one and not the one still playing
 let startGeneration = 0, failedStart = null, pendingTarget = null;
+// the abort of the start being prepared: a newer start or a Stop ends its renders; once swapped in, the session's own dispose ends them
+let preparing = null;
    // a Stop, a project switch or a newer start bumps the generation and so cancels a start that is still preparing
+// the last refusal of a plan that was shown; it closes when a chain starts
+let refusal = null;
+const refuse = (reason) => { refusal = reason; toast(reason); };
+
 export async function startChain(target) { return Boolean(await startSession(target)); }
 
 /**
@@ -208,15 +274,19 @@ async function startSession(target) {
   let swapping = false;
   const generation = ++startGeneration, current = () => generation === startGeneration;
   pendingTarget = target;
+  preparing?.abort();
+  const stop = (preparing = new AbortController());
   const plan = planNow(target);
-  if (!plan.ok) { toast(plan.reason); return null; }
+  if (!plan.ok) { refuse(plan.reason); return null; }
   const mine = { cpu: createCpuMonitor(), cpuBypassed: new Set(), target, plan, signature: signatureOf(plan), bypass: new Set(), override: new Map(), last: new Map(), built: new Map(), taps: new Map(), spectra: new Map(), starting: true, sources: [], disposables: [], slots: new Map(), localKeys: new Map(), renders: new Map(), watch: new Set() };
+  mine.stop = stop;   // ends the renders of this start (a newer start, a Stop) or of this session (dispose)
   const paramsFor = (id) => effective(id, mine);
   try {
     const buffers = new Map();
     for (const item of plan.items.filter((i) => i.kind === 'source')) buffers.set(item.id, await rawSource(item));
     if (!current()) return null;
     const context = liveAudioContext();
+    mine.voiceGains = voiceGains(plan, buffers);   // a talkbox's level of its whole voice, from the whole take (before a long song is cut to a window)
     for (const item of plan.items.filter((i) => i.kind === 'source')) buffers.set(item.id, windowBuffer(context, buffers.get(item.id)));   // a window of a long song: those bars of the built sound
     await context.resume();
     await prepareWorklets(context);
@@ -243,7 +313,7 @@ async function startSession(target) {
     // the song may have changed while this was made: then it is made again for the song as it is now
     // (the old chain keeps playing meanwhile)
     const now = planNow(target);
-    if (!now.ok) { pendingTarget = null; toast(now.reason); return null; }
+    if (!now.ok) { pendingTarget = null; refuse(now.reason); return null; }
     if (signatureOf(now) !== mine.signature) return await startSession(target);
     // the graph is made while the old chain still plays (it starts 80 ms ahead): if making it throws, nothing was taken away
     try { build(mine); } catch (error) { dispose(mine); throw error; }
@@ -254,6 +324,7 @@ async function startSession(target) {
     stopPlayer();
     stopChain({ quiet: true });
     session = mine;
+    if (preparing === stop) preparing = null;
     try {
       startControls(mine);
       loadTakeTimes(mine);
@@ -273,6 +344,7 @@ async function startSession(target) {
       throw error;
     }
     failedStart = null; pendingTarget = null;
+    if (refusal) { clearToast(refusal); refusal = null; }   // a refusal shown before ("Build lead first.") is not true any more
     return mine;
   } catch (error) {
     if (current() || swapping) pendingTarget = null;
@@ -283,7 +355,8 @@ async function startSession(target) {
 }
 
 // a splitter output `s:left` has the parameters of the block `s`
-const effective = (id, s = session) => ({ ...paramsOf(baseId(id)), ...(s?.override.get(baseId(id)) || {}) });
+const effective = (id, s = session) => withFreeverb(baseId(id),
+  withEnsemble(baseId(id), withNectar(id, playedParams(nodeOf(baseId(id)), s?.override.get(baseId(id)) || {}, songVersion(S.doc?.project)))));
 /** What a local block depends on: its parameters, the notes and transforms feeding it, and the blocks it works on. */
 const localKey = (item, s = session) => JSON.stringify([
   liveFirstBar(),
@@ -300,7 +373,7 @@ const impulseKey = (id, s = session) => JSON.stringify([effective(id, s).ir, eff
 /** Fetches and decodes the impulse response of a convolution block (the server picks it from `ir` / `file`) and remembers which values it was made for. */
 async function loadImpulse(s, id) {
   const key = impulseKey(id, s);
-  s.impulses.set(id, await decodePreviewBlob(await api.effectImpulse({ path: S.path, block: id, params: effective(id, s) })));
+  s.impulses.set(id, await decodeImpulseBlob(await api.effectImpulse({ path: S.path, block: id, params: effective(id, s) })));
   s.impulseKeys.set(id, key);
 }
 /** A convolution whose `ir` or `file` changed gets the new impulse in its idle convolver and crossfades to it (the graph does that), without a restart of the chain. */
@@ -309,7 +382,7 @@ function refreshImpulses(s) {
     if (s.impulseKeys.get(item.id) === impulseKey(item.id) || s.loadingImpulse?.has(item.id)) continue;
     (s.loadingImpulse ||= new Set()).add(item.id);
     const wanted = impulseKey(item.id);
-    api.effectImpulse({ path: S.path, block: item.id, params: effective(item.id) }).then(decodePreviewBlob).then((impulse) => {
+    api.effectImpulse({ path: S.path, block: item.id, params: effective(item.id) }).then(decodeImpulseBlob).then((impulse) => {
       if (session !== s) return;
       s.impulses.set(item.id, impulse); s.impulseKeys.set(item.id, wanted);
       s.built.get(item.id)?.graph.replaceImpulse?.(impulse, { ...effective(item.id), ...(s.bypass.has(item.id) ? { enabled: 'off' } : {}) });
@@ -385,6 +458,9 @@ async function renderUpstream(s, id) {
     outs.set(leaf, out);
   }
 
+  // the loop clock of this render: after the lead-in the loop is at its start, so a curve (volume gain, convolution mix and level) and an LFO follow the song
+  // as in the playing chain; without it they read their default
+  const clock = { position: () => (((offline.currentTime - lead) % seconds) + seconds) % seconds, loop: () => seconds, firstBar: () => liveFirstBar() };
   for (const item of chain) {
     const out = offline.createGain();
     outs.set(item.id, out);
@@ -392,8 +468,9 @@ async function renderUpstream(s, id) {
       const input = offline.createGain();
       for (const link of item.inputs) outs.get(link.from)?.connect(input);
       const params = { ...effective(item.id, s), ...(s.bypass.has(item.id) ? { enabled: 'off' } : {}) };
-      const graph = liveEffectGraph(offline, input, out, item.tpl, params, s.tempo, s.impulses.get(item.id), null);
+      const graph = liveEffectGraph(offline, input, out, item.tpl, params, s.tempo, s.impulses.get(item.id), clock);
       if (item.key && graph.keyInput) { outs.get(item.key)?.connect(graph.keyInput); graph.setKey(true); }
+      if (item.key && graph.setVoiceGain) graph.setVoiceGain(s.voiceGains?.has(item.id) ? s.voiceGains.get(item.id) : undefined);
     } else {
       const lanes = Math.max(4, ...item.inputs.map((i) => i.lane + 1));
       const mixer = item.tpl === 'region-merge' ? regionMergeGraph(offline) : item.tpl === 'send' ? sendGraph(offline, lanes) : mixerGraph(offline, lanes, { bus: item.tpl === 'bus' });
@@ -432,7 +509,7 @@ export async function chainClipBuffer(target) {
 
 /** The blocks a Fuse chain starts from that have no built take yet (empty when it can play), or null when the chain cannot be planned for another reason. */
 export function chainMissingSources(target) {
-  const plan = planChain({ nodes: flat().nodes.map((n) => ({ id: n.id, tpl: n.tpl, params: n.params })), links: flat().links, target, takeOf: (id) => takeOf(id) || 'unbuilt' });
+  const plan = planChain({ nodes: chainNodesNow(), links: flat().links, target, takeOf: (id) => takeOf(id) || 'unbuilt' });
   if (!plan.ok) return null;
   return [...new Set(plan.items.filter((i) => i.kind === 'source' && i.take === 'unbuilt').map((i) => baseId(i.id)))];
 }
@@ -443,7 +520,15 @@ export const chainPlanOf = (target) => planNow(target);
 async function makeLocal(s, item) {
   const inputs = new Map();
   for (const link of item.inputs) inputs.set(link.from, s.buffers.has(link.from) ? toAudio(s.buffers.get(link.from)) : await renderUpstream(s, link.from));
-  return renderLocal(item, { paramsOf: (id) => effective(id, s), inputs, context: s.context });
+  const paramsOf = (id) => effective(id, s);
+  if (item.voice !== 'synth2') return renderLocal(item, { paramsOf, inputs, context: s.context });
+  // a synth 2.0 the twin refuses plays its built take (the take as it is now, else the one of the plan); an abort (Stop, a newer start) stays quiet
+  const signal = s.stop?.signal;
+  return synth2OrTake({
+    block: item.id, take: takeOf(item.id) || item.take, signal,
+    render: () => renderLocal(item, { paramsOf, inputs, context: s.context, signal }),
+    loadTake: async (take) => toAudio(windowBuffer(s.context, await rawSource({ take }))),
+  });
 }
 
 /** A local block changed: make it again (and what works on it), then swap the new sound in at the same place of the loop with a short crossfade. */
@@ -554,6 +639,7 @@ function build(s) {
       s.spectra.set(item.id, { pre, post, preBins: new Float32Array(pre.frequencyBinCount), postBins: new Float32Array(post.frequencyBinCount), preWave: new Float32Array(2048), postWave: new Float32Array(2048) });
       const graph = liveEffectGraph(context, input, out, item.tpl, paramsOf(item.id), s.tempo, s.impulses.get(item.id), clock);
       if (item.key && graph.keyInput) { outs.get(item.key).connect(graph.keyInput); graph.setKey(true); }   // sidechain: the key take drives the detector
+      if (item.key && graph.setVoiceGain) graph.setVoiceGain(s.voiceGains?.has(item.id) ? s.voiceGains.get(item.id) : undefined);
       s.built.set(item.id, { kind: 'effect', graph });
     } else {
       const lanes = Math.max(4, ...item.inputs.map((i) => i.lane + 1)), mixer = item.tpl === 'region-merge' ? regionMergeGraph(context) : item.tpl === 'send' ? sendGraph(context, lanes) : mixerGraph(context, lanes, { bus: item.tpl === 'bus' });
@@ -651,7 +737,7 @@ export async function setCompareBuilt(on) {
     return false;
   }
   const take = takeOf(s.target);
-  if (!take) { toast(`Build ${s.target} first: there is no built sound of it to compare with.`); return null; }
+  if (!take) { toast(`Build ${s.target} first.`); return null; }
   if (s.builtTake) return true;   // one comparison source at most
   const gate = (s.compare ||= createCompareGate()), intent = gate.begin();   // supersedes a load that is still pending
   emit();   // the button shows the pending state (a click on it cancels)
@@ -708,7 +794,7 @@ function startControls(s) {
     if (!take) return;
     decodedInput(`chain:${take}`, () => fetchTakeAudio(take)).then((buffer) => {
       if (session !== s) return;
-      const data = followSeries(toAudio(buffer), effective(id));
+      const data = followSeries(toAudio(buffer), effective(id), { tempo: Number(S.doc?.project?.tempo) || 120, firstBar: 1 });
       if (data && series.get(id)?.key === key) series.set(id, { key, data });
     }).catch(() => {});
   };
@@ -735,6 +821,7 @@ function startControls(s) {
 }
 
 function dispose(s) {
+  s.stop?.abort();
   clearInterval(s.controlTimer); clearInterval(s.autoTimer); clearTimeout(s.windowTimer);
   s.renders?.forEach((entry) => clearTimeout(entry.timer));   // a render that was only scheduled never starts for a stopped chain
   try { if (s.capacity) { s.capacity.onupdate = null; s.capacity.stop(); } } catch { /* gone */ }
@@ -747,7 +834,7 @@ function dispose(s) {
 /** Stops the chain (the sound stops with it). */
 export function stopChain({ quiet = false } = {}) {
   // also cancels a start that is still preparing (the chain it would swap in is not wanted any more)
-  if (!quiet) { startGeneration++; pendingTarget = null; }
+  if (!quiet) { startGeneration++; pendingTarget = null; preparing?.abort(); preparing = null; }
   if (!session) return;
   const s = session;
   session = null;
@@ -799,7 +886,7 @@ subscribe(() => {
     refresh();
     return;
   }
-  if (!plan.ok) { stopChain(); toast(plan.reason); return; }
+  if (!plan.ok) { stopChain(); refuse(plan.reason); return; }
   if (session.stale) { session.stale = null; emit(); }
   if (signatureOf(plan) !== session.signature) {
     const sources = pendingTarget && pendingTarget !== session.target ? null : changedSources(session.plan, plan);

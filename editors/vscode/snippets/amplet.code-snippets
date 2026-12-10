@@ -66,6 +66,7 @@
       "  pattern ${4:up}",
       "  octaves ${5:1}",
       "  gate ${6:80}",
+      "  ties ${7:restrike}",
       "}",
       "$0"
     ]
@@ -100,7 +101,24 @@
       "  pattern ${3:bass-A}",
       "  gain ${4:0}",
       "  humanize ${5:0}",
-      "  channels ${6:auto}",
+      "  ties ${6:join}",
+      "  channels ${7:auto}",
+      "}",
+      "$0"
+    ]
+  },
+  "BassKit": {
+    "prefix": [
+      "basskit"
+    ],
+    "description": "A bass enhancer after the Airwindows plugin BassKit (MIT). The two channels are summed and the low end is turned into a driven head bump and a sub-octave an octave below it; both are added back to the sound. Audio in, audio out; a mono source stays mono.",
+    "body": [
+      "basskit ${1:basskit} {",
+      "  enabled ${2:on}",
+      "  drive ${3:50 %}",
+      "  voicing ${4:50 %}",
+      "  bass ${5:50 %}",
+      "  sub ${6:25 %}",
       "}",
       "$0"
     ]
@@ -109,7 +127,7 @@
     "prefix": [
       "bitcrusher"
     ],
-    "description": "Gives the sound a lo-fi, crunchy character by using fewer bits and a lower sample rate. Takes audio and gives audio; mix sets how much of the effect you hear.",
+    "description": "Gives the sound a lo-fi, crunchy character by using fewer bits and a lower sample rate. Takes audio and gives audio; mix sets how much of the effect you hear. With sections, crusher { model } picks an Airwindows lo-fi effect. 2.0 with sections.",
     "body": [
       "bitcrusher ${1:bitcrusher} {",
       "  enabled ${2:on}",
@@ -134,9 +152,11 @@
       "  solos ${5:off off off off}",
       "  inputs ${6:4}",
       "  gain ${7:0}",
-      "  mute ${8:off}",
-      "  solo ${9:off}",
-      "  channels ${10:auto}",
+      "  fader ${8:100 %}",
+      "  fader-curve ${9:linear}",
+      "  mute ${10:off}",
+      "  solo ${11:off}",
+      "  channels ${12:auto}",
       "}",
       "$0"
     ]
@@ -191,7 +211,7 @@
     "prefix": [
       "chorus"
     ],
-    "description": "Thickens the sound by mixing in a slightly delayed copy whose pitch moves slowly, so one voice sounds like several. Takes audio and gives audio.",
+    "description": "Thickens the sound by mixing in a slightly delayed copy whose pitch moves slowly, so one voice sounds like several. Takes audio and gives audio. 2.0 with sections.",
     "body": [
       "chorus ${1:chorus} {",
       "  enabled ${2:on}",
@@ -220,7 +240,7 @@
     "prefix": [
       "compressor"
     ],
-    "description": "Evens out loud and soft parts. Connect a sound to key to make it a sidechain compressor (the key drives the reduction).",
+    "description": "Evens out loud and soft parts. Connect a sound to key to make it a sidechain compressor (the key drives the reduction). 2.0 with sections.",
     "body": [
       "compressor ${1:compressor} {",
       "  envelope ${2:precise}",
@@ -230,8 +250,11 @@
       "  attack ${6:10 ms}",
       "  release ${7:120 ms}",
       "  makeup ${8:0 dB}",
-      "  keyFilter ${9:0 Hz}",
-      "  channels ${10:auto}",
+      "  reduction ${9:linear}",
+      "  knee ${10:0 dB}",
+      "  mode ${11:standard}",
+      "  keyFilter ${12:0 Hz}",
+      "  channels ${13:auto}",
       "}",
       "$0"
     ]
@@ -306,10 +329,12 @@
       "deesser ${1:deesser} {",
       "  envelope ${2:precise}",
       "  enabled ${3:on}",
-      "  frequency ${4:6000 Hz}",
-      "  threshold ${5:-30 dB}",
-      "  ratio ${6:4}",
-      "  channels ${7:auto}",
+      "  model ${4:ample}",
+      "  drive ${5:0 dB}",
+      "  frequency ${6:6000 Hz}",
+      "  threshold ${7:-30 dB}",
+      "  ratio ${8:4}",
+      "  channels ${9:auto}",
       "}",
       "$0"
     ]
@@ -318,7 +343,7 @@
     "prefix": [
       "delay"
     ],
-    "description": "Repeats the sound after a time you choose (for example 250 ms), with feedback for several echoes and mix for how loud the echoes are. Takes audio and gives audio.",
+    "description": "Delay. Repeats the sound after a set time (for example 250 ms); feedback sets the echoes, mix their level. Audio in, audio out. 2.0 with sections.",
     "body": [
       "delay ${1:delay} {",
       "  enabled ${2:on}",
@@ -384,7 +409,7 @@
     "prefix": [
       "distortion"
     ],
-    "description": "Warm saturation up to heavy distortion; also useful to make a voice rougher.",
+    "description": "Warm saturation up to heavy distortion; also useful to make a voice rougher. With sections, saturation { model } picks an Airwindows saturation. 2.0 with sections.",
     "body": [
       "distortion ${1:distortion} {",
       "  enabled ${2:on}",
@@ -398,6 +423,24 @@
       "$0"
     ]
   },
+  "Drum voice": {
+    "prefix": [
+      "drum-voice"
+    ],
+    "description": "Drums made from oscillators and noise, no samples: 808 and 909 style kicks, snares, claps, hats, toms and cowbells, chiptune drums and odd drums. Each voice is a section that starts from a preset and changes what differs; the pattern is written as in drums. It also plays incoming notes (the notes input): the General MIDI drum numbers, or the map, together with its pattern or instead of it (a block without a pattern line plays only its notes).",
+    "body": [
+      "drum-voice ${1:drum-voice} {",
+      "  pattern ${2:beat-A}",
+      "  bars ${3:16}",
+      "  steps ${4:16}",
+      "  swing ${5:0}",
+      "  humanize ${6:0}",
+      "  nudge ${7:10 %}",
+      "  channels ${8:auto}",
+      "}",
+      "$0"
+    ]
+  },
   "Drums": {
     "prefix": [
       "drums"
@@ -405,13 +448,14 @@
     "description": "Plays a drum pattern with the samples of a drum kit folder of the project, triggered by the pattern you write (and optionally by notes). It needs a kit (a sample set) and gives audio.",
     "body": [
       "drums ${1:drums} {",
-      "  kit ${2:kit/tape}",
+      "  kit ${2:ample-circuit}",
       "  pattern ${3:beat-A}",
       "  bars ${4:16}",
       "  steps ${5:16}",
       "  swing ${6:0}",
       "  humanize ${7:0}",
-      "  channels ${8:auto}",
+      "  nudge ${8:10 %}",
+      "  channels ${9:auto}",
       "}",
       "$0"
     ]
@@ -436,7 +480,7 @@
     "prefix": [
       "eq"
     ],
-    "description": "Boosts or cuts the low, middle and high parts of a sound, with the two crossover frequencies you choose. Takes audio and gives audio.",
+    "description": "Boosts or cuts the low, middle and high parts of a sound, with the two crossover frequencies you choose. In version 2.0 each band also has a Q, and the mid band a frequency of its own. Takes audio and gives audio. 2.0 with sections.",
     "body": [
       "eq ${1:eq} {",
       "  rounding ${2:precise}",
@@ -472,7 +516,7 @@
     "prefix": [
       "filter"
     ],
-    "description": "Removes the highs (lowpass), the lows (highpass), everything but a band (bandpass) or a narrow band (notch) of a sound around a cutoff frequency, with a gentle or steep slope, with optional resonance, and can move the cutoff with an LFO (free or tempo-synced) for a wobble. Takes audio and gives audio.",
+    "description": "Removes the highs (lowpass), the lows (highpass), everything but a band (bandpass) or a narrow band (notch) of a sound around a cutoff frequency, with a gentle or steep slope, with optional resonance, and can move the cutoff with an LFO (free or tempo-synced) for a wobble. Takes audio and gives audio. Version 2.0: with a model (clean, ladder or diode) it runs on the filters of the voice engine, with more types (peak, allpass, shelves, combs, formant), 6 and 18 dB slopes, drive, gain and vowel; a filter without a model sounds as before.",
     "body": [
       "filter ${1:filter} {",
       "  rounding ${2:precise}",
@@ -481,10 +525,13 @@
       "  slope ${5:12}",
       "  cutoff ${6:1000 Hz}",
       "  resonance ${7:0 %}",
-      "  lfo_rate ${8:off}",
-      "  lfo_depth ${9:0 oct}",
-      "  lfo_shape ${10:sine}",
-      "  channels ${11:auto}",
+      "  drive ${8:0 %}",
+      "  gain ${9:0 dB}",
+      "  vowel ${10:0}",
+      "  lfo_rate ${11:off}",
+      "  lfo_depth ${12:0 oct}",
+      "  lfo_shape ${13:sine}",
+      "  channels ${14:auto}",
       "}",
       "$0"
     ]
@@ -547,11 +594,28 @@
       "$0"
     ]
   },
+  "Galactic": {
+    "prefix": [
+      "galactic"
+    ],
+    "description": "A huge, dark space reverb after the Airwindows plugin Galactic (MIT). Twelve delay lines in three blocks, a vibrato pre-delay and a low-pass; a mono source gets a stereo room. Audio in, audio out.",
+    "body": [
+      "galactic ${1:galactic} {",
+      "  enabled ${2:on}",
+      "  replace ${3:50 %}",
+      "  brightness ${4:50 %}",
+      "  detune ${5:50 %}",
+      "  bigness ${6:100 %}",
+      "  mix ${7:100 %}",
+      "}",
+      "$0"
+    ]
+  },
   "Gate": {
     "prefix": [
       "gate"
     ],
-    "description": "Silences the sound whenever it falls below a threshold, for example the noise between phrases. Takes audio and gives audio.",
+    "description": "Silences the sound whenever it falls below a threshold, for example the noise between phrases. Takes audio and gives audio. 2.0 with sections.",
     "body": [
       "gate ${1:gate} {",
       "  envelope ${2:precise}",
@@ -580,7 +644,8 @@
       "  limiter ${7:soft}",
       "  engine ${8:integer}",
       "  level ${9:auto}",
-      "  channels ${10:auto}",
+      "  ties ${10:join}",
+      "  channels ${11:auto}",
       "}",
       "$0"
     ]
@@ -665,7 +730,7 @@
     "prefix": [
       "limiter"
     ],
-    "description": "Keeps the sound under a ceiling (for example -1 dB) so that it can never clip. Takes audio and gives audio.",
+    "description": "Keeps the sound under a ceiling (for example -1 dB) so that it can never clip. Takes audio and gives audio. 2.0 with sections.",
     "body": [
       "limiter ${1:limiter} {",
       "  enabled ${2:on}",
@@ -687,6 +752,35 @@
       "  lang ${2:nl}",
       "  timing ${3:per-word}",
       "  first5s ${4:check}",
+      "}",
+      "$0"
+    ]
+  },
+  "Macro": {
+    "prefix": [
+      "macro"
+    ],
+    "description": "Plaits of Mutable Instruments (Emilie Gillet, MIT), ported to C#: a macro oscillator with synthesis engines chosen by `engine`, each shaped by harmonics, timbre and morph, with the internal decay envelope and low pass gate of the module. Needs notes: the pitch is the note, the length of the note the trigger, the velocity the loudness. Gives stereo audio. Runs at 48 kHz as the module and is resampled to the song rate.",
+    "body": [
+      "macro ${1:macro} {",
+      "  enabled ${2:on}",
+      "  engine ${3:analog}",
+      "  harmonics ${4:50 %}",
+      "  timbre ${5:50 %}",
+      "  morph ${6:50 %}",
+      "  decay ${7:50 %}",
+      "  colour ${8:50 %}",
+      "  pitch-env ${9:0 %}",
+      "  timbre-env ${10:0 %}",
+      "  morph-env ${11:0 %}",
+      "  chord-set ${12:module}",
+      "  mode ${13:ping}",
+      "  output ${14:main}",
+      "  voices ${15:1}",
+      "  velocity ${16:100 %}",
+      "  tune ${17:0 cents}",
+      "  octave ${18:0}",
+      "  gain ${19:0 dB}",
       "}",
       "$0"
     ]
@@ -715,12 +809,132 @@
     "prefix": [
       "master"
     ],
-    "description": "The end of the song: takes the final mix, applies a limiter and a loudness target, and gives the audio that is rendered. A slice can cut one part of the arrangement out (slice_from and slice_to, in bars; set it by dragging on the ruler of the Arrangement).",
+    "description": "The end of the song: takes the final mix, applies a limiter and gives the audio that is rendered. Its target is a loudness reference: a normalize block in loudness mode that feeds the master sets the level. A slice can cut one part of the arrangement out (slice_from and slice_to, in bars; set it by dragging on the ruler of the Arrangement).",
     "body": [
       "master ${1:master} {",
       "  limiter ${2:-1 dB}",
       "  target ${3:-14 LUFS}",
       "  channels ${4:auto}",
+      "  tail ${5:on}",
+      "}",
+      "$0"
+    ]
+  },
+  "mda DX10": {
+    "prefix": [
+      "mda-dx10"
+    ],
+    "description": "The mda DX10 of Paul Kellett (MIT), a two-operator FM synthesizer ported sample for sample: a sine modulator with its own envelope bends the phase of a carrier, with vibrato. Eight voices, mono. Needs notes; gives audio. The 32 programs of the original (electric pianos, clav, organ, bells, brass, reeds, basses, drums) are its preset; the defaults are its first program, Bright E.Piano.",
+    "body": [
+      "mda-dx10 ${1:mda-dx10} {",
+      "  enabled ${2:on}",
+      "  preset ${3:bright-e-piano}",
+      "  attack ${4:0 %}",
+      "  decay ${5:65 %}",
+      "  release ${6:44.1 %}",
+      "  coarse ${7:84.2 %}",
+      "  fine ${8:32.9 %}",
+      "  mod-init ${9:23 %}",
+      "  mod-decay ${10:80 %}",
+      "  mod-sustain ${11:5 %}",
+      "  mod-release ${12:80 %}",
+      "  mod-velocity ${13:90 %}",
+      "  vibrato ${14:0 %}",
+      "  octave ${15:0}",
+      "  tune ${16:0 cents}",
+      "  waveform ${17:44.7 %}",
+      "  mod-thru ${18:0 %}",
+      "  lfo-rate ${19:41.4 %}",
+      "  gain ${20:0 dB}",
+      "}",
+      "$0"
+    ]
+  },
+  "mda ePiano": {
+    "prefix": [
+      "mda-epiano"
+    ],
+    "description": "The mda ePiano of Paul Kellett (MIT), a Rhodes-style electric piano ported sample for sample: looped waves at 32 kHz in three velocity layers, a soft overdrive, a treble shelf and an LFO for tremolo or autopan. Needs notes; gives stereo audio. The waves are built in: no sample set is needed. The defaults are the original's program \"Default\"; preset picks another.",
+    "body": [
+      "mda-epiano ${1:mda-epiano} {",
+      "  enabled ${2:on}",
+      "  preset ${3:classic}",
+      "  decay ${4:50 %}",
+      "  release ${5:50 %}",
+      "  hardness ${6:50 %}",
+      "  treble ${7:50 %}",
+      "  modulation ${8:50 %}",
+      "  lfo-rate ${9:65 %}",
+      "  sensitivity ${10:25 %}",
+      "  width ${11:50 %}",
+      "  polyphony ${12:50 %}",
+      "  tune ${13:0 cents}",
+      "  detune ${14:14.6 %}",
+      "  overdrive ${15:0 %}",
+      "  rounding ${16:truncate}",
+      "  gain ${17:0 dB}",
+      "}",
+      "$0"
+    ]
+  },
+  "mda Leslie": {
+    "prefix": [
+      "mda-leslie"
+    ],
+    "description": "A rotating speaker after the mda Leslie of Paul Kellett (mda-vst2, MIT): the sound is summed to mono and split by a crossover; the treble horn and the bass drum turn at their own speed, which they reach slowly (the horn faster), with a moving delay on the horn (pitch wobble) and a level and side movement on both. Always stereo out. Audio in, audio out.",
+    "body": [
+      "mda-leslie ${1:mda-leslie} {",
+      "  enabled ${2:on}",
+      "  speed ${3:fast}",
+      "  lo-width ${4:50 %}",
+      "  lo-throb ${5:60 %}",
+      "  hi-width ${6:70 %}",
+      "  hi-depth ${7:60 %}",
+      "  hi-throb ${8:70 %}",
+      "  crossover ${9:48 %}",
+      "  output ${10:0 dB}",
+      "  rotor-speed ${11:100 %}",
+      "}",
+      "$0"
+    ]
+  },
+  "mda Loudness": {
+    "prefix": [
+      "mda-loudness"
+    ],
+    "description": "The mda Loudness of Paul Kellett (mda-vst2, MIT): an equal-loudness contour. Music played quieter than it was mixed loses its lows to the ear; a positive loudness puts them back (and some highs), a negative one takes them out as the ear would at a lower level. Exact against the compiled original. Not a level meter or a loudness normalizer (that is normalize). Takes audio and gives stereo audio.",
+    "body": [
+      "mda-loudness ${1:mda-loudness} {",
+      "  enabled ${2:on}",
+      "  loudness ${3:9.6 dB}",
+      "  output ${4:0 dB}",
+      "  link ${5:off}",
+      "}",
+      "$0"
+    ]
+  },
+  "mda Piano": {
+    "prefix": [
+      "mda-piano"
+    ],
+    "description": "The mda Piano of Paul Kellett (MIT), ported sample for sample: fifteen looped piano waves at 22050 Hz with a decay envelope, a muffle filter and a stereo simulator. Needs notes; gives stereo audio. The defaults are the original's preset \"mda Piano\".",
+    "body": [
+      "mda-piano ${1:mda-piano} {",
+      "  enabled ${2:on}",
+      "  decay ${3:50 %}",
+      "  release ${4:50 %}",
+      "  hardness ${5:50 %}",
+      "  velocity-hardness ${6:50 %}",
+      "  muffle ${7:80.3 %}",
+      "  velocity-muffle ${8:25.1 %}",
+      "  sensitivity ${9:37.6 %}",
+      "  width ${10:50 %}",
+      "  polyphony ${11:33 %}",
+      "  tune ${12:0 cents}",
+      "  detune ${13:24.6 %}",
+      "  stretch ${14:50 %}",
+      "  rounding ${15:truncate}",
+      "  gain ${16:0 dB}",
       "}",
       "$0"
     ]
@@ -788,8 +1002,10 @@
     "body": [
       "midi-clip ${1:midi-clip} {",
       "  ppq ${2:1000000}",
-      "  scale ${3:none}",
-      "  bars ${4:8}",
+      "  melody-lengths ${3:note-values}",
+      "  scale ${4:none}",
+      "  bars ${5:8}",
+      "  pressure_events ${6:channel}",
       "}",
       "$0"
     ]
@@ -804,6 +1020,8 @@
       "  enabled ${2:on}",
       "  velocity ${3:10}",
       "  timing ${4:20}",
+      "  meter ${5:song}",
+      "  ties ${6:join}",
       "}",
       "$0"
     ]
@@ -822,7 +1040,8 @@
       "  limiter ${6:soft}",
       "  engine ${7:integer}",
       "  track ${8:all}",
-      "  channels ${9:auto}",
+      "  ties ${9:join}",
+      "  channels ${10:auto}",
       "}",
       "$0"
     ]
@@ -831,7 +1050,7 @@
     "prefix": [
       "mixer"
     ],
-    "description": "Sums several tracks into one, each with its own gain and pan. Drag the grip at the bottom right to add input lanes (4 to 16); lanes that are in use cannot be taken away.",
+    "description": "Sums several tracks into one, each with its own gain and pan. Has 2 to 16 input lanes (inputs).",
     "body": [
       "mixer ${1:mixer} {",
       "  gains ${2:0 0 0 0}",
@@ -839,7 +1058,44 @@
       "  mutes ${4:off off off off}",
       "  solos ${5:off off off off}",
       "  inputs ${6:4}",
-      "  channels ${7:auto}",
+      "  fader ${7:100 %}",
+      "  fader-curve ${8:linear}",
+      "  channels ${9:auto}",
+      "}",
+      "$0"
+    ]
+  },
+  "Modal": {
+    "prefix": [
+      "modal"
+    ],
+    "description": "Elements of Mutable Instruments (Emilie Gillet, MIT), ported to C#: a modal physical model. Three exciters (bow, blow, strike) drive a resonator (64 modes, one string or five strings), with the reverb of the module. Needs notes: the pitch is the note, the velocity the strength, the length of the note the gate. Gives stereo audio. Runs at 32 kHz as the module and is resampled to the song rate. The defaults are the patch the module starts with.",
+    "body": [
+      "modal ${1:modal} {",
+      "  enabled ${2:on}",
+      "  model ${3:modal}",
+      "  voices ${4:1}",
+      "  legato ${5:off}",
+      "  velocity ${6:100 %}",
+      "  contour ${7:100 %}",
+      "  bow ${8:0 %}",
+      "  bow-timbre ${9:50 %}",
+      "  bow-speak ${10:0 %}",
+      "  blow ${11:0 %}",
+      "  flow ${12:50 %}",
+      "  blow-timbre ${13:50 %}",
+      "  strike ${14:80 %}",
+      "  mallet ${15:50 %}",
+      "  strike-timbre ${16:50 %}",
+      "  geometry ${17:20 %}",
+      "  brightness ${18:50 %}",
+      "  damping ${19:25 %}",
+      "  position ${20:30 %}",
+      "  space ${21:50 %}",
+      "  fm ${22:0 %}",
+      "  serial ${23:0}",
+      "  low-cut ${24:0 Hz}",
+      "  gain ${25:0 dB}",
       "}",
       "$0"
     ]
@@ -866,8 +1122,27 @@
       "  mode ${3:peak}",
       "  peak ${4:-1}",
       "  loudness ${5:-18}",
-      "  max_gain ${6:48}",
-      "  channels ${7:auto}",
+      "  limit ${6:off}",
+      "  max_gain ${7:48}",
+      "  channels ${8:auto}",
+      "}",
+      "$0"
+    ]
+  },
+  "OrbitKick": {
+    "prefix": [
+      "orbitkick"
+    ],
+    "description": "A kick drum made from the drums, after the Airwindows plugin OrbitKick (MIT). Every loud positive peak in the sound starts a falling sine-like thump, a sub kick that sweeps down from a pitch set by the peak, and that is mixed under (or in place of) the sound. Audio in, audio out; a mono source stays mono.",
+    "body": [
+      "orbitkick ${1:orbitkick} {",
+      "  enabled ${2:on}",
+      "  drop ${3:50 %}",
+      "  shape ${4:50 %}",
+      "  start ${5:50 %}",
+      "  finish ${6:50 %}",
+      "  threshold ${7:50 %}",
+      "  mix ${8:100 %}",
       "}",
       "$0"
     ]
@@ -882,6 +1157,9 @@
       "  enabled ${2:on}",
       "  pan ${3:0}",
       "  channels ${4:auto}",
+      "  model ${5:ample}",
+      "  angle ${6:0 deg}",
+      "  turn ${7:80 %}",
       "}",
       "$0"
     ]
@@ -890,7 +1168,7 @@
     "prefix": [
       "peq"
     ],
-    "description": "A parametric equaliser with up to six free bands: each band is a peak, a low or high shelf, a notch, or a low cut or high cut (12 dB per octave) with its own frequency, gain and Q, and can be switched off. Takes audio and gives audio. The eq block stays the simple three-band tone control.",
+    "description": "Parametric equaliser: six bands, eight with sections. Band types peak, low/high shelf, notch, low/high cut, band-pass, tilt; per band frequency, gain, Q, on/off. With sections (version 2.0): slopes, mid/side, dynamic bands, curves, output gain, linear phase. Takes audio and gives audio. 2.0 with sections.",
     "body": [
       "peq ${1:peq} {",
       "  enabled ${2:on}",
@@ -945,6 +1223,62 @@
       "$0"
     ]
   },
+  "Physical": {
+    "prefix": [
+      "physical"
+    ],
+    "description": "Physical models of the Synthesis ToolKit (STK, Perry R. Cook and Gary P. Scavone), ported to C#: a clarinet, a plucked stiff string, shakers, winds (flute, saxofony, brass, recorder, bottle, blowhole, whistle), a bowed string and plucked strings (plucked, sitar, mandolin, guitar), the FM instruments of STK, struck bars, banded waveguides, a formant voice, a 2D mesh and a noise resonator. Needs notes: each note is a note-on of its pitch and velocity, the end of the note its note-off. Gives the same sound on both sides. Runs at the song rate; the noise is seeded, so a render repeats.",
+    "body": [
+      "physical ${1:physical} {",
+      "  enabled ${2:on}",
+      "  model ${3:clarinet}",
+      "  voices ${4:8}",
+      "  release ${5:50 %}",
+      "  pressure ${6:velocity}",
+      "  reed ${7:auto}",
+      "  noise ${8:auto}",
+      "  vibrato ${9:auto}",
+      "  vibrato-rate ${10:auto}",
+      "  pickup ${11:40 %}",
+      "  sustain ${12:83.3 %}",
+      "  stiffness ${13:0 %}",
+      "  jet ${14:50 %}",
+      "  aperture ${15:50 %}",
+      "  blow-position ${16:20 %}",
+      "  lip ${17:50 %}",
+      "  slide ${18:50 %}",
+      "  softness ${19:50 %}",
+      "  breath-cutoff ${20:500 Hz}",
+      "  tonehole ${21:100 %}",
+      "  vent ${22:0 %}",
+      "  fipple-pitch ${23:50 %}",
+      "  fipple-gain ${24:50 %}",
+      "  blow-pitch ${25:50 %}",
+      "  bow-pressure ${26:50 %}",
+      "  bow-position ${27:12.7236 %}",
+      "  body ${28:50 %}",
+      "  detune ${29:5 %}",
+      "  mic ${30:1}",
+      "  coupling ${31:66.7 %}",
+      "  instrument ${32:maracas}",
+      "  energy ${33:100 %}",
+      "  decay ${34:50 %}",
+      "  objects ${35:auto}",
+      "  tune ${36:50 %}",
+      "  modulation ${37:auto}",
+      "  crossfade ${38:auto}",
+      "  vowel ${39:auto}",
+      "  preset ${40:auto}",
+      "  hardness ${41:auto}",
+      "  position ${42:auto}",
+      "  stick ${43:auto}",
+      "  size ${44:auto}",
+      "  resonance ${45:auto}",
+      "  gain ${46:0 dB}",
+      "}",
+      "$0"
+    ]
+  },
   "Felt piano": {
     "prefix": [
       "piano"
@@ -956,7 +1290,8 @@
       "  velocity ${3:natural}",
       "  gain ${4:0}",
       "  humanize ${5:0}",
-      "  channels ${6:auto}",
+      "  ties ${6:join}",
+      "  channels ${7:auto}",
       "}",
       "$0"
     ]
@@ -971,7 +1306,12 @@
       "  enabled ${2:on}",
       "  semitones ${3:0}",
       "  method ${4:wsola}",
-      "  channels ${5:auto}",
+      "  decay ${5:0 %}",
+      "  threshold ${6:-12 dB}",
+      "  hold ${7:100 ms}",
+      "  mix ${8:100 %}",
+      "  quality ${9:high}",
+      "  channels ${10:auto}",
       "}",
       "$0"
     ]
@@ -987,6 +1327,7 @@
       "  grid ${3:1/16}",
       "  strength ${4:100}",
       "  lengths ${5:off}",
+      "  meter ${6:song}",
       "}",
       "$0"
     ]
@@ -1006,7 +1347,7 @@
     "prefix": [
       "reverb"
     ],
-    "description": "Puts the sound in a room: size and decay set the space, mix sets how much of the room you hear. Takes audio and gives audio.",
+    "description": "Reverb. Size and decay set the room; mix sets the level. Audio in, audio out. 2.0 with sections.",
     "body": [
       "reverb ${1:reverb} {",
       "  rounding ${2:precise}",
@@ -1053,19 +1394,40 @@
       "$0"
     ]
   },
+  "Ring mod": {
+    "prefix": [
+      "ringmod"
+    ],
+    "description": "Multiplies the sound by a tone: metallic, bell-like, the classic robot voice. The tone has a fixed frequency, follows a curve or a control, or follows the pitch of incoming notes so it sounds tuned; presets robot, bell, alien and radio.",
+    "body": [
+      "ringmod ${1:ringmod} {",
+      "  enabled ${2:on}",
+      "  preset ${3:none}",
+      "  frequency ${4:440 Hz}",
+      "  follow ${5:off}",
+      "  ratio ${6:1}",
+      "  shape ${7:sine}",
+      "  mix ${8:100 %}",
+      "  wobble_rate ${9:0 Hz}",
+      "  wobble_depth ${10:0 %}",
+      "}",
+      "$0"
+    ]
+  },
   "Sampler": {
     "prefix": [
       "sampler"
     ],
-    "description": "Plays one sample (a WAV file of the project) on the notes it receives, moved in pitch from a root note. It needs a file and notes, and gives audio.",
+    "description": "Sampler. Plays a WAV file of the project on its notes, pitched from a root note. Needs a file and notes; gives audio. With sections (play, loop, tracking, velocity, slices, release-sample, zone, sfz, choke, amp, filter, env, lfo, mod): sampler 2.0. Without sections: sampler 1.x, unchanged.",
     "body": [
       "sampler ${1:sampler} {",
       "  enabled ${2:on}",
       "  root ${3:60}",
       "  mode ${4:oneshot}",
-      "  release ${5:30 ms}",
-      "  gain ${6:0 dB}",
-      "  channels ${7:auto}",
+      "  ties ${5:join}",
+      "  release ${6:30 ms}",
+      "  gain ${7:0 dB}",
+      "  channels ${8:auto}",
       "}",
       "$0"
     ]
@@ -1170,10 +1532,11 @@
       "  lead_trim ${11:off}",
       "  pause_scale ${12:1}",
       "  brightness ${13:0}",
-      "  level ${14:matched}",
-      "  gain ${15:0}",
-      "  reference_midi ${16:60}",
-      "  reference_hz ${17:105}",
+      "  tuning ${14:concert}",
+      "  level ${15:matched}",
+      "  gain ${16:0}",
+      "  reference_midi ${17:60}",
+      "  reference_hz ${18:105}",
       "}",
       "$0"
     ]
@@ -1204,11 +1567,27 @@
       "$0"
     ]
   },
+  "Strum": {
+    "prefix": [
+      "strum"
+    ],
+    "description": "Spreads the notes of every chord over a short time, like a strummed guitar or a harp: down starts with the lowest note, up with the highest. It takes notes between a clip and an instrument and gives notes back.",
+    "body": [
+      "strum ${1:strum} {",
+      "  enabled ${2:on}",
+      "  spread ${3:120}",
+      "  direction ${4:down}",
+      "  loose ${5:off}",
+      "  ties ${6:join}",
+      "}",
+      "$0"
+    ]
+  },
   "Synth": {
     "prefix": [
       "synth"
     ],
-    "description": "A small subtractive synth: oscillator, ADSR envelope, optional detune and a low-pass filter. Compact notes support per-note pan, fine pitch, release, cutoff and slide without a second attack.",
+    "description": "Synth. Oscillators with unison, filters, envelopes, LFOs, macros and a modulation matrix, as sections of the block (voice, accent, osc, op, link, filters, filter, shaper, amp, env, lfo, mod, macro). Without sections: synth 1.x (one oscillator, ADSR, detune, low-pass), unchanged. Compact notes take per-note pan, fine pitch, release, cutoff and slide.",
     "body": [
       "synth ${1:synth} {",
       "  enabled ${2:on}",
@@ -1220,7 +1599,50 @@
       "  detune ${8:0}",
       "  cutoff ${9:8000 Hz}",
       "  gain ${10:-6 dB}",
-      "  channels ${11:auto}",
+      "  ties ${11:join}",
+      "  channels ${12:auto}",
+      "}",
+      "$0"
+    ]
+  },
+  "Talkbox": {
+    "prefix": [
+      "talkbox"
+    ],
+    "description": "Makes a synth speak: the voice on the modulator input is analysed by linear prediction in overlapping windows, and the sound on the audio input is shaped by the result, so the synth says the words. A port of the mda TalkBox. The result lags the voice by about 16 ms.",
+    "body": [
+      "talkbox ${1:talkbox} {",
+      "  wet ${2:100 %}",
+      "  dry ${3:0 %}",
+      "  swap ${4:off}",
+      "  quality ${5:100 %}",
+      "  gain ${6:0 dB}",
+      "  level ${7:matched}",
+      "  limit ${8:off}",
+      "  ceiling ${9:9 dB}",
+      "  enabled ${10:on}",
+      "}",
+      "$0"
+    ]
+  },
+  "Tape": {
+    "prefix": [
+      "tape"
+    ],
+    "description": "Tape after the Airwindows plugins ToTape9 and TapeDust (MIT): a Dolby-like tilt, flutter, bias, a soft saturating head, the head bump and a gentle clipper, with tape dust in front if you want it. A mono source comes out stereo. Audio in, audio out.",
+    "body": [
+      "tape ${1:tape} {",
+      "  enabled ${2:on}",
+      "  input ${3:50 %}",
+      "  tilt ${4:50 %}",
+      "  shape ${5:50 %}",
+      "  flutter ${6:50 %}",
+      "  flutter-speed ${7:50 %}",
+      "  bias ${8:50 %}",
+      "  head-bump ${9:50 %}",
+      "  head-frequency ${10:50 %}",
+      "  output ${11:50 %}",
+      "  dust ${12:0 %}",
       "}",
       "$0"
     ]
@@ -1253,7 +1675,9 @@
       "  shape ${7:sine}",
       "  pattern ${8:x.x.x.x.x.x.x.x.}",
       "  phase ${9:0}",
-      "  channels ${10:auto}",
+      "  law ${10:linear}",
+      "  width ${11:100}",
+      "  channels ${12:auto}",
       "}",
       "$0"
     ]
@@ -1335,13 +1759,15 @@
       "volume ${1:volume} {",
       "  enabled ${2:on}",
       "  gain ${3:0 dB}",
-      "  left_gain ${4:0 dB}",
-      "  right_gain ${5:0 dB}",
-      "  linked ${6:on}",
-      "  left ${7:on}",
-      "  right ${8:on}",
-      "  mono ${9:off}",
-      "  channels ${10:auto}",
+      "  fader ${4:100 %}",
+      "  fader-curve ${5:linear}",
+      "  left_gain ${6:0 dB}",
+      "  right_gain ${7:0 dB}",
+      "  linked ${8:on}",
+      "  left ${9:on}",
+      "  right ${10:on}",
+      "  mono ${11:off}",
+      "  channels ${12:auto}",
       "}",
       "$0"
     ]
@@ -1350,7 +1776,7 @@
     "prefix": [
       "width"
     ],
-    "description": "Widens or narrows the stereo image: 0 is mono, 100 is unchanged, more is wider. Takes audio and gives audio.",
+    "description": "Stereo width. 0 mono, 100 unchanged, above 100 wider. Audio in, audio out. 2.0 with sections.",
     "body": [
       "width ${1:width} {",
       "  enabled ${2:on}",

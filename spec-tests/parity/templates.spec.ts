@@ -7,16 +7,20 @@ import { node, openApp, state } from '../../web/tests/support';
 test.beforeEach(async ({ page }) => { await openApp(page); });
 
 const dir = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../spec/templates');
-const specIds = () => fs.readdirSync(dir).filter((f) => f.endsWith('.json')).map((f) => JSON.parse(fs.readFileSync(path.join(dir, f), 'utf8')).id as string).sort();
+// the palette does not offer an instrument that names a program of the computer (parameter "plugin", text): same rule as web/lib/hidden-blocks.mjs
+const hidden = (t: { category?: string; parameters?: { name: string; kind: string }[] }) => t.category === 'Instruments' && (t.parameters || []).some((p) => p.name === 'plugin' && p.kind === 'text');
+const specIds = () => fs.readdirSync(dir).filter((f) => f.endsWith('.json'))
+  .map((f) => JSON.parse(fs.readFileSync(path.join(dir, f), 'utf8')))
+  .filter((t) => !hidden(t)).map((t) => t.id as string).sort();
 
-test('the palette lists exactly the templates of the spec', async ({ page }) => {
+test('the palette lists the templates of the spec that it offers', async ({ page }) => {
   const titles = await page.locator('.tplitem').count();
   expect(titles).toBe(specIds().length);
 });
 
 test('search filters the palette', async ({ page }) => {
   await page.fill('#lib-q', 'drum');
-  await expect(page.locator('.tplitem')).toHaveCount(1);
+  await expect(page.locator('.tplitem')).toHaveCount(2);   // Drums and Drum voice
   await page.fill('#lib-q', '');
   expect(await page.locator('.tplitem').count()).toBe(specIds().length);
 });

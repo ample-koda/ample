@@ -1,4 +1,4 @@
-// The loop range of the live chain (local-preview chunk 5.5): N bars of the take instead of the whole thing. Pure maths on seconds.
+// The loop range of the Fuse chain (local-preview chunk 5.5): N bars of the take instead of the whole thing. Pure maths on seconds.
 
 /**
  * The region of `bars` bars that contains `position` (seconds into the take): { start, length, anchor, at } where `anchor`/`at` say the playhead was at `position` at audio time `now`.

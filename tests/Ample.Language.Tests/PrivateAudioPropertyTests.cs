@@ -15,7 +15,7 @@ public sealed class PrivateAudioPropertyTests
 
     private static AudioGraph Graph(string component) => AudioGraphBuilder.Build(Only(component), Corpus.Spec, new Dictionary<string, string>(StringComparer.Ordinal), 100);
 
-    private static string[] Codes(string component) => [.. Parser.Parse(Header + component, Corpus.Spec).Diagnostics.Select(d => d.Code)];
+    private static string[] Codes(string component) => [.. Parser.Parse(Header + component, Corpus.Spec).Diagnostics.Where(d => d.Code != "AMP1133").Select(d => d.Code)];
 
     private static string Parameters(AudioGraph graph) => string.Join("; ", graph.Nodes.Select(n => $"{n.Template}({string.Join(",", n.Parameters.Select(p => p.Item1 + "=" + p.Item2))})"));
 

@@ -52,7 +52,8 @@ P['/philosophy/honest'] = () => `<div class="crumbs">Philosophy</div><h1>Honest 
 ${pn(['/text-is-source','Text is the source'], ['/versions','Songs outlive versions'])}`;
 P['/philosophy/versions'] = () => `<div class="crumbs">Philosophy</div><h1>Songs outlive versions</h1>
 <p class="lead">A newer AMPLE never rewrites your song behind your back.</p>
-<p>Every song says which AMPLE it was written for (<code>ample 1</code>). A newer AMPLE builds an older song as it was, and only changes the text when you ask it to, with a preview of what changes. A block that changed keeps its old behaviour for old songs.</p>
+<p>Every song says which AMPLE it was written for (<code>ample 2</code>). A newer AMPLE builds an older song as it was, and only changes the text when you ask it to,
+with a preview of what changes. A block that changed keeps its old behaviour for old songs.</p>
 ${pn(['/honest','Honest about the limits'], ['/assistant','An assistant, not the author'])}`;
 P['/philosophy/assistant'] = () => `<div class="crumbs">Philosophy</div><h1>An assistant, not the author</h1>
 <p class="lead">The assistant writes the same text you could write, and says when the language cannot do what you ask.</p>
@@ -92,7 +93,7 @@ const sec = (s) => s === 'guide' ? 'Learn' : s;
 
 P['/'] = () => `
 <div class="hero"><h1>Write music <em>as code.</em><br>Build it, hear it, change it, keep it.</h1>
-<p class="lead">AMPLE is a language for songs that you can read, version and reproduce. These docs have a guide for learning, a reference for every word of the language and a page for every block.</p>
+<p class="lead">AMPLE: Assisted Music Programming Language Experience.</p>
 <div class="cta"><a class="btn p" href="#/guide/first-song">Start with your first song</a><a class="btn" href="#/blocks">Browse the blocks</a></div></div>
 <div class="cards">
 <a class="card" href="#/guide/first-song"><i>🎵</i><h3>Learn</h3><p>Learn music from zero, and learn to make it in AMPLE, with sounds you can hear.</p></a>
@@ -114,7 +115,7 @@ ratios, frequencies and tuning count now. A parameter that only takes whole numb
 sound.</td></tr>
 <tr><td><a href="#/blocks/midi"><code>channels mono</code></a></td><td><code>midi</code> and <code>midi-render</code> keep the stereo of their
 parts; <code>channels mono</code> gives the old sum.</td></tr>
-<tr><td><a href="#/learn/ample/language/composition-line"><code>composition "x" { tempo 120  ample 1 … }</code></a></td><td>The settings of the
+<tr><td><a href="#/learn/ample/language/composition-line"><code>composition "x" { tempo 120  ample 2 … }</code></a></td><td>The settings of the
 composition line may come in any order.</td></tr>
 <tr><td><code>ample dap</code></td><td>Debug the build of a song with breakpoints and conditions; the Build Log says why a block was rendered
 again.</td></tr>
@@ -263,7 +264,12 @@ const noteName = (n) => ['C','C#','D','D#','E','F','F#','G','G#','A','A#','B'][n
 function sourceOf(t) {
   const NL = String.fromCharCode(10);
   const steps = t.chords.map((c, i) => '  ' + (1 + i * 2) + ':0:2:' + (t.root + c[0]) + ':50 ' + (1 + i * 2) + ':0:2:' + (t.root + c[1]) + ':44 ' + (1 + i * 2) + ':0:2:' + (t.root + c[2]) + ':44').join(NL);
-  return ['composition "' + t.name + '" { ample 1  tempo ' + t.bpm + '  master-seed 7 }', '', 'midi-clip chords at 1 for 8 {', '  bars 8', '  notes', steps, '}', '', 'synth voice at 1 for 8 {', '  wave ' + t.wave, '  attack 120 ms', '  release 900 ms', '  gain -16 dB', '  from chords.notes -> notes', '}', '', 'master master {', '  from voice.audio -> audio', '}'].join(NL);
+  return [
+    'composition "' + t.name + '" { ample 2  tempo ' + t.bpm + '  master-seed 7 }', '',
+    'midi-clip chords at 1 for 8 {', '  bars 8', '  notes', steps, '}', '',
+    'synth voice at 1 for 8 {', '  wave ' + (t.wave === 'sawtooth' ? 'saw' : t.wave), '  attack 120 ms', '  release 900 ms', '  gain -16 dB', '  from chords.notes -> notes', '}', '',
+    'master master {', '  from voice.audio -> audio', '}',
+  ].join(NL);
 }
 var ctx, master, analyser, soundOn = false;
 /* The music of the site is an AMPLE song per part of the site (THEMES in lib/amplet.js, rendered like the sound previews, all at 120 bpm),

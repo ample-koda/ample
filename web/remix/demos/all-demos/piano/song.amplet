@@ -1,4 +1,4 @@
-composition "piano" { ample 1  tempo 84  master-seed 10 }
+composition "piano" { ample 2  tempo 84  master-seed 10 }
 
 midi-clip chords at 1 for 8 {
   chords Am F C G Am F G E
@@ -27,5 +27,6 @@ mixer mix {
 }
 
 master out {
+  tail off
   from mix.audio -> audio
 }

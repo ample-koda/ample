@@ -73,7 +73,7 @@ Header: `<block type> <name> <class>@<version> [at <bar> for <bars> [as <name>] 
 | Duplicate block names | "Two blocks are called 'bass'." | yes |
 | `from` points to a missing block, output or input | "There is no block named 'chordz'. Did you mean 'chords'?" | yes |
 | Type mismatch between a connected output and input | "Type mismatch: x.vocal is audio but y.lyrics wants text." | yes |
-| An input with two sources, a block reading itself | "Input 'in2' of 'mixer' already has a source." | yes |
+| An input with two sources, a block reading itself | "Input 'audio2' of 'mixer' already has a source." | yes |
 | Cycles | "Cycle: a → b → a" | yes |
 | Unclosed block, bad header, bar numbers below 1 | "Block 'x' is not closed (missing '}')." | yes |
 | A block needs a plugin that is not installed | "Block 'x' needs the plugin 'timing', which is not installed (opt-in)." | no (warning) |

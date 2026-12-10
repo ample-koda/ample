@@ -53,6 +53,21 @@ public sealed class NotePipelineRoutesTests : IAsyncLifetime, IDisposable
         return await r.Content.ReadFromJsonAsync<JsonElement>(CancellationToken.None);
     }
 
+    // review 3 of #2021: the browser preview, the live chain, the Listen marks and the roll read a clip's notes from this route, so an ample 1 melody
+    // (docs/clientside-preview/demo/effects/bitcrusher.amplet) gives the notes the build plays: c4:1/8 is one beat there (the melody-lengths step)
+    [Theory]
+    [InlineData(1, "1")]
+    [InlineData(2, "0.5")]
+    public async Task A_melody_with_fractions_gives_the_notes_the_build_plays_in_its_version(int ample, string beats)
+    {
+        await File.WriteAllTextAsync(Path.Combine(folder, $"melody{ample}.amplet"),
+            $"composition \"m\" {{ ample {ample}  tempo 100  master-seed 1 }}\n\nmidi-clip phrase {{\n  melody C4:1/8 G4:1/8 E4:1/8 G4:1/8\n}}\n");
+        string text = (await Post("/api/midi/clip-notes", new { path = $"melody{ample}.amplet", block = "phrase" })).GetProperty("text").GetString()!;
+        string[] notes = text.Split(' ', StringSplitOptions.RemoveEmptyEntries);
+        Assert.Equal(4, notes.Length);
+        Assert.All(notes, n => Assert.Equal(beats, n.Split(':')[2]));
+    }
+
     [Fact]
     public async Task A_clip_with_a_pipeline_plays_the_notes_it_makes()
     {
@@ -77,6 +92,18 @@ public sealed class NotePipelineRoutesTests : IAsyncLifetime, IDisposable
         string read = (await Post("/api/midi/clip-notes", new { path = "song.amplet", block = "copy" })).GetProperty("text").GetString()!;     // the pipeline
         Assert.NotEmpty(played);
         Assert.Equal(played, read);
+    }
+
+    // a looping clip plays for the length the build gives it (its placement), not for a fixed 16 bars
+    [Fact]
+    public async Task A_looping_clip_gives_the_notes_of_its_effective_length()
+    {
+        string song = "composition \"demo\" { ample 1  tempo 100  master-seed 1 }\n\n" +
+            "midi-clip loopy at 1 for 6 {\n  melody \"c4:4\"\n  loop on\n}\n";
+        await File.WriteAllTextAsync(Path.Combine(folder, "song.amplet"), song);
+        JsonElement result = await Post("/api/midi/clip-notes", new { path = "song.amplet", block = "loopy" });
+        Assert.Equal(6, result.GetProperty("count").GetInt32());
+        Assert.Equal(6, result.GetProperty("bars").GetInt32());
     }
 
     // note-origin plan, step 3: with origins: true a clip whose notes are a chain says which source note each note comes from; without it nothing changes

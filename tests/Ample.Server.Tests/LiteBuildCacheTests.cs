@@ -47,7 +47,7 @@ public sealed class LiteBuildCacheTests : IDisposable
     {
         await Build(Song, "a.amplet");
         long onDisk = Directory.EnumerateFiles(Path.Combine(Cache, ".ample", "data"), "*", SearchOption.AllDirectories).Sum(p => new FileInfo(p).Length);
-        long counted = new LiteBuildCache(Cache, LiteLimits.Default).TotalBytes();
+        long counted = await new LiteBuildCache(Cache, LiteLimits.Default).TotalBytesAsync();
         Assert.True(onDisk > 0);
         Assert.True(counted >= onDisk * 9 / 10, $"counted {counted}, on disk {onDisk}");
     }
@@ -89,7 +89,7 @@ public sealed class LiteBuildCacheTests : IDisposable
             // the stop that was asked for
         }
 
-        long counted = new LiteBuildCache(Cache, LiteLimits.Default).TotalBytes();
+        long counted = await new LiteBuildCache(Cache, LiteLimits.Default).TotalBytesAsync();
         long onDisk = Directory.EnumerateFiles(Path.Combine(Cache, ".ample", "data"), "*", SearchOption.AllDirectories).Sum(p => new FileInfo(p).Length);
         Assert.True(counted > 0, "nothing was kept");
         Assert.True(onDisk > 0 && counted >= onDisk * 9 / 10, $"counted {counted}, on disk {onDisk}");
@@ -119,10 +119,10 @@ public sealed class LiteBuildCacheTests : IDisposable
     public async Task Entries_expire_fifteen_minutes_after_their_last_use()
     {
         await Build(Song, "a.amplet");
-        Assert.NotNull(new LiteBuildCache(Cache, LiteLimits.Default, () => DateTime.UtcNow.AddMinutes(14)).OpenForRead());
+        Assert.NotNull(await new LiteBuildCache(Cache, LiteLimits.Default, () => DateTime.UtcNow.AddMinutes(14)).OpenForReadAsync());
         LiteBuildCache late = new(Cache, LiteLimits.Default, () => DateTime.UtcNow.AddMinutes(16));
-        Assert.Null(late.OpenForRead());
-        Assert.Equal(0, late.TotalBytes());
+        Assert.Null(await late.OpenForReadAsync());
+        Assert.Equal(0, await late.TotalBytesAsync());
         (_, List<string> log) = await Build(Song, "a.amplet");
         Assert.DoesNotContain("s: cached.", log);
         // the same song again: the takes that were evicted and made again must be usable (their take ids are the same as before)
@@ -142,11 +142,11 @@ public sealed class LiteBuildCacheTests : IDisposable
             Takebank single = NewSource(out string folder);
             plans.Add(await Put(single, "take" + i, 400_000));
             Assert.Equal(1, await cache.StoreAsync(single, CancellationToken.None));
-            Assert.True(cache.TotalBytes() <= 1024 * 1024);
+            Assert.True(await cache.TotalBytesAsync() <= 1024 * 1024);
             clock = clock.AddMinutes(3);   // older than a build can last, so the older entries may go
         }
 
-        Takebank? read = cache.OpenForRead();
+        Takebank? read = await cache.OpenForReadAsync();
         Assert.NotNull(read);
         string[] kept = [.. read.ListTakes().Where(t => !t.Tombstoned).Select(t => t.PlanId)];
         Assert.Equal(2, kept.Length);   // three of 400 KB do not fit in 1 MB
@@ -167,11 +167,11 @@ public sealed class LiteBuildCacheTests : IDisposable
         await PutFixed(other, "y");
         await cache.StoreAsync(other, CancellationToken.None);
         clock = clock.AddMinutes(6);
-        Assert.NotNull(cache.OpenForRead());   // x is 16 minutes old and goes, y stays
+        Assert.NotNull(await cache.OpenForReadAsync());   // x is 16 minutes old and goes, y stays
         Takebank again = NewSource(out _);
         Assert.Equal(plan, await PutFixed(again, "x"));
         Assert.Equal(1, await cache.StoreAsync(again, CancellationToken.None));
-        Takebank? read = cache.OpenForRead();
+        Takebank? read = await cache.OpenForReadAsync();
         Assert.NotNull(read);
         Assert.NotNull(read.FindTakeForPlan(plan));
     }
@@ -183,7 +183,7 @@ public sealed class LiteBuildCacheTests : IDisposable
         await Put(bank, "big", 2 * 1024 * 1024);
         LiteBuildCache cache = new(Cache, LiteLimits.Default with { CacheTotalMegabytes = 1 });
         Assert.Equal(0, await cache.StoreAsync(bank, CancellationToken.None));
-        Assert.Equal(0, cache.TotalBytes());
+        Assert.Equal(0, await cache.TotalBytesAsync());
     }
 
     [Fact]
@@ -193,7 +193,7 @@ public sealed class LiteBuildCacheTests : IDisposable
         (LiteBuildResult result, List<string> log) = await Build(Song, "z.amplet");
         Assert.True(result.Ok);
         Assert.Contains("s: cached.", log);
-        Assert.True(new LiteBuildCache(Cache, LiteLimits.Default).TotalBytes() > 0);
+        Assert.True(await new LiteBuildCache(Cache, LiteLimits.Default).TotalBytesAsync() > 0);
     }
 
     [Fact]
@@ -232,7 +232,7 @@ public sealed class LiteBuildCacheTests : IDisposable
     {
         await Build(Song, "a.amplet");
         await File.WriteAllTextAsync(Path.Combine(Cache, "index.json"), "{\"entries\":[{\"plan\":\"../../x\",\"take\":\"sha256:ab\",\"used\":1,\"bytes\":1}]}");
-        Assert.Null(new LiteBuildCache(Cache, LiteLimits.Default).OpenForRead());
+        Assert.Null(await new LiteBuildCache(Cache, LiteLimits.Default).OpenForReadAsync());
         Assert.False(Directory.Exists(Cache));
     }
 

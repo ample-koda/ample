@@ -13,8 +13,6 @@
   </PropertyGroup>
   <ItemGroup>
     <InternalsVisibleTo Include="Ample.Cli.Tests" />
-    <!-- the catalog of the downloadable sample packs with the SHA-256 of every zip (made by tools/build-sample-pack-zips.mjs) -->
-    <EmbeddedResource Include="../../audio-packs/packs-index.json" LogicalName="audio-packs-index.json" />
     <!-- the Visual Studio project files that "ample vs init" writes into an AMPLE folder (one copy: the VSIX template) -->
     <EmbeddedResource Include="../../editors/visualstudio/Templates/Projects/Ample/Ample.ampleproj" LogicalName="vs-template/Ample.ampleproj" />
     <EmbeddedResource Include="../../editors/visualstudio/Templates/Projects/Ample/Ample.targets" LogicalName="vs-template/Ample.targets" />
@@ -25,5 +23,10 @@
     <ProjectReference Include="../Ample.Lsp/Ample.Lsp.csproj" />
     <ProjectReference Include="../Ample.Plugins/Ample.Plugins.csproj" />
     <ProjectReference Include="../Ample.Server/Ample.Server.csproj" />
+  </ItemGroup>
+  <ItemGroup>
+    <!-- Builds of long songs peak at several GB of uncollected garbage; level 5 halved the peak at 128 bars at no
+         measurable cost (plan/pulse/resource-accounting.md 6). The Studio uses the same value. -->
+    <RuntimeHostConfigurationOption Include="System.GC.ConserveMemory" Value="5" />
   </ItemGroup>
 </Project>

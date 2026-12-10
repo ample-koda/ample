@@ -1,4 +1,4 @@
-composition "audio-wet-dry" { ample 1  tempo 100  master-seed 7 }
+composition "audio-wet-dry" { ample 2  tempo 100  master-seed 7 }
 
 # A custom Audio component with a real subgraph: dry and wet branches mixed together, then a limiter after it.
 import "components/wet-dry.amplec"
@@ -20,5 +20,5 @@ koda.fx.wetDry blend {
 }
 
 limiter safety {
-  from blend.audio -> in
+  from blend.audio -> audio
 }

@@ -3,8 +3,8 @@
 <WixLocalization Culture="en-us" xmlns="http://wixtoolset.org/schemas/v4/wxl">
   <String Id="WelcomeDlgTitle" Value="Welcome to the AMPLE Setup Wizard" />
   <String Id="WelcomeDlgDescription" Value="The wizard installs the ample command and the studio for you only (no administrator rights needed). It does not start AMPLE, open a network port, set up a sign-in or install a service. AMPLE is beta: it works, and anything may still change, including the file formats, the sign-in and the server set-up." />
-  <String Id="AmpleCustomizeDlgText" Value="Choose the parts to install. Keep at least one studio: the web studio, the Windows studio (Stairway), or both." />
+  <String Id="AmpleCustomizeDlgText" Value="Choose the parts to install. Keep at least one studio: the web studio, AMPLE Serendipity (the Windows studio), or both." />
   <String Id="AmpleNeedStudio" Value="Choose at least one studio (Web studio or Windows studio) to go on." />
   <String Id="NeedOneStudio" Value="AMPLE needs at least one studio: install the feature Web, Native or both (for example ADDLOCAL=Program,Web)." />
-  <String Id="RuntimeMissingText" Value="The Windows studio (Stairway) needs the Microsoft .NET 9 Desktop Runtime (x64), which this computer does not have yet. Install it from https://dotnet.microsoft.com/download/dotnet/9.0, or run the AMPLE setup program (setup.exe), which can install it for you." />
+  <String Id="RuntimeMissingText" Value="AMPLE Serendipity (the Windows studio) needs the Microsoft .NET 9 Desktop Runtime (x64), which this computer does not have yet. Install it from https://dotnet.microsoft.com/download/dotnet/9.0, or run the AMPLE setup program (setup.exe), which can install it for you." />
 </WixLocalization>

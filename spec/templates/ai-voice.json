@@ -5,6 +5,12 @@
   "class": "live",
   "version": "1.0",
   "dynamic": true,
+  "pulse": {
+    "realtimeClass": [
+      "cannot"
+    ],
+    "note": "external AI: not a function of the song in a time budget; the newest compatible take plays"
+  },
   "plugin": "acestep",
   "description": "Sings the linked timed lyrics as isolated vocals only; it never intentionally asks ACE-Step for backing music.",
   "inputs": [
@@ -259,7 +265,7 @@
   "innerGraph": "voice",
   "status": "provisional",
   "since": "1.0",
-  "example": "# ACE voice synthesis stays on the configured server; this demo makes the vocal-only and local post-effect path explicit.\ncomposition \"AI voice hybrid preview\" { ample 1  tempo 96  master-seed 20261017 }\n\nsettings { acestep.backend server }\n\nlyrics words {\n  lang en\n  timing per-line\n  file lyrics/preview.lyr\n}\n\nmood-scene scene {\n  direction Intimate, warm, reassuring; a quiet close-mic lead that grows gently in the chorus.\n}\n\nmidi-clip melody {\n  melody c4:1:82 d4:1:78 e4:2:86 g4:2:90 a4:2:84\n  bars 8\n}\n\nai-voice vocal at 1 for 8 {\n  voice Warm intimate lead vocal, clear English diction, restrained phrasing and no backing music.\n  fit stretch\n  steps 50\n  guidance 7\n  shift 1\n  solver euler\n  lm_temperature 0.85\n  lm_cfg_scale 2\n  lm_top_p 0.9\n  lm_top_k 0\n  lm_seed 2026101703\n  seed 2026101704\n  from words.words -> lyrics\n  from melody.notes -> melody\n  from scene.style -> style\n}\n\nreverb local_space {\n  size 35 %\n  mix 18 %\n  from vocal.vocal -> audio\n}\n\nmaster output {\n  from local_space.audio -> audio\n}\n",
+  "example": "# ACE voice synthesis stays on the configured server; this demo makes the vocal-only and local post-effect path explicit.\ncomposition \"AI voice hybrid preview\" { ample 2  tempo 96  master-seed 20261017 }\n\nsettings { acestep.backend server }\n\nlyrics words {\n  lang en\n  timing per-line\n  file lyrics/preview.lyr\n}\n\nmood-scene scene {\n  direction \"Intimate, warm, reassuring; a quiet close-mic lead that grows gently in the chorus.\"\n}\n\nmidi-clip melody {\n  melody c4:1:82 d4:1:78 e4:2:86 g4:2:90 a4:2:84\n  bars 8\n}\n\nai-voice vocal at 1 for 8 {\n  voice Warm intimate lead vocal, clear English diction, restrained phrasing and no backing music.\n  fit stretch\n  steps 50\n  guidance 7\n  shift 1\n  solver euler\n  lm_temperature 0.85\n  lm_cfg_scale 2\n  lm_top_p 0.9\n  lm_top_k 0\n  lm_seed 2026101703\n  seed 2026101704\n  from words.words -> lyrics\n  from melody.notes -> melody\n  from scene.style -> style\n}\n\nreverb local_space {\n  size 35 %\n  mix 18 %\n  from vocal.vocal -> audio\n}\n\nmaster output {\n  tail off\n  from local_space.audio -> audio\n}\n",
   "needs": [
     "Timed lyrics linked to the lyrics input.",
     "The ACE-Step plugin; optionally a voice sample (parameter voice_sample)."

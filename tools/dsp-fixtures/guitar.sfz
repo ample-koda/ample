@@ -1,0 +1,7 @@
+// A small SFZ file for the sampler conformance vectors (web/lib/dsp-references.mjs): a looped region, a round robin pair, an include and a release region.
+#define $C4 60
+<group> pitch_keycenter=$C4
+<region> sample=guitar-c4.wav lokey=0 hikey=62 loop_mode=loop_sustain loop_start=3000 loop_end=9000 loop_crossfade=0.002 pan=-40
+<region> sample=guitar-c4.wav lokey=63 hikey=127 pitch_keycenter=64 tune=20 volume=-3 seq_length=2 seq_position=1 pan=30
+<region> sample=guitar-c4.wav lokey=63 hikey=127 pitch_keycenter=64 tune=-30 seq_length=2 seq_position=2
+#include "extra.sfz"

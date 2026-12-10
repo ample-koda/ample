@@ -9,7 +9,7 @@ const STEP = 1.1220184543019634355910389464;
 /** The Q15 gain of a level in dB, -60..+48 (GainFromCentiDb). */
 export const gainQ15Wide = (db) => Math.round(32768 * STEP ** Math.max(-60, Math.min(48, db)));
 
-const FADE = /^(fadein|fadeout)\((.*)\)$/s, POSITION = /^(\d{1,6})(?:\.(\d{1,6}))?\s*(s)?$/;
+const FADE = /^(fadein|fadeout)\((.*)\)$/s, POSITION = /^(\d{1,6})(?:\.(\d{1,6}))?\s*(?:(s)|bars?)?$/;
 const micro = (text) => { const m = POSITION.exec(text.trim()); return m ? { value: BigInt(m[1]) * 1000000n + BigInt((m[2] || '').padEnd(6, '0')), seconds: Boolean(m[3]) } : null; };
 
 /** The fade of a text as { fadeIn, start, span (samples), shape }, or null when it is not a fade the server reads. */
@@ -61,4 +61,48 @@ export function automationFocus(text, samplesPerBar, rate) {
   if (!points) return 0;
   const index = points.findIndex((p, i) => i + 1 < points.length && points[i + 1].value !== p.value);
   return index < 0 ? 0 : points[index].sample;
+}
+
+const FULL = 10000;
+let nectarTable = null;
+/** The Q15 gain of a fader knob in hundredths of a percent (0..10000), linear or nectar ((11^x - 1) / 10), as Fader.Gain. */
+export function faderQ15(knob, nectar) {
+  const k = Math.max(0, Math.min(FULL, knob));
+  if (!nectar) return Math.floor((k * 32768 + FULL / 2) / FULL);
+  if (!nectarTable) {
+    nectarTable = new Int32Array(FULL + 1);
+    const ln11 = Math.log(11);
+    for (let i = 0; i <= FULL; i++) { const v = 32768 * (Math.exp(ln11 * i / FULL) - 1) / 10; nectarTable[i] = Math.sign(v) * Math.round(Math.abs(v)); }
+  }
+  return nectarTable[k];
+}
+
+/**
+ * The fader of a volume block (twin of Fader.cs): null when it is not written or sits at 100 %, a Q15 number when fixed, or a function of the sample of the take
+ * (Q15) when it moves: the knob in a straight line between the points in knob space (hundredths of a percent, truncated), the curve after. A fade is refused.
+ */
+export function faderGain(text, curve, samplesPerBar, rate, firstBar = 1) {
+  // the points of a control or an expression (clientside-control-curves.mjs, whole percents), as ControlBinding.Points with scale 100
+  const steered = Array.isArray(text), t = steered ? '' : String(text ?? '').trim().replace(/^"|"$/g, '').trim(), nectar = String(curve ?? '').trim() === 'nectar';
+  if (steered && !text.length) return null;
+  if (!steered && !t) return null;
+  if (FADE.test(t)) throw new Error(`The fader '${t}' is a knob: write a percent or auto(bar:percent, ...), not a fade.`);
+  if (!steered && !/^(auto|lfo|env)\(/.test(t)) {
+    const m = /^[+-]?\d*(?:\.\d*)?/.exec(t), n = m && /\d/.test(m[0]) ? Number(m[0]) : NaN;
+    const knob = Number.isFinite(n) && Math.abs(n) < 1e6 ? Math.max(0, Math.min(FULL, Math.sign(n) * Math.round(Math.abs(n) * 100 + 1e-7))) : FULL;
+    return knob === FULL ? null : faderQ15(knob, nectar);
+  }
+  const points = steered ? text : panPoints(t.replaceAll('%', ''), samplesPerBar, rate, true);
+  if (!points) throw new Error(`The fader '${t}' must look like auto(1:100, 5:37.5).`);
+  const samples = points.map((p) => p.sample), knobs = points.map((p) => Math.max(0, Math.min(FULL, Math.round(p.value * 100))));
+  const origin = (Math.max(1, firstBar) - 1) * samplesPerBar;
+  let segment = 0;
+  return (i) => {
+    const absolute = origin + i;
+    if (segment > 0 && absolute < samples[segment]) segment = 0;
+    while (segment + 1 < samples.length && absolute >= samples[segment + 1]) segment++;
+    if (absolute < samples[0] || segment + 1 >= samples.length) return faderQ15(absolute < samples[0] ? knobs[0] : knobs[knobs.length - 1], nectar);
+    const from = samples[segment], to = samples[segment + 1];
+    return faderQ15(knobs[segment] + Math.trunc((knobs[segment + 1] - knobs[segment]) * (absolute - from) / Math.max(1, to - from)), nectar);
+  };
 }

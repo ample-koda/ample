@@ -68,6 +68,17 @@ button:disabled, .button[aria-disabled="true"] { opacity: .45; cursor: default; 
 .lite-tip-error { border-left: 3px solid #f07178; }
 .lite-tip-warning { border-left: 3px solid #f5c542; }
 .lite-tip-live { pointer-events: auto; }
+/* the details of a value (web/app/value-details.js): a title, label and value rows, Play and Loop */
+.lite-tip-grown { max-width: 440px; padding: 9px 12px; white-space: normal; }
+.lite-tip .vh-title { margin: 0 0 7px; padding-block: .1em; font-size: 13.5px; font-weight: 600; line-height: 1.35; }
+.lite-tip .vh-rows { display: grid; grid-template-columns: auto 1fr; gap: 3px 14px; line-height: 1.45; }
+.lite-tip .vh-label { color: var(--dim, #8d97c4); }
+.lite-tip .vh-value { overflow-wrap: anywhere; }
+.lite-tip .vh-buttons { display: flex; gap: 6px; margin-top: 10px; }
+.lite-tip .vh-buttons button { padding: 3px 11px; font: inherit; line-height: 1.4; color: var(--text); background: var(--panel);
+  border: 1px solid var(--line-strong); border-radius: var(--r-s); cursor: pointer; }
+.lite-tip .vh-buttons button[aria-pressed="true"] { background: var(--accent-soft, #1d3a5c); }
+.lite-tip .vh-buttons button[aria-disabled="true"] { opacity: .5; cursor: default; }
 .lite-tip-fix { display: block; margin-top: 7px; padding: 3px 9px; font: inherit; font-weight: 600; color: var(--text); background: var(--accent-soft,
   rgba(79, 168, 255, .18)); border: 1px solid var(--accent, #4fa8ff); border-radius: var(--r-s); cursor: pointer; }
 .lite-tip-fix:hover { background: var(--accent, #4fa8ff); color: #05070c; }
@@ -123,57 +134,26 @@ dialog input[type="text"] { width: 100%; box-sizing: border-box; }
 #lite-toasts div { background: var(--panel2); border: 1px solid var(--line-strong); border-left: 4px solid var(--acc); padding: 8px 12px; border-radius: var(--r-s); box-shadow: var(--shadow-2); }
 #lite-toasts div.error { border-left-color: #f07178; }
 
-/* A phone: the page scrolls as a whole, the editor gets a real height, and Build & play floats at the bottom right where a thumb reaches it. */
-@media (max-width: 760px) {
-  html, body { height: auto; }
-  body { display: block; font-size: 15px; }
-  body { padding-bottom: 84px; }
-  #lite-bar { gap: 6px; padding: 6px 8px; }
-  .lite-brand { order: 1; font-size: 15px; }
-  .lite-project { order: 3; flex: 1 1 calc(100% - 110px); min-width: 0; }
-  .lite-project select { width: 100%; }
-  #lite-build { position: fixed; right: 12px; bottom: 12px; z-index: 6; padding: 14px 22px; font-size: 17px; border-radius: 28px; box-shadow: 0 4px 16px rgba(0, 0, 0, .55); }
-  #lite-cancel { position: fixed; left: 12px; bottom: 12px; z-index: 6; padding: 14px 20px; font-size: 16px; border-radius: 28px; background: var(--panel2); box-shadow: 0 4px 16px rgba(0, 0, 0, .55); }
-  /* the bar reads in rows: the name with Export at its right; the project with New project; then Demos, Share, Stop and last Reset */
-  /* the buttons of the hamburger menu (Export as, New project, Share, Reset workspace) are not in the bar; the menu presses them */
-  #lite-export-btn, #lite-new-project, #lite-share, #lite-reset { display: none !important; }
-  #lite-export-wrap { order: 2; margin: 0; }
-  #lite-export-wrap .lite-export-menu { position: fixed; top: 54px; right: 8px; }
-  #lite-menu-wrap.lite-phone-only { display: inline-flex !important; order: 2; margin-left: auto; }
-  #lite-menu-btn { width: 44px; padding: 0; display: inline-flex; align-items: center; justify-content: center; }
-  #lite-menu { position: fixed; top: 54px; right: 8px; }
-  #lite-menu [role=menuitem] { min-height: 46px; font-size: 15px; }
-  /* Demos is the call to action beside the name */
-  #lite-demos-btn { order: 1; padding: 6px 16px; border-radius: 20px; border-color: var(--acc); color: var(--acc); font-weight: 600; background: color-mix(in srgb, var(--acc) 14%, transparent); box-shadow: 0 0 0 1px color-mix(in srgb, var(--acc) 30%, transparent) inset; }
-  #lite-bar button, #lite-bar select { min-height: 40px; }
-  #lite-stop { order: 7; padding: 6px 12px; font-size: 13px; }
+/* A phone, upright or on its side: the page does not scroll, the editor takes the room that is left and scrolls on its own (studio.css lays out the bars),
+   and the file browser opens as a screen of its own. */
+@media (max-width: 760px), (min-width: 761px) and (max-height: 500px) {
+  body { font-size: 15px; }
   .lite-export-menu { min-width: min(260px, calc(100vw - 24px)); }
-  #lite-bar .lite-gap { display: none; }
-  #lite-status { order: 9; flex: 1 1 100%; min-width: 0; text-align: left; font-size: 12px; }
-  #lite-notice { order: 10; }
-  /* the round suggestions button sits at the top right of the text: Build and play floats over the bottom right */
+  /* the round suggestions button sits at the top right of the text */
   .lite-suggest { top: 10px; bottom: auto; }
   #lite-status:empty { display: none; }
-  #lite-main { display: block; }
-  #lite-files { max-height: none; border-right: 0; border-bottom: 1px solid var(--line); }
-  #lite-files #lite-tree { display: none; }
+  #lite-main { display: flex; flex-direction: column; }
+  #lite-files { display: none; }
   body.lite-files-open #lite-files { position: fixed; inset: 10px; z-index: 30; display: flex; flex-direction: column; border: 1px solid var(--line); border-radius: 14px; background: var(--panel); box-shadow: 0 0 0 100vmax rgba(0, 0, 0, .6); overflow: hidden; }
   body.lite-files-open #lite-files #lite-tree { display: block; flex: 1; min-height: 0; overflow: auto; padding: 4px 6px 12px; }
   body.lite-files-open #lite-files .lite-row { padding-top: 11px; padding-bottom: 11px; font-size: 16px; }
   body.lite-files-open #lite-usage { display: block; padding: 0 12px 8px; }
   body.lite-files-open #lite-files-close { margin: 4px 8px 8px; padding: 10px; font-size: 15px; }
+  .lite-files-bar button, .lite-files-bar .button { min-width: 44px; min-height: 44px; }
   #lite-usage { display: none; }
-  #lite-work { display: block; }
-  #lite-filebar { flex-wrap: wrap; gap: 6px; }
-  #lite-filename { flex: 1 1 100%; font-weight: 600; overflow-wrap: anywhere; }
-  #lite-filebar button { padding: 5px 9px; font-size: 13px; white-space: nowrap; }
-  #lite-filebar .lite-gap { display: none; }
-  #lite-editor { height: 58vh; min-height: 300px; flex: none; }
-  #lite-foot { display: block; }
-  #lite-foot section { max-height: 24vh; }
-  #lite-output-pane { max-height: none; }
-  #lite-output { width: 100%; }
-}
+  #lite-work { flex: 1 1 auto; min-height: 0; }
+  #lite-editor { flex: 1 1 auto; min-height: 0; }
+  }
 
 /* the window of a shared link */
 #lite-tour { width: min(560px, 94vw); }
@@ -327,7 +307,10 @@ label.lite-icon { cursor: pointer; box-sizing: border-box; }
 
 /* the controls that only a phone needs (the file browser opens as a screen of its own there) */
 .lite-phone-only { display: none !important; }
-@media (max-width: 760px) { #lite-files-toggle.lite-phone-only { display: inline-flex !important; } body.lite-files-open #lite-files-close.lite-phone-only { display: block !important; } }
+@media (max-width: 760px), (min-width: 761px) and (max-height: 500px) {
+  #lite-files-toggle.lite-phone-only { display: inline-flex !important; }
+  body.lite-files-open #lite-files-close.lite-phone-only { display: block !important; }
+}
 
 .lite-suggest { position: absolute; right: 14px; bottom: 12px; z-index: 5; width: 36px; height: 36px; display: inline-flex; align-items: center; justify-content: center; padding: 0; border-radius: 50%; border: 1px solid var(--line); background: var(--panel2); color: var(--dim); cursor: pointer; opacity: .85; }
 .lite-suggest[hidden] { display: none; }
@@ -346,3 +329,32 @@ label.lite-icon { cursor: pointer; box-sizing: border-box; }
 .lite-songlog-head { color: var(--dim); white-space: nowrap; } .lite-songlog-row.warning .lite-songlog-head, .lite-songlog-row.budget .lite-songlog-head { color: #f5c542; }
 .lite-songlog-text { overflow-wrap: anywhere; } .lite-songlog-more { grid-column: 2; white-space: pre-wrap; color: var(--dim); }
 @media (max-width: 700px) { .lite-songlog-row { grid-template-columns: 1fr; gap: 0; } .lite-songlog-more { grid-column: 1; } }
+/* the card of a block type (lite-block-tip.mjs): head first, parameters and the rest of the description when it grows */
+.lite-tip-card { max-width: 420px; padding: 0; white-space: normal; line-height: 1.45; }
+.lite-tip-card.lite-tip-grown { max-width: 440px; padding: 0; }
+.lite-tip-card .lbt-top { display: flex; align-items: baseline; gap: 8px; padding: 9px 12px 4px; }
+.lite-tip-card .lbt-title { font-weight: 650; font-size: 13.5px; line-height: 1.35; padding-block: .1em; }
+.lite-tip-card .lbt-id { font: 11.5px/1.4 ui-monospace, Consolas, monospace; color: var(--dim); }
+.lite-tip-card .lbt-badge { margin-left: auto; padding: 1px 8px; border-radius: 99px; font-size: 11px; line-height: 1.4; white-space: nowrap;
+  background: color-mix(in srgb, var(--acc) 22%, transparent); color: var(--text); }
+.lite-tip-card .lbt-summary { margin: 0; padding: 0 12px 8px; color: var(--dim); }
+.lite-tip-card .lbt-rows { display: grid; grid-template-columns: auto 1fr; gap: 4px 10px; align-items: center; padding: 7px 12px 9px; border-top: 1px solid var(--line); }
+.lite-tip-card .lbt-label { color: var(--dim); font-size: 11.5px; }
+.lite-tip-card .lbt-chips { display: flex; flex-wrap: wrap; gap: 4px; }
+.lite-tip-card .lbt-chip { padding: 0 6px; border-radius: 5px; border: 1px solid var(--line-strong); background: var(--panel);
+  font: 11.5px/1.5 ui-monospace, Consolas, monospace; }
+.lite-tip-card .lbt-midi { color: #8be9fd; }
+.lite-tip-card .lbt-audio { color: #50fa7b; }
+.lite-tip-card .lbt-control, .lite-tip-card .lbt-other { color: #ffb86c; }
+.lite-tip-card .lbt-params { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 1px 18px; padding: 7px 12px 8px; border-top: 1px solid var(--line);
+  font: 11.5px/1.5 ui-monospace, Consolas, monospace; }
+.lite-tip-card .lbt-param { display: flex; justify-content: space-between; gap: 8px; min-width: 0; }
+.lite-tip-card .lbt-pname { color: var(--dim); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.lite-tip-card .lbt-pvalue { white-space: nowrap; flex: 0 0 auto; }
+.lite-tip-card .lbt-pname { flex: 1 1 auto; min-width: 0; }
+.lite-tip-card .lbt-set .lbt-pname, .lite-tip-card .lbt-set .lbt-pvalue { color: var(--text); }
+.lite-tip-card .lbt-set .lbt-pvalue::after { content: " \25CF"; color: var(--acc); }
+.lite-tip-card .lbt-more { display: block; margin: 0 0 6px 8px; padding: 1px 4px; border: 0; border-radius: 4px; background: none; color: var(--acc);
+  font: inherit; font-size: 11.5px; line-height: 1.45; cursor: pointer; }
+.lite-tip-card .lbt-more:hover { text-decoration: underline; }
+.lite-tip-card .lbt-rest { margin: 0; padding: 7px 12px 9px; border-top: 1px solid var(--line); color: var(--dim); font-size: 11.5px; }

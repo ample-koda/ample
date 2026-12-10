@@ -1,0 +1,61 @@
+composition "modal" { ample 2  tempo 84  master-seed 4410 }
+
+# The modal block: Elements of Mutable Instruments (Emilie Gillet, MIT), a modal physical model played by notes.
+# Bells struck with a soft mallet over a bowed string pad, both with the reverb of the module (space).
+# The note is the pitch, the velocity how hard it is struck, the length of the note how long the bow or the breath goes on.
+# Try model string or ominous on the bells, more brightness, or bow on the pad; in the piano roll each note plays live.
+
+midi-clip tune at 1 for 8 {
+  melody "e5:1:70 g5:0.5:58 a5:0.5:62 b5:2:76 a5:1:60 g5:1:56 e5:2:66 d5:1:58 e5:0.5:52 g5:0.5:60 a5:2:72 g5:1:58 e5:1:54 d5:4:62 e5:1:70 g5:0.5:58 a5:0.5:62 b5:2:78 d6:1:84 b5:1:70 a5:2:66 g5:1:60 a5:1:56 e5:4:64"
+  bars 8
+}
+
+midi-clip pad at 1 for 8 {
+  chords Em C G D Em C Am Em
+}
+
+modal bells at 1 for 8 {
+  model modal
+  voices 4
+  strike 90 %
+  mallet 35 %
+  geometry 30 %
+  brightness 62 %
+  damping 35 %
+  space 75 %
+  gain -14 dB
+  from tune.notes -> notes
+}
+
+modal strings at 1 for 8 {
+  model strings
+  voices 3
+  bow 55 %
+  strike 0 %
+  brightness 40 %
+  damping 60 %
+  position 20 %
+  space 90 %
+  low-cut 60 Hz
+  gain -20 dB
+  from pad.notes -> notes
+}
+
+mixer mix {
+  from bells.audio -> audio1
+  from strings.audio -> audio2
+}
+
+normalize level {
+  mode loudness
+  loudness -16
+  limit on
+  peak -2.5
+  from mix.audio -> audio
+}
+
+master out {
+  limiter -2 dB
+  tail off
+  from level.audio -> audio
+}

@@ -8,7 +8,7 @@ const templates = new Map(readdirSync(new URL('../../../spec/templates/', import
 
 test('every parameter named in the live table is a real parameter of that block', () => {
   for (const [type, entry] of Object.entries(LIVE_PARAMETERS)) {
-    const known = templates.get(type);
+    const known = templates.get(type.split(' ')[0]);
     assert.ok(known, `${type} is a template`);
     for (const name of [...(entry.param || []), ...(Array.isArray(entry.rebuild) ? entry.rebuild : [])]) assert.ok(known.has(name), `${type}.${name} exists in the template`);
   }

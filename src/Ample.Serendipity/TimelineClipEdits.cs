@@ -1,0 +1,73 @@
+using System.Globalization;
+using Ample.Language;
+
+namespace Ample.Serendipity;
+
+/// <summary>
+/// Splitting and copying a clip of the arrangement (plan/native-studio-gaps.md C5). As <see cref="TimelineEdits"/>, only the placement in the header of the block changes:
+/// a split shortens the part and writes a new part right after it (<c>at 1 for 8</c> becomes <c>at 1 for 3, 4 for 5</c>), a copy writes a new part of the same length right after
+/// the clip. The name of a part (<c>as verse</c>) stays with the first piece of a split and is not copied. Each is one text change, so it is one undo step and one Redux edit.
+/// </summary>
+public static class TimelineClipEdits
+{
+    /// <summary>Splits part <paramref name="partIndex"/> of a block at a bar: the part ends before that bar and a new part starts there.</summary>
+    /// <param name="doc">The parsed song.</param>
+    /// <param name="text">The song text.</param>
+    /// <param name="block">The block.</param>
+    /// <param name="partIndex">The part (0-based).</param>
+    /// <param name="bar">The first bar of the second piece; it must lie inside the part, after its first bar.</param>
+    /// <returns>The new text, or why it was refused.</returns>
+    public static (string? Text, string? Error) Split(AmpleDocument doc, string text, string block, int partIndex, int bar)
+    {
+        if (Find(doc, block, partIndex) is not { } found) return (null, Missing(doc, block, partIndex));
+        (BlockNode b, Part part, (int AtStart, int AtEnd, int LenStart, int LenEnd, int End) range, string raw) = found;
+        int end = part.At + part.Length;   // the bar after the part
+        if (bar <= part.At || bar >= end) return (null, $"A split goes at a bar inside the clip, after its first bar (bars {part.At + 1} to {end - 1}).");
+        string first = (bar - part.At).ToString(CultureInfo.InvariantCulture);
+        string second = ", " + bar.ToString(CultureInfo.InvariantCulture) + " for " + (end - bar).ToString(CultureInfo.InvariantCulture);
+        // the length of the first piece replaces the length of the part (also an auto length: the piece has a fixed length now), the second piece follows the part
+        List<TextEdit> edits =
+        [
+            new(b.Line + 1, range.LenStart + 1, b.Line + 1, range.LenEnd + 1, first),
+            new(b.Line + 1, range.End + 1, b.Line + 1, range.End + 1, second),
+        ];
+        return (Edits.Apply(text, edits), null);
+    }
+
+    /// <summary>Copies part <paramref name="partIndex"/> of a block to the bars right after it (the same length, no name).</summary>
+    /// <param name="doc">The parsed song.</param>
+    /// <param name="text">The song text.</param>
+    /// <param name="block">The block.</param>
+    /// <param name="partIndex">The part (0-based).</param>
+    /// <returns>The new text, or why it was refused.</returns>
+    public static (string? Text, string? Error) CopyAfter(AmpleDocument doc, string text, string block, int partIndex)
+    {
+        if (Find(doc, block, partIndex) is not { } found) return (null, Missing(doc, block, partIndex));
+        (BlockNode b, Part part, (int AtStart, int AtEnd, int LenStart, int LenEnd, int End) range, string _) = found;
+        int at = part.At + part.Length;
+        if ((long)at + part.Length - 1 > TimelineEdits.MaxBar) return (null, $"The copy would end after bar {TimelineEdits.MaxBar}.");
+        Part? hit = b.Parts.Where((p, i) => i != partIndex && p.At < at + part.Length && at < p.At + p.Length).FirstOrDefault();
+        if (hit is not null) return (null, $"The copy would lie over the clip at bar {hit.At} of \"{block}\": move that clip first.");
+        string copy = ", " + at.ToString(CultureInfo.InvariantCulture) + " for " + part.Length.ToString(CultureInfo.InvariantCulture);
+        return (Edits.Apply(text, [new TextEdit(b.Line + 1, range.End + 1, b.Line + 1, range.End + 1, copy)]), null);
+    }
+
+    private static (BlockNode Block, Part Part, (int AtStart, int AtEnd, int LenStart, int LenEnd, int End) Range, string Raw)? Find(AmpleDocument doc, string block, int partIndex)
+    {
+        ArgumentNullException.ThrowIfNull(doc);
+        BlockNode? b = doc.Blocks.FirstOrDefault(x => string.Equals(x.Name, block, StringComparison.Ordinal));
+        if (b is null || partIndex < 0 || partIndex >= b.Parts.Count || b.Line < 0 || b.Line >= doc.Lines.Count) return null;
+        string raw = doc.Lines[b.Line];
+        List<(int AtStart, int AtEnd, int LenStart, int LenEnd, int End)>? ranges = TimelineEdits.FindPartRanges(raw);
+        if (ranges is null || ranges.Count != b.Parts.Count) return null;
+        return (b, b.Parts[partIndex], ranges[partIndex], raw);
+    }
+
+    private static string Missing(AmpleDocument doc, string block, int partIndex)
+    {
+        BlockNode? b = doc.Blocks.FirstOrDefault(x => string.Equals(x.Name, block, StringComparison.Ordinal));
+        if (b is null) return $"There is no block named \"{block}\".";
+        if (partIndex < 0 || partIndex >= b.Parts.Count) return $"Block \"{block}\" has no part {partIndex + 1}.";
+        return $"The placement of block \"{block}\" could not be read from its header; edit it in the source.";
+    }
+}

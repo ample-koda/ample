@@ -25,6 +25,11 @@ source_revision="${GITHUB_SHA:-unknown}"
 cd "$repository_root"
 dotnet restore "$solution"
 dotnet build "$solution" --no-restore -warnaserror -p:SourceRevisionId="$source_revision"
+# Serendipity (the native Studio) is not in the solution, so the build above never compiled it: build it with warnings as errors too (Experimental, so Perform and Pulse
+# are compiled; EnableWindowsTargeting lets Linux build the Windows project). Serendipity only and incremental: a few seconds when nothing changed.
+if [[ -f "$repository_root/src/Ample.Serendipity/Ample.Serendipity.csproj" ]]; then
+  dotnet build "$repository_root/src/Ample.Serendipity/Ample.Serendipity.csproj" -warnaserror -p:Experimental=true -p:EnableWindowsTargeting=true -p:SourceRevisionId="$source_revision"
+fi
 if [[ "$skip_tests" -eq 1 ]]; then
   echo 'Test projects skipped (--skip-tests).'
 elif [[ "$full" -eq 1 ]]; then
@@ -45,15 +50,24 @@ node --test ${node_isolation[@]+"${node_isolation[@]}"} "$repository_root/tools/
 node --test ${node_isolation[@]+"${node_isolation[@]}"} "$repository_root/tools/issue-sync/sync.test.mjs"
 node --test ${node_isolation[@]+"${node_isolation[@]}"} "$repository_root/faer/server.test.mjs" "$repository_root/faer/gpu-manager.test.mjs"
 node "$repository_root/tools/validate-spec.mjs"
+node "$repository_root/tools/spec-marker.mjs" --check
 # the patterns that caused security findings (plan/security-findings.md): the tool is in the repository, a public tree gets it with the fixes
 if [[ -f "$repository_root/tools/check-security-patterns.mjs" ]]; then
   node --test ${node_isolation[@]+"${node_isolation[@]}"} "$repository_root/tools/check-security-patterns.test.mjs"
   node "$repository_root/tools/check-security-patterns.mjs"
 fi
+# a deepEqual of two takes prints a diff of the whole array when it fails (one run grew to 9 GB): web tests use sameSamples
+if [[ -f "$repository_root/tools/check-sample-asserts.mjs" ]]; then
+  node --test ${node_isolation[@]+"${node_isolation[@]}"} "$repository_root/tools/check-sample-asserts.test.mjs"
+  node "$repository_root/tools/check-sample-asserts.mjs"
+fi
 node "$repository_root/tools/gen-prng-vectors.mjs" --check
+node "$repository_root/tools/gen-drum-kits.mjs" --check
+node "$repository_root/tools/gen-effect-sections.mjs" --check
 node --test ${node_isolation[@]+"${node_isolation[@]}"} "$repository_root/web/lib/test/stable-rng.test.mjs" "$repository_root/web/lib/test/geometry.test.mjs" "$repository_root/web/lib/test/history.test.mjs" "$repository_root/web/lib/test/lyrics.test.mjs" "$repository_root/web/lib/test/pluginui.test.mjs" "$repository_root/web/lib/test/stepseq.test.mjs" "$repository_root/web/lib/test/numfield.test.mjs"
 
 node "$repository_root/tools/gen-editor-assets.mjs" --check
+if [ -f "$repository_root/tools/guide/build.mjs" ]; then node "$repository_root/tools/guide/build.mjs" --check; fi
 if [[ -d "$repository_root/node_modules/vscode-textmate" ]]; then
   node --test ${node_isolation[@]+"${node_isolation[@]}"} "$repository_root/editors/vscode/test/grammar.test.mjs"
 elif [[ "$full" -eq 1 ]]; then
@@ -74,7 +88,7 @@ else
 fi
 
 if [[ -f "$repository_root/spec/.docs-check-enabled" ]]; then
-  dotnet run --project "$repository_root/src/Ample.Cli/Ample.Cli.csproj" --no-build -- docs check
+  dotnet run --project "$repository_root/src/Ample.Cli/Ample.Cli.csproj" --no-build -- docs check --app "$repository_root"
 else
   echo 'AMPLE docs check is not available until chunk 12.'
 fi

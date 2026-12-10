@@ -1,3 +1,5 @@
+import { roundEven } from './fixed-math.mjs';
+import { secondsOf } from './loop-place.mjs';
 export function ambienceWorkingSetBytes(inputFrames, outputFrames, channels, offset) {
   return (inputFrames * channels * 4) + (Math.max(0, offset) + outputFrames) * channels * 8 + (outputFrames * channels * 4);
 }
@@ -7,8 +9,8 @@ export function processAmbienceBuffer(inputChannels, params, seedValue, sampleRa
   const channels = inputChannels.length, frames = outputFrames, outputs = Array.from({ length: channels }, () => new Float32Array(frames));
   if (String(params.enabled ?? 'on') === 'off' || frames === 0) return outputs;
   const rate = Math.trunc(sampleRate), inputLength = inputChannels[0].length;
-  const from = Math.min(inputLength, Math.round(Math.max(0, value(params.start, 0)) * rate));
-  const requestedEnd = value(params.end, 0), to = requestedEnd > 0 ? Math.min(inputLength, Math.round(requestedEnd * rate)) : inputLength;
+  const from = Math.min(inputLength, roundEven((secondsOf(params.start) ?? 0) * rate));
+  const requestedEnd = secondsOf(params.end) ?? 0, to = requestedEnd > 0 ? Math.min(inputLength, roundEven(requestedEnd * rate)) : inputLength;
   const available = to - from;
   if (available < 256) throw new Error('The ambience source needs at least 256 samples after cropping.');
   const fade = clamp(Math.trunc(value(params.crossfade, 3) * rate), 64, Math.floor(available / 3));
@@ -45,7 +47,7 @@ export function processAmbienceBuffer(inputChannels, params, seedValue, sampleRa
     if ((frame & 0x3FFF) === 0) signal?.throwIfAborted();
     for (let channel = 0; channel < channels; channel++) {
       const sample = clamp(roundEven(accumulators[channel][outputStart + frame]), -32768, 32767);
-      outputs[channel][visibleOffset + frame] = sample < 0 ? sample / 32768 : sample / 32767;
+      outputs[channel][visibleOffset + frame] = sample / 32768;
     }
   }
   return outputs;
@@ -68,7 +70,11 @@ export async function processAmbienceChannels(inputChannels, params, seed, sampl
   } finally { signal?.removeEventListener('abort', abort); worker.terminate(); }
 }
 
-const value = (input, fallback) => { const parsed = Number.parseFloat(String(input ?? '').trim()); return Number.isFinite(parsed) ? parsed : fallback; };
+// Num of ExtraAmbience: quotes off, the leading digits, points and minus signs as a number, else the default
+const value = (input, fallback) => {
+  const number = /^[\d.-]*/.exec(String(input ?? '').trim().replace(/^"+|"+$/g, ''))[0];
+  return /^-?(\d+\.?\d*|\.\d+)$/.test(number) ? Number(number) : fallback;
+};
 const clamp = (input, minimum, maximum) => Math.max(minimum, Math.min(maximum, input));
-const pcm = (input) => Math.round(clamp(input * (input < 0 ? 32768 : 32767), -32768, 32767));
-const roundEven = (input) => { const floor = Math.floor(input), fraction = input - floor; return fraction === .5 ? floor % 2 === 0 ? floor : floor + 1 : Math.round(input); };
+// a decoded 16-bit sample is the integer over 32768 (Web Audio and the vectors alike), so this gives the build's short back
+const pcm = (input) => Math.round(clamp(input * 32768, -32768, 32767));

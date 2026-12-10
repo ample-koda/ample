@@ -180,7 +180,7 @@ namespace Ample.Msi
 
                 if (!ok)
                 {
-                    // the runtime bundle: the folder "runtime" with a bundle.json next to the programs (made by "ample packs install dotnet-runtime"), which Stairway and the hub
+                    // the runtime bundle: the folder "runtime" with a bundle.json next to the programs (made by "ample packs install dotnet-runtime"), which Serendipity and the hub
                     // search before the installed .NET; Ample.Setup counts it the same way, so an update of an install that has the bundle does not say that the runtime is missing
                     string installFolder = session["INSTALLFOLDER"];
                     if (!string.IsNullOrEmpty(installFolder) && File.Exists(Path.Combine(installFolder, "runtime", "bundle.json"))) ok = true;

@@ -797,7 +797,8 @@ public static partial class NotePipeline
                 return CallHelper(c, helper, hash, canonical, effect, env, piped);
             }
 
-            if (NoteCatalog.Signatures.TryGetValue(name, out NoteSignature? sig) && name is not ("random" or "choose" or "chance" or "stable" or "random-seed" or "bake")) return CatalogCall(c, sig, env, piped);
+            bool valueOnly = name is "random" or "choose" or "stable" or "random-seed" or "bake" || (name == "chance" && piped is not NotesV);
+            if (NoteCatalog.Signatures.TryGetValue(name, out NoteSignature? sig) && !valueOnly) return CatalogCall(c, sig, env, piped);
             if (table.IsErrorType(name)) return ConstructError(c, name, env);
             Val? builtin = Builtin(c, name, env, piped);
             if (builtin is not null) return builtin;
@@ -891,7 +892,7 @@ public static partial class NotePipeline
             ValueMarks operandMarks = argMarks | (piped?.Marks ?? ValueMarks.None);
             argMarks = outerMarks;
             CallNode call = new(c.Name, nodes, c.Start, c.End, c.NameEnd);
-            if (sig.Receiver is null)
+            if (sig.Receiver is null && !(piped is NotesV && c.Name is "chance" or "scale"))
             {
                 PipeValue? generated = Legacy.Generate(call);
                 if (generated is null) throw new LangFailure("reported", string.Empty, c);
@@ -913,7 +914,7 @@ public static partial class NotePipeline
         private Node ArgNode(NoteParam? prm, Node value, Env env)
         {
             if (prm is { Type: "RandomSource" }) return Seed(value, env).Expr;
-            if (value is CallNode { Name: "bars" or "beats" or "time" } window && window.Args.Count == 1)
+            if (value is CallNode { Name: "bars" or "beats" or "time" } window && window.Args.Count == 1 && !table.IsHelper(window.Name))
                 return new CallNode(window.Name, [ArgNode(prm, window.Args[0], env)], window.Start, window.End, window.NameEnd);
             Val v = Eval(value, env);
             argMarks |= DeepMarks(v);

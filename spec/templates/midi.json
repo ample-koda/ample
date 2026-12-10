@@ -5,7 +5,14 @@
   "class": "stable",
   "version": "1.0",
   "dynamic": false,
+  "pulse": {
+    "realtimeClass": [
+      "history"
+    ],
+    "note": "streaming twin (StreamingInstruments); needs its voice state at a bar (checkpoints)"
+  },
   "plugin": null,
+  "strictChoices": true,
   "description": "Reads a Standard MIDI File of the project and gives its notes, so that an instrument block can play them. It needs a .mid file; it can also give the audio of a built-in rendering.",
   "inputs": [],
   "outputs": [
@@ -97,7 +104,8 @@
         "soft",
         "off"
       ],
-      "doc": "Integer soft limiter for MIDI audio; off keeps hard clipping."
+      "doc": "Integer soft limiter for MIDI audio; off keeps hard clipping.",
+      "kind": "choice"
     },
     {
       "name": "channels",
@@ -114,7 +122,7 @@
   "innerGraph": null,
   "status": "settled",
   "since": "1.0",
-  "example": "composition \"MIDI file preview\" { ample 1  tempo 120  master-seed 20261017 }\n\nmidi performance {\n  file midi/input.mid\n  track all\n  bars 4\n}\n\nsynth local {\n  wave triangle\n  gain -12 dB\n  from performance.notes -> notes\n}\n\nmaster master {\n  from local.audio -> audio\n}\n",
+  "example": "composition \"MIDI file preview\" { ample 2  tempo 120  master-seed 20261017 }\n\nmidi performance {\n  file midi/input.mid\n  track all\n  bars 4\n}\n\nsynth local {\n  ties ample-legacy-v0.1.32\n  wave triangle\n  gain -12 dB\n  from performance.notes -> notes\n}\n\nmaster master {\n  tail off\n  from local.audio -> audio\n}\n",
   "needs": [
     "A Standard MIDI File (.mid) of the project (parameter file)."
   ],

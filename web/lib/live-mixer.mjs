@@ -2,6 +2,7 @@
 // only sets AudioParams, so it is heard while it moves. The numbers are those of the server (Renderers.cs Mixer, PanTable): gains rounded to whole dB, pan l/c/r or -32..32 per input.
 import { panGains } from './mix-laws.mjs';
 import { serverDb } from './server-int.mjs';
+import { faderGain } from './volume-auto.mjs';
 const clamp = (value, min, max) => Math.max(min, Math.min(max, value));
 /** A whole number as the server reads it (int.TryParse): an optional sign and digits only. "-12.041", "6dB" or "x" are not numbers there, and the lane then gets 0. */
 export const wholeNumber = (token) => (/^\s*[+-]?\d{1,9}\s*$/.test(String(token ?? '')) ? Number.parseInt(token, 10) : null);
@@ -96,7 +97,11 @@ export function mixerGraph(context, lanes, { bus = false } = {}) {
   };
   const update = (params, { anySolo = false } = {}) => {
     laneSettings(params, lanes).forEach((lane, k) => setLane(k, lane));
-    if (bus) smooth(master.gain, busMuted(params, anySolo) ? 0 : 10 ** (clamp(Number.parseInt(params.gain, 10) || 0, -60, 48) / 20));
+    // the fader of the whole mix (Fader.cs): a fixed one scales the master; a moving one is never live (live-chain-model plays the take)
+    let still = 32768;
+    try { const f = faderGain(params.fader, params['fader-curve'], 1, context.sampleRate); if (typeof f === 'number') still = f; } catch { still = 32768; }
+    if (bus) smooth(master.gain, busMuted(params, anySolo) ? 0 : 10 ** (clamp(Number.parseInt(params.gain, 10) || 0, -60, 48) / 20) * still / 32768);
+    else smooth(master.gain, still / 32768);
   };
   return { lanes: strips.map((strip) => strip.input), update, setLane, output, dispose: () => nodes.forEach((node) => node.disconnect()) };
 }

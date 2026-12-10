@@ -10,7 +10,7 @@ internal sealed class SendRenderer : IBlockRenderer
 
     public string Id => "builtin.send";
 
-    public string Version => "1";
+    public string Version => "2";
 
     public ValueTask<IReadOnlyList<RenderOutput>> RenderAsync(RenderRequest r, CancellationToken cancellationToken)
     {

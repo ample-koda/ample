@@ -1,4 +1,6 @@
 import { test, expect } from '@playwright/test';
+import fs from 'node:fs';
+import path from 'node:path';
 import { freshServer, openApp } from '../../web/tests/support';
 
 const song = `composition "Local MIDI source" { ample 1  tempo 120  master-seed 17 }
@@ -25,7 +27,9 @@ master master {
 }
 `;
 
-freshServer({ song });
+// the block names a MIDI file of the project (AMP5501 when it is missing); the notes themselves come from the mocked endpoint below
+const midi = Buffer.from('4d546864000000060000000101e04d54726b0000000400ff2f00', 'hex');
+freshServer({ song, prepare: (_cli, folder) => fs.writeFileSync(path.join(folder, 'source.mid'), midi) });
 
 test('MIDI note source feeds local transforms and synth without building server audio', async ({ page }) => {
   await openApp(page, { reset: false });

@@ -1,0 +1,90 @@
+{
+  "id": "basskit",
+  "title": "BassKit",
+  "category": "Effects",
+  "class": "stable",
+  "version": "1.0",
+  "dynamic": false,
+  "pulse": {
+    "realtimeClass": [
+      "history"
+    ]
+  },
+  "livePreview": true,
+  "clientPreview": true,
+  "plugin": null,
+  "strictChoices": true,
+  "description": "A bass enhancer after the Airwindows plugin BassKit (MIT). The two channels are summed and the low end is turned into a driven head bump and a sub-octave an octave below it; both are added back to the sound. Audio in, audio out; a mono source stays mono.",
+  "inputs": [
+    {
+      "name": "audio",
+      "internalName": "in",
+      "type": "audio",
+      "required": false
+    }
+  ],
+  "outputs": [
+    {
+      "name": "audio",
+      "internalName": "out",
+      "type": "audio"
+    }
+  ],
+  "parameters": [
+    {
+      "name": "enabled",
+      "type": "text",
+      "default": "on",
+      "kind": "choice",
+      "options": [
+        "on",
+        "off"
+      ],
+      "doc": "Off passes the sound through untouched (bypass)."
+    },
+    {
+      "name": "drive",
+      "type": "text",
+      "default": "50 %",
+      "kind": "number",
+      "unit": "%",
+      "min": 0,
+      "max": 100,
+      "doc": "How hard the bass is driven into the head bump. 0 % adds almost nothing, 100 % is thick and saturated."
+    },
+    {
+      "name": "voicing",
+      "type": "text",
+      "default": "50 %",
+      "kind": "number",
+      "unit": "%",
+      "min": 0,
+      "max": 100,
+      "doc": "The frequency the bass is taken from, from a low rumble (0 %) up towards the low mids (100 %)."
+    },
+    {
+      "name": "bass",
+      "type": "text",
+      "default": "50 %",
+      "kind": "number",
+      "unit": "%",
+      "min": -100,
+      "max": 100,
+      "doc": "The level of the head bump that is added back. 0 % adds none; a negative value adds it with the sign turned."
+    },
+    {
+      "name": "sub",
+      "type": "text",
+      "default": "25 %",
+      "kind": "number",
+      "unit": "%",
+      "min": -100,
+      "max": 100,
+      "doc": "The level of the sub-octave (an octave below the bass, found from the zero crossings) that is added back. 0 % adds none."
+    }
+  ],
+  "innerGraph": null,
+  "status": "provisional",
+  "since": "1.0",
+  "example": "composition \"BassKit\" { ample 2  tempo 90  master-seed 5 }\n\nmidi-clip line {\n  melody \"a2:1:100 a2:1:90 c3:1:100 e2:1:100\"\n  bars 2\n}\n\nsynth bass {\n  wave saw\n  gain -12 dB\n  from line.notes -> notes\n}\n\nbasskit weight {\n  drive 60 %\n  bass 60 %\n  sub 40 %\n  from bass.audio -> audio\n}\n\nmaster master {\n  tail off\n  from weight.audio -> audio\n}\n"
+}

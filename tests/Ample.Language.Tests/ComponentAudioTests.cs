@@ -55,6 +55,15 @@ public sealed class ComponentAudioTests
         Assert.Contains("AMP2232", Codes(Process("    emit audio |> compressor(threshold=250ms)")));   // a time for a gain
         Assert.Contains("AMP2235", Codes(Process("    emit audio |> delay(wobble=1)")));   // not a parameter
         Assert.Empty(Codes(Process("    emit audio |> delay(time=250ms, feedback=30%)")));
+        Assert.Contains("AMP2232", Codes(Process("    emit audio |> chorus(mix=45ms)")));   // a time for a Percent
+    }
+
+    [Fact]
+    public void A_bare_number_for_a_percent_is_that_percent_as_on_the_block_line()
+    {
+        AudioGraph g = Graph(Process("    emit audio |> chorus(depth=5ms, period=2600ms, mix=45)"));
+        Assert.Empty(g.Issues);
+        Assert.Contains(("mix", "45%"), Assert.Single(g.Nodes).Parameters);
     }
 
     [Fact]
@@ -151,7 +160,7 @@ public sealed class ComponentAudioTests
         Assert.Equal(Semantic(plain), Semantic(documented));
         ComponentDefinition changed = Only(Echo.Replace("reverb(size=room)", "reverb(size=room * 0.5)", StringComparison.Ordinal));
         Assert.NotEqual(Semantic(plain), Semantic(changed));
-        Assert.Contains("processor=delay@1.0", ComponentHashing.DependenciesOf(plain, Corpus.Spec, () => []));
+        Assert.Contains("processor=delay@2.0", ComponentHashing.DependenciesOf(plain, Corpus.Spec, () => []));
     }
 
     [Fact]

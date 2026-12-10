@@ -78,12 +78,12 @@ internal static class QualityCreditsCommands
         Option<string> format = new("--format") { Description = "md or json.", DefaultValueFactory = _ => "md" };
         Option<string?> outFile = new("--out") { Description = "Write the sheet to this file instead of the screen." };
         Option<bool> write = new("--write") { Description = "Also keep the sheet in .ample/credits/ so that backups and exports carry it." };
-        Option<string?> root = new("--root") { Description = "The AMPLE folder (default: found from the current folder upwards)." };
+        Option<string?> root = new("--root") { Description = "Old name of --app (works for one more release, with a warning)." };
         Command credits = new("credits", "Writes the credit sheet of the project: what made each block (from the plans of the takes), the modules and library assets in use with their licences, and the people in .ample/credits.json. Advisory, not legal advice.") { project, format, outFile, write, root };
         credits.SetAction((parse, token) => Guard(output, async () =>
         {
             string projectRoot = Path.GetFullPath(parse.GetValue(project) ?? Directory.GetCurrentDirectory());
-            SpecData spec = (parse.GetValue(root) is { } r ? SpecRoot.At(r) : SpecRoot.Find(Directory.GetCurrentDirectory())).LoadSpecData();
+            SpecData spec = (parse.GetValue(root) is { } r ? SpecRoot.At(r) : SpecRoot.Find()).LoadSpecData();
             using OpenProject open = await ProjectStore.OpenAsync(Fs, Clock, projectRoot, readOnly: true, token);
             using ModuleService modules = ModuleService.WithUserLibrary(projectRoot, Clock);
             List<AmpleDocument> songs = [];

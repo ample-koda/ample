@@ -1,0 +1,87 @@
+composition "saturation models" { ample 2  tempo 100  master-seed 21 }
+
+# The same two-bar line four times, each time through another saturation model of Airwindows (MIT):
+# density3, purestdrive, mackity and tube2. Each one is a model of the distortion block with the plugin's own 0 to 1 knobs.
+# The mixer gains even the four parts out (about -15.5 dB RMS each); the whole song measures about -16 LUFS.
+
+midi-clip line1 at 1 for 2 {
+  melody "a3:0.5 c4:0.5 e4:1 a4:1 g4:1 e4:1 d4:1 c4:2"
+  bars 2
+}
+
+synth saw1 at 1 for 2 {
+  wave saw
+  cutoff 5000 Hz
+  from line1.notes -> notes
+}
+
+distortion sat1 {
+  saturation { model density3 }
+  density3 { density 0.7  highpass 0.2  output 0.8  dry-wet 1 }
+  from saw1.audio -> audio
+}
+
+midi-clip line2 at 3 for 2 {
+  melody "a3:0.5 c4:0.5 e4:1 a4:1 g4:1 e4:1 d4:1 c4:2"
+  bars 2
+}
+
+synth saw2 at 3 for 2 {
+  wave saw
+  cutoff 5000 Hz
+  from line2.notes -> notes
+}
+
+distortion sat2 {
+  saturation { model purestdrive }
+  purestdrive { drive 0.9 }
+  from saw2.audio -> audio
+}
+
+midi-clip line3 at 5 for 2 {
+  melody "a3:0.5 c4:0.5 e4:1 a4:1 g4:1 e4:1 d4:1 c4:2"
+  bars 2
+}
+
+synth saw3 at 5 for 2 {
+  wave saw
+  cutoff 5000 Hz
+  from line3.notes -> notes
+}
+
+distortion sat3 {
+  saturation { model mackity }
+  mackity { in-trim 0.3  out-pad 0.9 }
+  from saw3.audio -> audio
+}
+
+midi-clip line4 at 7 for 2 {
+  melody "a3:0.5 c4:0.5 e4:1 a4:1 g4:1 e4:1 d4:1 c4:2"
+  bars 2
+}
+
+synth saw4 at 7 for 2 {
+  wave saw
+  cutoff 5000 Hz
+  from line4.notes -> notes
+}
+
+distortion sat4 {
+  saturation { model tube2 }
+  tube2 { input 0.7  tube 0.7 }
+  from saw4.audio -> audio
+}
+
+mixer mix {
+  inputs 4
+  gains "-10 -1 -12 -5"
+  from sat1.audio -> audio1
+  from sat2.audio -> audio2
+  from sat3.audio -> audio3
+  from sat4.audio -> audio4
+}
+
+master out {
+  tail off
+  from mix.audio -> audio
+}

@@ -1,0 +1,52 @@
+composition "galactic" { ample 2  tempo 72  master-seed 5101 }
+
+# Galactic: a huge dark room (Airwindows Galactic, MIT). A few piano notes go in, the room answers a long time after.
+# Two settings below: a dark hall that rings (replace 20 %, brightness 30 %), and a bigger, brighter one that fades sooner.
+
+midi-clip tune at 1 for 6 {
+  melody "a4:1 e5:1 c5:2 r:4 g4:1 d5:1 b4:2 r:4 f4:1 c5:1 a4:2 r:4 e4:4"
+  bars 6
+}
+
+piano keys at 1 for 6 {
+  from tune.notes -> notes
+}
+
+galactic dark {
+  replace 20 %
+  brightness 30 %
+  detune 40 %
+  bigness 100 %
+  mix 60 %
+  from keys.audio -> audio
+}
+
+galactic bright {
+  replace 70 %
+  brightness 75 %
+  detune 60 %
+  bigness 45 %
+  mix 50 %
+  from keys.audio -> audio
+}
+
+mixer mix {
+  inputs 3
+  gains "0 -4 -9"
+  from keys.audio -> audio1
+  from dark.audio -> audio2
+  from bright.audio -> audio3
+}
+
+normalize level {
+  mode loudness
+  loudness -16
+  limit on
+  peak -1.5
+  from mix.audio -> audio
+}
+
+master out {
+  tail off
+  from level.audio -> audio
+}

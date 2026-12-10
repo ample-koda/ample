@@ -921,7 +921,8 @@ public static partial class AudioGraphBuilder
                 if (ms is null) { st.Issues.Add(Issue(st, "AMP2232", Wrong("a time (250ms, 0.25beat, 1bar)"), t)); return null; }
                 return FormatNumber(ms.Value) + " ms";
             case "Percent":
-                if (unit != "%") { st.Issues.Add(Issue(st, "AMP2232", Wrong("a Percent (35%)"), t)); return null; }
+                // a bare number is that percent, as on the block line (mix 45): #2156 gave mix, gate, swing and others the unit %, and a component written before it must still build
+                if (unit != "%" && unit.Length > 0) { st.Issues.Add(Issue(st, "AMP2232", Wrong("a Percent (35%)"), t)); return null; }
                 return FormatNumber(n) + "%";
             case "Gain":
                 if (!string.Equals(unit, "dB", StringComparison.OrdinalIgnoreCase)) { st.Issues.Add(Issue(st, "AMP2232", Wrong("a gain in dB (-12dB)"), t)); return null; }

@@ -16,6 +16,7 @@ On a Mac, use Cmd where this page says Ctrl. A key is only active when you are n
 | Ctrl+S | Save |
 | Ctrl+Z | Undo |
 | Ctrl+Shift+Z or Ctrl+Y | Redo |
+| Ctrl+Shift+Y | Open the Visualiser (F11 or Alt+Enter full screen, arrows change the scene) |
 | Esc | Close a menu, a card or the projects view |
 
 Ctrl+Enter is not Build: in the Source view it **applies** the text you typed.
@@ -61,4 +62,4 @@ Ctrl+Enter is not Build: in the Source view it **applies** the text you typed.
 
 > **Tip** Hover over a button: most of them say in their tooltip what it does and which key goes with it.
 
-Next: what to do when something does not work, in When something goes wrong.
+Next: what to do when something does not work, in [When something goes wrong](troubleshooting).

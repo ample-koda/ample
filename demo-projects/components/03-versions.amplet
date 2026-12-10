@@ -1,4 +1,4 @@
-composition "components-versions" { ample 1  tempo 110  master-seed 3 }
+composition "components-versions" { ample 2  tempo 110  master-seed 3 }
 
 # Two versions of one component side by side: 1.0.0 still has copies and spacing, 2.0.0 has repeats and gap.
 # Try: ample components migrate 03-versions.amplet oldWay 2.0.0
@@ -21,5 +21,6 @@ koda.notes.swingLine newWay pinned@2.0 at 6 for 4 {
 }
 
 piano lead at 2 for 8 {
+  ties restrike
   from oldWay.notes -> notes
 }

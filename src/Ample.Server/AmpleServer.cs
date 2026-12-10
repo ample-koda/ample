@@ -297,7 +297,18 @@ public static class AmpleServer
 
                 using System.Net.WebSockets.WebSocket socket = await context.WebSockets.AcceptWebSocketAsync().ConfigureAwait(false);
                 using WebSocketChannel channel = new(socket);
-                await new Ample.Lsp.LspServer(session.Spec, "/help", session.SettingHints(), session.ReadProjectText, (blocks, lines) => Ample.Audio.Engine.DrumPreflight.Check(session.Root, blocks, lines), text => session.Modules().ComponentsForEditors(text, session.Spec), () => session.Modules().SessionLayerInput, () => session.Modules().ProjectLayerInput, () => session.LiveSettings().Capabilities).RunAsync(channel, context.RequestAborted).ConfigureAwait(false);
+                await new Ample.Lsp.LspServer(
+                    session.Spec,
+                    "/help",
+                    session.SettingHints(),
+                    session.ReadProjectText,
+                    (blocks, lines) => Ample.Audio.Engine.BlockPreflight.Check(session.Root, blocks, lines),
+                    text => session.Modules().ComponentsForEditors(text, session.Spec),
+                    () => session.Modules().SessionLayerInput,
+                    () => session.Modules().ProjectLayerInput,
+                    () => session.LiveSettings().Capabilities,
+                    projectExperimental: () => session.Experimental(),
+                    projectStrict: () => session.LiveSettings().Strict).RunAsync(channel, context.RequestAborted).ConfigureAwait(false);
             });
             string helpFile = Path.Combine(options.AmpleRoot, "docs", "help", "help.html");
             app.MapGet("/help", () => File.Exists(helpFile) ? Results.File(helpFile, "text/html; charset=utf-8") : Results.NotFound());
@@ -363,7 +374,11 @@ public static class AmpleServer
         return value is "/remix" or "/lsp/remix" or "/styles/tokens.css" or "/app/api.js" or "/app/lsp.js" or "/app/editor-touch-menu.js" or
           "/lib/notes-model.mjs" or "/lib/meter.mjs" or "/lib/file-refs.mjs" or "/lib/log-view.mjs" or "/vendor/codemirror-ample.js" or
           "/lib/listen-session.mjs" or "/lib/listen-cancel.mjs" or "/lib/listen-loop.mjs" or "/lib/listen-segments.mjs" or "/lib/listen-highlight.mjs" or "/lib/listen-remix.mjs"
-          or "/lib/listen-users.mjs" or "/lib/speech-timing.mjs"
+          or "/lib/listen-users.mjs" or "/lib/speech-timing.mjs" or "/lib/auto-points.mjs" or "/lib/note-curves.mjs" or "/lib/chord-voicings.mjs" or "/lib/drum-grid.mjs"
+          or "/app/value-details.js" or "/lib/tip-place.mjs" or "/lib/preview-tone.mjs"
+          or "/app/note-view.js" or "/lib/note-view-model.mjs" or "/lib/note-lines.mjs" or "/lib/line-actions.mjs"
+          or "/lib/drum-kit-names.mjs" or "/lib/drum-kits-table.mjs"
+          or "/lib/drum-line-actions.mjs" or "/lib/drum-pattern-block.mjs"
             || path.StartsWithSegments("/remix", StringComparison.Ordinal) || path.StartsWithSegments("/api/remix", StringComparison.Ordinal);
     }
 

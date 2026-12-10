@@ -39,7 +39,7 @@ export function withTimeout(promise, ms, what) {
   return Promise.race([promise, limit]).finally(() => clearTimeout(timer));
 }
 
-/** The order in which the clips of a set are made ready: built takes first (quick), patterns next, live chains last (they are rendered and can take long), so that the progress starts at once. */
+/** The order in which the clips of a set are made ready: built takes first (quick), patterns next, Fuse chains last (they are rendered and can take long), so that the progress starts at once. */
 export function loadOrder(ids) {
   const rank = (id) => (String(id).startsWith('chain:') ? 2 : String(id).startsWith('pattern:') ? 1 : 0);
   return [...new Set(ids)].map((id, index) => ({ id, index })).sort((a, b) => rank(a.id) - rank(b.id) || a.index - b.index).map((entry) => entry.id);

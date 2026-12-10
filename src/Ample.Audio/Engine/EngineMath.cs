@@ -24,6 +24,53 @@ internal static class EngineMath
     private const double Ln2 = 0.6931471805599453;
     private const double Ln10 = 2.302585092994046;
 
+    // asin: the fdlibm algorithm (a rational approximation on |x| < 0.5, and the half-angle identity above it), additions, multiplications, divisions and a square root only
+    private const double Pio2Hi = 1.57079632679489655800e+00, Pio2Lo = 6.12323399573676603587e-17, Pio4Hi = 7.85398163397448278999e-01;
+    private const double PS0 = 1.66666666666666657415e-01, PS1 = -3.25565818622400915405e-01, PS2 = 2.01212532134862925881e-01;
+    private const double PS3 = -4.00555345006794114027e-02, PS4 = 7.91534994289814532176e-04, PS5 = 3.47933107596021167570e-05;
+    private const double QS1 = -2.40339491173441421878e+00, QS2 = 2.02094576023350569471e+00, QS3 = -6.88283971605453293030e-01, QS4 = 7.70381505559019352791e-02;
+
+    /// <summary>The arc sine of <paramref name="x"/> (radians) for -1 to 1 (NaN outside it).</summary>
+    internal static double Asin(double x)
+    {
+        if (double.IsNaN(x) || x > 1.0 || x < -1.0) return double.NaN;
+        double ax = Math.Abs(x);
+        double r;
+        if (ax == 1.0)
+        {
+            r = Pio2Hi + Pio2Lo;
+        }
+        else if (ax < 0.5)
+        {
+            if (ax < 1.0 / 134217728) return x;
+            double t = x * x;
+            double p = t * (PS0 + (t * (PS1 + (t * (PS2 + (t * (PS3 + (t * (PS4 + (t * PS5))))))))));
+            double q = 1 + (t * (QS1 + (t * (QS2 + (t * (QS3 + (t * QS4)))))));
+            return x + (x * (p / q));
+        }
+        else
+        {
+            double t = (1 - ax) * 0.5;
+            double p = t * (PS0 + (t * (PS1 + (t * (PS2 + (t * (PS3 + (t * (PS4 + (t * PS5))))))))));
+            double q = 1 + (t * (QS1 + (t * (QS2 + (t * (QS3 + (t * QS4)))))));
+            double s = Math.Sqrt(t);
+            if (ax >= 0.975)
+            {
+                r = Pio2Hi - ((2 * (s + (s * (p / q)))) - Pio2Lo);
+            }
+            else
+            {
+                double w = BitConverter.Int64BitsToDouble(BitConverter.DoubleToInt64Bits(s) & unchecked((long)0xFFFFFFFF00000000UL));
+                double c = (t - (w * w)) / (s + w);
+                double pp = (2 * s * (p / q)) - (Pio2Lo - (2 * c));
+                double qq = Pio4Hi - (2 * w);
+                r = Pio4Hi - (pp - qq);
+            }
+        }
+
+        return x < 0 ? -r : r;
+    }
+
     /// <summary>The sine of <paramref name="x"/> (radians).</summary>
     internal static double Sin(double x) => SinCos(x).Sin;
 
@@ -148,6 +195,19 @@ internal static class EngineMath
         if (b == 0) return 1;
         if (a == 0) return b > 0 ? 0 : double.PositiveInfinity;
         if (a < 0) return double.NaN;
-        return Exp(b * Log(a));
+        double log = a == 2 ? LogOf2 : a == 10 ? LogOf10 : Log(a);   // the same Log, computed once for the common bases
+        return Exp(b * log);
     }
+
+    /// <summary>Log(2), the value <see cref="Log"/> gives (not the constant ln 2: the bits are those of Log).</summary>
+    internal static readonly double LogOf2 = Log(2);
+
+    /// <summary>Log(10), the value <see cref="Log"/> gives.</summary>
+    internal static readonly double LogOf10 = Log(10);
+
+    /// <summary>Log(11), the value <see cref="Log"/> gives (the nectar volume curve).</summary>
+    internal static readonly double LogOf11 = Log(11);
+
+    /// <summary>Log(26), the value <see cref="Log"/> gives (the nectar knob).</summary>
+    internal static readonly double LogOf26 = Log(26);
 }

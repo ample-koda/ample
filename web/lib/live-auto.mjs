@@ -1,4 +1,4 @@
-// The value of a volume gain that is written as an expression (auto(...), fadein(...), fadeout(...)) at a time in the song, for the live chain.
+// The value of a volume gain that is written as an expression (auto(...), fadein(...), fadeout(...)) at a time in the song, for the Fuse chain.
 // Same reading as the server (src/Ample.Audio/Engine/Automation.cs, Fades.cs): a point or a fade position is a bar (5, 5.5; 1 = the first bar) or seconds (12s).
 // Returns dB (or null when the text is not one of these, or is not understood), so the caller can keep the written value.
 const AUTO = /^\s*(auto|fadein|fadeout)\((.*)\)\s*$/s;

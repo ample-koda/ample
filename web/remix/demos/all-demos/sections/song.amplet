@@ -1,4 +1,4 @@
-composition "sections" { ample 1  tempo 110  master-seed 5 }
+composition "sections" { ample 2  tempo 110  master-seed 5 }
 
 # "at 1 for 4" = from bar 1, four bars long. The same pattern is used in several places; only where it plays changes.
 midi-clip riff at 1 for 4 {
@@ -38,5 +38,6 @@ mixer mix {
 }
 
 master out {
+  tail off
   from mix.audio -> audio
 }

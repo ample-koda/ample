@@ -111,18 +111,21 @@ public sealed class SpectralFingerprintTests : IDisposable
 
     private static readonly Dictionary<string, string> Digests = new(StringComparer.Ordinal)
     {
-        ["convolution|off|35|True|-"] = "41E615B1D32B3C5006CFF5265B04D523C59D626607CC78EE61944F846F69DB79",
-        ["convolution|on|0|False|-"] = "0198CE6B868EBB4EB9D993844EEBA5174A426A37613579B31566F4C9EFCE3A73",
-        ["convolution|on|0|True|long"] = "2F8C39B628210284F384391FDCC7690193348E66731584982E38A9AB4B4AB5A3",
+        // the convolution pins are taken again after #2048: at 16 kHz the response is made unit energy at 44100 and resampled,
+        // so a take at another rate keeps the build's wet level
+        ["convolution|off|35|True|-"] = "8EFECE5534B0A1536BCB3A55F2C16FAB0B34169BDA75D7FA395DA5148C7AEECE",
+        ["convolution|on|0|False|-"] = "D2C3CFD741A8D87ABA9BCDBB799F17B862FAA864381804A30B389E6A6EA04AC0",
+        ["convolution|on|0|True|long"] = "0FC7530986EF5A806BC963D2E75851335693A64FE0D01736109F4F0D88D20DE3",
         ["crossfade|0.5s|0.4s|lin|False"] = "73D441F52FE75953C865C5F797E25DEDC7D295D25151381F3C485C445C3E544A",
         ["crossfade|1.5|1|equal|True"] = "20842495EB83A39D07BAE435CEBA802CC733436E608B40E6108B3628E6F44A1B",
         ["cut|0.1s|0.6s||on"] = "11A2F838834D9964D206CD10DD6F568A06D21CAC4F4BE5A7E0B9158C612175E4",
         ["cut|0.25s|1.5s||off"] = "687A9C93EBD36C751ECD38EE484A81462712688E8F8D4147ECA153AE2AD7B131",
         ["cut|||0.8s|off"] = "65F56977C94C4DD35683D55F9DCB9F676988E6F0FDD19DB605962FEBC2A67ABE",
         ["region-merge"] = "BFB67C93E4BCCAE804592EE338E0B3BD0C541C2B5F49391CBB946FFA20928149",
-        ["vocoder|False|False|0"] = "01E9A3F1403BE5FAD125C2B4ACCAD2D831702A06EF95777A788D4E7E736C92A5",
-        ["vocoder|False|True|-5"] = "94A427A50805E1065A8483018F580052796CF2ABAE0A839BC01ADCFD43BC4397",
-        ["vocoder|True|True|3"] = "C29DEB770E117F1E65BB02FBF881874CD155DFAC9004F465ECB805DC4A06A903",
+        // vocoder version 2 (2026-12-02): the hiss of the s sounds, opened by an unvoiced detector and put on the level of the carrier (the sibilance fix), gives new bytes
+        ["vocoder|False|False|0"] = "7C89D98984D0DF97C24CACE35D42D428FB74ED6B4D2948EFA2728CB8362AF450",
+        ["vocoder|False|True|-5"] = "D22CB22E6D2A7869F9E0B4FC9315672BD16B933B684345A579AD2F6AE9932CBE",
+        ["vocoder|True|True|3"] = "98A41EF3BF8CAD2C8734ACED807987C01229ED9E529D4E00EDE0F8D58BB7BC29",
     };
 
     private static string Hash(byte[] bytes) => Convert.ToHexString(SHA256.HashData(bytes));

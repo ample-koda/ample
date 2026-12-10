@@ -46,6 +46,33 @@ public sealed class ProjectCapabilitiesFileTests : IDisposable
     }
 
     [Fact]
+    public void The_voice_limits_round_trip_and_are_written_only_when_set()
+    {
+        ProjectManifest plain = ProjectFile.CreateNew(Guid.NewGuid(), "p", DateTimeOffset.UtcNow, 1);
+        Assert.DoesNotContain("\"limits\"", ProjectFile.Serialize(plain), StringComparison.Ordinal);
+        ProjectManifest set = plain with { Settings = plain.Settings with { Limits = new Dictionary<string, string> { ["unison"] = "32", ["oscillators"] = "4" } } };
+        string json = ProjectFile.Serialize(set);
+        ProjectManifest back = ProjectFile.Parse(json);
+        Assert.Equal("32", back.Settings.Limits["unison"]);
+        Assert.Equal(4, VoiceLimits.Max("oscillators", back.Settings.Limits));
+        Assert.Empty(back.Settings.Unknown);   // limits is a known key, not kept as an unknown one
+        Assert.Equal(json, ProjectFile.Serialize(back));
+    }
+
+    [Fact]
+    public void The_experimental_list_round_trips_and_is_written_only_when_set()
+    {
+        ProjectManifest plain = ProjectFile.CreateNew(Guid.NewGuid(), "p", DateTimeOffset.UtcNow, 1);
+        Assert.DoesNotContain("experimental", ProjectFile.Serialize(plain), StringComparison.Ordinal);
+        ProjectManifest set = plain with { Settings = plain.Settings with { Experimental = ["sections"] } };
+        string json = ProjectFile.Serialize(set);
+        ProjectManifest back = ProjectFile.Parse(json);
+        Assert.Equal(["sections"], back.Settings.Experimental);
+        Assert.Empty(back.Settings.Unknown);
+        Assert.Equal(json, ProjectFile.Serialize(back));
+    }
+
+    [Fact]
     public void Keys_this_AMPLE_does_not_know_survive_a_read_and_a_write()
     {
         string json = ProjectFile.Serialize(ProjectFile.CreateNew(Guid.NewGuid(), "p", DateTimeOffset.UtcNow, 1))

@@ -1,0 +1,81 @@
+composition "macro" { ample 2  tempo 100  master-seed 4177 }
+
+# The macro block: the Plaits voice engines (Mutable Instruments, MIT). Three engines side by side: a warm analog chord line, a plucked bass and a bell lead.
+# 8 bars at 100 BPM. Every engine reads harmonics, timbre and morph; the lead moves its morph over the bars with auto(...).
+
+midi-clip chords at 1 for 8 {
+  melody "a3:4:60 c4:4:56 e4:4:54 f3:4:60 a3:4:56 c4:4:54 c4:4:60 e4:4:56 g4:4:54 g3:4:60 b3:4:56 d4:4:54 a3:4:60 c4:4:56 e4:4:54 f3:4:60 a3:4:56 c4:4:54 g3:4:60 b3:4:56 d4:4:54 a3:4:62 c4:4:58 e4:4:56"
+  bars 8
+}
+
+midi-clip roots at 1 for 8 {
+  melody "a1:1:90 a2:1:70 a1:2:80 f1:1:90 f2:1:70 f1:2:80 c2:1:90 c3:1:70 c2:2:80 g1:1:90 g2:1:70 g1:2:80 a1:1:90 a2:1:70 a1:2:80 f1:1:90 f2:1:70 f1:2:80 g1:1:90 g2:1:70 g1:2:80 a1:4:95"
+  bars 8
+}
+
+midi-clip tune at 3 for 6 {
+  melody "e5:1:70 d5:0.5:62 c5:0.5:66 e5:2:72 g5:1:76 e5:1:68 d5:2:64 c5:1.5:70 d5:0.5:60 e5:2:74 a5:2:80 g5:1:72 e5:1:66 d5:2:64 c5:4:78"
+  bars 6
+}
+
+macro pad at 1 for 8 {
+  engine analog
+  mode gate
+  voices 3
+  harmonics 40 %
+  timbre 45 %
+  morph 60 %
+  decay 70 %
+  gain -14 dB
+  from chords.notes -> notes
+}
+
+macro bass at 1 for 8 {
+  engine string
+  mode ping
+  harmonics 35 %
+  timbre 55 %
+  decay 45 %
+  gain -8 dB
+  from roots.notes -> notes
+}
+
+macro bell at 3 for 6 {
+  engine modal
+  mode ping
+  voices 2
+  harmonics 60 %
+  timbre 70 %
+  morph auto(1:20, 4:80, 6:35)
+  decay 65 %
+  gain -12 dB
+  from tune.notes -> notes
+}
+
+mixer mix {
+  inputs 3
+  gains "0 0 0"
+  from pad.audio -> audio1
+  from bass.audio -> audio2
+  from bell.audio -> audio3
+}
+
+reverb room {
+  size 55 %
+  decay 50 %
+  mix 18 %
+  from mix.audio -> audio
+}
+
+normalize level {
+  mode loudness
+  loudness -16
+  limit on
+  peak -1.5
+  from room.audio -> audio
+}
+
+master out {
+  tail off
+  from level.audio -> audio
+}

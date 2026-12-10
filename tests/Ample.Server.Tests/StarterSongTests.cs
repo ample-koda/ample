@@ -47,7 +47,8 @@ public sealed class StarterSongTests : IDisposable
     public void A_new_song_has_a_composition_line_a_mixer_and_a_master()
     {
         string text = StarterSong.Text("Fresh", "100", "7");
-        Assert.StartsWith("composition \"Fresh\" { ample 1  tempo 100  master-seed 7 }\n", text, StringComparison.Ordinal);
+        Assert.StartsWith("composition \"Fresh\" { ample 2  tempo 100  master-seed 7 }\n", text, StringComparison.Ordinal);
+        Assert.Equal(AmpleVersions.Current, Parser.Parse(text, Ample.Docs.SpecRoot.At(Root).LoadSpecData()).Project!.Ample);   // a new song states the current version
         Assert.Contains("\nmixer console {", text, StringComparison.Ordinal);
         Assert.Contains("\nmaster out {", text, StringComparison.Ordinal);
         Assert.EndsWith("}\n", text, StringComparison.Ordinal);

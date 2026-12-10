@@ -52,11 +52,11 @@ test('@audio the window of a long song follows the step buttons and the loop ran
   // the notes of the window are right for its bars: a second render that starts two bars earlier (bar 31, the chorus too) has the same sound at the same song bars (a whole-song render is over the memory budget, which is why there is a window)
   const same = () => page.evaluate(async () => {
     const chain = await import('/app/live-chain.js'), { flat } = await import('/app/store.js');
-    const { sequencePreviewPlan, renderSequenceChannels } = await import('/lib/clientside-sequencer.mjs'), { renderSynthChannels } = await import('/lib/clientside-synth.mjs');
+    const { sequencePreviewPlan, renderSequenceChannels } = await import('/lib/clientside-sequencer.mjs');
     const first = chain.chainState().window.first, buffer = chain.chainBuffer('sq:lane1'), per = 176400;
     if (!buffer || buffer.length !== 28 * per) return { ready: false };
     const params = flat().nodes.find((n: any) => n.id === 'sq').params;
-    const other = (await renderSequenceChannels(sequencePreviewPlan(params.sequence, params.lanes, 31, 28), params, renderSynthChannels, 44100, 31, 28, per, new AbortController().signal)).lane1.channels[0];
+    const other = (await renderSequenceChannels(sequencePreviewPlan(params.sequence, params.lanes, 31, 28), params, 44100, 31, 28, per, new AbortController().signal)).lane1.channels[0];
     const got = buffer.getChannelData(0).subarray(0, 26 * per), want = other.subarray((first - 31) * per, (first - 31 + 26) * per);
     let worst = 0, peak = 0;
     for (let i = 0; i < got.length; i++) { worst = Math.max(worst, Math.abs(got[i] - want[i])); peak = Math.max(peak, Math.abs(want[i])); }

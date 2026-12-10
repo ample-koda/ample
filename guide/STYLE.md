@@ -37,7 +37,7 @@ A person who makes music and is **new to AMPLE and maybe to music theory**. They
 - Song text and commands go in fenced blocks. The song in the guide is always the song of `guide/shots/guide-shots.spec.ts`; if they differ, change the song in the shots, not just in the text.
 - Callouts (a block quote that starts with a bold word): **Tip** (a shortcut or an extra), **Try it** (something to do right now, at most one per page), **Note** (a fact that surprises), **Careful** (something that can lose work). Use few: two per page is a lot.
 - Tables for facts that have two or more columns (a tempo table). Lists for steps and for parts. Never a table for layout.
-- Links: to a page by name `Build, play and stop`, to a dictionary word `(glossary#bar)` only when the automatic link is not enough. Link text says where it goes, never "click here".
+- Links: to a page by name `[Build, play and stop](build-play-stop)`, to a dictionary word `(glossary#bar)` only when the automatic link is not enough. Link text says where it goes, never "click here".
 - Keys are written like this: Space, Ctrl+B. Buttons and tabs use their exact label on screen.
 
 ## 5. Screenshots

@@ -11,7 +11,7 @@ internal static class PluginCommands
 {
     internal static IReadOnlyList<Command> Create(TextWriter output)
     {
-        Option<string?> root = new("--root") { Description = "The AMPLE folder (default: found from the current folder upwards)." };
+        Option<string?> root = new("--root") { Description = "Old name of --app (works for one more release, with a warning)." };
         Option<string?> folder = new("--folder") { Description = "An extra folder with plugins." };
         Argument<string> id = new("plugin") { Description = "A plugin id." };
         Argument<string> path = new("folder") { Description = "A plugin folder (with plugin.json)." };
@@ -131,7 +131,7 @@ internal static class PluginCommands
         List<string> folders = [Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Ample", "plugins")];
         try
         {
-            folders.Add(Path.Combine((rootFolder is null ? SpecRoot.Find(Directory.GetCurrentDirectory()) : SpecRoot.At(rootFolder)).Path, "plugins"));
+            folders.Add(Path.Combine((rootFolder is null ? SpecRoot.Find() : SpecRoot.At(rootFolder)).Path, "plugins"));
         }
         catch (DirectoryNotFoundException)
         {

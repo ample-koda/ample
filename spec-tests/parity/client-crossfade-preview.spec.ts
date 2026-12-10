@@ -12,7 +12,7 @@ import-audio source at 1 for 1 {
 crossfade transition {
   start 0s
   length 0.25s
-  shape linear
+  shape lin
   from source.audio -> a
   from source.audio -> b
 }

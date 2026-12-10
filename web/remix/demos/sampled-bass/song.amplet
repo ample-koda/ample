@@ -1,4 +1,4 @@
-composition "sampled bass" { ample 1  tempo 90  master-seed 8 }
+composition "sampled bass" { ample 2  tempo 90  master-seed 8 }
 
 midi-clip line at 1 for 4 {
   melody "a1:1.5 a1:0.5 c2:1 e2:1 f1:1.5 f1:0.5 a1:1 c2:1 g1:1.5 g1:0.5 b1:1 d2:1 e1:2 e1:2"
@@ -12,5 +12,6 @@ bass b at 1 for 4 {
 }
 
 master out {
+  tail off
   from b.audio -> audio
 }

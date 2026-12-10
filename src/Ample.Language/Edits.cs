@@ -53,7 +53,7 @@ public static class Edits
     }
 
     /// <summary>Sets a parameter of a block, adding the line when it does not exist.</summary>
-    public static EditResult SetParameter(AmpleDocument doc, string block, string name, string value)
+    public static EditResult SetParameter(AmpleDocument doc, string block, string name, string value, SpecData? spec = null)
     {
         if (string.IsNullOrWhiteSpace(value))
         {
@@ -67,6 +67,7 @@ public static class Edits
             return EditResult.Refuse($"There is no block named \"{block}\".");
         }
 
+        if (SectionOption(doc, spec, b, name, value) is { } sectionEdit) return sectionEdit;
         Parameter? existing = b.Parameters.FirstOrDefault(p => p.Name == name);
         // the events of a rewind are kept as its scratch block
         if (name == "events" && b.Type == "rewind" && RewindBlock.Expand(value, "  ") is { } scratch)
@@ -82,13 +83,41 @@ public static class Edits
             return EditResult.Refuse($"AMP2081: {block}.{name} is driven by an expression ({existing.Value.Trim()}). Choose what to do with the value {value}: override (keep the expression, use this value), bake (freeze what the expression gives), literal (drop the expression) or expression (edit the expression): use setPropertyValue with that mode.");
         }
 
+        if (existing is { MoreLines.Count: > 0 }) return OnFirstLine(doc, existing, $"{name} {value}");
+        if (ExpandedPattern(doc, b, existing) is { } expanded)
+        {
+            if (doc.Lines.Skip(expanded.Line).Take(expanded.EndLine - expanded.Line + 1).Any(DrumPatternBlock.HasComment))
+            {
+                return EditResult.Refuse($"The expanded {name} of \"{block}\" has comments, which a new value would drop: edit it in the source.");
+            }
+
+            // an expanded drum pattern stays expanded (a value it cannot write, such as beat-A, goes on one line)
+            string opener = doc.Lines[expanded.Line];
+            string indent = opener[..(opener.Length - opener.TrimStart().Length)];
+            double beats = doc.Project?.BeatsPerBar ?? 4.0;
+            IReadOnlyList<string>? body = DrumPatternBlock.Expand(value, DrumPatternBlock.StepsPerBar(b, beats), beats, indent);
+            string text = body is null ? $"{indent}{name} {value}" : string.Join('\n', body);
+            return EditResult.Of(new TextEdit(expanded.Line + 1, 1, expanded.EndLine + 1, doc.Lines[expanded.EndLine].Length + 1, text));
+        }
+
+
         if (existing is not null)
         {
             string raw = doc.Lines[existing.Line];
+            // notes one to a line stay one to a line: a note editor's new value keeps the lines of the notes it did not change
+            if (raw.Trim() == $"{name} {{" && name == "notes" && existing.EndLine > existing.Line
+                && NoteLines.Rewrite([.. doc.Lines.Skip(existing.Line).Take(existing.EndLine - existing.Line + 1)], value) is { } rewritten)
+            {
+                return EditResult.Of(new TextEdit(existing.Line + 1, 1, existing.EndLine + 1, doc.Lines[existing.EndLine].Length + 1, string.Join('\n', rewritten)));
+            }
+
             if (raw.Trim() == $"{name} {{") return EditResult.Refuse($"Edit the expanded {name} body in the source or dedicated editor.");
-            int start = raw.IndexOf(existing.Value, raw.IndexOf(name, StringComparison.Ordinal) + name.Length, StringComparison.Ordinal);
+            string source = existing.Source;
+            int start = existing.ValueColumn > 0 && raw.AsSpan(existing.ValueColumn).StartsWith(source, StringComparison.Ordinal)
+                ? existing.ValueColumn
+                : raw.IndexOf(source, raw.IndexOf(name, StringComparison.Ordinal) + name.Length, StringComparison.Ordinal);
             if (start < 0) return EditResult.Refuse($"The source value of {name} could not be found.");
-            return EditResult.Of(new TextEdit(existing.Line + 1, start + 1, existing.Line + 1, start + 1 + existing.Value.Length, value));
+            return EditResult.Of(new TextEdit(existing.Line + 1, start + 1, existing.Line + 1, start + 1 + source.Length, value));
         }
 
         if (b.CloseLine < 0)
@@ -100,17 +129,99 @@ public static class Edits
         return EditResult.Of(InsertLineAfter(doc, after, $"  {name} {value}"));
     }
 
+    // an option of a section (osc1.unison.voices): the one section-aware edit function (Sections.SetOption) keeps the style of the song; null for a flat parameter.
+    // A section the song does not have yet, of a kind the template takes at the top of the block (band7 of a peq), is added with the option as one line.
+    private static EditResult? SectionOption(AmpleDocument doc, SpecData? spec, BlockNode b, string name, string value)
+    {
+        int dot = name.LastIndexOf('.');
+        if (dot <= 0) return null;
+        SectionNode? section = Sections.Find(b.Sections, name[..dot]);
+        if (section is null && value.Length > 0 && AddSection(doc, spec, b, name[..dot], name[(dot + 1)..], value) is { } added) return added;
+        if (b.Sections.Count == 0) return null;
+        if (section is null) return EditResult.Refuse($"Block \"{b.Name}\" has no section {name[..dot]}.");
+        return EditResult.Of([.. Sections.SetOption(doc.Lines, section, name[(dot + 1)..], value)]);
+    }
+
+    /// <summary>
+    /// Adds a section of the top level of a block that the song does not hold yet, with one option, as one line (<c>band 7 { hz 5000 Hz }</c>). The path is the kind and the
+    /// number (<c>band7</c>) or the kind alone; the template must list the kind (and the option), and the block version must take sections. Null when this is not such a path.
+    /// </summary>
+    private static EditResult? AddSection(AmpleDocument doc, SpecData? spec, BlockNode b, string path, string option, string value)
+    {
+        SpecData? effective = doc.Spec ?? spec;
+        if (effective is null || !effective.Templates.TryGetValue(b.Type, out TemplateSpec? template)) return null;
+        if (template.Sections.Count == 0 || !Sections.VersionTakes(b.Version, template.SectionsSince) || b.CloseLine < 0) return null;
+        int digits = path.Length;
+        while (digits > 0 && char.IsAsciiDigit(path[digits - 1])) digits--;
+        string kind = path[..digits], label = path[digits..];
+        SectionSpec? found = template.Sections.FirstOrDefault(s => s.Kind == kind && (label.Length > 0 ? s.Label == "number" : s.Label == "none"));
+        if (found is null || (label.Length > 0 && (label.Length > 3 || label[0] == '0'))) return null;
+        if (found.Options is { Count: > 0 } options && options.All(o => o.Name != option)) return EditResult.Refuse($"The section {kind} has no option {option}.");
+        if (value.Contains('\n', StringComparison.Ordinal) || value.IndexOfAny(['{', '}']) >= 0) return EditResult.Refuse("That value cannot be written in a section.");
+        // after the last section of the same kind with a lower number, else after the last section, else after the last option of the block
+        int number = int.TryParse(label, System.Globalization.NumberStyles.None, System.Globalization.CultureInfo.InvariantCulture, out int parsed) ? parsed : 0;
+        SectionNode? before = b.Sections.Where(s => s.Kind == kind && (label.Length == 0 || (int.TryParse(s.Label, out int n) && n < number))).LastOrDefault();
+        int after = before?.CloseLine ?? (b.Sections.Count > 0 ? b.Sections.Max(s => s.CloseLine) : b.Parameters.Count > 0 ? b.Parameters.Max(p => p.EndLine) : b.Line);
+        string header = label.Length > 0 ? kind + " " + label : kind;
+        return EditResult.Of(InsertLineAfter(doc, after, $"  {header} {{ {option} {value.Trim()} }}"));
+    }
+
     /// <summary>Removes one simple parameter line so clearing a file field does not leave an empty value.</summary>
     public static EditResult RemoveParameter(AmpleDocument doc, string block, string name)
     {
         BlockNode? b = Find(doc, block);
         if (b is null) return EditResult.Refuse($"There is no block named \"{block}\".");
+        if (SectionOption(doc, null, b, name, string.Empty) is { } sectionEdit) return sectionEdit;
         Parameter? existing = b.Parameters.FirstOrDefault(p => p.Name == name);
         if (existing is null) return EditResult.Of();
+        if (existing.MoreLines.Count > 0) return OnFirstLine(doc, existing, null);
+        if (ExpandedPattern(doc, b, existing) is { } expanded)
+        {
+            return EditResult.Of(new TextEdit(expanded.Line + 1, 1, expanded.EndLine + 2, 1, string.Empty));
+        }
+
         if (existing.EndLine > existing.Line && doc.Lines[existing.Line].Trim() == "scratch {") return EditResult.Of(new TextEdit(existing.Line + 1, 1, existing.EndLine + 1, doc.Lines[existing.EndLine].Length + 1, string.Empty));
         string raw = doc.Lines[existing.Line];
         if (raw.Trim() == $"{name} {{") return EditResult.Refuse($"Remove the expanded {name} body in the source or dedicated editor.");
+        if (StatementOf(doc, existing) is { } part) return EditResult.Of(new TextEdit(existing.Line + 1, part.From + 1, existing.Line + 1, part.To + 1, string.Empty));
         return EditResult.Of(new TextEdit(existing.Line + 1, 1, existing.Line + 1, raw.Length + 1, string.Empty));
+    }
+
+    // the pattern of a drums block written as pattern { ... }, or null
+    private static Parameter? ExpandedPattern(AmpleDocument doc, BlockNode b, Parameter? p) =>
+        p is not null && b.Type == "drums" && p.Name == "pattern" && p.EndLine > p.Line && p.EndLine < doc.Lines.Count && DrumPatternBlock.IsOpener(doc.Lines[p.Line])
+            ? p
+            : null;
+
+    // a parameter written on several lines of its own (choke rules): its first line becomes the text (none: it goes too), its other lines go
+    private static EditResult OnFirstLine(AmpleDocument doc, Parameter p, string? text)
+    {
+        string raw = doc.Lines[p.Line];
+        string indent = raw[..(raw.Length - raw.TrimStart().Length)];
+        List<TextEdit> edits = [];
+        foreach (int line in p.MoreLines.Where(l => l != p.Line).Distinct().OrderDescending())
+        {
+            edits.Add(new TextEdit(line + 1, 1, line + 2, 1, string.Empty));
+        }
+
+        edits.Add(text is null ? new TextEdit(p.Line + 1, 1, p.Line + 2, 1, string.Empty) : new TextEdit(p.Line + 1, 1, p.Line + 1, raw.Length + 1, indent + text));
+        return EditResult.Of([.. edits]);
+    }
+
+    // the columns to remove for a parameter that shares its line with other statements (a ; between them), or null when it has the line to itself
+    private static (int From, int To)? StatementOf(AmpleDocument doc, Parameter p)
+    {
+        string raw = doc.Lines[p.Line];
+        if (p.ValueColumn <= 0 || p.EndLine != p.Line || NotePipeline.IsExpression(p.Source)) return null;
+        IReadOnlyList<Statement> parts = Statements.Split(raw, AmpleVersions.Of(doc.Project));
+        int k = -1;
+        for (int j = 0; j < parts.Count; j++)
+        {
+            if (parts[j].Column <= p.ValueColumn) k = j;
+        }
+
+        if (parts.Count < 2 || k < 0 || !parts[k].Text.StartsWith(p.Name, StringComparison.Ordinal)) return null;
+        return k < parts.Count - 1 ? (parts[k].Column, parts[k + 1].Column) : (parts[k - 1].Column + parts[k - 1].Text.Length, raw.TrimEnd().Length);
     }
 
     /// <summary>The last line that holds a block or a setting: not blank, not a comment, not a layout line and not inside the view block (-1 when there is none).</summary>
@@ -473,7 +584,7 @@ public static class Edits
         }
 
         PortSpec? from = sourceSpec.Outputs.FirstOrDefault(p => p.Type == "audio");
-        PortSpec? effectIn = effectSpec.Inputs.FirstOrDefault(p => p.Type == "audio");
+        PortSpec? effectIn = effectSpec.Inputs.FirstOrDefault(p => p.Type == "audio" && p.Name != "key");
         PortSpec? effectOut = effectSpec.Outputs.FirstOrDefault(p => p.Type == "audio");
         if (from is null || effectIn is null || effectOut is null)
         {

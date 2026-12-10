@@ -1,0 +1,46 @@
+{
+  "about": "The master's tail (tail on): run by tests/Ample.Engine.Tests/MasterTailTwinTests.cs (MasterTail.cs) and web/lib/test/master-tail.test.mjs (master-tail.mjs). Worked out by hand: at 1000 Hz the window is 300 samples and the quiet limit is a sum of squares under 1.073741824 * 300 = 322.12 (a level of 1 is quiet, 2 is loud; one click of 17 is quiet, 18 is loud). A channel is a list of [from, to, value]: the value on samples from .. to - 1, 0 elsewhere. version null: the song states no ample line.",
+  "on": [
+    { "name": "ample 2 without tail", "version": 2, "params": {}, "on": true },
+    { "name": "ample 2 tail on", "version": 2, "params": { "tail": "on" }, "on": true },
+    { "name": "ample 2 tail off", "version": 2, "params": { "tail": "off" }, "on": false },
+    { "name": "ample 2 tail \"off\" quoted", "version": 2, "params": { "tail": "\"off\"" }, "on": false },
+    { "name": "ample 2 tail \"on\" quoted", "version": 2, "params": { "tail": "\"on\"" }, "on": true },
+    { "name": "ample 2 slice_from", "version": 2, "params": { "slice_from": "3" }, "on": false },
+    { "name": "ample 2 slice_to", "version": 2, "params": { "slice_to": "8" }, "on": false },
+    { "name": "ample 2 tail on with a slice", "version": 2, "params": { "tail": "on", "slice_from": "2" }, "on": false },
+    { "name": "ample 2 other values only", "version": 2, "params": { "limiter": "-3" }, "on": true },
+    { "name": "ample 1 without tail", "version": 1, "params": {}, "on": false },
+    { "name": "ample 1 tail on", "version": 1, "params": { "tail": "on" }, "on": true },
+    { "name": "ample 1 tail off", "version": 1, "params": { "tail": "off" }, "on": false },
+    { "name": "ample 1 slice_to", "version": 1, "params": { "slice_to": "4" }, "on": false },
+    { "name": "no ample line, no tail", "version": null, "params": {}, "on": false },
+    { "name": "no ample line, tail on", "version": null, "params": { "tail": "on" }, "on": true }
+  ],
+  "bars": [
+    { "rate": 44100, "samplesPerBar": 88200, "bars": 15 },
+    { "rate": 44100, "samplesPerBar": 88201, "bars": 15 },
+    { "rate": 44100, "samplesPerBar": 100000, "bars": 14 },
+    { "rate": 22050, "samplesPerBar": 66150, "bars": 10 },
+    { "rate": 48000, "samplesPerBar": 96000, "bars": 15 },
+    { "rate": 44100, "samplesPerBar": 1, "bars": 1323000 },
+    { "rate": 44100, "samplesPerBar": 0, "bars": 1323000 }
+  ],
+  "end": [
+    { "name": "loud song, silence after", "rate": 1000, "songEnd": 1000, "length": 5000, "channels": [[[0, 1500, 1000]]], "end": 1500 },
+    { "name": "negative samples count", "rate": 1000, "songEnd": 1000, "length": 5000, "channels": [[[0, 1500, -1000]]], "end": 1500 },
+    { "name": "a click later in the other channel", "rate": 1000, "songEnd": 1000, "length": 5000, "channels": [[[0, 1500, 1000]], [[1700, 1701, 3000]]], "end": 1701 },
+    { "name": "every channel must be quiet", "rate": 1000, "songEnd": 1000, "length": 5000, "channels": [[[0, 1200, 1000]], [[0, 1400, 1000]]], "end": 1400 },
+    { "name": "silent after the song", "rate": 1000, "songEnd": 1000, "length": 5000, "channels": [[]], "end": 1000 },
+    { "name": "never quiet: the cap", "rate": 1000, "songEnd": 1000, "length": 60000, "channels": [[[0, 60000, 500]]], "end": 31000 },
+    { "name": "loud to the end of the audio", "rate": 1000, "songEnd": 1000, "length": 2000, "channels": [[[0, 2000, 500]]], "end": 2000 },
+    { "name": "level 1 is quiet", "rate": 1000, "songEnd": 1000, "length": 5000, "channels": [[[0, 5000, 1]]], "end": 1000 },
+    { "name": "level -1 is quiet", "rate": 1000, "songEnd": 1000, "length": 5000, "channels": [[[0, 5000, -1]]], "end": 1000 },
+    { "name": "level 2 is loud", "rate": 1000, "songEnd": 1000, "length": 40000, "channels": [[[0, 40000, 2]]], "end": 31000 },
+    { "name": "a click of 18 is loud", "rate": 1000, "songEnd": 1000, "length": 5000, "channels": [[[1100, 1101, 18]]], "end": 1101 },
+    { "name": "a click of 17 is quiet", "rate": 1000, "songEnd": 1000, "length": 5000, "channels": [[[1100, 1101, 17]]], "end": 1000 },
+    { "name": "song end past the audio", "rate": 1000, "songEnd": 1000, "length": 800, "channels": [[[0, 800, 1000]]], "end": 800 },
+    { "name": "44.1 kHz: level 3 fades out of the window (9 * 1578 = 14202 < 1.073741824 * 13230)", "rate": 44100, "songEnd": 44100, "length": 100000, "channels": [[[0, 50000, 3]]], "end": 48422 },
+    { "name": "44.1 kHz: the cap is 30 s after the song", "rate": 44100, "songEnd": 1000, "length": 1400000, "channels": [[[0, 1400000, 2]]], "end": 1324000 }
+  ]
+}

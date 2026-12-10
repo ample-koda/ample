@@ -190,7 +190,7 @@ function toolbar() {
     button('■', 'Stop', () => { stop(); stopMix(); }),
     button('Play bars', 'Play only the bars chosen on the ruler', () => (S.range ? previewSong(S.range) : toast('Drag over the ruler to choose bars first.'))),
     button('+ Line', 'Add a line: a new source on its own bus', (e) => newLineMenu(e)),
-    button('−', 'Narrower bars', () => { view.bw = Math.max(8, view.bw - 4); renderPlaylist(); }),
+    button('-', 'Narrower bars', () => { view.bw = Math.max(8, view.bw - 4); renderPlaylist(); }),
     button('+', 'Wider bars', () => { view.bw = Math.min(96, view.bw + 4); renderPlaylist(); }),
     button(view.routing ? 'Routing: on' : 'Routing: off', 'Show how the lines connect: cables to their bus, sends and sidechain keys', () => { view.routing = !view.routing; renderPlaylist(); }, { 'aria-pressed': String(view.routing) }),
     button('Open all', 'Open every line to show its chain', () => { for (const l of model.lines) view.open.add(l.id); renderPlaylist(); }),

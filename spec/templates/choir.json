@@ -5,6 +5,12 @@
   "class": "stable",
   "version": "1.0",
   "dynamic": true,
+  "pulse": {
+    "realtimeClass": [
+      "cannot"
+    ],
+    "note": "external AI: not a function of the song in a time budget; the newest compatible take plays"
+  },
   "plugin": "acestep",
   "description": "Layers several AI voices that sing the linked lyrics together, slightly spread apart in time. It needs lyrics as input, the ACE-Step plugin, and gives audio.",
   "inputs": [
@@ -59,7 +65,7 @@
   "innerGraph": null,
   "status": "provisional",
   "since": "1.0",
-  "example": "# Schema/routing example only: the bundled ACE-Step plugin does not currently declare a choir renderer.\ncomposition \"Choir preview boundary\" { ample 1  tempo 96  master-seed 20261017 }\n\nsettings { acestep.backend server }\n\nlyrics words {\n  lang en\n  timing per-line\n  file lyrics/preview.lyr\n}\n\nchoir layer at 1 for 8 {\n  voices 4\n  spread 18 %\n  channels stereo\n  from words.words -> lyrics\n}\n\nchorus local_width {\n  depth 6 ms\n  period 1400 ms\n  mix 25 %\n  from layer.audio -> audio\n}\n\nmaster output {\n  from local_width.audio -> audio\n}\n",
+  "example": "# Schema/routing example only: the bundled ACE-Step plugin does not currently declare a choir renderer.\ncomposition \"Choir preview boundary\" { ample 2  tempo 96  master-seed 20261017 }\n\nsettings { acestep.backend server }\n\nlyrics words {\n  lang en\n  timing per-line\n  file lyrics/preview.lyr\n}\n\nchoir layer at 1 for 8 {\n  voices 4\n  spread 18 %\n  channels stereo\n  from words.words -> lyrics\n}\n\nchorus local_width {\n  depth 6 ms\n  period 1400 ms\n  mix 25 %\n  from layer.audio -> audio\n}\n\nmaster output {\n  tail off\n  from local_width.audio -> audio\n}\n",
   "needs": [
     "Timed lyrics linked to the lyrics input.",
     "The ACE-Step plugin."

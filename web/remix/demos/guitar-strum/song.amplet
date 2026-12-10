@@ -1,4 +1,4 @@
-composition "guitar" { ample 1  tempo 100  master-seed 9 }
+composition "guitar" { ample 2  tempo 100  master-seed 9 }
 
 midi-clip chords at 1 for 4 {
   chords Am F C G
@@ -13,5 +13,6 @@ guitar g at 1 for 4 {
 }
 
 master out {
+  tail off
   from g.audio -> audio
 }

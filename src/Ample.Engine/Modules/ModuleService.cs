@@ -33,10 +33,17 @@ public sealed partial class ModuleService(string projectRoot, Func<Ample.Storage
         self = new ModuleService(projectRoot, () => self!.opened ??= Ample.Storage.Library.Library.Open(Ample.Storage.Library.Library.DefaultHome(), clock))
         {
             ProjectCapabilities = project?.Capabilities,
+            ProjectLimits = project?.Limits,
+            ProjectExperimental = project?.Experimental,
+            ProjectStrict = project?.Strict ?? false,
             ObservationProject = project?.Observation ?? new Dictionary<string, string>(StringComparer.Ordinal),
         };
         return self;
     }
+
+    /// <summary>Whether the project file in a folder asks for strict checks (<c>"strict": true</c>); false without a readable project file.</summary>
+    /// <param name="projectRoot">The project folder.</param>
+    public static bool ProjectStrictAt(string projectRoot) => ProjectSettingsAt(projectRoot)?.Strict ?? false;
 
     /// <summary>The settings of the project file in a folder, or null when there is none or it cannot be read (then no project layer applies, as before).</summary>
     private static ProjectSettings? ProjectSettingsAt(string projectRoot)
@@ -215,7 +222,9 @@ public sealed partial class ModuleService(string projectRoot, Func<Ample.Storage
 
         ParseOptions buildOptions = BuildOptions();
         buildOptions.InstanceDirectives = expanded.Directives;
+        buildOptions.BlockVersions = expanded.BlockVersions;
         buildOptions.ObservationHelperSites = expanded.ObservationHelperSites;
+        buildOptions.DeferCheckDirectives = true;   // applied below, on the lines of the song, once every diagnostic is there
         AmpleDocument x = Parser.Parse(expanded.Text, spec, buildOptions);
         List<Diagnostic> all = [];
         foreach (Diagnostic d in x.Diagnostics)
@@ -262,7 +271,12 @@ public sealed partial class ModuleService(string projectRoot, Func<Ample.Storage
             Settings = x.Settings,
             SettingsLine = x.SettingsLine,
             Observations = [.. x.Observations, .. expanded.Observations.Select((e, i) => e with { Seq = x.Observations.Count + i + 1 })],
-            Diagnostics = [.. all.Select((d, i) => (d, i)).OrderBy(p => p.d.Line).ThenBy(p => p.d.Col).ThenBy(p => p.i).Select(p => p.d)],
+            Diagnostics = CheckDirectives.Apply(
+                [.. all.Select((d, i) => (d, i)).OrderBy(p => p.d.Line).ThenBy(p => p.d.Col).ThenBy(p => p.i).Select(p => p.d)],
+                text,
+                x.Project?.Strict ?? ProjectStrict,
+                spec,
+                x.Lint),
         };
     }
 
@@ -381,6 +395,15 @@ public sealed partial class ModuleService(string projectRoot, Func<Ample.Storage
     /// <summary>Gets or sets the capabilities of the project (settings.capabilities of the project file), or null when this service has no project layer. They are passed to each parse of this service and never shared.</summary>
     public IReadOnlyDictionary<string, string>? ProjectCapabilities { get; init; }
 
+    /// <summary>Gets the <c>limits</c> of the project settings (plan instrument-depth D3), or null for the defaults.</summary>
+    public IReadOnlyDictionary<string, string>? ProjectLimits { get; init; }
+
+    /// <summary>Gets the experimental features the project switches on (project.json settings), or null.</summary>
+    public IReadOnlyList<string>? ProjectExperimental { get; init; }
+
+    /// <summary>Gets whether the project asks for strict checks (<c>"strict": true</c> in the project.json settings): every warning counts as an error.</summary>
+    public bool ProjectStrict { get; init; }
+
     /// <summary>The project layer as the parser takes it, or null when the project sets nothing.</summary>
     public ConfigLayerInput? ProjectLayerInput => ProjectLayer();
 
@@ -405,7 +428,10 @@ public sealed partial class ModuleService(string projectRoot, Func<Ample.Storage
         ObservationOverride = SessionLayer(),
         ObservationDefaults = ProjectLayer() is { } projectLayer ? [projectLayer] : [],
         ProjectCapabilities = ProjectCapabilities,
-        Preflight = (blocks, lines) => Ample.Audio.Engine.DrumPreflight.Check(projectRoot, blocks, lines),
+        ProjectLimits = ProjectLimits,
+        Experimental = ProjectExperimental,
+        ProjectStrict = ProjectStrict,
+        Preflight = (blocks, lines) => Ample.Audio.Engine.BlockPreflight.Check(projectRoot, blocks, lines),
         ApplyNoteFlow = true,
         NoteLimit = NotePipeline.DefaultBuildLimit,
         MidiSource = ReadMidiNotes,

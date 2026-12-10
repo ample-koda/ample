@@ -96,5 +96,5 @@ master out {
     /// <param name="masterSeed">The master seed, already written.</param>
     /// <returns>The text of the song, with line feeds.</returns>
     public static string Text(string name, string tempo, string masterSeed) =>
-        $"composition \"{name}\" {{ ample 1  tempo {tempo}  master-seed {masterSeed} }}\n" + Body.ReplaceLineEndings("\n") + "\n";
+        $"composition \"{name}\" {{ ample 2  tempo {tempo}  master-seed {masterSeed} }}\n" + Body.ReplaceLineEndings("\n") + "\n";
 }

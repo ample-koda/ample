@@ -1,4 +1,4 @@
-composition "components-basic" { ample 1  tempo 100  master-seed 1 }
+composition "components-basic" { ample 2  tempo 100  master-seed 1 }
 
 # The same song as 01, with the component embedded in the song (an embedded module) instead of imported from a file.
 
@@ -13,6 +13,7 @@ koda.notes.tripleNotes introTriple at 2 for 3 {
 }
 
 piano lead at 2 for 3 {
+  ties restrike
   from introTriple.notes -> notes
 }
 

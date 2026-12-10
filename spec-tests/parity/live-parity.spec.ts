@@ -7,7 +7,7 @@ freshServerPerTest();
 test('@audio live against render: the worklet blocks are exact and every other live block has a measured deviation', async ({ page }) => {
   await openApp(page);
   const table = await page.evaluate(async () => {
-    const { parityCheck, PARITY_REFERENCES } = await import('/app/live-parity.js');
+    const { parityCheck, PARITY_REFERENCES, LIVE_PARITY_TYPES } = await import('/app/live-parity.js');
     const params: Record<string, Record<string, string>> = {
       reverb: { size: '50', decay: '60', mix: '40' }, gate: { threshold: '-30 dB' }, limiter: { ceiling: '-6 dB' }, deesser: { threshold: '-40 dB' }, eq: { low: '4 dB', high: '-3 dB' },
       peq: { band2_gain: '4 dB' }, filter: { cutoff: '800 Hz' }, compressor: { threshold: '-18 dB', ratio: '4' }, delay: { time: '250 ms', feedback: '35', mix: '30' }, distortion: { drive: '12 dB', mix: '100' },
@@ -15,7 +15,7 @@ test('@audio live against render: the worklet blocks are exact and every other l
       pan: { pan: '16' }, width: { width: '150' }, volume: { gain: '-6 dB' }, tremolo: { shape: 'sine', rate: '4', depth: '50' },
     };
     const out: Record<string, { db: number; word: string }> = {};
-    for (const type of Object.keys(PARITY_REFERENCES)) {
+    for (const type of Object.keys(PARITY_REFERENCES).filter((t) => LIVE_PARITY_TYPES.has(t))) {
       const result = await parityCheck(type, params[type] || {}, { tempo: 120 });
       out[type] = { db: Math.round(result.deviationDb * 10) / 10, word: result.word };
     }

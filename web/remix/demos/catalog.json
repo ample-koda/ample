@@ -233,6 +233,246 @@
     "assets": []
   },
   {
+    "id": "mda-piano",
+    "name": "mda Piano",
+    "description": "The mda Piano block: soft chords and a left hand, a clearer tune with soft and loud notes, a long last chord, quiet brushes from the GM brush kit. Two settings of hardness, muffle and width side by side.",
+    "category": "Instruments",
+    "level": "Beginner",
+    "tags": [
+      "piano",
+      "mda",
+      "chords",
+      "melody",
+      "velocity",
+      "brushes",
+      "gm",
+      "reverb"
+    ],
+    "files": [
+      "song.amplet"
+    ],
+    "assets": []
+  },
+  {
+    "id": "mda-piano-live",
+    "name": "mda Piano, live",
+    "description": "The mda Piano as it plays live: a warm left hand and a tune that climbs from a soft touch to a hard one, getting brighter as it gets louder. Play along on the keyboard or turn a knob while it plays.",
+    "category": "Instruments",
+    "level": "Beginner",
+    "tags": [
+      "piano",
+      "mda",
+      "live",
+      "velocity",
+      "keyboard"
+    ],
+    "files": [
+      "song.amplet"
+    ],
+    "assets": []
+  },
+  {
+    "id": "talkbox",
+    "name": "Talkbox",
+    "description": "The talkbox: saw chords that say the words of a speech voice on the modulator, over a soft bass. The voice itself is not heard.",
+    "category": "Effects",
+    "level": "Beginner",
+    "tags": [
+      "talkbox",
+      "mda",
+      "speech",
+      "synth",
+      "vocoder"
+    ],
+    "files": [
+      "song.amplet"
+    ],
+    "assets": []
+  },
+  {
+    "id": "mda-deess",
+    "name": "mda De-ess",
+    "description": "The mda De-ess as deesser model mda: the same hissing line twice over a soft pad, first as it is, then through the de-esser, so the s sounds are softer.",
+    "category": "Effects",
+    "level": "Beginner",
+    "tags": [
+      "deesser",
+      "mda",
+      "speech",
+      "sibilance",
+      "dynamics"
+    ],
+    "files": [
+      "song.amplet"
+    ],
+    "assets": []
+  },
+  {
+    "id": "modal",
+    "name": "Modal",
+    "description": "The modal block (Elements): bells struck with a soft mallet over a bowed string pad, both with the reverb of the module. In the piano roll each note plays live.",
+    "category": "Instruments",
+    "level": "Beginner",
+    "tags": [
+      "modal",
+      "elements",
+      "physical model",
+      "bells",
+      "strings",
+      "reverb"
+    ],
+    "files": [
+      "song.amplet"
+    ],
+    "assets": []
+  },
+  {
+    "id": "mda-epiano",
+    "name": "mda ePiano",
+    "description": "The mda ePiano block: Rhodes chords through the tremolo program, a tune on the bright program that gets harder towards the end, a bass under it.",
+    "category": "Instruments",
+    "level": "Beginner",
+    "tags": [
+      "electric piano",
+      "rhodes",
+      "mda",
+      "chords",
+      "tremolo",
+      "velocity"
+    ],
+    "files": [
+      "song.amplet"
+    ],
+    "assets": []
+  },
+  {
+    "id": "mda-leslie",
+    "name": "mda Leslie",
+    "description": "The mda Leslie block, a rotating speaker, after an electric piano: slow (the chorale), fast from bar 7 with the rotors coming up to speed, and slow again.",
+    "category": "Effects",
+    "level": "Beginner",
+    "tags": [
+      "leslie",
+      "rotary",
+      "organ",
+      "mda",
+      "electric piano",
+      "modulation"
+    ],
+    "files": [
+      "song.amplet"
+    ],
+    "assets": []
+  },
+  {
+    "id": "mda-loudness",
+    "name": "mda Loudness",
+    "description": "The mda Loudness block, an equal-loudness contour: a band played flat, then with the lows put back as the ear needs them at a lower level, then with them taken out.",
+    "category": "Effects",
+    "level": "Beginner",
+    "tags": [
+      "loudness",
+      "equal loudness",
+      "eq",
+      "mda",
+      "bass",
+      "tone"
+    ],
+    "files": [
+      "song.amplet"
+    ],
+    "assets": []
+  },
+  {
+    "id": "mda-dx10",
+    "name": "mda DX10",
+    "description": "The mda DX10 block, a two-operator FM synth: chords on its Jazz E.Piano program, a tune on Soft Chimes that gets brighter with harder notes, and its E.Bass under it.",
+    "category": "Instruments",
+    "level": "Beginner",
+    "tags": [
+      "fm",
+      "dx10",
+      "mda",
+      "electric piano",
+      "bass",
+      "bells"
+    ],
+    "files": [
+      "song.amplet"
+    ],
+    "assets": []
+  },
+  {
+    "id": "physical",
+    "name": "Physical models",
+    "description": "The physical block: instruments of the Synthesis ToolKit (STK), each a model of how its sound is made. A clarinet whose breath follows a curve, a guitar whose strings ring into each other, a bowed bass and shakers.",
+    "category": "Instruments",
+    "level": "Intermediate",
+    "tags": [
+      "physical",
+      "stk",
+      "clarinet",
+      "guitar",
+      "bowed",
+      "shakers",
+      "automation"
+    ],
+    "files": [
+      "song.amplet"
+    ],
+    "assets": []
+  },
+  {
+    "id": "physical-keys",
+    "name": "Physical keys and bells",
+    "description": "More of the physical block: the FM keys of STK (an electric piano, tubular bells), a marimba, a sung voice and a struck plate.",
+    "category": "Instruments",
+    "level": "Intermediate",
+    "tags": [
+      "physical",
+      "stk",
+      "rhodey",
+      "modalbar",
+      "tubebell",
+      "voicform",
+      "mesh2d"
+    ],
+    "files": [
+      "song.amplet"
+    ],
+    "assets": []
+  },
+  {
+    "id": "repsycho",
+    "name": "RePsycho: hits played lower",
+    "description": "The pitch block with method repsycho (the mda RePsycho!). A drum beat for four bars, then the same beat where every hit is followed by a copy played lower, cut short by the next hit.",
+    "category": "Effects",
+    "level": "Intermediate",
+    "tags": [
+      "pitch",
+      "repsycho",
+      "mda",
+      "drums",
+      "effect"
+    ],
+    "files": [
+      "song.amplet"
+    ],
+    "assets": [
+      {
+        "pack": "drums-rusty",
+        "to": "samples/kit",
+        "files": [
+          "kick.wav",
+          "snare.wav",
+          "hat.wav",
+          "open.wav",
+          "tom.wav"
+        ]
+      }
+    ]
+  },
+  {
     "id": "delay-llama",
     "name": "Delay Llama",
     "description": "A chant sung by a llama (a formant voice): the vowel and the mouth move over time with auto(...), notes can glide and bend.",
@@ -243,6 +483,25 @@
       "voice",
       "automation",
       "formant"
+    ],
+    "files": [
+      "song.amplet"
+    ],
+    "assets": []
+  },
+  {
+    "id": "macro",
+    "name": "Macro (Plaits)",
+    "description": "The macro block, the Plaits voice engines: a warm analog chord pad, a plucked string bass and a modal bell lead whose morph moves with auto(...).",
+    "category": "Instruments",
+    "level": "Intermediate",
+    "tags": [
+      "macro",
+      "plaits",
+      "synth",
+      "modal",
+      "string",
+      "automation"
     ],
     "files": [
       "song.amplet"
@@ -262,6 +521,59 @@
       "delay",
       "reverb",
       "distortion"
+    ],
+    "files": [
+      "song.amplet"
+    ],
+    "assets": []
+  },
+  {
+    "id": "saturation-models",
+    "name": "Four saturation models",
+    "description": "The same short line through four saturations of the distortion block, one after the other: density3, purestdrive, mackity and tube2, each with the knobs of its Airwindows plugin.",
+    "category": "Effects",
+    "level": "Intermediate",
+    "tags": [
+      "distortion",
+      "saturation",
+      "airwindows",
+      "synth"
+    ],
+    "files": [
+      "song.amplet"
+    ],
+    "assets": []
+  },
+  {
+    "id": "lofi-models",
+    "name": "Lo-fi models",
+    "description": "The same two-bar line through four Airwindows models, one after the other: the bitcrusher models bitglitter, derez5 and pockey2, then the distortion model peaksonly, each with the knobs of its plugin.",
+    "category": "Effects",
+    "level": "Intermediate",
+    "tags": [
+      "bitcrusher",
+      "distortion",
+      "lofi",
+      "airwindows",
+      "synth"
+    ],
+    "files": [
+      "song.amplet"
+    ],
+    "assets": []
+  },
+  {
+    "id": "desk4-console",
+    "name": "Desk4 console",
+    "description": "The same two-bar line through the mixing-desk saturation Desk4 of Airwindows (saturation { model desk4 }), from a light touch to a hot desk that sags.",
+    "category": "Effects",
+    "level": "Intermediate",
+    "tags": [
+      "distortion",
+      "saturation",
+      "desk4",
+      "airwindows",
+      "synth"
     ],
     "files": [
       "song.amplet"
@@ -296,6 +608,164 @@
       "reverb",
       "space",
       "mixer"
+    ],
+    "files": [
+      "song.amplet"
+    ],
+    "assets": []
+  },
+  {
+    "id": "freeverb-ab",
+    "name": "Freeverb A/B",
+    "description": "The reverb model freeverb two ways: Jezar's original of 2000, then the same phrase through the FreeVerb of the Synthesis ToolKit (flavour stk).",
+    "category": "Effects",
+    "level": "Beginner",
+    "tags": [
+      "reverb",
+      "freeverb",
+      "stk",
+      "piano"
+    ],
+    "files": [
+      "song.amplet"
+    ],
+    "assets": []
+  },
+  {
+    "id": "alien-spaceship",
+    "name": "Alien spaceship",
+    "description": "The reverb model alien-spaceship (Airwindows kAlienSpaceship): a huge dark metal hall of 81 delay lines behind a few chords.",
+    "category": "Effects",
+    "level": "Beginner",
+    "tags": [
+      "reverb",
+      "hall",
+      "airwindows",
+      "piano"
+    ],
+    "files": [
+      "song.amplet"
+    ],
+    "assets": []
+  },
+  {
+    "id": "kcybercity-arena",
+    "name": "kCyberCity arena",
+    "description": "The same two-bar line in three seats of the arena of Airwindows kCyberCity (room { model kcybercity }): near and dry, further back, then far back with a long tail.",
+    "category": "Effects",
+    "level": "Intermediate",
+    "tags": [
+      "reverb",
+      "kcybercity",
+      "airwindows",
+      "synth"
+    ],
+    "files": [
+      "song.amplet"
+    ],
+    "assets": []
+  },
+  {
+    "id": "stereo-ensemble",
+    "name": "Stereo ensemble",
+    "description": "The chorus model stereo-ensemble (Airwindows StereoEnsemble): twelve fixed delays make one keyboard a wide group, without wobble.",
+    "category": "Effects",
+    "level": "Beginner",
+    "tags": [
+      "chorus",
+      "ensemble",
+      "stereo",
+      "airwindows",
+      "piano"
+    ],
+    "files": [
+      "song.amplet"
+    ],
+    "assets": []
+  },
+  {
+    "id": "tape",
+    "name": "Tape",
+    "description": "Two tape machines after Airwindows ToTape9 and TapeDust: warm wobbly tape on the keys, a hot dusty tape with a big head bump on the bass.",
+    "category": "Effects",
+    "level": "Beginner",
+    "tags": [
+      "tape",
+      "saturation",
+      "flutter",
+      "airwindows",
+      "piano"
+    ],
+    "files": [
+      "song.amplet"
+    ],
+    "assets": []
+  },
+  {
+    "id": "galactic",
+    "name": "Galactic",
+    "description": "The Galactic reverb (Airwindows): a huge dark room. Two settings side by side, a long dark hall and a smaller bright one, mixed under the dry piano.",
+    "category": "Effects",
+    "level": "Beginner",
+    "tags": [
+      "galactic",
+      "reverb",
+      "space",
+      "airwindows",
+      "piano"
+    ],
+    "files": [
+      "song.amplet"
+    ],
+    "assets": []
+  },
+  {
+    "id": "reverb-nectar",
+    "name": "Reverb, the measured room",
+    "description": "The measured room of the reverb (model nectar): piano notes in a short dark room, then in a long bright one with a slow movement of the lines.",
+    "category": "Effects",
+    "level": "Intermediate",
+    "tags": [
+      "reverb",
+      "nectar",
+      "room",
+      "piano"
+    ],
+    "files": [
+      "song.amplet"
+    ],
+    "assets": []
+  },
+  {
+    "id": "orbitkick",
+    "name": "OrbitKick",
+    "description": "The OrbitKick effect (Airwindows): a falling kick made from the peaks of the sound that goes in. Four clicks a bar, first alone, then with a kick under each.",
+    "category": "Effects",
+    "level": "Beginner",
+    "tags": [
+      "orbitkick",
+      "kick",
+      "drums",
+      "airwindows",
+      "synth"
+    ],
+    "files": [
+      "song.amplet"
+    ],
+    "assets": []
+  },
+  {
+    "id": "basskit",
+    "name": "BassKit",
+    "description": "The BassKit bass enhancer (Airwindows): the same thin saw bass twice, first as it is, then with a driven head bump and a sub-octave added, over a simple beat.",
+    "category": "Effects",
+    "level": "Beginner",
+    "tags": [
+      "basskit",
+      "bass",
+      "sub",
+      "airwindows",
+      "enhancer"
     ],
     "files": [
       "song.amplet"
@@ -1447,6 +1917,23 @@
     "assets": []
   },
   {
+    "id": "roundpan",
+    "name": "The mda RoundPan",
+    "description": "A sustained saw pad turned round the listener by the pan block with model mda-roundpan: the sound goes round, and the angle and turn set where it starts and how fast.",
+    "category": "Effects",
+    "level": "Beginner",
+    "tags": [
+      "pan",
+      "mda",
+      "roundpan",
+      "effects"
+    ],
+    "files": [
+      "song.amplet"
+    ],
+    "assets": []
+  },
+  {
     "id": "all-demos",
     "name": "All demos in one project",
     "description": "Every demo of Remix in one project, with Welcome to AMPLE open: one folder for each demo, the sounds shared. Browse the file list, open any song and play it.",
@@ -1469,10 +1956,35 @@
       "sampled-bass/song.amplet",
       "guitar-strum/song.amplet",
       "piano/song.amplet",
+      "mda-piano/song.amplet",
+      "mda-piano-live/song.amplet",
+      "talkbox/song.amplet",
+      "mda-deess/song.amplet",
+      "modal/song.amplet",
+      "mda-epiano/song.amplet",
+      "mda-leslie/song.amplet",
+      "mda-loudness/song.amplet",
+      "mda-dx10/song.amplet",
+      "physical/song.amplet",
+      "physical-keys/song.amplet",
+      "repsycho/song.amplet",
       "delay-llama/song.amplet",
+      "macro/song.amplet",
       "effects-chain/song.amplet",
+      "saturation-models/song.amplet",
+      "lofi-models/song.amplet",
+      "desk4-console/song.amplet",
       "filters-lfo/song.amplet",
       "delay-reverb/song.amplet",
+      "freeverb-ab/song.amplet",
+      "alien-spaceship/song.amplet",
+      "kcybercity-arena/song.amplet",
+      "stereo-ensemble/song.amplet",
+      "tape/song.amplet",
+      "galactic/song.amplet",
+      "reverb-nectar/song.amplet",
+      "orbitkick/song.amplet",
+      "basskit/song.amplet",
       "automation/song.amplet",
       "sidechain/song.amplet",
       "lofi-crush/song.amplet",
@@ -1589,6 +2101,7 @@
       "sailor-three-voices/song.amplet",
       "sailor-cg-crew/song.amplet",
       "sailor-cg-watches/song.amplet",
+      "roundpan/song.amplet",
       "README.md"
     ],
     "assets": [

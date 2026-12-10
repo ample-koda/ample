@@ -1,0 +1,74 @@
+composition "mda epiano" { ample 2  tempo 92  master-seed 2326 }
+
+# The mda ePiano: a Rhodes-style electric piano from looped waves in three velocity layers, with a soft overdrive and an LFO.
+# Two settings: the chords through the tremolo program, the tune on the bright program with some bark from the overdrive.
+# 12 bars at 92 BPM (31 s). Measured with ffmpeg ebur128: -15.8 LUFS integrated, true peak -2.2 dBTP.
+
+# the comp: a chord on beat 1, a softer push on the and of 2
+midi-clip comp at 1 for 12 {
+  notes 1:0.00:1.9:50:65 1:0.03:1.9:53:70 1:0.06:1.9:57:61 1:0.09:1.9:60:66 1:0.12:1.9:64:71 1:2.5:1.2:53:51 1:2.5:1.2:57:58 1:2.5:1.2:60:53 1:2.5:1.2:64:48 2:0.00:1.9:43:58 2:0.03:1.9:53:63 2:0.06:1.9:57:68 2:0.09:1.9:59:59 2:0.12:1.9:64:64 2:2.5:1.2:53:54 2:2.5:1.2:57:49 2:2.5:1.2:59:56 2:2.5:1.2:64:51 3:0.00:1.9:48:65 3:0.03:1.9:52:70 3:0.06:1.9:55:61 3:0.09:1.9:59:66 3:0.12:1.9:62:71 3:2.5:1.2:52:57 3:2.5:1.2:55:52 3:2.5:1.2:59:59 3:2.5:1.2:62:54 4:0.00:1.9:45:58 4:0.03:1.9:52:63 4:0.06:1.9:55:68 4:0.09:1.9:61:59 4:0.12:1.9:65:64 4:2.5:1.2:52:48 4:2.5:1.2:55:55 4:2.5:1.2:61:50 4:2.5:1.2:65:57 5:0.00:1.9:50:65 5:0.03:1.9:53:70 5:0.06:1.9:57:61 5:0.09:1.9:60:66 5:0.12:1.9:64:71 5:2.5:1.2:53:51 5:2.5:1.2:57:58 5:2.5:1.2:60:53 5:2.5:1.2:64:48 6:0.00:1.9:43:58 6:0.03:1.9:53:63 6:0.06:1.9:57:68 6:0.09:1.9:59:59 6:0.12:1.9:64:64 6:2.5:1.2:53:54 6:2.5:1.2:57:49 6:2.5:1.2:59:56 6:2.5:1.2:64:51 7:0.00:1.9:48:65 7:0.03:1.9:52:70 7:0.06:1.9:55:61 7:0.09:1.9:59:66 7:0.12:1.9:62:71 7:2.5:1.2:52:57 7:2.5:1.2:55:52 7:2.5:1.2:59:59 7:2.5:1.2:62:54 8:0.00:1.9:45:58 8:0.03:1.9:49:63 8:0.06:1.9:55:68 8:0.09:1.9:59:59 8:0.12:1.9:64:64 8:2.5:1.2:49:48 8:2.5:1.2:55:55 8:2.5:1.2:59:50 8:2.5:1.2:64:57 9:0.00:1.9:50:65 9:0.03:1.9:53:70 9:0.06:1.9:57:61 9:0.09:1.9:60:66 9:0.12:1.9:64:71 9:2.5:1.2:53:51 9:2.5:1.2:57:58 9:2.5:1.2:60:53 9:2.5:1.2:64:48 10:0.00:1.9:43:58 10:0.03:1.9:53:63 10:0.06:1.9:57:68 10:0.09:1.9:59:59 10:0.12:1.9:64:64 10:2.5:1.2:53:54 10:2.5:1.2:57:49 10:2.5:1.2:59:56 10:2.5:1.2:64:51 11:0.00:1.9:48:65 11:0.03:1.9:52:70 11:0.06:1.9:55:61 11:0.09:1.9:59:66 11:0.12:1.9:64:71 11:2.5:1.2:52:57 11:2.5:1.2:55:52 11:2.5:1.2:59:59 11:2.5:1.2:64:54 12:0.00:1.9:48:58 12:0.03:1.9:52:63 12:0.06:1.9:55:68 12:0.09:1.9:59:59 12:0.12:1.9:64:64 12:2.5:1.2:52:48 12:2.5:1.2:55:55 12:2.5:1.2:59:50 12:2.5:1.2:64:57
+  bars 12
+}
+
+# the tune: soft at first, harder notes from bar 7 (the louder layers of the waves)
+midi-clip tune at 3 for 10 {
+  melody "a4:1:52 c5:0.5:48 d5:0.5:50 e5:2:58 d5:1:54 c5:1:50 a4:2:56 g4:1:52 a4:1:56 c5:1:60 d5:1:58 e5:4:62 g5:1:84 e5:0.5:78 d5:0.5:74 e5:1:88 a5:1:96 g5:2:90 e5:1:82 d5:1:78 c5:2:74 d5:1:70 c5:1:62 a4:4:56"
+  bars 10
+}
+
+# the bass: roots and fifths
+bass low at 1 for 12 {
+  gain -9 dB
+  from roots.notes -> notes
+}
+
+midi-clip roots at 1 for 12 {
+  melody "d2:3 a2:1 g1:3 d2:1 c2:3 g2:1 a1:3 e2:1 d2:3 a2:1 g1:3 d2:1 c2:3 g2:1 a1:3 c#2:1 d2:3 a2:1 g1:3 d2:1 c2:4 c2:4"
+  bars 12
+}
+
+mda-epiano chords at 1 for 12 {
+  preset tremolo
+  lfo-rate 55 %
+  decay 60 %
+  gain -8 dB
+  from comp.notes -> notes
+}
+
+mda-epiano lead at 3 for 10 {
+  preset bright
+  overdrive 35 %
+  width 70 %
+  gain -6 dB
+  from tune.notes -> notes
+}
+
+mixer mix {
+  inputs 3
+  gains "0 0 0"
+  from chords.audio -> audio1
+  from lead.audio -> audio2
+  from low.audio -> audio3
+}
+
+reverb room {
+  size 40 %
+  decay 45 %
+  mix 18 %
+  from mix.audio -> audio
+}
+
+normalize level {
+  mode loudness
+  loudness -15.8
+  limit on
+  peak -1.8
+  from room.audio -> audio
+}
+
+master out {
+  tail off
+  target -16 LUFS
+  limiter -2 dB
+  from level.audio -> audio
+}

@@ -49,9 +49,9 @@ public sealed class SyntaxGateTests
     [Fact]
     public void The_shipped_build_has_only_finished_features_on_and_the_error_reaches_the_diagnostics_as_AMP6020()
     {
-        Assert.Equal(
-            SyntaxFeatures.Observe | SyntaxFeatures.Record | SyntaxFeatures.Fail | SyntaxFeatures.Require
-            | SyntaxFeatures.Throw | SyntaxFeatures.TryCatch | SyntaxFeatures.ErrorDecl | SyntaxFeatures.Assert, SyntaxGate.Enabled);
+        // owner, 2026-12-10: every implemented feature ships, nothing is experimental until further notice
+        Assert.Equal(SyntaxGate.Implemented, SyntaxGate.Enabled);
+        Assert.Equal(SyntaxFeatures.None, SyntaxGate.Experimental);
         string song = "composition \"x\" { ample 1  tempo 100  master-seed 1 }\n\nhelper f() -> Int {\n  assert true\n  return 1\n}\n";
         using IDisposable none = SyntaxGate.Use(SyntaxFeatures.None);
         AmpleDocument doc = Parser.Parse(song, Corpus.Spec);

@@ -1,0 +1,20 @@
+// The AudioWorklet of the live orbitkick: the core of the offline render (orbitkick-core.mjs, the engine's kick synth), a block of 128 samples at a time.
+// The sound goes in and out on the 16-bit grid of the build. processorOptions { params }; messages { params } turn the knobs and keep the state. @ample:orbitkick
+import { OrbitKickStage } from './orbitkick-core.mjs';
+
+class OrbitKickProcessor extends AudioWorkletProcessor {
+  constructor(options) {
+    super();
+    this.stage = new OrbitKickStage(sampleRate, options.processorOptions?.params || {});
+    this.port.onmessage = ({ data }) => { if (data.params) this.stage.configure(data.params); };
+  }
+
+  process(inputs, outputs) {
+    const out = outputs[0], input = inputs[0], n = out[0].length;
+    // silence while nothing is connected
+    const ins = input.length ? input : [new Float32Array(n)];
+    this.stage.process(ins, out, 0, n);
+    return true;
+  }
+}
+registerProcessor('ample-orbitkick', OrbitKickProcessor);

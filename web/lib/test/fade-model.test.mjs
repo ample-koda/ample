@@ -9,8 +9,11 @@ test('fades are read with bars and seconds and written back the same way', () =>
   assert.equal(formatFade(a), 'fadeout(12s, 1.5s, equal)');
   const b = parseFade(' fadein( 5.5 , 2 ) ');
   assert.deepEqual([b.fadeIn, b.start.value, b.start.seconds, b.shape], [true, 5.5, false, 'lin']);
-  assert.equal(formatFade(b), 'fadein(5.5, 2, lin)');
-  assert.equal(formatFade({ fadeIn: true, start: { value: 5, seconds: false }, length: { value: 2, seconds: false }, shape: 'exp' }), 'fadein(5, 2, exp)');
+  assert.equal(formatFade(b), 'fadein(5.5 bars, 2 bars, lin)');   // a plain position is bars; the editor writes the unit (AMP2116)
+  assert.equal(formatFade({ fadeIn: true, start: { value: 5, seconds: false }, length: { value: 1, seconds: false }, shape: 'exp' }), 'fadein(5 bars, 1 bar, exp)');
+  const c = parseFade('fadein(5 bars, 1 bar)'), d = parseFade('fadein(5bars, 1Bar)');
+  assert.deepEqual([c.start.value, c.start.seconds, c.length.value, c.length.seconds], [5, false, 1, false]);
+  assert.equal(d, null);   // the engine reads bar and bars in lower case only
 });
 
 test('what is not a fade is refused like the engine refuses it', () => {

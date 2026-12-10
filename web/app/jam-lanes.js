@@ -5,7 +5,7 @@ import { api } from './api.js';
 import { S, edit, flat } from './store.js';
 import { peaksOf } from './player.js';
 import { sizePianoRollCanvas } from './pianoroll-draw.js';
-import { AUTOMATABLE, automationRange, parseAuto } from '../lib/automation-model.mjs';
+import { AUTOMATABLE, automationRange, drawnPath, parseAuto } from '../lib/automation-model.mjs';
 import { openAutomationEditor } from './automation-editor.js';
 
 const PARTS_H = 34, SOUND_H = 44, ROW_H = 40;
@@ -149,7 +149,11 @@ export function createJamLanes(ctx) {
       const norm = (v) => (range.log ? Math.log(Math.max(range.min, v) / range.min) / Math.log(range.max / range.min) : (v - range.min) / (range.max - range.min));
       const yOfValue = (v) => y0 + h - 4 - Math.max(0, Math.min(1, norm(v))) * (h - 8);
       g.strokeStyle = c.acc; g.lineWidth = 2; g.beginPath();
-      if (points) { points.forEach((p, k) => { const x = ctx.xOf((p.bar - 1) * bar), y = yOfValue(p.value); if (k === 0) g.moveTo(0, y); g.lineTo(x, y); }); g.lineTo(width(automation), yOfValue(points[points.length - 1].value)); }
+      if (points) {
+        // a segment shape is drawn through the points it is written out as
+        drawnPath(points).forEach((p, k) => { const x = ctx.xOf((p.bar - 1) * bar), y = yOfValue(p.value); if (k === 0) g.moveTo(0, y); g.lineTo(x, y); });
+        g.lineTo(width(automation), yOfValue(points[points.length - 1].value));
+      }
       else {
         const flatValue = Number.parseFloat(String(value).replace(/[a-z%\s]+$/i, '')), y = yOfValue(Number.isFinite(flatValue) ? flatValue : range.min < 0 ? 0 : range.min);
         g.moveTo(0, y); g.lineTo(width(automation), y);

@@ -1,11 +1,14 @@
 import { defineConfig } from '@playwright/test';
 
+// Slow machine: AMPLE_PW_SLOW=1 raises the test timeout to 180 s; PLAYWRIGHT_TIMEOUT_MS=<ms> sets it exactly. Default 45 s.
+const testTimeout = Number(process.env.PLAYWRIGHT_TIMEOUT_MS) || (process.env.AMPLE_PW_SLOW === '1' ? 180000 : 45000);
+
 export default defineConfig({
   testDir: 'spec-tests/parity',
   testMatch: '*.spec.ts',
   globalSetup: './web/tests/global-setup.ts',
   workers: 1,
-  timeout: 45000,
+  timeout: testTimeout,
   expect: { timeout: 10000 },
   reporter: [['list']],
   use: { viewport: { width: 1400, height: 900 }, trace: 'off' },

@@ -5,6 +5,12 @@
   "class": "stable",
   "version": "1.0",
   "dynamic": false,
+  "pulse": {
+    "realtimeClass": [
+      "lookahead"
+    ],
+    "note": "unbounded: needs the whole input (prepared segments)"
+  },
   "clientPreview": true,
   "plugin": null,
   "description": "Pulls the record back like a DJ: the music stops, only the scratch is heard (for example 2 s), and the music goes on from an earlier place of the same sound (for example 5 s back). Times are those of the block, as you hear it. Several events work in one pass. Connect a real scratch sample to fx for the most realistic sound.",
@@ -13,12 +19,22 @@
       "name": "audio",
       "internalName": "in",
       "type": "audio",
-      "required": false
+      "required": false,
+      "pulse": {
+        "role": "audio",
+        "range": "mirrored",
+        "optional": true
+      }
     },
     {
       "name": "fx",
       "type": "audio",
       "required": false,
+      "pulse": {
+        "role": "audio",
+        "range": "analysis",
+        "optional": true
+      },
       "title": "Scratch sound",
       "description": "A real scratch sample (a CC0 one from ample_find_samples): it is heard during every scratch instead of the sound made from the music."
     },
@@ -64,7 +80,7 @@
       "default": "",
       "kind": "text",
       "placeholder": "at 6s scratch 2s back 5s; at 14s scratch 1s back 2s",
-      "doc": "The rewinds, separated by ; Each one: at <time> scratch <length> back <length>. A time is seconds (6s), milliseconds (500ms) or decimal bars from the start of the block (4.5). back is how far the music jumps back after the scratch; a negative back (back -3s) jumps forward. Empty: the sound passes untouched."
+      "doc": "The rewinds, separated by ; Each one: at <time> scratch <length> back <length>. A time is seconds (6s), milliseconds (500ms) or decimal bars from the start of the block (4.5bars). back is how far the music jumps back after the scratch; a negative back (back -3s) jumps forward. Empty: the sound passes untouched."
     },
     {
       "name": "sound",
@@ -166,5 +182,5 @@
   "innerGraph": null,
   "status": "provisional",
   "since": "1.0",
-  "example": "composition \"Rewind\" { ample 1  tempo 96  master-seed 80 }\n\nmidi-clip phrase {\n  chords C Am F G\n  bars 4\n}\n\nsynth source {\n  wave triangle\n  gain -9 dB\n  from phrase.notes -> notes\n}\n\nrewind pull at 1 for 4 {\n  events \"at 3.5 scratch 500ms back 1.9s\"\n  sound spin\n  brake 200 ms\n  from source.audio -> audio\n}\n\nmaster output {\n  from pull.audio -> audio\n}\n"
+  "example": "composition \"Rewind\" { ample 2  tempo 96  master-seed 80 }\n\nmidi-clip phrase {\n  chords C Am F G\n  bars 4\n}\n\nsynth source {\n  wave triangle\n  gain -9 dB\n  from phrase.notes -> notes\n}\n\nrewind pull at 1 for 4 {\n  events \"at 3.5bars scratch 500ms back 1.9s\"\n  sound spin\n  brake 200 ms\n  from source.audio -> audio\n}\n\nmaster output {\n  tail off\n  from pull.audio -> audio\n}\n"
 }

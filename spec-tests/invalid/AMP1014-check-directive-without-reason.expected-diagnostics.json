@@ -1,0 +1,10 @@
+[
+  {
+    "code": "AMP1014",
+    "severity": "error",
+    "line": 4,
+    "col": 3,
+    "endCol": 42,
+    "message": "Under strict a check directive needs a reason after --."
+  }
+]

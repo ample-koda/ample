@@ -10,6 +10,7 @@
     }
   ],
   "diagnosticCodes": [
+    "AMP1133",
     "AMP2001",
     "L001",
     "L002"

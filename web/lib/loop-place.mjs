@@ -1,9 +1,20 @@
 // Where a looped stretch of audio is placed in a block, with the join of every repeat crossfaded (issue 79). It is the same arithmetic as AudioCut.Place of the server (src/Ample.Audio/Engine/AudioCut.cs):
 // the first pass plays plain, from the second pass on the start of a pass is blended with the tail of the previous one; loop_start and loop_end cut an intro that plays once and an outro that plays once at the end;
-// both join the loop with the same crossfade. The samples that are blended are the seam. The server keeps whole numbers of 16 bits and rounds every blend; here a sample is a float, so the two differ by half a step at most
-// (web/lib/test/loop-place.test.mjs checks that against what the server made).
+// both join the loop with the same crossfade. The samples that are blended are the seam. The server keeps whole numbers of 16 bits and rounds every blend half to even;
+// a blend here is rounded the same way to the 16-bit grid, so a file of 16-bit samples gives the server's samples (the import-audio~stereo-loop vector).
+
+import { roundEven } from './fixed-math.mjs';
 
 const clamp = (value, min, max) => Math.min(max, Math.max(min, value));
+
+const FLOAT = /^[+-]?(\d+\.?\d*|\.\d+)(e[+-]?\d+)?$/i;
+/** Seconds from a value such as 10, 10s, "1.5 s" (twin of AudioCut.Seconds): empty, negative or not a number gives null. */
+export function secondsOf(text) {
+  const value = String(text ?? '').trim().replace(/^"+|"+$/g, '').replace(/[sS]+$/, '').trim();
+  if (!FLOAT.test(value)) return null;
+  const seconds = Number(value);
+  return seconds >= 0 ? seconds : null;
+}
 
 export const FADE_CURVES = ['equal-power', 'linear', 'cosine', 'log'];
 
@@ -25,16 +36,17 @@ export function fadeWeights(curve, t) {
 
 /** A length as a count of samples: seconds (3, 3s), beats (2 beats) or bars (1 bar); empty or not a length gives null. */
 export function samplesOf(text, rate, samplesPerBar, beatsPerBar = 4) {
-  const value = String(text ?? '').trim().replace(/^"|"$/g, '').trim();
+  const value = String(text ?? '').trim().replace(/^"+|"+$/g, '').trim();
   const number = /^[\d.]*/.exec(value)[0];
   const unit = value.slice(number.length).trim().toLowerCase();
   const n = Number.parseFloat(number);
   if (!Number.isFinite(n) || n < 0) return null;
   const samples = unit === 'bar' || unit === 'bars' ? n * samplesPerBar : unit === 'beat' || unit === 'beats' ? n * samplesPerBar / beatsPerBar : unit === '' || unit === 's' ? n * rate : -1;
-  return samples < 0 ? null : Math.round(samples);
+  return samples < 0 ? null : roundEven(samples);
 }
 
-const blend = (outgoing, incoming, w) => clamp(outgoing * w.out + incoming * w.in, -1, 1);
+// AudioCut.Blend: the 16-bit values weighted, rounded half to even and clipped to a short
+const blend = (outgoing, incoming, w) => clamp(roundEven(outgoing * 32768 * w.out + incoming * 32768 * w.in), -32768, 32767) / 32768;
 
 /**
  * Samples at the places offset, offset + 1 and so on (relative to the start of the stretch): silence beyond its end, or repeating it when `loop` is set. `seam`, when given (a Uint8Array as long as `length`),
@@ -114,7 +126,7 @@ export function regionLinksAsAudio(nodes, links) {
 
 /**
  * An effect that hangs on the `render` port of another effect (`from eq.render -> render`) works on the sound that effect makes: the build runs the two as one chain from the same source. For the preview
- * and the live chain that link is the audio input of the second effect, taken from the `audio` output of the first, when the second has no audio input of its own.
+ * and the Fuse chain that link is the audio input of the second effect, taken from the `audio` output of the first, when the second has no audio input of its own.
  */
 export function renderLinksAsAudio(nodes, links) {
   const known = new Set(nodes.map((node) => node.id));

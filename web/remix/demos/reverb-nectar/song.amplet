@@ -1,0 +1,45 @@
+composition "reverb nectar" { ample 2  tempo 84  master-seed 4417 }
+
+# The measured room of the reverb (room { model nectar }): a few piano notes, first in a short dark room, then in a long bright one with a slow movement of the lines.
+# Bars 1-4 dark, bars 5-8 long and bright. Every knob of the nectar section runs from 0 to 1.
+
+midi-clip tune at 1 for 8 {
+  melody "a4:1 e5:1 c5:2 r:4 g4:1 d5:1 b4:2 r:4 f4:1 c5:1 a4:2 r:4 e4:4 r:4"
+  bars 8
+}
+
+piano keys at 1 for 8 {
+  from tune.notes -> notes
+}
+
+reverb dark at 1 for 4 {
+  room { model nectar }
+  nectar { size 0.3  decay 0.04  damping 0.6  colour 0.3  wet 0.5 }
+  from keys.audio -> audio
+}
+
+reverb bright at 5 for 4 {
+  room { model nectar }
+  nectar { size 0.7  decay 0.12  damping 0.15  colour 0.7  high-cut 0.9  wet 0.45  modulation-rate 0.6 Hz  modulation-depth 1.2 ms }
+  from keys.audio -> audio
+}
+
+mixer mix {
+  inputs 2
+  gains "0 0"
+  from dark.audio -> audio1
+  from bright.audio -> audio2
+}
+
+normalize level {
+  mode loudness
+  loudness -16
+  limit on
+  peak -1.5
+  from mix.audio -> audio
+}
+
+master out {
+  tail off
+  from level.audio -> audio
+}

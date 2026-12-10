@@ -86,7 +86,7 @@ test('the feature page does not go on without a studio: Next is disabled and its
 test('the native Studio is a feature of its own, in the install folder, with a Start menu entry', () => {
   const native = wxs.slice(wxs.indexOf('<Feature Id="Native"'), wxs.indexOf('</Feature>', wxs.indexOf('<Feature Id="Native"')));
   assert.match(native, /<Files Include="\$\(StudioDir\)\\\*\*" Directory="INSTALLFOLDER" \/>/);
-  assert.match(native, /<Shortcut Id="NativeShortcut"[^>]*Target="\[INSTALLFOLDER\]Ample\.Stairway\.exe"/);
+  assert.match(native, /<Shortcut Id="NativeShortcut"[^>]*Target="\[INSTALLFOLDER\]Ample\.Serendipity\.exe"/);
   assert.match(native, /<RegistryValue Root="HKCU" Key="Software\\AMPLE\\msi" Name="menu-native"[^>]*KeyPath="yes"/);
   assert.doesNotMatch(native, /AllowAbsent="no"/);
   const web = wxs.slice(wxs.indexOf('<Feature Id="Web"'));
@@ -98,7 +98,7 @@ test('the LAME dll ships next to the Studio and the package has its licence (Z12
   assert.match(buildStudio, /'libmp3lame\.64\.dll'/);
   assert.match(buildStudio, /--no-self-contained/);
   assert.doesNotMatch(buildStudio, /PublishSingleFile=true/, 'a single file would hide the dll the person may replace');
-  assert.match(buildMsi, /foreach \(\$need in 'Ample\.Stairway\.exe', 'libmp3lame\.64\.dll', 'NAudio\.Lame\.dll'\)/);
+  assert.match(buildMsi, /foreach \(\$need in 'Ample\.Serendipity\.exe', 'libmp3lame\.64\.dll', 'NAudio\.Lame\.dll'\)/);
   const licences = readFileSync(new URL('../../LICENSES/lgpl-2.1.txt', import.meta.url), 'utf8');
   assert.match(licences, /GNU LESSER GENERAL PUBLIC LICENSE/);
   const notices = readFileSync(new URL('../../THIRD-PARTY-NOTICES.md', import.meta.url), 'utf8');
@@ -109,4 +109,17 @@ test('a Studio file that the core has too must be the same file, or the build st
   assert.match(buildMsi, /Get-FileHash -LiteralPath \$inCore/);
   assert.match(buildMsi, /throw "The Studio has a file '\$relative' that the program has too, with other content/);
   assert.match(buildMsi, /Refusing a link in the Studio folder/);
+});
+
+test('the rename to AMPLE Serendipity keeps the product and the shortcut component, and gives the shortcut the program\'s AppUserModelID', () => {
+  // an update replaces the old product only with the same UpgradeCode; a new component Guid would leave the old Start-menu entry behind
+  assert.match(wxs, /<Package Name="AMPLE"[^>]*UpgradeCode="6f1d0a52-8a5e-4c43-9d1b-3c2f7e8b9a10"/);
+  assert.match(wxs, /<Component Id="NativeShortcutComponent" Directory="AmpleMenuFolder" Guid="a9a3eeab-3938-4e87-8bc2-a6f0f627bd0b">/);
+  const native = wxs.slice(wxs.indexOf('<Feature Id="Native"'), wxs.indexOf('</Feature>', wxs.indexOf('<Feature Id="Native"')));
+  assert.match(native, /<Feature Id="Native" Title="AMPLE Serendipity, the Windows studio"/);
+  assert.match(native, /<Shortcut Id="NativeShortcut" Name="AMPLE Serendipity \(beta\)"/);
+  assert.match(native, /<ShortcutProperty Key="System\.AppUserModel\.ID" Value="AMPLE\.Serendipity" \/>/);
+  const identity = readFileSync(new URL('../../src/Ample.Serendipity/AppIdentity.cs', import.meta.url), 'utf8');
+  assert.match(identity, /public const string Id = "AMPLE\.Serendipity";/);
+  assert.doesNotMatch(native, /alpha/i);
 });

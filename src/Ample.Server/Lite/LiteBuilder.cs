@@ -65,9 +65,13 @@ public static partial class LiteBuilder
     /// <exception cref="LiteRejectedException">The project is not acceptable.</exception>
     /// <param name="observation">The observation options of this build (the session layer: logging.level, diagnostics.assertions), or null.</param>
     /// <param name="cacheFolder">The folder of the shared block cache (<see cref="LiteBuildCache.CacheFolder"/>), or null for a build without a cache.</param>
+    /// <param name="tail">
+    /// Where the work after the answer goes (the copy of the finished blocks into the cache, the deletion of the workspace): the build answers first and the tail runs it in the
+    /// background. Null to do that work before the build returns.
+    /// </param>
     public static async Task<LiteBuildResult> BuildAsync(SpecData spec, string libraryHome, string entry, IReadOnlyList<LiteFile> files,
         LiteLimits limits, LiteOutputs outputs, CancellationToken cancellationToken, Action<string, double>? log = null, IReadOnlyDictionary<string,
-        string>? observation = null, string? cacheFolder = null)
+        string>? observation = null, string? cacheFolder = null, LiteBuildTail? tail = null)
     {
         ArgumentNullException.ThrowIfNull(spec);
         ArgumentNullException.ThrowIfNull(files);
@@ -76,7 +80,7 @@ public static partial class LiteBuilder
         LitePolicy.CheckFiles(entry, files, limits);
         log?.Invoke($"Checked {files.Count} file{(files.Count == 1 ? string.Empty : "s")}: all are allowed.", 0.02);
         Stopwatch clock = Stopwatch.StartNew();
-        using LiteWorkspace workspace = LiteWorkspace.Create(libraryHome, files);
+        LiteWorkspace workspace = LiteWorkspace.Create(libraryHome, files);
         using CancellationTokenSource limit = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
         // a limit of no seconds stops the build at once; a timer of zero seconds only fires a moment later, and a fast build could be done before it
         if (limits.BuildSeconds <= 0) limit.Cancel();
@@ -101,7 +105,7 @@ public static partial class LiteBuilder
             if (doc.Diagnostics.Any(d => d.Severity == Severity.Error)) return Result(events, false, found, null, clock, 0, 0);
             LitePolicy.CheckSong(texts, doc, spec, limits);
             bank = Takebank.Open(fs, time, workspace.Root);
-            Takebank? shared = OpenCache(cache, log);
+            Takebank? shared = await OpenCache(cache, log, limit.Token).ConfigureAwait(false);
             log?.Invoke("The song passes the Remix rules. Rendering the blocks (2 at a time).", 0.1);
             if (limits.MaxSpeechOutputSeconds <= 0 || limits.MaxSpeechWorkingSamples <= 0 || limits.MaxSpeechPeakBytes <= 0
                 || limits.MaxSpeechInputCharacters <= 0 || limits.MaxSpeechNoteEvents <= 0 || limits.MaxSpeechBlocks <= 0)
@@ -137,11 +141,9 @@ public static partial class LiteBuilder
                 return Result(events, false, found, null, clock, 0, 0);
             }
 
-            TakeRecord take = bank.GetTake(report.MasterTakeId);
-            await using Stream data = bank.OpenData(take.Data[0].DataId);
-            using MemoryStream copy = new();
-            await data.CopyToAsync(copy, limit.Token).ConfigureAwait(false);
-            byte[] wav = copy.ToArray();
+            Stopwatch step = Stopwatch.StartNew();
+            byte[] wav = await ReadMaster(bank, report.MasterTakeId, limit.Token).ConfigureAwait(false);
+            double read = step.Elapsed.TotalSeconds;
             double seconds = SecondsOf(wav);
             if (seconds > limits.MaxOutputSeconds)
             {
@@ -149,9 +151,12 @@ public static partial class LiteBuilder
                 return Result(events, false, found, null, clock, seconds, 0);
             }
 
-            log?.Invoke($"Master is {seconds:0.0} seconds long ({wav.LongLength / 1024} KB). Keeping it for playback.", 0.98);
+            log?.Invoke($"Master is {seconds:0.0} seconds long ({wav.LongLength / 1024} KB, read in {read:0.0} s). Keeping it for playback.", 0.98);
+            step.Restart();
             string id = outputs.Put(wav, limits);
-            return Result(events, true, found, id, clock, seconds, wav.LongLength) with { Speech = SpeechWordsOf(report, doc, bank) };
+            List<LiteSpeechWords>? speech = SpeechWordsOf(report, doc, bank);
+            if (step.Elapsed.TotalSeconds >= 0.5) log?.Invoke($"Kept the master and read the speech words in {step.Elapsed.TotalSeconds:0.0} s.", -1);
+            return Result(events, true, found, id, clock, seconds, wav.LongLength) with { Speech = speech };
         }
         catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
         {
@@ -165,17 +170,44 @@ public static partial class LiteBuilder
         }
         finally
         {
-            // also a failed or stopped build keeps the takes that finished; a fault of the cache is never a build error
-            await StoreInCache(cache, bank, log).ConfigureAwait(false);
+            // also a failed or stopped build keeps the takes that finished; a fault of the cache is never a build error. With a tail this runs after the answer,
+            // and the tail owns the workspace (the takebank of the build is in it) until the copy is done. When the tail is full the blocks are not kept and the
+            // workspace goes now.
+            if (tail is not null)
+            {
+                Takebank? built = bank;
+                if (!tail.TryRun(stop => StoreInCache(cache, built, stop), workspace.Dispose)) workspace.Dispose();
+            }
+            else
+            {
+                try
+                {
+                    if (await StoreInCache(cache, bank, CancellationToken.None).ConfigureAwait(false) is { } failed && failed.StartsWith("Not", StringComparison.Ordinal))
+                        log?.Invoke("The finished blocks could not be kept in the cache.", -1);
+                }
+                finally
+                {
+                    workspace.Dispose();
+                }
+            }
         }
     }
 
-    private static Takebank? OpenCache(LiteBuildCache? cache, Action<string, double>? log)
+    private static async Task<byte[]> ReadMaster(Takebank bank, string takeId, CancellationToken cancellationToken)
+    {
+        TakeRecord take = bank.GetTake(takeId);
+        await using Stream data = bank.OpenData(take.Data[0].DataId);
+        using MemoryStream copy = new();
+        await data.CopyToAsync(copy, cancellationToken).ConfigureAwait(false);
+        return copy.ToArray();
+    }
+
+    private static async Task<Takebank?> OpenCache(LiteBuildCache? cache, Action<string, double>? log, CancellationToken cancellationToken)
     {
         if (cache is null) return null;
         try
         {
-            return cache.OpenForRead();
+            return await cache.OpenForReadAsync(cancellationToken).ConfigureAwait(false);
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
@@ -184,16 +216,22 @@ public static partial class LiteBuilder
         }
     }
 
-    private static async Task StoreInCache(LiteBuildCache? cache, Takebank? bank, Action<string, double>? log)
+    // the line of what happened (the tail adds the time); "Not ..." when nothing could be kept. A fault of the cache is never a build error.
+    private static async Task<string> StoreInCache(LiteBuildCache? cache, Takebank? bank, CancellationToken cancellationToken)
     {
-        if (cache is null || bank is null) return;
+        if (cache is null || bank is null) return "No block cache for this build.";
         try
         {
-            await cache.StoreAsync(bank, CancellationToken.None).ConfigureAwait(false);
+            int added = await cache.StoreAsync(bank, cancellationToken).ConfigureAwait(false);
+            return $"Block cache: {added} of {bank.ListTakes().Count} takes added.";
         }
-        catch (Exception)
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
         {
-            log?.Invoke("The finished blocks could not be kept in the cache.", -1);
+            throw;
+        }
+        catch (Exception ex)
+        {
+            return $"Not kept in the block cache: {ex.GetType().Name}.";
         }
     }
 

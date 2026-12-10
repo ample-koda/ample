@@ -11,6 +11,7 @@
   ],
   "diagnosticCodes": [
     "AMP1103",
+    "AMP1133",
     "L001",
     "L002"
   ]
