@@ -292,6 +292,8 @@ internal sealed class StkSitar : IStkInstrument
 /// <summary>Twang: the string of Mandolin and Guitar, a DelayA loop with a two-point average and a pluck-position comb.</summary>
 internal sealed class StkTwang
 {
+    // the two-point average of the loop filter: one array for all notes (a collection expression made two new arrays, 72 bytes, at every note on)
+    private static readonly double[] TwoPointAverage = [0.5, 0.5];
     private readonly int sampleRate;
     private readonly StkDelayA delayLine = new();
     private readonly StkDelayL combDelay = new();
@@ -322,7 +324,7 @@ internal sealed class StkTwang
     public void SetFrequency(double value)
     {
         frequency = value;
-        double delay = (sampleRate / value) - StkPhase.Delay([0.5, 0.5], [], filterGain, value, sampleRate);
+        double delay = (sampleRate / value) - StkPhase.Delay(TwoPointAverage, ReadOnlySpan<double>.Empty, filterGain, value, sampleRate);
         delayLine.SetDelay(delay);
         SetLoopGain(LoopGain);
         combDelay.SetDelay(0.5 * PluckPosition * delay);

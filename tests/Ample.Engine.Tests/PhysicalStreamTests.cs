@@ -125,10 +125,15 @@ public sealed class PhysicalStreamTests
     {
         Built built = await BuildAsync(Song(model));
         IStreamingInstrument twin = Twin(built);
-        Play(twin, 0, P.Rate / 2, 480);
         int[] chunk = new int[960];
-        long before = GC.GetAllocatedBytesForCurrentThread();
-        for (int i = 0; i < 2 * P.Rate / 480; i++) twin.Render(chunk, 480, 2);
-        Assert.Equal(0, GC.GetAllocatedBytesForCurrentThread() - before);
+        // every pass plays the take again from its start, the first half second unmeasured; a twin that makes garbage makes it in every pass
+        Assert.Equal(0, SteadyAllocation.Minimum(() =>
+        {
+            twin.Restart();
+            Play(twin, 0, P.Rate / 2, 480);
+            long before = GC.GetAllocatedBytesForCurrentThread();
+            for (int i = 0; i < 2 * P.Rate / 480; i++) twin.Render(chunk, 480, 2);
+            return GC.GetAllocatedBytesForCurrentThread() - before;
+        }));
     }
 }

@@ -188,14 +188,19 @@ public sealed partial class PulseSegmentPlannerTests
         string mixers = MixerSong().Replace("mixer mix {", "mixer mix at 3 for 4 {", StringComparison.Ordinal)
             + "bus placedbus at 2 for 20 {\n  gain -4\n  from keys.audio -> audio1\n  from room.audio -> audio2\n}\n";
         Assert.Equal(15, await CheckAgainstBuildAsync(mixers, 21, 5, ["mix", "mix2", "placedbus"]));   // bar 2 + 20 bars: the placement makes the song 21 bars
-        string crossfade = CrossfadeSong("  bars 3\n").Replace("crossfade xf {", "crossfade xf at 4 for 3 {", StringComparison.Ordinal)
+        // a crossfade placed at the bar where its inputs start is exact; placed at another bar Build moves its inputs (BuildEngine.InputShift) and the planner refuses
+        // that shape on purpose (SegmentPlanner.EffectShift: "built, not live"), so the placement at another bar is checked for the refusal and for Build's length
+        string crossfade = CrossfadeSong("  bars 3\n").Replace("crossfade xf {", "crossfade xf at 1 for 3 {", StringComparison.Ordinal)
             + "master master {\n  from xf.audio -> audio\n}\n";
-        Assert.Equal(10, await CheckAgainstBuildAsync(crossfade, 8, 4, ["xf", "master"]));
+        Assert.Equal(10, await CheckAgainstBuildAsync(crossfade, 8, 1, ["xf", "master"]));
         string longer = CrossfadeSong().Replace("crossfade xf {", "crossfade xf at 3 for 10 {", StringComparison.Ordinal);
         using EngineRig rig = await EngineRig.CreateAsync();
         BuildReport report = await rig.Engine.BuildAsync(EngineRig.Parse(longer));
-        Assert.Equal(10L * Bar, Take(rig, report, "xf")[0].LongLength);   // the placement sets the length, and the planner's Length is checked against it below
-        Assert.Equal(5, await CheckAgainstBuildAsync(longer, 12, 4, ["xf"]));
+        Assert.Equal(10L * Bar, Take(rig, report, "xf")[0].LongLength);   // the placement sets the length
+        NotSupportedException refused = await Assert.ThrowsAsync<NotSupportedException>(() => CheckAgainstBuildAsync(longer, 12, 4, ["xf"]));
+        Assert.Contains("starts at another bar is built, not live", refused.Message, StringComparison.Ordinal);
+        string atInputs = CrossfadeSong().Replace("crossfade xf {", "crossfade xf at 1 for 10 {", StringComparison.Ordinal);
+        Assert.Equal(5, await CheckAgainstBuildAsync(atInputs, 12, 1, ["xf"]));   // the same length over the inputs' own bar is exact
     }
 
     [Fact]
