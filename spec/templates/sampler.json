@@ -525,7 +525,7 @@
           "name": "file",
           "kind": "text",
           "default": "",
-          "doc": "An SFZ file of the project; its regions (keys, velocity, root, tuning, level, pan, group, off_by, release, round robin, random, loop and trigger opcodes) are the zones."
+          "doc": "An SFZ file of the project, or of an installed pack (pack:free/vsco-2-ce/violin/violin.sfz, found as every pack: path is; no .. and no absolute path); its regions (keys, velocity, root, tuning, level, pan, group, off_by, release, round robin, random, loop and trigger opcodes) are the zones."
         }
       ]
     },

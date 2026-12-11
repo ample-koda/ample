@@ -86,3 +86,4 @@ song.amplet (Welcome to AMPLE) is the song that opens. Every other demo is in it
 - sailor-cg-crew/song.amplet: Drunken Sailor — Three Hands on Deck (Genres, Advanced)
 - sailor-cg-watches/song.amplet: Drunken Sailor — Watch by Watch (Genres, Advanced)
 - roundpan/song.amplet: The mda RoundPan (Effects, Beginner)
+- concerto-for-violin/song.amplet: Concerto II for violin, piano and voice (Genres, Advanced)

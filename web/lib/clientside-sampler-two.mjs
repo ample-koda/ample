@@ -100,6 +100,8 @@ export async function previewSampler2({ load, costLimit = Infinity, ...args }) {
   if (Number.isFinite(costLimit)) checkPreviewCost(sampler2Cost(args), costLimit);   // before any file is loaded or rendered
   const bpm = args.rate * 60 * (args.beatsPerBar ?? 4) / args.samplesPerBar;
   const names = samplerFiles(args.lines, args.header, args.block, args.specs, bpm, args.beatsPerBar ?? 4), sfz = readSampler(args.block, sectionsAsBuilt(args.lines, args.header), args.specs, bpm).sfz;
+  // a pack: file is found by the build in the installed packs; the page has no route to it, so the built take stays
+  if (sfz?.startsWith('pack:')) throw new Error('The SFZ file of an installed pack is played by the build, not by the preview.');
   const files = await loadProjectFiles(names, load);
   // the SFZ file names its includes and samples: they are loaded as the reader asks for them
   for (let asked = 0; sfz && asked < 700; asked++) {

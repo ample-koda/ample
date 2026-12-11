@@ -25,6 +25,13 @@ node tools/fetch-gm-soundfont.mjs --download --into
 
 Requires Node.js with built-in `fetch`, `Readable.fromWeb`, and HTTPS access to `ftp.osuosl.org`. `--into` retains the repository `audio-packs` layout; `AMPLE_PACK_OUT` selects a specific pack folder for automation.
 
+## Demo packs
+
+`--download` also fetches the audio packs that the Lite demos of `web/remix/demos` play from the library: a demo without assets of its own that names
+`pack:<tier>/<id>` on a line that is not a comment (today the VSCO violin of the concerto demo). The zip comes from the `audio-packs-2` release, is checked against the
+SHA-256 of `audio-packs/packs-index.json`, and is unpacked to `<tier>/<id>` with a `<id>.sha256` marker beside it (the one `ample packs install` writes). A pack that is there
+with the right marker is kept. Needs `unzip` (or `tar` on Windows) and HTTPS access to github.com.
+
 ## Timing and size
 
 2026-10-04, this machine: SF2 size 215,614,036 bytes; download completed in approximately 90 seconds. License and sample-source metadata were fetched in the same run. Future measured per-step durations are appended to the target metrics TSV.

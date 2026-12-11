@@ -1,6 +1,7 @@
 using System.IO.Compression;
 using System.Security.Cryptography;
 using System.Text.Json;
+using Ample.Audio.IO;
 
 namespace Ample.Cli;
 
@@ -57,6 +58,20 @@ internal static class SamplePacks
         string folder = PackFolder(home, pack);
         return Directory.Exists(folder) && Directory.EnumerateFileSystemEntries(folder).Any();
     }
+
+    /// <summary>The file beside the pack folder that holds the SHA-256 of the zip the folder was installed from.</summary>
+    internal static string MarkerPath(string home, SamplePack pack) => Path.Combine(TierFolder(home, pack), pack.Id + ".sha256");
+
+    /// <summary>True when the pack is installed but not from the zip of this program's catalog: an install of an older version has no marker or another hash.
+    /// A folder that is a link to a folder elsewhere (<c>ample packs link</c>) is never outdated; it is the user's own.</summary>
+    internal static bool IsOutdated(string home, SamplePack pack)
+    {
+        if (!IsInstalled(home, pack) || new DirectoryInfo(PackFolder(home, pack)).Attributes.HasFlag(FileAttributes.ReparsePoint)) return false;
+        string marker = MarkerPath(home, pack);
+        return !File.Exists(marker) || !string.Equals(File.ReadAllText(marker).Trim(), pack.Sha256, StringComparison.OrdinalIgnoreCase);
+    }
+
+    private static string State(string home, SamplePack pack) => IsOutdated(home, pack) ? "update available" : IsInstalled(home, pack) ? "installed" : string.Empty;
 
     /// <summary>The size of an installed pack on disk, in bytes (0 when it is not installed).</summary>
     internal static long SizeOnDisk(string home, SamplePack pack)
@@ -120,6 +135,7 @@ internal static class SamplePacks
                 tips = p.Tips.Select(t => new { set = t.Set, value = t.Value, tip = t.Text }),
                 bytes = p.Bytes,
                 installed = IsInstalled(home, p),
+                updateAvailable = IsOutdated(home, p),
                 installedBytes = SizeOnDisk(home, p),
             });
             output.WriteLine(JsonSerializer.Serialize(rows, JsonOut));
@@ -134,7 +150,7 @@ internal static class SamplePacks
 
         foreach (SamplePack p in packs)
         {
-            output.WriteLine($"{(IsInstalled(home, p) ? "installed" : "         ")}  {p.Id,-26} {p.Tier,-8} {p.Bytes / 1024.0 / 1024.0,7:0.0} MB  {p.Title}");
+            output.WriteLine($"{State(home, p),-16}  {p.Id,-26} {p.Tier,-8} {p.Bytes / 1024.0 / 1024.0,7:0.0} MB  {p.Title}");
         }
 
         output.WriteLine("'ample packs info <id>' shows the sets of a pack, the value a song writes for each and a tip on how to use it.");
@@ -151,7 +167,7 @@ internal static class SamplePacks
             return 2;
         }
 
-        string state = IsInstalled(home, pack) ? "installed" : $"not installed: ample packs install {pack.Id}";
+        string state = IsOutdated(home, pack) ? $"installed, update available: ample packs install {pack.Id}" : IsInstalled(home, pack) ? "installed" : $"not installed: ample packs install {pack.Id}";
         output.WriteLine($"{pack.Title} ({pack.Id}, {pack.Tier}, {state})");
         output.WriteLine(pack.Author.Length > 0 ? $"{pack.License}; by {pack.Author}" : pack.License);
         if (pack.CreditRequired) output.WriteLine("A song made with it credits the author (the licence asks for it).");
@@ -166,7 +182,10 @@ internal static class SamplePacks
         return 0;
     }
 
-    /// <summary>Downloads and unpacks the packs that are not installed yet (<paramref name="what"/> is a pack id or <c>all</c>). Installed packs are shown and kept.</summary>
+    /// <summary>
+    /// Downloads and unpacks the packs that are not installed yet (<paramref name="what"/> is a pack id or <c>all</c>). A pack of this program's version is
+    /// shown and kept; an older one is updated (its folder stays until the new one is checked).
+    /// </summary>
     internal static async Task<int> InstallAsync(TextWriter output, string home, string what, string? baseUrl, CancellationToken token, Action<int, string>? progress = null, IReadOnlyList<SamplePack>? catalog = null)
     {
         IReadOnlyList<SamplePack> packs = catalog ?? Catalog;
@@ -180,11 +199,14 @@ internal static class SamplePacks
         int failed = 0;
         foreach (SamplePack pack in wanted)
         {
-            if (IsInstalled(home, pack))
+            bool update = IsOutdated(home, pack);
+            if (IsInstalled(home, pack) && !update)
             {
-                output.WriteLine($"installed  {pack.Id} (kept; only what is missing is downloaded)");
+                output.WriteLine($"installed  {pack.Id} (kept; it is the version of this program)");
                 continue;
             }
+
+            if (update) output.WriteLine($"updating  {pack.Id} (the installed folder is older; it stays until the new one is checked)");
 
             string? problem = await InstallOneAsync(output, home, pack, baseUrl ?? BaseUrl, progress, token);
             if (problem is not null)
@@ -194,7 +216,7 @@ internal static class SamplePacks
             }
             else
             {
-                output.WriteLine($"installed  {pack.Id}  {PackFolder(home, pack)}");
+                output.WriteLine($"{(update ? "updated  " : "installed")}  {pack.Id}  {PackFolder(home, pack)}");
             }
         }
 
@@ -206,7 +228,9 @@ internal static class SamplePacks
         string tierFolder = TierFolder(home, pack);
         Directory.CreateDirectory(tierFolder);
         string partial = Path.Combine(tierFolder, pack.Id + ".zip.part");
-        string stage = Path.Combine(tierFolder, pack.Id + ".stage");
+        string stage = Path.Combine(tierFolder, pack.Id + ".stage"), old = Path.Combine(tierFolder, pack.Id + ".old");
+        RecoverInterrupted(home, pack);
+        TryDeleteFolder(stage);
         try
         {
             string address = baseUrl.TrimEnd('/') + "/" + pack.Asset;
@@ -239,8 +263,22 @@ internal static class SamplePacks
             string? refused = Unpack(partial, stage, pack.Id);
             if (refused is not null) return refused;
             string target2 = PackFolder(home, pack);
-            if (Directory.Exists(target2)) Directory.Delete(target2, true);   // an empty or half folder of an earlier try
-            Directory.Move(Path.Combine(stage, pack.Id), target2);
+            // two steps: the old folder is put aside, the new one moved in, then the old one is deleted; a failure puts the old one back
+            bool aside = Directory.Exists(target2);
+            if (aside) Directory.Move(target2, old);
+            try
+            {
+                Directory.Move(Path.Combine(stage, pack.Id), target2);
+                AtomicFile.WriteNew(MarkerPath(home, pack), System.Text.Encoding.ASCII.GetBytes(pack.Sha256.ToLowerInvariant() + "\n"), overwrite: true);
+            }
+            catch
+            {
+                if (Directory.Exists(target2)) TryDeleteFolder(target2);
+                if (aside && Directory.Exists(old)) Directory.Move(old, target2);
+                throw;
+            }
+
+            if (aside) TryDeleteFolder(old);
             return null;
         }
         catch (Exception exception) when (exception is HttpRequestException or IOException or UnauthorizedAccessException or TaskCanceledException or InvalidDataException)
@@ -252,6 +290,15 @@ internal static class SamplePacks
             TryDelete(partial);
             TryDeleteFolder(stage);
         }
+    }
+
+    /// <summary>After an update that was interrupted: the folder put aside as <c>&lt;id&gt;.old</c> comes back when the pack folder is gone, else it is deleted.</summary>
+    internal static void RecoverInterrupted(string home, SamplePack pack)
+    {
+        string old = Path.Combine(TierFolder(home, pack), pack.Id + ".old"), target = PackFolder(home, pack);
+        if (!Directory.Exists(old)) return;
+        if (!Directory.Exists(target)) Directory.Move(old, target);
+        else TryDeleteFolder(old);
     }
 
     /// <summary>Unpacks a pack zip into <paramref name="stage"/> after checking every entry: all under <c>&lt;id&gt;/</c>, no absolute path, no drive, no '..', a bounded size. Returns the reason when it is refused, else null.</summary>
@@ -321,6 +368,7 @@ internal static class SamplePacks
         }
 
         Directory.Delete(folder, true);
+        TryDelete(MarkerPath(home, pack));
         output.WriteLine($"removed  {pack.Id}");
         return 0;
     }
