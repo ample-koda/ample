@@ -93,6 +93,7 @@ public static class AmpleHome
     {
         if (path is null || !BuildPacks.TryGetValue(BuildKey(buildRoot), out string[]? extra)) return;
         string full = Path.GetFullPath(path);
+        // security-ok: only decides whether a path the build already found lies in one of its own pack folders (bookkeeping, nothing is opened here)
         if (!extra.Any(e => full.StartsWith(Path.GetFullPath(e) + Path.DirectorySeparatorChar, OperatingSystem.IsWindows() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal))) return;
         System.Collections.Concurrent.ConcurrentDictionary<string, string> uses = PackUses.GetOrAdd(BuildKey(buildRoot), _ => new(StringComparer.Ordinal));
         uses.TryAdd(full, PackSnapshot(full));
