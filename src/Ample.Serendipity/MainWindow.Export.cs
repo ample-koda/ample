@@ -52,7 +52,7 @@ public partial class MainWindow
             finally { song.BuildEnded(); }
             audioStream = outcome.Audio;
             if (audioStream is null) { Say(outcome.Message, ToastKind.Error); return; }
-            string note = await SongExport.RunAsync(target, format, options, audioStream, work.Report, ticket.Token);
+            string note = await SongExport.RunAsync(target, format, options, audioStream, p => Dispatcher.InvokeAsync(() => work.Report(p)), ticket.Token);
             if (current != session) return;
             if (current.InProject(target) is not null) Explorer.Reveal(target);   // a file inside the project shows in the Solution Explorer
             Say("Exported to " + target + "." + note);
