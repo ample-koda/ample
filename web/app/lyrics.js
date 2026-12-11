@@ -175,6 +175,9 @@ async function undoBack() {
 
 function back() { L.node = null; setView('blocks', true); }
 
+/** Removes every tag, also one that only appears after another is removed ("<<b>b>"). */
+function stripTags(s) { let prev; do { prev = s; s = s.replace(/<[^>]*>/g, ''); } while (s !== prev); return s; }
+
 async function importLyrics() {
   const ta = el('textarea', { rows: 8, placeholder: '[00:21.00] first line\n[00:25.50] second line\n\nor an .srt:\n1\n00:00:21,000 --> 00:00:25,000\nfirst line', style: 'width:100%;font:12px ui-monospace,Consolas,monospace' });
   const v = await ask('Import lyrics', `Paste .lrc or .srt text. Times become bars at the project tempo (${tempo()} bpm), counted from the start of the song.`, [{ label: 'Cancel', value: false }, { label: 'Append', value: 'append' }, { label: 'Replace all', value: 'replace', primary: true }], [ta]);
@@ -183,7 +186,7 @@ async function importLyrics() {
   const arr = ta.value.replace(/\r/g, '').split('\n');
   arr.forEach((l, i) => {
     let m = /^\s*\[(\d+):(\d+(?:\.\d+)?)\]\s*(.*)$/.exec(l);
-    if (m) { rows.push({ bar: secBar(Number(m[1]) * 60 + Number(m[2])), text: m[3].replace(/<[^>]*>/g, '').trim() }); return; }
+    if (m) { rows.push({ bar: secBar(Number(m[1]) * 60 + Number(m[2])), text: stripTags(m[3]).trim() }); return; }
     m = /^\s*(\d+):(\d+):(\d+)[,.](\d+)\s*-->/.exec(l);
     if (m) {
       const s = Number(m[1]) * 3600 + Number(m[2]) * 60 + Number(m[3]) + Number(`0.${m[4]}`);

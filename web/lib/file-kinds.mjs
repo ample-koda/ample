@@ -54,7 +54,7 @@ export function blocksFor(kind, templates) {
 /** A path as a parameter value: plain when it is a simple word, quoted when it has spaces or other characters. */
 export function formatValue(path) {
   const v = String(path);
-  return /^[A-Za-z0-9_./:@+-]+$/.test(v) ? v : `"${v.replace(/"/g, '\\"')}"`;
+  return /^[A-Za-z0-9_./:@+-]+$/.test(v) ? v : `"${v.replace(/\\/g, '\\\\').replace(/"/g, '\\"')}"`;
 }
 
 /** A block name from a file name: letters, digits, `_` and `-`, free among the existing names. */

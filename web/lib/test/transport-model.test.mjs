@@ -61,7 +61,7 @@ test('what plays is named: the song, a block, a project file', () => {
 });
 
 test('running blocks, the failed badge and the build summary are short and readable', () => {
-  assert.equal(runningText({ a: { state: 'running' }, b: { state: 'queued' }, c: { state: 'running' }, d: { state: 'running' } }), ' · a, c and 1 more'.replace('a, c and 1 more', 'a, c and 1 more'));
+  assert.equal(runningText({ a: { state: 'running' }, b: { state: 'queued' }, c: { state: 'running' }, d: { state: 'running' } }), ' · a, c and 1 more');
   assert.equal(runningText({}), '');
   assert.equal(failedBadge({ failed: [], skipped: [] }), null);
   const badge = failedBadge({ failed: [{ name: 'drums', message: 'no sample' }], skipped: ['mix'] });

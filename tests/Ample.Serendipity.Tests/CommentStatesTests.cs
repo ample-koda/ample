@@ -30,7 +30,7 @@ public class CommentStatesTests
             if (length == 0 && text.Length == 0) text = "y";
             document.Replace(offset, length, text);
             bool[] mine = [.. Enumerable.Range(1, document.LineCount).Select(states.StartsInComment)];
-            Assert.True(Full(document).SequenceEqual(mine), $"step {step}: {document.Text.Replace("\n", "\n")}");
+            Assert.True(Full(document).SequenceEqual(mine), $"step {step}: {document.Text.Replace("\n", "\\n")}");
         }
     }
 

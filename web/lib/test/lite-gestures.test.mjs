@@ -74,7 +74,7 @@ test('clone leaves the original and copies fields; a zero shift is a no-op', () 
   const m = mk('1:0:500:60:96;fine=5');
   assert.equal(cloneRows(m, rowsOf(m), 0, 0, END), m);
   const next = cloneRows(m, rowsOf(m), 1000, 3, END);
-  assert.equal(format(next), '1:0:500:60:96;fine=5 2:0:500:63:96;fine=5'.replace('2:0', '2:0').replace('2:0:500:63', '1:1000:500:63'));
+  assert.equal(format(next), '1:0:500:60:96;fine=5 1:1000:500:63:96;fine=5');
 });
 
 test('removeRows takes out whole tied notes and the neighbouring space', () => {

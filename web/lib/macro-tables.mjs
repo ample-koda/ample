@@ -3,19 +3,30 @@
 
 let loaded = null;
 
+/** The element types a table file may hold, picked by the number in the file (never a name taken from the file). */
+const KINDS = [
+  { size: 4, array: Float32Array },
+  { size: 1, array: Uint8Array },
+  { size: 2, array: Int16Array },
+  { size: 1, array: Int8Array },
+  { size: 2, array: Uint16Array },
+  { size: 4, array: Int32Array },
+];
+
 /** Parses the bytes of PlaitsTables.bin into { name: typed array }. */
 export function parseTables(bytes) {
   const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
   const text = (at, n) => String.fromCharCode(...bytes.subarray(at, at + n));
   if (text(0, 4) !== 'MUTB') throw new Error('PlaitsTables.bin: not a table file');
-  const count = view.getInt32(4, true), tables = {};
+  const count = view.getInt32(4, true), tables = Object.create(null);
   let at = 8;
   for (let t = 0; t < count; t++) {
     const nameLength = bytes[at++], name = text(at, nameLength);
     at += nameLength;
     const type = bytes[at++], length = view.getInt32(at, true);
     at += 4;
-    const size = [4, 1, 2, 1, 2, 4][type], values = new [Float32Array, Uint8Array, Int16Array, Int8Array, Uint16Array, Int32Array][type](length);
+    if (!Number.isInteger(type) || type < 0 || type >= KINDS.length) throw new Error('PlaitsTables.bin: unknown table type ' + type);
+    const { size, array } = KINDS[type], values = new array(length);
     for (let i = 0; i < length; i++, at += size) {
       values[i] = type === 0 ? view.getFloat32(at, true) : type === 1 ? bytes[at] : type === 2 ? view.getInt16(at, true)
         : type === 3 ? view.getInt8(at) : type === 4 ? view.getUint16(at, true) : view.getInt32(at, true);

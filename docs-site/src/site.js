@@ -46,7 +46,7 @@ ${same.length ? `<div class="note"><b>See also</b> ${same.map((x) => `<a href="#
   /* ---------- render: sidebar groups, aria, prev/next, scroll-spy toc, previews ---------- */
   let spy = null;
   render = function () {
-    let path = location.hash.replace(/^#/, '') || '/'; if (!P[path]) path = '/404';
+    let path = location.hash.replace(/^#/, '') || '/'; path = Object.keys(P).find((k) => k === path) ?? '/404'; /* the page is picked from its own table */
     main.innerHTML = P[path]();
     main.querySelectorAll('.run').forEach((b) => (b.onclick = () => toast('Later this opens the example in the playground.')));
     const s = path.split('/')[1] || '';
@@ -70,7 +70,19 @@ ${same.length ? `<div class="note"><b>See also</b> ${same.map((x) => `<a href="#
 
   /* ---------- search: titles, headings, text, parameters; arrows + enter ---------- */
   let idx = null;
-  const strip = (h) => h.replace(/<script[\s\S]*?<\/script>/g, '').replace(/<[^>]+>/g, ' ').replace(/&\w+;/g, ' ').replace(/\s+/g, ' ').trim();
+  /* the text of a page: tags and script blocks left out, one character at a time (no pattern that a nested tag could get past) */
+  const strip = (h) => {
+    let out = '', tag = false;
+    for (let i = 0; i < h.length; i++) {
+      const c = h[i];
+      if (c === '<' && !tag && h.indexOf('>', i) > i) {
+        if (h.startsWith('<script', i)) { const e = h.indexOf('</script>', i); i = e < 0 ? h.length : e + 8; } else tag = true;
+        out += ' ';
+      } else if (c === '>' && tag) tag = false;
+      else if (!tag) out += c;
+    }
+    return out.replace(/&\w+;/g, ' ').replace(/\s+/g, ' ').trim();
+  };
   const build = () => idx = Object.keys(P).filter((k) => k !== '/' && k !== '/404').map((k) => { const h = P[k](), t = (h.match(/<h1[^>]*>([\s\S]*?)<\/h1>/) || [, k])[1].replace(/<[^>]+>/g, ''); return { k, title: t, sec: k.split('/')[1], heads: [...h.matchAll(/<h2[^>]*>([\s\S]*?)<\/h2>/g)].map((m) => strip(m[1])).join(' '), text: strip(h), lead: strip((h.match(/<p class="lead">([\s\S]*?)<\/p>/) || [, ''])[1]) }; });
   const sub = (s, w) => { let i = 0; for (const c of s) if (c === w[i]) i++; return i === w.length; };
   const hit = (w) => idx.map((e) => { const t = e.title.toLowerCase(), id = e.k.split('/').pop(); let sc = 0;
