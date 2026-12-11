@@ -8,6 +8,8 @@ namespace Ample.Serendipity;
 public sealed class BusyGate
 {
     private readonly List<BusyWork> running = [];
+    private readonly SynchronizationContext? context = SynchronizationContext.Current;
+    private readonly int ownerThread = Environment.CurrentManagedThreadId;
 
     /// <summary>Raised on the thread that called it, after the busy state or its message changed.</summary>
     public event Action? Changed;
@@ -57,7 +59,12 @@ public sealed class BusyGate
         Changed?.Invoke();
     }
 
-    private void Moved() => Changed?.Invoke();
+    // progress may come from a worker thread (an export reports from the thread pool); Changed then runs on the thread that made the gate
+    private void Moved()
+    {
+        if (context is null || Environment.CurrentManagedThreadId == ownerThread) Changed?.Invoke();
+        else context.Post(_ => Changed?.Invoke(), null);
+    }
 
     /// <summary>One piece of work that keeps the Studio busy.</summary>
     public sealed class BusyWork(BusyGate owner, string message, Action? cancel) : IDisposable
@@ -71,7 +78,7 @@ public sealed class BusyGate
         /// <summary>Gets how far the work is (0 to 1), or null when it is not known.</summary>
         public double? Progress { get; private set; }
 
-        /// <summary>Says how far the work is; call it on the thread that owns the gate.</summary>
+        /// <summary>Says how far the work is; safe from any thread (Changed is raised on the thread that made the gate).</summary>
         /// <param name="fraction">0 to 1 (clamped).</param>
         public void Report(double fraction)
         {

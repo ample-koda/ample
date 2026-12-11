@@ -17,6 +17,39 @@ public sealed class BusyGateTests
     }
 
     [Fact]
+    public void Progress_from_a_worker_thread_raises_Changed_on_the_thread_of_the_gate()
+    {
+        Recording context = new();
+        SynchronizationContext? before = SynchronizationContext.Current;
+        SynchronizationContext.SetSynchronizationContext(context);
+        try
+        {
+            BusyGate gate = new();
+            using BusyGate.BusyWork work = gate.BeginWork("Exporting…");
+            int raised = 0;
+            gate.Changed += () => raised++;
+            Thread worker = new(() => work.Report(0.5));
+            worker.Start();
+            worker.Join();
+            Assert.Equal(0, raised);   // not raised on the worker thread
+            Assert.Single(context.Posted)();
+            Assert.Equal(1, raised);
+            Assert.Equal(0.5, gate.Progress);
+        }
+        finally { SynchronizationContext.SetSynchronizationContext(before); }
+    }
+
+    private sealed class Recording : SynchronizationContext
+    {
+        public List<Action> Posted { get; } = [];
+
+        public override void Post(SendOrPostCallback d, object? state)
+        {
+            lock (Posted) Posted.Add(() => d(state));
+        }
+    }
+
+    [Fact]
     public void Ending_twice_does_not_end_other_work()
     {
         BusyGate gate = new();
