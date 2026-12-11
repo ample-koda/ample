@@ -12,20 +12,42 @@ namespace Ample.Cli;
 /// <summary>The options that decide where a song's files come from and where its state goes (shared by build, play, bake, control).</summary>
 internal sealed class BuildInputs
 {
-    public Option<string?> Project { get; } = new("--project") { Description = "A project folder that is written to: its takes, history and ample.lock (default: the folder above the "
-        + "song that has .ample). For files that must stay untouched use --root." };
+    public Option<string?> Project { get; } = new("--project")
+    {
+        Description = "A project folder that is written to: its takes, history and ample.lock (default: the folder above the "
+        + "song that has .ample). For files that must stay untouched use --root."
+    };
     public Option<bool> NoProject { get; } = new("--no-project") { Description = "Ignore the project in --root: only its files are read." };
-    public Option<string[]> Files { get; } = new("--file") { Description = "A read-only file for this build: <name>=<path>. The name is a plain relative path; the "
-        + "song names it like a file of the project. Repeatable.", AllowMultipleArgumentsPerToken = false };
-    public Option<string[]> Folders { get; } = new("--folder") { Description = "A read-only folder for this build: <name>=<path>. The song reads it as the folder <name> "
-        + "(samples, kits, SFZ). Repeatable.", AllowMultipleArgumentsPerToken = false };
-    public Option<string[]> Packs { get; } = new("--packs") { Description = "An extra audio-packs folder for this build only, searched before the others and never written. "
-        + "Repeatable.", AllowMultipleArgumentsPerToken = false };
-    public Option<string[]> Set { get; } = new("--set") { Description = "A project setting for this build only: <key>=<value> (a key of project.json "
-        + "settings, or key.sub). Repeatable.", AllowMultipleArgumentsPerToken = false };
+    public Option<string[]> Files { get; } = new("--file")
+    {
+        Description = "A read-only file for this build: <name>=<path>. The name is a plain relative path; the "
+        + "song names it like a file of the project. Repeatable.",
+        AllowMultipleArgumentsPerToken = false
+    };
+    public Option<string[]> Folders { get; } = new("--folder")
+    {
+        Description = "A read-only folder for this build: <name>=<path>. The song reads it as the folder <name> "
+        + "(samples, kits, SFZ). Repeatable.",
+        AllowMultipleArgumentsPerToken = false
+    };
+    public Option<string[]> Packs { get; } = new("--packs")
+    {
+        Description = "An extra audio-packs folder for this build only, searched before the others and never written. "
+        + "Repeatable.",
+        AllowMultipleArgumentsPerToken = false
+    };
+    public Option<string[]> Set { get; } = new("--set")
+    {
+        Description = "A project setting for this build only: <key>=<value> (a key of project.json "
+        + "settings, or key.sub). Repeatable.",
+        AllowMultipleArgumentsPerToken = false
+    };
     public Option<string?> Settings { get; } = new("--settings") { Description = "A JSON file {\"files\": {name: path}, \"settings\": {key: value}}: the same as --file and --set." };
-    public Option<string?> SaveProject { get; } = new("--save-project") { Description = "After a build that worked: write a new project to this empty or new folder (the song, project.json with "
-        + "the --set settings, the files the song used). Never overwrites." };
+    public Option<string?> SaveProject { get; } = new("--save-project")
+    {
+        Description = "After a build that worked: write a new project to this empty or new folder (the song, project.json with "
+        + "the --set settings, the files the song used). Never overwrites."
+    };
     public Option<string?> Cache { get; } = new("--cache") { Description = "Keep the take cache of this build in this folder, for the next build (default: a temp folder, removed after)." };
 
     public IEnumerable<Option> All => [Project, NoProject, Files, Folders, Packs, Set, Settings, SaveProject, Cache];

@@ -155,7 +155,12 @@ public sealed class GalacticTests
         (short[] l1, short[] r1) = await RenderAsync(
             new()
             {
-                ["enabled"] = "on", ["replace"] = "50 %", ["brightness"] = "50 %", ["detune"] = "50 %", ["bigness"] = "100 %", ["mix"] = "100 %",
+                ["enabled"] = "on",
+                ["replace"] = "50 %",
+                ["brightness"] = "50 %",
+                ["detune"] = "50 %",
+                ["bigness"] = "100 %",
+                ["mix"] = "100 %",
             },
             Clicks());
         Assert.Equal(l0, l1);

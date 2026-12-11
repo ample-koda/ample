@@ -121,23 +121,23 @@ internal sealed class WaveTerrainEngine : Engine
             case 0:
                 return (Squash(PlaitsDsp.Sine(k + (x * 1.273f)), 2.0f) - PlaitsDsp.Sine(k + (y * (x + 1.571f) * 0.637f))) * 0.57f;
             case 1:
-            {
-                float xy = x * y;
-                return PlaitsDsp.Sine(k + (PlaitsDsp.Sine(k + ((x + y) * 0.637f)) / (0.2f + (xy * xy)) * 0.159f));
-            }
+                {
+                    float xy = x * y;
+                    return PlaitsDsp.Sine(k + (PlaitsDsp.Sine(k + ((x + y) * 0.637f)) / (0.2f + (xy * xy)) * 0.159f));
+                }
 
             case 2:
-            {
-                float xy = x * y;
-                return PlaitsDsp.Sine(k + (PlaitsDsp.Sine(k + (2.387f * xy)) / (0.350f + (xy * xy)) * 0.159f));
-            }
+                {
+                    float xy = x * y;
+                    return PlaitsDsp.Sine(k + (PlaitsDsp.Sine(k + (2.387f * xy)) / (0.350f + (xy * xy)) * 0.159f));
+                }
 
             case 3:
-            {
-                float xy = x * y;
-                float xys = (x - 0.25f) * (y + 0.25f);
-                return PlaitsDsp.Sine(k + (xy / (2.0f + MathF.Abs(5.0f * xys)) * 6.366f));
-            }
+                {
+                    float xy = x * y;
+                    float xys = (x - 0.25f) * (y + 0.25f);
+                    return PlaitsDsp.Sine(k + (xy / (2.0f + MathF.Abs(5.0f * xys)) * 6.366f));
+                }
 
             case 4:
                 return PlaitsDsp.Sine((0.159f / (0.170f + MathF.Abs(y - 0.25f))) + (0.477f / (0.350f + MathF.Abs((x + 0.5f) * (y + 1.5f)))) + k);

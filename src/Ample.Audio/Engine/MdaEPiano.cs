@@ -409,9 +409,16 @@ internal sealed class MdaEPianoRenderer : IBlockRenderer
                 int at = Head + (v * Each);
                 voice[v] = new Voice
                 {
-                    Delta = (int)values[at], Frac = (int)values[at + 1], Pos = (int)values[at + 2], End = (int)values[at + 3], Loop = (int)values[at + 4],
-                    Note = (int)values[at + 5], Env = BitConverter.Int32BitsToSingle((int)values[at + 6]), Dec = BitConverter.Int32BitsToSingle((int)values[at + 7]),
-                    OutL = BitConverter.Int32BitsToSingle((int)values[at + 8]), OutR = BitConverter.Int32BitsToSingle((int)values[at + 9]),
+                    Delta = (int)values[at],
+                    Frac = (int)values[at + 1],
+                    Pos = (int)values[at + 2],
+                    End = (int)values[at + 3],
+                    Loop = (int)values[at + 4],
+                    Note = (int)values[at + 5],
+                    Env = BitConverter.Int32BitsToSingle((int)values[at + 6]),
+                    Dec = BitConverter.Int32BitsToSingle((int)values[at + 7]),
+                    OutL = BitConverter.Int32BitsToSingle((int)values[at + 8]),
+                    OutR = BitConverter.Int32BitsToSingle((int)values[at + 9]),
                 };
             }
         }
