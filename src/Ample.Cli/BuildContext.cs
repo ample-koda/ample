@@ -231,6 +231,7 @@ internal sealed class BuildContext : IDisposable
         try
         {
             string probe = Path.Combine(Path.GetTempPath(), "ample-name-probe");
+            // security-ok: a throw-away probe folder name that is never created; only the shape of the name is checked, nothing is read or written
             string full = ProjectPath.Resolve(probe, name);
             if (!string.Equals(Path.GetRelativePath(probe, full).Replace('\\', '/'), name, StringComparison.Ordinal)) throw new AmpleException("AMP5493", problem);
         }
@@ -461,6 +462,7 @@ internal sealed class BuildContext : IDisposable
         foreach ((string relative, string full) in used)
         {
             if (!File.Exists(full) && !Directory.Exists(full)) continue;
+            // security-ok: saveTo is a new folder made just above, and relative comes from the build's own list of used files
             string target = ProjectPath.Resolve(saveTo, relative.Replace('\\', '/'));
             if (ProjectPath.IsPrivate(relative)) continue;
             if (File.Exists(full))

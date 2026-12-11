@@ -131,7 +131,12 @@ public static class Routes
             string decoder = Environment.GetEnvironmentVariable("AMPLE_FFMPEG") is { Length: > 0 } configured && Path.IsPathFullyQualified(configured) && File.Exists(configured) ? configured : "ffmpeg";
             ProcessStartInfo info = new(decoder) { UseShellExecute = false, RedirectStandardError = true, CreateNoWindow = true };
             // the arguments one by one, no shell and no command line text: the paths are ours (a new temp folder, a fixed file name, an allowed extension)
-            foreach (string argument in new[] { "-y", "-hide_banner", "-loglevel", "error", "-i", input, "-vn", "-map_metadata", "-1", "-fflags", "+bitexact", "-flags:a", "+bitexact", "-c:a", "pcm_s16le", output })
+            string[] arguments =
+            [
+                "-y", "-hide_banner", "-loglevel", "error", "-protocol_whitelist", "file", "-i", input,
+                "-vn", "-map_metadata", "-1", "-fflags", "+bitexact", "-flags:a", "+bitexact", "-c:a", "pcm_s16le", output,
+            ];
+            foreach (string argument in arguments)
             {
                 info.ArgumentList.Add(argument);
             }
