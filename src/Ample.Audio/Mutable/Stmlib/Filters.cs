@@ -131,16 +131,16 @@ internal sealed class OnePole
             case FrequencyApproximation.Dirty:
                 return f * (PiF + (DirtyA * f * f));
             case FrequencyApproximation.Fast:
-            {
-                float f2 = f * f;
-                return f * (PiF + (f2 * (FastA + (FastB * f2))));
-            }
+                {
+                    float f2 = f * f;
+                    return f * (PiF + (f2 * (FastA + (FastB * f2))));
+                }
 
             default:
-            {
-                float f2 = f * f;
-                return f * (PiF + (f2 * (AccA + (f2 * (AccB + (f2 * (AccC + (f2 * (AccD + (f2 * AccE))))))))));
-            }
+                {
+                    float f2 = f * f;
+                    return f * (PiF + (f2 * (AccA + (f2 * (AccB + (f2 * (AccC + (f2 * (AccD + (f2 * AccE))))))))));
+                }
         }
     }
 

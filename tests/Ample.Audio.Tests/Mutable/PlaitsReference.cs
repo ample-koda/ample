@@ -1,6 +1,6 @@
 using Ample.Audio.Mutable.Plaits;
-using PlaitsVoice = Ample.Audio.Mutable.Plaits.Voice;
 using Ample.Audio.Mutable.Stmlib;
+using PlaitsVoice = Ample.Audio.Mutable.Plaits.Voice;
 
 namespace Ample.Audio.Tests.Mutable;
 

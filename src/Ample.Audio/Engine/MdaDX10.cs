@@ -414,8 +414,19 @@ internal sealed class MdaDX10Renderer : IBlockRenderer
                 float F(int i) => BitConverter.Int32BitsToSingle((int)values[at + i]);
                 voice[v] = new Voice
                 {
-                    Env = F(0), Dmod = F(1), Mod0 = F(2), Mod1 = F(3), Menv = F(4), Mlev = F(5), Mdec = F(6), Car = F(7), Dcar = F(8), Cenv = F(9), Catt = F(10),
-                    Cdec = F(11), Note = (int)values[at + 12],
+                    Env = F(0),
+                    Dmod = F(1),
+                    Mod0 = F(2),
+                    Mod1 = F(3),
+                    Menv = F(4),
+                    Mlev = F(5),
+                    Mdec = F(6),
+                    Car = F(7),
+                    Dcar = F(8),
+                    Cenv = F(9),
+                    Catt = F(10),
+                    Cdec = F(11),
+                    Note = (int)values[at + 12],
                 };
             }
         }

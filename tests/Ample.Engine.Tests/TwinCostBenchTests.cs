@@ -89,7 +89,11 @@ public sealed class TwinCostBenchTests(Xunit.Abstractions.ITestOutputHelper outp
         if (!Wanted("mda-repsycho")) return;
         Dictionary<string, string> values = new(EngineRig.Spec.Templates["pitch"].Parameters)
         {
-            ["method"] = "repsycho", ["semitones"] = "-7.5", ["threshold"] = "-20 dB", ["hold"] = "40 ms", ["mix"] = "80 %",
+            ["method"] = "repsycho",
+            ["semitones"] = "-7.5",
+            ["threshold"] = "-20 dB",
+            ["hold"] = "40 ms",
+            ["mix"] = "80 %",
         };
         foreach (int rate in Rates)
         {

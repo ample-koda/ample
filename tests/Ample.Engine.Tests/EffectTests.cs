@@ -453,7 +453,13 @@ public sealed partial class EffectTests : IDisposable
         short[] right = [.. left.Select((v, i) => (short)((v / 2) + (i % 50 * 40)))];
         Dictionary<string, string> settings = new()
         {
-            ["method"] = "repsycho", ["semitones"] = "-7.5", ["decay"] = "-20 %", ["threshold"] = "-12 dB", ["hold"] = "40 ms", ["mix"] = "80 %", ["quality"] = "high",
+            ["method"] = "repsycho",
+            ["semitones"] = "-7.5",
+            ["decay"] = "-20 %",
+            ["threshold"] = "-12 dB",
+            ["hold"] = "40 ms",
+            ["mix"] = "80 %",
+            ["quality"] = "high",
         };
         StereoBuffer built = StereoWav.Decode(await RenderDirectAsync("pitch", settings, StereoWav.Encode(new StereoBuffer(left, right), 16000), folder)).Buffer;
         short[][] expected = MdaRePsycho.Render([left, right], new MdaRePsycho(-7.5, -20, -12, 40, 80, true));

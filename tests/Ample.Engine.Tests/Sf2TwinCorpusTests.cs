@@ -191,7 +191,8 @@ public sealed class Sf2TwinCorpusTests : IDisposable
                 BlockNode block = Sf2VoiceTests.Block("gm", "file " + file + "|" + c.Parameters);
                 RenderRequest request = new RenderRequest(
                     block, EngineRig.Spec.Templates["gm"], Rate, Bar, 1, c.Bars, new HashSet<int>(Enumerable.Range(1, c.Bars)),
-                    new Dictionary<string, byte[]> { ["notes"] = Encoding.UTF8.GetBytes(c.Notes) }, 7, folder) with { PerformanceEvents = c.Events };
+                    new Dictionary<string, byte[]> { ["notes"] = Encoding.UTF8.GetBytes(c.Notes) }, 7, folder) with
+                { PerformanceEvents = c.Events };
                 IReadOnlyList<RenderOutput> outputs = await BuiltInRenderers.All.First(r => r.BlockType == "gm").RenderAsync(request, CancellationToken.None);
                 json.WriteStartObject();
                 json.WriteString("name", c.Name);

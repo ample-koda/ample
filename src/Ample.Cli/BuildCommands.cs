@@ -48,8 +48,11 @@ internal static class BuildCommands
         Argument<string> file = new("song") { Description = "The .amplet song file." };
         BuildInputs inputs = new();
         Option<string?> project = inputs.Project;
-        Option<string?> root = new("--root") { Description = "The folder with the song's files; a project in it is read, never written (takes and ample.lock go to a temp folder "
-            + "or --cache). An AMPLE folder here still works for one release: use --spec." };
+        Option<string?> root = new("--root")
+        {
+            Description = "The folder with the song's files; a project in it is read, never written (takes and ample.lock go to a temp folder "
+            + "or --cache). An AMPLE folder here still works for one release: use --spec."
+        };
         Option<string?> only = new("--block") { Description = "Build only this block and what it needs." };
         Option<string?> preview = new("--preview") { Description = "Preview: low quality, optionally a range, for example 5:4 (four bars from bar 5), or just 'all'." };
         Option<string?> outFile = new("--out") { Description = "Write the master here: a WAV file, or mp3 / flac when the name ends so (needs ffmpeg on the PATH; default: out/<song>.wav in the project). With --block: write that block's sound here." };

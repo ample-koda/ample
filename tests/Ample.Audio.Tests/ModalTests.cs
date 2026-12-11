@@ -449,8 +449,19 @@ public sealed class ModalTests
         // bow 10 % tunes the second oscillator 19 semitones down: 24.5 Hz under a D2 (73.4 Hz), as in the C++ module
         ModalRenderer.Knobs drone = Defaults with
         {
-            Model = ResonatorModel.Ominous, Blow = 0.7f, BlowTimbre = 0.15f, Strike = 0.5f, StrikeTimbre = 0.12f, Bow = 0.1f, BowTimbre = 0.3f,
-            Contour = 0.9f, Brightness = 0.25f, Geometry = 0.3f, Damping = 0.6f, Position = 0.5f, Space = 0.8f,
+            Model = ResonatorModel.Ominous,
+            Blow = 0.7f,
+            BlowTimbre = 0.15f,
+            Strike = 0.5f,
+            StrikeTimbre = 0.12f,
+            Bow = 0.1f,
+            BowTimbre = 0.3f,
+            Contour = 0.9f,
+            Brightness = 0.25f,
+            Geometry = 0.3f,
+            Damping = 0.6f,
+            Position = 0.5f,
+            Space = 0.8f,
         };
         float[] l = new float[4 * Rate], r = new float[4 * Rate], cl = new float[4 * Rate], cr = new float[4 * Rate];
         ModalRenderer.Render(drone, [Note(0, 3.9, 38, 100)], Rate, 0, l, r);

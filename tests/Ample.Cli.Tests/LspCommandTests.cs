@@ -53,7 +53,8 @@ public sealed class LspCommandTests
     {
         string dll = typeof(CliApplication).Assembly.Location;
         using Process p = Process.Start(new ProcessStartInfo("dotnet", $"\"{dll}\" lsp --spec \"{Path.Combine(AmpleRoot(), "spec")}\""
-            + $" --docs \"{Path.Combine(AmpleRoot(), "docs")}\"") { RedirectStandardInput = true, RedirectStandardOutput = true, UseShellExecute = false })!;
+            + $" --docs \"{Path.Combine(AmpleRoot(), "docs")}\"")
+        { RedirectStandardInput = true, RedirectStandardOutput = true, UseShellExecute = false })!;
         await SendAsync(p.StandardInput.BaseStream, new { jsonrpc = "2.0", id = 1, method = "initialize", @params = new { capabilities = new { } } });
         JsonObject init = await ReceiveAsync(p.StandardOutput.BaseStream);
         Assert.Equal("ample-lsp", (string?)init["result"]!["serverInfo"]!["name"]);
