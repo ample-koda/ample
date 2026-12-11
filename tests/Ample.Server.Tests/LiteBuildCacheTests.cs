@@ -95,7 +95,10 @@ public sealed class LiteBuildCacheTests : IDisposable
         Assert.True(onDisk > 0 && counted >= onDisk * 9 / 10, $"counted {counted}, on disk {onDisk}");
         (LiteBuildResult second, List<string> log) = await Build(song, "b.amplet");
         Assert.True(second.Ok, string.Join("; ", second.Diagnostics.Select(d => d.Message)));
-        Assert.True(log.Count(l => l.EndsWith(": cached.", StringComparison.Ordinal)) >= 4, string.Join(" / ", log));
+        // every block that was told as rendered before the stop is in the bank and so in the cache; how many more the stop let finish depends on timing, so no fixed count
+        int kept = Volatile.Read(ref rendered);
+        Assert.True(kept >= 3, $"the stop came after {kept} blocks");
+        Assert.True(log.Count(l => l.EndsWith(": cached.", StringComparison.Ordinal)) >= kept, string.Join(" / ", log));
     }
 
     [Fact]

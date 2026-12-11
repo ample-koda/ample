@@ -87,12 +87,24 @@ public sealed class SpeechCancellationTests(ITestOutputHelper output) : IDisposa
         RenderRequest request = make(report =>
         {
             if (report.Step != stage || Interlocked.Exchange(ref started, 1) == 1) return;
-            _ = Task.Run(() =>
+            // a thread of its own: on a busy runner the thread pool is full of other tests, a queued canceller started after the whole render had finished ("finished first" in all 8 runs)
+            Thread canceller = new(() =>
             {
                 Thread.Sleep(delayMilliseconds);
                 Volatile.Write(ref cancelledAt, Stopwatch.GetTimestamp());
-                source.Cancel();
-            });
+                try
+                {
+                    source.Cancel();
+                }
+                catch (ObjectDisposedException)
+                {
+                    // the render finished first and the test went on: nothing is left to stop (an exception on a thread of our own would end the test run)
+                }
+            })
+            {
+                IsBackground = true,
+            };
+            canceller.Start();
         });
 
         try

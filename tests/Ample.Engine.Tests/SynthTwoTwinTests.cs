@@ -131,6 +131,8 @@ public sealed class SynthTwoTwinTests
         {
             int n = Math.Min(256, take.Left.Length - done);
             twin.PrepareAhead();   // what the thread of the preparer does between two buffers
+            // the twin is also registered with the real preparer thread: a voice that thread is making right now is not "late" in the sense of this test, so wait for it
+            SpinWait.SpinUntil(() => !twin.AheadIsBeingMade(), 10_000);
             long before = GC.GetAllocatedBytesForCurrentThread();
             twin.Render(buffer, n, 2);
             long one = GC.GetAllocatedBytesForCurrentThread() - before;

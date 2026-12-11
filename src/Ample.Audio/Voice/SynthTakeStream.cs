@@ -112,6 +112,19 @@ public static partial class SynthEngine
             }
         }
 
+        /// <summary>True while the thread of <see cref="ChainPreparer"/> is making the voice of a chain that starts soon (for a test that must not race with it).</summary>
+        internal bool AheadIsBeingMade()
+        {
+            if (take.P is null) return false;
+            long horizon = Position + (take.P.Rate / 2);
+            for (int j = Volatile.Read(ref next); j < byFrom.Length && take.Chains[byFrom[j]].From < horizon; j++)
+            {
+                if (Volatile.Read(ref state[byFrom[j]]) == Making) return true;
+            }
+
+            return false;
+        }
+
         /// <summary>The most live notes at once; one more takes the place of the oldest.</summary>
         public const int MaxLive = 32;
 
