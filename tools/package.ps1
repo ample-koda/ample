@@ -1,5 +1,5 @@
 # Builds the release artefacts of AMPLE into ample/dist/:
-#   ample-<version>-<rid>.zip   self-contained single-file program (win-x64, linux-x64) with web/, spec/, docs/, plugins/ next to it
+#   ample-<version>-<rid>.zip   self-contained single-file program (win-x64, linux-x64) with web/, spec/, docs/, plugins/, content/ next to it (the program refuses to start without any of them)
 #   Ample.Cli.<version>.nupkg   the dotnet tool ("dotnet tool install --global Ample.Cli")
 #   ample-vscode-<version>.vsix the VS Code extension (needs npm; skipped with -SkipVsix)
 #   ample-visualstudio-<version>.vsix the Visual Studio 2022 extension (alpha; Windows only, built when the sources are there; skipped with -SkipVisualStudio)
@@ -97,7 +97,7 @@ foreach ($rid in $Runtimes) {
   New-Item -ItemType Directory -Path $root | Out-Null
   $program = if ($rid -like 'win-*') { 'Ample.Cli.exe' } else { 'Ample.Cli' }
   Copy-Item -LiteralPath (Join-Path $stage "bin\$program") -Destination (Join-Path $root ($rid -like 'win-*' ? 'ample.exe' : 'ample'))
-  foreach ($folder in 'web', 'spec', 'plugins') { Copy-Item -LiteralPath (Join-Path $ample $folder) -Destination $root -Recurse }
+  foreach ($folder in 'web', 'spec', 'plugins', 'content') { Copy-Item -LiteralPath (Join-Path $ample $folder) -Destination $root -Recurse }
   Remove-Item -LiteralPath (Join-Path (Join-Path $root 'web') 'remix') -Recurse -Force   # Remix is not part of the installers (plan/installer 4.13)
   Get-ChildItem -LiteralPath (Join-Path $root 'plugins') -Directory -Recurse -Filter node_modules | Remove-Item -Recurse -Force
   foreach ($testPlugin in 'echo', 'flaky', 'analysis-fake') { Remove-Item -LiteralPath (Join-Path (Join-Path $root 'plugins') $testPlugin) -Recurse -Force }
