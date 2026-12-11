@@ -78,7 +78,7 @@ The original goal was a clean, standalone tool (C#) for writing songs as text: i
 | Equalizer 2.0 | the eq block with a Q for each band, the centre of the mid band and an output gain. |
 | Distortion 2.0 | The distortion block with four saturations of Airwindows as models (Density3, PurestDrive, Mackity, Tube2), each with the plugin's own knobs. |
 | Bitcrusher 2.0 | The bitcrusher block with Airwindows lo-fi effects as models (BitGlitter), each with the plugin's own knobs. |
-| Macro | The macro block (Plaits): the patch of each harmonics value in the six-op engines and the ratio in the fm engine. |
+| [Macro](macro.md) | The macro block (Plaits): the patch of each harmonics value in the six-op engines and the ratio in the fm engine. |
 | Synth 2.0 | the synth block with oscillators and unison, filters, envelopes, LFOs, a modulation matrix, macros and accent, and the converter from the 1.x synth. |
 | Instruments and effects 2.0 | FM operators and filter curves of the synth, sampler 2.0, delay 2.0, reverb 2.0 and width 2.0, option by option. |
 | Sound sources | A researched list of sample and sound effect sources and their licences for a commercial streaming release (2026-10-08, not legal advice). |
