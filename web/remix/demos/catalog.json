@@ -1934,6 +1934,29 @@
     "assets": []
   },
   {
+    "id": "concerto-for-violin",
+    "name": "Concerto II for violin, piano and voice",
+    "description": "Concerto II, three minutes in D minor: attack, rest and recover. The VSCO 2 CE solo violin and the mda-piano trade an original theme with a small General MIDI orchestra; one wordless soprano (delay-llama, never above E5) enters three times with a little more passion each time, and the end goes la la, laaaa... LA! LA! and dies into silence. Original composition; violin samples: VSCO 2 Community Edition (CC0). -16 LUFS.",
+    "category": "Genres",
+    "level": "Advanced",
+    "tags": [
+      "orchestra",
+      "concerto",
+      "violin",
+      "piano",
+      "soprano",
+      "gm",
+      "soundfont",
+      "vsco",
+      "mda",
+      "cinematic"
+    ],
+    "files": [
+      "song.amplet"
+    ],
+    "assets": []
+  },
+  {
     "id": "all-demos",
     "name": "All demos in one project",
     "description": "Every demo of Remix in one project, with Welcome to AMPLE open: one folder for each demo, the sounds shared. Browse the file list, open any song and play it.",
@@ -2102,6 +2125,7 @@
       "sailor-cg-crew/song.amplet",
       "sailor-cg-watches/song.amplet",
       "roundpan/song.amplet",
+      "concerto-for-violin/song.amplet",
       "README.md"
     ],
     "assets": [

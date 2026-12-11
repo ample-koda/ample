@@ -29,7 +29,8 @@ public static class SamplerFiles
                 if (File.Exists(full)) files.Add((name.Replace((char)92, '/'), "sha256:" + FileHashCache.Sha256Hex(full)));
             }
 
-            if (patch.Sfz is { } sfz && EngineFiles.Resolve(projectRoot, sfz) is { } sfzPath && File.Exists(sfzPath))
+            if (patch.Sfz is { } sfz && !sfz.StartsWith("pack:", StringComparison.Ordinal)   // a pack file is found by the pack resolver, not listed here
+                && EngineFiles.Resolve(projectRoot, sfz) is { } sfzPath && File.Exists(sfzPath))
             {
                 string folder = sfz.Replace((char)92, '/');
                 int slash = folder.LastIndexOf('/');

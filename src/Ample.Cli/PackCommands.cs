@@ -64,7 +64,7 @@ internal static class PackCommands
         {
             Description = "dotnet-runtime: the folder to put the runtime bundle in, named 'runtime', next to the AMPLE programs (default: the folder 'runtime' next to this program).",
         };
-        Command install = new("install", "Fetches a pack and verifies it; an existing file is verified and kept.") { what, installHome, from, mirror, driverOnly, progressOption, into };
+        Command install = new("install", "Fetches a pack and verifies it; an older pack is updated.") { what, installHome, from, mirror, driverOnly, progressOption, into };
         install.SetAction(async (parse, token) =>
         {
             if (parse.GetValue(mirror) && parse.GetValue(from) is not null)

@@ -38,8 +38,8 @@ internal sealed class OneShotSamplerRenderer : IBlockRenderer
         if (two.Pan != 0 || (two.Zones?.Any(z => z.Pan != 0) ?? false) || (two.Voice?.Mods.Any(m => m.Destination == "amp.pan") ?? false)) return true;
         if (two.Sfz is not { } sfz) return false;
         string root = r.ProjectRoot ?? string.Empty;
-        string path = EngineFiles.Resolve(root, sfz);
-        return File.Exists(path) && Sfz.SfzReader.Read(path, r.SampleRate, 0, false, root, projectJail: true).Instrument.Regions
+        string path = SampleSet.ResolveFolder(root, r.AmpleRoot, sfz);   // pack: names a file of an installed pack, anything else a path in the project
+        return File.Exists(path) && Sfz.SfzReader.Read(path, r.SampleRate, 0, false, SampleSet.JailRoot(root, r.AmpleRoot, sfz), !sfz.StartsWith("pack:", StringComparison.Ordinal)).Instrument.Regions
             .Any(region => region.Pan != 0 || (region.Two?.Voice?.Mods.Any(m => m.Destination == "amp.pan") ?? false));
     }
 
@@ -382,9 +382,9 @@ internal sealed class OneShotSamplerRenderer : IBlockRenderer
 
         if (two?.Sfz is { } sfz)
         {
-            string path = EngineFiles.Resolve(root, sfz);
+            string path = SampleSet.ResolveFolder(root, r.AmpleRoot, sfz);   // pack: names a file of an installed pack, anything else a path in the project
             if (!File.Exists(path)) throw new AmpleException("AMP5395", $"{r.Block.Name}: the SFZ file '{sfz}' is not in the project.");
-            Sfz.SfzReader.Result read = Sfz.SfzReader.Read(path, r.SampleRate, r.SampleChannel, false, root, projectJail: true);
+            Sfz.SfzReader.Result read = Sfz.SfzReader.Read(path, r.SampleRate, r.SampleChannel, false, SampleSet.JailRoot(root, r.AmpleRoot, sfz), !sfz.StartsWith("pack:", StringComparison.Ordinal));
             if (read.Stereo && SampledInstruments.SfzStereo(r) && r.Probe is { } probe) probe.Seen = true;   // ample 2: a stereo sample plays per side
             foreach (Region region in read.Instrument.Regions)
             {

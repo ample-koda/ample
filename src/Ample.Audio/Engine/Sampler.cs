@@ -447,7 +447,10 @@ public sealed class SampleSet
         IReadOnlyList<string> searched = [.. AmpleHome.PackFolders(AmpleHome.DefaultPath(), ampleRoot, projectRoot).Select(root => Path.Combine(root, relative.Replace('/', Path.DirectorySeparatorChar)))];
         string? found = searched.FirstOrDefault(p => Directory.Exists(p) || File.Exists(p));
         if (projectRoot is not null) AmpleHome.NotePackUse(projectRoot, found);
-        return found ?? throw new AmpleException("AMP5311", "The sample pack folder is not installed. Searched: " + string.Join("; ", searched) + ". Run 'ample packs link <folder>' or the fetch command.");
+        return found ?? throw new AmpleException(
+            "AMP5311",
+            "The sample pack folder is not installed. Searched: " + string.Join("; ", searched) + ". Run 'ample packs link <folder>' or the fetch command. "
+            + "A pack that an older version installed can lack this file: run 'ample packs install <pack>' to update it.");
     }
 
     /// <summary>The furthest-out folder an <c>.sfz</c> file's <c>#include</c>/<c>sample=</c> paths may resolve into (SFZ06): the whole

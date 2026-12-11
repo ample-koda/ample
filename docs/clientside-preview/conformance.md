@@ -343,10 +343,10 @@ Distance in dB below the server render (more negative is closer; at or below -60
 | synth~random-sources | -89.1 dB (exact) | - |
 | synth~tie-off-grid-join | -80.4 dB (exact) | - |
 | synth~tie-off-grid-legacy | -81.1 dB (exact) | - |
-| talkbox | -69.5 dB (exact) | - |
-| talkbox~limit | -66.2 dB (exact) | - |
-| talkbox~options | -82.3 dB (exact) | - |
-| talkbox~swap | -65.5 dB (exact) | - |
+| talkbox | -70.6 dB (exact) | - |
+| talkbox~limit | -64.1 dB (exact) | - |
+| talkbox~options | -59.8 dB (close) | - |
+| talkbox~swap | -74.1 dB (exact) | - |
 | tape | -237.3 dB (exact) | - |
 | tape~hot-dusty | -237.2 dB (exact) | - |
 | tremolo | -87.3 dB (exact) | -87.3 dB (exact) |

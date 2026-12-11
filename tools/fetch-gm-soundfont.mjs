@@ -1,6 +1,7 @@
 #!/usr/bin/env node
 import { createHash } from 'node:crypto';
-import { appendFileSync, closeSync, createReadStream, createWriteStream, existsSync, mkdirSync, openSync, readSync, renameSync, rmSync, statSync } from 'node:fs';
+import { execFileSync } from 'node:child_process';
+import { appendFileSync, closeSync, createReadStream, createWriteStream, existsSync, mkdirSync, openSync, readFileSync, writeFileSync, readSync, readdirSync, renameSync, rmSync, statSync } from 'node:fs';
 import { createServer } from 'node:http';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -92,6 +93,54 @@ async function verify() {
   process.stdout.write(`Verified MuseScore General bank: ${size} bytes, 1 SoundFont, 2 provenance files.\n`);
 }
 
+// The audio packs the Lite demos play from the library (a demo of web/remix/demos that carries no assets of its own and names pack:<tier>/<id> on a line
+// that is not a comment): fetched from the audio-packs-2 release, checked against the SHA-256 of audio-packs/packs-index.json, kept when they are there.
+const PACK_RELEASE = 'https://github.com/ample-koda/ample/releases/download/audio-packs-2/';
+
+function demoPacks() {
+  const demos = join(ROOT, 'web', 'remix', 'demos');
+  const catalog = JSON.parse(readFileSync(join(demos, 'catalog.json'), 'utf8'));
+  const found = new Set();
+  for (const demo of catalog) {
+    if (demo.assets?.length || !existsSync(join(demos, demo.id, 'song.amplet'))) continue;
+    for (const line of readFileSync(join(demos, demo.id, 'song.amplet'), 'utf8').split(/\r?\n/)) {
+      if (line.trimStart().startsWith('#')) continue;
+      for (const match of line.matchAll(/pack:(free|licensed)\/([a-z0-9-]+)/g)) found.add(`${match[1]}/${match[2]}`);
+    }
+  }
+  return [...found].sort();
+}
+
+async function fetchPack(entry, index) {
+  const [tier, id] = entry.split('/');
+  const pack = index.find((p) => p.tier === tier && p.id === id);
+  if (!pack || !/^[a-z0-9-]+\.zip$/.test(pack.asset) || !/^[0-9a-f]{64}$/.test(pack.sha256)) throw new Error(`${entry} is not a pack of packs-index.json`);
+  const folder = join(PACKS, tier, id);
+  const marker = join(PACKS, tier, `${id}.sha256`);
+  if (existsSync(folder) && existsSync(marker) && readFileSync(marker, 'utf8').trim() === pack.sha256) return `kept ${entry}`;
+  const zip = join(PACKS, tier, `${id}.zip.part`);
+  mkdirSync(join(PACKS, tier), { recursive: true });
+  const response = await fetch(PACK_RELEASE + pack.asset, { redirect: 'follow' });
+  if (!response.ok || !response.body) throw new Error(`download failed (${response.status}) for ${pack.asset}`);
+  if (Number(response.headers.get('content-length') ?? 0) > 512 * 1024 * 1024) throw new Error(`${pack.asset} exceeds its size bound`);
+  try {
+    await pipeline(Readable.fromWeb(response.body), createWriteStream(zip, { flags: 'w' }));
+    if (await hashFile(zip) !== pack.sha256) throw new Error(`${pack.asset} digest does not match packs-index.json`);
+    const stage = join(PACKS, tier, `${id}.stage`);
+    rmSync(stage, { recursive: true, force: true });
+    mkdirSync(stage, { recursive: true });
+    if (process.platform === 'win32') execFileSync('tar', ['-xf', zip, '-C', stage]); else execFileSync('unzip', ['-q', '-o', zip, '-d', stage]);
+    if (!existsSync(join(stage, id))) throw new Error(`${pack.asset} does not hold the folder ${id}/`);
+    rmSync(folder, { recursive: true, force: true });
+    renameSync(join(stage, id), folder);
+    rmSync(stage, { recursive: true, force: true });
+    writeFileSync(marker, `${pack.sha256}\n`, 'utf8');
+    return `installed ${entry}`;
+  } finally {
+    rmSync(zip, { force: true });
+  }
+}
+
 const mode = process.argv[2];
 if (!['--download', '--verify'].includes(mode)) {
   process.stderr.write('Usage: node tools/fetch-gm-soundfont.mjs --download|--verify [--into]\n');
@@ -105,6 +154,8 @@ if (!['--download', '--verify'].includes(mode)) {
     for (const name of ASSETS) results.push(await measured(`download-${name.endsWith('.sf2') ? 'soundfont' : 'provenance'}`, () => download(name, name.endsWith('.sf2') ? EXPECTED_SHA256 : null)));
     const sf2 = results[0];
     process.stdout.write(`Installed MuseScore General bank: ${sf2.bytes} bytes, 1 SoundFont, 2 provenance files.\n`);
+    const index = JSON.parse(readFileSync(join(ROOT, 'audio-packs', 'packs-index.json'), 'utf8'));
+    for (const entry of demoPacks()) process.stdout.write(`Demo pack ${await measured(`pack-${entry.replace('/', '-')}`, () => fetchPack(entry, index))}\n`);
     }
   } catch (error) {
     process.stderr.write(`SoundFont ${mode === '--verify' ? 'verification' : 'download'} failed: ${error.message}\n`);

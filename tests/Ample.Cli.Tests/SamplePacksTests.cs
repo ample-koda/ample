@@ -91,6 +91,85 @@ public sealed class SamplePacksTests : IDisposable
         Assert.Contains("kept", again.ToString(), StringComparison.Ordinal);
     }
 
+    private static string OldPack(string home, string id, string tier = "free")
+    {
+        string pack = Path.Combine(home, "audio-packs", tier, id);
+        Directory.CreateDirectory(pack);
+        File.WriteAllText(Path.Combine(pack, "old-set.wav"), "old");
+        return pack;
+    }
+
+    [Fact]
+    public async Task A_pack_of_an_older_install_is_updated_and_shown_as_update_available_until_then()
+    {
+        string zip = MakeZip("tiny-violin");
+        IReadOnlyList<SamplePack> catalog = Catalog("tiny-violin", zip);
+        using HttpListener server = Serve(zip, out string baseUrl);
+        string home = Path.Combine(folder, "home-old");
+        string pack = OldPack(home, "tiny-violin");   // an install of 0.1.x: one set, no marker
+        Assert.True(SamplePacks.IsOutdated(home, catalog[0]));
+        StringWriter table = new();
+        SamplePacks.Available(table, home, json: false, catalog);
+        Assert.Contains("update available", table.ToString(), StringComparison.Ordinal);
+
+        StringWriter output = new();
+        Assert.Equal(0, await SamplePacks.InstallAsync(output, home, "tiny-violin", baseUrl, CancellationToken.None, null, catalog));
+        Assert.Contains("updated", output.ToString(), StringComparison.Ordinal);
+        Assert.True(File.Exists(Path.Combine(pack, "a1.wav")));   // the missing set is there
+        Assert.False(File.Exists(Path.Combine(pack, "old-set.wav")));
+        Assert.False(Directory.Exists(pack + ".old"));
+        Assert.False(SamplePacks.IsOutdated(home, catalog[0]));
+        StringWriter after = new();
+        SamplePacks.Available(after, home, json: false, catalog);
+        Assert.DoesNotContain("update available", after.ToString(), StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task A_pack_with_another_version_marker_is_updated_and_one_with_the_current_marker_is_kept()
+    {
+        string zip = MakeZip("tiny-viola");
+        IReadOnlyList<SamplePack> catalog = Catalog("tiny-viola", zip);
+        using HttpListener server = Serve(zip, out string baseUrl);
+        string home = Path.Combine(folder, "home-marker");
+        string pack = OldPack(home, "tiny-viola");
+        File.WriteAllText(SamplePacks.MarkerPath(home, catalog[0]), new string('1', 64));
+        Assert.True(SamplePacks.IsOutdated(home, catalog[0]));
+        Assert.Equal(0, await SamplePacks.InstallAsync(new StringWriter(), home, "tiny-viola", baseUrl, CancellationToken.None, null, catalog));
+        Assert.True(File.Exists(Path.Combine(pack, "a1.wav")));
+        File.WriteAllText(Path.Combine(pack, "mine.txt"), "x");
+        StringWriter again = new();
+        Assert.Equal(0, await SamplePacks.InstallAsync(again, home, "tiny-viola", baseUrl, CancellationToken.None, null, catalog));
+        Assert.Contains("kept", again.ToString(), StringComparison.Ordinal);
+        Assert.True(File.Exists(Path.Combine(pack, "mine.txt")));
+    }
+
+    [Fact]
+    public async Task A_failed_update_leaves_the_old_pack_folder_as_it_was()
+    {
+        string zip = MakeZip("tiny-cello");
+        SamplePack bad = new("tiny-cello", "free", "Cello", "CC0", "x", [], new FileInfo(zip).Length, 2, new string('0', 64), "tiny-cello.zip");
+        using HttpListener server = Serve(zip, out string baseUrl);
+        string home = Path.Combine(folder, "home-fail");
+        string pack = OldPack(home, "tiny-cello");
+        Assert.Equal(1, await SamplePacks.InstallAsync(new StringWriter(), home, "tiny-cello", baseUrl, CancellationToken.None, null, [bad]));
+        Assert.True(File.Exists(Path.Combine(pack, "old-set.wav")));
+        Assert.False(File.Exists(Path.Combine(pack, "a1.wav")));
+    }
+
+    [Fact]
+    public async Task An_interrupted_update_is_put_back_before_the_next_install()
+    {
+        string zip = MakeZip("tiny-harp");
+        SamplePack bad = new("tiny-harp", "free", "Harp", "CC0", "x", [], new FileInfo(zip).Length, 2, new string('0', 64), "tiny-harp.zip");
+        using HttpListener server = Serve(zip, out string baseUrl);
+        string home = Path.Combine(folder, "home-cut");
+        string pack = OldPack(home, "tiny-harp");
+        Directory.Move(pack, pack + ".old");   // the program stopped after it put the old folder aside
+        Assert.Equal(1, await SamplePacks.InstallAsync(new StringWriter(), home, "tiny-harp", baseUrl, CancellationToken.None, null, [bad]));
+        Assert.True(File.Exists(Path.Combine(pack, "old-set.wav")));
+        Assert.False(Directory.Exists(pack + ".old"));
+    }
+
     [Fact]
     public async Task A_download_that_does_not_match_the_pinned_hash_is_refused_and_leaves_nothing()
     {
