@@ -734,7 +734,8 @@ function wetDry(context, input, effect, output, mix, law = 'linear') {
   effect.connect(wet).connect(output);   // `effect` is the exit of the processed path; the raw input must not reach it (it would be heard in the wet part as well)
 }
 
-export function effectGraph(context, source, output, type, params, tempo, duration) {
+// `version`: the version the block is read as; the exact distortion needs it when the block has no oversample line (else the approximate one plays)
+export function effectGraph(context, source, output, type, params, tempo, duration, version = undefined) {
   if (!effectTypes.has(type) || params.enabled === 'off') { source.connect(output); return; }
   if (type === 'volume') { liveEffectGraph(context, source, output, type, params, tempo); return; }
   if (type === 'eq') {
@@ -776,8 +777,12 @@ export function effectGraph(context, source, output, type, params, tempo, durati
     }
     return;
   }
-  if (type === 'distortion' && workletReady(context)) {   // the same core as the live graph and the offline JS render
-    const stage = new AudioWorkletNode(context, 'ample-distortion', { numberOfInputs: 1, numberOfOutputs: 1, outputChannelCount: [2], channelCount: 2, channelCountMode: 'explicit', processorOptions: { params } });
+  const oversampleKnown = Number.isInteger(version) || String(params.oversample ?? '').trim() !== '';
+  if (type === 'distortion' && workletReady(context) && oversampleKnown) {   // the same core as the live graph and the offline JS render
+    // the oversample word is resolved here as in the live graph: the core never guesses a version (#2486)
+    const resolved = { ...params, oversample: legacyOversample(params.oversample, version) ? LEGACY_OVERSAMPLE : '4x' };
+    const options = { numberOfInputs: 1, numberOfOutputs: 1, outputChannelCount: [2], channelCount: 2, channelCountMode: 'explicit', processorOptions: { params: resolved } };
+    const stage = new AudioWorkletNode(context, 'ample-distortion', options);
     source.connect(stage).connect(output); return;
   }
   if (type === 'distortion') {

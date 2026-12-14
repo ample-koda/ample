@@ -16,7 +16,7 @@ test('live blocks need a small part of real time and report their latency', asyn
       const ctx = new OfflineAudioContext(2, frames, rate); await prepareWorklets(ctx);
       const buffer = ctx.createBuffer(2, frames, rate); signal.channels.forEach((c: Float32Array, i: number) => buffer.copyToChannel(c, i));
       const source = ctx.createBufferSource(), sink = ctx.createGain(); source.buffer = buffer; sink.connect(ctx.destination);
-      const graph = liveEffectGraph(ctx, source, sink, type, {}, 120, type === 'convolution' ? impulse(ctx) : null); source.start();
+      const graph = liveEffectGraph(ctx, source, sink, type, {}, 120, type === 'convolution' ? impulse(ctx) : null, null, 3); source.start();   // ample 3 (#2486)
       const t0 = performance.now(); await ctx.startRendering(); const ms = performance.now() - t0; graph.dispose();
       out.push({ type, cpuPercent: +(ms / (seconds * 1000) * 100).toFixed(1), latencyMs: +((graph.latency || 0) * 1000).toFixed(2) });
     }

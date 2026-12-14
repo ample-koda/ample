@@ -100,3 +100,19 @@ test('2 -> 3: a bass, piano or guitar on a shifted pack or a project folder keep
   assert.equal(stepParams('bass', { set: 'samples/growly', tuning: 'exact' }, { version: 2 }).tuning, 'exact');
   assert.equal(stepParams('bass', { set: 'samples/growly' }, { version: 3 }).tuning, undefined);
 });
+
+test('drums: humanize on the built-in beats keeps its ample 2 reading through the step (DrumFeel, #2601)', async () => {
+  const { stepParams, drumFeelMoves } = await import('../ample-steps.mjs');
+  const { builtinDrumSongSupported } = await import('../clientside-drums.mjs');
+  const legacy = { kit: 'ample-legacy-v0.1.32', humanize: '40' };
+  assert.equal(stepParams('drums', legacy, { version: 2 }).feel, 'ample-legacy-v0.2.2');
+  assert.equal(stepParams('drums', legacy, { version: 3 }).feel, undefined);
+  assert.equal(stepParams('drums', { kit: '909', humanize: '40' }, { version: 2 }).feel, undefined);
+  assert.equal(stepParams('drums', { kit: 'builtin', humanize: '0' }, { version: 2 }).feel, undefined);
+  assert.equal(stepParams('drums', { kit: 'builtin', swing: '50' }, { version: 2 }).feel, undefined);
+  assert.equal(drumFeelMoves({ feel: '"ample-legacy-v0.2.2"' }), false);
+  // the browser plays the beats on the step only: a humanized beat of ample 3 is built by the server, the ample 2 reading stays in the browser
+  assert.equal(builtinDrumSongSupported(legacy), false);
+  assert.equal(builtinDrumSongSupported({ ...legacy, feel: 'ample-legacy-v0.2.2' }), true);
+  assert.equal(builtinDrumSongSupported({ kit: 'ample-legacy-v0.1.32', swing: '50' }), true);
+});

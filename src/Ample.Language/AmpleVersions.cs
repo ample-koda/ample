@@ -159,6 +159,12 @@ public static class AmpleVersions
             b => SetTuning.KeepLegacy(b, null)) { Song = SetTuning.KeepLegacy },
         new UpgradeStep(
             2,
+            "Humanize moves the built-in beat-A and beat-B of the sound of 0.1.32 in ample 3 (feel all); ample 2 kept them on the step: the step writes feel "
+            + DrumFeel.Legacy + " into every drums block of that sound that humanizes and says nothing (#2601)",
+            DrumsType,
+            DrumFeel.KeepLegacy),
+        new UpgradeStep(
+            2,
             "An effect with at/for that reads an arranged sound (after a mixer, a bus or the master) plays only its own bars in ample 3 (crop own); ample 2 played over the "
             + "whole input: the step writes crop " + EffectWindow.Legacy + " into every such effect that says nothing",
             EffectWindow.Types,

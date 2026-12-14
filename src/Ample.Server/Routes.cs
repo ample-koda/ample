@@ -238,9 +238,12 @@ public static class Routes
         return null;
     }
 
-    private static string Str(JsonElement e, string name) => e.TryGetProperty(name, out JsonElement v) && v.ValueKind == JsonValueKind.String ? v.GetString()! : throw new AmpleException("AMP5285", $"The field '{name}' is required.");
+    internal static string Str(JsonElement e, string name) =>
+        e.TryGetProperty(name, out JsonElement v) && v.ValueKind == JsonValueKind.String
+            ? v.GetString()!
+            : throw new AmpleException("AMP5285", $"The field '{name}' is required.");
 
-    private static string? Opt(JsonElement e, string name) => e.TryGetProperty(name, out JsonElement v) && v.ValueKind == JsonValueKind.String ? v.GetString() : null;
+    internal static string? Opt(JsonElement e, string name) => e.TryGetProperty(name, out JsonElement v) && v.ValueKind == JsonValueKind.String ? v.GetString() : null;
 
     private static bool HasProjectLink(PhysicalFileSystem fs, string root, string relative)
     {
@@ -254,7 +257,7 @@ public static class Routes
         return false;
     }
 
-    private static async Task<JsonElement> Body(HttpContext c) => await c.Request.ReadFromJsonAsync<JsonElement>(c.RequestAborted);
+    internal static async Task<JsonElement> Body(HttpContext c) => await c.Request.ReadFromJsonAsync<JsonElement>(c.RequestAborted);
 
     private static readonly JsonSerializerOptions Web = new(JsonSerializerDefaults.Web) { Converters = { new System.Text.Json.Serialization.JsonStringEnumConverter(JsonNamingPolicy.CamelCase), new UInt64AsStringConverter() } };
     // #2543: the peaks of a take per number of points; a key may be any take and any of 3,985 point counts, so the cache is emptied when it reaches its cap
@@ -270,7 +273,7 @@ public static class Routes
         return PeakCache.GetOrAdd(key, make);
     }
 
-    private static IResult Ok(object value) => Results.Json(value, Web);
+    internal static IResult Ok(object value) => Results.Json(value, Web);
 
     private static HashSet<string>? StorageReasons(JsonElement body) => body.TryGetProperty("reasons", out JsonElement r) && r.ValueKind == JsonValueKind.Array ? [.. r.EnumerateArray().Where(x => x.ValueKind == JsonValueKind.String).Select(x => x.GetString()!)] : null;
 
@@ -607,7 +610,7 @@ public static class Routes
     }
 
     /// <summary>A project path for a working copy: relative, inside the project, never in the private .ample folder.</summary>
-    private static string WorkingPath(string path)
+    internal static string WorkingPath(string path)
     {
         string clean = path.Replace('\\', '/').Trim('/');
         if (clean.Length == 0 || ProjectPath.IsPrivate(clean, anyDepth: true) || clean.Split('/').Any(part => part == ".."))
@@ -622,7 +625,7 @@ public static class Routes
 
     private static object Diags(AmpleDocument d) => d.Diagnostics.Select(x => new { x.Code, severity = x.Severity.ToString().ToLowerInvariant(), x.Line, x.Col, x.EndCol, x.Message, x.Hint, breaksGraph = DiagnosticKinds.BreaksGraph(x.Code), block = DiagnosticKinds.BlockOf(d, x) });
 
-    private static object DocView(DocSession d, AmpleDocument parsed, ProjectSession session, IReadOnlyList<string>? unsupported = null) =>
+    internal static object DocView(DocSession d, AmpleDocument parsed, ProjectSession session, IReadOnlyList<string>? unsupported = null) =>
         new
         {
             d.Path,
@@ -2547,32 +2550,11 @@ public static class Routes
                 }),
             });
         });
-        add("POST", "/api/doc/parse", "documents", "Parses text that is not open (for example an older state read with peek) and returns the same view as a document, without opening or changing anything.", false, s is null ? null : async (HttpContext c) =>
-        {
-            JsonElement b = await Body(c);
-            string text = Str(b, "text");
-            DocSession temp = new(Opt(b, "path") ?? "peek", text);
-            // a state of the history is read with the files of that state: its own dependencies, and nothing of the project as it is now (issue 150)
-            if (Opt(b, "ref") is { Length: > 0 } reference)
-            {
-                IReadOnlyDictionary<string, string> files = await s.History.PeekAsync(reference, c.RequestAborted);
-                return Ok(DocView(temp, s.ParseSnapshot(temp, files), s));
-            }
-
-            return Ok(DocView(temp, s.Parse(temp), s));
-        });
+        add("POST", "/api/doc/parse", "documents", "Parses text that is not open (for example an older state read with peek) and returns the same view as a "
+            + "document, without opening or changing anything.", false,
+            s is null ? null : async (HttpContext c) => await DocumentsApi.Parse(s, c));
         add("GET", "/api/docs", "documents", "The song files of the project.", false, s is null ? null : () => Ok(SongFiles(s.Root).Select(f => Path.GetRelativePath(s.Root, f).Replace('\\', '/')).Order(StringComparer.Ordinal)));
-        add("GET", "/api/doc", "documents", "Opens a song: text, version, diagnostics and blocks.", false, s is null ? null : async (HttpContext c) =>
-        {
-            DocSession d = await s.DocAsync(c.Request.Query["path"].ToString(), c.RequestAborted);
-            ProjectSession.DiskSync sync = await s.SyncDiskAsync(d, c.RequestAborted);
-            if (sync.State is "reloaded" or "merged")
-            {
-                events!.Publish("doc.changed", new { d.Path, d.Version });
-            }
-
-            return Ok(DocView(d, s.Parse(d), s));
-        });
+        add("GET", "/api/doc", "documents", "Opens a song: text, version, diagnostics and blocks.", false, s is null ? null : async (HttpContext c) => await DocumentsApi.Open(s, events!, c));
         add("GET", "/api/wc", "documents", "The working copy of a text file that is not a song (path): its text, the saved text, the version and whether it has unsaved changes. Without a path: the files with unsaved changes. A build, check or play of a song reads these working copies instead of the disk for the components and modules it uses.", false, s is null ? null : async (HttpContext c) =>
         {
             string path = c.Request.Query["path"].ToString();
@@ -2644,37 +2626,19 @@ public static class Routes
 
             return Ok(new { items });
         });
-        add("GET", "/api/doc/saved", "documents", "The saved text of a song (the last text written to its file or read from it), next to the working copy that GET /api/doc gives: what a person or Koda needs to see what changed without saving.", false, s is null ? null : async (HttpContext c) =>
-        {
-            DocSession d = await s.DocAsync(WorkingPath(c.Request.Query["path"].ToString()), c.RequestAborted);
-            return Ok(new { path = d.Path, saved = d.Saved, dirty = d.Text != d.Saved });
-        });
-        add("GET", "/api/doc/disk", "documents", "Compares the working copy of a song with its file on disk. state: same, reloaded or merged (already dealt with), conflict (regions lists the stretches both sides share and the ones to choose from: base, mine, theirs = the file) or gone.", false, s is null ? null : async (HttpContext c) =>
-        {
-            DocSession d = await s.DocAsync(c.Request.Query["path"].ToString(), c.RequestAborted);
-            ProjectSession.DiskSync sync = await s.SyncDiskAsync(d, c.RequestAborted);
-            if (sync.State is "reloaded" or "merged")
-            {
-                events!.Publish("doc.changed", new { d.Path, d.Version });
-            }
-
-            object[] regions = sync.State != "conflict" ? [] : [.. AiDiff.Regions(d.Saved, d.Text, sync.DiskText!).Select(r => r.Conflict ? (object)new { conflict = true, @base = r.Base, mine = r.Mine, theirs = r.Theirs } : new { conflict = false, common = r.Common })];
-            return Ok(new { state = sync.State, version = d.Version, diskSha = sync.DiskText is null ? null : ProjectSession.DiskSha(sync.DiskText), regions });
-        });
-        add("POST", "/api/doc/resolve", "documents", "Answers a conflict between the working copy and the file on disk: text is the composed result (per region the file's lines, the working copy's, both, or your own), diskSha the one the conflict reported. The file becomes the saved base, the working copy the text; save it as usual.", true, s is null ? null : async (HttpContext c) =>
-        {
-            JsonElement b = await Body(c);
-            DocSession d = await s.DocAsync(Str(b, "path"), c.RequestAborted);
-            Check(d, b);
-            await s.ResolveDiskAsync(d, Str(b, "text"), Str(b, "diskSha"), c.RequestAborted);
-            events!.Publish("doc.changed", new { d.Path, d.Version });
-            return Ok(DocView(d, s.Parse(d), s));
-        });
-        add("GET", "/api/doc/expanded", "documents", "Returns the module-expanded graph for nested module navigation without changing the open song.", false, s is null ? null : async (HttpContext c) =>
-        {
-            DocSession d = await s.DocAsync(c.Request.Query["path"].ToString(), c.RequestAborted);
-            return Ok(DocView(d, s.ParseExpanded(d), s));
-        });
+        add("GET", "/api/doc/saved", "documents", "The saved text of a song (the last text written to its file or read from it), next to the working copy that "
+            + "GET /api/doc gives: what a person or Koda needs to see what changed without saving.", false,
+            s is null ? null : async (HttpContext c) => await DocumentsApi.Saved(s, c));
+        add("GET", "/api/doc/disk", "documents", "Compares the working copy of a song with its file on disk. state: same, reloaded or merged (already dealt "
+            + "with), conflict (regions lists the stretches both sides share and the ones to choose from: base, mine, theirs "
+            + "= the file) or gone.", false,
+            s is null ? null : async (HttpContext c) => await DocumentsApi.Disk(s, events!, c));
+        add("POST", "/api/doc/resolve", "documents", "Answers a conflict between the working copy and the file on disk: text is the composed result (per region the "
+            + "file's lines, the working copy's, both, or your own), diskSha the one the conflict reported. The file becomes "
+            + "the saved base, the working copy the text; save it as usual.", true,
+            s is null ? null : async (HttpContext c) => await DocumentsApi.Resolve(s, events!, c));
+        add("GET", "/api/doc/expanded", "documents", "Returns the module-expanded graph for nested module navigation without changing the open song.", false,
+            s is null ? null : async (HttpContext c) => await DocumentsApi.Expanded(s, c));
         add("GET", "/api/module/doc", "modules", "Opens the editable block body of a project module.", false, s is null ? null : async (HttpContext c) =>
         {
             ModuleDocState state = await s.ModuleDocAsync(c.Request.Query["path"].ToString(), c.RequestAborted);
@@ -4036,7 +4000,7 @@ public static class Routes
         return version;
     }
 
-    private static void Check(DocSession d, JsonElement body)
+    internal static void Check(DocSession d, JsonElement body)
     {
         if (!body.TryGetProperty("baseVersion", out JsonElement v) || v.GetInt32() != d.Version)
         {

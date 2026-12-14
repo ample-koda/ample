@@ -2,7 +2,7 @@
 // The drum grid and the default kit are applied where a drums block is played (playParams in drum-grid.mjs), because the grid step must run once.
 import { oldRangeParams } from './old-ranges.mjs';
 import { OLD_CHOICES, oldChoiceReadAs } from './old-choices.mjs';
-import { blockVersion, CURRENT_VERSION } from './drum-grid.mjs';
+import { blockVersion, CURRENT_VERSION, LEGACY_KITS } from './drum-grid.mjs';
 import { LEGACY_OVERSAMPLE } from './distortion-core.mjs';
 import { tiesRestrike } from './note-frames.mjs';
 
@@ -18,6 +18,22 @@ export function mayShiftSet(value) {
   const v = String(value ?? '').replace(/\s#.*$/, '').trim().replace(/^"|"$/g, '').trim().replace(/\\/g, '/').replace(/\/+$/, '').toLowerCase();
   return SHIFTED_PACKS.has(v) || (!v.startsWith('pack:') && v.includes('/') && !v.endsWith('.sfz'));
 }
+
+/** The word that keeps the built-in beats of a drums block on the step, as ample 1 and 2 played them (DrumFeel.Legacy). */
+export const DRUM_FEEL_LEGACY = 'ample-legacy-v0.2.2';
+const cleanWord = (value) => String(value ?? '').replace(/\s#.*$/, '').trim().replace(/^"|"$/g, '').trim();
+/** DrumFeel.Moved: a value that is not 0 (a curve or a control counts as moving). */
+export function drumFeelMoved(params, name) {
+  const value = cleanWord(params?.[name]).replace(/[%\s]+$/, '');
+  return value !== '' && !(/^[-+]?(\d+\.?\d*|\.\d+)(e[-+]?\d+)?$/i.test(value) && Number(value) === 0);
+}
+/** DrumFeel.KeepLegacy: a drums block of the built-in sound (LEGACY_KITS) that humanizes needs the legacy word to keep its ample 2 sound (swing moves no hit of the beats). */
+export function drumFeelLegacy(params) {
+  const kit = cleanWord(params?.kit);
+  return LEGACY_KITS.includes(kit) && drumFeelMoved(params, 'humanize');
+}
+/** DrumFeel.Moves for the parameters as played (after the steps): the built-in beats follow swing and humanize unless the block says the legacy word. */
+export const drumFeelMoves = (params) => cleanWord(params?.feel).toLowerCase() !== DRUM_FEEL_LEGACY;
 
 export const TUNING_MODELS = new Set(['stifkarp', 'flute', 'saxofony', 'blowhole', 'bowed', 'plucked', 'sitar', 'mandolin', 'guitar', 'percflut']);
 
@@ -57,6 +73,8 @@ export function stepParams(type, params, { sections = false, version = CURRENT_V
   // 2 -> 3: ample 2 shaped a distortion at four points on a line (ample 3: 4x): the step writes oversample ample-legacy-v0.2.2 (DistortionVersions.KeepOldShaping);
   // a block with a saturation model does not run the plain distortion and is left as it is (oversample next to a model is an error there)
   if (type === 'distortion' && out.oversample === undefined && !model) out = { ...out, oversample: LEGACY_OVERSAMPLE };
+  // 2 -> 3: humanize moves the built-in beat-A and beat-B in ample 3 (feel all); ample 2 kept them on the step: feel ample-legacy-v0.2.2 (DrumFeel.KeepLegacy)
+  if (type === 'drums' && out.feel === undefined && drumFeelLegacy(out)) out = { ...out, feel: DRUM_FEEL_LEGACY };
   // 2 -> 3: ample 2 counted the notes of midi, gm and midi-render in bars of four quarters (ample 3: the song's meter): meter ample-legacy-v0.2.2
   // (MidiMeter.KeepLegacy; the build writes it only outside 4/4, where it is heard; in 4/4 the two read the same)
   if ((type === 'midi' || type === 'gm' || type === 'midi-render') && out.meter === undefined) out = { ...out, meter: 'ample-legacy-v0.2.2' };

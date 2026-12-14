@@ -20,7 +20,10 @@ test('the palette lists the templates of the spec that it offers', async ({ page
 
 test('search filters the palette', async ({ page }) => {
   await page.fill('#lib-q', 'drum');
-  await expect(page.locator('.tplitem')).toHaveCount(2);   // Drums and Drum voice
+  // Drums and Drum voice, and the blocks whose description names drums (the count grows with the templates)
+  await expect(page.locator('.tplitem[data-tpl="drums"]')).toHaveCount(1);
+  await expect(page.locator('.tplitem[data-tpl="drum-voice"]')).toHaveCount(1);
+  expect(await page.locator('.tplitem').count()).toBeLessThan(specIds().length / 4);
   await page.fill('#lib-q', '');
   expect(await page.locator('.tplitem').count()).toBe(specIds().length);
 });

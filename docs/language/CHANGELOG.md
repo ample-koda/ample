@@ -3,6 +3,7 @@
 ## Unreleased
 
 ### Changed
+- `drums`: new `feel all | ample-legacy-v0.2.2` (default `all` in ample 3). With the kit `ample-legacy-v0.1.32`, `humanize` now moves the hits of the built-in `beat-A` and `beat-B` too, as it moves a grid; ample 1 and 2 kept those beats on the step (#2601). `swing` follows the same rule, but every hit of the two beats is on an even step, so swing moves none of them. Migrating writes `feel ample-legacy-v0.2.2` into every drums block of that sound that humanizes; the song sounds the same.
 - AMP2264 also warns for a curve point beyond a block that has no placement of its own and follows a placed one (an effect after an `import-audio ... at 3 for 1`): such a block is made on the bars of that block and counts from 1 where it starts (#2597). The build is as before; the language page now says so.
 
 ### Added

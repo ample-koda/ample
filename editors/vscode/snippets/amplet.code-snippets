@@ -470,7 +470,8 @@
       "  swing ${6:0}",
       "  humanize ${7:0}",
       "  nudge ${8:10 %}",
-      "  channels ${9:auto}",
+      "  feel ${9:all}",
+      "  channels ${10:auto}",
       "}",
       "$0"
     ]

@@ -45,7 +45,7 @@ public sealed class ToneHitTests
 
     [Theory]
     [InlineData("pattern beat-A", 4.0, "986248018f4ca8dc")]
-    [InlineData("pattern beat-B|swing 30|humanize 60", 4.0, "b7c8952c224abf07")]
+    [InlineData("pattern beat-B|swing 30|humanize 60|feel ample-legacy-v0.2.2", 4.0, "b7c8952c224abf07")]   // #2601: ample 3 humanizes beat-B; the word keeps the pinned bytes
     // #2309: a drums block without steps has four steps per beat in ample 2 (12 in 3/4); with steps 16 written, 3/4 keeps the old bytes
     [InlineData("pattern beat-A|steps 16", 3.0, "7ceb2e785c3b5ce6")]
     [InlineData("pattern beat-A", 3.0, "58ffdccc858746fd")]

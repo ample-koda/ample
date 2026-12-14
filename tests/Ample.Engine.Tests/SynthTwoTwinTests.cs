@@ -191,18 +191,28 @@ public sealed class SynthTwoTwinTests
         PlayFloat(twin, left.Length, () => 256);   // warms up the JIT
         twin.Restart();
         long used = 0;
+        System.Text.StringBuilder where = new();   // per buffer that allocates: where, how much, and what the twin says (diagnostics for a CI failure, #704 review)
+        long lateBefore = twin.LateVoices;
+        int gcBefore = GC.CollectionCount(2);
         for (int done = 0; done < left.Length; done += 256)
         {
             int n = Math.Min(256, left.Length - done);
             twin.PrepareAhead();
-            SpinWait.SpinUntil(() => !twin.AheadIsBeingMade(), 10_000);
+            bool settled = SpinWait.SpinUntil(() => !twin.AheadIsBeingMade(), 10_000);
+            long late = twin.LateVoices;
             long before = GC.GetAllocatedBytesForCurrentThread();
             twin.RenderFloat(buffer, n, 2);
-            used += GC.GetAllocatedBytesForCurrentThread() - before;
+            long bytes = GC.GetAllocatedBytesForCurrentThread() - before;
+            used += bytes;
+            if (bytes != 0 && where.Length < 600)
+            {
+                where.Append(System.Globalization.CultureInfo.InvariantCulture, $" [frame {done}: {bytes} B, late voices +{twin.LateVoices - late}, settled {settled}, gen2 {GC.CollectionCount(2) - gcBefore}]");
+            }
+
             for (int i = 0; i < n; i++) got[done + i] = buffer[2 * i];
         }
 
-        Assert.Equal(0, used);
+        Assert.True(used == 0, $"{used} bytes on the audio thread; late voices {twin.LateVoices - lateBefore};{where}");
         Assert.Equal(Bits(left), Bits(got));
     }
 

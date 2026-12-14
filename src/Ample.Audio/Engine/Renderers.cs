@@ -995,6 +995,7 @@ public static partial class BuiltInRenderers
             int stepsInBar = SampledInstruments.DrumSteps(r);   // 16 in 4/4, 12 in 3/4, or the steps parameter
             int step = r.SamplesPerBar / stepsInBar;
             bool plainSteps = stepsInBar == Math.Max(1, (int)Math.Round(4 * r.BeatsPerBar));   // the steps of a bar are the usual ones: beat-A and beat-B keep their own sound
+            bool feel = Ample.Language.DrumFeel.Moves(r.Block, r.AmpleVersion);   // #2601: swing and humanize move beat-A and beat-B too (ample 3)
             Dictionary<string, int> barsPlayed = new(StringComparer.Ordinal);
             List<GridHit> hits = [];
             // a range build goes through the bars of the block before the range as well, so that what depends on the bars before (where a long grid is, the bars of the song of
@@ -1076,22 +1077,40 @@ public static partial class BuiltInRenderers
                     int at = barStart + s * step;
                     if (kick.Contains(s))
                     {
-                        Hit(tones, total, at, step * 4, true, 30000, noise, 60_000_000, 40_000_000);
+                        Beat(s, at, step * 4, true, 30000, 60_000_000, 40_000_000);
                     }
 
                     if (s is 4 or 12)
                     {
-                        Hit(tones, total, at, step * 3, false, 18000, noise);
+                        Beat(s, at, step * 3, false, 18000);
                     }
 
                     if (s % 2 == 0)
                     {
-                        Hit(tones, total, at, step, false, 6000, noise);
+                        Beat(s, at, step, false, 6000);
                     }
                 }
             }
 
             hits.RemoveAll(h => h.At >= total);   // the hits of the bar after the range that start after it
+
+            // a hit of the built-in beat-A or beat-B: on the step (ample 1 and 2, feel ample-legacy-v0.2.2), or swung and humanized as a grid hit is (feel all, #2601)
+            void Beat(int s, int at, int length, bool tonal, int amp, long high = 60_000_000, long drop = 40_000_000)
+            {
+                if (feel)
+                {
+                    at += (int)Swing.Offset(step, s, swing);
+                    if (human > 0)
+                    {
+                        amp = (int)(amp * (1 + (((long)((jitter.Next() >> 40) % 2001) - 1000) * human / 500_000.0)));
+                        at += (int)((((long)((jitter.Next() >> 40) % 1001)) - 500) * human * r.SampleRate / 10_000_000);
+                    }
+
+                    at = Math.Max(firstSample, at);
+                }
+
+                Hit(tones, total, at, length, tonal, amp, noise, high, drop);
+            }
             // choke: the voice before the colon is cut short by the next hit of any voice after it (open:hat cuts an open hat when a closed hat is struck)
             Dictionary<string, string[]> choke = ChokeRules(ParamText("choke"));
             if (ParamText("choke-fade").Trim().Trim('"').Length > 0)

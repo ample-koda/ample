@@ -20,6 +20,10 @@ internal sealed class RecentCache<T>(int capacity)
         return true;
     }
 
+    public int Count => entries.Count;
+
+    public void Clear() => entries.Clear();
+
     public void Set(string key, T value)
     {
         entries.RemoveAll(e => string.Equals(e.Key, key, StringComparison.Ordinal));

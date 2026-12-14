@@ -33,7 +33,7 @@ Columns: Live / re-renders / needs build counts the parameters by how they move 
 | denoise | Effects | offline | effect | 9 | 0 / 9 / 0 | - | - | no | yes | Previews from a browser render when you stop moving; a live version is planned. |
 | distortion | Effects | live | effect | 9 | 6 / 0 / 3 | none | exact | yes | yes |  |
 | drum-voice | Instruments | source | instrument | 15 | 0 / 0 / 15 | - | - | no | no | A source: it plays the take it makes, there is nothing to move live. |
-| drums | Instruments | offline | instrument | 15 | 0 / 15 / 0 | - | - | no | no | A voice that plays from a browser render; live notes are planned. |
+| drums | Instruments | offline | instrument | 16 | 0 / 16 / 0 | - | - | no | no | A voice that plays from a browser render; live notes are planned. |
 | duck | Effects | live | effect | 6 | 4 / 0 / 2 | none | not measured | yes | yes |  |
 | eq | Effects | live | effect | 9 | 6 / 0 / 3 | none | approximate | yes | yes |  |
 | fade | Effects | buffer | effect | 7 | 0 / 7 / 0 | - | - | no | yes | An edit of the decoded take; heard after a short re-render, live moves are planned. |

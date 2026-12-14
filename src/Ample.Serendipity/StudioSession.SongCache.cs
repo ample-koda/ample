@@ -11,22 +11,52 @@ public sealed partial class StudioSession
     /// <summary>The names whose takes belong to a song: its blocks as written and as expanded (a component instance and its parts).</summary>
     /// <param name="text">The song text.</param>
     /// <returns>The block names.</returns>
-    public IReadOnlySet<string> SongBlockNames(string text)
+    public IReadOnlySet<string> SongBlockNames(string text) => SongBlockNames(text, false);
+
+    /// <summary>The names whose takes belong to a song, and with <paramref name="withImported"/> those of every song its import-amplet blocks import.</summary>
+    /// <param name="text">The song text.</param>
+    /// <param name="withImported">Also the blocks of the imported songs (every level).</param>
+    /// <returns>The block names.</returns>
+    public IReadOnlySet<string> SongBlockNames(string text, bool withImported)
     {
         HashSet<string> names = new(StringComparer.Ordinal);
         foreach (BlockNode node in Parse(text).Blocks) names.Add(node.Name);
         using Ample.Engine.Modules.ModuleService modules = Modules();
-        foreach (BlockNode node in modules.ParseExpanded(text, Spec).Blocks) names.Add(node.Name);
+        IReadOnlyList<BlockNode> expanded = modules.ParseExpanded(text, Spec).Blocks;
+        foreach (BlockNode node in expanded) names.Add(node.Name);
+        if (!withImported) return names;
+        foreach ((_, string song) in Ample.Engine.Engine.ImportAmpletRecipes.ImportedSongs(ProjectRoot, Spec, expanded))
+        {
+            foreach (BlockNode node in Parse(song).Blocks) names.Add(node.Name);   // the imported text is expanded already
+        }
+
         return names;
+    }
+
+    /// <summary>The songs the import-amplet blocks of a song import (every level), as project paths.</summary>
+    /// <param name="text">The song text.</param>
+    /// <returns>The paths, empty when it imports none.</returns>
+    public IReadOnlyList<string> ImportedSongPaths(string text)
+    {
+        using Ample.Engine.Modules.ModuleService modules = Modules();
+        return [.. Ample.Engine.Engine.ImportAmpletRecipes.ImportedSongs(ProjectRoot, Spec, modules.ParseExpanded(text, Spec).Blocks).Select(s => s.Path)];
     }
 
     /// <summary>Plans the clean-up of one song's takes (a dry run): what would go and how many bytes it frees.</summary>
     /// <param name="text">The song text.</param>
     /// <param name="cancellationToken">Stops the plan.</param>
     /// <returns>The plan and the block names it was made for.</returns>
-    public async Task<(StorageCleanPlan Plan, IReadOnlySet<string> Blocks)> PlanSongClearAsync(string text, CancellationToken cancellationToken)
+    public Task<(StorageCleanPlan Plan, IReadOnlySet<string> Blocks)> PlanSongClearAsync(string text, CancellationToken cancellationToken) =>
+        PlanSongClearAsync(text, false, cancellationToken);
+
+    /// <summary>Plans the clean-up of one song's takes (a dry run), with or without the takes of the songs it imports.</summary>
+    /// <param name="text">The song text.</param>
+    /// <param name="withImported">Also the takes of the blocks of the imported songs.</param>
+    /// <param name="cancellationToken">Stops the plan.</param>
+    /// <returns>The plan and the block names it was made for.</returns>
+    public async Task<(StorageCleanPlan Plan, IReadOnlySet<string> Blocks)> PlanSongClearAsync(string text, bool withImported, CancellationToken cancellationToken)
     {
-        IReadOnlySet<string> blocks = await Task.Run(() => SongBlockNames(text), cancellationToken).ConfigureAwait(false);
+        IReadOnlySet<string> blocks = await Task.Run(() => SongBlockNames(text, withImported), cancellationToken).ConfigureAwait(false);
         using IDisposable slot = await LockProjectAsync(cancellationToken).ConfigureAwait(false);
         using OpenProject open = await ProjectStore.OpenAsync(Fs, Clock, ProjectRoot, readOnly: true, cancellationToken).ConfigureAwait(false);
         StorageService storage = Storage();
@@ -39,7 +69,19 @@ public sealed partial class StudioSession
     /// <param name="blocks">The block names of the plan.</param>
     /// <param name="cancellationToken">Stops between items, leaving a consistent store.</param>
     /// <returns>The bytes freed.</returns>
-    public async Task<long> ClearSongAsync(StorageCleanPlan plan, IReadOnlySet<string> blocks, CancellationToken cancellationToken)
+    public Task<long> ClearSongAsync(StorageCleanPlan plan, IReadOnlySet<string> blocks, CancellationToken cancellationToken) =>
+        ClearSongAsync(plan, blocks, null, cancellationToken);
+
+    /// <summary>
+    /// Runs a planned clean-up of one song's takes; no build runs meanwhile (the build gate is held). The waveforms, controls and measures kept in memory
+    /// go too, so nothing of a removed take is shown from memory.
+    /// </summary>
+    /// <param name="plan">The dry run.</param>
+    /// <param name="blocks">The block names of the plan.</param>
+    /// <param name="progress">Gets the progress.</param>
+    /// <param name="cancellationToken">Stops between items, leaving a consistent store.</param>
+    /// <returns>The bytes freed.</returns>
+    public async Task<long> ClearSongAsync(StorageCleanPlan plan, IReadOnlySet<string> blocks, IProgress<StorageProgress>? progress, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(plan);
         using IDisposable lease = buildLifetime.Acquire();
@@ -49,8 +91,15 @@ public sealed partial class StudioSession
             using IDisposable slot = await LockProjectAsync(cancellationToken).ConfigureAwait(false);
             using OpenProject open = await ProjectStore.OpenAsync(Fs, Clock, ProjectRoot, readOnly: false, cancellationToken).ConfigureAwait(false);
             StorageService storage = Storage();
-            StorageProgress done = await storage.RunSongAsync(plan, blocks, null, cancellationToken).ConfigureAwait(false);
-            return done.Bytes;
+            try
+            {
+                StorageProgress done = await storage.RunSongAsync(plan, blocks, progress, cancellationToken).ConfigureAwait(false);
+                return done.Bytes;
+            }
+            finally
+            {
+                ForgetTakesInMemory();   // also after a stop halfway: some takes are gone then
+            }
         }
         finally
         {

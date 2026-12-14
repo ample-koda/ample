@@ -12,18 +12,19 @@ test('@audio mix, pan and distortion of the live graph match the offline port', 
     const sine = () => Float32Array.from({ length: frames }, (_, i) => 0.3 * Math.sin(2 * Math.PI * 440 * i / rate));
     const rms = (a: Float32Array) => { let s = 0; for (let i = 4800; i < a.length; i++) s += a[i] * a[i]; return Math.sqrt(s / (a.length - 4800)); };
     const db = (a: Float32Array) => 20 * Math.log10(Math.max(1e-9, rms(a)));
+    // ample 3 throughout: a distortion needs the version of its block (#2486)
     const live = async (type: string, params: any, channels: Float32Array[], useLive = false) => {
       const ctx = new OfflineAudioContext(2, frames, rate); await graph.prepareWorklets(ctx); const buffer = ctx.createBuffer(2, frames, rate);
       buffer.copyToChannel(channels[0], 0); buffer.copyToChannel(channels[1] || channels[0], 1);
       const source = ctx.createBufferSource(); source.buffer = buffer;
-      if (useLive) graph.liveEffectGraph(ctx, source, ctx.destination, type, params, 120, null); else graph.effectGraph(ctx, source, ctx.destination, type, params, 120, frames / rate);
+      if (useLive) graph.liveEffectGraph(ctx, source, ctx.destination, type, params, 120, null, null, 3); else graph.effectGraph(ctx, source, ctx.destination, type, params, 120, frames / rate, 3);
       source.start(); const out = await ctx.startRendering();
       return [out.getChannelData(0), out.getChannelData(1)];
     };
     const out: any[] = [];
     for (const mix of [0, 25, 50, 75, 100]) {
       const params = { drive: '12', mode: 'soft', mix: String(mix), tone: '16000', level: '0' };
-      const l1 = await live('distortion', params, [sine()]), l2 = await dist.distortionAudio({ sampleRate: rate, channels: [sine()] }, params, signal);
+      const l1 = await live('distortion', params, [sine()]), l2 = await dist.distortionAudio({ sampleRate: rate, channels: [sine()] }, params, signal, 120, 1, 3);
       out.push({ what: `distortion mix ${mix} (L1 ${db(l1[0]).toFixed(2)} dB, L2 ${db(l2.channels[0]).toFixed(2)} dB)`, diff: Math.abs(db(l1[0]) - db(l2.channels[0])) });
       for (const useLive of [true]) { const lv = await live('distortion', params, [sine()], useLive); out.push({ what: `live distortion mix ${mix} (L1 ${db(lv[0]).toFixed(2)} dB, L2 ${db(l2.channels[0]).toFixed(2)} dB)`, diff: Math.abs(db(lv[0]) - db(l2.channels[0])) }); }
       const dp = { time: '10', feedback: '40', mix: String(mix) };

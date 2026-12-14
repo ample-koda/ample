@@ -59,7 +59,41 @@ internal static class ImportAmplet
         return "sha256:" + Convert.ToHexStringLower(System.Security.Cryptography.SHA256.HashData(System.Text.Encoding.UTF8.GetBytes(text.ToString())));
     }
 
-    private static void Visit(string projectRoot, SpecData spec, BlockNode block, List<string> chain, System.Text.StringBuilder text, ref int count)
+    /// <summary>
+    /// The songs the import-amplet blocks of a song import, every level (Tools > Clear the takes of this song): the project path and the expanded text of
+    /// each, once. A block whose song cannot be read (missing, a loop, too deep) is left out with what it imports.
+    /// </summary>
+    /// <param name="projectRoot">The project folder.</param>
+    /// <param name="spec">The spec.</param>
+    /// <param name="blocks">The blocks of the song (expanded).</param>
+    /// <returns>The imported songs.</returns>
+    internal static IReadOnlyList<(string Path, string Text)> ImportedSongs(string projectRoot, SpecData spec, IEnumerable<BlockNode> blocks)
+    {
+        List<(string Path, string Text)> songs = [];
+        foreach (BlockNode block in blocks.Where(b => b.Type == "import-amplet"))
+        {
+            List<(string Path, string Text)> found = [];
+            int count = 0;
+            try
+            {
+                Visit(projectRoot, spec, block, [], new System.Text.StringBuilder(), ref count, found);
+            }
+            catch (AmpleException)
+            {
+                continue;   // the build says what is wrong with it; its takes are those of a song that does not build
+            }
+
+            foreach ((string path, string text) in found)
+            {
+                if (!songs.Exists(s => string.Equals(s.Path, path, StringComparison.Ordinal))) songs.Add((path, text));
+            }
+        }
+
+        return songs;
+    }
+
+    private static void Visit(string projectRoot, SpecData spec, BlockNode block, List<string> chain, System.Text.StringBuilder text, ref int count,
+        List<(string Path, string Text)>? songs = null)
     {
         string file = FileOf(block);
         string full = EngineFiles.Resolve(projectRoot, file);
@@ -71,11 +105,13 @@ internal static class ImportAmplet
             ?? throw new AmpleException("AMP5400", $"The song '{file}' that '{block.Name}' imports is missing, unreadable or larger than {ProjectPath.MaxTextBytes / (1024 * 1024)} MB.");
         using Ample.Engine.Modules.ModuleService modules = new(projectRoot, (Ample.Storage.Library.Library?)null);
         string expanded = modules.Expand(song, spec).Text.Replace("\r\n", "\n", StringComparison.Ordinal);
-        text.Append("song:").Append(Path.GetRelativePath(projectRoot, physical).Replace('\\', '/')).Append('\n').Append(expanded).Append('\n');
+        string relative = Path.GetRelativePath(projectRoot, physical).Replace('\\', '/');
+        text.Append("song:").Append(relative).Append('\n').Append(expanded).Append('\n');
+        songs?.Add((relative, expanded));
         chain.Add(physical);
         foreach (BlockNode inner in Parser.Parse(expanded, spec).Blocks.Where(b => b.Type == "import-amplet"))
         {
-            Visit(projectRoot, spec, inner, chain, text, ref count);
+            Visit(projectRoot, spec, inner, chain, text, ref count, songs);
         }
 
         chain.RemoveAt(chain.Count - 1);
@@ -455,6 +491,14 @@ internal static class ImportAmplet
 /// <summary>The recipe of baked import-amplet blocks, for the writers of the bake flag (server, Studio, CLI): one rule, see <see cref="ImportAmplet.StampRecipes"/>.</summary>
 public static class ImportAmpletRecipes
 {
+    /// <summary>The songs the import-amplet blocks of a song import, every level, once each (see ImportAmplet.ImportedSongs).</summary>
+    /// <param name="projectRoot">The project folder.</param>
+    /// <param name="spec">The spec.</param>
+    /// <param name="blocks">The blocks of the song (expanded).</param>
+    /// <returns>The project path and expanded text of each imported song.</returns>
+    public static IReadOnlyList<(string Path, string Text)> ImportedSongs(string projectRoot, SpecData spec, IEnumerable<BlockNode> blocks) =>
+        ImportAmplet.ImportedSongs(projectRoot, spec, blocks);
+
     /// <summary>The text after the bake flag of a block changed: a baked import-amplet block gets its recipe, an unbaked one loses it.</summary>
     /// <param name="text">The song text after the edit.</param>
     /// <param name="projectRoot">The project folder.</param>

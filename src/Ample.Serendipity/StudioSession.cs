@@ -1119,6 +1119,29 @@ public sealed partial class StudioSession : IDisposable, IFuseProject
 
     private readonly Dictionary<string, MasterMeasure> measureCache = new(StringComparer.Ordinal);
 
+    /// <summary>Drops what is kept in memory of takes (waveforms, controls, measures): after a clean-up a removed take is not shown from memory.</summary>
+    internal void ForgetTakesInMemory()
+    {
+        lock (waveCache) waveCache.Clear();
+        lock (controlCache) controlCache.Clear();
+        lock (measureCache) measureCache.Clear();
+        lock (fineCache) fineCache.Clear();
+    }
+
+    /// <summary>Gets how many takes have something kept in memory (waveforms, controls, measures, fine waveforms), for tests.</summary>
+    internal int TakesInMemory
+    {
+        get
+        {
+            int n;
+            lock (waveCache) n = waveCache.Count;
+            lock (controlCache) n += controlCache.Count;
+            lock (measureCache) n += measureCache.Count;
+            lock (fineCache) n += fineCache.Count;
+            return n;
+        }
+    }
+
     /// <summary>Measures the master of a built song (loudness and highest sample), off the UI thread; one measure per take is kept.</summary>
     /// <param name="sources">The wave sources of the build: the one without a block name is the master.</param>
     /// <param name="cancellationToken">Stops the read.</param>

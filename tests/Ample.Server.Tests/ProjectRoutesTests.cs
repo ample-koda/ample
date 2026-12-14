@@ -573,8 +573,9 @@ public sealed class ProjectRoutesTests : IAsyncLifetime, IDisposable
         using ByteArrayContent oversizedContent = new(new byte[SmfLimits.Standard.MaxFileBytes + 1]);
         HttpResponseMessage? oversized = null;
         try { oversized = await http.PostAsync("/api/midi/upload?extension=.mid&track=all", oversizedContent, CancellationToken.None); }
-        catch (HttpRequestException) { /* Kestrel rejected the declared size before accepting the body (Windows says so, Linux closes the connection while the client is still writing). */ }
-        if (oversized is not null) { using (oversized) await Refusal.Is(oversized, HttpStatusCode.RequestEntityTooLarge, null); }
+        catch (HttpRequestException) { /* the server answered before the whole body was sent and closed the connection while the client was still writing (Linux) */ }
+        // #2594: the route refuses the declared size itself, before reading, with the code and message the upload dialog shows (not a bare 413 of Kestrel)
+        if (oversized is not null) { using (oversized) await Refusal.Is(oversized, HttpStatusCode.BadRequest, "AMP5501"); }
         Assert.Single(Directory.GetFiles(Path.Combine(folder, "assets", "midi")));
     }
 

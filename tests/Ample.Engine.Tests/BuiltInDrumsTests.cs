@@ -49,6 +49,46 @@ public sealed class BuiltInDrumsTests
         Assert.NotEqual(LegacyHash, await LegacyHashOf());   // no kit is ample-circuit now
     }
 
+    private static async Task<byte[]> RenderAt(int ampleVersion, string pattern, params (string Name, string Value)[] more)
+    {
+        BlockNode block = new() { Type = "drums", Name = "d", Class = "stable", Version = "1.0" };
+        block.Parameters.Add(new Parameter("kit", "ample-legacy-v0.1.32", 1));
+        block.Parameters.Add(new Parameter("pattern", pattern, 1));
+        foreach ((string name, string value) in more) block.Parameters.Add(new Parameter(name, value, 1));
+        RenderRequest request = new(block, EngineRig.Spec.Templates["drums"], Rate, SamplesPerBar, 1, 2, new HashSet<int>([1, 2]), new Dictionary<string, byte[]>(), 7, Path.GetTempPath(), null, null)
+        {
+            AmpleVersion = ampleVersion,
+        };
+        IReadOnlyList<RenderOutput> outputs = await BuiltInRenderers.All.First(r => r.BlockType == "drums").RenderAsync(request, CancellationToken.None);
+        return outputs.First(o => o.Role == "audio").Data;
+    }
+
+    [Theory]
+    [InlineData("beat-A", "60")]
+    [InlineData("beat-B", "25")]
+    public async Task Humanize_moves_beat_A_and_B_in_ample_3_and_ample_2_keeps_them_on_the_step(string pattern, string humanize)
+    {
+        // #2601: ample 1 and 2 left the built-in beats on the step whatever humanize said
+        byte[] straight2 = await RenderAt(2, pattern), moved2 = await RenderAt(2, pattern, ("humanize", humanize));
+        Assert.Equal(straight2, moved2);
+        byte[] straight3 = await RenderAt(3, pattern), moved3 = await RenderAt(3, pattern, ("humanize", humanize));
+        Assert.Equal(straight2, straight3);   // without humanize nothing changes
+        Assert.NotEqual(straight3, moved3);
+        Assert.Equal(straight3, await RenderAt(3, pattern, ("humanize", humanize), ("feel", DrumFeel.Legacy)));   // the word keeps the old reading
+        Assert.Equal(moved3, await RenderAt(2, pattern, ("humanize", humanize), ("feel", DrumFeel.All)));
+    }
+
+    [Theory]
+    [InlineData("beat-A")]
+    [InlineData("beat-B")]
+    public async Task Swing_follows_the_grid_rule_and_the_built_in_beats_have_no_odd_step_to_move(string pattern)
+    {
+        // swing moves the odd steps only (Swing.Offset); every hit of beat-A and beat-B is on an even step, so swing is heard in neither version
+        byte[] straight = await RenderAt(3, pattern);
+        Assert.Equal(straight, await RenderAt(3, pattern, ("swing", "50")));
+        Assert.Equal(straight, await RenderAt(2, pattern, ("swing", "50")));
+    }
+
     [Fact]
     public async Task The_steps_of_a_grid_decide_where_the_hits_fall()
     {
