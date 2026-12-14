@@ -63,7 +63,20 @@ public sealed class FfmpegRunnerTests : IDisposable
         await cancel.CancelAsync();
         await Assert.ThrowsAnyAsync<OperationCanceledException>(() => run);
         Assert.False(Running(pid), $"the run {pid} is still running");
-        if (child is int c) Assert.False(Running(c), $"its child {c} is still running");
+        // the kill of the tree is a signal to the child: the run is waited for, the child is gone a moment later (without the kill it sleeps 60 s)
+        if (child is int c) Assert.True(await Gone(c, TimeSpan.FromSeconds(10)), $"its child {c} is still running");
+    }
+
+    private static async Task<bool> Gone(int pid, TimeSpan patience)
+    {
+        System.Diagnostics.Stopwatch clock = System.Diagnostics.Stopwatch.StartNew();
+        while (Running(pid))
+        {
+            if (clock.Elapsed > patience) return false;
+            await Task.Delay(10);
+        }
+
+        return true;
     }
 
     [Fact]
