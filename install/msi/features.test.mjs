@@ -83,6 +83,10 @@ test('the feature page does not go on without a studio: Next is disabled and its
   assert.match(buildMsi, /\(Join-Path \$here 'Package\.wxs'\) \(Join-Path \$here 'AmpleUI\.wxs'\)/, 'the build compiles the custom UI');
 });
 
+test('the feature tree says why Next is grey, in the same words as the dialog that appears when it is pressed anyway', () => {
+  assert.match(ui, /<Control Id="Reason" Type="Text"[^>]*Text="!\(loc\.AmpleNeedStudio\)" HideCondition="\$\(StudioChosen\)"/);
+});
+
 test('the native Studio is a feature of its own, in the install folder, with a Start menu entry', () => {
   const native = wxs.slice(wxs.indexOf('<Feature Id="Native"'), wxs.indexOf('</Feature>', wxs.indexOf('<Feature Id="Native"')));
   assert.match(native, /<Files Include="\$\(StudioDir\)\\\*\*" Directory="INSTALLFOLDER" \/>/);
@@ -117,9 +121,76 @@ test('the rename to AMPLE Serendipity keeps the product and the shortcut compone
   assert.match(wxs, /<Component Id="NativeShortcutComponent" Directory="AmpleMenuFolder" Guid="a9a3eeab-3938-4e87-8bc2-a6f0f627bd0b">/);
   const native = wxs.slice(wxs.indexOf('<Feature Id="Native"'), wxs.indexOf('</Feature>', wxs.indexOf('<Feature Id="Native"')));
   assert.match(native, /<Feature Id="Native" Title="AMPLE Serendipity, the Windows studio"/);
-  assert.match(native, /<Shortcut Id="NativeShortcut" Name="AMPLE Serendipity \(beta\)"/);
+  assert.match(native, /<Shortcut Id="NativeShortcut" Name="AMPLE Serendipity"/);
   assert.match(native, /<ShortcutProperty Key="System\.AppUserModel\.ID" Value="AMPLE\.Serendipity" \/>/);
   const identity = readFileSync(new URL('../../src/Ample.Serendipity/AppIdentity.cs', import.meta.url), 'utf8');
   assert.match(identity, /public const string Id = "AMPLE\.Serendipity";/);
   assert.doesNotMatch(native, /alpha/i);
+});
+
+// ---- the page of an update or a change (AmpleUpdateDlg): installed parts are ticked and grey, a new part can be added, one studio must stay ----
+const state = read('FeatureState.wxi');
+function define(name, hasNative) {
+  const part = hasNative ? state.split('<?else?>')[0] : state.split('<?else?>')[1] ?? state;
+  const m = new RegExp(`<\\?define ${name} = "([^"]+)" \\?>`).exec(part) ?? new RegExp(`<\\?define ${name} = "([^"]+)" \\?>`).exec(state);
+  assert.ok(m, `${name} is defined`);
+  return m[1];
+}
+/** Evaluates a condition of property names (truthy when set), = 1, NOT, AND, OR. */
+function props(condition, set) {
+  const js = condition.replace(/\b([A-Z][A-Z_0-9]+)\s*=\s*1\b/g, (_, p) => `(p.${p} === '1')`)
+    .replace(/\b([A-Z][A-Z_0-9]+)\b(?!\s*===)/g, (m, p) => (['AND', 'OR', 'NOT'].includes(p) ? m : `!!p.${p}`))
+    .replace(/\bAND\b/g, '&&').replace(/\bOR\b/g, '||').replace(/\bNOT\b/g, '!');
+  return Function('p', `return ${js};`)(set);
+}
+
+test('an installed part is told by its marker, and an older version by its Start menu markers', () => {
+  const web = define('WebWas', true);
+  assert.equal(props(web, {}), false);
+  assert.equal(props(web, { WEB_MARK: '#1' }), true);
+  assert.equal(props(web, { WEB_MENU: '#1' }), true, 'a version before the web marker');
+  assert.equal(props(web, { WEB_MENU2: '#1' }), true, 'a version with the hub entry only');
+  assert.equal(props(define('NativeWas', true), { NATIVE_MARK: '#1' }), true);
+  assert.equal(props(define('NativeWas', true), { WEB_MARK: '#1' }), false);
+});
+
+test('the update page needs one studio ticked: installed web alone is enough, nothing ticked is not', () => {
+  for (const hasNative of [true, false]) {
+    const rule = define('UpdateStudioChosen', hasNative);
+    assert.equal(props(rule, {}), false);
+    assert.equal(props(rule, { WEB_SEL: '1' }), true);
+    assert.equal(props(rule, { NATIVE_SEL: '1' }), hasNative);
+  }
+});
+
+test('the update page greys what is installed, adds what is ticked, and its Next button needs a studio', () => {
+  const dlg = ui.slice(ui.indexOf('<Dialog Id="AmpleUpdateDlg"'), ui.indexOf('</Dialog>', ui.indexOf('<Dialog Id="AmpleUpdateDlg"')));
+  assert.match(dlg, /<Control Id="Web" Type="CheckBox"[^>]*Property="WEB_SEL"[^>]*DisableCondition="\$\(WebWas\)"/);
+  assert.match(dlg, /<Control Id="Native" Type="CheckBox"[^>]*Property="NATIVE_SEL"[^>]*DisableCondition="\$\(NativeWas\)"/);
+  // a control condition is read again only after a control event, so it must not depend on the web box
+  assert.match(dlg, /<Control Id="Autostart" Type="CheckBox"[^>]*Property="AUTOSTART_SEL"[^>]*DisableCondition="\$\(AutostartWas\)"/);
+  assert.match(dlg, /<Control Id="Next"[^>]*DisableCondition="NOT \(\$\(UpdateStudioChosen\)\)"/);
+  assert.match(dlg, /<Control Id="Reason"[^>]*HideCondition="\$\(UpdateStudioChosen\)"/);
+  // an installed part is ticked before the page shows
+  for (const p of ['WEB_SEL', 'NATIVE_SEL']) assert.match(wxs, new RegExp(`<SetProperty Id="${p}" Value="1" Sequence="ui" After="AppSearch"`));
+  // Next names every part (a major upgrade installs the new product as a fresh one): ticked parts are added, the others removed
+  for (const f of ['Web', 'Native', 'HubAutostart']) {
+    assert.match(ui, new RegExp(`<Publish Dialog="AmpleUpdateDlg" Control="Next" Event="AddLocal" Value="${f}"`), `AddLocal ${f}`);
+    assert.match(ui, new RegExp(`<Publish Dialog="AmpleUpdateDlg" Control="Next" Event="Remove" Value="${f}"`), `Remove ${f}`);
+  }
+  assert.match(ui, /Event="AddLocal" Value="Hub" Order="4" Condition="WEB_SEL = 1"/, 'adding the web studio adds its hub');
+  assert.match(ui, /Control="Next" Event="NewDialog" Value="VerifyReadyDlg" Order="10" Condition="\$\(UpdateStudioChosen\)"/);
+});
+
+test('an update goes to the check box page, a first install to the tree, and Change leads to the check box page', () => {
+  assert.match(ui, /Dialog="LicenseAgreementDlg" Control="Next" Event="NewDialog" Value="AmpleCustomizeDlg"[^>]*AND NOT WIX_UPGRADE_DETECTED/);
+  assert.match(ui, /Dialog="LicenseAgreementDlg" Control="Next" Event="NewDialog" Value="AmpleUpdateDlg"[^>]*AND WIX_UPGRADE_DETECTED/);
+  assert.match(ui, /Control="ChangeButton" Event="NewDialog" Value="AmpleUpdateDlg"/);
+  assert.match(ui, /Dialog="VerifyReadyDlg" Control="Back" Event="NewDialog" Value="AmpleUpdateDlg"/);
+});
+
+test('the web marker is the key path of the web entry, and the tray autostart is read from the Run value', () => {
+  const web = wxs.slice(wxs.indexOf('<Feature Id="Web"'));
+  assert.match(web.slice(0, web.indexOf('</Component>')), /Name="feature-web"[^>]*KeyPath="yes"/);
+  assert.match(wxs, /<RegistrySearch Id="AutostartMark" Root="HKCU" Key="Software\\Microsoft\\Windows\\CurrentVersion\\Run" Name="AMPLE Hub"/);
 });

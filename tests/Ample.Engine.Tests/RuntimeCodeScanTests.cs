@@ -128,8 +128,7 @@ public sealed partial class RuntimeCodeScanTests
 
     private static string RepoRoot()
     {
-        string? dir = AppContext.BaseDirectory;
-        while (dir is not null && !File.Exists(Path.Combine(dir, "Ample.sln"))) dir = Path.GetDirectoryName(dir);
+        string? dir = global::Ample.Testing.RepoRoot.FolderOrNull;
         return dir ?? throw new InvalidOperationException("Ample.sln not found above the test folder");
     }
 

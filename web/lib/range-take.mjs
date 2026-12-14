@@ -46,7 +46,8 @@ export function cutTakeToRange(audio, { firstBar, bars, origin = 1, barSeconds }
 
 /** Effects whose state carries sound from before a range into it (a delay line, a reverb, a filter, an envelope follower). */
 export const TAIL_EFFECTS = new Set(['delay', 'delay-llama', 'reverb', 'ambience', 'convolution', 'chorus', 'flanger', 'phaser', 'compressor', 'limiter',
-  'distortion', 'gate', 'duck', 'filter', 'peq', 'eq', 'deesser', 'denoise', 'vocoder', 'pitch', 'autotune', 'width', 'galactic', 'basskit', 'orbitkick', 'mda-leslie', 'mda-loudness']);
+  'distortion', 'gate', 'duck', 'filter', 'peq', 'eq', 'deesser', 'denoise', 'vocoder', 'pitch', 'autotune', 'width', 'galactic', 'basskit', 'orbitkick', 'mda-leslie',
+  'mda-loudness', 'mda-subsynth']);
 
 /**
  * Effects whose twin, given only the range, makes the same samples as the twin run from bar 1 and cut to the range: no state, or a state on the song clock

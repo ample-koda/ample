@@ -39,6 +39,9 @@ public sealed record OptionLimits(
     /// <summary>Gets the other units the option takes (<c>"units"</c> in the template), or null.</summary>
     public IReadOnlyList<string>? Units { get; init; }
 
+    /// <summary>Gets a value indicating whether the number may also be the word auto (a template default of auto: physical voices, the flute's jet).</summary>
+    public bool TakesAuto { get; init; }
+
     /// <summary>Gets a value indicating whether the unit is only a label: the name of the parameter (<c>bank</c>), which the song does not write after the number.</summary>
     public bool UnitIsLabel { get; init; }
 
@@ -62,6 +65,7 @@ public sealed record OptionLimits(
         {
             Units = spec.Units,
             UnitIsLabel = spec.Unit == spec.Name,
+            TakesAuto = spec.Kind == "number" && spec.Default == "auto",
         };
     }
 
@@ -100,7 +104,7 @@ public static partial class OptionValues
             return words.Contains(t, StringComparer.Ordinal) ? new(OptionValueState.Valid, null, null) : new(OptionValueState.Invalid, null, "not a choice");
         }
 
-        if (limits.Kind != "number") return new(OptionValueState.Valid, null, null);
+        if (limits.Kind != "number" || (limits.TakesAuto && t == "auto")) return new(OptionValueState.Valid, null, null);
         string? own = limits.WrittenUnit;
         if (UnitValues.NotTaken(t, "number", own, limits.Units) is { } unit) return new(OptionValueState.Invalid, Lead(t), $"the unit {unit} is not taken");
         Match m = NumberAndUnit().Match(UnitValues.Normalize(t, own).Trim());

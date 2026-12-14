@@ -1,4 +1,3 @@
-using System.IO;
 using Ample.Docs;
 using Ample.Language;
 
@@ -15,9 +14,7 @@ public sealed class RollTargetTests
 
     private static AmpleDocument Parse()
     {
-        string? dir = AppContext.BaseDirectory;
-        while (dir is not null && !Directory.Exists(Path.Combine(dir, "spec"))) dir = Path.GetDirectoryName(dir);
-        SpecData spec = SpecRoot.At(dir ?? throw new DirectoryNotFoundException("spec")).LoadSpecData();
+        SpecData spec = SpecRoot.At(global::Ample.Testing.RepoRoot.Folder).LoadSpecData();
         return Parser.Parse(Song, spec, new ParseOptions { RequireProjectLine = false });
     }
 
@@ -63,9 +60,7 @@ public sealed class RollTargetTests
 
     private static AmpleDocument ParseText(string blocks, string head = "composition \"t\" { ample 2 tempo 100 master-seed 1 }\n\n")
     {
-        string? dir = AppContext.BaseDirectory;
-        while (dir is not null && !Directory.Exists(Path.Combine(dir, "spec"))) dir = Path.GetDirectoryName(dir);
-        SpecData spec = SpecRoot.At(dir ?? throw new DirectoryNotFoundException("spec")).LoadSpecData();
+        SpecData spec = SpecRoot.At(global::Ample.Testing.RepoRoot.Folder).LoadSpecData();
         return Parser.Parse(head + blocks, spec, new ParseOptions { RequireProjectLine = false });
     }
 

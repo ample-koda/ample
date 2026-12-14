@@ -13,15 +13,7 @@ public sealed partial class EngineMathTests
 
     private static string FindRoot()
     {
-        for (DirectoryInfo? dir = new(AppContext.BaseDirectory); dir is not null; dir = dir.Parent)
-        {
-            if (Directory.Exists(Path.Combine(dir.FullName, "spec-tests")) && Directory.Exists(Path.Combine(dir.FullName, "src")))
-            {
-                return dir.FullName;
-            }
-        }
-
-        throw new DirectoryNotFoundException("AMPLE folder not found");
+        return global::Ample.Testing.RepoRoot.Folder;
     }
 
     [GeneratedRegex(@"(?<![A-Za-z.])Math\.(Sin|Cos|Tan|Tanh|Pow|Exp|Log|Log10|Log2|Atan|Atan2|Sinh|Cosh|Asin|Acos|Cbrt)\(")]

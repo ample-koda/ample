@@ -10,8 +10,7 @@ public sealed class KeepsDecimalsTableTests
     [Fact]
     public void Every_value_of_the_web_table_keeps_its_decimals_in_the_native_knobs()
     {
-        string? root = AppContext.BaseDirectory;
-        while (root is not null && !File.Exists(Path.Combine(root, "Ample.sln"))) root = Path.GetDirectoryName(root);
+        string? root = global::Ample.Testing.RepoRoot.FolderOrNull;
         Assert.NotNull(root);
         string script = File.ReadAllText(Path.Combine(root, "web", "lib", "studio-math.js"));
         string table = Regex.Match(script, @"const FINE = \{(.*?)\};", RegexOptions.Singleline).Groups[1].Value;

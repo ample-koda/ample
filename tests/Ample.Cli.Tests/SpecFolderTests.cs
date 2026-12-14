@@ -14,12 +14,7 @@ public sealed class SpecFolderTests : IDisposable
     {
         get
         {
-            for (DirectoryInfo? dir = new(AppContext.BaseDirectory); dir is not null; dir = dir.Parent)
-            {
-                if (Directory.Exists(Path.Combine(dir.FullName, "spec")) && Directory.Exists(Path.Combine(dir.FullName, "src", "Ample.Cli"))) return dir.FullName;
-            }
-
-            throw new DirectoryNotFoundException("repository not found");
+            return global::Ample.Testing.RepoRoot.Folder;
         }
     }
 
@@ -47,10 +42,9 @@ public sealed class SpecFolderTests : IDisposable
         Assert.Equal(SpecMarker.ExpectedSpecVersion, (string?)version["specVersion"]);
     }
 
-    [Fact]
+    [PrivateTreeFact]   // the public tree has no list and nothing private (#2523: Skipped there, not passed)
     public void The_marker_never_names_a_file_that_release_paths_marks_private_and_the_private_file_is_the_only_extra_that_is_excused()
     {
-        if (!File.Exists(Path.Combine(Repo, "release-paths.txt"))) return;   // the public tree has no list and nothing private
         string spec = CopyOfSpec();
         string text = File.ReadAllText(Path.Combine(spec, SpecMarker.FileName));
         string[] privateFiles = [.. SpecMarker.PrivateFiles(spec)];
@@ -213,5 +207,16 @@ public sealed class SpecFolderTests : IDisposable
         Assert.Equal("AMP5492", Assert.Throws<AmpleException>(() => CliSpec.Resolve(plain, null, null, null, true, [], out _, out _)).DiagnosticCode);
         CliSpec.Resolve(null, Repo, null, null, true, [], out chosen, out _);
         Assert.Equal(Repo, chosen!.Path);
+    }
+
+    /// <summary>A test of the private files that release-paths.txt names: Skipped in the public tree, which has no such list.</summary>
+    [AttributeUsage(AttributeTargets.Method)]
+    private sealed class PrivateTreeFactAttribute : FactAttribute
+    {
+        public override string? Skip
+        {
+            get => base.Skip ?? (File.Exists(Path.Combine(Repo, "release-paths.txt")) ? null : "the public tree has no release-paths.txt and nothing private");
+            set => base.Skip = value;
+        }
     }
 }

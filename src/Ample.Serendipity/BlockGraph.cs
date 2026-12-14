@@ -51,17 +51,68 @@ public sealed record GraphNode(string Name, string Type, double X, double Y, int
     /// <summary>Gets the tint of the card (a name of <see cref="BlockTints"/>), or an empty text.</summary>
     public string Tint { get; init; } = string.Empty;
 
-    /// <summary>Gets whether the block makes sound (an audio output): its card then has a footer with a play button and its waveform.</summary>
-    public bool HasAudio => OutputTypes.Contains("audio");
+    /// <summary>Gets whether the block makes sound (an audio output): its card then has a footer with a play button and its waveform (never a group card).</summary>
+    public bool HasAudio => !IsGroupPart && OutputTypes.Contains("audio");
+
+    /// <summary>Gets whether this is a group card or the inputs or outputs card inside a group, not a block of the song.</summary>
+    public bool IsGroupPart => Type is BlockGraph.GroupCardType or BlockGraph.GroupInType or BlockGraph.GroupOutType;
+
+    /// <summary>Gets the blocks of a group card (empty for a block).</summary>
+    public IReadOnlyList<string> GroupMembers { get; init; } = [];
+
+    /// <summary>Gets whether a group card shows a small picture of its inside (the web's "show contents").</summary>
+    public bool Expanded { get; init; }
+
+    /// <summary>Gets the boxes of that picture in board units of the inside (x, y, width, height, inputs or outputs card).</summary>
+    public IReadOnlyList<(double X, double Y, double W, double H, bool Proxy)> PreviewBoxes { get; init; } = [];
+
+    /// <summary>Gets the lines of that picture, as indexes into <see cref="PreviewBoxes"/>.</summary>
+    public IReadOnlyList<(int From, int To)> PreviewLinks { get; init; } = [];
+
+    /// <summary>Gets the block a port of a group card belongs to, per input (same order; "" when none): shown small and dimmed next to the port name.</summary>
+    public IReadOnlyList<string> InputBlocks { get; init; } = [];
+
+    /// <summary>Gets the block a port of a group card belongs to, per output (same order; "" when none).</summary>
+    public IReadOnlyList<string> OutputBlocks { get; init; } = [];
+
+    /// <summary>Gets the hover text of each input (same order; "" when the port name says it all): the full names behind a port of a group card.</summary>
+    public IReadOnlyList<string> InputTips { get; init; } = [];
+
+    /// <summary>Gets the hover text of each output (same order; "" when none).</summary>
+    public IReadOnlyList<string> OutputTips { get; init; } = [];
+
+    /// <summary>
+    /// Gets whether the ports of a group card are collapsed to one input point and one output point: every link of a side ends at its point (whatever port name
+    /// it carries), and no new link starts or ends there.
+    /// </summary>
+    public bool PortsCollapsed { get; init; }
+
+    /// <summary>Gets the type of each link bundled into a collapsed point, by the port name the link carries.</summary>
+    public IReadOnlyDictionary<string, string> BundledTypes { get; init; } = new Dictionary<string, string>(StringComparer.Ordinal);
+
+    /// <summary>The block an input belongs to ("" when none).</summary>
+    public string InputBlock(string input) => IndexIn(Inputs, input) is var i and >= 0 && i < InputBlocks.Count ? InputBlocks[i] : string.Empty;
+
+    /// <summary>The block an output belongs to ("" when none).</summary>
+    public string OutputBlock(string output) => IndexIn(Outputs, output) is var i and >= 0 && i < OutputBlocks.Count ? OutputBlocks[i] : string.Empty;
+
+    /// <summary>The hover text of an input ("" when none).</summary>
+    public string InputTip(string input) => IndexIn(Inputs, input) is var i and >= 0 && i < InputTips.Count ? InputTips[i] : string.Empty;
+
+    /// <summary>The hover text of an output ("" when none).</summary>
+    public string OutputTip(string output) => IndexIn(Outputs, output) is var i and >= 0 && i < OutputTips.Count ? OutputTips[i] : string.Empty;
+
+    /// <summary>Gets the height a card adds under its ports (the picture of an expanded group).</summary>
+    public double ExtraHeight { get; init; }
 
     /// <summary>The type of an input port ("" when unknown).</summary>
-    public string InputType(string input) => IndexIn(Inputs, input) is var i and >= 0 && i < InputTypes.Count ? InputTypes[i] : "";
+    public string InputType(string input) => IndexIn(Inputs, input) is var i and >= 0 && i < InputTypes.Count ? InputTypes[i] : BundledTypes.GetValueOrDefault(input, "");
 
     /// <summary>The type of an output port ("" when unknown).</summary>
-    public string OutputType(string output) => IndexIn(Outputs, output) is var i and >= 0 && i < OutputTypes.Count ? OutputTypes[i] : "";
+    public string OutputType(string output) => IndexIn(Outputs, output) is var i and >= 0 && i < OutputTypes.Count ? OutputTypes[i] : BundledTypes.GetValueOrDefault(output, "");
 
     /// <summary>Gets the height of the block: the header and one row per port on its longest side.</summary>
-    public double Height => BlockGraph.PortsTop + (Math.Max(1, Math.Max(Inputs.Count, Outputs.Count)) * BlockGraph.PortRow) + 8 + (HasAudio ? BlockGraph.FooterHeight : 0);
+    public double Height => BlockGraph.PortsTop + (Math.Max(1, Math.Max(Inputs.Count, Outputs.Count)) * BlockGraph.PortRow) + 8 + (HasAudio ? BlockGraph.FooterHeight : 0) + ExtraHeight;
 
     private static int IndexIn(IReadOnlyList<string> list, string name)
     {
@@ -70,12 +121,12 @@ public sealed record GraphNode(string Name, string Type, double X, double Y, int
     }
 
     /// <summary>The centre of an input port (board coordinates), or null when the block does not show it.</summary>
-    public (double X, double Y)? InputAt(string input, double x, double y) => IndexIn(Inputs, input) is var i and >= 0
+    public (double X, double Y)? InputAt(string input, double x, double y) => (PortsCollapsed && Inputs.Count > 0 ? 0 : IndexIn(Inputs, input)) is var i and >= 0
         ? (x, y + BlockGraph.PortsTop + (i * BlockGraph.PortRow) + (BlockGraph.PortRow / 2))
         : null;
 
     /// <summary>The centre of an output port (board coordinates), or null when the block does not show it.</summary>
-    public (double X, double Y)? OutputAt(string output, double x, double y) => IndexIn(Outputs, output) is var i and >= 0
+    public (double X, double Y)? OutputAt(string output, double x, double y) => (PortsCollapsed && Outputs.Count > 0 ? 0 : IndexIn(Outputs, output)) is var i and >= 0
         ? (x + BlockGraph.NodeWidth, y + BlockGraph.PortsTop + (i * BlockGraph.PortRow) + (BlockGraph.PortRow / 2))
         : null;
 }
@@ -136,80 +187,39 @@ public sealed class BlockGraph
         };
     }
 
-    /// <summary>The type of the card that stands for a collapsed group (B4).</summary>
+    /// <summary>The type of the card that stands for a group on the board (the web's group node).</summary>
     public const string GroupCardType = "group";
 
-    /// <summary>
-    /// The graph with each given group drawn as one card (B4, the web's collapsed group): the member blocks are gone, the card sits where the members started, its ports
-    /// are the links that cross the edge of the group, and those links now end at the card. The name of a card is the group id; its <see cref="GraphNode.Title"/> the title.
-    /// </summary>
-    /// <param name="cards">The id, title and blocks of each group to collapse.</param>
-    /// <returns>The graph with cards.</returns>
-    public BlockGraph WithGroupCards(IReadOnlyList<(string Id, string Title, IReadOnlyList<string> Members)> cards)
+    /// <summary>The type of the card of the lines that come into an open group.</summary>
+    public const string GroupInType = "group-in";
+
+    /// <summary>The type of the card of the lines that leave an open group.</summary>
+    public const string GroupOutType = "group-out";
+
+    /// <summary>The same graph with other nodes and links (group cards, the inside of a group); the badges and the unheard marks of the blocks that stay are kept.</summary>
+    /// <param name="nodes">The nodes.</param>
+    /// <param name="links">The links.</param>
+    /// <returns>The graph.</returns>
+    /// <param name="real">The link of the song behind each shown link that stands for exactly one (a link to or from a group card).</param>
+    /// <param name="tips">The hover text of a shown link (a link bundled into a collapsed point: the port it really ends at).</param>
+    public BlockGraph With(
+        IReadOnlyList<GraphNode> nodes, IReadOnlyList<GraphLink> links, IReadOnlyDictionary<GraphLink, GraphLink>? real = null, IReadOnlyDictionary<GraphLink, string>? tips = null)
     {
-        ArgumentNullException.ThrowIfNull(cards);
-        Dictionary<string, string> cardOf = new(StringComparer.Ordinal);
-        foreach ((string id, _, IReadOnlyList<string> members) in cards)
-        {
-            foreach (string m in members) cardOf[m] = id;
-        }
-
-        if (cardOf.Count == 0) return this;
-        Dictionary<string, GraphNode> byName = Nodes.ToDictionary(n => n.Name, StringComparer.Ordinal);
-        List<GraphNode> nodes = [.. Nodes.Where(n => !cardOf.ContainsKey(n.Name))];
-        List<GraphLink> links = [];
-        HashSet<GraphLink> seen = [];
-        foreach (GraphLink l in Links)
-        {
-            bool fromIn = cardOf.TryGetValue(l.From, out string? fromCard), toIn = cardOf.TryGetValue(l.To, out string? toCard);
-            if (fromIn && toIn && fromCard == toCard) continue;   // inside one card
-            GraphLink shown = new(fromIn ? fromCard! : l.From, fromIn ? $"{l.From}.{l.Output}" : l.Output, toIn ? toCard! : l.To, toIn ? $"{l.To}.{l.Input}" : l.Input);
-            if (seen.Add(shown)) links.Add(shown);
-        }
-
-        foreach ((string id, string title, IReadOnlyList<string> members) in cards)
-        {
-            List<GraphNode> inside = [.. members.Where(byName.ContainsKey).Select(m => byName[m])];
-            if (inside.Count == 0) continue;
-            List<string> ins = [], outs = [], inTypes = [], outTypes = [];
-            foreach (GraphLink l in links.Where(l => l.To == id))
-            {
-                if (ins.Contains(l.Input)) continue;
-                ins.Add(l.Input);
-                inTypes.Add(PortTypeOf(byName, l.Input, input: true));
-            }
-
-            foreach (GraphLink l in links.Where(l => l.From == id))
-            {
-                if (outs.Contains(l.Output)) continue;
-                outs.Add(l.Output);
-                outTypes.Add(PortTypeOf(byName, l.Output, input: false));
-            }
-
-            nodes.Add(new GraphNode(id, GroupCardType, inside.Min(n => n.X), inside.Min(n => n.Y), 0, true, ins, outs, [])
-            {
-                Title = title,
-                InputTypes = inTypes,
-                OutputTypes = outTypes,
-                InputLabels = ins,
-                OutputLabels = outs,
-            });
-        }
-
+        ArgumentNullException.ThrowIfNull(nodes);
         HashSet<string> left = [.. nodes.Select(n => n.Name)];
-        return new BlockGraph(nodes, links, [.. UnconnectedBlocks.Where(left.Contains)])
+        return new BlockGraph(nodes, links ?? [], [.. UnconnectedBlocks.Where(left.Contains)])
         {
             Badges = Badges.Where(b => left.Contains(b.Key)).ToDictionary(b => b.Key, b => b.Value, StringComparer.Ordinal),
+            RealLinks = real ?? new Dictionary<GraphLink, GraphLink>(),
+            LinkTips = tips ?? new Dictionary<GraphLink, string>(),
         };
     }
 
-    // the type of a card port named "block.port": the type the port of that block has ("" when unknown)
-    private static string PortTypeOf(Dictionary<string, GraphNode> byName, string port, bool input)
-    {
-        int dot = port.IndexOf('.', StringComparison.Ordinal);
-        if (dot <= 0 || !byName.TryGetValue(port[..dot], out GraphNode? node)) return string.Empty;
-        return input ? node.InputType(port[(dot + 1)..]) : node.OutputType(port[(dot + 1)..]);
-    }
+    /// <summary>Gets the link of the song behind a shown link to or from a group card, when it stands for exactly one (to remove that link).</summary>
+    public IReadOnlyDictionary<GraphLink, GraphLink> RealLinks { get; private init; } = new Dictionary<GraphLink, GraphLink>();
+
+    /// <summary>Gets the hover text of a shown link (one bundled into a collapsed point of a group card).</summary>
+    public IReadOnlyDictionary<GraphLink, string> LinkTips { get; private init; } = new Dictionary<GraphLink, string>();
 
     /// <summary>Gets the names of the blocks whose sound goes nowhere (see <see cref="Unconnected"/>); the board marks them.</summary>
     public IReadOnlySet<string> UnconnectedBlocks { get; }

@@ -147,9 +147,7 @@ public sealed class PassphraseVault
 
     private void Save()
     {
-        string partial = file + ".part";
-        File.WriteAllText(partial, JsonSerializer.Serialize(data, Options) + "\n");
-        File.Move(partial, file, true);
+        Ample.Audio.IO.AtomicFile.ReplaceText(file, JsonSerializer.Serialize(data, Options) + "\n");
     }
 
     private sealed class VaultFile

@@ -67,9 +67,7 @@ public sealed class LiteOnlyTests : IAsyncLifetime, IDisposable
 
     private static string FindAmpleRoot()
     {
-        string? dir = AppContext.BaseDirectory;
-        while (dir is not null && !File.Exists(Path.Combine(dir, "global.json"))) dir = Path.GetDirectoryName(dir);
-        return dir ?? throw new InvalidOperationException("AMPLE root not found.");
+        return global::Ample.Testing.RepoRoot.Folder;
     }
 
     private static MultipartFormDataContent Form() => new()

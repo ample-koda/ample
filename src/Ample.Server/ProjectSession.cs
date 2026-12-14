@@ -188,6 +188,13 @@ public sealed partial class ProjectSession : IAsyncDisposable
 
     internal async Task<DocSession> DocAsync(string relative, CancellationToken cancellationToken)
     {
+        ArgumentNullException.ThrowIfNull(relative);
+        if (ProjectPath.IsPrivate(relative))
+        {
+            // GET /api/doc?path=.ample/... opened any text of the private folder as a song (security finding 122)
+            throw new AmpleException("AMP5202", "A file in the private folder of the project (.ample) cannot be opened as a song.");
+        }
+
         string full = ProjectPath.Resolve(Fs, Root, relative);
         if (docs.TryGetValue(relative, out DocSession? existing))
         {
@@ -284,6 +291,7 @@ public sealed partial class ProjectSession : IAsyncDisposable
     {
         ParseOptions options = ParseOptions.Editor;
         options.ObservationOverride = Modules().SessionLayerInput;
+        options.SetShift = Ample.Audio.Engine.SetShifts.Resolver(Root);   // a project folder that is no copy of a pack gets no migration word (SetTuning)
         options.ProjectCapabilities = LiveSettings().Capabilities;
         options.ProjectLimits = LiveSettings().Limits;
         options.Experimental = Experimental();

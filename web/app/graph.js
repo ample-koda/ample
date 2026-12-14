@@ -56,6 +56,7 @@ export function flatGraph(doc, templates) {
       params: withEnvelope(b, Object.fromEntries(b.parameters.map((q) => [q.name, q.value]))),
       hasSections: Array.isArray(b.sections) && b.sections.length > 0,   // a synth 2.0: the browser preview of the 1.x synth is not its sound
       ampleVersion: b.ampleVersion ?? null,   // a block written in a module or component file: that file's ample version
+      saturationModel: b.saturationModel ?? null,   // a distortion's saturation model (DistortionVersions.ModelOf): the 2 -> 3 step leaves it as it is
       flags: b.flags,
       disabledBy: disabled.get(b.name) || null,
       freeze: b.freeze,

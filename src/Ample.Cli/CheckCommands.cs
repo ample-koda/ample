@@ -126,7 +126,7 @@ internal static class CheckCommands
             SongMigrationPlan plan;
             try
             {
-                plan = AmpleMigration.Plan(migrateText, migrateSpec, null, imported);
+                plan = AmpleMigration.Plan(migrateText, migrateSpec, null, imported, null, Ample.Audio.Engine.SetShifts.Resolver(ProjectFolderOf(path)));
             }
             catch (InvalidOperationException refused)
             {
@@ -202,6 +202,7 @@ internal static class CheckCommands
             ParseOptions componentOptions = new()
             {
                 RequireProjectLine = false,
+                ComponentFile = true,
                 ProjectStrict = Ample.Engine.Modules.ModuleService.ProjectStrictAt(folder),
                 ReadFile = target => { string full = Path.GetFullPath(Path.Combine(folder, target)); return File.Exists(full) ? File.ReadAllText(full) : null; },
             };

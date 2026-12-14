@@ -43,8 +43,37 @@ public sealed partial class FuseChainHost
         pulseDispatcher = System.Windows.Threading.Dispatcher.CurrentDispatcher;
         diagnostics.Clear();
         StopSegments();
-        _ = StartPulseAsync(song, master.Name);
+        Launch(() => StartPulseAsync(song, master.Name), "Pulse cannot start: ");
         return true;
+    }
+
+    /// <summary>
+    /// Starts a tree that nobody awaits (Play, a seek, a remake after an edit, a block heard on its own): a start that throws says so. A task that is not
+    /// awaited and faults is silent, and Play seemed to do nothing (the segment modes, 2026-12-13; Fuse play, seek and relisten, E4 issue 2527). On the UI thread.
+    /// </summary>
+    /// <param name="start">The start.</param>
+    /// <param name="failure">The words before the reason on the status line and in the log.</param>
+    internal void Launch(Func<Task> start, string failure)
+    {
+        ArgumentNullException.ThrowIfNull(start);
+        System.Diagnostics.Debug.Assert(System.Windows.Threading.Dispatcher.FromThread(Thread.CurrentThread) is not null, "Launch runs on the UI thread: the host's fields are the UI thread's");
+        _ = SayIfFailsAsync(start, failure);   // fire-and-forget-ok: SayIfFailsAsync catches, logs and says every failure
+    }
+
+    private async Task SayIfFailsAsync(Func<Task> start, string failure)
+    {
+        try
+        {
+            await start();
+        }
+        catch (Exception e) when (e is not OutOfMemoryException and not OperationCanceledException)
+        {
+            // the tree never came: the pause and the place held for it are let go, so the next Play or seek starts clean
+            pausedWhileMade = null;
+            seekTarget = null;
+            Log("error", failure + e.Message, null);
+            StatusChanged?.Invoke(failure + e.Message);
+        }
     }
 
     // Z115: the master of a song from the model of its last check when no check is running (a parse of a big song took 0.3 to 0.5 s of the UI
@@ -162,6 +191,21 @@ public sealed partial class FuseChainHost
         return bars == 0 ? 8 : bars;
     }
 
+    /// <summary>What a measuring block waits for, in plain words ("master_loud measures its input (the take of mix) ..."), for those whose take still builds.</summary>
+    /// <param name="measurers">Measuring block -> the block whose take it measures.</param>
+    /// <param name="takes">The states of the takes, under the measuring block's name.</param>
+    /// <returns>The sentences, or an empty text.</returns>
+    internal static string MeasuresSaid(IReadOnlyDictionary<string, string> measurers, IReadOnlyDictionary<string, PulseTake> takes)
+    {
+        ArgumentNullException.ThrowIfNull(measurers);
+        ArgumentNullException.ThrowIfNull(takes);
+        return string.Join(" ", measurers.Where(m => takes.GetValueOrDefault(m.Key) == PulseTake.Rendering).OrderBy(m => m.Key, StringComparer.Ordinal)
+            .Select(m => $"{m.Key} measures its input (the take of {m.Value}, built in the background) and plays at 0 dB until then."));
+    }
+
+    /// <summary>Gets the measuring blocks of the Pulse tree that plays and the block whose take each measures (empty outside Pulse).</summary>
+    public IReadOnlyDictionary<string, string> Measuring => pulseProject?.Measurers() ?? new Dictionary<string, string>();
+
     // the status line and the log of Pulse: how many blocks run live, play a take, or render in the background
     private void PulseSaid(FusePlan made, PulseProject project)
     {
@@ -171,6 +215,8 @@ public sealed partial class FuseChainHost
         string waits = rendering + stale == 0 ? "every take was in the cache"
             : $"{rendering + stale} take(s) build in the background ({rendering} silent until then, RENDER) and come in on a bar line";
         string line = $"Pulse: {live} blocks live ({near} approximations), {takes.Count - rendering - stale} from takes; {waits}.";
+        string measures = MeasuresSaid(project.Measurers(), takes);
+        if (measures.Length > 0) line += " " + measures;
         Log("info", line, null, "pulse", line);
         StatusChanged?.Invoke(line);
     }
@@ -337,14 +383,23 @@ public sealed partial class FuseChainHost
             lock (Blocks) Blocks.Add(block);
             pulse.MarkRendering(block);
             SwapInput swap = new(pulse.Silent(rate, channels));
-            _ = job.ContinueWith(
-                t =>
+            CancellationToken run = pulse.Run;   // the run it is made for: a branch that lands after a Cancel never reaches the next run
+            pulse.RunAside(
+                async () =>
                 {
-                    if (!t.IsCompletedSuccessfully || t.Result.Voice is not { } made) return;
-                    pulse.KeepStreams(t.Result.Opened);
-                    pulse.HandOver(block, swap, made);
+                    (string Port, FuseChainVoice? Voice, List<Stream> Opened, Dictionary<string, string> Took) made;
+                    try
+                    {
+                        made = await job.ConfigureAwait(false);
+                    }
+                    catch (OperationCanceledException)
+                    {
+                        return;   // its making was stopped: nothing comes in
+                    }
+
+                    if (made.Voice is { } voice) pulse.HandOverLate(block, swap, voice, made.Opened, run);
                 },
-                TaskScheduler.Default);
+                "late branch " + block);
             return PulseProject.Outer(block, swap, mono);
         }
     }

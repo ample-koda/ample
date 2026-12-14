@@ -20,6 +20,12 @@ public sealed record StorageSettings(double SoftLimitGb, int KeepSuperseded, int
 {
     private static readonly JsonSerializerOptions Indented = new() { WriteIndented = true };
 
+    /// <summary>
+    /// Gets the folders a move that did not finish took data from (#2555): reads and the next move still look there, so a stopped move from one
+    /// external folder to another loses nothing. A move that ends clears it.
+    /// </summary>
+    public IReadOnlyList<string> MovingFrom { get; init; } = [];
+
     /// <summary>Gets the defaults: a 10 GB soft limit, only the current takes kept, takes of the last 15 minutes protected, plain data folder, compressed intermediates with silence runs.</summary>
     public static StorageSettings Default { get; } = new(10, 0, 15, null, null, "compressed", true);
 
@@ -72,7 +78,12 @@ public sealed record StorageSettings(double SoftLimitGb, int KeepSuperseded, int
                 Text("dataPath"),
                 Text("archivePath"),
                 Text("intermediates") is "wav" ? "wav" : "compressed",
-                !(r.TryGetProperty("silenceRuns", out JsonElement sr) && sr.ValueKind == JsonValueKind.False));
+                !(r.TryGetProperty("silenceRuns", out JsonElement sr) && sr.ValueKind == JsonValueKind.False))
+            {
+                MovingFrom = r.TryGetProperty("movingFrom", out JsonElement from) && from.ValueKind == JsonValueKind.Array
+                    ? [.. from.EnumerateArray().Where(e => e.ValueKind == JsonValueKind.String && e.GetString() is { Length: > 0 }).Select(e => e.GetString()!)]
+                    : [],
+            };
         }
         catch (Exception ex) when (ex is IOException or JsonException or UnauthorizedAccessException)
         {
@@ -119,10 +130,9 @@ public sealed record StorageSettings(double SoftLimitGb, int KeepSuperseded, int
             ["archivePath"] = ArchivePath,
             ["intermediates"] = Intermediates,
             ["silenceRuns"] = SilenceRuns,
+            ["movingFrom"] = MovingFrom.Count > 0 ? MovingFrom : null,
         }, Indented);
-        string temp = path + ".tmp";
-        File.WriteAllText(temp, json + "\n");
-        File.Move(temp, path, true);
+        Ample.Audio.IO.AtomicFile.ReplaceText(path, json + "\n");
         Cache.TryRemove(path, out _);   // what this process wrote is read again, also when the time and the size did not change
     }
 }
@@ -188,6 +198,9 @@ public sealed record StorageProgress(int Done, int Total, long Bytes, long Total
 /// </summary>
 public sealed partial class StorageService(Takebank bank, string projectRoot, string databasePath, IClock clock)
 {
+    /// <summary>Gets the file system the take data move writes through (a test hands in one that fails a step).</summary>
+    public IFileSystem FileSystem { get; init; } = new Ample.Audio.IO.PhysicalFileSystem();
+
     private static readonly string[] SourceExtensions = [".amplet", ".amplec", ".module", ".ampleseq", ".seq", ".lock", ".json", ".txt"];
 
     [GeneratedRegex("sha256:[0-9a-f]{64}", RegexOptions.None, matchTimeoutMilliseconds: 2000)]
@@ -678,7 +691,7 @@ public sealed partial class StorageService(Takebank bank, string projectRoot, st
         return full;
     }
 
-    private IEnumerable<string> DataFolders() => new[] { Path.Combine(projectRoot, ProjectLayout.AmpleFolder, "data"), Settings.DataPath }.Where(p => !string.IsNullOrEmpty(p)).Select(p => Path.GetFullPath(p!));
+    private IEnumerable<string> DataFolders() => new[] { Path.Combine(projectRoot, ProjectLayout.AmpleFolder, "data"), Settings.DataPath }.Concat(Settings.MovingFrom).Where(p => !string.IsNullOrEmpty(p)).Select(p => Path.GetFullPath(p!));
 
     private static bool Inside(string folder, string parent)
     {
@@ -692,8 +705,10 @@ public sealed partial class StorageService(Takebank bank, string projectRoot, st
     private static readonly Regex DataFileName = new(@"^[0-9a-f]{64}\z", RegexOptions.None, TimeSpan.FromSeconds(2));
 
     /// <summary>
-    /// Moves the take data to another folder (another drive), or back to <c>.ample/data</c> when <paramref name="target"/> is empty. The option is saved first, so
-    /// new data goes to the new place at once and reads look in both while the move runs; a move that is stopped or interrupted simply continues when it is run again.
+    /// Moves the take data to another folder (another drive), or back to <c>.ample/data</c> when <paramref name="target"/> is empty. The option is saved first, with
+    /// the old folders as <see cref="StorageSettings.MovingFrom"/>, so new data goes to the new place at once and reads look in all of them while the move runs; a
+    /// move that is stopped or interrupted continues when it is run again (#2555: also from one external folder to another). Each copy is written durably and its
+    /// folder flushed before the original is deleted, all through <see cref="FileSystem"/>.
     /// Only take data files (a 64-digit hex name in a two-digit folder) are moved, whatever else lies in the old folder stays; a source file is deleted only after its copy
     /// is verified byte for byte, and never when the copy is the file itself.
     /// </summary>
@@ -703,7 +718,8 @@ public sealed partial class StorageService(Takebank bank, string projectRoot, st
         string own = Path.Combine(projectRoot, ProjectLayout.AmpleFolder, "data");
         string? full = string.IsNullOrWhiteSpace(target) ? null : Path.GetFullPath(target);
         string destination = Path.GetFullPath(full ?? own);
-        string[] sources = [.. new[] { own, Settings.DataPath }.Where(p => !string.IsNullOrEmpty(p)).Select(p => Path.GetFullPath(p!)).Where(p => !string.Equals(Path.TrimEndingDirectorySeparator(p), Path.TrimEndingDirectorySeparator(destination), StringComparison.OrdinalIgnoreCase) && Directory.Exists(p)).Distinct(StringComparer.OrdinalIgnoreCase)];
+        StorageSettings before = Settings;
+        string[] sources = [.. new[] { own, before.DataPath }.Concat(before.MovingFrom).Where(p => !string.IsNullOrEmpty(p)).Select(p => Path.GetFullPath(p!)).Where(p => !string.Equals(Path.TrimEndingDirectorySeparator(p), Path.TrimEndingDirectorySeparator(destination), StringComparison.OrdinalIgnoreCase) && Directory.Exists(p)).Distinct(StringComparer.OrdinalIgnoreCase)];
         if (sources.Any(s => Overlaps(destination, s)))
         {
             throw new AmpleException("AMP5603", $"The folder {destination} lies inside the current take data folder or contains it. Choose a separate folder. Nothing was moved.");
@@ -718,7 +734,7 @@ public sealed partial class StorageService(Takebank bank, string projectRoot, st
             throw new AmpleException("AMP5603", $"The folder {destination} cannot be used for the take data: {ex.Message}");
         }
 
-        (Settings with { DataPath = full }).Save(projectRoot);
+        (before with { DataPath = full, MovingFrom = sources }).Save(projectRoot);
         List<string> files = [.. sources.SelectMany(s => Directory.EnumerateFiles(s, "*", SearchOption.AllDirectories)).Where(f => DataFileName.IsMatch(Path.GetFileName(f)) && string.Equals(Path.GetFileName(Path.GetDirectoryName(f)), Path.GetFileName(f)[..2], StringComparison.OrdinalIgnoreCase))];
         long total = files.Sum(f => new FileInfo(f).Length), moved = 0;
         int done = 0;
@@ -733,21 +749,28 @@ public sealed partial class StorageService(Takebank bank, string projectRoot, st
             }
 
             long length = new FileInfo(file).Length;
-            Directory.CreateDirectory(Path.GetDirectoryName(target2)!);
-            if (!File.Exists(target2) || new FileInfo(target2).Length != length)
+            string folder = Path.GetDirectoryName(target2)!;
+            FileSystem.CreateDirectory(folder);
+            if (!FileSystem.FileExists(target2) || new FileInfo(target2).Length != length || !SameContent(file, target2))
             {
                 string temp = target2 + ".moving";
-                File.Copy(file, temp, true);
+                using (Stream from = FileSystem.OpenRead(file))
+                using (Stream to = FileSystem.CreateDurableWriteStream(temp))
+                {
+                    await from.CopyToAsync(to, cancellationToken).ConfigureAwait(false);
+                }
+
                 if (new FileInfo(temp).Length != length || !SameContent(file, temp))
                 {
-                    File.Delete(temp);
+                    FileSystem.DeleteFile(temp);
                     throw new AmpleException("AMP5601", $"The copy of {name} to {destination} is incomplete (is the drive full?). Nothing was removed from the old place.");
                 }
 
-                File.Move(temp, target2, true);
+                FileSystem.Move(temp, target2, true);
             }
 
-            File.Delete(file);
+            FileSystem.FlushDirectory(folder);   // the copy is on the disk before the only other copy goes
+            FileSystem.DeleteFile(file);
             moved += length;
             done++;
             progress?.Report(new StorageProgress(done, files.Count, moved, total));
@@ -757,6 +780,7 @@ public sealed partial class StorageService(Takebank bank, string projectRoot, st
             }
         }
 
+        (Settings with { MovingFrom = [] }).Save(projectRoot);   // every old folder was emptied of take data
         return new StorageProgress(done, files.Count, moved, total);
     }
 

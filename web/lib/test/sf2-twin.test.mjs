@@ -10,6 +10,8 @@ import { homedir } from 'node:os';
 import { fileURLToPath } from 'node:url';
 import { readSf2 } from '../sf2-twin-font.mjs';
 import { planGm, renderGm, Sf2TakeStream } from '../sf2-twin-render.mjs';
+import { midiBarBeats } from '../midi-meter.mjs';
+import { CURRENT_VERSION } from '../drum-grid.mjs';
 
 const root = join(dirname(fileURLToPath(import.meta.url)), '..', '..', '..');
 const corpusDir = join(root, 'spec-tests', 'sf2-twin');
@@ -47,7 +49,11 @@ function digest(channels) {
   return { sha256: createHash('sha256').update(bytes).digest('hex'), channels: k, peak };
 }
 
-export const timingOf = (c) => ({ rate: corpus.rate, samplesPerBar: corpus.samplesPerBar, firstBar: 1, barCount: c.bars });
+// a meter case (#2554) has its own bar and version: the beats of its notes count in the bar MidiMeter gives its block
+export const timingOf = (c) => ({
+  rate: corpus.rate, samplesPerBar: c.samplesPerBar ?? corpus.samplesPerBar, firstBar: 1, barCount: c.bars,
+  barBeats: midiBarBeats(c.params?.meter, c.ample || CURRENT_VERSION, c.beatsPerBar ?? 4),
+});
 
 for (const c of corpus.cases) {
   test(`sf2 twin: ${c.name} is the build bit for bit`, (t) => {

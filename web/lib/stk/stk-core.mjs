@@ -221,6 +221,7 @@ export class Adsr {
     if (decayTime > 0.0) this.decayRate = (1.0 - this.sustainLevel) / (decayTime * this.sampleRate);
     if (releaseTime > 0.0) { this.releaseRate = this.sustainLevel / (releaseTime * this.sampleRate); this.releaseTime = releaseTime; }
   }
+  hold() { this.target = this.sustainLevel; this.state = this.value < this.sustainLevel ? ATTACK : DECAY; }
   setTarget(v) {
     if (v < 0.0) return;
     this.target = v;
@@ -316,6 +317,21 @@ export function reedTable(offset, slope, input) { let y = offset + (slope * inpu
 
 /** 220 x 2^((note - 57) / 12), as STK's Voicer. */
 export const frequencyOf = (noteNumber) => 220.0 * ePow(2.0, (noteNumber - 57.0) / 12.0);
+
+// The tuning of the physical block (PhysicalTuning of src/Ample.Language): `tuning exact` (ample 3) takes every delay of the loop off the length of a
+// string or bore, so the note sounds at its pitch; `tuning ample-legacy-v0.2.2` plays the lengths of STK 5.0.1 (ample 1 and 2), flat or sharp.
+export const TUNING_EXACT = 'exact', TUNING_LEGACY = 'ample-legacy-v0.2.2', TUNING_EXACT_SINCE = 3;
+
+/** Whether a tuning word as written (empty when not written) plays the exact tuning in a block of blockVersion (blockVersion of drum-grid.mjs). */
+export function tuningExact(written, blockVersion) {
+  const word = String(written ?? '').replace(/\s#.*$/, '').trim().replace(/^"|"$/g, '').trim();
+  if (word) return word !== TUNING_LEGACY;
+  if (!Number.isInteger(blockVersion)) throw new Error('tuningExact: the version of the block is needed');
+  return blockVersion >= TUNING_EXACT_SINCE;
+}
+
+/** The exact tuning as a model reads it: the caller (physical-song, the live callers) has put the decided word into `tuning`. */
+export const exactOf = (text) => text('tuning') === TUNING_EXACT;
 
 /** STK's Voicer: a free voice or the one started longest ago; a released voice sounds on for decayTime. */
 export class Voicer {

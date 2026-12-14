@@ -402,15 +402,13 @@ internal sealed partial class AiService
         {
             if (BrowserSafety.HasAccess(task, s.Clock.UtcNow, sessionStore.BrowserAllowedForProject())) return task;
             AiApproval ask = new() { Kind = "browser", Summary = "Automated browser access", Detail = $"Codex requests access to an automated browser (a browser AMPLE controls for this task). This includes page JavaScript that can read or change page content, submit forms and bypass the numbered-click purchase block. Never use scripts to inspect or return credentials, tokens or cookies. Credentials remain yours to enter manually. Reason: {reason}" };
-            task.Approvals[ask.Id] = ask;
-            task.Status = "waiting-approval";
+            task.OpenApproval(ask);
             task.Add("approval", "Codex asks to use an automated browser session for this task.");
             using CancellationTokenSource limit = CancellationTokenSource.CreateLinkedTokenSource(ct, task.Cancel.Token);
             string decision;
             try { decision = await ask.Decision.Task.WaitAsync(TimeSpan.FromMinutes(10), limit.Token).ConfigureAwait(false); }
             catch (Exception ex) when (ex is TimeoutException or OperationCanceledException) { decision = "decline"; }
-            ask.Answered = decision;
-            task.Status = "running";
+            task.CloseApproval(ask, decision);
             if (decision is "accept30" or "acceptForSession" or "acceptForProject")
             {
                 BrowserSafety.Grant(task, decision, s.Clock.UtcNow);

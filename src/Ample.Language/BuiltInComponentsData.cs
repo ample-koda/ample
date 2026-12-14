@@ -7,6 +7,7 @@ internal static class BuiltInComponentsData
     internal static readonly IReadOnlyDictionary<string, string> Files = new Dictionary<string, string>(StringComparer.Ordinal)
     {
         ["quick-trim.amplec"] = """"""""
+ample 1
 /** Cuts a recording at the start and at the end: skips the first seconds (the click of pressing record), stops at a chosen second and fades both ends. The length of the audio does not change: what is cut away becomes silence at the end. */
 #[DisplayName("Quick trim")]
 #[Category("Audio effects")]
@@ -41,6 +42,7 @@ component ample.voice.trim version 1.0.0 current {
 
 """""""",
         ["voice-clean.amplec"] = """"""""
+ample 1
 /** Cleans up a voice recording: rumble out, noise down, quiet gaps closed, harsh s sounds softened. */
 #[DisplayName("Voice clean")]
 #[Category("Audio effects")]

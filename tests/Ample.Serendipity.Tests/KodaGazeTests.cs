@@ -9,11 +9,10 @@ namespace Ample.Serendipity.Tests;
 /// </summary>
 public sealed class KodaGazeTests
 {
-    [Fact]
+    [RepoFileFact("web/lib/koda-strand.mjs")]   // a packaged Studio has no web folder (#2523: Skipped there, not passed)
     public void The_cord_sways_exactly_as_the_web_cord_and_ends_where_the_web_ends_it()
     {
         string web = Path.Combine(StudioSession.FindAmpleRoot(), "web", "lib", "koda-strand.mjs");
-        if (!File.Exists(web)) return;   // a packaged Studio has no web folder
         string script = $$"""
             import { newStrand, stepStrand, nearestOnRect } from {{System.Text.Json.JsonSerializer.Serialize(new Uri(web).AbsoluteUri)}};
             const s = newStrand({ x: 900, y: 600 }, { x: 300, y: 200 });

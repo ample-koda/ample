@@ -9,7 +9,11 @@ Two requirements shape the design:
 
 ## 1. The declaration
 
+A component file starts with its ample version on a line of its own (`ample 3`). The line is required, as in a song: a file without it has the error `AMP1118`.
+
 ```
+ample 3
+
 /** Repeats the notes, one copy per step. */
 #[Category("Notes")]
 component alex.notes.tripleNotes version 1.0.0 {

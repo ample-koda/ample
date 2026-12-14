@@ -29,6 +29,16 @@ public sealed class VocoderInput
     /// <summary>Gets the rate of the takes.</summary>
     public int Rate { get; }
 
+    /// <summary>
+    /// The input of a vocoder whose takes are not built yet (Pulse's stand-in, #2564): scales of 0, so it plays the dry part of its mix until the measured
+    /// input lands through the analysis's <see cref="NormalizeAnalysis.Later"/> (as <see cref="NormalizeAnalysis.Vocoder"/>) and its scales move in on the next bar line.
+    /// </summary>
+    /// <param name="text">The block's parameters.</param>
+    /// <param name="seed">The block's seed.</param>
+    /// <param name="rate">The rate of the takes (the song's rate).</param>
+    /// <returns>The provisional input.</returns>
+    public static VocoderInput Provisional(Func<string, string> text, ulong seed, int rate) => new(Vocoder.Settings.Of(text), seed, [0, 0], rate);
+
     /// <summary>Measures the scales on the takes of both inputs (a pass of the whole bank: call it off the UI thread).</summary>
     /// <param name="voice">The channels of the modulator's take (one for a mono take).</param>
     /// <param name="carrier">The channels of the carrier's take.</param>
@@ -169,13 +179,18 @@ public static partial class StreamingEffects
     /// <param name="channels">The channels.</param>
     /// <param name="timing">Where the take sits (for the rate rule of W62), or null.</param>
     /// <returns>The effect, or null.</returns>
-    public static IStreamingEffect? Vocoder(Func<string, string> text, VocoderInput input, int channels, StreamTiming? timing = null)
+    /// <param name="later">Where the measured input lands when this one is provisional (<see cref="VocoderInput.Provisional"/>), or null.</param>
+    public static IStreamingEffect? Vocoder(Func<string, string> text, VocoderInput input, int channels, StreamTiming? timing = null, NormalizeLater? later = null)
     {
         ArgumentNullException.ThrowIfNull(text);
         ArgumentNullException.ThrowIfNull(input);
         if ((text("enabled") ?? string.Empty).Trim().Trim('"') == "off") return new PassStream("vocoder");
         if (Engine.Vocoder.Settings.Of(text) != input.Settings) return null;   // the scales belong to other settings: measure again
-        IStreamingEffect made = new VocoderStream(input, Math.Clamp(channels, 1, 2));
+        VocoderStream made = new(input, Math.Clamp(channels, 1, 2), timing, later is not null);
+        later?.When(measured =>
+        {
+            if (measured.Vocoder is { } real && real.Settings == input.Settings) made.Retarget(real.Scales);   // off the audio thread: on the next bar line
+        });
         return timing is not null && timing.DeviceRate != timing.SongRate ? new OffRateStream(made) : made;
     }
 
@@ -281,27 +296,46 @@ public static partial class StreamingEffects
     /// The vocoder (W29): the carrier in the chain and the voice beside it, the engine's bank a frame at a time, the measured scale and the mix, rounded as
     /// Build rounds. The noise of the consonants is at the take frame (two draws per frame from the seed), so a seek finds the same noise.
     /// </summary>
-    private sealed class VocoderStream : IKeyedStreamingEffect, IStatefulEffect
+    internal sealed class VocoderStream : IKeyedStreamingEffect, IStatefulEffect
     {
         private readonly VocoderInput input;
-        private readonly double[] scales;
         private readonly int channels;
+        private readonly StreamTiming? timing;
+        private double[] scales;
+        private double[]? wanted;   // scales asked for by Retarget (made off the audio thread), taken by the audio thread
+        private double[]? pending;   // taken, waiting for the bar line
+        private long startAt = -1;
+        private bool measured;
         private readonly Vocoder.Bank bank;
         private readonly double[] x = new double[2];
         private readonly double[] y = new double[2];
         private long expected = -1;
 
-        public VocoderStream(VocoderInput input, int channels)
+        public VocoderStream(VocoderInput input, int channels, StreamTiming? timing = null, bool provisional = false)
         {
             this.input = input;
             scales = [.. input.Scales];
             this.channels = channels;
+            this.timing = timing;
+            measured = !provisional;
             bank = new Vocoder.Bank(input.Rate, input.Settings, input.Seed, channels);
         }
 
         public string BlockType => "vocoder";
 
-        public bool Exact => true;
+        public bool Exact => Volatile.Read(ref measured);
+
+        /// <summary>Gets the scales that are applied now (the test seam).</summary>
+        internal IReadOnlyList<double> Scales => scales;
+
+        /// <summary>The measured scales: they play from the next bar line of the song (at once without a timing, or after a jump).</summary>
+        /// <param name="next">The scales of each carrier channel.</param>
+        public void Retarget(IReadOnlyList<double> next)
+        {
+            ArgumentNullException.ThrowIfNull(next);
+            Interlocked.Exchange(ref wanted, [.. next]);
+            Volatile.Write(ref measured, true);
+        }
 
         public int LatencyFrames => 0;
 
@@ -317,9 +351,21 @@ public static partial class StreamingEffects
                 bank.SkipNoise(takeFrame);
             }
 
+            if (Interlocked.Exchange(ref wanted, null) is { } asked)
+            {
+                pending = asked;
+                startAt = NextLine(takeFrame);
+            }
+
             expected = takeFrame + frames;
             for (int f = 0; f < frames; f++)
             {
+                if (pending is not null && takeFrame + f >= startAt)
+                {
+                    scales = pending;
+                    pending = null;
+                }
+
                 int at = f * channels;
                 int left = key.Length > at ? key[at] : 0, right = key.Length > at + channels - 1 ? key[at + channels - 1] : left;
                 for (int ch = 0; ch < channels; ch++) x[ch] = interleaved[at + ch];
@@ -350,6 +396,16 @@ public static partial class StreamingEffects
         {
             expected = -1;
             bank.Reset();
+            if (pending is not null) scales = pending;   // a jump does not wait for a bar line: the measured scales play from the new place
+            pending = null;
+        }
+
+        // the first frame at or after a frame that is on a bar line of the song (at once when the device runs at another rate)
+        private long NextLine(long frame)
+        {
+            if (timing is null || timing.SamplesPerBar <= 0 || timing.DeviceRate != timing.SongRate) return frame;
+            long song = timing.SongSample(frame);
+            return frame + ((timing.SamplesPerBar - (song % timing.SamplesPerBar)) % timing.SamplesPerBar);
         }
     }
 }

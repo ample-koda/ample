@@ -472,6 +472,7 @@ public sealed partial class SegmentJobs : IDisposable
             }
 
             Volatile.Write(ref playbackBusy, PlaybackBehind(now) ? 1 : 0);
+            Interlocked.Increment(ref feedRounds);
             Thread.Sleep(2);
         }
     }
@@ -491,6 +492,10 @@ public sealed partial class SegmentJobs : IDisposable
     internal static bool Behind(SegmentInput input) => !input.Finished && !input.FedToEnd && input.BufferedFrames < input.WindowFrames;
 
     private int playbackBusy;   // written by the feeder thread each round, read by the walk
+    private long feedRounds;
+
+    /// <summary>For tests: how many rounds the feeder thread has finished (a test that asserts something did not happen waits for rounds, not for a time).</summary>
+    internal long FeedRounds => Interlocked.Read(ref feedRounds);
 
     /// <summary>Gets or sets a test seam: when not null, it says whether playback is behind (null: the feeder's own reading of the attached inputs).</summary>
     internal bool? PlaybackOverride { get; set; }

@@ -16,12 +16,16 @@ public sealed class SwapInput(FuseChainVoice first) : IFuseInput
     private bool wantsFloat;   // the reader asked for floats: every branch that comes in is asked too, and a 16-bit one is widened
     private volatile bool currentFloat;   // the branch that plays gives float bit patterns
     private long frame;
+    private int retired;
 
     /// <summary>Gets the song frame of the next pull.</summary>
     public long Frame => Interlocked.Read(ref frame);
 
     /// <summary>Gets the branch that plays now.</summary>
     public FuseChainVoice Current => Volatile.Read(ref current);
+
+    /// <summary>Gets whether the swap was retired (its tree went): a branch set after that is never heard (E2, #2551).</summary>
+    public bool Retired => Volatile.Read(ref retired) == 1;
 
     /// <summary>Gets whether a branch waits to come in.</summary>
     public bool Waiting => Volatile.Read(ref next) is not null;
@@ -104,6 +108,7 @@ public sealed class SwapInput(FuseChainVoice first) : IFuseInput
     /// <inheritdoc/>
     public void RetireAll()
     {
+        Interlocked.Exchange(ref retired, 1);   // first (a full fence): a hand-over that sets a branch after this sees it and retires that branch itself
         Current.RetireAll();
         Volatile.Read(ref next)?.Branch.RetireAll();
     }

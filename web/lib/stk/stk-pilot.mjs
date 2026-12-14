@@ -1,7 +1,9 @@
 // Twin of src/Ample.Audio/Stk/StkClarinet.cs, StkStifKarp.cs and StkShakers.cs and of the pilot's part of PhysicalModels (PhysicalRenderer.cs): the
 // clarinet, the plucked stiff string and the shakers of STK, step for step as the C# port. @ample:physical
 // Ported from the Synthesis ToolKit in C++ (STK) by Perry R. Cook and Gary P. Scavone (MIT-style licence, see stk-core.mjs and THIRD-PARTY-NOTICES.md).
-import { M, TWO_PI, ONE_OVER_128, RAND_MAX, DelayL, DelayA, OneZero, Envelope, SineWave, BiQuad, frequencyOf, numberOf, percentOf } from './stk-core.mjs';
+import {
+  M, TWO_PI, ONE_OVER_128, RAND_MAX, DelayL, DelayA, OneZero, Envelope, SineWave, BiQuad, frequencyOf, numberOf, percentOf, phaseDelay, exactOf,
+} from './stk-core.mjs';
 
 export class Clarinet {
   constructor(rate, random, lowest = 8.0) {
@@ -67,6 +69,12 @@ export class StifKarp {
     this.setStretch(this.stretching);
     this.combDelay.setDelay(0.5 * this.pickupPosition * this.lastLength);
   }
+  // exact: the loop is read one sample late, and the loss filter and the four stiffness allpasses delay the note (PhysicalTuning)
+  exactDelay() {
+    let delay = this.lastLength - 1.0 - this.filter.phaseDelay(this.lastFrequency, this.sampleRate);
+    for (const q of this.biquads) delay -= phaseDelay([q.b0, q.b1, q.b2], [1.0, q.a1, q.a2], 1.0, this.lastFrequency, this.sampleRate);
+    this.delayLine.setDelay(delay);
+  }
   setStretch(stretch) {
     this.stretching = stretch;
     let freq = this.lastFrequency * 2.0;
@@ -80,6 +88,7 @@ export class StifKarp {
       this.biquads[i].a1 = c; this.biquads[i].b1 = c;
       freq += dFreq;
     }
+    if (this.exact) this.exactDelay();
   }
   setPickupPosition(p) { if (p < 0.0 || p > 1.0) return; this.pickupPosition = p; this.combDelay.setDelay(0.5 * this.pickupPosition * this.lastLength); }
   setBaseLoopGain(g) { this.baseLoopGain = g; this.loopGain = this.baseLoopGain + (this.lastFrequency * 0.000005); if (this.loopGain > 0.99999) this.loopGain = 0.99999; }
@@ -305,6 +314,7 @@ export function addPilot(models) {
   models.stifkarp = {
     make(text, rate, random) {
       const s = new StifKarp(rate, random);
+      s.exact = exactOf(text);
       s.controlChange(4, P(text, 'pickup', 40) * 128);
       s.controlChange(11, P(text, 'sustain', 83.3) * 128);
       s.controlChange(1, P(text, 'stiffness', 0) * 128);

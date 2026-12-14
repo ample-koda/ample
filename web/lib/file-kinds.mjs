@@ -12,7 +12,7 @@ export const FILE_KINDS = [
   { id: 'lyrics', label: 'Lyrics file', ext: ['.lyr', '.lrc', '.amplelrc', '.txt'], block: 'lyrics', param: 'file' },
   { id: 'sequence', label: 'Sequence', ext: ['.ampleseq', '.seq'], block: 'sequencer', param: 'file' },
   { id: 'module', label: 'Module', ext: ['.module'], block: null, param: null },
-  { id: 'song', label: 'Song', ext: ['.amplet'], block: null, param: null },
+  { id: 'song', label: 'Song', ext: ['.amplet'], block: 'import-amplet', param: 'file' },
   { id: 'folder', label: 'Folder', ext: [], block: 'drums', param: 'kit' },
 ];
 

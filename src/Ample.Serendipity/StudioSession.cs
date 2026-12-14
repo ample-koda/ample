@@ -1183,7 +1183,8 @@ public sealed partial class StudioSession : IDisposable, IFuseProject
     /// <returns>True when nothing is pending.</returns>
     public bool FlushRedux(TimeSpan timeout) => Task.Run(() => Redux.FlushAsync(timeout)).GetAwaiter().GetResult();
 
-    private const string StarterSong = "composition \"first\" { ample 2  tempo 100  master-seed 1 }\n\nsequencer sq at 1 for 4 {\n  lanes lane1=lead\n  sequence {\n"
+    private static readonly string StarterSong = "composition \"first\" { " + Ample.Language.AmpleVersions.Stated
+        + "  tempo 100  master-seed 1 }\n\nsequencer sq at 1 for 4 {\n  lanes lane1=lead\n  sequence {\n"
         + "    sequencer 1\n    channel lead notes wave=triangle vol=-8\n    pattern a bars=2\n      lead 1:0:1:60:96 1:1:1:64:96 1:2:2:67:96 2:0:2:72:96\n"
         + "    playlist\n      clip a track=1 at=1 for=4\n  }\n}\n\nmixer mix {\n  from sq.lane1 -> audio1\n}\n";
 }

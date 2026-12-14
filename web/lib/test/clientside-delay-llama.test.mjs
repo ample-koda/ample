@@ -17,7 +17,7 @@ test('a note is sung at its pitch at a healthy level, like the engine', () => {
 
 test('the vowel table, the settings and the curves read like the engine', () => {
   assert.ok(Math.abs(formant(1, 0.5) - 2140) < 1e-9 && Math.abs(formant(1, 1) - 600) < 1e-9 && formant(0, 0) > formant(0, 0.5));
-  const s = llamaSettings({ vowel: 'o', unison: '3', glide: '120 ms', echo: '20%' });
+  const s = llamaSettings({ vowel: 'o', unison: '3', glide: '120 ms', echo: '20%' }, 3);
   assert.equal(s.vowel, 0.75); assert.equal(s.unison, 3); assert.equal(s.glideMs, 120); assert.equal(s.echo, 0.2);
   const curve = llamaCurve('auto(1:0, 3:100)', 1, 1000, 3000);
   assert.equal(curve[0], 0); assert.equal(curve[1000], 0.5); assert.equal(curve[2999], 1);

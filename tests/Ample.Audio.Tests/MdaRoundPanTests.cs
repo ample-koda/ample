@@ -138,8 +138,7 @@ public sealed class MdaRoundPanTests(ITestOutputHelper output)
     [Fact]
     public void The_reference_of_the_compiled_original_is_matched_bit_for_bit()
     {
-        string? root = AppContext.BaseDirectory;
-        while (root is not null && !Directory.Exists(Path.Combine(root, "spec-tests"))) root = Path.GetDirectoryName(root);
+        string? root = global::Ample.Testing.RepoRoot.FolderOrNull;
         Assert.NotNull(root);
         string file = Path.Combine(root!, "spec-tests", "mda", "roundpan-reference.json");
         using JsonDocument doc = JsonDocument.Parse(File.ReadAllText(file));

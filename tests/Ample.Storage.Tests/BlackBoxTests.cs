@@ -488,8 +488,10 @@ public sealed class BlackBoxTests
         {
             string folder = Path.GetRelativePath(Path.Combine(src, "src", assembly), file).Split(Path.DirectorySeparatorChar)[0];
             // BuildStats and Finals keep a derived cache next to the takes: a temp file and a move, not project data. HistoryArchive writes a whole archive into a partial folder and
-            // moves the folder into place (a half-written archive is never seen), so the manifest inside the partial folder needs no atomic write of its own
-            if (allowed.Contains(folder) || Path.GetFileName(file) is "BuildStats.cs" or "Finals.cs" or "HistoryArchive.cs")
+            // moves the folder into place (a half-written archive is never seen), so the manifest inside the partial folder needs no atomic write of its own.
+            // AmpleTx (a package written to the path the person picks) and PackInstall (a sound pack in the person's own pack folder) write no project data;
+            // they take their temporary file from AtomicFile (#2546), the safe way to make one
+            if (allowed.Contains(folder) || Path.GetFileName(file) is "BuildStats.cs" or "Finals.cs" or "HistoryArchive.cs" or "AmpleTx.cs" or "PackInstall.cs")
             {
                 continue;
             }

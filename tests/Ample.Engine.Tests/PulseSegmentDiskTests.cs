@@ -59,10 +59,9 @@ public sealed class PulseSegmentDiskTests(ITestOutputHelper output)
         for (int c = 0; c < expected.Length; c++) Assert.True(expected[c].AsSpan().SequenceEqual(got[c]), "channel " + c + " differs");
     }
 
-    [Fact]
+    [WindowsFact("an exclusive open blocks other readers on Windows only")]
     public async Task A_read_that_fails_for_now_keeps_the_segment_and_its_file()
     {
-        if (!OperatingSystem.IsWindows()) return;   // an exclusive open blocks other readers on Windows only
         using EngineRig rig = await EngineRig.CreateAsync();
         short[][] audio = Noise(Bar, 7);
         (_, TakebankSegmentDisk disk) = Tier(rig.Bank);

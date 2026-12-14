@@ -1,0 +1,125 @@
+{
+  "id": "mda-subsynth",
+  "title": "mda SubSynth",
+  "category": "Effects",
+  "class": "stable",
+  "version": "1.0",
+  "dynamic": false,
+  "pulse": {
+    "realtimeClass": [
+      "history"
+    ],
+    "note": "streaming twin (MdaSubSynthStream, the engine of the build in host blocks of 64 frames); its state is saved and put back (SaveState)"
+  },
+  "livePreview": true,
+  "clientPreview": true,
+  "plugin": null,
+  "strictChoices": true,
+  "description": "The mda SubSynth of Paul Kellett (mda-vst2, MIT): a sub-octave generator for kick and bass (EDM and trap low end). The two sides are summed and low-passed; the low part is squared (distort), divided to an octave down (divide, invert) or keys a sine oscillator (oscillator), low-passed again and mixed in under the dry sound. Exact against the compiled original. Takes audio and gives stereo audio.",
+  "inputs": [
+    {
+      "name": "audio",
+      "internalName": "in",
+      "type": "audio",
+      "required": false
+    }
+  ],
+  "outputs": [
+    {
+      "name": "audio",
+      "internalName": "out",
+      "type": "audio"
+    }
+  ],
+  "parameters": [
+    {
+      "name": "enabled",
+      "type": "text",
+      "default": "on",
+      "kind": "choice",
+      "options": [
+        "on",
+        "off"
+      ],
+      "doc": "Off passes the sound through untouched (bypass)."
+    },
+    {
+      "name": "type",
+      "type": "text",
+      "default": "distort",
+      "kind": "choice",
+      "options": [
+        "distort",
+        "divide",
+        "invert",
+        "oscillator"
+      ],
+      "doc": "How the octave below is made. distort: the low part is squared and filtered (a hard, harmonic sub). divide: the octave divider flips a square at half the frequency. invert: the divider with the waveform of the low part kept. oscillator: a sine at the tune frequency that is keyed by the low part and rings for the release."
+    },
+    {
+      "name": "level",
+      "type": "text",
+      "default": "30 %",
+      "kind": "number",
+      "unit": "%",
+      "min": 0,
+      "max": 100,
+      "doc": "How much of the sub is mixed in, 0 to 100 %."
+    },
+    {
+      "name": "tune",
+      "type": "text",
+      "default": "80 Hz",
+      "kind": "number",
+      "unit": "Hz",
+      "min": 10,
+      "max": 350,
+      "doc": "For the oscillator, the pitch of the sine; for the other types the cut-off of the filters that shape the sub. 10 to 350 Hz at 44.1 kHz (the original shows it for the rate of the take; at 48 kHz it is a little higher)."
+    },
+    {
+      "name": "dry",
+      "type": "text",
+      "default": "100 %",
+      "kind": "number",
+      "unit": "%",
+      "min": 0,
+      "max": 100,
+      "doc": "How much of the original sound stays in the mix, 0 to 100 %."
+    },
+    {
+      "name": "threshold",
+      "type": "text",
+      "default": "-24 dB",
+      "kind": "number",
+      "unit": "dB",
+      "min": -60,
+      "max": 0,
+      "doc": "The level of the low part above which the sub is made (-60 to 0 dB). A higher threshold keeps quiet low parts from making a sub."
+    },
+    {
+      "name": "release",
+      "type": "text",
+      "default": "140 ms",
+      "kind": "number",
+      "unit": "ms",
+      "min": 1,
+      "max": 1500,
+      "doc": "For the oscillator, how long the sine rings after the low part falls below the threshold (about 1.5 to 1500 ms at 44.1 kHz). The other types ignore it."
+    },
+    {
+      "name": "crop",
+      "type": "text",
+      "default": "own",
+      "kind": "choice",
+      "options": [
+        "own",
+        "ample-legacy-v0.2.2"
+      ],
+      "doc": "Which bars the effect plays when it has at/for and reads a mixer, a bus, the master or a block they feed. own: only its own bars, silent elsewhere (the default from ample 3). ample-legacy-v0.2.2: the whole input, as ample 1 and 2 played it. A block without the line plays the reading of its song's version."
+    }
+  ],
+  "innerGraph": null,
+  "status": "provisional",
+  "since": "1.0",
+  "example": "composition \"mda SubSynth\" { ample 2  tempo 100  master-seed 1 }\n\nmidi-clip roots {\n  melody \"a1:2 e2:2 d2:2 e2:2\"\n  bars 2\n}\n\nbass low {\n  gain -6 dB\n  from roots.notes -> notes\n}\n\nmda-subsynth sub {\n  type oscillator\n  level 60 %\n  tune 50 Hz\n  from low.audio -> audio\n}\n\nmaster output {\n  from sub.audio -> audio\n}\n"
+}

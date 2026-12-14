@@ -1,6 +1,7 @@
 // The ranges of the 1.x compressor, chorus, gate and limiter (a block without sections): AMPLE 0.1.32 cut a value outside them, an ample 2 song refuses it
 // (AMP5351), an ample 1 song keeps the cut. Twin of src/Ample.Language/OldRanges.cs (the build reads the same table through AmpleVersions.ForBuild).
 import { serverDb } from './server-int.mjs';
+import { CURRENT_AMPLE } from './drum-kit-names.mjs';
 
 export const OLD_RANGES = {
   gate: [['attack', 1, 200], ['hold', 0, 1000], ['release', 5, 2000]],
@@ -22,7 +23,7 @@ export function cutOldRange(value, min, max) {
 }
 
 /** The parameters of a block as the build reads them in a song of `version` (OldRanges, AmpleVersions.ForBuild): before ample 2 a 1.x value outside its range is cut. */
-export function oldRangeParams(type, params, { sections = false, version = 2 } = {}) {
+export function oldRangeParams(type, params, { sections = false, version = CURRENT_AMPLE } = {}) {
   const ranges = OLD_RANGES[type];
   if (!ranges || sections || version >= 2 || !params || params.enabled === 'off') return params;
   let out = params;

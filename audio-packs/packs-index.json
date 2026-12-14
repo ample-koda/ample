@@ -4,6 +4,7 @@
     "tier": "free",
     "title": "Big Rusty Drums (Karoryfer Samples)",
     "license": "CC0 1.0 (public domain dedication)",
+    "licenseKind": "cc0",
     "description": "Close microphones, medium velocity, first round robin of each drum.",
     "instruments": [
       "kit"
@@ -22,6 +23,7 @@
     "tier": "free",
     "title": "Black and Blue Basses (Karoryfer Samples), Baby Blue",
     "license": "CC0 1.0 (public domain dedication)",
+    "licenseKind": "cc0",
     "description": "Baby Blue electric bass, regular playing, forte, first round robin; one file per note. Also darkblack: a darker, more aggressive bass from the same repo, chromatic across 25 notes, 4 dynamic layers (p/mp/mf/f, word-labelled so mapped by hand like Growlybass), round robin.",
     "instruments": [
       "babyblue",
@@ -42,6 +44,7 @@
     "tier": "free",
     "title": "Black and Green Guitars (Karoryfer Samples)",
     "license": "CC0 1.0 (public domain dedication)",
+    "licenseKind": "cc0",
     "description": "The green guitar, ordinary playing, mezzo-forte, first round robin; one file per note.",
     "instruments": [
       "green-electric"
@@ -60,6 +63,7 @@
     "tier": "free",
     "title": "Emily guitar (Karoryfer Samples)",
     "license": "CC0 1.0 (public domain dedication)",
+    "licenseKind": "cc0",
     "description": "Epiphone Emily the Strange electric guitar, mezzo-forte, first round robin; one file per note.",
     "instruments": [
       "emily"
@@ -78,6 +82,7 @@
     "tier": "free",
     "title": "Frankensnare (Karoryfer Samples)",
     "license": "CC0 1.0 (public domain dedication)",
+    "licenseKind": "cc0",
     "description": "A dedicated snare collection (many sizes/types); this set is the 14\" type-A snare's basic hit, top mic, full depth (11 velocity layers x 4 round robins) - a tight, modern snare to layer over or swap into another kit for a punchier hit.",
     "instruments": [
       "snare"
@@ -96,6 +101,7 @@
     "tier": "free",
     "title": "Growlybass (Karoryfer Samples)",
     "license": "CC0 1.0 (public domain dedication)",
+    "licenseKind": "cc0",
     "description": "An aggressive bass for the low end under a metal guitar. Dynamics are dynamic-mark folders (pp/p/f/ff), not numeric velocity, so 4 separate rules map them to layers 1-4 by hand; 4 round robins each, 7 notes (a2 c3 e2 a3 c4 a4 c5).",
     "instruments": [
       "sustain"
@@ -114,6 +120,7 @@
     "tier": "licensed",
     "title": "Headroom Piano",
     "license": "Creative Commons Attribution 4.0 (CC BY 4.0): free to use, also commercially, when you credit the author",
+    "licenseKind": "credit",
     "description": "Close microphones, level 3 of 5, one file per third note.",
     "instruments": [
       "headroom"
@@ -129,6 +136,7 @@
     "tier": "free",
     "title": "Meatbass double bass (Karoryfer Samples)",
     "license": "CC0 1.0 (public domain dedication)",
+    "licenseKind": "cc0",
     "description": "Pizzicato, second velocity layer, first round robin; one file per note. \"pizzicato-deep\" is the same articulation with full depth (4 velocity layers x 4 round robins) instead.",
     "instruments": [
       "pizzicato",
@@ -149,6 +157,7 @@
     "tier": "licensed",
     "title": "Naked Drums (Wilkinson Audio)",
     "license": "CC BY 4.0 (attribution required)",
+    "licenseKind": "credit",
     "description": "A large multi-mic ARIA-SFZ kit built from nested #include/#define macros, not a plain filename scheme; its round robins are spelled as words (one..ten) with 3 unexplained hash-suffixed takes each, which does not fit this tool's numeric round-robin extraction. Took velocity depth only (5 layers, round robin 'one'): close/bottom mic kick, close-room mic snare, dedicated hi-hat mic. The full kit also has far more pieces (toms, multiple cymbals, several room/overhead mic blends) left unmapped.",
     "instruments": [
       "kit"
@@ -164,6 +173,7 @@
     "tier": "free",
     "title": "Osiris Piano",
     "license": "CC0 1.0 (public domain dedication)",
+    "licenseKind": "cc0",
     "description": "Upright piano, sustain, noisy variant, microphone A, second velocity layer; one file per natural note.",
     "instruments": [
       "upright"
@@ -182,6 +192,7 @@
     "tier": "licensed",
     "title": "Salamander Grand Piano V3",
     "license": "Creative Commons Attribution 3.0 Unported (CC BY 3.0): free to use, also commercially, when you credit the author",
+    "licenseKind": "credit",
     "description": "Velocity layer 8 of 16, one file per minor third; AMPLE moves the nearest sample to the note that is played.",
     "instruments": [
       "grand"
@@ -197,6 +208,7 @@
     "tier": "free",
     "title": "Shinyguitar (Karoryfer Samples)",
     "license": "CC0 1.0 (public domain dedication)",
+    "licenseKind": "cc0",
     "description": "A second electric guitar tone, distinct from Black and Green Guitars and Emily Guitar - sparse note sampling (9 notes, major-third spacing: a2 c3 e2 a3 c4 a4 c5 a5 c6), but full velocity/round-robin depth (4 layers x 4 RR) per note. Also has an 'acoustic' set from the same repo.",
     "instruments": [
       "electric"
@@ -215,6 +227,7 @@
     "tier": "free",
     "title": "Swirly Drums (Karoryfer Samples)",
     "license": "CC0 1.0 (public domain dedication)",
+    "licenseKind": "cc0",
     "description": "A world-percussion/extended-cymbal kit, not a standard acoustic rock kick (no plain kick, only cajon/marching/buzz variants): cajon kick front mic (13x4), snare top mic (12x4), closed hat (12x4), open hat (14x4), crash (12x4), ride (15x4), djembe (12x4). Use as a percussion layer, not a full metal kit.",
     "instruments": [
       "kit"
@@ -233,6 +246,7 @@
     "tier": "free",
     "title": "The Hat With The Phat (Karoryfer Samples)",
     "license": "CC0 1.0 (public domain dedication)",
+    "licenseKind": "cc0",
     "description": "A dedicated 20\" hi-hat with more articulations than a usual kit's hi-hat: closed edge (4 layers x 4 RR) and open bow (5 layers x 4 RR), both default branch is master not main.",
     "instruments": [
       "hihat"
@@ -247,10 +261,32 @@
     }
   },
   {
+    "id": "tr-808",
+    "tier": "free",
+    "title": "Roland TR-808 samples (Michael Fischer, 1994)",
+    "license": "No licence text. The author's TR808.TXT says the samples are \"ABSOLUTELY FREE!\"; the packager (@fluid-music/tr-808) says they come with \"no licensing restrictions\". AMPLE does not give legal advice: check the terms yourself before you use or release music with these samples.",
+    "licenseKind": "free",
+    "author": "Michael Fischer (Technopolis)",
+    "description": "Samples of a real Roland TR-808 by Michael Fischer (1994, machines.hyperreal.org), packaged by fluid-music (open-drums). Kit: one sample per voice at mid knob positions (kick BD5050 with kickshort BD5025 and kicklong BD5075, snare SD5050, open hat OH50, cymbal CY5050, toms and congas at 50). Bass: the tuned 808 bass drum, G1.",
+    "instruments": [
+      "kit",
+      "bass"
+    ],
+    "bytes": 988575,
+    "files": 23,
+    "sha256": "fba4b775f3ed608f9561bde13d17e74f68dee33d515d870ad50fbc683e9c959e",
+    "asset": "tr-808.zip",
+    "tips": {
+      "kit": "Drums: kit pack:free/tr-808/kit. Voices kick (also kickshort, kicklong) snare hat open clap rim cowbell clave maracas cymbal, toms lowtom tom hightom, congas lowconga conga highconga. One sample per voice (mid knob positions), so vary with step strength; peaks about -3 dBFS, hat and cymbal are quiet. Kick and cymbal ring long: use choke open: self, hat.",
+      "bass": "Pitched: set pack:free/tr-808/bass in a piano or bass block. The 808 bass drum tuned to G1, one note g1 (measured 49.0 Hz), 3 s tail; other notes are this sample pitch-shifted, keep to about d1-g2. A piano block plays the note as written (g1 sounds at 49 Hz); a bass block sounds one octave under the written note (write g2). Quiet in a piano block: gain 6 to 9 dB."
+    }
+  },
+  {
     "id": "unruly-drums",
     "tier": "free",
     "title": "Unruly Drums (Karoryfer Samples)",
     "license": "CC0 1.0 (public domain dedication)",
+    "licenseKind": "cc0",
     "description": "Main close/out mic per piece, full velocity layers and round robins of the natural (non-brush, non-choke) hit: kick out/clean (8 layers x 4 RR), snare top/center (8x4), hi-hat close mic tip (7x4 closed and open), crash close mic bow (5x4), ride close mic bow (8x4). No toms in this kit.",
     "instruments": [
       "kit"
@@ -269,6 +305,7 @@
     "tier": "free",
     "title": "Virtuosity Drums (jazz kit)",
     "license": "CC0 1.0 (public domain dedication)",
+    "licenseKind": "cc0",
     "description": "Middle microphone. Snare and toms: velocity layer 8 of 16; kick, hi-hat, ride and crash: layer 3 of 4, first round robin.",
     "instruments": [
       "jazz-kit",
@@ -289,6 +326,7 @@
     "tier": "free",
     "title": "VSCO 2 Community Edition (Versilian Studios)",
     "license": "CC0 1.0 (public domain dedication, from the LICENSE file of the repository)",
+    "licenseKind": "cc0",
     "author": "Versilian Studios LLC; the upright piano was sampled by Simon Dalzell of Ivy Audio",
     "description": "Upright piano (dynamic layer 2 of 3, first round robin), violin ensemble pizzicato (velocity 2), solo violin arco with vibrato (violin: p and f layers, measured tuning and sustain loops, stereo) and solo violin spiccato (violin-short: 2 layers, 2 round robins, stereo). Credit to the authors is encouraged, not required.",
     "instruments": [

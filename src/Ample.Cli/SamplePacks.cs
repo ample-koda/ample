@@ -22,6 +22,12 @@ internal sealed record SamplePack(string Id, string Tier, string Title, string L
     /// <summary>True when the licence asks that songs made with the pack credit its author (CC BY): most people do not want that, so it is always shown.</summary>
     internal bool CreditRequired => Tier == "licensed";
 
+    /// <summary>Gets the licence kind (cc0, free or credit) from the catalog.</summary>
+    internal string LicenseKind { get; init; } = Ample.Audio.Engine.PackCatalog.LicenseKindOf(null, string.Empty);
+
+    /// <summary>Gets the short label of the licence kind ("CC0", "Free to use", "Credit needed").</summary>
+    internal string LicenseLabel => Ample.Audio.Engine.PackCatalog.LicenseLabel(LicenseKind);
+
     /// <summary>Gets the tips of the pack's sets (how to use each set), from the catalog; empty when it has none.</summary>
     internal IReadOnlyList<Ample.Audio.Engine.PackSetTip> Tips { get; init; } = [];
 }
@@ -101,6 +107,7 @@ internal static class SamplePacks
             int count = e.TryGetProperty("files", out JsonElement f) && f.TryGetInt32(out int files) ? files : 0;
             list.Add(new SamplePack(id, tier, title, Text(e, "license"), Text(e, "description"), instruments, size, count, sha.ToLowerInvariant(), asset, Text(e, "author"))
             {
+                LicenseKind = Ample.Audio.Engine.PackCatalog.LicenseKindOf(Text(e, "licenseKind"), tier),
                 Tips = [.. tips.Where(t => t.Pack == id && t.Tier == tier)],
             });
         }
@@ -128,6 +135,8 @@ internal static class SamplePacks
                 tier = p.Tier,
                 title = p.Title,
                 license = p.License,
+                licenseKind = p.LicenseKind,
+                licenseLabel = p.LicenseLabel,
                 author = p.Author,
                 creditRequired = p.CreditRequired,
                 description = p.Description,
@@ -150,7 +159,7 @@ internal static class SamplePacks
 
         foreach (SamplePack p in packs)
         {
-            output.WriteLine($"{State(home, p),-16}  {p.Id,-26} {p.Tier,-8} {p.Bytes / 1024.0 / 1024.0,7:0.0} MB  {p.Title}");
+            output.WriteLine($"{State(home, p),-16}  {p.Id,-26} {p.Tier,-8} {p.LicenseLabel,-13} {p.Bytes / 1024.0 / 1024.0,7:0.0} MB  {p.Title}");
         }
 
         output.WriteLine("'ample packs info <id>' shows the sets of a pack, the value a song writes for each and a tip on how to use it.");
@@ -169,7 +178,8 @@ internal static class SamplePacks
 
         string state = IsOutdated(home, pack) ? $"installed, update available: ample packs install {pack.Id}" : IsInstalled(home, pack) ? "installed" : $"not installed: ample packs install {pack.Id}";
         output.WriteLine($"{pack.Title} ({pack.Id}, {pack.Tier}, {state})");
-        output.WriteLine(pack.Author.Length > 0 ? $"{pack.License}; by {pack.Author}" : pack.License);
+        output.WriteLine($"Licence: {pack.LicenseLabel}");
+        output.WriteLine(pack.Author.Length > 0 ? $"{pack.License.TrimEnd('.')}; by {pack.Author}" : pack.License);
         if (pack.CreditRequired) output.WriteLine("A song made with it credits the author (the licence asks for it).");
         if (pack.Description.Length > 0) output.WriteLine(pack.Description);
         foreach (string set in pack.Instruments)

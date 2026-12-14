@@ -32,6 +32,9 @@ internal static partial class SampledInstruments
     /// <summary>Whether a stereo sample of an SFZ file plays stereo: from ample 2 on; ample 1 played its left channel only.</summary>
     internal static bool SfzStereo(RenderRequest r) => AmpleVersions.OfBlock(r.Block, r.AmpleVersion) >= 2;
 
+    /// <summary>The fingerprint of the wav files of a set (SetTuning.Fingerprint): how a copy of a pack in a project folder is known.</summary>
+    internal static string SetFingerprint(SampleSet set) => Ample.Language.SetTuning.Fingerprint(set.Files.Values.Select(f => (f.Name, f.Hash)));
+
     private static SampleSet Set(RenderRequest r, string folder, bool asDrumKit = false)
     {
         if (asDrumKit && DrumKitSources.IsSynth(folder))
@@ -45,7 +48,8 @@ internal static partial class SampledInstruments
         if (folder == DrumKits.Rusty) folder = DrumKits.RustyFolder;
         SampleSet set = SampleSet.Load(r.ProjectRoot, r.AmpleRoot, folder, r.SampleRate, r.SampleChannel, asDrumKit, SfzStereo(r), ProjectFileWhere.Of(r));
         if (set.Stereo && r.Probe is { } probe) probe.Seen = true;
-        return set;
+        // a set whose names are off the sound (tuning exact, SetTuning): the notes are read at the pitch that sounds
+        return asDrumKit ? set : set.WithRootShift(Ample.Language.SetTuning.RootShift(r.Block, r.AmpleVersion, folder, () => SetFingerprint(set)));
     }
 
     /// <summary>
@@ -139,7 +143,7 @@ internal static partial class SampledInstruments
 
         public string BlockType => "gm";
         public string Id => "builtin.gm-sf2";
-        public string Version => "34";
+        public string Version => "35";   // 35: the beats of the notes count in bars of the song's meter from ample 3 on (MidiMeter)
         public string Determinism => "exact";
         public string ToolprintJson => JsonSerializer.Serialize(new { engine = "ample-sf2", dsp = "integer" });
 
@@ -304,7 +308,7 @@ internal static partial class SampledInstruments
                 warnings.AddRange(Sf2Program.UnsupportedFeatures(bank, presetBank, presetProgram));
                 if (regions.Any(region => region.InvalidLoop)) warnings.Add("SoundFont loop points fall outside the playable sample; one-shot playback is used for those zones");
             }
-            catch (Sf2FormatException ex) { throw new AmpleException("AMP5311", ex.Message); }
+            catch (Sf2FormatException ex) { throw new AmpleException("AMP5311", ex.Message, ex); }
 
             string limiter = Param(r, "limiter", "soft");
             if (limiter is not ("soft" or "off")) throw new AmpleException("AMP5352", "The limiter must be 'soft' or 'off'.");
@@ -357,6 +361,8 @@ internal static partial class SampledInstruments
             if (r.Inputs.TryGetValue("notes", out byte[]? noteData))
             {
                 using JsonDocument doc = JsonDocument.Parse(noteData);
+                // a note's beat is counted in bars of the song's meter from ample 3 on, of four quarters before (MidiMeter): quarters over `over` per bar
+                (long barQuarters, long over) = MidiMeter.BarOf(r.Block, r.AmpleVersion, r.BeatsPerBar);
                 foreach (JsonElement note in doc.RootElement.GetProperty("notes").EnumerateArray())
                 {
                     cancellationToken.ThrowIfCancellationRequested();
@@ -377,15 +383,23 @@ internal static partial class SampledInstruments
                     if (note.TryGetProperty("tick", out JsonElement tick) && note.TryGetProperty("ticks", out JsonElement ticks) && note.TryGetProperty("ppq", out JsonElement notePpq))
                     {
                         beat = tick.GetInt64(); beats = ticks.GetInt64(); ppq = notePpq.GetInt32();
-                        if (ppq is < 1 or > 1_000_000 || beat < 0 || beat >= 4L * ppq || beats < 1 || beats > 4L * ppq - beat) throw new AmpleException("AMP5502", "The note input has invalid exact MIDI ticks.");
+                        if (ppq is < 1 or > 1_000_000 || beat < 0 || beat * over >= barQuarters * ppq || beats < 1 || (beat + beats) * over > barQuarters * ppq)
+                        {
+                            throw new AmpleException("AMP5502", "The note input has invalid exact MIDI ticks.");
+                        }
                     }
                     else
                     {
                         beat = note.TryGetProperty("beat", out JsonElement beatValue) ? Microbeats(beatValue) : 0; beats = Microbeats(note.GetProperty("beats")); ppq = StructuredMidiNotes.MicrobeatsPerBeat;
                     }
-                    long tickStart = (long)(bar - 1) * 4 * ppq + beat, tickEnd = tickStart + beats;
-                    int start = tempoTimeline is not null ? TempoSample(r, tickStart, tempoTimeline) : checked((int)((long)(bar - r.FirstBar) * r.SamplesPerBar + beat * r.SamplesPerBar / (4L * ppq)));
-                    int duration = tempoTimeline is not null ? Math.Max(1, TempoSample(r, tickEnd, tempoTimeline) - start) : Math.Max(1, checked((int)(beats * r.SamplesPerBar / (4L * ppq))));
+                    // ticks counted in 1/over of a tick, so a bar of 3.5 quarters is a whole number of them
+                    long barTicks = checked(barQuarters * ppq), tickStart = checked(((long)(bar - 1) * barTicks) + (beat * over)), tickEnd = checked(tickStart + (beats * over));
+                    int start = tempoTimeline is not null
+                        ? TempoSample(r, tickStart, over, tempoTimeline)
+                        : checked((int)(((long)(bar - r.FirstBar) * r.SamplesPerBar) + (beat * over * r.SamplesPerBar / barTicks)));
+                    int duration = tempoTimeline is not null
+                        ? Math.Max(1, TempoSample(r, tickEnd, over, tempoTimeline) - start)
+                        : Math.Max(1, checked((int)(beats * over * r.SamplesPerBar / barTicks)));
                     int noteChannel = note.TryGetProperty("channel", out JsonElement ch) ? ch.GetInt32() : channel;
                     MidiControlLane? lane = controlLanes.GetValueOrDefault(noteChannel);
                     bool tied = note.TryGetProperty("tie", out JsonElement tie) && tie.ValueKind == JsonValueKind.True;
@@ -466,16 +480,17 @@ internal static partial class SampledInstruments
             return (long)scaled;
         }
 
-        private static int TempoSample(RenderRequest request, long tick, MidiTempoPoint[] tempos)
+        // tick is counted in 1/over of a MIDI tick (over is 1 in every meter but x/8 and x/16 of ample 3)
+        private static int TempoSample(RenderRequest request, long tick, long over, MidiTempoPoint[] tempos)
         {
             int low = 0, high = tempos.Length - 1;
             while (low < high)
             {
                 int mid = low + (high - low + 1) / 2;
-                if (tempos[mid].Tick <= tick) low = mid; else high = mid - 1;
+                if (tempos[mid].Tick * over <= tick) low = mid; else high = mid - 1;
             }
-            BigInteger elapsed = tempos[low].Elapsed + (BigInteger)(tick - tempos[low].Tick) * tempos[low].MicrosecondsPerQuarter;
-            BigInteger sample = elapsed * request.SampleRate / ((BigInteger)request.MidiPpq * 1_000_000) - (BigInteger)(request.FirstBar - 1) * request.SamplesPerBar;
+            BigInteger elapsed = (tempos[low].Elapsed * over) + ((BigInteger)(tick - (tempos[low].Tick * over)) * tempos[low].MicrosecondsPerQuarter);
+            BigInteger sample = (elapsed * request.SampleRate / ((BigInteger)request.MidiPpq * 1_000_000 * over)) - ((BigInteger)(request.FirstBar - 1) * request.SamplesPerBar);
             return sample <= 0 ? 0 : sample >= (long)request.BarCount * request.SamplesPerBar ? checked(request.BarCount * request.SamplesPerBar) : (int)sample;
         }
 
@@ -1526,6 +1541,15 @@ internal static partial class SampledInstruments
         return ValueTask.FromResult<IReadOnlyList<RenderOutput>>([new RenderOutput("audio", Wav.Encode(buf, r.SampleRate))]);
     }
 
+    /// <summary>
+    /// How often a bass without slides strikes in a bar (#2563): once per beat of the song's meter from ample 3; ample 1 and 2 struck four times in every meter,
+    /// so in 3/4 the fourth strike fell on the next bar.
+    /// </summary>
+    /// <param name="r">The request.</param>
+    /// <returns>The strikes per bar.</returns>
+    internal static int BassStrikes(RenderRequest r) =>
+        AmpleVersions.OfBlock(r.Block, r.AmpleVersion) >= 3 ? Math.Max(1, (int)Math.Ceiling(r.BeatsPerBar - 1e-9)) : 4;
+
     /// <summary>The notes of a bass from a sample folder as their hits, in the order Build adds them (W21).</summary>
     /// <param name="r">The request (one channel of the files).</param>
     /// <param name="folder">The set.</param>
@@ -1537,6 +1561,7 @@ internal static partial class SampledInstruments
         Dictionary<(string, int), short[]> shifted = [];
         RoundRobins robins = new(r.Seed);
         int beat = (int)(r.SamplesPerBar / r.BeatsPerBar);
+        int strikes = BassStrikes(r);
         Humanizer human = new(r.Seed, Humanize(r), r.SampleRate);
         var expressionPlan = SampleNoteExpression.Plan(SampleNoteExpression.Read(r), r.SampleRate);
         // with slides every note is played as written: in ample 2 a tied piece goes on with the note before it (ample 1 or ties restrike struck it again);
@@ -1565,7 +1590,7 @@ internal static partial class SampledInstruments
 
             (int Pitch, double Beat, double Beats, int Velocity) low = events.OrderBy(e => e.Pitch).First();
             SampleNoteExpression? expression = expressive ? expressionPlan.Voices.Where(n => n.Start / r.SamplesPerBar == bar - r.FirstBar).OrderBy(n => n.Pitch).FirstOrDefault() : null;
-            for (int b = 0; b < 4; b++)
+            for (int b = 0; b < strikes; b++)
             {
                 (int offset, int loud) = human.Next();
                 int at = ((bar - r.FirstBar) * r.SamplesPerBar) + (b * beat) + offset;

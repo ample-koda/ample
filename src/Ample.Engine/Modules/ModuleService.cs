@@ -190,7 +190,7 @@ public sealed partial class ModuleService(string projectRoot, Func<Ample.Storage
         return ComponentsForEditors(songText, spec, MayHaveComponents.IsMatch(songText) || BuiltInComponents.MentionedIn(songText) ? ComponentRegistry.Resolve(songText, "song", t => read(t), spec) : new ComponentRegistryResult([], [], []));
     }
 
-    private static (IReadOnlyList<ComponentDefinition> Components, IReadOnlyList<Diagnostic> Issues) ComponentsForEditors(string songText, SpecData spec, ComponentRegistryResult registry)
+    internal static (IReadOnlyList<ComponentDefinition> Components, IReadOnlyList<Diagnostic> Issues) ComponentsForEditors(string songText, SpecData spec, ComponentRegistryResult registry)
     {
         string[] lines = songText.Replace("\r\n", "\n", StringComparison.Ordinal).Split('\n');
         int ImportLine(string file) => Math.Max(0, Array.FindIndex(lines, l => l.TrimStart().StartsWith("import", StringComparison.Ordinal) && l.Contains(file, StringComparison.Ordinal)));

@@ -86,10 +86,10 @@ public static partial class CheckDirectives
         }
 
         IEnumerable<Diagnostic> all = kept.Concat(own);
-        // the ample 1 warnings (AMP1118, AMP1133) stay warnings under strict: they never fail a check
+        // the ample 1 warning (AMP1133) stays a warning under strict: it never fails a check
         if (strict)
         {
-            all = all.Select(d => d.Severity != Severity.Warning || d.Code is "AMP1118" or "AMP1133" ? d
+            all = all.Select(d => d.Severity != Severity.Warning || d.Code is "AMP1133" ? d
                 : d with { Severity = Severity.Error, Hint = d.Hint.Length == 0 ? StrictNote : d.Hint + " " + StrictNote });
         }
 

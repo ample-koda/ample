@@ -13,8 +13,16 @@ namespace Ample.Serendipity.Tests;
 /// </summary>
 public sealed class FuseFloatTakeTests : IAsyncLifetime
 {
+    // the blocks the key of the lead reads: the follow source and the block that feeds it
+    private static readonly string[] FollowedBlocks = ["bass", "low"];
+
     // how: "float" (ample 2  takes float), "plain" (ample 2, 16-bit takes) or "one" (ample 1)
-    private static string Song(string how, bool mono = false) => $$"""
+    // two: the lead is a synth 2.0 (sections), whose take is float with takes float; its twin then gives the floats of that take
+    private const string TwoPatch = "  osc 1 { wave saw  unison { voices 3  detune 15 } }\n  filter 1 { type lowpass  cutoff 1800 Hz  env-amount 30 % }\n"
+        + "  env 1 { attack 4 ms  decay 300 ms  sustain 30 % }";
+
+    // follow: that lead follows the bass on its key input (the follow source on its level and its cutoff)
+    private static string Song(string how, bool mono = false, bool two = false, bool follow = false) => $$"""
         composition "float live" { {{(how == "one" ? "ample 1" : how == "float" ? "ample 2  takes float" : "ample 2")}}  tempo 120  master-seed 7 }
 
         midi-clip melody at 1 for 2 {
@@ -27,6 +35,8 @@ public sealed class FuseFloatTakeTests : IAsyncLifetime
 
         synth lead {
           from melody.notes -> notes
+        {{(two ? TwoPatch : string.Empty)}}
+        {{(follow ? "  mod 1 { from follow  to amp.level  amount 60 % }\n  mod 2 { from follow  to filter1.cutoff  amount 40 % }\n  from bass.audio -> key" : string.Empty)}}
         }
 
         synth bass {
@@ -114,16 +124,27 @@ public sealed class FuseFloatTakeTests : IAsyncLifetime
     [InlineData("one", "up")]
     [InlineData("one", "blend")]
     [InlineData("one", "final")]
-    public async Task Every_block_of_the_live_tree_is_the_build(string how, string target, bool mono = false)
+    [InlineData("float", "lead", false, true)]   // the twin of a synth 2.0 gives the floats of its float take, bit for bit
+    [InlineData("float", "up", false, true)]   // a float volume after it
+    [InlineData("float", "tone", false, true)]   // a 16-bit block after it: the nearest step of its floats
+    [InlineData("float", "blend", false, true)]
+    [InlineData("float", "final", false, true)]
+    [InlineData("float", "final", true, true)]
+    [InlineData("plain", "lead", false, true)]   // ample 2 without takes float: the 16-bit twin as before
+    [InlineData("plain", "final", false, true)]
+    [InlineData("float", "lead", false, true, true)]   // a synth 2.0 that follows its key plays live with the key's take: the build's floats
+    [InlineData("float", "final", false, true, true)]
+    [InlineData("plain", "lead", false, true, true)]
+    public async Task Every_block_of_the_live_tree_is_the_build(string how, string target, bool mono = false, bool two = false, bool follow = false)
     {
-        string song = Song(how, mono);
+        string song = Song(how, mono, two, follow);
         AmpleDocument parsed = session!.Parse(song);
         int rate = FuseChainHost.ChainRate(parsed);
         FusePlan plan = FuseChainHost.PlayedPlan(parsed, session.Spec, target, new FuseChainHost.Played(rate, 0), new FuseSettings())!.Plan;
         Assert.Equal(string.Empty, plan.Why);
 
         (int[][] expected, bool wasFloat) = await TakeOf(song, target);
-        Assert.Equal(how == "float" && target is "up" or "blend" or "out", wasFloat);   // the float takes of the build: only with takes float
+        Assert.Equal(how == "float" && (target is "up" or "blend" or "out" || (two && target == "lead")), wasFloat);   // the float takes of the build: only with takes float
         if (target == "final" && how != "one")
         {
             // ample 2 has the master's tail on: the block's own take runs over every tail bar, the song's take (what the live master plays and laps at) is cut where it
@@ -141,6 +162,13 @@ public sealed class FuseFloatTakeTests : IAsyncLifetime
         List<Stream> opened = [];
         FuseChainVoice pulled = (await FuseChainHost.SubVoiceAsync(session, songPath, song, parsed, plan, rate, 2, opened))!;
         Assert.Equal(wasFloat, pulled.GiveFloat());   // a float block gives its floats (as bit patterns), a 16-bit one its samples
+        if (two)
+        {
+            // the synth 2.0 plays live from its twin wherever it is in the tree, not from its take
+            Assert.Contains(pulled.Tree(), v => v.SourceBlock == "lead" && (v.Input is PlacedInput p ? p.Inner : v.Input) is InstrumentInput);
+            Assert.Equal(follow, pulled.Tree().Any(v => v.SourceBlock == "lead" && (v.Input is PlacedInput p ? p.Inner : v.Input) is InstrumentInput { Key: not null }));
+        }
+
         bool waiting = FuseWorkers.BeginWait();
         try
         {
@@ -163,6 +191,126 @@ public sealed class FuseFloatTakeTests : IAsyncLifetime
         finally
         {
             FuseWorkers.EndWait(waiting);
+            pulled.RetireAll();
+            foreach (Stream s in opened) s.Dispose();
+        }
+    }
+
+    [Theory]
+    [InlineData("float")]
+    [InlineData("plain")]
+    public async Task An_option_inside_a_section_of_a_synth_2_is_heard_live_while_it_plays(string how)
+    {
+        // a knob of a section option (osc1.wave) of a synth 2.0 in an ample 2 song: the twin of the new values takes over while the song plays (float with
+        // takes float); the chains that start after the turn are the build of the new values, bit for bit
+        string song = Song(how, two: true), turned = song.Replace("osc 1 { wave saw", "osc 1 { wave square", StringComparison.Ordinal);
+        Assert.NotEqual(song, turned);
+        AmpleDocument parsed = session!.Parse(song), drafted = session.Parse(turned);
+        int rate = FuseChainHost.ChainRate(parsed);
+        FusePlan plan = FuseChainHost.PlayedPlan(parsed, session.Spec, "lead", new FuseChainHost.Played(rate, 0), new FuseSettings())!.Plan;
+        Assert.Equal(string.Empty, plan.Why);
+        (int[][] saw, bool wasFloat) = await TakeOf(song, "lead");
+        (int[][] square, _) = await TakeOf(turned, "lead");
+        Assert.Equal(how == "float", wasFloat);
+        int frames = saw[0].Length, bar = FusePlan.TimingOf(parsed, rate).SamplesPerBar, turnAt = bar / 8;
+
+        List<Stream> opened = [];
+        FuseChainVoice pulled = (await FuseChainHost.SubVoiceAsync(session, songPath, song, parsed, plan, rate, 2, opened))!;
+        Assert.Equal(wasFloat, pulled.GiveFloat());   // the floats of the twin, as a reader of floats gets them
+        bool waiting = FuseWorkers.BeginWait();
+        try
+        {
+            int[] got = new int[frames * 2];
+            for (int at = 0; at < frames; at += 441)
+            {
+                if (at == turnAt / 441 * 441)
+                {
+                    // the knob's value as PreviewInstrument hears it: the block drafted with the dotted option (SectionDrafts), the song as it is
+                    BlockNode lead = FuseChainHost.Drafted(parsed.Blocks.Single(b => b.Name == "lead"), session.Spec.Templates["synth"], [("osc1.wave", "square")])!;
+                    Assert.Equal(Line(drafted.Blocks.Single(b => b.Name == "lead")), Line(lead));
+                    Assert.True(pulled.RetuneInstrument("lead", (place, playing) => FuseInstruments.Create(
+                        session.Spec, session.ProjectRoot, parsed, lead, place.Notes, rate, session.Measures, place.Key)));
+                }
+
+                Assert.True(SpinWait.SpinUntil(pulled.Ready, 5000), "the takes did not read ahead");
+                int n = Math.Min(441, frames - at);
+                Assert.Equal(n, pulled.Pull(got.AsSpan(at * 2, n * 2), n));
+            }
+
+            int before = turnAt / 441 * 441;
+            int early = Enumerable.Range(0, before).FirstOrDefault(i => got[2 * i] != saw[0][i], -1);
+            Assert.True(early < 0, early < 0 ? string.Empty : $"before the turn the live lead differs from the build of the old values first at frame {early}: "
+                + $"live {got[2 * early]}, old {saw[0][early]}, new {square[0][early]}");
+            Assert.Contains(Enumerable.Range(bar, frames - bar), i => saw[0][i] != square[0][i]);   // the new wave is another sound
+            int diff = Enumerable.Range(bar, frames - bar).FirstOrDefault(i => got[2 * i] != square[0][i] || got[(2 * i) + 1] != square[^1][i], -1);
+            Assert.True(diff < 0, diff < 0 ? string.Empty : $"after the turn the live lead differs from the build of the new wave first at frame {diff}");
+        }
+        finally
+        {
+            FuseWorkers.EndWait(waiting);
+            pulled.RetireAll();
+            foreach (Stream s in opened) s.Dispose();
+        }
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task A_live_block_a_synth_2_follows_as_its_key_is_not_changed_alone_while_it_plays(bool follow)
+    {
+        // the lead follows the bass (key input): a knob or new notes of the live bass would leave the lead's twin following the old key take, so the tree is made
+        // again (the voice refuses); without the follow source the bass turns while it plays as before
+        string song = Song("float", two: true, follow: follow);
+        AmpleDocument parsed = session!.Parse(song);
+        int rate = FuseChainHost.ChainRate(parsed);
+        FusePlan plan = FuseChainHost.PlayedPlan(parsed, session.Spec, "blend", new FuseChainHost.Played(rate, 0), new FuseSettings())!.Plan;
+        Assert.Equal(string.Empty, plan.Why);
+        List<Stream> opened = [];
+        FuseChainVoice pulled = (await FuseChainHost.SubVoiceAsync(session, songPath, song, parsed, plan, rate, 2, opened))!;
+        try
+        {
+            Assert.Contains("bass", pulled.LiveInstruments());
+            InstrumentInput lead = pulled.Tree().Select(v => v.Input is PlacedInput p ? p.Inner : v.Input).OfType<InstrumentInput>()
+                .Single(i => i.Instrument is Ample.Audio.Streaming.IFloatInstrument { GivesFloat: true });
+            if (follow) Assert.Equal(FollowedBlocks, lead.KeyReads!.Order(StringComparer.Ordinal).ToArray());
+            else Assert.Null(lead.KeyReads);
+            BlockNode bass = parsed.Blocks.Single(b => b.Name == "bass");
+            Ample.Audio.Streaming.IStreamingInstrument? Bass(InstrumentInput place) =>
+                FuseInstruments.Create(session.Spec, session.ProjectRoot, parsed, bass, place.Notes, rate, session.Measures, place.Key);
+            Assert.Equal(!follow, pulled.RetuneInstrument("bass", (place, _) => Bass(place)));
+            Assert.Equal(!follow, pulled.Renote("bass", Bass));
+        }
+        finally
+        {
+            pulled.RetireAll();
+            foreach (Stream s in opened) s.Dispose();
+        }
+    }
+
+    [Fact]
+    public async Task New_notes_of_the_other_kind_are_refused_not_dropped()
+    {
+        // the lead gives floats (takes float): an instrument with new notes that gives 16-bit steps is refused at once, so the tree is made again
+        string song = Song("float", two: true);
+        AmpleDocument parsed = session!.Parse(song);
+        int rate = FuseChainHost.ChainRate(parsed);
+        FusePlan plan = FuseChainHost.PlayedPlan(parsed, session.Spec, "lead", new FuseChainHost.Played(rate, 0), new FuseSettings())!.Plan;
+        List<Stream> opened = [];
+        FuseChainVoice pulled = (await FuseChainHost.SubVoiceAsync(session, songPath, song, parsed, plan, rate, 2, opened))!;
+        try
+        {
+            InstrumentInput lead = pulled.Tree().Select(v => v.Input is PlacedInput p ? p.Inner : v.Input).OfType<InstrumentInput>().Single();
+            BlockNode node = parsed.Blocks.Single(b => b.Name == "lead");
+            int bar = FusePlan.TimingOf(parsed, rate).SamplesPerBar;
+            Ample.Audio.Streaming.ISeekableInstrument Twin(bool floats) => (Ample.Audio.Streaming.ISeekableInstrument)Ample.Audio.Streaming.StreamingInstruments.Create(
+                node, session.Spec.Templates["synth"], lead.Notes, new Ample.Audio.Streaming.StreamTiming(1, bar, rate, rate, AmpleVersion: 2, FloatTakes: floats),
+                (int)(lead.Instrument.LengthFrames / bar), Ample.Engine.Engine.BuildEngine.RenderSeed(parsed, node), session.ProjectRoot)!;
+            Assert.False(lead.Renote(Twin(floats: false)));
+            Assert.True(lead.Renote(Twin(floats: true)));
+            Assert.Equal(0, lead.DroppedRenotes);
+        }
+        finally
+        {
             pulled.RetireAll();
             foreach (Stream s in opened) s.Dispose();
         }
@@ -192,6 +340,10 @@ public sealed class FuseFloatTakeTests : IAsyncLifetime
         Assert.True(asked ? peak > 1 : peak <= 1, $"peak {peak}: a float take goes past full scale, a 16-bit take stops at it");
     }
 
+    // the options of the sections of a block, one line
+    private static string Line(BlockNode block) => string.Join(" | ", block.Sections.SelectMany(s => s.All().Prepend(s))
+        .Select(s => s.Path + ": " + string.Join(", ", s.Parameters.Select(p => p.Name + "=" + p.Value))));
+
     // the build's take of a block: 16-bit samples, or the bit patterns of a float take
     private async Task<(int[][] Channels, bool Float)> TakeOf(string song, string block)
     {
@@ -220,8 +372,6 @@ public sealed class FuseFloatTakeTests : IAsyncLifetime
 
     private static string RepoRoot()
     {
-        string? dir = AppContext.BaseDirectory;
-        while (dir is not null && !Directory.Exists(Path.Combine(dir, "spec"))) dir = Path.GetDirectoryName(dir);
-        return dir ?? throw new DirectoryNotFoundException("spec");
+        return global::Ample.Testing.RepoRoot.Folder;
     }
 }

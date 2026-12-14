@@ -24,6 +24,23 @@ public interface IFloatStreamingEffect : IStreamingEffect
 }
 
 /// <summary>
+/// A live instrument whose build writes a float take (ample 2, <see cref="FloatTake.Makes"/>: a synth 2.0 with takes float): it gives the build's float samples
+/// to a reader of floats, and to <see cref="IStreamingInstrument.Render"/> the 16-bit steps a 16-bit block reads from that take (<see cref="FloatTake.Round"/>).
+/// </summary>
+public interface IFloatInstrument : IStreamingInstrument
+{
+    /// <summary>Gets whether this twin gives floats (its build writes a float take); false: it gives the build's 16-bit samples only.</summary>
+    bool GivesFloat { get; }
+
+    /// <summary>Writes the next frames as floats (interleaved for <paramref name="channels"/>, 1.0 is full scale), the samples of the float take; it moves on as
+    /// <see cref="IStreamingInstrument.Render"/> does.</summary>
+    /// <param name="interleaved">The samples.</param>
+    /// <param name="frames">How many frames (not past the end of the take).</param>
+    /// <param name="channels">The channels of the buffer.</param>
+    void RenderFloat(Span<float> interleaved, int frames, int channels);
+}
+
+/// <summary>
 /// The master live (ample 2): a 16-bit mix goes through the 16-bit limiter as before; a float mix through the float limiter of the build
 /// (<see cref="FloatMaster"/>, the same steps sample by sample from the first frame of the take) and one dithered rounding keyed by the frame of the song.
 /// From the start of the take it gives the build's samples; after a seek the warm-up brings the limiter's state close, not to the bit.

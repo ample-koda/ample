@@ -13,6 +13,9 @@ namespace Ample.Storage.History;
 internal static class HistoryArchive
 {
     internal const string FolderName = "history-archive";
+
+    /// <summary>The version of an archive's manifest.json. A bump keeps the frozen sample of the old version and adds one of the new (FormatFixtureTests).</summary>
+    internal const int FormatVersion = 1;
     private static readonly JsonSerializerOptions Pretty = new() { WriteIndented = true };
 
     internal static string Folder(string root) => Path.Combine(root, ".ample", FolderName);
@@ -85,7 +88,7 @@ internal static class HistoryArchive
 
             var manifest = new
             {
-                version = 1,
+                version = FormatVersion,
                 at = at.UtcDateTime.ToString("O", CultureInfo.InvariantCulture),
                 reason,
                 lines = lines.Select(l => new { name = l.Line, head = l.Head, revisions = l.Revisions.Select(r => new { id = r.Id, message = r.Message, files = r.Files }) }),

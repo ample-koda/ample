@@ -1,3 +1,4 @@
+ample 1
 /** A choir of llamas with a room around it: the notes go in, a chanting formant voice comes out, with unison, vibrato and a reverb. */
 #[DisplayName("Llama choir")]
 #[Category("Instruments")]

@@ -1,3 +1,4 @@
+ample 1
 import "components/dream-echo.amplec"
 
 /** A component that calls another one: the dream echo is a processor here, followed by a gain. The nested code is part of its hash. */

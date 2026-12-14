@@ -7,9 +7,7 @@ public sealed class FileKindsTests
 {
     private static string RepoRoot()
     {
-        string? dir = AppContext.BaseDirectory;
-        while (dir is not null && !Directory.Exists(Path.Combine(dir, "spec"))) dir = Path.GetDirectoryName(dir);
-        return dir ?? throw new DirectoryNotFoundException("spec");
+        return global::Ample.Testing.RepoRoot.Folder;
     }
 
     [Theory]
@@ -29,15 +27,13 @@ public sealed class FileKindsTests
     {
         Assert.Equal("folder", FileKinds.KindOf("kits/808", isFolder: true)!.Id);
         Ample.Language.SpecData spec = Ample.Docs.SpecRoot.At(RepoRoot()).LoadSpecData();
-        foreach (string id in new[] { "midi", "audio", "soundfont", "lyrics", "folder" })
+        foreach (string id in new[] { "midi", "audio", "soundfont", "lyrics", "song", "folder" })
         {
             FileKindInfo kind = FileKinds.All.First(k => k.Id == id);
             IReadOnlyList<(string Block, string Param)> blocks = FileKinds.BlocksFor(kind, spec.Templates.Values);
             Assert.NotEmpty(blocks);
             Assert.Equal(kind.Block, blocks[0].Block);
         }
-
-        Assert.Empty(FileKinds.BlocksFor(FileKinds.KindOf("a.amplet"), spec.Templates.Values));
     }
 
     [Theory]

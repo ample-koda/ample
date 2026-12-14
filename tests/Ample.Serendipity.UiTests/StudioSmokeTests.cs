@@ -58,9 +58,25 @@ public sealed class StudioSmokeTests
     }
 
     [UiFact]
-    public void A_shortcut_set_in_the_settings_starts_its_command_and_shows_in_the_menu()
+    public void A_shortcut_set_in_the_settings_shows_in_the_menu()
     {
         using StudioApp studio = StudioApp.Start();
+        SetTheReduxShortcut(studio);
+    }
+
+    // the keys themselves are real input: only on a test desktop, each key after the check of the window in front (#2528)
+    [RealInputUiFact]
+    public void A_shortcut_set_in_the_settings_starts_its_command()
+    {
+        using StudioApp studio = StudioApp.Start();
+        SetTheReduxShortcut(studio);
+        studio.Keys(FlaUI.Core.WindowsAPI.VirtualKeyShort.CONTROL, FlaUI.Core.WindowsAPI.VirtualKeyShort.ALT, FlaUI.Core.WindowsAPI.VirtualKeyShort.KEY_J);
+        studio.Need(studio.WaitFor("Redux records"));   // the new keys open the Redux tab
+    }
+
+    // Ctrl+Alt+J for AMPLE Redux in the settings, through UI Automation; the View menu then shows the keys
+    private static void SetTheReduxShortcut(StudioApp studio)
+    {
         studio.WaitForTab("song.amplet");
         studio.Menu("Edit", "Settings…");
         Window settings = FlaUI.Core.Tools.Retry.WhileNull(
@@ -84,13 +100,6 @@ public sealed class StudioSmokeTests
             () => redux.Properties.AcceleratorKey.ValueOrDefault == "Ctrl+Alt+J", TimeSpan.FromSeconds(5), TimeSpan.FromMilliseconds(100)).Result,
             $"the menu item says '{redux.Properties.AcceleratorKey.ValueOrDefault}'");
         view.Collapse();
-        // the keys themselves only when the Studio is really the window in front: a key is never sent to another window (it is checked right before the input)
-        if (studio.BringToFront())
-        {
-            FlaUI.Core.Input.Keyboard.TypeSimultaneously(
-                FlaUI.Core.WindowsAPI.VirtualKeyShort.CONTROL, FlaUI.Core.WindowsAPI.VirtualKeyShort.ALT, FlaUI.Core.WindowsAPI.VirtualKeyShort.KEY_J);
-            studio.Need(studio.WaitFor("Redux records"));   // the new keys open the Redux tab
-        }
     }
 
     [UiFact]

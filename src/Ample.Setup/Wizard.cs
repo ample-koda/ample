@@ -63,6 +63,8 @@ namespace Ample.Setup
         private readonly RadioButton openInBrowser = new RadioButton();     // with both studios installed: where "open the studio" opens it
         private readonly RadioButton openInSerendipity = new RadioButton();
         private readonly CheckBox startHub = new CheckBox();
+        private readonly CheckBox trayAtLogin = new CheckBox();   // the Tune-up switch: the tray starts when I sign in (the Run value and hub.json)
+        private readonly bool trayAtLoginWas;
         private readonly Label stepLabel = new Label();
         private readonly ProgressBar stepBar = new ProgressBar();
         private readonly TextBox results = new TextBox();
@@ -98,6 +100,7 @@ namespace Ample.Setup
             if (string.IsNullOrEmpty(home)) home = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "ample");
             hasCredentials = File.Exists(Path.Combine(home, "auth.json"));
             loginOn = hasCredentials && ReadLogin();
+            trayAtLoginWas = hubPresent && new RunEntryRegistry().Read() != null;
             shield = new Bitmap(SystemIcons.Shield.ToBitmap(), new Size(16, 16));
 
             Text = mode == "reconfigure" ? "AMPLE Tune-up" : "AMPLE setup";
@@ -250,7 +253,6 @@ namespace Ample.Setup
             Panel p = new Panel();
             // with both studios the person chooses where the studio opens: Serendipity when it can run (it needs no server), else the browser
             bool both = webPresent && nativePresent;
-            int shift = both ? 30 : 0;
             startAmple.Checked = true; startAmple.AutoSize = true; startAmple.ForeColor = Ink; startAmple.Location = new Point(0, 8);
             if (both)
             {
@@ -267,19 +269,29 @@ namespace Ample.Setup
             // the Windows studio cannot start without the runtime it needs: the option is shown but not offered, as the tray hub's is (the note below says what to do)
             if (!webPresent && nativePresent && !runtimeOk) { startAmple.Checked = false; startAmple.AutoCheck = false; }
             startHub.Text = "Start the AMPLE tray hub (a tray icon to start, stop and restart AMPLE)";
-            startHub.Checked = runtimeOk && hubPresent; startHub.AutoCheck = runtimeOk && hubPresent; startHub.AutoSize = true; startHub.ForeColor = Ink; startHub.Location = new Point(0, 44 + shift);
-            restartNote.AutoSize = false; restartNote.Size = new Size(520, 36); restartNote.Location = new Point(0, 28 + shift);
+            startHub.Checked = runtimeOk && hubPresent; startHub.AutoCheck = runtimeOk && hubPresent; startHub.AutoSize = true;
+            startHub.ForeColor = Ink; startHub.Location = ActionsLayout.StartHub(both).Location;
+            restartNote.AutoSize = false; restartNote.Size = ActionsLayout.RestartNote().Size; restartNote.Location = ActionsLayout.RestartNote().Location;
             restartNote.ForeColor = Warn;
             p.Controls.Add(startAmple); p.Controls.Add(restartNote);
+            // the switch lives where the tray is offered; it changes the sign-in start of the tray and nothing else (the hub reads it again at its next start)
+            int tray = ActionsLayout.Tray(webPresent, hubPresent);
+            if (tray > 0)
+            {
+                trayAtLogin.Text = "Start the tray when I sign in"; trayAtLogin.Checked = trayAtLoginWas; trayAtLogin.AutoSize = true; trayAtLogin.ForeColor = Ink;
+                trayAtLogin.Location = ActionsLayout.TrayAtLogin(both).Location;
+                p.Controls.Add(trayAtLogin);
+            }
+
             if (webPresent) p.Controls.Add(startHub);   // the tray hub belongs to the web studio: with only the Windows studio there is no hub to offer
             if (webPresent && !hubPresent)
-                p.Controls.Add(new Label { AutoSize = false, Size = new Size(520, 40), Location = new Point(0, 76 + shift), ForeColor = Warn,
+                p.Controls.Add(new Label { AutoSize = false, Size = ActionsLayout.HubMissing(both, tray).Size, Location = ActionsLayout.HubMissing(both, tray).Location, ForeColor = Warn,
                   Text = "The tray hub is not part of this installation (Ample.Hub.exe was not found next to this setup), so it cannot be started from here."
                   });
             else if (hubPresent && !runtimeOk)
                 p.Controls.Add(new Label
                 {
-                    AutoSize = false, Size = new Size(520, 84), Location = new Point(0, 76 + shift), ForeColor = Warn,
+                    AutoSize = false, Size = ActionsLayout.HubRuntime(both, tray).Size, Location = ActionsLayout.HubRuntime(both, tray).Location, ForeColor = Warn,
                     Text = "The tray hub needs the .NET 9 Desktop Runtime, which is not installed. The check on the previous page can install it "
                         + "for all users (that asks for administrator permission) or download the runtime bundle (no administrator permission); "
                         + "then start the hub from the Start menu.",
@@ -287,7 +299,7 @@ namespace Ample.Setup
             if (nativePresent && !runtimeOk && !hubPresent)
                 p.Controls.Add(new Label
                 {
-                    AutoSize = false, Size = new Size(520, 60), Location = new Point(0, (webPresent ? 120 : 76) + shift), ForeColor = Warn,
+                    AutoSize = false, Size = ActionsLayout.StudioRuntime(both, webPresent, tray).Size, Location = ActionsLayout.StudioRuntime(both, webPresent, tray).Location, ForeColor = Warn,
                     Text = "AMPLE Serendipity (the Windows studio) needs the .NET 9 Desktop Runtime, which is not installed. The check on the previous page can install it "
                         + "for all users (that asks for administrator permission) or download the runtime bundle (no administrator permission); "
                         + "then start AMPLE Serendipity from the Start menu.",
@@ -625,6 +637,7 @@ namespace Ample.Setup
         {
             bool wantLogin = loginOn;
             bool changeLogin = choice != "stored" || !loginOn;
+            bool trayWanted = trayAtLogin.Checked, trayChange = hubPresent && webPresent && trayWanted != trayAtLoginWas;
             int total = (choice == "new" ? 1 : 0) + fixes.Count + (doAmple || doHub ? 1 : 0), done = 0;
             Func<string> counter = () => "Step " + (done + 1) + " of " + Math.Max(total, 1) + ": ";
 
@@ -738,7 +751,13 @@ namespace Ample.Setup
                 done++;
             }
 
-            if (done == 0 && !changeLogin) Log("Nothing was changed.");
+            if (trayChange)
+            {
+                string problem = SetTrayAtLogin(trayWanted);
+                Log(problem == null ? "OK  The tray " + (trayWanted ? "starts" : "does not start") + " when you sign in." : "FAILED  " + problem);
+            }
+
+            if (done == 0 && !changeLogin && !trayChange) Log("Nothing was changed.");
             if (fixes.Any(f => f.Kind == "winget")) Log("A package that was just installed may need a new terminal before it is found.");
             Log(string.Empty);
             Log("You can run this setup again from the Start menu (AMPLE Tune-up).");
@@ -768,7 +787,18 @@ namespace Ample.Setup
             catch (Exception) { return true; }
         }
 
-        private void WriteLogin(bool on)
+        // The switch writes both places that say "start the tray at sign-in": the Run value (RunEntryPolicy, the rule the hub uses too) and startAtLogin
+        // in hub.json (the hub applies that one again at every start, so a value left there would undo the switch).
+        private string SetTrayAtLogin(bool on)
+        {
+            try { WriteHubSettings(null, on); }
+            catch (Exception ex) { return "The tray setting was not saved: " + ex.Message; }
+            return Ample.Hub.Core.RunEntryPolicy.Apply(new RunEntryRegistry(), on, hubPath);
+        }
+
+        private void WriteLogin(bool on) { WriteHubSettings(on, null); }
+
+        private void WriteHubSettings(bool? login, bool? startAtLogin)
         {
             Directory.CreateDirectory(home);
             using (System.Threading.Mutex gate = new System.Threading.Mutex(false, "Local\\AmpleHubSettings"))
@@ -777,9 +807,9 @@ namespace Ample.Setup
                 try { owned = gate.WaitOne(5000); } catch (System.Threading.AbandonedMutexException) { owned = true; }
                 try
                 {
-                    string json = HubSettingsMerge.Merge(File.Exists(HubJson) ? File.ReadAllText(HubJson) : null, on,
+                    string json = HubSettingsMerge.Merge(File.Exists(HubJson) ? File.ReadAllText(HubJson) : null, login,
                         text => new JavaScriptSerializer().DeserializeObject(text) as Dictionary<string, object>,
-                        settings => new JavaScriptSerializer().Serialize(settings), StartAtLoginDefault());
+                        settings => new JavaScriptSerializer().Serialize(settings), StartAtLoginDefault(), startAtLogin);
                     string temporary = HubJson + "." + Guid.NewGuid().ToString("N") + ".tmp";
                     try
                     {

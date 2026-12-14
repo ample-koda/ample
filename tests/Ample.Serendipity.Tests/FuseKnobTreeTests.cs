@@ -93,11 +93,6 @@ public sealed class FuseKnobTreeTests(ITestOutputHelper output)
 
     private static string RepoRoot()
     {
-        for (DirectoryInfo? d = new(AppContext.BaseDirectory); d is not null; d = d.Parent)
-        {
-            if (File.Exists(Path.Combine(d.FullName, "Ample.sln"))) return d.FullName;
-        }
-
-        throw new InvalidOperationException("no repository root");
+        return global::Ample.Testing.RepoRoot.Folder;
     }
 }

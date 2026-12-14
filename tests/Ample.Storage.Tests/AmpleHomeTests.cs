@@ -6,6 +6,7 @@ using Ample.Storage.Projects;
 
 namespace Ample.Core.Tests;
 
+[Collection("AMPLE_HOME env")]
 public sealed class AmpleHomeTests
 {
     [Fact]

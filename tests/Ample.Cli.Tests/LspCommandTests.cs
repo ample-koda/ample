@@ -8,15 +8,7 @@ public sealed class LspCommandTests
 {
     private static string AmpleRoot()
     {
-        for (DirectoryInfo? dir = new(AppContext.BaseDirectory); dir is not null; dir = dir.Parent)
-        {
-            if (Directory.Exists(Path.Combine(dir.FullName, "spec")) && Directory.Exists(Path.Combine(dir.FullName, "spec-tests")))
-            {
-                return dir.FullName;
-            }
-        }
-
-        throw new DirectoryNotFoundException("AMPLE folder not found");
+        return global::Ample.Testing.RepoRoot.Folder;
     }
 
     private static async Task SendAsync(Stream s, object message)

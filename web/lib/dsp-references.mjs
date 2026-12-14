@@ -1,6 +1,7 @@
 // The browser (offline JS) renders of the blocks that have a live graph, and the deterministic test signal, in one node-safe module (local-preview chunk 6.5). The live-parity check,
 // the conformance vectors of the server (tools/gen-dsp-vectors.mjs) and their tests all use it. @ample:dsp-references
 import { saturationAudio } from './clientside-saturation.mjs';
+import { CURRENT_AMPLE } from './drum-kit-names.mjs';
 import { lofiAudio } from './clientside-lofi.mjs';
 import { processReverbBuffer } from './clientside-reverb.mjs';
 import { gateAudio } from './clientside-gate.mjs';
@@ -32,6 +33,7 @@ import { basskitAudio } from './clientside-basskit.mjs';
 import { leslieAudio } from './clientside-mda-leslie.mjs';
 import { tapeAudio } from './clientside-tape.mjs';
 import { loudnessAudio } from './clientside-mda-loudness.mjs';
+import { subsynthAudio } from './clientside-mda-subsynth.mjs';
 import { autotuneAudio } from './clientside-autotune.mjs';
 import { chopAudio } from './clientside-chop.mjs';
 import { rewindAudio } from './clientside-rewind.mjs';
@@ -51,8 +53,14 @@ import { trimAudio } from './clientside-trim.mjs';
 import { processGranularBuffer } from './clientside-granular.mjs';
 
 /** The input padded with silence to one bar, as the server sees the vector's input (an import-audio `for 1`); fn makes channels, cut back to the input length. */
-async function inBar(audio, tempo, fn) {
-  const length = audio.channels[0].length, bar = Math.round(audio.sampleRate * 4 * 60 / tempo), padded = Math.max(length, bar);
+/** The beats (quarter notes) of a bar of the case: extra.beatsPerBar of an odd-context vector (#2517), else 4. */
+const beatsOf = (extra) => extra?.beatsPerBar ?? 4;
+
+/** The samples of a bar as the engine has them (FixedAudio.SamplesPerBar: rounded down, tempo in thousandths); Math.round was one sample long in 7/8 at 173 (#2517). */
+const barSamples = (rate, tempo, beats) => Math.floor(beats * 60 * rate * 1000 / Math.round(tempo * 1000));
+
+async function inBar(audio, tempo, fn, beats = 4) {
+  const length = audio.channels[0].length, bar = barSamples(audio.sampleRate, tempo, beats), padded = Math.max(length, bar);
   const wide = audio.channels.map((channel) => { const copy = new Float32Array(padded); copy.set(channel); return copy; });
   return { sampleRate: audio.sampleRate, channels: (await fn(wide)).map((channel) => channel.slice(0, length)) };
 }
@@ -75,28 +83,29 @@ export function impulseFixture(rate = RATE) {
 export const CASE_INPUTS = { bus: 'audio1', mixer: 'audio1' };
 
 /** A bus or mixer with the signal on its first lane: the browser mix (clientside-mix.mjs) with the bus gain and fader, on the song's bars. */
-const mixReference = (type) => (audio, params, tempo, firstBar) => {
-  const samplesPerBar = Math.floor(4 * 60 * audio.sampleRate * 1000 / Math.round(tempo * 1000));
-  return mixAudioBuffers([{ audio, index: 0 }], { ...params, busGain: type === 'bus' ? params.gain ?? '0' : '0', timing: { samplesPerBar, firstBar: firstBar || 1 } });
+const mixReference = (type) => (audio, params, tempo, firstBar, extra) => {
+  const samplesPerBar = Math.floor(beatsOf(extra) * 60 * audio.sampleRate * 1000 / Math.round(tempo * 1000));
+  return mixAudioBuffers([{ audio, index: 0 }], { ...params, mute: params.mute === 'on', busGain: type === 'bus' ? params.gain ?? '0' : '0', timing: { samplesPerBar, firstBar: firstBar || 1 } });
 };
 
 export const OFFLINE_REFERENCES = {
   bus: mixReference('bus'),
   mixer: mixReference('mixer'),
-  normalize: async (audio, params, tempo) => {
-    const length = audio.channels[0].length, bar = Math.round(audio.sampleRate * 4 * 60 / tempo), padded = Math.max(length, bar);
+  normalize: async (audio, params, tempo, firstBar, extra) => {
+    const length = audio.channels[0].length, bar = barSamples(audio.sampleRate, tempo, beatsOf(extra)), padded = Math.max(length, bar);
     const wide = { sampleRate: audio.sampleRate, channels: audio.channels.map((channel) => { const copy = new Float32Array(padded); copy.set(channel); return copy; }) };
     const result = await normalizeAudio(wide, params);
     return { sampleRate: audio.sampleRate, channels: result.channels.map((channel) => channel.slice(0, length)) };
   },
   // curves step 8 (no live graph: duck follows the playing take, trim and granular need the whole input)
   duck: (audio, params, tempo, firstBar) => duckAudio(audio, params, tempo, undefined, firstBar || 1),
-  trim: (audio, params, tempo, firstBar) => inBar(audio, tempo, (channels) => trimAudio({ sampleRate: audio.sampleRate, channels }, params, tempo, firstBar || 1).audio.channels),
+  trim: (audio, params, tempo, firstBar, extra) => inBar(audio, tempo,
+    (channels) => trimAudio({ sampleRate: audio.sampleRate, channels }, params, tempo, firstBar || 1).audio.channels, beatsOf(extra)),
   // curves step 4d: the live graph needs the impulse as an audio buffer, so the conformance check is the offline render (the live one: dsp-conformance.spec.ts)
-  convolution: (audio, params, tempo, firstBar) => inBar(audio, tempo, (channels) => {
+  convolution: (audio, params, tempo, firstBar, extra) => inBar(audio, tempo, (channels) => {
     const impulse = mapConvolutionImpulse([Float32Array.from(impulseFixture(audio.sampleRate), (v) => v / 32768)], audio.sampleRate, audio.sampleRate, params);
     return processConvolutionBuffer(channels, impulse, params, audio.sampleRate, undefined, { tempo, firstBar: firstBar || 1 });
-  }),
+  }, beatsOf(extra)),
   // the 1.x twins that had no vector (plan/findings.md, 2026-12-07 audit): the bitcrusher, and the browser bass (an approximation of the set's samples)
   // sections with a lo-fi model (bitcrusher 2.0) run the twin of the models; without them the plain bitcrusher
   bitcrusher: (audio, params, tempo, firstBar, extra) => (params.$sections ? lofiAudio(audio, params, undefined, { specs: extra?.specs }) : bitcrusherAudio(audio, params)),
@@ -112,11 +121,13 @@ export const OFFLINE_REFERENCES = {
   tape: (audio, params) => tapeAudio(audio, params),
   // mda-loudness: the equal-loudness contour of the build sample for sample (mda-loudness-core.mjs), always stereo
   'mda-loudness': (audio, params) => loudnessAudio(audio, params),
+  // mda-subsynth: the sub-octave generator of the build sample for sample (mda-subsynth-core.mjs), always stereo
+  'mda-subsynth': (audio, params) => subsynthAudio(audio, params),
   // part 3 of the 1.x twins without vectors: the browser autotune, chop and rewind as the preview calls them (no melody input, no fx input)
   // the input is the build's take, padded to the bar (buildTake in dsp-conformance.mjs): the track and the bend look ahead into its silence
-  autotune: (audio, params, tempo) => autotuneAudio(audio, params, { tempo, beatsPerBar: 4, melody: [], firstBar: 1 }),
-  chop: (audio, params, tempo) => chopAudio(audio, params, tempo, new AbortController().signal),
-  rewind: (audio, params, tempo) => rewindAudio(audio, params, Math.floor(4 * 60 * audio.sampleRate * 1000 / Math.round(tempo * 1000)), null,
+  autotune: (audio, params, tempo, firstBar, extra) => autotuneAudio(audio, params, { tempo, beatsPerBar: beatsOf(extra), melody: [], firstBar: firstBar || 1 }),
+  chop: (audio, params, tempo) => chopAudio(audio, params, tempo, new AbortController().signal),   // chop reads beats of the take, not bars
+  rewind: (audio, params, tempo, firstBar, extra) => rewindAudio(audio, params, Math.floor(beatsOf(extra) * 60 * audio.sampleRate * 1000 / Math.round(tempo * 1000)), null,
     new AbortController().signal).audio,
   // part 4: pitch and stretch, the fixed values through the worker's code (pitch-core.mjs, stretch-core.mjs), a curve through the preview's own path
   pitch: async (audio, params, tempo) => ({ sampleRate: audio.sampleRate, channels: isAutomation(params.semitones)
@@ -138,7 +149,7 @@ export const OFFLINE_REFERENCES = {
   ambience: (audio, params) => renderSongAmbience(params.song, null, songFiles(params)),
   // the seed is the block's own (gen-dsp-vectors.mjs stores it with the vector)
   granular: (audio, params, tempo, firstBar, extra) => inBar(audio, tempo,
-    (channels) => processGranularBuffer(channels, audio.sampleRate, params, BigInt(extra?.seed ?? 0), undefined, { tempo, firstBar: firstBar || 1 })),
+    (channels) => processGranularBuffer(channels, audio.sampleRate, params, BigInt(extra?.seed ?? 0), undefined, { tempo, firstBar: firstBar || 1 }), beatsOf(extra)),
 };
 /** The blocks of OFFLINE_REFERENCES whose vector needs the block's seed (`seed` of the vector). */
 export const SEEDED_OFFLINE = new Set(['granular']);
@@ -150,18 +161,18 @@ export const LIVE_PARITY_TYPES = new Set(['reverb', 'gate', 'limiter', 'deesser'
 export const PARITY_REFERENCES = {
   reverb: (audio, params, tempo, firstBar, extra) => ({
     sampleRate: audio.sampleRate,
-    channels: processReverbBuffer(audio.channels, params, audio.sampleRate, undefined, { tempo, beatsPerBar: 4, firstBar: firstBar || 1 }, extra),
+    channels: processReverbBuffer(audio.channels, params, audio.sampleRate, undefined, { tempo, beatsPerBar: beatsOf(extra), firstBar: firstBar || 1 }, extra),
   }),
   gate: (audio, params, tempo, firstBar, extra) => gateAudio(audio, params, undefined, null, tempo, firstBar || 1, extra),
   limiter: (audio, params, tempo, firstBar, extra) => limiterAudio(audio, params, undefined, null, tempo, firstBar || 1, extra),
-  deesser: (audio, params, tempo, firstBar) => deesserAudio(audio, params, undefined, { tempo, beatsPerBar: 4, firstBar: firstBar || 1 }),
-  eq: (audio, params, tempo, firstBar, extra) => eqAudio(audio, params, undefined, { tempo, beatsPerBar: 4, firstBar: firstBar || 1 }, extra),
-  peq: (audio, params, tempo, firstBar, extra) => peqAudio(audio, params, undefined, { tempo, beatsPerBar: 4, firstBar: firstBar || 1 }, extra),
+  deesser: (audio, params, tempo, firstBar, extra) => deesserAudio(audio, params, undefined, { tempo, beatsPerBar: beatsOf(extra), firstBar: firstBar || 1 }),
+  eq: (audio, params, tempo, firstBar, extra) => eqAudio(audio, params, undefined, { tempo, beatsPerBar: beatsOf(extra), firstBar: firstBar || 1 }, extra),
+  peq: (audio, params, tempo, firstBar, extra) => peqAudio(audio, params, undefined, { tempo, beatsPerBar: beatsOf(extra), firstBar: firstBar || 1 }, extra),
   delay: (audio, params, tempo, firstBar, extra) => delayAudio(audio, params, undefined, tempo, firstBar || 1, extra),
   // sections with a saturation model (distortion 2.0) run the twin of the models; without them the plain distortion
   distortion: (audio, params, tempo, firstBar, extra) => (params.$sections
     ? saturationAudio(audio, params, undefined, { specs: extra?.specs })
-    : distortionAudio(audio, params, undefined, tempo, firstBar)),
+    : distortionAudio(audio, params, undefined, tempo, firstBar, CURRENT_AMPLE)),   // the vector songs say ample CURRENT_AMPLE
   chorus: (audio, params, tempo, firstBar, extra) => chorusAudio(audio, params, undefined, tempo, firstBar, extra),
   flanger: (audio, params, tempo, firstBar) => flangerAudio(audio, params, undefined, tempo, firstBar),
   phaser: (audio, params, tempo, firstBar) => phaserAudio(audio, params, undefined, tempo, firstBar),
@@ -178,10 +189,11 @@ export const PARITY_REFERENCES = {
   pan: (audio, params, tempo) => panAudio(audio, params, undefined, tempo),
   width: (audio, params, tempo, firstBar, extra) => widthAudio(audio, params, undefined, tempo, firstBar, extra),
   volume: (audio, params, tempo, firstBar) => volumeAudio(audio, params, tempo, firstBar),   // the vector songs do not write takes float: a 16-bit take
-  filter: (audio, params, tempo) => filterAudio(audio, params, tempo, 1),
+  filter: (audio, params, tempo, firstBar) => filterAudio(audio, params, tempo, firstBar || 1),
   compressor: (audio, params, tempo, firstBar, extra) => compressorAudio(audio, params, null, undefined, null, tempo, firstBar, extra),
-  ringmod: (audio, params, tempo) => ringmodAudio(audio, params, tempo, 1),
-  tremolo: (audio, params, tempo) => tremoloAudio(audio, params, tempo, 1),   // duck and the tremolo gate follow the playing take, so a silent offline context cannot compare them
+  ringmod: (audio, params, tempo, firstBar) => ringmodAudio(audio, params, tempo, firstBar || 1),
+  // duck and the tremolo gate follow the playing take, so a silent offline context cannot compare them
+  tremolo: (audio, params, tempo, firstBar) => tremoloAudio(audio, params, tempo, firstBar || 1),
 };
 
 /** The test signal: a stereo mix of gliding tones and bursts of noise at two levels (for the dynamics blocks), deterministic. */
@@ -208,6 +220,8 @@ export const CONFORMANCE_PARAMS = {
   pan: { pan: '16' }, width: { width: '150' }, volume: { gain: '-6 dB' }, tremolo: { shape: 'sine', rate: '4', depth: '50' },
   // normalize: the peak mode, and the loudness mode with `limit on` (the limiter of the server on the 16-bit values; the second case is stopped by max_gain)
   normalize: { peak: '-3' }, 'normalize~limit-on': { mode: 'loudness', loudness: '-5', limit: 'on' }, 'normalize~limit-max-gain': { mode: 'loudness', loudness: '-2', max_gain: '3', limit: 'on' },
+  'mda-subsynth': {}, 'mda-subsynth~divide': { type: 'divide', level: '80 %', threshold: '-40 dB' },
+  'mda-subsynth~oscillator': { type: 'oscillator', tune: '50 Hz', threshold: '-35 dB', release: '300 ms' },
   'mda-loudness': {}, 'mda-loudness~cut': { loudness: '-20 dB', output: '3 dB' }, 'mda-loudness~link': { loudness: '30 dB', link: 'on' },
   'mda-leslie': {}, 'mda-leslie~slow': { speed: 'slow', 'hi-depth': '90 %', crossover: '70 %' },
   'mda-leslie~stop': { speed: 'stop', output: '-6 dB', 'rotor-speed': '150 %' },
@@ -294,6 +308,9 @@ export const CONFORMANCE_PARAMS = {
   'compressor~decimals': { threshold: '-18.5 dB', ratio: '1.5', attack: '2.5', release: '120.5', makeup: '1.5' },
   'delay~decimals': { time: '187.5 ms', feedback: '35.5', mix: '30.5' },
   'distortion~decimals': { drive: '12.5 dB', tone: '8000.5', level: '-3.5', mix: '80.5' },
+  'distortion~4x-hard': { drive: '13 dB', mode: 'hard', tone: '16000', level: '-2', mix: '100', oversample: '4x' },
+  'distortion~4x-soft-mix': { drive: '24 dB', tone: '9000', mix: '60', oversample: '4x' },
+  'distortion~legacy': { drive: '13 dB', mode: 'hard', tone: '16000', level: '-2', mix: '100', oversample: 'ample-legacy-v0.2.2' },
   'chorus~decimals': { depth: '5.5', period: '1500.5 ms', mix: '40.5' },
   'flanger~decimals': { depth: '2.5 ms', period: '2000.5 ms', feedback: '50.5', mix: '40.5' },
   'phaser~decimals': { period: '2500.5 ms', mix: '40.5' },
@@ -667,7 +684,7 @@ const VOCODER_SONG = (body) => 'composition "vec" { ample 1  tempo 120  master-s
   + NL + 'vocoder fx {' + NL + '  from voice.audio -> modulator' + NL + '  from sound.audio -> carrier' + NL + body + '}' + NL
   + NL + 'master master {' + NL + '  from fx.audio -> audio' + NL + '}' + NL;
 // the talkbox: the same two recordings, the sound that speaks on audio and the voice on modulator; the defaults, and every option away from its default
-const TALKBOX_SONG = (body) => 'composition "vec" { ample 2  tempo 120  master-seed 17 }' + NL + NL
+const TALKBOX_SONG = (body) => 'composition "vec" { ample ' + CURRENT_AMPLE + '  tempo 120  master-seed 17 }' + NL + NL
   + 'import-audio voice at 1 for 1 {' + NL + '  file recordings/voice.wav' + NL + '}' + NL + NL + 'import-audio sound at 1 for 1 {' + NL + '  file recordings/sound.wav' + NL + '}' + NL
   + NL + 'talkbox fx {' + NL + '  from sound.audio -> audio' + NL + '  from voice.audio -> modulator' + NL + body + '}' + NL
   + NL + 'master master {' + NL + '  from fx.audio -> audio' + NL + '}' + NL;
@@ -708,7 +725,7 @@ Object.assign(CONFORMANCE_SONGS, {
 Object.assign(CONFORMANCE_PARAMS, CONFORMANCE_SONGS);
 // the physical block (STK): the twin in stk/stk-models.mjs plays the samples of the build (the same player, PhysicalPlayer.cs); one case per model
 // of the pilot, group 1 and group 2 with its own options written, a pressure curve with a gain, and the block off
-const PHYSICAL_SONG = (body, melody = 'C4:1 E4:1 G4:1 C5:1') => 'composition "vec" { ample 2  tempo 120  master-seed 17 }' + NL + NL
+const PHYSICAL_SONG = (body, melody = 'C4:1 E4:1 G4:1 C5:1') => 'composition "vec" { ample ' + CURRENT_AMPLE + '  tempo 120  master-seed 17 }' + NL + NL
   + 'midi-clip m at 1 for 1 {' + NL + '  melody ' + melody + NL + '  bars 1' + NL + '}' + NL
   + NL + 'physical fx {' + NL + '  from m.notes -> notes' + NL + body + '}' + NL + NL + 'master master {' + NL + '  from fx.audio -> audio' + NL + '}' + NL;
 const physicalCase = (model, options = '', melody = undefined) => ({ song: PHYSICAL_SONG('  model ' + model + NL
@@ -790,3 +807,40 @@ Object.assign(CONFORMANCE_PARAMS, CONFORMANCE_SONGS);
 /** The block type of a conformance key ('pan~lfo' is a pan block). */
 export const blockOf = (key) => String(key).split('~')[0];
 export const CONFORMANCE_SECONDS = 0.4, CONFORMANCE_TEMPO = 120;
+
+/**
+ * The odd contexts (#2517): the base cases are all 4/4, 120 BPM, bar 1 and 44.1 kHz. One case of every block family whose reference reads the tempo,
+ * the meter or the start bar is rendered again in each context below: another meter and tempo, a source that starts at a later bar, and once at the
+ * preview rate. The input is a shorter signal at the rate of the build (a stereo file at another rate is mixed to mono by import-audio); like the
+ * base cases the vector holds the frames of the signal.
+ */
+export const ODD_CONTEXTS = {
+  'odd-7-8': { tempo: 173, meter: [7, 8], firstBar: 3, preview: false },
+  'odd-3-4-preview': { tempo: 97, meter: [3, 4], firstBar: 2, preview: true },
+};
+export const ODD_SECONDS = 0.25, PREVIEW_RATE = 22050;
+export const oddRate = (context) => (context.preview ? PREVIEW_RATE : RATE);
+/** The quarter notes of a bar: 7/8 is 3.5. */
+export const beatsOfMeter = ([numerator, denominator]) => (4 * numerator) / denominator;
+/** The samples of one bar, as FixedAudio.SamplesPerBar of the engine works them out (whole numbers, rounded down). */
+export const samplesPerBarOf = (rate, tempo, [numerator, denominator] = [4, 4]) => Math.floor((4 * numerator * 60 * rate * 1000) / (denominator * Math.round(tempo * 1000)));
+
+/**
+ * The case of each family that is rendered in the odd contexts: one with bar curves or a synced time where the family has one (they read the start
+ * bar and the meter), else its plain case. 'delay~synced' exists only here. bus and mixer are left out: their --block take starts at bar 1, so with a
+ * source at a later bar the window of the vector is silence (they are checked in 4/4 at bar 1 by the base cases).
+ */
+export const ODD_CASES = Object.fromEntries([
+  ...['normalize', 'duck', 'trim~curve', 'convolution~curves', 'autotune~psola', 'chop~pattern', 'rewind',
+    'pitch~curve', 'stretch~curve', 'granular', 'reverb~curves', 'gate', 'limiter', 'deesser~curve', 'eq', 'peq', 'delay~curves', 'distortion~curves',
+    'chorus~synced-saw', 'flanger', 'phaser', 'scratch', 'pan~auto', 'width~curve', 'volume~auto', 'filter~sweep', 'compressor', 'ringmod~curves',
+    'tremolo'].map((key) => [key, CONFORMANCE_PARAMS[key]]),
+  ['delay~synced', { time: '1/8', feedback: '35', mix: '30' }],
+]);
+
+/**
+ * The bar an effect block reads its curves from. The source of an odd case starts at context.firstBar, but today the engine reads the curves of an
+ * effect block from the start of its own take, so a curve at bar 1 falls on the first sound of a source at bar 3 (the docs say "over the song": #2597).
+ * The references get this bar, so the vectors check the engine as it is; when #2597 is decided this is the one place to change.
+ */
+export const ODD_EFFECT_FIRST_BAR = 1;

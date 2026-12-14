@@ -95,6 +95,7 @@ export function deriveSeed(masterSeed, path) {
 export const SEED_FREE_TYPES = new Set([
   'midi-clip', 'midi', 'midi-render', 'mixer', 'bus', 'master', 'group', 'lyrics', 'mood-scene', 'splitter', 'synth', 'click', 'import-audio', 'sampler', 'send', 'volume', 'duck',
   'scratch', 'pan', 'fade', 'crossfade', 'sequencer', 'mda-piano', 'mda-epiano', 'mda-dx10',
+  'import-amplet',
 ]);
 
 /**

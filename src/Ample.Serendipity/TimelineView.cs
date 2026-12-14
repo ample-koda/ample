@@ -51,7 +51,6 @@ public sealed partial class TimelineView : FrameworkElement
     private const double RulerHeight = 40;   // the strip of the sections (SectionHeight) and the ruler under it; the lanes start here
     private const double LaneHeight = 36;
 
-    private static readonly Brush ClipWave = Frozen(new SolidColorBrush(StudioTheme.Argb(0x70, 0xFF, 0xFF, 0xFF)));
 
     private readonly Dictionary<string, WavePyramid> clipWaves = new(StringComparer.Ordinal);
     private readonly Dictionary<(string Block, double From, double To, Rect Box, int Level), StreamGeometry> clipShapes = [];
@@ -431,7 +430,7 @@ public sealed partial class TimelineView : FrameworkElement
         DrawControlLanes(dc, w, h);
         dc.Pop();
 
-        if (IsKeyboardFocused && keyboardUsed) dc.DrawRectangle(null, SelectedPen, new Rect(1, 1, Math.Max(0, w - 2), Math.Max(0, h - 2)));   // the keyboard focus
+        if (ShotFocus.Shows(this) && keyboardUsed) dc.DrawRectangle(null, SelectedPen, new Rect(1, 1, Math.Max(0, w - 2), Math.Max(0, h - 2)));   // the keyboard focus
 
         // ruler
         dc.DrawRectangle(RulerBack, null, new Rect(0, 0, w, RulerHeight));
@@ -1047,7 +1046,8 @@ public sealed partial class TimelineView : FrameworkElement
             clipShapes[key] = shape;
         }
 
-        dc.DrawGeometry(ClipWave, null, shape);
+        (Brush fill, Pen outline) = WaveColors.For(block);   // every block its own colour, as in FL and the web app
+        dc.DrawGeometry(fill, outline, shape);
         return true;
     }
 

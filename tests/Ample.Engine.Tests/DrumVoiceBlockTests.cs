@@ -104,12 +104,7 @@ public sealed class DrumVoiceBlockTests
 
     private static string EngineRigRoot()
     {
-        for (DirectoryInfo? dir = new(AppContext.BaseDirectory); dir is not null; dir = dir.Parent)
-        {
-            if (Directory.Exists(Path.Combine(dir.FullName, "spec-tests"))) return dir.FullName;
-        }
-
-        throw new DirectoryNotFoundException("spec-tests");
+        return global::Ample.Testing.RepoRoot.Folder;
     }
 
     [Fact]

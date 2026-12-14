@@ -189,9 +189,7 @@ public sealed class FinalsStore(string projectRoot)
         }
 
         Directory.CreateDirectory(System.IO.Path.GetDirectoryName(FilePath)!);
-        string temp = FilePath + ".tmp";
-        File.WriteAllText(temp, root.ToJsonString(Indented) + "\n");
-        File.Move(temp, FilePath, true);
+        Ample.Audio.IO.AtomicFile.ReplaceText(FilePath, root.ToJsonString(Indented) + "\n");
     }
 
     private static readonly JsonSerializerOptions Indented = new() { WriteIndented = true };

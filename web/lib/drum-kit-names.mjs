@@ -3,7 +3,7 @@
 import { KIT_VOICES, KIT_GAIN_DB, KIT_NAMES_TABLE, KIT_NAME_VOICES } from './drum-kits-table.mjs';
 
 /** The ample N this AMPLE builds (AmpleVersions.Current): the build reads every block as that one, an older song is carried by its steps. */
-export const CURRENT_AMPLE = 2;
+export const CURRENT_AMPLE = 3;
 export const UNKNOWN_CHOICE_CODE = 'AMP1149';
 
 /** The built-in kit a value starts with (808 for "808 classic"), or null. */

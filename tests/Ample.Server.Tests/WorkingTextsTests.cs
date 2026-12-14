@@ -70,7 +70,7 @@ public sealed class WorkingTextsTests : IDisposable
         foreach (string path in new[] { ".ample/project.json", "../outside.txt", "a/../../b.txt" })
         {
             using HttpResponseMessage put = await http.PutAsync("/api/wc", Json(new { path, text = "x" }));
-            Assert.NotEqual(HttpStatusCode.OK, put.StatusCode);
+            await Refusal.Is(put, HttpStatusCode.BadRequest, "AMP5285");
         }
     }
 
@@ -78,8 +78,6 @@ public sealed class WorkingTextsTests : IDisposable
 
     private static string FindAmpleRoot()
     {
-        string? dir = AppContext.BaseDirectory;
-        while (dir is not null && !File.Exists(Path.Combine(dir, "global.json"))) dir = Path.GetDirectoryName(dir);
-        return dir ?? throw new InvalidOperationException("global.json not found.");
+        return global::Ample.Testing.RepoRoot.Folder;
     }
 }

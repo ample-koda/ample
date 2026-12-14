@@ -472,7 +472,7 @@ public static partial class Queries
                 .. spec.Templates.Values.Select(t => new CompletionItem(t.Id, "block-type", t.Title)),
                 .. spec.Templates.Values.SelectMany(t => t.Aliases.Select(a => new CompletionItem(a, "block-type", t.Title + " (another name of " + t.Id + ")"))),
                 new("# view", "keyword", "Layout lines kept in the song: groups, sizes and pins."),
-                new("composition", "keyword", "The song line: composition \"name\" { ample 2  takes float  tempo N  master-seed N }"),
+                new("composition", "keyword", "The song line: composition \"name\" { " + AmpleVersions.Stated + "  takes float  tempo N  master-seed N }"),
                 new("settings", "keyword", "Settings of a plugin for this song: settings { plugin.name value }"),
                 new("features", "keyword", "Module switches"),
                 new("lint", "keyword", "Lint levels"),
@@ -671,7 +671,7 @@ public static partial class Queries
     /// <summary>The names and values inside <c>settings { name value name value }</c>: names the plugins accept and are not stated yet, then the values of the name just typed.</summary>
     private static readonly (string Word, string Detail)[] CompositionSettings =
     [
-        ("ample", "The AMPLE version the song was written for: ample 2"),
+        ("ample", "The AMPLE version the song was written for: " + AmpleVersions.Stated),
         ("takes", "takes float: 32-bit float takes between blocks (ample 2); without it takes are 16-bit"),
         ("strict", "strict on: every warning counts as an error; strict off: not, whatever the project says"),
         ("tempo", "Beats per minute: tempo 120"),

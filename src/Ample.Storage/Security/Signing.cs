@@ -132,8 +132,7 @@ public sealed class SigningKeys
     private void Write(KeyFile file)
     {
         string path = Path.Combine(folder, file.KeyId + ".json");
-        File.WriteAllText(path + ".part", JsonSerializer.Serialize(file, Options) + "\n");
-        File.Move(path + ".part", path, true);
+        Ample.Audio.IO.AtomicFile.ReplaceText(path, JsonSerializer.Serialize(file, Options) + "\n");
     }
 
     private sealed class KeyFile

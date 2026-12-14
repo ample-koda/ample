@@ -4,10 +4,12 @@ using System.Text.Json;
 using Ample.Audio.Engine;
 using Ample.Audio.IO;
 using Ample.Audio.Midi;
+using Ample.Language;
 using Ample.Storage.Projects;
 
 namespace Ample.Server.Tests;
 
+[Collection("Search key env")]
 public sealed class ProjectRoutesTests : IAsyncLifetime, IDisposable
 {
     private string folder = string.Empty;
@@ -49,7 +51,7 @@ public sealed class ProjectRoutesTests : IAsyncLifetime, IDisposable
         using JsonDocument before = JsonDocument.Parse(await Text("/api/project/settings"));
         Assert.Equal("en", before.RootElement.GetProperty("koda").GetProperty("language").GetString());
         HttpResponseMessage bad = await Post("/api/project/settings", new { koda = new { language = "fr" } });
-        Assert.NotEqual(HttpStatusCode.OK, bad.StatusCode);
+        await Refusal.Is(bad, HttpStatusCode.BadRequest, "AMP5285");
         HttpResponseMessage ok = await Post("/api/project/settings", new { koda = new { language = "nl" } });
         Assert.Equal(HttpStatusCode.OK, ok.StatusCode);
         using JsonDocument after = JsonDocument.Parse(await Text("/api/project/settings"));
@@ -87,10 +89,10 @@ public sealed class ProjectRoutesTests : IAsyncLifetime, IDisposable
         Assert.Contains("la", await Text("/api/file?path=lyrics/chorus.lyr"), StringComparison.Ordinal);
         Assert.Equal("[bar 1] la\n", await File.ReadAllTextAsync(Path.Combine(folder, "lyrics", "chorus.lyr"), CancellationToken.None));
 
-        Assert.NotEqual(HttpStatusCode.OK, (await Put("/api/file", new { path = "take.wav", text = "x" })).StatusCode);
-        Assert.NotEqual(HttpStatusCode.OK, (await Put("/api/file", new { path = "../escape.txt", text = "x" })).StatusCode);
+        await Refusal.Is(await Put("/api/file", new { path = "take.wav", text = "x" }), HttpStatusCode.BadRequest, "AMP5285");
+        await Refusal.Is(await Put("/api/file", new { path = "../escape.txt", text = "x" }), HttpStatusCode.BadRequest, "AMP5201");
         Assert.False(File.Exists(Path.Combine(Path.GetDirectoryName(folder)!, "escape.txt")));
-        Assert.NotEqual(HttpStatusCode.OK, (await Put("/api/file", new { path = "ample.lock", text = "x" })).StatusCode);
+        await Refusal.Is(await Put("/api/file", new { path = "ample.lock", text = "x" }), HttpStatusCode.BadRequest, "AMP5285");
     }
 
     [Fact]
@@ -133,7 +135,7 @@ public sealed class ProjectRoutesTests : IAsyncLifetime, IDisposable
         using HttpResponseMessage partial = await http.SendAsync(range, CancellationToken.None);
         Assert.Equal(HttpStatusCode.PartialContent, partial.StatusCode);
         Assert.Equal(bytes[2..6], await partial.Content.ReadAsByteArrayAsync(CancellationToken.None));
-        Assert.NotEqual(HttpStatusCode.OK, (await http.GetAsync("/api/project/audio?path=song.amplet", CancellationToken.None)).StatusCode);
+        await Refusal.Is(await http.GetAsync("/api/project/audio?path=song.amplet", CancellationToken.None), HttpStatusCode.NotFound, "AMP5243");
         // the text of an SFZ file, for the browser preview of an SFZ kit or sampler; nothing else that is text
         await File.WriteAllTextAsync(Path.Combine(folder, "samples", "kit.sfz"), "<region> sample=kick.wav key=36");
         using HttpResponseMessage sfz = await http.GetAsync("/api/project/audio?path=samples%2Fkit.sfz", CancellationToken.None);
@@ -141,8 +143,8 @@ public sealed class ProjectRoutesTests : IAsyncLifetime, IDisposable
         Assert.Equal("text/plain", sfz.Content.Headers.ContentType?.MediaType);
         Assert.Equal("<region> sample=kick.wav key=36", await sfz.Content.ReadAsStringAsync(CancellationToken.None));
         await File.WriteAllTextAsync(Path.Combine(folder, "samples", "notes.txt"), "x");
-        Assert.NotEqual(HttpStatusCode.OK, (await http.GetAsync("/api/project/audio?path=samples%2Fnotes.txt", CancellationToken.None)).StatusCode);
-        Assert.NotEqual(HttpStatusCode.OK, (await http.GetAsync("/api/project/audio?path=.ample%2Fsecret.wav", CancellationToken.None)).StatusCode);
+        await Refusal.Is(await http.GetAsync("/api/project/audio?path=samples%2Fnotes.txt", CancellationToken.None), HttpStatusCode.NotFound, "AMP5243");
+        await Refusal.Is(await http.GetAsync("/api/project/audio?path=.ample%2Fsecret.wav", CancellationToken.None), HttpStatusCode.NotFound, "AMP5243");
     }
 
     [Fact]
@@ -169,7 +171,7 @@ public sealed class ProjectRoutesTests : IAsyncLifetime, IDisposable
         Assert.Equal("song.amplet", user.GetProperty("path").GetString());
         Assert.Equal("input", user.GetProperty("block").GetString());
         Assert.Equal("file", user.GetProperty("parameter").GetString());
-        Assert.NotEqual(HttpStatusCode.OK, (await http.GetAsync("/api/project/usage?path=.ample%2Fsecret", CancellationToken.None)).StatusCode);
+        await Refusal.Is(await http.GetAsync("/api/project/usage?path=.ample%2Fsecret", CancellationToken.None), HttpStatusCode.NotFound, "AMP5243");
     }
 
     [Fact]
@@ -180,7 +182,7 @@ public sealed class ProjectRoutesTests : IAsyncLifetime, IDisposable
         await File.WriteAllBytesAsync(Path.Combine(folder, "assets", "sample.bin"), bytes);
         using JsonDocument hash = JsonDocument.Parse(await Text("/api/project/hash?path=assets%2Fsample.bin"));
         Assert.Equal(Convert.ToHexStringLower(System.Security.Cryptography.SHA256.HashData(bytes)), hash.RootElement.GetProperty("sha256").GetString());
-        Assert.NotEqual(HttpStatusCode.OK, (await http.GetAsync("/api/project/hash?path=.ample%2Fproject.json", CancellationToken.None)).StatusCode);
+        await Refusal.Is(await http.GetAsync("/api/project/hash?path=.ample%2Fproject.json", CancellationToken.None), HttpStatusCode.NotFound, "AMP5243");
     }
 
     [Fact]
@@ -192,7 +194,7 @@ public sealed class ProjectRoutesTests : IAsyncLifetime, IDisposable
         Assert.Equal(4, peaks.RootElement.GetProperty("points").GetInt32());
         Assert.Equal(1, peaks.RootElement.GetProperty("channels").GetInt32());
         await File.WriteAllBytesAsync(Path.Combine(folder, "assets", "bad.wav"), [1, 2, 3]);
-        Assert.NotEqual(HttpStatusCode.OK, (await http.GetAsync("/api/project/peaks?path=assets%2Fbad.wav", CancellationToken.None)).StatusCode);
+        await Refusal.Is(await http.GetAsync("/api/project/peaks?path=assets%2Fbad.wav", CancellationToken.None), HttpStatusCode.BadRequest, "AMP5285");
 
         SmfFile midi = new(0, 480, [new SmfTrack([
             new SmfEvent(0, SmfEventKind.NoteOn, 0, 60, 90, null, []),
@@ -205,8 +207,8 @@ public sealed class ProjectRoutesTests : IAsyncLifetime, IDisposable
         Assert.Equal(1, preview.RootElement.GetProperty("noteCount").GetInt32());
         Assert.Equal(60, preview.RootElement.GetProperty("notes")[0].GetProperty("pitch").GetInt32());
         await File.WriteAllBytesAsync(Path.Combine(folder, "assets", "bad.mid"), [1, 2, 3]);
-        Assert.NotEqual(HttpStatusCode.OK, (await http.GetAsync("/api/project/preview?path=assets%2Fbad.mid", CancellationToken.None)).StatusCode);
-        Assert.NotEqual(HttpStatusCode.OK, (await http.GetAsync("/api/project/preview?path=.ample%2Fproject.json", CancellationToken.None)).StatusCode);
+        await Refusal.Is(await http.GetAsync("/api/project/preview?path=assets%2Fbad.mid", CancellationToken.None), HttpStatusCode.BadRequest, "AMP5501");
+        await Refusal.Is(await http.GetAsync("/api/project/preview?path=.ample%2Fproject.json", CancellationToken.None), HttpStatusCode.BadRequest, "AMP5285");
     }
 
     [Fact]
@@ -219,7 +221,7 @@ public sealed class ProjectRoutesTests : IAsyncLifetime, IDisposable
         Assert.Equal(HttpStatusCode.OK, deleted.StatusCode);
         Assert.False(File.Exists(path));
         Assert.Contains("file.delete", await Text("/api/blackbox/status"), StringComparison.Ordinal);
-        Assert.NotEqual(HttpStatusCode.OK, (await http.DeleteAsync("/api/project/file?path=.ample%2Fproject.json", CancellationToken.None)).StatusCode);
+        await Refusal.Is(await http.DeleteAsync("/api/project/file?path=.ample%2Fproject.json", CancellationToken.None), HttpStatusCode.BadRequest, "AMP5285");
     }
 
     [Fact]
@@ -236,15 +238,15 @@ public sealed class ProjectRoutesTests : IAsyncLifetime, IDisposable
         Assert.Equal(HttpStatusCode.OK, renamed.StatusCode);
         Assert.True(File.Exists(Path.Combine(folder, "assets", "renamed", "final.wav")));
         using HttpResponseMessage caseCollision = await Post("/api/project/move", new { source = "assets/renamed/final.wav", destination = "assets/renamed/FINAL.WAV" });
-        Assert.NotEqual(HttpStatusCode.OK, caseCollision.StatusCode);
-        Assert.NotEqual(HttpStatusCode.OK, (await Post("/api/project/folder", new { path = ".ample/hidden" })).StatusCode);
-        Assert.NotEqual(HttpStatusCode.OK, (await Post("/api/project/rename", new { source = "assets/renamed/final.wav", destination = "song.amplet" })).StatusCode);
+        await Refusal.Is(caseCollision, HttpStatusCode.NotFound, "AMP5243");
+        await Refusal.Is(await Post("/api/project/folder", new { path = ".ample/hidden" }), HttpStatusCode.BadRequest, "AMP5285");
+        await Refusal.Is(await Post("/api/project/rename", new { source = "assets/renamed/final.wav", destination = "song.amplet" }), HttpStatusCode.NotFound, "AMP5243");
         using HttpResponseMessage empty = await Post("/api/project/folder", new { path = "assets/empty" });
         Assert.Equal(HttpStatusCode.OK, empty.StatusCode);
         using HttpResponseMessage deletedFolder = await http.DeleteAsync("/api/project/folder?path=assets%2Fempty", CancellationToken.None);
         Assert.Equal(HttpStatusCode.OK, deletedFolder.StatusCode);
         Assert.False(Directory.Exists(Path.Combine(folder, "assets", "empty")));
-        Assert.NotEqual(HttpStatusCode.OK, (await http.DeleteAsync("/api/project/folder?path=assets%2Frenamed", CancellationToken.None)).StatusCode);
+        await Refusal.Is(await http.DeleteAsync("/api/project/folder?path=assets%2Frenamed", CancellationToken.None), HttpStatusCode.NotFound, "AMP5243");
         string journal = await Text("/api/blackbox/status");
         Assert.Contains("folder.create", journal, StringComparison.Ordinal);
         Assert.Contains("folder.delete", journal, StringComparison.Ordinal);
@@ -310,7 +312,7 @@ public sealed class ProjectRoutesTests : IAsyncLifetime, IDisposable
         string privateFolder = Path.Combine(folder, ".ample");
         int filesBefore = Directory.Exists(privateFolder) ? Directory.EnumerateFiles(privateFolder, "*", SearchOption.AllDirectories).Count() : 0;
         using HttpResponseMessage response = await Post("/api/effects/preview", new { path = "song.amplet", block = "fx", takeId = "missing", fromMs = 0, toMs = 30_001, @params = new { } });
-        Assert.NotEqual(HttpStatusCode.OK, response.StatusCode);
+        await Refusal.Is(response, HttpStatusCode.BadRequest, "AMP5530");
         int filesAfter = Directory.Exists(privateFolder) ? Directory.EnumerateFiles(privateFolder, "*", SearchOption.AllDirectories).Count() : 0;
         Assert.True(filesAfter <= filesBefore, $"a rejected range must not leave files behind: {filesBefore} before, {filesAfter} after");   // other work in the folder may remove files meanwhile, so fewer is fine
     }
@@ -364,10 +366,9 @@ public sealed class ProjectRoutesTests : IAsyncLifetime, IDisposable
     // an ample 1 or unversioned song: a 1.x compressor value outside its range plays the cut (the ample 1 step of the build), so the preview must too;
     // the panel sends every value the block writes, as written (graph.js params from /api/doc), so that case sends them the same way
     [Theory]
+    // a song without a version is the error AMP1118 since #2588, so it has no preview: only the written ample 1 is a case
     [InlineData("ample 1  ", false)]
-    [InlineData("", false)]
     [InlineData("ample 1  ", true)]
-    [InlineData("", true)]
     public async Task Effect_preview_of_an_ample_1_song_reads_the_block_as_the_build_does(string version, bool panelValues)
     {
         Directory.CreateDirectory(Path.Combine(folder, "samples", "kit"));
@@ -449,7 +450,7 @@ public sealed class ProjectRoutesTests : IAsyncLifetime, IDisposable
 
         using ByteArrayContent refusedPrivate = new([0]);
         using HttpResponseMessage privateFolder = await http.PostAsync("/api/project/upload?dir=.ample&name=secret.txt", refusedPrivate, CancellationToken.None);
-        Assert.NotEqual(HttpStatusCode.OK, privateFolder.StatusCode);
+        await Refusal.Is(privateFolder, HttpStatusCode.BadRequest, "AMP5285");
     }
 
     [Fact]
@@ -503,7 +504,7 @@ public sealed class ProjectRoutesTests : IAsyncLifetime, IDisposable
             client.DefaultRequestHeaders.Add("X-Ample-Token", limited.Token);
             using ByteArrayContent tooLarge = new(new byte[1024 * 1024 + 1]);
             using HttpResponseMessage response = await client.PostAsync("/api/project/upload?name=too-large.wav", tooLarge, CancellationToken.None);
-            Assert.NotEqual(HttpStatusCode.OK, response.StatusCode);
+            await Refusal.Is(response, HttpStatusCode.BadRequest, "AMP5285");
             Assert.False(File.Exists(Path.Combine(limitedFolder, "too-large.wav")));
         }
         finally
@@ -565,15 +566,15 @@ public sealed class ProjectRoutesTests : IAsyncLifetime, IDisposable
 
         using ByteArrayContent invalidTrackContent = new(midi);
         HttpResponseMessage invalidTrack = await http.PostAsync("/api/midi/upload?extension=.mid&track=1", invalidTrackContent, CancellationToken.None);
-        Assert.NotEqual(HttpStatusCode.OK, invalidTrack.StatusCode);
+        await Refusal.Is(invalidTrack, HttpStatusCode.BadRequest, "AMP5501");
         using ByteArrayContent invalidBytesContent = new([0, 1, 2]);
         HttpResponseMessage invalidBytes = await http.PostAsync("/api/midi/upload?extension=.mid&track=all", invalidBytesContent, CancellationToken.None);
-        Assert.NotEqual(HttpStatusCode.OK, invalidBytes.StatusCode);
+        await Refusal.Is(invalidBytes, HttpStatusCode.BadRequest, "AMP5501");
         using ByteArrayContent oversizedContent = new(new byte[SmfLimits.Standard.MaxFileBytes + 1]);
         HttpResponseMessage? oversized = null;
         try { oversized = await http.PostAsync("/api/midi/upload?extension=.mid&track=all", oversizedContent, CancellationToken.None); }
         catch (HttpRequestException) { /* Kestrel rejected the declared size before accepting the body (Windows says so, Linux closes the connection while the client is still writing). */ }
-        if (oversized is not null) { using (oversized) Assert.NotEqual(HttpStatusCode.OK, oversized.StatusCode); }
+        if (oversized is not null) { using (oversized) await Refusal.Is(oversized, HttpStatusCode.RequestEntityTooLarge, null); }
         Assert.Single(Directory.GetFiles(Path.Combine(folder, "assets", "midi")));
     }
 
@@ -651,7 +652,7 @@ public sealed class ProjectRoutesTests : IAsyncLifetime, IDisposable
             }
         });
         string problem = await response.Content.ReadAsStringAsync(CancellationToken.None);
-        Assert.NotEqual(HttpStatusCode.OK, response.StatusCode);
+        await Refusal.Is(response, HttpStatusCode.BadRequest, "AMP5311");
         Assert.Contains("AMP5311", problem, StringComparison.Ordinal);
         Assert.Contains("soundfont", problem, StringComparison.OrdinalIgnoreCase);
         Assert.DoesNotContain("audition field 'channel'", problem, StringComparison.Ordinal);
@@ -712,12 +713,19 @@ public sealed class ProjectRoutesTests : IAsyncLifetime, IDisposable
         Assert.Equal(blocksBefore, string.Join("\n", finalSource.Split('\n').Where(line => line.TrimEnd().EndsWith('{'))));
         Assert.Contains(":61:", finalSource, StringComparison.Ordinal);
         Assert.Contains("program 40", finalSource, StringComparison.Ordinal);
+
+        // #2540: a module takes the edits a song takes (the module route had a copy of the dispatcher that refused copyBlock)
+        using JsonDocument again = JsonDocument.Parse(await Text("/api/module/doc?path=modules%2Fround-trip.module"));
+        string source = withProgram.GetProperty("name").GetString()!;
+        using HttpResponseMessage copied = await Post("/api/module/doc/edit", new { path, baseVersion = again.RootElement.GetProperty("version").GetInt32(), op = new { type = "copyBlock", block = source, newName = source + "-copy" } });
+        Assert.Equal(HttpStatusCode.OK, copied.StatusCode);
+        Assert.Contains(source + "-copy", await SourceText(), StringComparison.Ordinal);
     }
 
     [Fact]
     public async Task Module_source_of_an_advanced_module_survives_typed_edits_and_text_writes_in_the_order_the_node_editor_uses()
     {
-        const string module = "module advanced-midi version 1.0\noutput audio mix.mix\n\n# midi-source version=1 format=1 ppq=480\n# source-event track=0 tick=0 kind=Meta channel=0 data1=0 data2=0 meta=51 payload=07A120\nmidi-clip clip at 1 for 1 {\n  notes 1:0:1:60:80\n}\ngm instrument at 1 for 1 {\n  from clip.notes -> notes\n  program 0\n}\nmixer mix {\n  from instrument.audio -> audio1\n  gains 0 0 0 0\n}\n";
+        const string module = "ample 1\nmodule advanced-midi version 1.0\noutput audio mix.mix\n\n# midi-source version=1 format=1 ppq=480\n# source-event track=0 tick=0 kind=Meta channel=0 data1=0 data2=0 meta=51 payload=07A120\nmidi-clip clip at 1 for 1 {\n  notes 1:0:1:60:80\n}\ngm instrument at 1 for 1 {\n  from clip.notes -> notes\n  program 0\n}\nmixer mix {\n  from instrument.audio -> audio1\n  gains 0 0 0 0\n}\n";
         string modulesFolder = Path.Combine(folder, "modules");
         Directory.CreateDirectory(modulesFolder);
         await File.WriteAllTextAsync(Path.Combine(modulesFolder, "advanced-midi.module"), module, CancellationToken.None);
@@ -811,7 +819,7 @@ public sealed class ProjectRoutesTests : IAsyncLifetime, IDisposable
         using MultipartFormDataContent invalid = new();
         invalid.Add(new StringContent("analysis-fake"), "plugin");
         invalid.Add(new ByteArrayContent([1, 2, 3]), "audio", "bad.wav");
-        Assert.NotEqual(HttpStatusCode.OK, (await http.PostAsync("/api/audio/transcriptions", invalid, CancellationToken.None)).StatusCode);
+        await Refusal.Is(await http.PostAsync("/api/audio/transcriptions", invalid, CancellationToken.None), HttpStatusCode.BadRequest, "AMP5344");
     }
 
     [Fact]
@@ -828,9 +836,10 @@ public sealed class ProjectRoutesTests : IAsyncLifetime, IDisposable
         Assert.True(panel.GetProperty("sortDescending").GetBoolean());
         Assert.Equal("path", panel.GetProperty("columns")[2].GetProperty("id").GetString());
 
-        Assert.NotEqual(HttpStatusCode.OK, (await Post("/api/project/settings", new { blackBoxBudget = -5 })).StatusCode);
-        Assert.NotEqual(HttpStatusCode.OK, (await Post("/api/project/settings", new { faer = new { song = "elsewhere", voice = "local", separation = "local" } })).StatusCode);
-        Assert.NotEqual(HttpStatusCode.OK, (await Post("/api/project/settings", new { projectPanel = new { view = "details", tileSize = 1, sortColumn = "bad", sortDescending = false, columns = new[] { new { id = "bad", width = 80 } } } })).StatusCode);
+        await Refusal.Is(await Post("/api/project/settings", new { blackBoxBudget = -5 }), HttpStatusCode.BadRequest, "AMP5285");
+        await Refusal.Is(await Post("/api/project/settings", new { faer = new { song = "elsewhere", voice = "local", separation = "local" } }), HttpStatusCode.BadRequest, "AMP5285");
+        var badPanel = new { view = "details", tileSize = 1, sortColumn = "bad", sortDescending = false, columns = new[] { new { id = "bad", width = 80 } } };
+        await Refusal.Is(await Post("/api/project/settings", new { projectPanel = badPanel }), HttpStatusCode.BadRequest, "AMP5285");
     }
 
     [Fact]
@@ -929,10 +938,9 @@ public sealed class ProjectRoutesTests : IAsyncLifetime, IDisposable
         finally { Environment.SetEnvironmentVariable(perProjectName, null); }
     }
 
-    [Fact]
+    [WindowsFact("the project secrets are encrypted with DPAPI")]
     public async Task Brave_search_key_is_project_scoped_encrypted_and_never_returned()
     {
-        if (!OperatingSystem.IsWindows()) return;
         const string marker = "synthetic-brave-search-key-marker";
         HttpResponseMessage saved = await Post("/api/project/settings", new { braveSearchApiKey = marker });
         Assert.Equal(HttpStatusCode.OK, saved.StatusCode);
@@ -958,23 +966,23 @@ public sealed class ProjectRoutesTests : IAsyncLifetime, IDisposable
         string accept = dry.RootElement.GetProperty("acceptance").GetString()!;
 
         HttpResponseMessage wrong = await Post("/api/acts/confirm", new { token, typed = "no", reason = "x" });
-        Assert.NotEqual(HttpStatusCode.OK, wrong.StatusCode);
+        await Refusal.Is(wrong, HttpStatusCode.Forbidden, "AMP5232");
         HttpResponseMessage noReason = await Post("/api/acts/confirm", new { token, typed = accept, reason = "" });
-        Assert.NotEqual(HttpStatusCode.OK, noReason.StatusCode);
+        await Refusal.Is(noReason, HttpStatusCode.Forbidden, "AMP5232");
         Assert.Contains("\"masterSeed\":\"", await Text("/api/project"), StringComparison.Ordinal);
         Assert.DoesNotContain("\"masterSeed\":\"99\"", await Text("/api/project"), StringComparison.Ordinal);
 
         Assert.Equal(HttpStatusCode.OK, (await Post("/api/acts/confirm", new { token, typed = accept, reason = "test" })).StatusCode);
         using JsonDocument settings = JsonDocument.Parse(await Text("/api/project/settings"));
         Assert.Equal("99", settings.RootElement.GetProperty("masterSeed").GetString());
-        Assert.NotEqual(HttpStatusCode.OK, (await Post("/api/acts/confirm", new { token, typed = accept, reason = "again" })).StatusCode);
+        await Refusal.Is(await Post("/api/acts/confirm", new { token, typed = accept, reason = "again" }), HttpStatusCode.BadRequest, "AMP5281");
     }
 
     [Fact]
     public async Task Plugin_settings_start_empty_and_wrong_input_is_not_stored()
     {
         HttpResponseMessage bad = await Put("/api/plugins/settings", new { plugin = "no-such-plugin", values = new { x = 1 } });
-        Assert.NotEqual(HttpStatusCode.OK, bad.StatusCode);
+        await Refusal.Is(bad, HttpStatusCode.BadRequest, "AMP5285");
     }
 
     [Fact]
@@ -1356,7 +1364,7 @@ public sealed class ProjectRoutesTests : IAsyncLifetime, IDisposable
         await File.WriteAllTextAsync(Path.Combine(folder, "disk-conflict.amplet"), onDisk, CancellationToken.None);
 
         using HttpResponseMessage refused = await Post("/api/doc/save", new { path = "disk-conflict.amplet" });
-        Assert.NotEqual(HttpStatusCode.OK, refused.StatusCode);
+        await Refusal.Is(refused, HttpStatusCode.BadRequest, "AMP5307");
         Assert.Contains("AMP5307", await refused.Content.ReadAsStringAsync(CancellationToken.None), StringComparison.Ordinal);
         Assert.Equal(onDisk, await File.ReadAllTextAsync(Path.Combine(folder, "disk-conflict.amplet"), CancellationToken.None));
 
@@ -1370,7 +1378,7 @@ public sealed class ProjectRoutesTests : IAsyncLifetime, IDisposable
         string both = DiskSong.Replace("# two", "# theirs\n# mine", StringComparison.Ordinal);
         int version = disk.RootElement.GetProperty("version").GetInt32();
         using HttpResponseMessage stale = await Post("/api/doc/resolve", new { path = "disk-conflict.amplet", baseVersion = version, text = both, diskSha = "0000" });
-        Assert.NotEqual(HttpStatusCode.OK, stale.StatusCode);
+        await Refusal.Is(stale, HttpStatusCode.BadRequest, "AMP5307");
         using HttpResponseMessage resolved = await Post("/api/doc/resolve", new { path = "disk-conflict.amplet", baseVersion = version, text = both, diskSha = disk.RootElement.GetProperty("diskSha").GetString() });
         Assert.Equal(HttpStatusCode.OK, resolved.StatusCode);
         using HttpResponseMessage saved = await Post("/api/doc/save", new { path = "disk-conflict.amplet" });
@@ -1418,7 +1426,7 @@ public sealed class ProjectRoutesTests : IAsyncLifetime, IDisposable
         Assert.Equal(HttpStatusCode.OK, (await Post("/api/project/settings", new { fullDetailDays = 11 })).StatusCode);   // an unrelated change
         Assert.Equal(limit + 5, await Saved());
         Assert.Equal(HttpStatusCode.OK, (await Post("/api/project/settings", new { buildParallelism = limit + 5 })).StatusCode);   // the saved value sent back
-        Assert.NotEqual(HttpStatusCode.OK, (await Post("/api/project/settings", new { buildParallelism = limit + 6 })).StatusCode);   // another value above the limit
+        await Refusal.Is(await Post("/api/project/settings", new { buildParallelism = limit + 6 }), HttpStatusCode.BadRequest, "AMP5941");   // another value above the limit
         Assert.Equal(limit + 5, await Saved());
         Assert.Equal(HttpStatusCode.OK, (await Post("/api/project/settings", new { buildParallelism = 1 })).StatusCode);
         Assert.Equal(1, await Saved());
@@ -1500,7 +1508,7 @@ public sealed class ProjectRoutesTests : IAsyncLifetime, IDisposable
         created.EnsureSuccessStatusCode();
         string text = await File.ReadAllTextAsync(Path.Combine(folder, "fresh.amplet"));
         string[] lines = text.Split('\n');
-        Assert.StartsWith("composition \"fresh\" { ample 2  tempo 100  master-seed ", lines[0], StringComparison.Ordinal);
+        Assert.StartsWith($"composition \"fresh\" {{ {AmpleVersions.Stated}  tempo 100  master-seed ", lines[0], StringComparison.Ordinal);
         Assert.StartsWith("settings { koda.demo.depth ", lines[1], StringComparison.Ordinal);
         Assert.Contains("\nmixer console {", text, StringComparison.Ordinal);
         Assert.Contains("\nmaster out {", text, StringComparison.Ordinal);
@@ -1513,12 +1521,6 @@ public sealed class ProjectRoutesTests : IAsyncLifetime, IDisposable
 
     private static string FindAmpleRoot()
     {
-        string? dir = AppContext.BaseDirectory;
-        while (dir is not null && !File.Exists(Path.Combine(dir, "global.json")))
-        {
-            dir = Path.GetDirectoryName(dir);
-        }
-
-        return dir ?? throw new InvalidOperationException("global.json not found.");
+        return global::Ample.Testing.RepoRoot.Folder;
     }
 }

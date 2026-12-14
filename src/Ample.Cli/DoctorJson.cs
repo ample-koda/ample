@@ -78,7 +78,8 @@ internal static class DoctorJson
             }
             else
             {
-                items.Add(new Item("note", "sound pack: " + p.Title, $"not installed. {p.Description}", string.Empty, new Fix("pack", p.Id, $"Download {p.Title} (about {mb} MB, {p.License}{credit})", mb, false)));
+                string download = $"Download {p.Title} (about {mb} MB, {p.LicenseLabel}{credit})";
+                items.Add(new Item("note", "sound pack: " + p.Title, $"not installed. {p.Description}", string.Empty, new Fix("pack", p.Id, download, mb, false)));
             }
         }
 

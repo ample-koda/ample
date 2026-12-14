@@ -69,9 +69,7 @@ public sealed class EmbeddedSequenceTests
 
     private static string FindRoot()
     {
-        string? dir = AppContext.BaseDirectory;
-        while (dir is not null && !File.Exists(Path.Combine(dir, "spec-tests", "embedded-seq", "cases.json"))) dir = Path.GetDirectoryName(dir);
-        return dir ?? throw new InvalidOperationException("spec-tests not found");
+        return global::Ample.Testing.RepoRoot.Folder;
     }
 
     // the cases of spec-tests/embedded-seq/cases.json were made by the web module: the same text must come out here (a parity test against the web output)
@@ -173,7 +171,7 @@ public sealed class EmbeddedSequenceTests
         Directory.CreateDirectory(away);
         try
         {
-            if (!Ample.Audio.IO.Junction.TryCreate(Path.Combine(root, "sequences"), away)) return;   // no junction possible here: nothing to check
+            TestLinks.Folder(Path.Combine(root, "sequences"), away);   // a junction on Windows, a symbolic link elsewhere (#2523)
             Assert.Null(EmbeddedSequence.WriteNewFile(root, "sequences/a.ampleseq", Seq, out string? error));
             Assert.NotNull(error);
             Assert.Empty(Directory.GetFileSystemEntries(away));

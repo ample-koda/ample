@@ -133,7 +133,8 @@ internal sealed class BlockCardPeer(BlockGraphView board, BoardPeer container, s
     protected override string GetHelpTextCore() => string.Empty;
 
     /// <inheritdoc/>
-    protected override string GetItemStatusCore() => IsSelected ? "chosen" : string.Empty;
+    protected override string GetItemStatusCore() =>   // "chosen", and the card's meter while the block runs live (F5.1)
+        board.CardMeterStatus?.Invoke(name) is { Length: > 0 } meter ? (IsSelected ? "chosen; " : string.Empty) + meter : IsSelected ? "chosen" : string.Empty;
 
     /// <inheritdoc/>
     protected override string GetItemTypeCore() => "block";

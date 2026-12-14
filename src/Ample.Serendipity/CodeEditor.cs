@@ -527,28 +527,31 @@ public sealed partial class CodeEditor : ContentControl
     internal sealed class CommentStates
     {
         private readonly List<AmpleToken> scratch = new();
-        private bool[] starts = { false, false };
+        private int[] starts = { 0, 0 };   // per line: bit 0 = starts in a block comment, the rest = the open parentheses of a call that goes on
 
         /// <summary>The lines tokenized so far (for the tests: an edit tokenizes from its line until the state is the old one again).</summary>
         internal long LinesTokenized { get; private set; }
 
         /// <summary>Whether the 1-based line starts inside a block comment.</summary>
-        public bool StartsInComment(int lineNumber) => lineNumber >= 1 && lineNumber < starts.Length && starts[lineNumber];
+        public bool StartsInComment(int lineNumber) => lineNumber >= 1 && lineNumber < starts.Length && (starts[lineNumber] & 1) != 0;
+
+        /// <summary>The number of parentheses still open where the 1-based line starts (a call that goes over several lines).</summary>
+        public int StartDepth(int lineNumber) => lineNumber >= 1 && lineNumber < starts.Length ? starts[lineNumber] >> 1 : 0;
 
         /// <summary>Recomputes the states of the whole document; returns true when a line may need new colours.</summary>
         public bool Recompute(TextDocument document)
         {
-            var next = new bool[document.LineCount + 1];
-            bool inComment = false;
+            var next = new int[document.LineCount + 1];
+            int state = 0;
             bool any = false;
             foreach (DocumentLine line in document.Lines)
             {
-                next[line.LineNumber] = inComment;
-                any |= inComment;
-                inComment = Tokenize(document, line, inComment);
+                next[line.LineNumber] = state;
+                any |= state != 0;
+                state = Tokenize(document, line, state);
             }
 
-            bool hadAny = starts.Any(s => s);
+            bool hadAny = starts.Any(s => s != 0);
             bool changed = (any || hadAny) && !next.AsSpan().SequenceEqual(starts);
             starts = next;
             return changed;
@@ -564,22 +567,22 @@ public sealed partial class CodeEditor : ContentControl
             int inserted = Newlines(change.InsertedText), removed = Newlines(change.RemovedText), delta = inserted - removed;
             if (starts.Length - 1 + delta != document.LineCount || change.Offset > document.TextLength) return Recompute(document);
             int first = document.GetLineByOffset(change.Offset).LineNumber, lastChanged = first + inserted;
-            bool[] old = starts;
-            var next = new bool[document.LineCount + 1];
+            int[] old = starts;
+            var next = new int[document.LineCount + 1];
             Array.Copy(old, next, first + 1);
             bool changed = false;
             DocumentLine? line = document.GetLineByNumber(first);
-            bool inComment = next[first];
+            int state = next[first];
             while (line is not null)
             {
-                inComment = Tokenize(document, line, inComment);
+                state = Tokenize(document, line, state);
                 int below = line.LineNumber + 1;
                 if (below > document.LineCount) break;
-                next[below] = inComment;
+                next[below] = state;
                 if (below > lastChanged)
                 {
-                    bool before = old[below - delta];
-                    if (before == inComment)
+                    int before = old[below - delta];
+                    if (before == state)
                     {
                         Array.Copy(old, below - delta, next, below, old.Length - (below - delta));   // from here on every line is as before, moved by the change
                         break;
@@ -595,10 +598,11 @@ public sealed partial class CodeEditor : ContentControl
             return changed;
         }
 
-        private bool Tokenize(TextDocument document, DocumentLine line, bool inComment)
+        private int Tokenize(TextDocument document, DocumentLine line, int state)
         {
             LinesTokenized++;
-            return AmpleSyntax.TokenizeLine(document.GetText(line), inComment, scratch);
+            bool inComment = AmpleSyntax.TokenizeLine(document.GetText(line), (state & 1) != 0, scratch, state >> 1, out int depth);
+            return (depth << 1) | (inComment ? 1 : 0);
         }
 
         private static int Newlines(ITextSource? text)
@@ -625,6 +629,9 @@ public sealed partial class CodeEditor : ContentControl
         private static readonly Brush KeywordBrush = Frozen(0x56, 0x9C, 0xD6);
         private static readonly Brush PunctuationBrush = Frozen(0xD4, 0xD4, 0xD4);
         private static readonly Brush ParameterBrush = Frozen(0x9C, 0xDC, 0xFE);
+        private static readonly Brush FunctionBrush = Frozen(0xDC, 0xDC, 0xAA);   // VS dark: a function; new in this palette
+        private static readonly Brush UserFunctionBrush = Frozen(0xD7, 0xBA, 0x7D);   // a helper of the song: a darker gold of the same family
+        private static readonly Brush OperatorBrush = Frozen(0xC5, 0x86, 0xC0);   // VS dark: control flow; the pipe and the ranges
 
         private readonly CommentStates states;
         private readonly List<AmpleToken> tokens = new();
@@ -642,17 +649,20 @@ public sealed partial class CodeEditor : ContentControl
             if (line.Length == 0) return;
             string text = CurrentContext.Document.GetText(line);
             if (language() == TextLanguage.Lyrics) TextLanguages.TokenizeLyricsLine(text, tokens);   // V3: a lyrics file colours its tags only
-            else AmpleSyntax.TokenizeLine(text, states.StartsInComment(line.LineNumber), tokens);
+            else AmpleSyntax.TokenizeLine(text, states.StartsInComment(line.LineNumber), tokens, states.StartDepth(line.LineNumber), out _);
             foreach (AmpleToken token in tokens)
             {
                 Brush? brush = token.Kind switch
                 {
                     AmpleTokenKind.Comment => CommentBrush,
                     AmpleTokenKind.String => StringBrush,
-                    AmpleTokenKind.Number => NumberBrush,
+                    AmpleTokenKind.Number or AmpleTokenKind.Variable => NumberBrush,   // the web editor gives numbers and variables the same colour
                     AmpleTokenKind.Keyword => KeywordBrush,
                     AmpleTokenKind.BlockType => TypeBrush,
-                    AmpleTokenKind.Parameter => ParameterBrush,
+                    AmpleTokenKind.Parameter or AmpleTokenKind.Property => ParameterBrush,
+                    AmpleTokenKind.Function => FunctionBrush,
+                    AmpleTokenKind.UserFunction => UserFunctionBrush,
+                    AmpleTokenKind.Operator => OperatorBrush,
                     AmpleTokenKind.Brace or AmpleTokenKind.Arrow => PunctuationBrush,
                     _ => null,
                 };

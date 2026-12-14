@@ -1,4 +1,3 @@
-using System.IO;
 using Ample.Docs;
 using Ample.Language;
 
@@ -14,9 +13,7 @@ public sealed class BoardPolishTests
 
     private static SpecData LoadSpec()
     {
-        string? dir = AppContext.BaseDirectory;
-        while (dir is not null && !Directory.Exists(Path.Combine(dir, "spec"))) dir = Path.GetDirectoryName(dir);
-        return SpecRoot.At(dir ?? throw new DirectoryNotFoundException("spec")).LoadSpecData();
+        return SpecRoot.At(global::Ample.Testing.RepoRoot.Folder).LoadSpecData();
     }
 
     private const string Song = """

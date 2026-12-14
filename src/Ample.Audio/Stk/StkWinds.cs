@@ -78,6 +78,16 @@ internal sealed class StkAdsr
         }
     }
 
+    /// <summary>Goes back to the sustain level from wherever the envelope is (a legato note: the breath goes on).</summary>
+    /// <summary>Gets the sustain level.</summary>
+    public double SustainLevel => sustainLevel;
+
+    public void Hold()
+    {
+        target = sustainLevel;
+        state = Value < sustainLevel ? Attack : Decay;
+    }
+
     public void SetTarget(double value)
     {
         if (value < 0.0) return;
@@ -328,7 +338,7 @@ internal static class StkTables
 }
 
 /// <summary>Flute: a jet (JetTable) driving a bore, after Cook.</summary>
-internal sealed class StkFlute : IStkInstrument, IStkBreath
+internal sealed class StkFlute : IStkInstrument, IStkBreath, IStkTuned
 {
     private readonly int sampleRate;
     private readonly StkRandom random;
@@ -337,7 +347,14 @@ internal sealed class StkFlute : IStkInstrument, IStkBreath
     private readonly StkPoleZero dcBlock = new();
     private readonly StkAdsr adsr;
     private readonly StkSineWave vibrato;
-    private double maxPressure, jetReflection, endReflection, outputGain, jetRatio, boreDelayValue;
+    private double maxPressure, jetReflection, endReflection, outputGain, jetRatio, boreDelayValue, jetBase, boreNow, jetNow, boreTo, jetTo, boreStep, jetStep;
+    private int glideLeft, noiseAge, speakAge, primeAge, primeLength;
+    private double primePeriod = 1.0;
+
+    // the factor on the reflections now: it moves to ReleaseDamp after a note-off and back to 1 at a note-on by 0.005 of the way per sample (about 5 ms),
+    // so that a note-off one sample before the next note-on (rounded note ends) does not put a step into the loop
+    private double dampNow = 1.0;
+    private bool released;
 
     public StkFlute(int sampleRate, StkRandom random, double lowestFrequency = 8.0)
     {
@@ -363,9 +380,9 @@ internal sealed class StkFlute : IStkInstrument, IStkBreath
         SetFrequency(220.0);
     }
 
-    public double NoiseGain { get; private set; }
+    public double NoiseGain { get; set; }
 
-    public double VibratoGain { get; private set; }
+    public double VibratoGain { get; set; }
 
     public double JetRatio => jetRatio;
 
@@ -377,20 +394,125 @@ internal sealed class StkFlute : IStkInstrument, IStkBreath
         dcBlock.Clear();
     }
 
+    /// <inheritdoc/>
+    public bool Exact { get; set; }
+
     public void SetFrequency(double frequency)
     {
-        double lastFrequency = frequency * 0.66666;
-        double delay = (sampleRate / lastFrequency) - filter.PhaseDelay(lastFrequency, sampleRate) - 1.0;
+        frequency *= TuneOf(frequency);
+
+        // STK's lengths; the jet keeps its length in exact too (a longer jet brings the low notes near the third harmonic)
+        double legacy = (sampleRate / (frequency * 0.66666)) - filter.PhaseDelay(frequency * 0.66666, sampleRate) - 1.0;
+
+        // exact: the jet pulls the note up, the bore is made longer by a measured ratio and part of a sample (StkTuning)
+        double lastFrequency = frequency * 0.66666 * StkTuning.FluteRatio;
+        double delay = Exact
+            ? (sampleRate / lastFrequency) - filter.PhaseDelay(lastFrequency, sampleRate) - 1.0 + (StkTuning.FluteSamples * sampleRate / 44100.0)
+            : legacy;
+        if (ChuckLoop)
+        {
+            // ChucK's flute (STK 4): the bore is the period of the jet's frequency less two samples, no filter delay taken off
+            legacy = (sampleRate / (frequency * 0.66666)) - 2.0;
+            delay = legacy;
+        }
+
         boreDelayValue = delay;
-        boreDelay.SetDelay(delay);
-        jetDelay.SetDelay(delay * jetRatio);
+        jetBase = legacy;
+        if (GlideSamples > 0 && adsr.Value > 0.0)
+        {
+            // glide: bore and jet move to their new lengths in equal steps, one per sample
+            boreTo = delay;
+            jetTo = legacy * jetRatio;
+            boreStep = (boreTo - boreNow) / GlideSamples;
+            jetStep = (jetTo - jetNow) / GlideSamples;
+            glideLeft = GlideSamples;
+            return;
+        }
+
+        glideLeft = 0;
+        boreNow = delay;
+        jetNow = legacy * jetRatio;
+        boreDelay.SetDelay(boreNow);
+        jetDelay.SetDelay(jetNow);
+    }
+
+    /// <summary>Gets or sets a preset's own tuning: pairs of a note's frequency in Hz and its correction in cents, rising, interpolated in Hz (null: none).</summary>
+    public double[]? TuneTable { get; set; }
+
+    /// <summary>Gets or sets the attack of a note that blows from the start, in samples (0: STK's, from the velocity).</summary>
+    public int AttackSamples { get; set; }
+
+    /// <summary>Gets or sets how long the breath noise waits at the start of a note, in samples; it then comes up over as many samples (0: at once).</summary>
+    public int NoiseDelaySamples { get; set; }
+
+    /// <summary>Gets or sets how long the breath noise of a note that blows from the start lasts: it fades out over this many samples (0: it stays).</summary>
+    public int NoiseFadeSamples { get; set; }
+
+    /// <summary>Gets or sets the jet reflection at the start of a note that blows from silence (with <see cref="SpeakSamples"/>; 0 samples: none).
+    /// It goes back to the set value over that many samples, so that a setting with a weak jet speaks at once instead of after half a second.</summary>
+    public double SpeakReflection { get; set; }
+
+    /// <summary>Gets or sets over how many samples the jet reflection goes from <see cref="SpeakReflection"/> back to its value (0: none).</summary>
+    public int SpeakSamples { get; set; }
+
+    /// <summary>Gets or sets whether a note from silence blows straight to the sustain level over <see cref="AttackSamples"/>, instead of to full
+    /// pressure first and then down (STK's envelope: with a low sustain a burst of several times the breath, off the note's pitch).</summary>
+    public bool BlowToSustain { get; set; }
+
+    /// <summary>Gets or sets the level of a triangle wave at the note's period fed into the bore at a note from silence, over two bore lengths and
+    /// faded in and out (0: none), so that a weak setting starts at once and the same way after any rest.</summary>
+    public double PrimeLevel { get; set; }
+
+    /// <summary>Gets or sets the factor on both reflections after a note-off (1: none), so that a bore that rings on by itself dies away.</summary>
+    public double ReleaseDamp { get; set; } = 1.0;
+
+    /// <summary>Gets or sets a factor on the output (a preset's level; 1: none).</summary>
+    public double OutputTrim { get; set; } = 1.0;
+
+    /// <summary>Gets or sets ChucK's loop (STK 4, the flute of ChucK's flute.ck): the bore is sr / f - 2 and the DC blocker sits on the reflection
+    /// instead of after the jet.</summary>
+    public bool ChuckLoop { get; set; }
+
+    /// <summary>Gets or sets legato: a note that starts while the breath is still on only changes the length of the bore.</summary>
+    public bool Legato { get; set; }
+
+    /// <summary>Gets or sets the glide in samples: the bore takes that long to reach the length of a new note while the breath is on (0: at once).</summary>
+    public int GlideSamples { get; set; }
+
+    // the ratio the preset's table gives a frequency: the cents of the two nearest points, interpolated in Hz, held at both ends
+    private double TuneOf(double frequency)
+    {
+        if (TuneTable is not { Length: >= 2 } t) return 1.0;
+        double cents = t[1];
+        if (frequency >= t[^2]) cents = t[^1];
+        else
+        {
+            for (int i = 0; i + 2 < t.Length; i += 2)
+            {
+                if (frequency >= t[i] && frequency < t[i + 2]) cents = t[i + 1] + ((t[i + 3] - t[i + 1]) * (frequency - t[i]) / (t[i + 2] - t[i]));
+            }
+        }
+
+        return StkMath.Pow(2.0, cents / 1200.0);
     }
 
     public void SetJetDelay(double ratio)
     {
         jetRatio = ratio;
-        jetDelay.SetDelay(boreDelayValue * ratio);
+        jetNow = jetBase * ratio;
+        jetTo = jetNow;
+        jetStep = 0.0;
+        jetDelay.SetDelay(jetNow);
     }
+
+    /// <summary>The part of the bore's wave that goes back into the jet (STK 0.5).</summary>
+    public void SetJetReflection(double coefficient) => jetReflection = coefficient;
+
+    /// <summary>The part of the bore's wave that the open end sends back (STK 0.5).</summary>
+    public void SetEndReflection(double coefficient) => endReflection = coefficient;
+
+    /// <summary>The breath level after the attack (STK 0.8); decay and release times stay 10 ms, as ChucK's pressure control sets them.</summary>
+    public void SetBreathSustain(double level) => adsr.SetAllTimes(0.005, 0.01, level, 0.010);
 
     public void StartBlowing(double amplitude, double rate)
     {
@@ -414,11 +536,36 @@ internal sealed class StkFlute : IStkInstrument, IStkBreath
     public void NoteOn(double frequency, double amplitude)
     {
         SetFrequency(frequency);
-        StartBlowing(1.1 + (amplitude * 0.20), amplitude * 0.02);
+        released = false;
+        if (Legato && adsr.Value > 0.0)
+        {
+            adsr.Hold();
+            return;
+        }
+
+        noiseAge = 0;
+        speakAge = 0;
+        if (PrimeLevel > 0.0)
+        {
+            primePeriod = sampleRate / frequency;
+            primeLength = (int)Math.Ceiling(2.0 * boreDelayValue);
+            primeAge = 0;
+        }
+        StartBlowing(1.1 + (amplitude * 0.20), AttackSamples > 0 ? 1.0 / AttackSamples : amplitude * 0.02);
+        if (BlowToSustain && AttackSamples > 0)
+        {
+            adsr.Hold();
+            adsr.SetAttackRate(adsr.SustainLevel / AttackSamples);
+        }
+
         outputGain = amplitude + 0.001;
     }
 
-    public void NoteOff(double amplitude) => StopBlowing(amplitude * 0.02);
+    public void NoteOff(double amplitude)
+    {
+        released = true;
+        StopBlowing(amplitude * 0.02);
+    }
 
     public void ControlChange(int number, double value)
     {
@@ -436,19 +583,56 @@ internal sealed class StkFlute : IStkInstrument, IStkBreath
 
     public double Tick()
     {
+        if (glideLeft > 0)
+        {
+            glideLeft--;
+            boreNow = glideLeft == 0 ? boreTo : boreNow + boreStep;
+            jetNow = glideLeft == 0 ? jetTo : jetNow + jetStep;
+            boreDelay.SetDelay(boreNow);
+            jetDelay.SetDelay(jetNow);
+        }
+
+        double noiseWeight = 1.0;
+        if (NoiseDelaySamples > 0 || NoiseFadeSamples > 0)
+        {
+            if (NoiseDelaySamples > 0) noiseWeight = Math.Clamp((noiseAge - NoiseDelaySamples) / (double)NoiseDelaySamples, 0.0, 1.0);
+            if (NoiseFadeSamples > 0) noiseWeight *= Math.Max(0.0, 1.0 - (noiseAge / (double)NoiseFadeSamples));
+            if (noiseAge < Math.Max(2 * NoiseDelaySamples, NoiseFadeSamples)) noiseAge++;
+        }
+
         double breathPressure = maxPressure * adsr.Tick();
-        breathPressure += breathPressure * ((NoiseGain * random.Noise()) + (VibratoGain * vibrato.Tick()));
+        breathPressure += breathPressure * ((NoiseGain * noiseWeight * random.Noise()) + (VibratoGain * vibrato.Tick()));
         double temp = -filter.Tick(boreDelay.Last);
-        double pressureDiff = breathPressure - (jetReflection * temp);
+        if (ChuckLoop) temp = dcBlock.Tick(temp);
+        dampNow += ((released ? ReleaseDamp : 1.0) - dampNow) * 0.005;
+        double damp = dampNow;
+        double reflection = jetReflection;
+        if (speakAge < SpeakSamples)
+        {
+            reflection += (SpeakReflection - jetReflection) * (1.0 - (speakAge / (double)SpeakSamples));
+            speakAge++;
+        }
+
+        double pressureDiff = breathPressure - (reflection * damp * temp);
         pressureDiff = jetDelay.Tick(pressureDiff);
-        pressureDiff = dcBlock.Tick(StkTables.Jet(pressureDiff)) + (endReflection * temp);
+        pressureDiff = (ChuckLoop ? StkTables.Jet(pressureDiff) : dcBlock.Tick(StkTables.Jet(pressureDiff))) + (endReflection * damp * temp);
+        if (primeAge < primeLength)
+        {
+            // the priming wave goes into the bore over two bore lengths, faded in and out (a triangle window), so nothing jumps
+            double phase = primeAge / primePeriod;
+            phase -= Math.Floor(phase);
+            double window = 1.0 - Math.Abs((2.0 * primeAge / primeLength) - 1.0);
+            pressureDiff += PrimeLevel * window * (phase < 0.5 ? (4.0 * phase) - 1.0 : 3.0 - (4.0 * phase));
+            primeAge++;
+        }
+
         double y = 0.3 * boreDelay.Tick(pressureDiff);
-        return y * outputGain;
+        return y * outputGain * OutputTrim;
     }
 }
 
 /// <summary>Saxofony: a reed on a conical bore of two delay lines, after Scavone.</summary>
-internal sealed class StkSaxofony : IStkInstrument, IStkBreath
+internal sealed class StkSaxofony : IStkInstrument, IStkBreath, IStkTuned
 {
     private readonly int sampleRate;
     private readonly StkRandom random;
@@ -489,9 +673,13 @@ internal sealed class StkSaxofony : IStkInstrument, IStkBreath
 
     public double Position => position;
 
+    /// <inheritdoc/>
+    public bool Exact { get; set; }
+
     public void SetFrequency(double frequency)
     {
-        double delay = (sampleRate / frequency) - filter.PhaseDelay(frequency, sampleRate) - 1.0;
+        // exact: both delay lines are read one sample late (STK takes off one) (StkTuning)
+        double delay = (sampleRate / frequency) - filter.PhaseDelay(frequency, sampleRate) - (Exact ? 2.0 : 1.0);
         delay0Value = (1.0 - position) * delay;
         delay1Value = position * delay;
         delay0.SetDelay(delay0Value);
@@ -951,7 +1139,7 @@ internal sealed class StkBlowBotl : IStkInstrument, IStkBreath
 }
 
 /// <summary>BlowHole: a clarinet with a tonehole and a register vent, after Scavone and Cook.</summary>
-internal sealed class StkBlowHole : IStkInstrument, IStkBreath
+internal sealed class StkBlowHole : IStkInstrument, IStkBreath, IStkTuned
 {
     private readonly int sampleRate;
     private readonly StkRandom random;
@@ -1017,10 +1205,16 @@ internal sealed class StkBlowHole : IStkInstrument, IStkBreath
 
     public double ToneholeCoefficient => tonehole.B0;
 
+    /// <inheritdoc/>
+    public bool Exact { get; set; }
+
     public void SetFrequency(double frequency)
     {
         double delay = (sampleRate / frequency * 0.5) - 3.5;
         delay -= delay0Value + delay2Value;
+
+        // exact: the open tonehole (the default) shortens the period by a measured number of samples (StkTuning)
+        if (Exact) delay += 0.5 * StkTuning.BlowHoleOpen * sampleRate / 44100.0;
         delay1.SetDelay(delay);
     }
 

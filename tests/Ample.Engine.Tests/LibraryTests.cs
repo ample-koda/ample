@@ -54,11 +54,7 @@ public sealed class LibraryTests
 
         private static SpecData Load()
         {
-            string root = AppContext.BaseDirectory;
-            while (!Directory.Exists(Path.Combine(root, "spec")))
-            {
-                root = Path.GetDirectoryName(root)!;
-            }
+            string root = global::Ample.Testing.RepoRoot.Folder;
 
             string spec = Path.Combine(root, "spec");
             return SpecData.FromFiles(Directory.GetFiles(spec, "*.json", SearchOption.AllDirectories).ToDictionary(f => Path.GetRelativePath(spec, f).Replace('\\', '/'), File.ReadAllText));

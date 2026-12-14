@@ -92,6 +92,7 @@ public sealed class PulseProject : IFuseProject
     public Func<string, BuildRun?>? OpenRun { get; set; }
 
     private readonly List<LaterBranch> laters = [];
+    private readonly Dictionary<string, string> measuredBy = new(StringComparer.Ordinal);   // a block whose take another block measures -> that block
     private readonly List<List<Stream>> streams = [];
     private static readonly AsyncLocal<string?> Remaking = new();
     private static readonly SemaphoreSlim Making = new(Math.Max(1, Environment.ProcessorCount - 2));   // half the cores left 64 branches waiting after 30 s
@@ -120,6 +121,45 @@ public sealed class PulseProject : IFuseProject
             lock (gate) streams.Add(mine);
             return mine;
         }
+    }
+
+    /// <summary>Gets the run Pulse is in now: a <see cref="Cancel"/> ends it, and a branch made for it must not come into the next one.</summary>
+    internal CancellationToken Run
+    {
+        get
+        {
+            lock (gate) return cancelled.Token;
+        }
+    }
+
+    /// <summary>
+    /// Lets a branch of the first tree that was made late come in (<see cref="HandOver"/>) and keeps its streams. When its run was cancelled meanwhile (Stop,
+    /// another song), the branch is retired and its streams are closed: nothing of it reaches the next run (its state, its streams).
+    /// </summary>
+    /// <param name="source">The block at the bottom of the branch.</param>
+    /// <param name="swap">Where it comes in.</param>
+    /// <param name="made">The branch.</param>
+    /// <param name="opened">The streams it opened.</param>
+    /// <param name="run">The run it was made for (<see cref="Run"/> when its making started).</param>
+    internal void HandOverLate(string source, SwapInput swap, FuseChainVoice made, List<Stream> opened, CancellationToken run)
+    {
+        ArgumentNullException.ThrowIfNull(made);
+        ArgumentNullException.ThrowIfNull(opened);
+        bool gone;
+        lock (gate)
+        {
+            gone = run.IsCancellationRequested;
+            if (!gone) streams.Add(opened);
+        }
+
+        if (gone)
+        {
+            made.RetireAll();
+            foreach (Stream st in opened) st.Dispose();
+            return;
+        }
+
+        HandOver(source, swap, made, run);
     }
 
     /// <summary>Keeps the streams of a branch made late until Pulse ends.</summary>
@@ -218,52 +258,134 @@ public sealed class PulseProject : IFuseProject
         }
     }
 
-    // what the tree waited for may be there now: every waiting branch is made again off the audio thread, and the ones whose source is there come in
-    private void TryLaters(Func<string, bool> concerns)
+    // what the tree waited for may be there now: every waiting branch is made again off the audio thread, and the ones whose source is there come in.
+    // E1 (#2550): a branch is claimed (Busy) in the same lock that picks it, so two landings at once never make and hand over one branch twice.
+    // E2 (#2551): a remake that a Cancel overtakes stops (before it waits for a turn, before it is made, before it comes in) and retires what it made.
+    internal void TryLaters(Func<string, bool> concerns)
     {
         LaterBranch[] waiting;
-        lock (gate) waiting = [.. laters.Where(l => !l.Busy && (l.Waits is not { Count: > 0 } w || w.Any(concerns)))];
+        CancellationToken stop;
+        lock (gate)
+        {
+            waiting = [.. laters.Where(l => !l.Busy && (l.Waits is not { Count: > 0 } w || w.Any(concerns)))];
+            foreach (LaterBranch later in waiting) later.Busy = true;
+            stop = cancelled.Token;
+        }
+
         Interlocked.Add(ref retried, waiting.Length);
         foreach (LaterBranch later in waiting)
         {
-            later.Busy = true;
-            _ = Task.Run(async () =>
+            Task remake = RunAside(() => RemakeAsync(later, stop), later.Source);
+            lock (gate)
             {
-                Remaking.Value = later.Source;
-                HashSet<string> still = new(StringComparer.Ordinal);
-                RemadeWaits.Value = still;
-                FuseChainVoice? made = null;
-                await Making.WaitAsync().ConfigureAwait(false);   // a few at a time, in the order they were asked for: the audio and the rings come first
-                try
-                {
-                    made = await later.Make().ConfigureAwait(false);
-                }
-#pragma warning disable CA1031 // a branch that cannot be made again keeps playing what it plays
-                catch (Exception ex)
-#pragma warning restore CA1031
-                {
-                    LastError = later.Source + ": " + ex.GetType().Name + ": " + ex.Message;
-                }
-                finally
-                {
-                    Making.Release();
-                }
-
-                bool stillWaits;
-                lock (gate) stillWaits = made is null || (states.TryGetValue(later.Source, out PulseTake take) && take != PulseTake.Ready);
-                if (stillWaits)
-                {
-                    made?.RetireAll();
-                    lock (still) later.Waits = still.Count > 0 ? [.. still] : null;   // what it waits for now (its notes came, its take did not)
-                    later.Busy = false;
-                    return;
-                }
-
-                lock (gate) laters.Remove(later);
-                HandOver(later.Source, later.Swap, made!);
-            });
+                remakes.RemoveAll(t => t.IsCompleted);
+                remakes.Add(remake);
+            }
         }
     }
+
+    private async Task RemakeAsync(LaterBranch later, CancellationToken stop)
+    {
+        Remaking.Value = later.Source;
+        HashSet<string> still = new(StringComparer.Ordinal);
+        RemadeWaits.Value = still;
+        FuseChainVoice? made = null;
+        try
+        {
+            await Turns.WaitAsync(stop).ConfigureAwait(false);   // a few at a time, in the order they were asked for: the audio and the rings come first
+        }
+        catch (OperationCanceledException)
+        {
+            return;   // cancelled while it waited for a turn: never made
+        }
+
+        try
+        {
+            if (!stop.IsCancellationRequested) made = await later.Make().ConfigureAwait(false);
+        }
+#pragma warning disable CA1031 // a branch that cannot be made again keeps playing what it plays
+        catch (Exception ex)
+#pragma warning restore CA1031
+        {
+            LastError = later.Source + ": " + ex.GetType().Name + ": " + ex.Message;
+        }
+        finally
+        {
+            Turns.Release();
+        }
+
+        bool stillWaits, gone;
+        lock (gate)
+        {
+            gone = stop.IsCancellationRequested;   // Cancel takes the gate too: a remake is handed over before it, or not at all
+            stillWaits = !gone && (made is null || (states.TryGetValue(later.Source, out PulseTake take) && take != PulseTake.Ready));
+            if (gone)
+            {
+                // the project let go of it (Stop, another song): nothing comes in
+            }
+            else if (stillWaits)
+            {
+                HashSet<string> now;
+                lock (still) now = [.. still];
+                later.Waits = now.Count > 0 ? now : null;   // what it waits for now (its notes came, its take did not)
+                later.Busy = false;
+            }
+            else
+            {
+                laters.Remove(later);
+            }
+        }
+
+        if (gone || stillWaits)
+        {
+            made?.RetireAll();
+            return;
+        }
+
+        HandOver(later.Source, later.Swap, made!, stop);
+    }
+
+    /// <summary>Gets the remakes of waiting branches that run now (tests: what they wait for instead of a sleep). A hand-over's wait for its bar line is not one.</summary>
+    /// <returns>A task that ends when every remake started so far has ended.</returns>
+    internal Task RemakesDone()
+    {
+        lock (gate) return Task.WhenAll([.. remakes]);
+    }
+
+    /// <summary>Gets or sets the turns a remake waits for (tests: their own; the default is shared by every project, a few branches at a time).</summary>
+    internal SemaphoreSlim Turns { get; set; } = Making;
+
+    /// <summary>
+    /// Runs work of Pulse on a pool thread, never bare (review rule 3): a failure is written to <see cref="LastError"/> (the status line shows it) and to the
+    /// trace, and the task never faults.
+    /// </summary>
+    /// <param name="work">The work.</param>
+    /// <param name="what">What the work is: the start of the error text.</param>
+    /// <returns>The task, done when the work is done or failed.</returns>
+    internal Task RunAside(Func<Task> work, string what)
+    {
+        Task run = Task.Run(async () =>
+        {
+            try
+            {
+                await work().ConfigureAwait(false);
+            }
+#pragma warning disable CA1031 // a failure of the background work is noted, the project goes on
+            catch (Exception ex)
+#pragma warning restore CA1031
+            {
+                LastError = what + ": " + ex.GetType().Name + ": " + ex.Message;
+                System.Diagnostics.Trace.WriteLine("Pulse " + LastError);
+            }
+        });
+        return run;
+    }
+
+    private readonly List<Task> remakes = [];
+    private CancellationTokenSource cancelled = new();
+
+    /// <summary>Gets or sets one step of the wait of a hand-over for its bar line (tests: a fake clock). The default waits 50 ms.</summary>
+    internal Func<Task> HandOverTick { get; set; } = () => Task.Delay(50);
 
     /// <summary>
     /// Lets a branch that is ready come in on its own at the next bar line (<see cref="NextLine"/>); the branch it replaces is retired once the line
@@ -272,11 +394,13 @@ public sealed class PulseProject : IFuseProject
     /// <param name="source">The block at the bottom of the branch.</param>
     /// <param name="swap">Where it comes in.</param>
     /// <param name="made">The branch.</param>
-    public void HandOver(string source, SwapInput swap, FuseChainVoice made)
+    /// <param name="run">The run it was made for: after a <see cref="Cancel"/> its state is not written into the next run, and nobody is told it came in.</param>
+    public void HandOver(string source, SwapInput swap, FuseChainVoice made, CancellationToken run = default)
     {
         ArgumentNullException.ThrowIfNull(swap);
         ArgumentNullException.ThrowIfNull(made);
         FuseChainVoice old = swap.Current;
+        if (swap.TakeBack() is { } replaced && !ReferenceEquals(replaced, made)) replaced.RetireAll();   // E1: a branch that waited to come in and is replaced is never heard
         if (old.MonoOut != made.MonoOut) Interlocked.Increment(ref monoChanged);   // the tree above was made with the stand-in's channels
         for (int tries = 0; tries < 8; tries++)
         {
@@ -287,13 +411,22 @@ public sealed class PulseProject : IFuseProject
                 continue;
             }
 
-            lock (gate) states[source] = PulseTake.Ready;
-            _ = Task.Run(async () =>
+            Interlocked.MemoryBarrier();   // the branch is set before Retired is read; RetireAll sets Retired before it reads the branch
+            if (swap.Retired && ReferenceEquals(swap.TakeBack(), made))
             {
-                for (int wait = 0; wait < 1200 && swap.Frame <= at; wait++) await Task.Delay(50).ConfigureAwait(false);
-                if (ReferenceEquals(swap.Current, made)) made.Heard?.Invoke();   // not when it was taken back (H7)
-                old.RetireAll();
-            });
+                made.RetireAll();   // the tree went while the branch was set: nobody would ever retire it
+                return;
+            }
+
+            bool gone;
+            lock (gate)
+            {
+                gone = run.IsCancellationRequested;
+                if (!gone) states[source] = PulseTake.Ready;
+            }
+
+            RunAside(() => RetireAfterLineAsync(swap, old, made, at), "hand-over " + source);   // also after a Cancel: the tree may play on until a new one takes over
+            if (gone) return;
             try
             {
                 CameIn?.Invoke(source);
@@ -309,6 +442,16 @@ public sealed class PulseProject : IFuseProject
         }
 
         made.RetireAll();
+    }
+
+    // E2 (#2551): the branch it replaced is retired once the line went by, however long the song was paused: never while it is still heard. A Cancel
+    // does not end the wait (the tree may play on until a new one takes over); the tree going (SwapInput.RetireAll: Stop, another song) does. The old
+    // branch is retired whenever it is no longer the one the swap plays, also when the tree went after the line: the swap no longer holds it then.
+    private async Task RetireAfterLineAsync(SwapInput swap, FuseChainVoice old, FuseChainVoice made, long at)
+    {
+        while (swap.Frame <= at && !swap.Retired) await HandOverTick().ConfigureAwait(false);
+        if (!swap.Retired && ReferenceEquals(swap.Current, made)) made.Heard?.Invoke();   // not when it was taken back (H7)
+        if (!ReferenceEquals(swap.Current, old)) old.RetireAll();
     }
 
     private sealed class LaterBranch(string source, SwapInput swap, Func<Task<FuseChainVoice?>> make)
@@ -378,6 +521,35 @@ public sealed class PulseProject : IFuseProject
     {
         lock (gate) states.Clear();
     }
+
+    /// <summary>
+    /// Says that the take of a block is asked for only so that another block can measure it (a normalize measures its input, Neural Eclipse): while it builds,
+    /// the count, the board and the hint name the measuring block, never the block under it, which plays live (a fade).
+    /// </summary>
+    /// <param name="block">The block whose take is measured.</param>
+    /// <param name="measurer">The block that measures it.</param>
+    public void MeasuredBy(string block, string measurer)
+    {
+        lock (gate) measuredBy[block] = measurer;
+    }
+
+    /// <summary>Gets the block that measures the take of a block, or null when its take is its own.</summary>
+    /// <param name="block">The block.</param>
+    /// <returns>The measuring block, or null.</returns>
+    public string? MeasurerOf(string block)
+    {
+        lock (gate) return measuredBy.GetValueOrDefault(block);
+    }
+
+    /// <summary>Gets the measuring blocks and the block whose take each one measures.</summary>
+    /// <returns>Measuring block -> measured block.</returns>
+    public IReadOnlyDictionary<string, string> Measurers()
+    {
+        lock (gate) return measuredBy.GroupBy(p => p.Value, StringComparer.Ordinal).ToDictionary(g => g.Key, g => g.First().Key, StringComparer.Ordinal);
+    }
+
+    // under the gate: the name a take's state is shown under
+    private string StateName(string block) => measuredBy.TryGetValue(block, out string? measurer) ? measurer : block;
 
     /// <summary>Marks a block whose branch plays silent until the tree is made again (it was not made in time) as RENDER.</summary>
     /// <param name="block">The block.</param>
@@ -637,7 +809,7 @@ public sealed class PulseProject : IFuseProject
             {
                 lastGood[key] = cached;
                 ready[key] = cached;
-                states[block] = PulseTake.Ready;
+                states[StateName(block)] = PulseTake.Ready;
             }
 
             run?.Note("info", $"Pulse: {block} plays from its take in the cache.", block);
@@ -651,7 +823,7 @@ public sealed class PulseProject : IFuseProject
         {
             bool before = lastGood.TryGetValue(key, out WaveSource? old);
             heard = before ? old! : new WaveSource(block, SilentPrefix + key);
-            states[block] = before ? PulseTake.Stale : PulseTake.Rendering;
+            states[StateName(block)] = before ? PulseTake.Stale : PulseTake.Rendering;
             if (!pending && !running.ContainsKey(key)) queue[key] = new Job(songPath, text, block, port, order);
         }
 
@@ -685,13 +857,22 @@ public sealed class PulseProject : IFuseProject
             open = [.. streams];
             streams.Clear();
             laters.Clear();
+            cancelled.Cancel();   // E2: the remakes it started stop (RemakeAsync)
+            cancelled = new CancellationTokenSource();
         }
 
-        _ = Task.Delay(500).ContinueWith(_ => { foreach (List<Stream> list in open) foreach (Stream st in list) st.Dispose(); }, TaskScheduler.Default);
+        RunAside(
+            async () =>
+            {
+                await Task.Delay(500).ConfigureAwait(false);   // the output thread may still read a stream for one buffer
+                foreach (List<Stream> list in open) foreach (Stream st in list) st.Dispose();
+            },
+            "close the streams of the cancelled builds");
         lock (gate)
         {
             queue.Clear();
             states.Clear();
+            measuredBy.Clear();
             foreach ((_, CancellationTokenSource stop) in running.Values) stop.Cancel();
         }
     }
@@ -811,7 +992,7 @@ public sealed class PulseProject : IFuseProject
         }
 
         int share = Math.Max(1, BackgroundParallelism / jobs);
-        _ = Task.Run(async () =>
+        RunAside(async () =>
         {
             WaveSource? built = null;
             try
@@ -837,14 +1018,14 @@ public sealed class PulseProject : IFuseProject
                 {
                     lastGood[key] = built!;
                     ready[key] = built!;
-                    states[job.Block] = PulseTake.Ready;
+                    states[StateName(job.Block)] = PulseTake.Ready;
                 }
             }
 
             stop.Dispose();
             Next();   // first: a listener that fails must not stop the queue (it did in a benchmark)
             if (mine) Tell(job.Block, w => w == "take:" + key);
-        });
+        }, job.Block);
         return true;
     }
 

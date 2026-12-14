@@ -3,7 +3,7 @@
 // AudioWorklet (physical-worklet.mjs) all play through PhysicalPlayer. No browser objects in here. @ample:physical
 import { StkRandom, Voicer, frequencyOf, numberOf, percentOf } from './stk-core.mjs';
 import { addPilot } from './stk-pilot.mjs';
-import { addGroup1 } from './stk-group1.mjs';
+import { addGroup1, FLUTE_PRESETS } from './stk-group1.mjs';
 import { addGroup2 } from './stk-group2.mjs';
 import { isAutomation } from '../automation-model.mjs';
 
@@ -20,7 +20,7 @@ export function knobsOf(text) {
   const pressure = text('pressure'), model = text('model');
   return {
     model: Object.hasOwn(MODELS, model) ? model : DEFAULT_MODEL,
-    voices: Math.trunc(Math.min(MAX_VOICES, Math.max(1, numberOf(text('voices'), 8)))),
+    voices: Math.trunc(Math.min(MAX_VOICES, Math.max(1, numberOf(text('voices'), model === 'flute' && Object.hasOwn(FLUTE_PRESETS, text('preset')) ? 1 : 8)))),
     release: percentOf(text, 'release', 50),
     pressure: pressure === '' || pressure === 'velocity' || isAutomation(pressure) ? null : percentOf(text, 'pressure', 85),
   };

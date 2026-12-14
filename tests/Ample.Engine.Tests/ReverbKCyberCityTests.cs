@@ -80,7 +80,8 @@ public sealed class ReverbKCyberCityTests
         return (yl, yr);
     }
 
-    // the numbers come from the plugin built with g++ 13 and a driver that feeds this signal as one block; web/lib/test holds the same numbers
+    // the numbers come from the plugin built with g++ 13 and a driver that feeds this signal as one block; web/lib/test holds the same numbers.
+    // Made again with tools/airwindows-reference/kcybercity-ref.cpp (README.md there)
     [Theory]
     [InlineData(44100, 0.5, 1.0, 0.5, "edc5d460ab003fbf")]
     [InlineData(48000, 0.3, 0.7, 0.8, "77c35eb984a4bc20")]

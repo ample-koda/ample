@@ -33,6 +33,14 @@ public sealed class RemoteFuseProject : IFuseProject, IDisposable
     private readonly CancellationTokenSource watch = new();
     private bool reachable = true;
     private int watching;
+    private int pingRounds;
+    private Task watchLoop = Task.CompletedTask;
+
+    /// <summary>For tests: the background ping loop; it is finished once no ping can follow (after <see cref="Dispose"/>).</summary>
+    internal Task WatchLoop => Volatile.Read(ref watchLoop);
+
+    /// <summary>For tests: how many pings have been answered or refused (each one ends here, also when the state did not change).</summary>
+    internal int PingRounds => Volatile.Read(ref pingRounds);
 
     /// <summary>Initializes a new instance of the <see cref="RemoteFuseProject"/> class.</summary>
     /// <param name="client">The signed-in client of the server (its address and credential come from the person's own settings, never a project).</param>
@@ -107,7 +115,7 @@ public sealed class RemoteFuseProject : IFuseProject, IDisposable
     {
         if (Interlocked.Exchange(ref watching, 1) == 1) return;
         CancellationToken stop = watch.Token;
-        _ = Task.Run(async () =>
+        Volatile.Write(ref watchLoop, Task.Run(async () =>
         {
             while (!stop.IsCancellationRequested)
             {
@@ -121,7 +129,7 @@ public sealed class RemoteFuseProject : IFuseProject, IDisposable
                     return;   // disconnected
                 }
             }
-        });
+        }));
     }
 
     /// <summary>Asks the server once whether it is there and changes <see cref="Reachable"/> (and Stale) by the answer.</summary>
@@ -157,6 +165,7 @@ public sealed class RemoteFuseProject : IFuseProject, IDisposable
             ReachableChanged?.Invoke(answered);
         }
 
+        Interlocked.Increment(ref pingRounds);
         return answered;
     }
 

@@ -30,3 +30,12 @@ export const stepsPerBar = () => Math.max(1, Math.round(4 * beats));
 
 /** The length of a bar in milliseconds at a tempo, for the meter of the open song (or the beats given): 2000 for 4/4 at 120, 1500 for 3/4. */
 export const barMilliseconds = (tempo, beatsPerBar = beats) => Math.round((beatsPerBar * 60000) / Math.max(1, Number(tempo) || 120));
+
+/** A number of quarters as a fraction over a power of two (3.5 is 7 over 2), as MidiMeter.Fraction (the bar of MIDI notes); anything else is 4 over 1. */
+export function barFraction(quarters) {
+  for (let over = 1; over <= 64; over *= 2) {
+    const scaled = quarters * over;
+    if (scaled >= 1 && scaled <= 1 << 20 && Number.isInteger(scaled)) return { quarters: scaled, over };
+  }
+  return { quarters: 4, over: 1 };
+}

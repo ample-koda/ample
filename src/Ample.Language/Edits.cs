@@ -129,6 +129,91 @@ public static class Edits
         return EditResult.Of(InsertLineAfter(doc, after, $"  {name} {value}"));
     }
 
+    /// <summary>
+    /// The song text with several parameters of one block set (D4, issue 2525): what <see cref="SetParameter"/> one value after the other writes, with as few
+    /// parses as it can. Values whose edits do not touch each other are all made from <paramref name="doc"/> and written at once, without a parse; otherwise
+    /// the song is parsed again between two values (never after the last one). Refused at the first value that is refused.
+    /// </summary>
+    /// <param name="doc">The song as it is.</param>
+    /// <param name="text">Its text.</param>
+    /// <param name="block">The block.</param>
+    /// <param name="changes">The parameters and their values, in order.</param>
+    /// <param name="parse">Parses a text of the song (only called when the values cannot be written at once).</param>
+    /// <param name="spec">The language data.</param>
+    /// <returns>The text, or the reason it was refused.</returns>
+    public static (string? Text, string? Error) WithParameters(
+        AmpleDocument doc, string text, string block, IReadOnlyList<(string Name, string Value)> changes, Func<string, AmpleDocument> parse, SpecData? spec = null)
+    {
+        ArgumentNullException.ThrowIfNull(doc);
+        ArgumentNullException.ThrowIfNull(changes);
+        ArgumentNullException.ThrowIfNull(parse);
+        if (SetParametersAtOnce(doc, block, changes, spec) is { } once) return once.Ok ? (Apply(text, once.Edits), null) : (null, once.Error);
+        string next = text;
+        AmpleDocument model = doc;
+        for (int i = 0; i < changes.Count; i++)
+        {
+            if (i > 0) model = parse(next);
+            EditResult one = SetParameter(model, block, changes[i].Name, changes[i].Value, spec);
+            if (!one.Ok) return (null, one.Error);
+            next = Apply(next, one.Edits);
+        }
+
+        return (next, null);
+    }
+
+    /// <summary>
+    /// Sets several parameters of one block from one model, as one result, when that writes what setting them one after the other writes; else null. That is so
+    /// when every name is set once, no value depends on another (the expanded drum pattern reads the steps of its block) and no two edits touch, except new
+    /// lines of plain parameters added at the same place, which go there in order (as one after the other would put them).
+    /// </summary>
+    /// <param name="doc">The song.</param>
+    /// <param name="block">The block.</param>
+    /// <param name="changes">The parameters and their values, in order.</param>
+    /// <param name="spec">The language data.</param>
+    /// <returns>The edits, the first refusal, or null when the values must be set one after the other.</returns>
+    public static EditResult? SetParametersAtOnce(AmpleDocument doc, string block, IReadOnlyList<(string Name, string Value)> changes, SpecData? spec = null)
+    {
+        ArgumentNullException.ThrowIfNull(doc);
+        ArgumentNullException.ThrowIfNull(changes);
+        if (changes.Select(c => c.Name).Distinct(StringComparer.Ordinal).Count() != changes.Count) return null;
+        if (changes.Any(c => c.Name == "pattern")) return null;   // its expanded form is written with the steps of the block, which another value may change
+        List<(TextEdit Edit, bool Plain)> all = [];
+        foreach ((string name, string value) in changes)
+        {
+            EditResult one = SetParameter(doc, block, name, value, spec);
+            if (!one.Ok) return one;   // the first refusal, as one value after the other would give
+            bool plain = !name.Contains('.', StringComparison.Ordinal);
+            all.AddRange(one.Edits.Select(e => (e, plain)));
+        }
+
+        // in the order of the text; a new line at the same place as the one before joins it (in the order of the values), anything else that touches is refused
+        List<(TextEdit Edit, bool Plain)> sorted = [.. all.OrderBy(e => e.Edit.StartLine).ThenBy(e => e.Edit.StartCol)];
+        List<TextEdit> joined = [];
+        for (int i = 0; i < sorted.Count; i++)
+        {
+            (TextEdit e, bool plain) = sorted[i];
+            if (joined.Count > 0)
+            {
+                TextEdit last = joined[^1];
+                bool lastInsert = last.StartLine == last.EndLine && last.StartCol == last.EndCol;
+                bool insert = e.StartLine == e.EndLine && e.StartCol == e.EndCol;
+                int order = (e.StartLine, e.StartCol).CompareTo((last.EndLine, last.EndCol));
+                if (order == 0 && insert && lastInsert && plain && sorted[i - 1].Plain && e.NewText.StartsWith('\n') && last.NewText.StartsWith('\n'))
+                {
+                    joined[^1] = last with { NewText = last.NewText + e.NewText };
+                    continue;
+                }
+
+                // a new line right after a value that was written (not taken away: then one after the other puts the line after the parameter before it)
+                if (order < 0 || (order == 0 && !(insert && !lastInsert && last.NewText.Length > 0 && e.NewText.StartsWith('\n')))) return null;
+            }
+
+            joined.Add(e);
+        }
+
+        return EditResult.Of([.. joined]);
+    }
+
     // an option of a section (osc1.unison.voices): the one section-aware edit function (Sections.SetOption) keeps the style of the song; null for a flat parameter.
     // A section the song does not have yet, of a kind the template takes at the top of the block (band7 of a peq), is added with the option as one line.
     private static EditResult? SectionOption(AmpleDocument doc, SpecData? spec, BlockNode b, string name, string value)

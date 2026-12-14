@@ -115,7 +115,7 @@ public sealed class DefaultNameTests
         Assert.Contains("  from default-1.audio -> audio", plan.Text, StringComparison.Ordinal);
         Assert.Contains("layout default-1 10 20", plan.Text, StringComparison.Ordinal);
         AmpleDocument after = Parse(plan.Text);
-        Assert.Equal(2, AmpleVersions.Of(after));
+        Assert.Equal(AmpleVersions.Current, AmpleVersions.Of(after));
         Assert.DoesNotContain(after.Diagnostics, d => d.Severity == Severity.Error);
         Assert.Equal(before.Blocks.Select(b => b.Froms.Count), after.Blocks.Select(b => b.Froms.Count));
         Assert.Equal("default-1", after.Blocks[1].Froms.Single().Block);
@@ -136,7 +136,7 @@ public sealed class DefaultNameTests
         SongMigrationPlan plan = AmpleMigration.Plan(song, Corpus.Spec);
         Assert.Contains(line + "\n", plan.Text, StringComparison.Ordinal);
         AmpleDocument after = Parse(plan.Text);
-        Assert.Equal(2, AmpleVersions.Of(after));
+        Assert.Equal(AmpleVersions.Current, AmpleVersions.Of(after));
         string[] errors1 = [.. Parse(song).Diagnostics.Where(d => d.Severity == Severity.Error).Select(d => d.Code).Order(StringComparer.Ordinal)];
         Assert.Equal(errors1, after.Diagnostics.Where(d => d.Severity == Severity.Error).Select(d => d.Code).Order(StringComparer.Ordinal));
     }

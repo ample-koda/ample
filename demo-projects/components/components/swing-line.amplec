@@ -1,3 +1,4 @@
+ample 1
 /** Two versions of one component: 1.0.0 repeats the notes, 2.0.0 renames copies to repeats and has a migration. */
 #[Tags("swing", "rhythm", "repeat")]
 component koda.notes.swingLine version 1.0.0 {

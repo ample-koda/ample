@@ -10,8 +10,7 @@ public sealed class HubRuntimePolicyTests
 {
     private static string RepoFile(params string[] parts)
     {
-        string? dir = AppContext.BaseDirectory;
-        while (dir is not null && !File.Exists(Path.Combine(dir, "global.json"))) dir = Path.GetDirectoryName(dir);
+        string? dir = global::Ample.Testing.RepoRoot.Folder;
         return Path.Combine([dir ?? throw new InvalidOperationException("repository root not found"), .. parts]);
     }
 

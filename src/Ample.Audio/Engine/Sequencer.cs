@@ -196,6 +196,19 @@ internal sealed class SequencerRenderer : IBlockRenderer
             if (!channel.Get("set").Contains('/', StringComparison.Ordinal)) throw new AmpleException("AMP5350", $"The guitar channel '{channel.Name}' needs a sample folder: set=samples/<folder> (WAV files named by note: e2.wav, a2.wav, c3.wav...).");
             set = SampleSet.Load(r.ProjectRoot, r.AmpleRoot, channel.Get("set"), r.SampleRate, r.SampleChannel, sfzStereo: SampledInstruments.SfzStereo(r), where: ProjectFileWhere.Of(r));
             if (set.Stereo && r.Probe is { } setProbe) setProbe.Seen = true;
+            // a channel keeps the old pitch until it says tuning=exact (its sequence file is not migrated, as for limit=clean of a llama)
+            string tuningWord = channel.Get("tuning");
+            if (!Ample.Language.SetTuning.IsKnownWord(tuningWord))
+            {
+                throw new AmpleException("AMP5380", $"The tuning of the channel '{channel.Name}' must be exact or {Ample.Language.SetTuning.Legacy} (found '{tuningWord}').");
+            }
+
+            // the channel's own word decides, never the version: without it the old pitch
+            if (Ample.Language.SetTuning.IsExactWord(tuningWord, 0))
+            {
+                set = set.WithRootShift(Ample.Language.SetTuning.ShiftOf(channel.Get("set"), () => SampledInstruments.SetFingerprint(set)));
+            }
+
             instrument = SampledInstruments.Pitched(set, channel.Get("set"));
         }
 
@@ -354,6 +367,8 @@ internal sealed class SequencerRenderer : IBlockRenderer
             Vowel = DelayLlama.Shape(channel.Get("vowel"), defaults.Vowel, r, length, vowel: true).Value,
             Voice = DelayLlama.Shape(channel.Get("voice"), defaults.Voice, r, length).Value,
             Mouth = DelayLlama.Shape(channel.Get("mouth"), defaults.Mouth, r, length).Value,
+            // a channel lives in a sequence file the migration does not write, so it keeps the knee of ample 2 in every version until it says limit=clean
+            Knee = Ample.Language.LlamaLimit.IsLegacy(channel.Get("limit", Ample.Language.LlamaLimit.Legacy), Ample.Language.AmpleVersions.Current),
         };
         double[]? bend = null;
         if (bends.Count > 0)

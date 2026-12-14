@@ -5,6 +5,10 @@ namespace Ample.Server;
 /// <summary>Builds the OpenAPI 3.0 document from the recorded routes, so the document cannot drift from the code (a test compares it with the committed <c>docs/api/openapi.json</c>).</summary>
 public static class OpenApi
 {
+    // #2533: the working copy of a song is journaled only when it is saved; a route that changes it is not a command of its own
+    private const string MutatingNote = "Changes state. A change of a file goes through the command bus (AMPLE Redux); "
+        + "a change of the working copy of a song is not journaled until it is saved.";
+
     private static readonly JsonSerializerOptions Indented = new() { WriteIndented = true };
 
     /// <summary>Builds the document as indented JSON text with a trailing newline.</summary>
@@ -23,7 +27,7 @@ public static class OpenApi
             {
                 tags = new[] { op.Tag },
                 summary = op.Summary,
-                description = op.Mutating ? "Changes state: journaled in AMPLE Redux as a command." : "Read only.",
+                description = op.Mutating ? MutatingNote : "Read only.",
                 security,
                 responses = new Dictionary<string, object>
                 {

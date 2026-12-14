@@ -1,5 +1,74 @@
 # Language changelog
 
+## Unreleased
+
+### Added
+- The `import-amplet` block builds another song of the project as that song builds alone (its own `ample N`, tempo, meter and seeds) and plays its master or the output a block of it gives (`output pads.audio`). A change in that song gives a new take. Loops (`AMP5403`), more than 4 levels or 32 imports (`AMP5404`), a missing song (`AMP5400`), a song that cannot be built (`AMP5401`) and an output it does not have (`AMP5402`) are errors. See language page 07.
+- `import-amplet` with `tempo song` builds the song at this song's tempo.
+- `import-amplet` plays two outputs of the song as a stereo pair with `left` and `right`.
+- `import-amplet` plays a part of the song: `bars a..b` or `section "Name"` of its view, cut from the whole song with no tail after the cut.
+- A baked `import-amplet` block checks its `recipe` against the song it imports, without building it: a changed song gives `AMP5405` (info-like with `override`), a missing one `AMP5400`; the baked take plays in both cases.
+- An imported song of an older `ample N` builds as it builds alone and the block says so (`AMP5407`, with the block types a step reads differently). The take keeps the song, its text hash, version, steps, seed, tempo and inner take as provenance.
+
+### Breaking
+- A song must state its version: a composition line without `ample N` is now the error `AMP1118`, no longer a warning (owner, 2026-12-14). Such a song does not build until it states one. The first quick fix writes the current version; the message says to write `ample 1` for a very old file, so it keeps its sound, and the second quick fix migrates it to the current version. Module and component files must state theirs too, on a line of their own (`ample 3`); the quick fixes are the same (the current version first, `ample 1` second, their reading until now). Every component file of the repository, the starter components and the demos now start with `ample 1`; a new component (Remix) or a module from MIDI writes the current version.
+
+## AMPLE 3 (2026-12-13)
+- The current version is `ample 3`; new songs, modules and the starter songs write it. An `ample 2` song plays as before: the build, Pulse,
+  the live chain and the browser carry its blocks to ample 3 in memory with the steps below. Where a block reads differently in ample 3, the song
+  gets the note `AMP1150` with the quick fix "Migrate to ample 3"; `ample migrate <file> --write` does the same.
+- A block with sections reads as ample 2 or later, so the steps from ample 2 on reach it too (the ample 1 steps still do not).
+- Migration: `ample migrate` writes the old reading into every block it changes, so the song sounds the same before and after.
+
+### Sounds different from before
+- `delay-llama`: new `limit clean | ample-legacy-v0.2.2` (default `clean` in ample 3). `clean` turns the voice down for a moment when a peak would
+  pass -0.5 dBFS (at once, held 50 ms, back up over 400 ms), so the waveform keeps its shape. Ample 1 and 2 passed the output through a soft knee from
+  -1.9 dBFS (tanh), which bent every loud peak and was heard as distortion on loud and high notes; `limit ample-legacy-v0.2.2` keeps that sound.
+  A llama below -1.9 dBFS sounds the same in both. Migrating writes `limit ample-legacy-v0.2.2` into every delay-llama without `limit`, also one that is
+  `enabled off` (whether the knee bends a peak is only known by rendering). An ample 2 llama whose peaks the knee bends by more than 1 dB gets the build
+  warning `AMP5942`. A llama channel of a sequencer keeps the knee in every version (its sequence file is not migrated) until it says `limit=clean`.
+- `distortion`: new `oversample 4x | ample-legacy-v0.2.2` (default `4x` in ample 3). `4x` shapes at four times the rate between two 97-tap
+  low-pass filters, so the clipping folds far less back below 20 kHz (about 27 dB less on a sine). The block is 24 samples late; the build, the live
+  chain and the browser preview compensate for that. Ample 1 and 2 shaped four points on a line without filters; `oversample ample-legacy-v0.2.2`
+  keeps that sound sample for sample. Migrating writes `oversample ample-legacy-v0.2.2` into every distortion without a saturation model; the
+  saturation models (density3, purestdrive, mackity, tube2, desk4, peaksonly) are not oversampled and sound as before.
+- `midi`, `gm`, `midi-render`: new `meter song | ample-legacy-v0.2.2` (default `song` in ample 3). `song` counts MIDI notes in bars of the song's meter:
+  the `notes` output of a midi block cuts its notes at the song's bar lines (three quarters in 3/4, three and a half in 7/8), so an instrument after
+  `midi.notes` plays each note at its time, and a gm (or a midi-render fed notes) plays beat 2 of a 3/4 bar on beat 2. Ample 1 and 2 counted bars of
+  four quarters in every meter: the notes of a midi block moved a beat later each 3/4 bar (and could land in the wrong bar), a gm squeezed four quarters
+  of notes into a 3/4 bar. `meter ample-legacy-v0.2.2` keeps that. The same in 4/4, and the midi block's own audio is the same either way.
+  Migrating writes `meter ample-legacy-v0.2.2` into every midi, gm and midi-render block without `meter`, only in a song that is not in 4/4.
+- `bass`, `piano`, `guitar`: new `tuning exact | ample-legacy-v0.2.2` (default `exact` in ample 3). The sets growlybass/sustain, black-and-blue-basses (babyblue,
+  darkblack) and black-and-green-guitars/green-electric hold a pitch 12 semitones under their file names (growlybass a2.wav is A1, 54.9 Hz); osiris-piano/upright holds a
+  pitch 12 semitones above them (a4.wav is A5). `exact` plays the names at
+  the pitch they hold: a piano block sounds a written note where it is written, a bass block one octave under it (as for every set). Ample 1 and 2 read the names as
+  written, so a bass block sounded two octaves under the written note. A copy of such a pack in a folder of the project is known by the content of its wav files.
+  Migrating writes `tuning ample-legacy-v0.2.2` into every bass, piano and guitar of such a set, and into every one that plays a folder of the project (the migration
+  cannot read the files; the word keeps the old pitch for a folder that is not a copy). A sequencer channel keeps the old pitch until it says `tuning=exact`.
+- Effects with `at`/`for`: new `crop own | ample-legacy-v0.2.2` (default `own` in ample 3). An effect placed `at 5 for 2` after a mixer, a bus, the master
+  or a block they feed (an arranged sound, on the song's time) hears only bars 5 and 6 of it: its take is those 2 bars, and the mixer or master
+  places it at bar 5. Ample 1 and 2 ignored the placement there and played over the whole input; `crop ample-legacy-v0.2.2` keeps that
+  sound sample for sample. The window is part of the plan, so moving the effect makes a new take. Migrating writes `crop ample-legacy-v0.2.2` into
+  every effect with a placement that reads an arranged sound; any other effect gets no line. An effect after a sound that is not arranged was
+  already cut to its bars on 2026-12-09 and is not changed. Pulse plays it as the build does, except key, reverse, convolution, vocoder and follow, which it refuses with
+  a reason; the browser preview plays the window of an effect it runs live (a gate on its input and output) and refuses one it plays from its built take.
+
+## Block option `tail` (2026-12-13)
+- `tail <length>` on any block: how far it runs on past its last note on purpose (bars, beats, s or ms; a time follows the song tempo). With `for N`,
+  AMP2049 compares N with the notes plus the tail; with `for auto` the length is the notes plus the tail, rounded up to whole bars (also for a
+  `midi-clip ... for auto`). It never changes the sound. A tail that is not a length is the error AMP2268. The master keeps its own `tail on|off`.
+- AMP2049: the autofix writes the exact difference as `tail`; `for auto` is a suggestion, not an autofix. A span is derived through a pipeline over
+  other clips (plain notes, chords or melody clips); a MIDI file, a component instance or anything dynamic stays unresolved and gives no hint.
+- Migration: none. A song without `tail` parses and builds as before; a block with `for N` that differed from its notes keeps its AMP2049 info.
+
+## New block `marbles` (2026-12-13)
+- `marbles`: a MIDI effect after Marbles of Mutable Instruments (MIT). Optional input `notes` (each chord is a window to play in, its lowest note
+  the root), output `notes`. Parameters `model` (coin, clusters, drums, independent, divider, three-states, markov), `rate` (1/4, 1/8, 1/16, 1/32),
+  `t-bias`, `jitter`, `deja-vu`, `spread`, `x-bias`, `steps` (0 to 100), `deja-vu-on` (both, t, x), `length` (1 to 16), `scale` (major, minor,
+  pentatonic, pelog, bhairav, shri), `range` (narrow, positive, full), `root` (0 to 127), `voices` (t1+t3, t1, t2, t3, all), `gate` (10 to 100),
+  `velocity` (1 to 127) and `seed`. Strict choices (AMP2104). The same in every language version.
+- Migration: none.
+
 ## An ignored option is a warning (2026-12-10)
 - An option that exists in its block but has no effect in the chosen configuration is a warning, not an error: `speech { engine humanico  brightness 3 }`
   (AMP2103: the flite settings next to another engine), and the flat 1.x options or the 2.0 words that do nothing next to sections or without a model

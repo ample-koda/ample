@@ -641,7 +641,8 @@ public sealed partial class KodaLayer : StackPanel
 
         if (FuseChainHost.Shared is { Plan: { } fusePlan } fuse && now.Block.Length > 0)
         {
-            string sentence = KodaExplain.FuseSentence(fuse.States.TryGetValue(now.Block, out FuseKind kind) ? kind : null, fusePlan.Why, fuse.LookAheadMs);
+            string sentence = KodaExplain.FuseSentence(
+                fuse.States.TryGetValue(now.Block, out FuseKind kind) ? kind : null, fusePlan.Why, fuse.LookAheadMs, fuse.Measuring.GetValueOrDefault(now.Block));
             if (sentence.Length > 0) local = local with { Text = local.Text + " " + sentence };
         }
 

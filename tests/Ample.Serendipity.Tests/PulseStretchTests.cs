@@ -128,8 +128,7 @@ public sealed class PulseStretchTests
 
     private static string RepoRoot()
     {
-        string? dir = AppContext.BaseDirectory;
-        while (dir is not null && !System.IO.Directory.Exists(System.IO.Path.Combine(dir, "spec"))) dir = System.IO.Path.GetDirectoryName(dir);
+        string? dir = global::Ample.Testing.RepoRoot.FolderOrNull;
         return dir ?? throw new System.IO.DirectoryNotFoundException("spec");
     }
 }

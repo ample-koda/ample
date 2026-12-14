@@ -7,7 +7,8 @@ namespace Ample.Serendipity;
 /// <param name="W">Width.</param>
 /// <param name="H">Height.</param>
 /// <param name="Last">Whether it is the master.</param>
-public sealed record ArrangeNode(string Id, double X, double Y, double W, double H, bool Last = false);
+/// <param name="Placed">Whether the song has a layout line for it (Auto format "New blocks only" places the others).</param>
+public sealed record ArrangeNode(string Id, double X, double Y, double W, double H, bool Last = false, bool Placed = true);
 
 /// <summary>Which way Auto format lays out the signal: left to right, top to bottom, or left to right in bands below each other.</summary>
 public enum ArrangeMode
@@ -31,16 +32,6 @@ public static class AutoArrange
 {
     private const double DefaultColumnGap = 70, DefaultRowGap = 30, Snap = 10, WrapWidth = 1500, BandGap = 70, Margin = 20;
     private const int GridColumns = 4;
-
-    /// <summary>The names of the modes, as the status line says them.</summary>
-    /// <param name="mode">The mode.</param>
-    /// <returns>The words.</returns>
-    public static string NameOf(ArrangeMode mode) => mode switch
-    {
-        ArrangeMode.TopToBottom => "top to bottom",
-        ArrangeMode.Wrap => "in rows",
-        _ => "left to right",
-    };
 
     /// <summary>Works out the new place of every arranged block.</summary>
     /// <param name="nodes">The blocks of the board with their size.</param>
@@ -235,11 +226,36 @@ public static class AutoArrange
         }
     }
 
+    // moves the arranged blocks down together, by one whole-number step, until none of them lies on an obstacle, so their shape is kept
+    internal static Dictionary<string, (double X, double Y)> ClearAsOne(Dictionary<string, (double X, double Y)> result, List<ArrangeNode> obstacles, IReadOnlyList<ArrangeNode> nodes)
+    {
+        Dictionary<string, ArrangeNode> size = [];
+        foreach (ArrangeNode n in nodes) size[n.Id] = n;
+        double dy = 0;
+        for (int guard = 0; guard < 60; guard++)
+        {
+            double need = 0;
+            foreach ((string id, (double x, double y)) in result)
+            {
+                ArrangeNode node = size[id];
+                foreach (ArrangeNode o in obstacles)
+                {
+                    if (Overlaps((x, y + dy, node.W, node.H), (o.X, o.Y, o.W, o.H))) need = Math.Max(need, Math.Ceiling(o.Y + o.H + Margin - (y + dy)));
+                }
+            }
+
+            if (need <= 0) break;
+            dy += need;
+        }
+
+        return dy == 0 ? result : result.ToDictionary(p => p.Key, p => (p.Value.X, p.Value.Y + dy));
+    }
+
     private static bool Overlaps((double X, double Y, double W, double H) a, (double X, double Y, double W, double H) b) =>
         a.X < b.X + b.W + Margin && b.X < a.X + a.W + Margin && a.Y < b.Y + b.H + Margin && b.Y < a.Y + a.H + Margin;
 
     // moves the arranged blocks down, one by one, past the pinned blocks and the blocks placed before them, so nothing lies on top of anything
-    private static Dictionary<string, (double X, double Y)> ClearOf(Dictionary<string, (double X, double Y)> result, List<ArrangeNode> pinned, IReadOnlyList<ArrangeNode> nodes)
+    internal static Dictionary<string, (double X, double Y)> ClearOf(Dictionary<string, (double X, double Y)> result, List<ArrangeNode> pinned, IReadOnlyList<ArrangeNode> nodes)
     {
         Dictionary<string, ArrangeNode> size = [];
         foreach (ArrangeNode n in nodes) size[n.Id] = n;

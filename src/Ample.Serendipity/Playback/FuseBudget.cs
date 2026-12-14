@@ -268,7 +268,7 @@ public static class FuseBudget
     public static bool SameShape(FusePlan? a, FusePlan? b)
     {
         if (a is null || b is null) return a is null && b is null;
-        if (a.Source != b.Source || a.SourceOutput != b.SourceOutput || a.PlaysOwn != b.PlaysOwn || a.NotesFrom != b.NotesFrom) return false;
+        if (a.Source != b.Source || a.SourceOutput != b.SourceOutput || a.PlaysOwn != b.PlaysOwn || a.NotesFrom != b.NotesFrom || a.KeyFrom != b.KeyFrom) return false;
         if (!a.Live.SequenceEqual(b.Live, StringComparer.Ordinal)) return false;
         if (!SameSet(a.Approximate, b.Approximate)) return false;
         IEnumerable<string> Steps(FusePlan p) =>

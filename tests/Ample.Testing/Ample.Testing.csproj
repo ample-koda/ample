@@ -1,5 +1,9 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <ItemGroup>
+    <!-- source files that tests/Directory.Build.props links into the test projects (they need xunit); this project does not compile them (#2523) -->
+    <Compile Remove="Linked/**" />
+  </ItemGroup>
+  <ItemGroup>
     <ProjectReference Include="../../src/Ample.Core.Abstractions/Ample.Core.Abstractions.csproj" />
   </ItemGroup>
 </Project>

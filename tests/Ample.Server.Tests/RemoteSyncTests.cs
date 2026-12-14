@@ -8,9 +8,7 @@ public sealed class RemoteSyncTests
 {
     private static string FindAmpleRoot()
     {
-        string? dir = AppContext.BaseDirectory;
-        while (dir is not null && !File.Exists(Path.Combine(dir, "global.json"))) dir = Path.GetDirectoryName(dir);
-        return dir ?? throw new InvalidOperationException("global.json not found.");
+        return global::Ample.Testing.RepoRoot.Folder;
     }
 
     [Fact]

@@ -80,9 +80,7 @@ public sealed class UiLagTests : IAsyncLifetime
 
     private static string RepoRoot()
     {
-        string? dir = AppContext.BaseDirectory;
-        while (dir is not null && !Directory.Exists(Path.Combine(dir, "spec"))) dir = Path.GetDirectoryName(dir);
-        return dir ?? throw new DirectoryNotFoundException("spec");
+        return global::Ample.Testing.RepoRoot.Folder;
     }
 
     // a project whose parse is slow and counted, with no takes in the cache and builds that never run (only the queue is looked at)

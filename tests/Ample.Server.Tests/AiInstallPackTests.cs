@@ -14,8 +14,7 @@ public sealed class AiInstallPackTests : IAsyncLifetime
 
     public async Task InitializeAsync()
     {
-        string? ampleRoot = AppContext.BaseDirectory;
-        while (ampleRoot is not null && !File.Exists(Path.Combine(ampleRoot, "global.json"))) ampleRoot = Path.GetDirectoryName(ampleRoot);
+        string? ampleRoot = global::Ample.Testing.RepoRoot.Folder;
         projectFolder = Path.Combine(Path.GetTempPath(), "ample-pack-project-" + Guid.NewGuid().ToString("N"));
         using (OpenProject project = await ProjectStore.CreateAsync(new PhysicalFileSystem(), new SystemClock(), new GuidV7Generator(), projectFolder, "pack-project", null, CancellationToken.None)) { }
         await File.WriteAllTextAsync(Path.Combine(projectFolder, "song.amplet"), "project pack-project\n");
@@ -136,8 +135,7 @@ public sealed class AiInstallPackTests : IAsyncLifetime
 
     private static string FindFile(params string[] relative)
     {
-        string? dir = AppContext.BaseDirectory;
-        while (dir is not null && !File.Exists(Path.Combine(dir, "global.json"))) dir = Path.GetDirectoryName(dir);
+        string? dir = global::Ample.Testing.RepoRoot.Folder;
         return Path.Combine([dir!, .. relative]);
     }
 }

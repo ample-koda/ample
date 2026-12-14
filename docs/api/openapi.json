@@ -97,7 +97,7 @@
           "acts"
         ],
         "summary": "Second step: confirm a dry run with the token, the typed acceptance and a reason.",
-        "description": "Changes state: journaled in AMPLE Redux as a command.",
+        "description": "Changes state. A change of a file goes through the command bus (AMPLE Redux); a change of the working copy of a song is not journaled until it is saved.",
         "security": [
           {
             "sessionToken": []
@@ -297,7 +297,7 @@
           "ai"
         ],
         "summary": "Keeps an audio file the user offers to Codex (WAV bytes in the body, or mp3/ogg/flac with ?extension=; name= is the file name). Nothing of it is in the project: it is only offered to a task (offered: [id]) and comes along into the project only when the user chooses so at Accept.",
-        "description": "Changes state: journaled in AMPLE Redux as a command.",
+        "description": "Changes state. A change of a file goes through the command bus (AMPLE Redux); a change of the working copy of a song is not journaled until it is saved.",
         "security": [
           {
             "sessionToken": []
@@ -347,7 +347,7 @@
           "ai"
         ],
         "summary": "Keeps a file that the user attaches to a message to Koda or the assistant (the raw body of the request, ?name=file.png; at most 40 MB, no programs): the answer has the id that the message carries as one of its attachments. Pictures are shown to the model, other files are put in the working copy of the task.",
-        "description": "Changes state: journaled in AMPLE Redux as a command.",
+        "description": "Changes state. A change of a file goes through the command bus (AMPLE Redux); a change of the working copy of a song is not journaled until it is saved.",
         "security": [
           {
             "sessionToken": []
@@ -372,7 +372,7 @@
           "ai"
         ],
         "summary": "A click, scroll, typing or key of the person into the assistant\u0027s browser window while it waits for a person (type click|move|scroll|type|key, x, y, dy, text).",
-        "description": "Changes state: journaled in AMPLE Redux as a command.",
+        "description": "Changes state. A change of a file goes through the command bus (AMPLE Redux); a change of the working copy of a song is not journaled until it is saved.",
         "security": [
           {
             "sessionToken": []
@@ -497,7 +497,7 @@
           "ai"
         ],
         "summary": "For an AI task that answers a question from Koda: delivers the answer as a title, a short answer and the details (markdown) the user can unfold.",
-        "description": "Changes state: journaled in AMPLE Redux as a command.",
+        "description": "Changes state. A change of a file goes through the command bus (AMPLE Redux); a change of the working copy of a song is not journaled until it is saved.",
         "security": [
           {
             "sessionToken": []
@@ -672,7 +672,7 @@
           "ai"
         ],
         "summary": "For an AI task: executes owner-authorized JavaScript in the visible page; may change page state or trigger actions and can bypass the numbered-click purchase block.",
-        "description": "Changes state: journaled in AMPLE Redux as a command.",
+        "description": "Changes state. A change of a file goes through the command bus (AMPLE Redux); a change of the working copy of a song is not journaled until it is saved.",
         "security": [
           {
             "sessionToken": []
@@ -997,7 +997,7 @@
           "ai"
         ],
         "summary": "Copy a text file within an AI staged proposal to a new path, without overwriting; the source stays.",
-        "description": "Changes state: journaled in AMPLE Redux as a command.",
+        "description": "Changes state. A change of a file goes through the command bus (AMPLE Redux); a change of the working copy of a song is not journaled until it is saved.",
         "security": [
           {
             "sessionToken": []
@@ -1047,7 +1047,7 @@
           "ai"
         ],
         "summary": "For an AI task: structured edits (replace, insert, delete_lines, set_param, add_block, remove_block, connect, disconnect, create) of a file of the temporary copy, all or nothing; the answer lists the new errors and warnings and the diff.",
-        "description": "Changes state: journaled in AMPLE Redux as a command.",
+        "description": "Changes state. A change of a file goes through the command bus (AMPLE Redux); a change of the working copy of a song is not journaled until it is saved.",
         "security": [
           {
             "sessionToken": []
@@ -1222,7 +1222,7 @@
           "ai"
         ],
         "summary": "For an AI task: writes the model\u0027s remarks (what is missing, what could be better) to notes/ai-findings/ inside the project; no permission is needed.",
-        "description": "Changes state: journaled in AMPLE Redux as a command.",
+        "description": "Changes state. A change of a file goes through the command bus (AMPLE Redux); a change of the working copy of a song is not journaled until it is saved.",
         "security": [
           {
             "sessionToken": []
@@ -1322,7 +1322,7 @@
           "ai"
         ],
         "summary": "For an AI task: turns a MIDI or MusicXML score of the project into a new sequence file in the proposal (one channel per part, patterns of a number of bars, a playlist).",
-        "description": "Changes state: journaled in AMPLE Redux as a command.",
+        "description": "Changes state. A change of a file goes through the command bus (AMPLE Redux); a change of the working copy of a song is not journaled until it is saved.",
         "security": [
           {
             "sessionToken": []
@@ -1395,7 +1395,7 @@
           "ai"
         ],
         "summary": "For an AI task: like GET listen, with a trial: edits (the format of the edit tool) that are applied only in the temporary project of this call, to hear a variant without changing the proposal.",
-        "description": "Changes state: journaled in AMPLE Redux as a command.",
+        "description": "Changes state. A change of a file goes through the command bus (AMPLE Redux); a change of the working copy of a song is not journaled until it is saved.",
         "security": [
           {
             "sessionToken": []
@@ -1468,7 +1468,7 @@
           "ai"
         ],
         "summary": "For an AI task: adds a dated note to (mode=append, the default) or rewrites (mode=replace) the memory of the project or of the song; it is kept in the .ample folder, never in the song.",
-        "description": "Changes state: journaled in AMPLE Redux as a command.",
+        "description": "Changes state. A change of a file goes through the command bus (AMPLE Redux); a change of the working copy of a song is not journaled until it is saved.",
         "security": [
           {
             "sessionToken": []
@@ -1518,7 +1518,7 @@
           "ai"
         ],
         "summary": "For an AI task: proposes moving a project file or folder with the references following. With confirm ask the owner is asked now and the call waits for the answer; with propose the move is listed with the proposal and ticked at Accept. Nothing is moved before Accept.",
-        "description": "Changes state: journaled in AMPLE Redux as a command.",
+        "description": "Changes state. A change of a file goes through the command bus (AMPLE Redux); a change of the working copy of a song is not journaled until it is saved.",
         "security": [
           {
             "sessionToken": []
@@ -1543,7 +1543,7 @@
           "ai"
         ],
         "summary": "Move a text file within an AI staged proposal without overwriting; workspace/filename recovers a misplaced root song.",
-        "description": "Changes state: journaled in AMPLE Redux as a command.",
+        "description": "Changes state. A change of a file goes through the command bus (AMPLE Redux); a change of the working copy of a song is not journaled until it is saved.",
         "security": [
           {
             "sessionToken": []
@@ -1568,7 +1568,7 @@
           "ai"
         ],
         "summary": "For an AI task: marks one previously presented sample obsolete with a reason; it remains in the output until the user dismisses it.",
-        "description": "Changes state: journaled in AMPLE Redux as a command.",
+        "description": "Changes state. A change of a file goes through the command bus (AMPLE Redux); a change of the working copy of a song is not journaled until it is saved.",
         "security": [
           {
             "sessionToken": []
@@ -1816,7 +1816,7 @@
           "ai"
         ],
         "summary": "Add one audio file as a WAV to a sample set folder of an AI staged proposal, optionally with its loop points and the set\u0027s envelope; never overwrites.",
-        "description": "Changes state: journaled in AMPLE Redux as a command.",
+        "description": "Changes state. A change of a file goes through the command bus (AMPLE Redux); a change of the working copy of a song is not journaled until it is saved.",
         "security": [
           {
             "sessionToken": []
@@ -1866,7 +1866,7 @@
           "ai"
         ],
         "summary": "For an AI task: honor the user\u0027s explicit no-build or no-render request while still validating source changes.",
-        "description": "Changes state: journaled in AMPLE Redux as a command.",
+        "description": "Changes state. A change of a file goes through the command bus (AMPLE Redux); a change of the working copy of a song is not journaled until it is saved.",
         "security": [
           {
             "sessionToken": []
@@ -1941,7 +1941,7 @@
           "ai"
         ],
         "summary": "For an AI task: offers 2 to 6 alternatives that are all part of the proposal (name, summary, the blocks that belong to each, the block to listen to), so the user can compare, hear and keep one.",
-        "description": "Changes state: journaled in AMPLE Redux as a command.",
+        "description": "Changes state. A change of a file goes through the command bus (AMPLE Redux); a change of the working copy of a song is not journaled until it is saved.",
         "security": [
           {
             "sessionToken": []
@@ -2016,7 +2016,7 @@
           "ai"
         ],
         "summary": "For an AI task: AMPLE\u0027s own pass-through write to a place outside the project; it only works inside a permission the person gave (see access).",
-        "description": "Changes state: journaled in AMPLE Redux as a command.",
+        "description": "Changes state. A change of a file goes through the command bus (AMPLE Redux); a change of the working copy of a song is not journaled until it is saved.",
         "security": [
           {
             "sessionToken": []
@@ -2041,7 +2041,7 @@
           "ai"
         ],
         "summary": "Stops a device flow that is waiting.",
-        "description": "Changes state: journaled in AMPLE Redux as a command.",
+        "description": "Changes state. A change of a file goes through the command bus (AMPLE Redux); a change of the working copy of a song is not journaled until it is saved.",
         "security": [
           {
             "sessionToken": []
@@ -2066,7 +2066,7 @@
           "ai"
         ],
         "summary": "Starts the Codex device flow for this project (its own Codex home) and returns the address and the code to enter.",
-        "description": "Changes state: journaled in AMPLE Redux as a command.",
+        "description": "Changes state. A change of a file goes through the command bus (AMPLE Redux); a change of the working copy of a song is not journaled until it is saved.",
         "security": [
           {
             "sessionToken": []
@@ -2141,7 +2141,7 @@
           "ai"
         ],
         "summary": "Takes back a permission that lasts for the project.",
-        "description": "Changes state: journaled in AMPLE Redux as a command.",
+        "description": "Changes state. A change of a file goes through the command bus (AMPLE Redux); a change of the working copy of a song is not journaled until it is saved.",
         "security": [
           {
             "sessionToken": []
@@ -2191,7 +2191,7 @@
           "ai"
         ],
         "summary": "Keeps a hummed recording (WAV bytes) so that it can be attached to an AI task or message (hums: [id]); the answer holds its id and the melody found in it (tempo, grid, key and bar as for /api/hum/transcribe).",
-        "description": "Changes state: journaled in AMPLE Redux as a command.",
+        "description": "Changes state. A change of a file goes through the command bus (AMPLE Redux); a change of the working copy of a song is not journaled until it is saved.",
         "security": [
           {
             "sessionToken": []
@@ -2289,7 +2289,7 @@
           "ai"
         ],
         "summary": "Changes what this server allows projects to use of Codex (capabilities only: they say what a project MAY choose).",
-        "description": "Changes state: journaled in AMPLE Redux as a command.",
+        "description": "Changes state. A change of a file goes through the command bus (AMPLE Redux); a change of the working copy of a song is not journaled until it is saved.",
         "security": [
           {
             "sessionToken": []
@@ -2337,7 +2337,7 @@
           "ai"
         ],
         "summary": "Creates a named assistant session; optional conversation archiving is off by default.",
-        "description": "Changes state: journaled in AMPLE Redux as a command.",
+        "description": "Changes state. A change of a file goes through the command bus (AMPLE Redux); a change of the working copy of a song is not journaled until it is saved.",
         "security": [
           {
             "sessionToken": []
@@ -2362,7 +2362,7 @@
           "ai"
         ],
         "summary": "Deletes an assistant session that has no active or unapplied proposal.",
-        "description": "Changes state: journaled in AMPLE Redux as a command.",
+        "description": "Changes state. A change of a file goes through the command bus (AMPLE Redux); a change of the working copy of a song is not journaled until it is saved.",
         "security": [
           {
             "sessionToken": []
@@ -2385,7 +2385,7 @@
           "ai"
         ],
         "summary": "Renames a saved assistant session or changes its optional conversation archive.",
-        "description": "Changes state: journaled in AMPLE Redux as a command.",
+        "description": "Changes state. A change of a file goes through the command bus (AMPLE Redux); a change of the working copy of a song is not journaled until it is saved.",
         "security": [
           {
             "sessionToken": []
@@ -2410,7 +2410,7 @@
           "ai"
         ],
         "summary": "Changes the AI settings of the project: the assistant (none, codex-server, codex-device) and the execution mode (manual, auto, unsafe). What the server does not allow cannot be chosen; the first use and the first unsafe use need an acknowledgement.",
-        "description": "Changes state: journaled in AMPLE Redux as a command.",
+        "description": "Changes state. A change of a file goes through the command bus (AMPLE Redux); a change of the working copy of a song is not journaled until it is saved.",
         "security": [
           {
             "sessionToken": []
@@ -2483,7 +2483,7 @@
           "ai"
         ],
         "summary": "Asks Codex for a proposal: it works in a temporary copy of the files in scope; the project is not changed.",
-        "description": "Changes state: journaled in AMPLE Redux as a command.",
+        "description": "Changes state. A change of a file goes through the command bus (AMPLE Redux); a change of the working copy of a song is not journaled until it is saved.",
         "security": [
           {
             "sessionToken": []
@@ -2533,7 +2533,7 @@
           "ai"
         ],
         "summary": "Applies the proposal: a checkpoint first, then the other files; the new text of the song is returned for the editor. Refused when the project changed since the task began, and when it does not build unless anyway is true.",
-        "description": "Changes state: journaled in AMPLE Redux as a command.",
+        "description": "Changes state. A change of a file goes through the command bus (AMPLE Redux); a change of the working copy of a song is not journaled until it is saved.",
         "security": [
           {
             "sessionToken": []
@@ -2558,7 +2558,7 @@
           "ai"
         ],
         "summary": "Accepts selected proposal files without starting another Codex turn.",
-        "description": "Changes state: journaled in AMPLE Redux as a command.",
+        "description": "Changes state. A change of a file goes through the command bus (AMPLE Redux); a change of the working copy of a song is not journaled until it is saved.",
         "security": [
           {
             "sessionToken": []
@@ -2583,7 +2583,7 @@
           "ai"
         ],
         "summary": "Accepts selected proposal files after checking them, then continues the same Codex conversation with the remaining proposal.",
-        "description": "Changes state: journaled in AMPLE Redux as a command.",
+        "description": "Changes state. A change of a file goes through the command bus (AMPLE Redux); a change of the working copy of a song is not journaled until it is saved.",
         "security": [
           {
             "sessionToken": []
@@ -2608,7 +2608,7 @@
           "ai"
         ],
         "summary": "Answers an approval request of Codex: accept, acceptForSession, accept30, acceptForProject, decline or cancel.",
-        "description": "Changes state: journaled in AMPLE Redux as a command.",
+        "description": "Changes state. A change of a file goes through the command bus (AMPLE Redux); a change of the working copy of a song is not journaled until it is saved.",
         "security": [
           {
             "sessionToken": []
@@ -2633,7 +2633,7 @@
           "ai"
         ],
         "summary": "Archives the conversation of a task: its Codex session ends and nothing in the project changes. While the working copy and the thread are kept it can be resumed from the Assistant list (see resume in the session list). Stop (interrupt) only stops the turn.",
-        "description": "Changes state: journaled in AMPLE Redux as a command.",
+        "description": "Changes state. A change of a file goes through the command bus (AMPLE Redux); a change of the working copy of a song is not journaled until it is saved.",
         "security": [
           {
             "sessionToken": []
@@ -2658,7 +2658,7 @@
           "ai"
         ],
         "summary": "Changes the model and/or the reasoning effort of a running task (as Codex itself can); the next turn uses them and Codex is told.",
-        "description": "Changes state: journaled in AMPLE Redux as a command.",
+        "description": "Changes state. A change of a file goes through the command bus (AMPLE Redux); a change of the working copy of a song is not journaled until it is saved.",
         "security": [
           {
             "sessionToken": []
@@ -2708,7 +2708,7 @@
           "ai"
         ],
         "summary": "Builds the proposal in its temporary project so it can be listened to: the whole song, or with block one block and what it needs.",
-        "description": "Changes state: journaled in AMPLE Redux as a command.",
+        "description": "Changes state. A change of a file goes through the command bus (AMPLE Redux); a change of the working copy of a song is not journaled until it is saved.",
         "security": [
           {
             "sessionToken": []
@@ -2733,7 +2733,7 @@
           "ai"
         ],
         "summary": "Stops a task. Nothing in the project changes.",
-        "description": "Changes state: journaled in AMPLE Redux as a command.",
+        "description": "Changes state. A change of a file goes through the command bus (AMPLE Redux); a change of the working copy of a song is not journaled until it is saved.",
         "security": [
           {
             "sessionToken": []
@@ -2783,7 +2783,7 @@
           "ai"
         ],
         "summary": "Marks one presented sample obsolete with a reason. It stays visible until the user dismisses it.",
-        "description": "Changes state: journaled in AMPLE Redux as a command.",
+        "description": "Changes state. A change of a file goes through the command bus (AMPLE Redux); a change of the working copy of a song is not journaled until it is saved.",
         "security": [
           {
             "sessionToken": []
@@ -2808,7 +2808,7 @@
           "ai"
         ],
         "summary": "Asks Codex to compact its conversation now (between turns); the task shows that it is compacting while it happens.",
-        "description": "Changes state: journaled in AMPLE Redux as a command.",
+        "description": "Changes state. A change of a file goes through the command bus (AMPLE Redux); a change of the working copy of a song is not journaled until it is saved.",
         "security": [
           {
             "sessionToken": []
@@ -2833,7 +2833,7 @@
           "ai"
         ],
         "summary": "Continues only unfinished work using delivered clips and original quantity limits; rejects duplicate running requests.",
-        "description": "Changes state: journaled in AMPLE Redux as a command.",
+        "description": "Changes state. A change of a file goes through the command bus (AMPLE Redux); a change of the working copy of a song is not journaled until it is saved.",
         "security": [
           {
             "sessionToken": []
@@ -2858,7 +2858,7 @@
           "ai"
         ],
         "summary": "Stops the turn Codex is working on and keeps the conversation open: the next message goes on in the same session (unlike cancel, which ends the task).",
-        "description": "Changes state: journaled in AMPLE Redux as a command.",
+        "description": "Changes state. A change of a file goes through the command bus (AMPLE Redux); a change of the working copy of a song is not journaled until it is saved.",
         "security": [
           {
             "sessionToken": []
@@ -2908,7 +2908,7 @@
           "ai"
         ],
         "summary": "Goes on with a proposal before it is accepted: while Codex works the message steers it, afterwards it asks for a change on top of the proposal as it is now.",
-        "description": "Changes state: journaled in AMPLE Redux as a command.",
+        "description": "Changes state. A change of a file goes through the command bus (AMPLE Redux); a change of the working copy of a song is not journaled until it is saved.",
         "security": [
           {
             "sessionToken": []
@@ -2933,7 +2933,7 @@
           "ai"
         ],
         "summary": "Brings a proposal up to date with a project that changed in the meantime, where the changes do not overlap.",
-        "description": "Changes state: journaled in AMPLE Redux as a command.",
+        "description": "Changes state. A change of a file goes through the command bus (AMPLE Redux); a change of the working copy of a song is not journaled until it is saved.",
         "security": [
           {
             "sessionToken": []
@@ -2958,7 +2958,7 @@
           "ai"
         ],
         "summary": "Throws the proposal away; the project stays as it is.",
-        "description": "Changes state: journaled in AMPLE Redux as a command.",
+        "description": "Changes state. A change of a file goes through the command bus (AMPLE Redux); a change of the working copy of a song is not journaled until it is saved.",
         "security": [
           {
             "sessionToken": []
@@ -2983,7 +2983,7 @@
           "ai"
         ],
         "summary": "Resumes an interrupted or ended assistant conversation; with fresh=true a new Codex session starts in the same working copy and is told what was asked and what is already changed.",
-        "description": "Changes state: journaled in AMPLE Redux as a command.",
+        "description": "Changes state. A change of a file goes through the command bus (AMPLE Redux); a change of the working copy of a song is not journaled until it is saved.",
         "security": [
           {
             "sessionToken": []
@@ -3033,7 +3033,7 @@
           "ai"
         ],
         "summary": "Puts back the files (other than the open song) that an accepted proposal changed.",
-        "description": "Changes state: journaled in AMPLE Redux as a command.",
+        "description": "Changes state. A change of a file goes through the command bus (AMPLE Redux); a change of the working copy of a song is not journaled until it is saved.",
         "security": [
           {
             "sessionToken": []
@@ -3058,7 +3058,7 @@
           "ai"
         ],
         "summary": "Removes the Codex identity of this project (its login and its Codex home); the Codex of the user is not touched.",
-        "description": "Changes state: journaled in AMPLE Redux as a command.",
+        "description": "Changes state. A change of a file goes through the command bus (AMPLE Redux); a change of the working copy of a song is not journaled until it is saved.",
         "security": [
           {
             "sessionToken": []
@@ -3083,7 +3083,7 @@
           "analysis"
         ],
         "summary": "Runs a local analysis plugin on bounded WAV audio and keeps its aligned stems and transcription artifacts in the project analysis cache.",
-        "description": "Changes state: journaled in AMPLE Redux as a command.",
+        "description": "Changes state. A change of a file goes through the command bus (AMPLE Redux); a change of the working copy of a song is not journaled until it is saved.",
         "security": [
           {
             "sessionToken": []
@@ -3208,7 +3208,7 @@
           "backup"
         ],
         "summary": "Makes a backup (into the remembered target, or the target given).",
-        "description": "Changes state: journaled in AMPLE Redux as a command.",
+        "description": "Changes state. A change of a file goes through the command bus (AMPLE Redux); a change of the working copy of a song is not journaled until it is saved.",
         "security": [
           {
             "sessionToken": []
@@ -3233,7 +3233,7 @@
           "backup"
         ],
         "summary": "Chooses the target and whether a backup is made before every dangerous act (takes effect the next time the server starts).",
-        "description": "Changes state: journaled in AMPLE Redux as a command.",
+        "description": "Changes state. A change of a file goes through the command bus (AMPLE Redux); a change of the working copy of a song is not journaled until it is saved.",
         "security": [
           {
             "sessionToken": []
@@ -3258,7 +3258,7 @@
           "backup"
         ],
         "summary": "Rehashes a backup (default: the latest in the remembered target).",
-        "description": "Changes state: journaled in AMPLE Redux as a command.",
+        "description": "Changes state. A change of a file goes through the command bus (AMPLE Redux); a change of the working copy of a song is not journaled until it is saved.",
         "security": [
           {
             "sessionToken": []
@@ -3333,7 +3333,7 @@
           "build"
         ],
         "summary": "Builds a song (the cache decides what is rendered); progress goes to the event stream. An optional override { block, name, value } builds with that one parameter replaced, without changing the song, and without events (a draft, for listening to an edit before it is applied).",
-        "description": "Changes state: journaled in AMPLE Redux as a command.",
+        "description": "Changes state. A change of a file goes through the command bus (AMPLE Redux); a change of the working copy of a song is not journaled until it is saved.",
         "security": [
           {
             "sessionToken": []
@@ -3408,7 +3408,7 @@
           "build"
         ],
         "summary": "Builds song text that is not a file of the project (the source of a template, to listen to it) as a draft: nothing in the project is changed or announced. only builds up to one block and gives its take; intent bake builds at the full rate (the takes a remote Studio plays) and stores its takes in the takebank, anything else is a preview.",
-        "description": "Changes state: journaled in AMPLE Redux as a command.",
+        "description": "Changes state. A change of a file goes through the command bus (AMPLE Redux); a change of the working copy of a song is not journaled until it is saved.",
         "security": [
           {
             "sessionToken": []
@@ -3458,7 +3458,7 @@
           "library"
         ],
         "summary": "Adds a library bundle to the open song under new names (a prefix or a name per block), copies the files it needs and gives the blocks the audio they were saved with.",
-        "description": "Changes state: journaled in AMPLE Redux as a command.",
+        "description": "Changes state. A change of a file goes through the command bus (AMPLE Redux); a change of the working copy of a song is not journaled until it is saved.",
         "security": [
           {
             "sessionToken": []
@@ -3483,7 +3483,7 @@
           "library"
         ],
         "summary": "Saves blocks of the open song as a library bundle: their text with the seeds they have, the files they read and the audio of their takes.",
-        "description": "Changes state: journaled in AMPLE Redux as a command.",
+        "description": "Changes state. A change of a file goes through the command bus (AMPLE Redux); a change of the working copy of a song is not journaled until it is saved.",
         "security": [
           {
             "sessionToken": []
@@ -3508,7 +3508,7 @@
           "library"
         ],
         "summary": "Removes a bundle from the library (the songs that used it keep their blocks).",
-        "description": "Changes state: journaled in AMPLE Redux as a command.",
+        "description": "Changes state. A change of a file goes through the command bus (AMPLE Redux); a change of the working copy of a song is not journaled until it is saved.",
         "security": [
           {
             "sessionToken": []
@@ -3608,7 +3608,7 @@
           "components"
         ],
         "summary": "Detaches a sealed embedded component for editing: its seal is removed and it builds as a development version.",
-        "description": "Changes state: journaled in AMPLE Redux as a command.",
+        "description": "Changes state. A change of a file goes through the command bus (AMPLE Redux); a change of the working copy of a song is not journaled until it is saved.",
         "security": [
           {
             "sessionToken": []
@@ -3633,7 +3633,7 @@
           "components"
         ],
         "summary": "Embeds the dependency closure of some instances (blocks), the named components (components) or whole source modules (whole) in the song, inside an embedded module; the song gets the new text back.",
-        "description": "Changes state: journaled in AMPLE Redux as a command.",
+        "description": "Changes state. A change of a file goes through the command bus (AMPLE Redux); a change of the working copy of a song is not journaled until it is saved.",
         "security": [
           {
             "sessionToken": []
@@ -3683,7 +3683,7 @@
           "components"
         ],
         "summary": "Extracts an embedded component to a new .amplec file of the project (file) and makes the song import it; identity, version and seal are kept.",
-        "description": "Changes state: journaled in AMPLE Redux as a command.",
+        "description": "Changes state. A change of a file goes through the command bus (AMPLE Redux); a change of the working copy of a song is not journaled until it is saved.",
         "security": [
           {
             "sessionToken": []
@@ -3783,7 +3783,7 @@
           "components"
         ],
         "summary": "What adding a component file to a song does (path of the song, file, name, add): the import line and optionally an instance, the new text and the conflicts (AMP2212 to AMP2214). Nothing is written; the client applies the text.",
-        "description": "Changes state: journaled in AMPLE Redux as a command.",
+        "description": "Changes state. A change of a file goes through the command bus (AMPLE Redux); a change of the working copy of a song is not journaled until it is saved.",
         "security": [
           {
             "sessionToken": []
@@ -3833,7 +3833,7 @@
           "components"
         ],
         "summary": "Migrates an instance to a version. A migration with an impact above equivalent is applied only with acknowledge true; the song gets the new text back.",
-        "description": "Changes state: journaled in AMPLE Redux as a command.",
+        "description": "Changes state. A change of a file goes through the command bus (AMPLE Redux); a change of the working copy of a song is not journaled until it is saved.",
         "security": [
           {
             "sessionToken": []
@@ -3883,7 +3883,7 @@
           "components"
         ],
         "summary": "Makes a working copy of a version with a new version number (newVersion), without its seal; the original stays as it is.",
-        "description": "Changes state: journaled in AMPLE Redux as a command.",
+        "description": "Changes state. A change of a file goes through the command bus (AMPLE Redux); a change of the working copy of a song is not journaled until it is saved.",
         "security": [
           {
             "sessionToken": []
@@ -3908,7 +3908,7 @@
           "components"
         ],
         "summary": "Seals a version of a component (path of the song or file of the project, name, version): the hashes are written as a seal block. A song gets the new text back (nothing is written); a .amplec file is written through the command bus.",
-        "description": "Changes state: journaled in AMPLE Redux as a command.",
+        "description": "Changes state. A change of a file goes through the command bus (AMPLE Redux); a change of the working copy of a song is not journaled until it is saved.",
         "security": [
           {
             "sessionToken": []
@@ -3933,7 +3933,7 @@
           "components"
         ],
         "summary": "Removes the seal of a version of a component, so that it can be changed again.",
-        "description": "Changes state: journaled in AMPLE Redux as a command.",
+        "description": "Changes state. A change of a file goes through the command bus (AMPLE Redux); a change of the working copy of a song is not journaled until it is saved.",
         "security": [
           {
             "sessionToken": []
@@ -3958,7 +3958,7 @@
           "components"
         ],
         "summary": "Uses the template source again for an embedded component, only when id, version and payload are exactly the same; otherwise it is refused.",
-        "description": "Changes state: journaled in AMPLE Redux as a command.",
+        "description": "Changes state. A change of a file goes through the command bus (AMPLE Redux); a change of the working copy of a song is not journaled until it is saved.",
         "security": [
           {
             "sessionToken": []
@@ -4008,7 +4008,7 @@
           "control"
         ],
         "summary": "Answers an open regeneration decision: restore (default) or keep-variant. Replacing needs the two-step act.",
-        "description": "Changes state: journaled in AMPLE Redux as a command.",
+        "description": "Changes state. A change of a file goes through the command bus (AMPLE Redux); a change of the working copy of a song is not journaled until it is saved.",
         "security": [
           {
             "sessionToken": []
@@ -4033,7 +4033,7 @@
           "control"
         ],
         "summary": "Regenerates a block safely: the selected take stays; a different result becomes an open decision (default: restore).",
-        "description": "Changes state: journaled in AMPLE Redux as a command.",
+        "description": "Changes state. A change of a file goes through the command bus (AMPLE Redux); a change of the working copy of a song is not journaled until it is saved.",
         "security": [
           {
             "sessionToken": []
@@ -4081,7 +4081,7 @@
           "control"
         ],
         "summary": "Unlocks, locks, sets or randomizes a seed (a locked seed refuses changes).",
-        "description": "Changes state: journaled in AMPLE Redux as a command.",
+        "description": "Changes state. A change of a file goes through the command bus (AMPLE Redux); a change of the working copy of a song is not journaled until it is saved.",
         "security": [
           {
             "sessionToken": []
@@ -4106,7 +4106,7 @@
           "control"
         ],
         "summary": "Selects a take for a block.",
-        "description": "Changes state: journaled in AMPLE Redux as a command.",
+        "description": "Changes state. A change of a file goes through the command bus (AMPLE Redux); a change of the working copy of a song is not journaled until it is saved.",
         "security": [
           {
             "sessionToken": []
@@ -4131,7 +4131,7 @@
           "control"
         ],
         "summary": "Makes one or more individually indexable takes of a block.",
-        "description": "Changes state: journaled in AMPLE Redux as a command.",
+        "description": "Changes state. A change of a file goes through the command bus (AMPLE Redux); a change of the working copy of a song is not journaled until it is saved.",
         "security": [
           {
             "sessionToken": []
@@ -4156,7 +4156,7 @@
           "control"
         ],
         "summary": "Discards a variant (the take stays in the bank until cleanup).",
-        "description": "Changes state: journaled in AMPLE Redux as a command.",
+        "description": "Changes state. A change of a file goes through the command bus (AMPLE Redux); a change of the working copy of a song is not journaled until it is saved.",
         "security": [
           {
             "sessionToken": []
@@ -4181,7 +4181,7 @@
           "control"
         ],
         "summary": "Keeps a variant (it stays selectable).",
-        "description": "Changes state: journaled in AMPLE Redux as a command.",
+        "description": "Changes state. A change of a file goes through the command bus (AMPLE Redux); a change of the working copy of a song is not journaled until it is saved.",
         "security": [
           {
             "sessionToken": []
@@ -4206,7 +4206,7 @@
           "control"
         ],
         "summary": "Previews the deterministic field changes for a variant request without rendering.",
-        "description": "Changes state: journaled in AMPLE Redux as a command.",
+        "description": "Changes state. A change of a file goes through the command bus (AMPLE Redux); a change of the working copy of a song is not journaled until it is saved.",
         "security": [
           {
             "sessionToken": []
@@ -4231,7 +4231,7 @@
           "control"
         ],
         "summary": "Renders with the reference take\u0027s seed and current software/settings, compares output bytes and warns on recipe or version changes. Keeps the reference take selected.",
-        "description": "Changes state: journaled in AMPLE Redux as a command.",
+        "description": "Changes state. A change of a file goes through the command bus (AMPLE Redux); a change of the working copy of a song is not journaled until it is saved.",
         "security": [
           {
             "sessionToken": []
@@ -4304,7 +4304,7 @@
           "documents"
         ],
         "summary": "Sets the temporary overrides (values: an object of option and value; an empty object clears them). A value that is not valid for its option is refused.",
-        "description": "Changes state: journaled in AMPLE Redux as a command.",
+        "description": "Changes state. A change of a file goes through the command bus (AMPLE Redux); a change of the working copy of a song is not journaled until it is saved.",
         "security": [
           {
             "sessionToken": []
@@ -4352,7 +4352,7 @@
           "documents"
         ],
         "summary": "Applies new text to the working copy (not saved) with optimistic concurrency by version.",
-        "description": "Changes state: journaled in AMPLE Redux as a command.",
+        "description": "Changes state. A change of a file goes through the command bus (AMPLE Redux); a change of the working copy of a song is not journaled until it is saved.",
         "security": [
           {
             "sessionToken": []
@@ -4377,7 +4377,7 @@
           "documents"
         ],
         "summary": "Bakes the clock values of the last build of a song (or of one block: block) into a NEW song file of the project and leaves the open song as it is: the open song stays dynamic and can be the seed of several baked songs. An existing name is refused.",
-        "description": "Changes state: journaled in AMPLE Redux as a command.",
+        "description": "Changes state. A change of a file goes through the command bus (AMPLE Redux); a change of the working copy of a song is not journaled until it is saved.",
         "security": [
           {
             "sessionToken": []
@@ -4452,7 +4452,7 @@
           "documents"
         ],
         "summary": "Applies a graph edit (set parameter, add or remove block, connect, disconnect, rename, flag) as a text edit.",
-        "description": "Changes state: journaled in AMPLE Redux as a command.",
+        "description": "Changes state. A change of a file goes through the command bus (AMPLE Redux); a change of the working copy of a song is not journaled until it is saved.",
         "security": [
           {
             "sessionToken": []
@@ -4477,7 +4477,7 @@
           "documents"
         ],
         "summary": "Applies a list of graph edits to one version of the text, all of them or none: when one is refused nothing changes. One version step.",
-        "description": "Changes state: journaled in AMPLE Redux as a command.",
+        "description": "Changes state. A change of a file goes through the command bus (AMPLE Redux); a change of the working copy of a song is not journaled until it is saved.",
         "security": [
           {
             "sessionToken": []
@@ -4577,7 +4577,7 @@
           "documents"
         ],
         "summary": "Sets the place of many blocks in one request (Auto format, align, distribute): items is a list of block, x, y.",
-        "description": "Changes state: journaled in AMPLE Redux as a command.",
+        "description": "Changes state. A change of a file goes through the command bus (AMPLE Redux); a change of the working copy of a song is not journaled until it is saved.",
         "security": [
           {
             "sessionToken": []
@@ -4627,7 +4627,7 @@
           "documents"
         ],
         "summary": "Answers a conflict between the working copy and the file on disk: text is the composed result (per region the file\u0027s lines, the working copy\u0027s, both, or your own), diskSha the one the conflict reported. The file becomes the saved base, the working copy the text; save it as usual.",
-        "description": "Changes state: journaled in AMPLE Redux as a command.",
+        "description": "Changes state. A change of a file goes through the command bus (AMPLE Redux); a change of the working copy of a song is not journaled until it is saved.",
         "security": [
           {
             "sessionToken": []
@@ -4652,7 +4652,7 @@
           "documents"
         ],
         "summary": "Throws the changes of the working copy away: the song goes back to the text of the saved file.",
-        "description": "Changes state: journaled in AMPLE Redux as a command.",
+        "description": "Changes state. A change of a file goes through the command bus (AMPLE Redux); a change of the working copy of a song is not journaled until it is saved.",
         "security": [
           {
             "sessionToken": []
@@ -4677,7 +4677,7 @@
           "documents"
         ],
         "summary": "Writes the working copy to the file through the command bus (AMPLE Redux keeps the old text).",
-        "description": "Changes state: journaled in AMPLE Redux as a command.",
+        "description": "Changes state. A change of a file goes through the command bus (AMPLE Redux); a change of the working copy of a song is not journaled until it is saved.",
         "security": [
           {
             "sessionToken": []
@@ -4702,7 +4702,7 @@
           "documents"
         ],
         "summary": "Writes the working copy of a song to a new song file of the project (an existing name is refused); the open song stays as it is.",
-        "description": "Changes state: journaled in AMPLE Redux as a command.",
+        "description": "Changes state. A change of a file goes through the command bus (AMPLE Redux); a change of the working copy of a song is not journaled until it is saved.",
         "security": [
           {
             "sessionToken": []
@@ -4902,7 +4902,7 @@
           "backup"
         ],
         "summary": "Writes the project into an archive file (no secrets, a consistent copy of the database).",
-        "description": "Changes state: journaled in AMPLE Redux as a command.",
+        "description": "Changes state. A change of a file goes through the command bus (AMPLE Redux); a change of the working copy of a song is not journaled until it is saved.",
         "security": [
           {
             "sessionToken": []
@@ -4975,7 +4975,7 @@
           "project"
         ],
         "summary": "Writes a text file of the project through the command bus (AMPLE Redux keeps the previous text).",
-        "description": "Changes state: journaled in AMPLE Redux as a command.",
+        "description": "Changes state. A change of a file goes through the command bus (AMPLE Redux); a change of the working copy of a song is not journaled until it is saved.",
         "security": [
           {
             "sessionToken": []
@@ -5023,7 +5023,7 @@
           "finals"
         ],
         "summary": "Adds a final to a song or changes its definition: the first bar, how many bars, a fade in (beats), a fade out (bars) and the format.",
-        "description": "Changes state: journaled in AMPLE Redux as a command.",
+        "description": "Changes state. A change of a file goes through the command bus (AMPLE Redux); a change of the working copy of a song is not journaled until it is saved.",
         "security": [
           {
             "sessionToken": []
@@ -5048,7 +5048,7 @@
           "finals"
         ],
         "summary": "Removes a final from a song (an exported file stays).",
-        "description": "Changes state: journaled in AMPLE Redux as a command.",
+        "description": "Changes state. A change of a file goes through the command bus (AMPLE Redux); a change of the working copy of a song is not journaled until it is saved.",
         "security": [
           {
             "sessionToken": []
@@ -5073,7 +5073,7 @@
           "finals"
         ],
         "summary": "Renders one final on purpose: the estimate and the disk check, the build, then the kept bars with their fades exported to renders/.",
-        "description": "Changes state: journaled in AMPLE Redux as a command.",
+        "description": "Changes state. A change of a file goes through the command bus (AMPLE Redux); a change of the working copy of a song is not journaled until it is saved.",
         "security": [
           {
             "sessionToken": []
@@ -5148,7 +5148,7 @@
           "game"
         ],
         "summary": "Builds the song of a game score (or one variant), cuts the loopable stems on whole bars and writes them with the manifest to renders/game/ (estimate and disk check first; one build at a time).",
-        "description": "Changes state: journaled in AMPLE Redux as a command.",
+        "description": "Changes state. A change of a file goes through the command bus (AMPLE Redux); a change of the working copy of a song is not journaled until it is saved.",
         "security": [
           {
             "sessionToken": []
@@ -5246,7 +5246,7 @@
           "game"
         ],
         "summary": "Asks for a variant of the score to be built in the background (a body with score and variant). The result arrives as the event game.score.ready, or game.variant.failed with the reason.",
-        "description": "Changes state: journaled in AMPLE Redux as a command.",
+        "description": "Changes state. A change of a file goes through the command bus (AMPLE Redux); a change of the working copy of a song is not journaled until it is saved.",
         "security": [
           {
             "sessionToken": []
@@ -5321,7 +5321,7 @@
           "plugins"
         ],
         "summary": "Stops the kept-warm plugin processes now so their GPU memory is given back.",
-        "description": "Changes state: journaled in AMPLE Redux as a command.",
+        "description": "Changes state. A change of a file goes through the command bus (AMPLE Redux); a change of the working copy of a song is not journaled until it is saved.",
         "security": [
           {
             "sessionToken": []
@@ -5371,7 +5371,7 @@
           "health"
         ],
         "summary": "Deals with an interrupted command: restore what it was about to overwrite (from its pre-image), or accept the file as it is.",
-        "description": "Changes state: journaled in AMPLE Redux as a command.",
+        "description": "Changes state. A change of a file goes through the command bus (AMPLE Redux); a change of the working copy of a song is not journaled until it is saved.",
         "security": [
           {
             "sessionToken": []
@@ -5421,7 +5421,7 @@
           "history"
         ],
         "summary": "Takes a snapshot (nothing happens when nothing changed).",
-        "description": "Changes state: journaled in AMPLE Redux as a command.",
+        "description": "Changes state. A change of a file goes through the command bus (AMPLE Redux); a change of the working copy of a song is not journaled until it is saved.",
         "security": [
           {
             "sessionToken": []
@@ -5471,7 +5471,7 @@
           "history"
         ],
         "summary": "Creates a new line.",
-        "description": "Changes state: journaled in AMPLE Redux as a command.",
+        "description": "Changes state. A change of a file goes through the command bus (AMPLE Redux); a change of the working copy of a song is not journaled until it is saved.",
         "security": [
           {
             "sessionToken": []
@@ -5496,7 +5496,7 @@
           "history"
         ],
         "summary": "Switches the working files to a line (unsaved work is checkpointed first). Open documents are reloaded.",
-        "description": "Changes state: journaled in AMPLE Redux as a command.",
+        "description": "Changes state. A change of a file goes through the command bus (AMPLE Redux); a change of the working copy of a song is not journaled until it is saved.",
         "security": [
           {
             "sessionToken": []
@@ -5571,7 +5571,7 @@
           "history"
         ],
         "summary": "Replaces studio with garage (the old studio stays in the history).",
-        "description": "Changes state: journaled in AMPLE Redux as a command.",
+        "description": "Changes state. A change of a file goes through the command bus (AMPLE Redux); a change of the working copy of a song is not journaled until it is saved.",
         "security": [
           {
             "sessionToken": []
@@ -5621,7 +5621,7 @@
           "history"
         ],
         "summary": "Brings back a line that was dropped (it was only archived).",
-        "description": "Changes state: journaled in AMPLE Redux as a command.",
+        "description": "Changes state. A change of a file goes through the command bus (AMPLE Redux); a change of the working copy of a song is not journaled until it is saved.",
         "security": [
           {
             "sessionToken": []
@@ -5646,7 +5646,7 @@
           "history"
         ],
         "summary": "Creates a locked tag.",
-        "description": "Changes state: journaled in AMPLE Redux as a command.",
+        "description": "Changes state. A change of a file goes through the command bus (AMPLE Redux); a change of the working copy of a song is not journaled until it is saved.",
         "security": [
           {
             "sessionToken": []
@@ -5671,7 +5671,7 @@
           "audio"
         ],
         "summary": "Writes the notes found in a hum (notes: start and duration in seconds, pitch, strength) as a .mid file in a folder of the project, at the tempo given; the name is made unique. The answer holds the path.",
-        "description": "Changes state: journaled in AMPLE Redux as a command.",
+        "description": "Changes state. A change of a file goes through the command bus (AMPLE Redux); a change of the working copy of a song is not journaled until it is saved.",
         "security": [
           {
             "sessionToken": []
@@ -5696,7 +5696,7 @@
           "audio"
         ],
         "summary": "Finds the melody in a hummed or sung line (WAV bytes in the body, 16 bit PCM): the notes, the key and the notes text of a midi-clip, snapped to tempo (default 120), grid (beats, default 0.25), key (auto or like \u0027A minor\u0027) and start bar. An attempt: listen to it and correct it.",
-        "description": "Changes state: journaled in AMPLE Redux as a command.",
+        "description": "Changes state. A change of a file goes through the command bus (AMPLE Redux); a change of the working copy of a song is not journaled until it is saved.",
         "security": [
           {
             "sessionToken": []
@@ -5721,7 +5721,7 @@
           "ai"
         ],
         "summary": "Stops the device flow of Koda that is waiting.",
-        "description": "Changes state: journaled in AMPLE Redux as a command.",
+        "description": "Changes state. A change of a file goes through the command bus (AMPLE Redux); a change of the working copy of a song is not journaled until it is saved.",
         "security": [
           {
             "sessionToken": []
@@ -5746,7 +5746,7 @@
           "ai"
         ],
         "summary": "Starts the Codex device flow for Koda\u0027s own home: an address and a code to enter. The same account as the assistant may be linked a second time.",
-        "description": "Changes state: journaled in AMPLE Redux as a command.",
+        "description": "Changes state. A change of a file goes through the command bus (AMPLE Redux); a change of the working copy of a song is not journaled until it is saved.",
         "security": [
           {
             "sessionToken": []
@@ -5796,7 +5796,7 @@
           "ai"
         ],
         "summary": "Removes Koda\u0027s own login; Koda then shares the lane of the assistant.",
-        "description": "Changes state: journaled in AMPLE Redux as a command.",
+        "description": "Changes state. A change of a file goes through the command bus (AMPLE Redux); a change of the working copy of a song is not journaled until it is saved.",
         "security": [
           {
             "sessionToken": []
@@ -5846,7 +5846,7 @@
           "library"
         ],
         "summary": "Makes a linked folder read-only or read-write.",
-        "description": "Changes state: journaled in AMPLE Redux as a command.",
+        "description": "Changes state. A change of a file goes through the command bus (AMPLE Redux); a change of the working copy of a song is not journaled until it is saved.",
         "security": [
           {
             "sessionToken": []
@@ -5896,7 +5896,7 @@
           "library"
         ],
         "summary": "Sets tags, license and credit of an asset.",
-        "description": "Changes state: journaled in AMPLE Redux as a command.",
+        "description": "Changes state. A change of a file goes through the command bus (AMPLE Redux); a change of the working copy of a song is not journaled until it is saved.",
         "security": [
           {
             "sessionToken": []
@@ -5921,7 +5921,7 @@
           "library"
         ],
         "summary": "Copies an asset into the project (assets/) with a provenance file; the write is journaled in AMPLE Redux.",
-        "description": "Changes state: journaled in AMPLE Redux as a command.",
+        "description": "Changes state. A change of a file goes through the command bus (AMPLE Redux); a change of the working copy of a song is not journaled until it is saved.",
         "security": [
           {
             "sessionToken": []
@@ -5946,7 +5946,7 @@
           "library"
         ],
         "summary": "Links a folder and scans it (read-only unless readOnly is false; scope project makes it visible to this project only).",
-        "description": "Changes state: journaled in AMPLE Redux as a command.",
+        "description": "Changes state. A change of a file goes through the command bus (AMPLE Redux); a change of the working copy of a song is not journaled until it is saved.",
         "security": [
           {
             "sessionToken": []
@@ -5971,7 +5971,7 @@
           "library"
         ],
         "summary": "Points a linked folder at its new place after an identity check (force skips the check). No song changes.",
-        "description": "Changes state: journaled in AMPLE Redux as a command.",
+        "description": "Changes state. A change of a file goes through the command bus (AMPLE Redux); a change of the working copy of a song is not journaled until it is saved.",
         "security": [
           {
             "sessionToken": []
@@ -5996,7 +5996,7 @@
           "library"
         ],
         "summary": "Scans a linked folder incrementally.",
-        "description": "Changes state: journaled in AMPLE Redux as a command.",
+        "description": "Changes state. A change of a file goes through the command bus (AMPLE Redux); a change of the working copy of a song is not journaled until it is saved.",
         "security": [
           {
             "sessionToken": []
@@ -6071,7 +6071,7 @@
           "library"
         ],
         "summary": "Works out what the songs use and writes ample.lock (accepts changed assets).",
-        "description": "Changes state: journaled in AMPLE Redux as a command.",
+        "description": "Changes state. A change of a file goes through the command bus (AMPLE Redux); a change of the working copy of a song is not journaled until it is saved.",
         "security": [
           {
             "sessionToken": []
@@ -6221,7 +6221,7 @@
           "modules"
         ],
         "summary": "Converts a project MIDI file into a generated module through the project command bus.",
-        "description": "Changes state: journaled in AMPLE Redux as a command.",
+        "description": "Changes state. A change of a file goes through the command bus (AMPLE Redux); a change of the working copy of a song is not journaled until it is saved.",
         "security": [
           {
             "sessionToken": []
@@ -6246,7 +6246,7 @@
           "modules"
         ],
         "summary": "Saves an edited MIDI module, exports its active MIDI variant through the command bus and updates the associated MIDI block working copy.",
-        "description": "Changes state: journaled in AMPLE Redux as a command.",
+        "description": "Changes state. A change of a file goes through the command bus (AMPLE Redux); a change of the working copy of a song is not journaled until it is saved.",
         "security": [
           {
             "sessionToken": []
@@ -6321,7 +6321,7 @@
           "documents"
         ],
         "summary": "Validates and imports bounded MIDI bytes into assets/midi through the project command bus.",
-        "description": "Changes state: journaled in AMPLE Redux as a command.",
+        "description": "Changes state. A change of a file goes through the command bus (AMPLE Redux); a change of the working copy of a song is not journaled until it is saved.",
         "security": [
           {
             "sessionToken": []
@@ -6394,7 +6394,7 @@
           "modules"
         ],
         "summary": "Updates a project module body in its working copy with optimistic concurrency.",
-        "description": "Changes state: journaled in AMPLE Redux as a command.",
+        "description": "Changes state. A change of a file goes through the command bus (AMPLE Redux); a change of the working copy of a song is not journaled until it is saved.",
         "security": [
           {
             "sessionToken": []
@@ -6419,7 +6419,7 @@
           "modules"
         ],
         "summary": "Applies one typed graph edit to a project module body.",
-        "description": "Changes state: journaled in AMPLE Redux as a command.",
+        "description": "Changes state. A change of a file goes through the command bus (AMPLE Redux); a change of the working copy of a song is not journaled until it is saved.",
         "security": [
           {
             "sessionToken": []
@@ -6444,7 +6444,7 @@
           "modules"
         ],
         "summary": "Writes the module body through the project command bus.",
-        "description": "Changes state: journaled in AMPLE Redux as a command.",
+        "description": "Changes state. A change of a file goes through the command bus (AMPLE Redux); a change of the working copy of a song is not journaled until it is saved.",
         "security": [
           {
             "sessionToken": []
@@ -6492,7 +6492,7 @@
           "modules"
         ],
         "summary": "Updates complete module source in the working copy with optimistic concurrency.",
-        "description": "Changes state: journaled in AMPLE Redux as a command.",
+        "description": "Changes state. A change of a file goes through the command bus (AMPLE Redux); a change of the working copy of a song is not journaled until it is saved.",
         "security": [
           {
             "sessionToken": []
@@ -6761,7 +6761,7 @@
           "plugins"
         ],
         "summary": "Approves, on this machine, exactly what was shown: the plugin and the hash.",
-        "description": "Changes state: journaled in AMPLE Redux as a command.",
+        "description": "Changes state. A change of a file goes through the command bus (AMPLE Redux); a change of the working copy of a song is not journaled until it is saved.",
         "security": [
           {
             "sessionToken": []
@@ -6809,7 +6809,7 @@
           "plugins"
         ],
         "summary": "Validates and stores the settings of a plugin in the project (secrets only by reference).",
-        "description": "Changes state: journaled in AMPLE Redux as a command.",
+        "description": "Changes state. A change of a file goes through the command bus (AMPLE Redux); a change of the working copy of a song is not journaled until it is saved.",
         "security": [
           {
             "sessionToken": []
@@ -6907,7 +6907,7 @@
           "project"
         ],
         "summary": "Turns the checkpoint-on-save and autosave setting on or off and sets its interval (one of the steps).",
-        "description": "Changes state: journaled in AMPLE Redux as a command.",
+        "description": "Changes state. A change of a file goes through the command bus (AMPLE Redux); a change of the working copy of a song is not journaled until it is saved.",
         "security": [
           {
             "sessionToken": []
@@ -6932,7 +6932,7 @@
           "project"
         ],
         "summary": "Decodes an MP3, Ogg or FLAC file of the project to a WAV next to it (ffmpeg, 16-bit PCM, same sample rate) so blocks can play it; an existing WAV of the same name is reused.",
-        "description": "Changes state: journaled in AMPLE Redux as a command.",
+        "description": "Changes state. A change of a file goes through the command bus (AMPLE Redux); a change of the working copy of a song is not journaled until it is saved.",
         "security": [
           {
             "sessionToken": []
@@ -6957,7 +6957,7 @@
           "project"
         ],
         "summary": "Copies a project file or folder (with everything in it) to a new path through the command bus; the destination must not exist yet.",
-        "description": "Changes state: journaled in AMPLE Redux as a command.",
+        "description": "Changes state. A change of a file goes through the command bus (AMPLE Redux); a change of the working copy of a song is not journaled until it is saved.",
         "security": [
           {
             "sessionToken": []
@@ -7005,7 +7005,7 @@
           "project"
         ],
         "summary": "Starts a cancellable audio conversion or folder ZIP export in temporary storage.",
-        "description": "Changes state: journaled in AMPLE Redux as a command.",
+        "description": "Changes state. A change of a file goes through the command bus (AMPLE Redux); a change of the working copy of a song is not journaled until it is saved.",
         "security": [
           {
             "sessionToken": []
@@ -7030,7 +7030,7 @@
           "project"
         ],
         "summary": "Cancels an export job without changing the source files.",
-        "description": "Changes state: journaled in AMPLE Redux as a command.",
+        "description": "Changes state. A change of a file goes through the command bus (AMPLE Redux); a change of the working copy of a song is not journaled until it is saved.",
         "security": [
           {
             "sessionToken": []
@@ -7105,7 +7105,7 @@
           "project"
         ],
         "summary": "Deletes one project file through the command bus with a recoverable pre-image.",
-        "description": "Changes state: journaled in AMPLE Redux as a command.",
+        "description": "Changes state. A change of a file goes through the command bus (AMPLE Redux); a change of the working copy of a song is not journaled until it is saved.",
         "security": [
           {
             "sessionToken": []
@@ -7180,7 +7180,7 @@
           "project"
         ],
         "summary": "Marks the first-time setup wizard as walked through (the same again does nothing more) and says what the studio opens: the demo song of a new project (play: true), otherwise the song that was open (play: false).",
-        "description": "Read only.",
+        "description": "Changes state. A change of a file goes through the command bus (AMPLE Redux); a change of the working copy of a song is not journaled until it is saved.",
         "security": [
           {
             "sessionToken": []
@@ -7205,7 +7205,7 @@
           "project"
         ],
         "summary": "Deletes one empty project folder through the command bus with a recoverable pre-image.",
-        "description": "Changes state: journaled in AMPLE Redux as a command.",
+        "description": "Changes state. A change of a file goes through the command bus (AMPLE Redux); a change of the working copy of a song is not journaled until it is saved.",
         "security": [
           {
             "sessionToken": []
@@ -7228,7 +7228,7 @@
           "project"
         ],
         "summary": "Creates a project folder through the command bus.",
-        "description": "Changes state: journaled in AMPLE Redux as a command.",
+        "description": "Changes state. A change of a file goes through the command bus (AMPLE Redux); a change of the working copy of a song is not journaled until it is saved.",
         "security": [
           {
             "sessionToken": []
@@ -7303,7 +7303,7 @@
           "project"
         ],
         "summary": "Remembers the last Studio song in the user\u0027s recent-project record.",
-        "description": "Changes state: journaled in AMPLE Redux as a command.",
+        "description": "Changes state. A change of a file goes through the command bus (AMPLE Redux); a change of the working copy of a song is not journaled until it is saved.",
         "security": [
           {
             "sessionToken": []
@@ -7328,7 +7328,7 @@
           "project"
         ],
         "summary": "Moves a project file or folder to an unused path through the command bus; by default every path in the songs and modules that points at it follows (refactor), refactor false moves only the file, dryRun true returns the edits without moving.",
-        "description": "Changes state: journaled in AMPLE Redux as a command.",
+        "description": "Changes state. A change of a file goes through the command bus (AMPLE Redux); a change of the working copy of a song is not journaled until it is saved.",
         "security": [
           {
             "sessionToken": []
@@ -7353,7 +7353,7 @@
           "project"
         ],
         "summary": "Creates a file or folder of a kind (song, lyrics, chords, MIDI clip, module, sample folder, note, folder) with a valid skeleton through the command bus; the name is checked and an existing path is refused.",
-        "description": "Changes state: journaled in AMPLE Redux as a command.",
+        "description": "Changes state. A change of a file goes through the command bus (AMPLE Redux); a change of the working copy of a song is not journaled until it is saved.",
         "security": [
           {
             "sessionToken": []
@@ -7428,7 +7428,7 @@
           "project"
         ],
         "summary": "Moves a project file or folder to an unused path through the command bus; by default every path in the songs and modules that points at it follows (refactor), refactor false moves only the file, dryRun true returns the edits without moving.",
-        "description": "Changes state: journaled in AMPLE Redux as a command.",
+        "description": "Changes state. A change of a file goes through the command bus (AMPLE Redux); a change of the working copy of a song is not journaled until it is saved.",
         "security": [
           {
             "sessionToken": []
@@ -7476,7 +7476,7 @@
           "project"
         ],
         "summary": "Changes AMPLE Redux retention, the default engine (an empty string or null clears it, leaving it out keeps it), independent Faer capability routes and buildParallelism (how many blocks a build renders at once: 1 to the limit of the server, or null for the server\u0027s number; the master seed is a dangerous act of its own).",
-        "description": "Changes state: journaled in AMPLE Redux as a command.",
+        "description": "Changes state. A change of a file goes through the command bus (AMPLE Redux); a change of the working copy of a song is not journaled until it is saved.",
         "security": [
           {
             "sessionToken": []
@@ -7549,7 +7549,7 @@
           "project"
         ],
         "summary": "Replaces the per-project Studio state (a JSON object of at most 256 KB; not part of any song or build).",
-        "description": "Changes state: journaled in AMPLE Redux as a command.",
+        "description": "Changes state. A change of a file goes through the command bus (AMPLE Redux); a change of the working copy of a song is not journaled until it is saved.",
         "security": [
           {
             "sessionToken": []
@@ -7574,7 +7574,7 @@
           "project"
         ],
         "summary": "Imports a project file up to the configured byte limit through the command bus with explicit conflict handling.",
-        "description": "Changes state: journaled in AMPLE Redux as a command.",
+        "description": "Changes state. A change of a file goes through the command bus (AMPLE Redux); a change of the working copy of a song is not journaled until it is saved.",
         "security": [
           {
             "sessionToken": []
@@ -7649,7 +7649,7 @@
           "projects"
         ],
         "summary": "Removes a project from the recent list (the folder is not touched).",
-        "description": "Changes state: journaled in AMPLE Redux as a command.",
+        "description": "Changes state. A change of a file goes through the command bus (AMPLE Redux); a change of the working copy of a song is not journaled until it is saved.",
         "security": [
           {
             "sessionToken": []
@@ -7674,7 +7674,7 @@
           "projects"
         ],
         "summary": "Creates a new project folder (it is not opened).",
-        "description": "Changes state: journaled in AMPLE Redux as a command.",
+        "description": "Changes state. A change of a file goes through the command bus (AMPLE Redux); a change of the working copy of a song is not journaled until it is saved.",
         "security": [
           {
             "sessionToken": []
@@ -7699,7 +7699,7 @@
           "projects"
         ],
         "summary": "Opens another project in a server of its own and returns its address (this server keeps its project).",
-        "description": "Changes state: journaled in AMPLE Redux as a command.",
+        "description": "Changes state. A change of a file goes through the command bus (AMPLE Redux); a change of the working copy of a song is not journaled until it is saved.",
         "security": [
           {
             "sessionToken": []
@@ -7724,7 +7724,7 @@
           "redux"
         ],
         "summary": "Explicitly compacts AMPLE Redux after the caller has reviewed the impact preview.",
-        "description": "Changes state: journaled in AMPLE Redux as a command.",
+        "description": "Changes state. A change of a file goes through the command bus (AMPLE Redux); a change of the working copy of a song is not journaled until it is saved.",
         "security": [
           {
             "sessionToken": []
@@ -7874,7 +7874,7 @@
           "lite"
         ],
         "summary": "Builds the text and sound files the page sends (multipart: a manifest and the parts f0..fn) in a private temporary workspace and returns the diagnostics, the events of the log view and an output id. The manifest may hold options for this build only (logging.level, diagnostics.assertions): they win over the song and are never written anywhere.",
-        "description": "Read only.",
+        "description": "Changes state. A change of a file goes through the command bus (AMPLE Redux); a change of the working copy of a song is not journaled until it is saved.",
         "security": [
           {
             "sessionToken": []
@@ -7999,7 +7999,7 @@
           "lite"
         ],
         "summary": "Removes a Remix build output.",
-        "description": "Read only.",
+        "description": "Changes state. A change of a file goes through the command bus (AMPLE Redux); a change of the working copy of a song is not journaled until it is saved.",
         "security": [
           {
             "sessionToken": []
@@ -8047,7 +8047,7 @@
           "lite"
         ],
         "summary": "Shares a song of the visitor: a manifest (title, author, optional description, how long, the rights, the song and the files by SHA-256) and the files that the server does not have. Answers a short id and the management code (shown once).",
-        "description": "Read only.",
+        "description": "Changes state. A change of a file goes through the command bus (AMPLE Redux); a change of the working copy of a song is not journaled until it is saved.",
         "security": [
           {
             "sessionToken": []
@@ -8147,7 +8147,7 @@
           "lite"
         ],
         "summary": "The maker\u0027s management with the code: info, change the duration (counted from now) or take the share down.",
-        "description": "Read only.",
+        "description": "Changes state. A change of a file goes through the command bus (AMPLE Redux); a change of the working copy of a song is not journaled until it is saved.",
         "security": [
           {
             "sessionToken": []
@@ -8297,7 +8297,7 @@
           "server"
         ],
         "summary": "Stops the server and releases the project.",
-        "description": "Changes state: journaled in AMPLE Redux as a command.",
+        "description": "Changes state. A change of a file goes through the command bus (AMPLE Redux); a change of the working copy of a song is not journaled until it is saved.",
         "security": [
           {
             "sessionToken": []
@@ -8322,7 +8322,7 @@
           "health"
         ],
         "summary": "Stops this server gracefully (the tray hub uses it for Stop and Restart; it needs the same sign-in as any other change).",
-        "description": "Changes state: journaled in AMPLE Redux as a command.",
+        "description": "Changes state. A change of a file goes through the command bus (AMPLE Redux); a change of the working copy of a song is not journaled until it is saved.",
         "security": [
           {
             "sessionToken": []
@@ -8347,7 +8347,7 @@
           "project"
         ],
         "summary": "Creates a new song in the project with a settings line holding the project defaults of the plugins (the project-level plugin settings are only the starting point for new songs).",
-        "description": "Changes state: journaled in AMPLE Redux as a command.",
+        "description": "Changes state. A change of a file goes through the command bus (AMPLE Redux); a change of the working copy of a song is not journaled until it is saved.",
         "security": [
           {
             "sessionToken": []
@@ -8397,7 +8397,7 @@
           "build"
         ],
         "summary": "Puts the fix of a sound finding into the song: a normalize block (fix normalize) or a volume block with a lower gain (fix volume:-3) after the block; what read the block now reads the effect.",
-        "description": "Changes state: journaled in AMPLE Redux as a command.",
+        "description": "Changes state. A change of a file goes through the command bus (AMPLE Redux); a change of the working copy of a song is not journaled until it is saved.",
         "security": [
           {
             "sessionToken": []
@@ -8497,7 +8497,7 @@
           "storage"
         ],
         "summary": "Stops a running clean-up between items.",
-        "description": "Read only.",
+        "description": "Changes state. A change of a file goes through the command bus (AMPLE Redux); a change of the working copy of a song is not journaled until it is saved.",
         "security": [
           {
             "sessionToken": []
@@ -8522,7 +8522,7 @@
           "storage"
         ],
         "summary": "Starts the clean-up of a dry run in the background (its fingerprint must still match); progress goes to the event stream.",
-        "description": "Changes state: journaled in AMPLE Redux as a command.",
+        "description": "Changes state. A change of a file goes through the command bus (AMPLE Redux); a change of the working copy of a song is not journaled until it is saved.",
         "security": [
           {
             "sessionToken": []
@@ -8547,7 +8547,7 @@
           "storage"
         ],
         "summary": "Compresses the plain WAV takes of the project in place, losslessly (the takes and their ids do not change), in the background with progress.",
-        "description": "Changes state: journaled in AMPLE Redux as a command.",
+        "description": "Changes state. A change of a file goes through the command bus (AMPLE Redux); a change of the working copy of a song is not journaled until it is saved.",
         "security": [
           {
             "sessionToken": []
@@ -8572,7 +8572,7 @@
           "storage"
         ],
         "summary": "Moves the take data to another folder or drive in the background, with progress (an empty path moves it back into the project); a stopped move continues when run again.",
-        "description": "Changes state: journaled in AMPLE Redux as a command.",
+        "description": "Changes state. A change of a file goes through the command bus (AMPLE Redux); a change of the working copy of a song is not journaled until it is saved.",
         "security": [
           {
             "sessionToken": []
@@ -8622,7 +8622,7 @@
           "storage"
         ],
         "summary": "Changes the storage options of the project (soft limit, how many older takes stay, keep window, archive folder, intermediates).",
-        "description": "Changes state: journaled in AMPLE Redux as a command.",
+        "description": "Changes state. A change of a file goes through the command bus (AMPLE Redux); a change of the working copy of a song is not journaled until it is saved.",
         "security": [
           {
             "sessionToken": []
@@ -8797,7 +8797,7 @@
           "takes"
         ],
         "summary": "Writes the audio of a take to a file in the project (WAV as it is, or MP3 encoded by ffmpeg) through the command bus; an existing name is refused. With tailOf (the master take of a song with tail on) a longer take ends where that master take ends. With download true nothing is written: the file comes back as a download.",
-        "description": "Changes state: journaled in AMPLE Redux as a command.",
+        "description": "Changes state. A change of a file goes through the command bus (AMPLE Redux); a change of the working copy of a song is not journaled until it is saved.",
         "security": [
           {
             "sessionToken": []
@@ -8897,7 +8897,7 @@
           "package"
         ],
         "summary": "Writes an .ampletx package (Full or Derived) of a saved song into the project; an existing package is never overwritten. With compress the same file is also put in a zip.",
-        "description": "Changes state: journaled in AMPLE Redux as a command.",
+        "description": "Changes state. A change of a file goes through the command bus (AMPLE Redux); a change of the working copy of a song is not journaled until it is saved.",
         "security": [
           {
             "sessionToken": []
@@ -8947,7 +8947,7 @@
           "package"
         ],
         "summary": "Records that the user listened to the FLAC test and accepts the result; the export with FLAC needs it.",
-        "description": "Changes state: journaled in AMPLE Redux as a command.",
+        "description": "Changes state. A change of a file goes through the command bus (AMPLE Redux); a change of the working copy of a song is not journaled until it is saved.",
         "security": [
           {
             "sessionToken": []
@@ -8997,7 +8997,7 @@
           "package"
         ],
         "summary": "The listening test of the FLAC option of a Derived export: the result built with the original audio inputs (before) and with the audio inputs that went through FLAC (after), and how each audio input came back. Nothing is written to the project.",
-        "description": "Changes state: journaled in AMPLE Redux as a command.",
+        "description": "Changes state. A change of a file goes through the command bus (AMPLE Redux); a change of the working copy of a song is not journaled until it is saved.",
         "security": [
           {
             "sessionToken": []
@@ -9022,7 +9022,7 @@
           "package"
         ],
         "summary": "Makes an editable project of a package: into a project (anyway or convert) or as a new project with a new identity. The package is only read; nothing existing is overwritten.",
-        "description": "Changes state: journaled in AMPLE Redux as a command.",
+        "description": "Changes state. A change of a file goes through the command bus (AMPLE Redux); a change of the working copy of a song is not journaled until it is saved.",
         "security": [
           {
             "sessionToken": []
@@ -9047,7 +9047,7 @@
           "package"
         ],
         "summary": "What importing a package would do, before anything is written: the differences with this environment and what they can mean, and for every file whether it is already there (same SHA-256), can be relinked, or is extracted (and where).",
-        "description": "Changes state: journaled in AMPLE Redux as a command.",
+        "description": "Changes state. A change of a file goes through the command bus (AMPLE Redux); a change of the working copy of a song is not journaled until it is saved.",
         "security": [
           {
             "sessionToken": []
@@ -9097,7 +9097,7 @@
           "package"
         ],
         "summary": "Sets or clears the Derived export marker of a block in the song text (bake: use the rendered output of this block as a boundary; as-is: always include this source as it is; none: clear). It changes the working copy of the song like any edit.",
-        "description": "Changes state: journaled in AMPLE Redux as a command.",
+        "description": "Changes state. A change of a file goes through the command bus (AMPLE Redux); a change of the working copy of a song is not journaled until it is saved.",
         "security": [
           {
             "sessionToken": []
@@ -9170,7 +9170,7 @@
           "documents"
         ],
         "summary": "Sets the working copy of a text file that is not a song (path, text): it is not saved, but builds of songs that use the file read it.",
-        "description": "Changes state: journaled in AMPLE Redux as a command.",
+        "description": "Changes state. A change of a file goes through the command bus (AMPLE Redux); a change of the working copy of a song is not journaled until it is saved.",
         "security": [
           {
             "sessionToken": []
@@ -9195,7 +9195,7 @@
           "documents"
         ],
         "summary": "Throws the unsaved changes of a text file away (path): the working copy is the file again.",
-        "description": "Changes state: journaled in AMPLE Redux as a command.",
+        "description": "Changes state. A change of a file goes through the command bus (AMPLE Redux); a change of the working copy of a song is not journaled until it is saved.",
         "security": [
           {
             "sessionToken": []
@@ -9220,7 +9220,7 @@
           "documents"
         ],
         "summary": "Writes the working copy of a text file to the file through the command bus (path).",
-        "description": "Changes state: journaled in AMPLE Redux as a command.",
+        "description": "Changes state. A change of a file goes through the command bus (AMPLE Redux); a change of the working copy of a song is not journaled until it is saved.",
         "security": [
           {
             "sessionToken": []

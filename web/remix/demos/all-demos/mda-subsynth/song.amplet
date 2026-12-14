@@ -1,0 +1,403 @@
+composition "mda subsynth" { ample 2  tempo 120  master-seed 2329 }
+
+# A half-time groove at 120 BPM in G: Unruly Drums (CC0) and a synth bass (a saw through a 500 Hz low-pass) play a one-bar loop. The bass line moves:
+# G2, G2, Bb2, C3, D3 (98, 98, 117, 131, 147 Hz).
+#
+# Bars 1-3 distort, 4-6 divide, 7-9 invert, 10-12 oscillator. In each group the first bar is the band as it is, the second bar adds the sub, the third
+# bar plays the sub alone (dry 0 %), so you hear the tone the block makes.
+#   distort     (on the whole band, tune 100 Hz) the low part is squared and filtered: the bass gets fatter and harder. No octave: listen for the weight.
+#   divide      (on the bass only) an octave divider, a square wave one octave under the bass: G1, Bb1, C2, D2 = 49, 58, 65, 73 Hz, it follows the line.
+#   invert      (on the bass only) the same octave divider with the shape of the low part kept: smoother than divide, the same notes.
+#   oscillator  (on the drums only) a sine at 49 Hz (G1) keyed by every kick, ringing for 300 ms: the 808 boom under the kick.
+# TRY: for small speakers write the line one octave higher (g3 bb3 c4 d4) and set the oscillator tune to 98 Hz: the sub then sounds at 98 Hz and up.
+
+midi-clip line1 at 1 for 1 {
+  melody "g2:1.5:100 g2:0.5:85 bb2:1:100 c3:0.5:90 d3:0.5:95"
+  bars 1
+}
+
+synth bass1 at 1 for 1 {
+  wave saw
+  cutoff 500 Hz
+  attack 5 ms
+  decay 300 ms
+  sustain 80
+  release 120 ms
+  gain -8 dB
+  from line1.notes -> notes
+}
+
+drums kit1 at 1 for 1 {
+  kit pack:free/unruly-drums/kit
+  pattern kick:X.....x..x...... snare:........X....... hat:x.x.x.x.x.x.x.x.
+}
+
+mixer band1 at 1 for 1 {
+  inputs 2
+  gains "0 -2"
+  from bass1.audio -> audio1
+  from kit1.audio -> audio2
+}
+
+midi-clip line2 at 2 for 1 {
+  melody "g2:1.5:100 g2:0.5:85 bb2:1:100 c3:0.5:90 d3:0.5:95"
+  bars 1
+}
+
+synth bass2 at 2 for 1 {
+  wave saw
+  cutoff 500 Hz
+  attack 5 ms
+  decay 300 ms
+  sustain 80
+  release 120 ms
+  gain -8 dB
+  from line2.notes -> notes
+}
+
+drums kit2 at 2 for 1 {
+  kit pack:free/unruly-drums/kit
+  pattern kick:X.....x..x...... snare:........X....... hat:x.x.x.x.x.x.x.x.
+}
+
+mixer band2 at 2 for 1 {
+  inputs 2
+  gains "0 -2"
+  from bass2.audio -> audio1
+  from kit2.audio -> audio2
+}
+
+mda-subsynth sub2 at 2 for 1 {
+  type distort
+  level 50 %
+  tune 100 Hz
+  threshold -34 dB
+  from band2.audio -> audio
+}
+
+midi-clip line3 at 3 for 1 {
+  melody "g2:1.5:100 g2:0.5:85 bb2:1:100 c3:0.5:90 d3:0.5:95"
+  bars 1
+}
+
+synth bass3 at 3 for 1 {
+  wave saw
+  cutoff 500 Hz
+  attack 5 ms
+  decay 300 ms
+  sustain 80
+  release 120 ms
+  gain -8 dB
+  from line3.notes -> notes
+}
+
+drums kit3 at 3 for 1 {
+  kit pack:free/unruly-drums/kit
+  pattern kick:X.....x..x...... snare:........X....... hat:x.x.x.x.x.x.x.x.
+}
+
+mixer band3 at 3 for 1 {
+  inputs 2
+  gains "0 -2"
+  from bass3.audio -> audio1
+  from kit3.audio -> audio2
+}
+
+mda-subsynth sub3 at 3 for 1 {
+  type distort
+  level 100 %
+  tune 100 Hz
+  dry 0 %
+  threshold -34 dB
+  from band3.audio -> audio
+}
+
+midi-clip line4 at 4 for 1 {
+  melody "g2:1.5:100 g2:0.5:85 bb2:1:100 c3:0.5:90 d3:0.5:95"
+  bars 1
+}
+
+synth bass4 at 4 for 1 {
+  wave saw
+  cutoff 500 Hz
+  attack 5 ms
+  decay 300 ms
+  sustain 80
+  release 120 ms
+  gain -8 dB
+  from line4.notes -> notes
+}
+
+drums kit4 at 4 for 1 {
+  kit pack:free/unruly-drums/kit
+  pattern kick:X.....x..x...... snare:........X....... hat:x.x.x.x.x.x.x.x.
+}
+
+mixer band4 at 4 for 1 {
+  inputs 2
+  gains "0 -2"
+  from bass4.audio -> audio1
+  from kit4.audio -> audio2
+}
+
+midi-clip line5 at 5 for 1 {
+  melody "g2:1.5:100 g2:0.5:85 bb2:1:100 c3:0.5:90 d3:0.5:95"
+  bars 1
+}
+
+synth bass5 at 5 for 1 {
+  wave saw
+  cutoff 500 Hz
+  attack 5 ms
+  decay 300 ms
+  sustain 80
+  release 120 ms
+  gain -8 dB
+  from line5.notes -> notes
+}
+
+drums kit5 at 5 for 1 {
+  kit pack:free/unruly-drums/kit
+  pattern kick:X.....x..x...... snare:........X....... hat:x.x.x.x.x.x.x.x.
+}
+
+mda-subsynth sub5 at 5 for 1 {
+  type divide
+  level 50 %
+  tune 100 Hz
+  threshold -30 dB
+  from bass5.audio -> audio
+}
+
+mixer wet5 at 5 for 1 {
+  inputs 2
+  gains "0 -2"
+  from sub5.audio -> audio1
+  from kit5.audio -> audio2
+}
+
+midi-clip line6 at 6 for 1 {
+  melody "g2:1.5:100 g2:0.5:85 bb2:1:100 c3:0.5:90 d3:0.5:95"
+  bars 1
+}
+
+synth bass6 at 6 for 1 {
+  wave saw
+  cutoff 500 Hz
+  attack 5 ms
+  decay 300 ms
+  sustain 80
+  release 120 ms
+  gain -8 dB
+  from line6.notes -> notes
+}
+
+mda-subsynth sub6 at 6 for 1 {
+  type divide
+  level 100 %
+  tune 100 Hz
+  dry 0 %
+  threshold -30 dB
+  from bass6.audio -> audio
+}
+
+midi-clip line7 at 7 for 1 {
+  melody "g2:1.5:100 g2:0.5:85 bb2:1:100 c3:0.5:90 d3:0.5:95"
+  bars 1
+}
+
+synth bass7 at 7 for 1 {
+  wave saw
+  cutoff 500 Hz
+  attack 5 ms
+  decay 300 ms
+  sustain 80
+  release 120 ms
+  gain -8 dB
+  from line7.notes -> notes
+}
+
+drums kit7 at 7 for 1 {
+  kit pack:free/unruly-drums/kit
+  pattern kick:X.....x..x...... snare:........X....... hat:x.x.x.x.x.x.x.x.
+}
+
+mixer band7 at 7 for 1 {
+  inputs 2
+  gains "0 -2"
+  from bass7.audio -> audio1
+  from kit7.audio -> audio2
+}
+
+midi-clip line8 at 8 for 1 {
+  melody "g2:1.5:100 g2:0.5:85 bb2:1:100 c3:0.5:90 d3:0.5:95"
+  bars 1
+}
+
+synth bass8 at 8 for 1 {
+  wave saw
+  cutoff 500 Hz
+  attack 5 ms
+  decay 300 ms
+  sustain 80
+  release 120 ms
+  gain -8 dB
+  from line8.notes -> notes
+}
+
+drums kit8 at 8 for 1 {
+  kit pack:free/unruly-drums/kit
+  pattern kick:X.....x..x...... snare:........X....... hat:x.x.x.x.x.x.x.x.
+}
+
+mda-subsynth sub8 at 8 for 1 {
+  type invert
+  level 50 %
+  tune 100 Hz
+  threshold -30 dB
+  from bass8.audio -> audio
+}
+
+mixer wet8 at 8 for 1 {
+  inputs 2
+  gains "0 -2"
+  from sub8.audio -> audio1
+  from kit8.audio -> audio2
+}
+
+midi-clip line9 at 9 for 1 {
+  melody "g2:1.5:100 g2:0.5:85 bb2:1:100 c3:0.5:90 d3:0.5:95"
+  bars 1
+}
+
+synth bass9 at 9 for 1 {
+  wave saw
+  cutoff 500 Hz
+  attack 5 ms
+  decay 300 ms
+  sustain 80
+  release 120 ms
+  gain -8 dB
+  from line9.notes -> notes
+}
+
+mda-subsynth sub9 at 9 for 1 {
+  type invert
+  level 100 %
+  tune 100 Hz
+  dry 0 %
+  threshold -30 dB
+  from bass9.audio -> audio
+}
+
+midi-clip line10 at 10 for 1 {
+  melody "g2:1.5:100 g2:0.5:85 bb2:1:100 c3:0.5:90 d3:0.5:95"
+  bars 1
+}
+
+synth bass10 at 10 for 1 {
+  wave saw
+  cutoff 500 Hz
+  attack 5 ms
+  decay 300 ms
+  sustain 80
+  release 120 ms
+  gain -8 dB
+  from line10.notes -> notes
+}
+
+drums kit10 at 10 for 1 {
+  kit pack:free/unruly-drums/kit
+  pattern kick:X.....x..x...... snare:........X....... hat:x.x.x.x.x.x.x.x.
+}
+
+mixer band10 at 10 for 1 {
+  inputs 2
+  gains "0 -2"
+  from bass10.audio -> audio1
+  from kit10.audio -> audio2
+}
+
+midi-clip line11 at 11 for 1 {
+  melody "g2:1.5:100 g2:0.5:85 bb2:1:100 c3:0.5:90 d3:0.5:95"
+  bars 1
+}
+
+synth bass11 at 11 for 1 {
+  wave saw
+  cutoff 500 Hz
+  attack 5 ms
+  decay 300 ms
+  sustain 80
+  release 120 ms
+  gain -8 dB
+  from line11.notes -> notes
+}
+
+drums kit11 at 11 for 1 {
+  kit pack:free/unruly-drums/kit
+  pattern kick:X.....x..x...... snare:........X....... hat:x.x.x.x.x.x.x.x.
+}
+
+mda-subsynth sub11 at 11 for 1 {
+  type oscillator
+  level 70 %
+  tune 49 Hz
+  release 300 ms
+  threshold -30 dB
+  from kit11.audio -> audio
+}
+
+mixer wet11 at 11 for 1 {
+  inputs 2
+  gains "0 -2"
+  from sub11.audio -> audio1
+  from bass11.audio -> audio2
+}
+
+drums kit12 at 12 for 1 {
+  kit pack:free/unruly-drums/kit
+  pattern kick:X.....x..x...... snare:........X....... hat:x.x.x.x.x.x.x.x.
+}
+
+mda-subsynth sub12 at 12 for 1 {
+  type oscillator
+  level 100 %
+  tune 49 Hz
+  release 300 ms
+  dry 0 %
+  threshold -30 dB
+  from kit12.audio -> audio
+}
+
+mixer mix {
+  inputs 12
+  gains "0 0 0 0 0 0 0 0 0 0 0 0"
+  from band1.audio -> audio1
+  from sub2.audio -> audio2
+  from sub3.audio -> audio3
+  from band4.audio -> audio4
+  from wet5.audio -> audio5
+  from sub6.audio -> audio6
+  from band7.audio -> audio7
+  from wet8.audio -> audio8
+  from sub9.audio -> audio9
+  from band10.audio -> audio10
+  from wet11.audio -> audio11
+  from sub12.audio -> audio12
+}
+
+normalize level {
+  mode loudness
+  loudness -16
+  limit on
+  peak -3
+  from mix.audio -> audio
+}
+
+master out {
+  target -16 LUFS
+  limiter -3 dB
+  tail off
+  from level.audio -> audio
+}

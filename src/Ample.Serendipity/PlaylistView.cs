@@ -461,6 +461,13 @@ public sealed partial class PlaylistView : FrameworkElement
     {
         ArgumentNullException.ThrowIfNull(peaks);
         masterWave = peaks.TryGetValue(string.Empty, out WavePeaks? master) && master.Columns >= 2 ? new WavePyramid(master) : null;
+        clipWaves.Clear();
+        clipShapes.Clear();
+        foreach ((string block, WavePeaks p) in peaks)
+        {
+            if (block.Length > 0 && p.Columns >= 2) clipWaves[block] = new WavePyramid(p);
+        }
+
         // the part that is new since the last call fades in: a take that is still being read grows softly instead of in hard steps
         double read = master?.ReadPart ?? 1;
         solidPart = masterWave is null || read < readPart ? 0 : readPart;
@@ -763,7 +770,7 @@ public sealed partial class PlaylistView : FrameworkElement
             dc.DrawText(Text(empty, SmallFace, 12, Muted, dpi, Math.Max(20, areaWidth - 24)), new Point(HeaderWidth + 12, RulerHeight + 12 + ContentHeight - scrollY));
         }
 
-        if (IsKeyboardFocused && keyboardUsed) dc.DrawRectangle(null, SelectedPen, new Rect(1, 1, Math.Max(0, w - 2), Math.Max(0, h - 2)));
+        if (ShotFocus.Shows(this) && keyboardUsed) dc.DrawRectangle(null, SelectedPen, new Rect(1, 1, Math.Max(0, w - 2), Math.Max(0, h - 2)));
     }
 
     private void DrawClips(DrawingContext dc, Row row, PlaylistLine line, double w, double dpi)
@@ -776,12 +783,61 @@ public sealed partial class PlaylistView : FrameworkElement
             (Brush fill, Pen edge) = ClipColours(types.GetValueOrDefault(clip.Block) ?? string.Empty);
             bool chosen = selectedClip is { } c && c.Block == clip.Block && c.Index == clip.Index;
             dc.DrawRoundedRectangle(clip.Implicit ? ImplicitFill : fill, chosen ? SelectedPen : clip.Implicit ? ImplicitEdge : edge, box, 4, 4);
+            bool waved = showClipWaves && box.Height >= 24 && clipWaves.TryGetValue(clip.Block, out WavePyramid? wave) && DrawClipWave(dc, line, clip, at, length, box, wave, w);
             string name = clip.Name.Length > 0 ? clip.Name : clip.Block;
             if (clip.Implicit) name += " (whole song)";
             else if (clip.Auto && length == clip.Length) name += " (auto)";
             double left = Math.Max(box.Left, HeaderWidth) + 6, room = box.Right - 6 - left;
-            if (room >= 14) dc.DrawText(Text(name, SmallFace, 11.5, TextBrush, dpi, room), new Point(left, box.Top + ((box.Height - 16) / 2)));
+            if (room >= 14) dc.DrawText(Text(name, SmallFace, 11.5, TextBrush, dpi, room), new Point(left, waved ? box.Top : box.Top + ((box.Height - 16) / 2)));   // over its wave: at the top
         }
+    }
+
+    // the waveforms of the blocks of the built song, for their clips (FL): a placed block's take starts at its first clip (TimelineView.ClipWaveSpan)
+    private readonly Dictionary<string, WavePyramid> clipWaves = new(StringComparer.Ordinal);
+    private readonly Dictionary<(string, double, double, Rect, int), StreamGeometry> clipShapes = [];
+    private bool showClipWaves = true;
+
+    /// <summary>Shows or hides the waveforms in the clips (the master row keeps its own).</summary>
+    /// <param name="shown">True to show them.</param>
+    public void ShowClipWaves(bool shown)
+    {
+        showClipWaves = shown;
+        InvalidateVisual();
+    }
+
+    /// <summary>The seconds of its block's take that a clip shows: from the clip's bar, counted from the first clip of the block (where its take starts).</summary>
+    internal static (double From, double To) ClipWaveSeconds(PlaylistLine line, PlaylistClip clip, int at, int length, double barSeconds)
+    {
+        int takeStart = clip.Implicit ? 1 : int.MaxValue;
+        if (!clip.Implicit)
+        {
+            foreach (PlaylistClip other in line.Clips)
+            {
+                if (other.Block == clip.Block && !other.Implicit) takeStart = Math.Min(takeStart, other.At);
+            }
+        }
+
+        return TimelineView.ClipWaveSpan(at, length, takeStart == int.MaxValue ? 1 : takeStart, barSeconds);
+    }
+
+    private bool DrawClipWave(DrawingContext dc, PlaylistLine line, PlaylistClip clip, int at, int length, Rect box, WavePyramid wave, double width)
+    {
+        Rect inner = new(box.Left + 1, box.Top + 14, Math.Max(1, box.Width - 2), Math.Max(4, box.Height - 16));
+        (double from, double to) = ClipWaveSeconds(line, clip, at, length, beatsPerBar * 60 / waveTempo);
+        double left = Math.Max(inner.Left, HeaderWidth), right = Math.Min(inner.Right, width);
+        if (right - left < 2 || to <= from || to <= 0 || from >= wave.Seconds) return false;
+        int level = wave.LevelFor(to - from, inner.Width);
+        (string, double, double, Rect, int) key = (clip.Block, from, to, inner, level);
+        if (!clipShapes.TryGetValue(key, out StreamGeometry? shape))
+        {
+            if (clipShapes.Count > 512) clipShapes.Clear();   // zooming and scrolling make new boxes: start again instead of growing
+            shape = TimelineView.ClipShape(wave, level, from, to, inner, left, right);
+            clipShapes[key] = shape;
+        }
+
+        (Brush fill, Pen outline) = WaveColors.For(clip.Block);
+        dc.DrawGeometry(fill, outline, shape);
+        return true;
     }
 
     // a block of an open chain: a thin bar over the bars of its line's clips

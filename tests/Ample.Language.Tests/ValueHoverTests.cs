@@ -7,9 +7,7 @@ public sealed class ValueHoverTests
 {
     private static JsonDocument Read()
     {
-        string? dir = AppContext.BaseDirectory;
-        while (dir is not null && !File.Exists(Path.Combine(dir, "Ample.sln"))) dir = Path.GetDirectoryName(dir);
-        return JsonDocument.Parse(File.ReadAllText(Path.Combine(dir ?? throw new InvalidOperationException("no Ample.sln"), "spec-tests", "value-hover", "cases.json")));
+        return JsonDocument.Parse(File.ReadAllText(Path.Combine(global::Ample.Testing.RepoRoot.Folder, "spec-tests", "value-hover", "cases.json")));
     }
 
     [Fact]

@@ -1,3 +1,10 @@
+// Compiled into the Hub and, as a linked file, into Ample.Setup (the Tune-up switch "start the tray when I sign in"): one rule for both.
+// It must stay valid for net472 (no ThrowIfNull, no implicit usings, nullable context switched on here).
+#nullable enable
+#if !NET6_0_OR_GREATER
+using System;
+using System.IO;
+#endif
 using System.Security;
 
 namespace Ample.Hub.Core;
@@ -31,7 +38,11 @@ public static class RunEntryPolicy
     /// <returns>True when the hub should start at sign-in.</returns>
     public static bool InitialPreference(IRunEntryStore store, bool fallback)
     {
+#if NET6_0_OR_GREATER
         ArgumentNullException.ThrowIfNull(store);
+#else
+        if (store is null) throw new ArgumentNullException(nameof(store));
+#endif
         try { return store.Read() is not null; }
         catch (Exception ex) when (ex is SecurityException or IOException or UnauthorizedAccessException) { return fallback; }
     }
@@ -43,7 +54,11 @@ public static class RunEntryPolicy
     /// <returns>Null when done, else why the entry was not changed.</returns>
     public static string? Apply(IRunEntryStore store, bool on, string? exePath)
     {
+#if NET6_0_OR_GREATER
         ArgumentNullException.ThrowIfNull(store);
+#else
+        if (store is null) throw new ArgumentNullException(nameof(store));
+#endif
         try
         {
             if (!on)
@@ -53,7 +68,7 @@ public static class RunEntryPolicy
             }
 
             if (string.IsNullOrEmpty(exePath)) return "The path of the hub is not known, so the start at sign-in was not set.";
-            string wanted = ValueFor(exePath);
+            string wanted = ValueFor(exePath!);
             if (string.Equals(store.Read(), wanted, StringComparison.OrdinalIgnoreCase)) return null;
             store.Write(wanted);
             return null;

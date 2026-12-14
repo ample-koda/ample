@@ -60,6 +60,26 @@ public sealed class BoardLightsLayer : FrameworkElement
         board.Drawn += Place;
     }
 
+    /// <summary>Draws the lights a number of times into a drawing (the layer's own drawing code, not the screen) and gives the average and longest time in ms (a measurement).</summary>
+    /// <param name="frames">How many times.</param>
+    /// <returns>The average and the longest time.</returns>
+    internal (double Average, double Longest) MeasureFrames(int frames)
+    {
+        double total = 0, longest = 0;
+        for (int i = 0; i < frames; i++)
+        {
+            stale = true;
+            long start = Stopwatch.GetTimestamp();
+            DrawingVisual visual = new();
+            using (DrawingContext dc = visual.RenderOpen()) OnRender(dc);
+            double ms = Stopwatch.GetElapsedTime(start).TotalMilliseconds;
+            total += ms;
+            longest = Math.Max(longest, ms);
+        }
+
+        return (total / Math.Max(1, frames), longest);
+    }
+
     /// <summary>Puts every light out.</summary>
     public void Clear()
     {

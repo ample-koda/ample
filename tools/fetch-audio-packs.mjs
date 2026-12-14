@@ -38,8 +38,11 @@ export function inside(folder, name) {
   return rel && !rel.startsWith('..') && !path.isAbsolute(rel) && !rel.includes(path.sep) ? full : null;
 }
 
-/** A free-tier licence must say CC0 or public domain; anything else belongs to the licensed tier (attribution) or is unverified. */
-export const licenceIsFree = (text) => /\bCC0\b|public domain/i.test(String(text ?? ''));
+/** Packs whose author only says they are free, with no licence text: the one list that lets such a pack into the free tier (licenseKind "free"). */
+export const FREE_WITHOUT_LICENCE = ['tr-808'];
+
+/** A free-tier licence must say CC0 or public domain, unless the pack is in FREE_WITHOUT_LICENCE; anything else belongs to the licensed tier (attribution) or is unverified. */
+export const licenceIsFree = (text, id) => /\bCC0\b|public domain/i.test(String(text ?? '')) || FREE_WITHOUT_LICENCE.includes(id);
 
 /** Splits paths into command lines of at most `limit` characters (the Windows limit is about 32k; stay far below it). */
 export function batches(paths, limit = 6000) {
@@ -273,7 +276,7 @@ function main() {
 
   for (const pack of manifest.packs) {
     if (wanted.length && !wanted.includes(pack.id)) continue;
-    if (pack.tier === 'free' && !licenceIsFree(pack.license)) {
+    if (pack.tier === 'free' && !licenceIsFree(pack.license, pack.id)) {
       console.error(`${pack.id}: refused, tier free needs a CC0 or public domain licence (move it to tier licensed or unverified)`);
       process.exitCode = 1;
       continue;
@@ -338,7 +341,7 @@ function main() {
       }
     }
     for (const [name, text] of Object.entries(pack.documents ?? {})) fs.writeFileSync(path.join(out, name), text);
-    if (!licenceIsFree(pack.license) && !(pack.documents ?? {})['ATTRIBUTION.md']) {
+    if (!licenceIsFree(pack.license, pack.id) && !(pack.documents ?? {})['ATTRIBUTION.md']) {
       fs.writeFileSync(path.join(out, 'ATTRIBUTION.md'), `# Attribution\n\n${pack.title} by ${pack.author}, ${pack.url}\nLicence: ${pack.license}\n`);
     }
     if (pack.licenseFile) {

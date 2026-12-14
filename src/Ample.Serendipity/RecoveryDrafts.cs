@@ -47,12 +47,11 @@ public sealed class RecoveryDrafts(string folder)
         ArgumentNullException.ThrowIfNull(savedText);
         ArgumentNullException.ThrowIfNull(text);
         if (text.Length > MaxChars) return false;
-        string file = FileOf(relativePath), temp = file + ".tmp";
+        string file = FileOf(relativePath);
         try
         {
             Directory.CreateDirectory(Folder);
-            File.WriteAllText(temp, JsonSerializer.Serialize(new RecoveryDraft(relativePath, ReduxPatch.Hash(savedText), text, at)));
-            SafeFile.MoveOver(temp, file);   // a scanner may hold the new file for a moment
+            SafeFile.Replace(file, JsonSerializer.Serialize(new RecoveryDraft(relativePath, ReduxPatch.Hash(savedText), text, at)));
             return true;
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)

@@ -7,7 +7,7 @@ namespace Ample.Core.Tests;
 [Trait("Category", "Modules")]
 public sealed class ComponentDemoProjectTests
 {
-    private static string Root => Path.GetFullPath(Path.Combine(AppContext.BaseDirectory, "..", "..", "..", "..", "..", "demo-projects", "components"));
+    private static string Root => Path.GetFullPath(Path.Combine(global::Ample.Testing.RepoRoot.Folder, "demo-projects", "components"));
 
     private static AmpleDocument Expand(string song)
     {

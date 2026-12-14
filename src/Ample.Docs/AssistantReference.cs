@@ -215,6 +215,12 @@ public static class AssistantReference
             "The mda-loudness block puts back the lows (and some highs) the ear loses when music is played quieter than it was mixed: loudness 20 dB "
                 + "for music heard 20 dB quieter; a negative loudness takes them out instead. link on turns the level down by the boost, so the whole "
                 + "does not get louder. It is not a loudness meter or normalizer: for a target level use normalize."),
+        (["sub bass", "sub-bass", "sub octave", "sub-octave", "octave down", "bass booster", "808 low end", "kick low end", "mda subsynth", "mda-subsynth"],
+            "Sub octave under kick and bass (the mda-subsynth block)",
+            "The mda-subsynth block adds a sub-bass one octave below the sound that goes in and mixes it in under the dry sound: put it after a kick or "
+                + "a bass (from bass.audio -> audio). type distort squares the low part and filters it, divide makes a clean octave down, invert the same "
+                + "with the waveform kept, oscillator keys a sine that sounds when the low part is above the threshold (tune is its pitch in Hz, release how "
+                + "long it rings). level is the amount of sub, dry what stays of the original, threshold what counts as signal. The output is always stereo."),
         (["vocoder", "vocodex", "fruity vocoder", "talking synth", "talk box", "talkbox", "robot voice", "daft punk",
             "make a chord speak", "make the synth talk"], "Vocoder (a voice makes another sound speak)",
             "The vocoder block makes ONE sound speak with another: connect a voice (a recording, a sample, an ai-voice) to its modulator "

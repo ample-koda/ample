@@ -86,6 +86,7 @@
       "  vibrato ${7:keep}",
       "  method ${8:spectral}",
       "  channels ${9:auto}",
+      "  crop ${10:own}",
       "}",
       "$0"
     ]
@@ -103,6 +104,7 @@
       "  humanize ${5:0}",
       "  ties ${6:join}",
       "  channels ${7:auto}",
+      "  tuning ${8:exact}",
       "}",
       "$0"
     ]
@@ -119,6 +121,7 @@
       "  voicing ${4:50 %}",
       "  bass ${5:50 %}",
       "  sub ${6:25 %}",
+      "  crop ${7:own}",
       "}",
       "$0"
     ]
@@ -135,6 +138,7 @@
       "  downsample ${4:1}",
       "  mix ${5:100}",
       "  channels ${6:auto}",
+      "  crop ${7:own}",
       "}",
       "$0"
     ]
@@ -189,6 +193,7 @@
       "  gate ${6:90 %}",
       "  fit ${7:0 %}",
       "  repeat ${8:1}",
+      "  crop ${9:own}",
       "}",
       "$0"
     ]
@@ -219,6 +224,7 @@
       "  period ${4:1500 ms}",
       "  mix ${5:50}",
       "  channels ${6:auto}",
+      "  crop ${7:own}",
       "}",
       "$0"
     ]
@@ -255,6 +261,7 @@
       "  mode ${11:standard}",
       "  keyFilter ${12:0 Hz}",
       "  channels ${13:auto}",
+      "  crop ${14:own}",
       "}",
       "$0"
     ]
@@ -274,6 +281,7 @@
       "  level ${7:0}",
       "  normalize ${8:on}",
       "  channels ${9:auto}",
+      "  crop ${10:own}",
       "}",
       "$0"
     ]
@@ -316,6 +324,7 @@
       "  enabled ${2:on}",
       "  loop ${3:off}",
       "  channels ${4:auto}",
+      "  crop ${5:own}",
       "}",
       "$0"
     ]
@@ -335,6 +344,7 @@
       "  threshold ${7:-30 dB}",
       "  ratio ${8:4}",
       "  channels ${9:auto}",
+      "  crop ${10:own}",
       "}",
       "$0"
     ]
@@ -352,6 +362,7 @@
       "  feedback ${5:35%}",
       "  mix ${6:30%}",
       "  channels ${7:auto}",
+      "  crop ${8:own}",
       "}",
       "$0"
     ]
@@ -380,8 +391,9 @@
       "  release ${16:180 ms}",
       "  echo ${17:0%}",
       "  leveler ${18:50%}",
-      "  gain ${19:-6 dB}",
-      "  character ${20:on}",
+      "  limit ${19:clean}",
+      "  gain ${20:-6 dB}",
+      "  character ${21:on}",
       "}",
       "$0"
     ]
@@ -401,6 +413,7 @@
       "  learn_from ${7:0}",
       "  channels ${8:auto}",
       "  optimize ${9:auto}",
+      "  crop ${10:own}",
       "}",
       "$0"
     ]
@@ -415,10 +428,12 @@
       "  enabled ${2:on}",
       "  drive ${3:12 dB}",
       "  mode ${4:soft}",
-      "  tone ${5:8000 Hz}",
-      "  level ${6:0 dB}",
-      "  mix ${7:100%}",
-      "  channels ${8:auto}",
+      "  oversample ${5:4x}",
+      "  tone ${6:8000 Hz}",
+      "  level ${7:0 dB}",
+      "  mix ${8:100%}",
+      "  channels ${9:auto}",
+      "  crop ${10:own}",
       "}",
       "$0"
     ]
@@ -472,6 +487,7 @@
       "  release ${4:160 ms}",
       "  pattern ${5:x...x...x...x...}",
       "  channels ${6:auto}",
+      "  crop ${7:own}",
       "}",
       "$0"
     ]
@@ -491,6 +507,7 @@
       "  low_hz ${7:250 Hz}",
       "  high_hz ${8:3000 Hz}",
       "  channels ${9:auto}",
+      "  crop ${10:own}",
       "}",
       "$0"
     ]
@@ -508,6 +525,7 @@
       "  length ${5:2}",
       "  shape ${6:lin}",
       "  channels ${7:auto}",
+      "  crop ${8:own}",
       "}",
       "$0"
     ]
@@ -532,6 +550,7 @@
       "  lfo_depth ${12:0 oct}",
       "  lfo_shape ${13:sine}",
       "  channels ${14:auto}",
+      "  crop ${15:own}",
       "}",
       "$0"
     ]
@@ -567,6 +586,7 @@
       "  feedback ${5:50}",
       "  mix ${6:50}",
       "  channels ${7:auto}",
+      "  crop ${8:own}",
       "}",
       "$0"
     ]
@@ -607,6 +627,7 @@
       "  detune ${5:50 %}",
       "  bigness ${6:100 %}",
       "  mix ${7:100 %}",
+      "  crop ${8:own}",
       "}",
       "$0"
     ]
@@ -625,6 +646,7 @@
       "  hold ${6:80 ms}",
       "  release ${7:150 ms}",
       "  channels ${8:auto}",
+      "  crop ${9:own}",
       "}",
       "$0"
     ]
@@ -646,6 +668,7 @@
       "  level ${9:auto}",
       "  ties ${10:join}",
       "  channels ${11:auto}",
+      "  meter ${12:song}",
       "}",
       "$0"
     ]
@@ -663,6 +686,7 @@
       "  scatter ${5:60}",
       "  pitch ${6:0}",
       "  channels ${7:auto}",
+      "  crop ${8:own}",
       "}",
       "$0"
     ]
@@ -692,6 +716,19 @@
       "  gain ${6:0}",
       "  humanize ${7:0}",
       "  channels ${8:auto}",
+      "  tuning ${9:exact}",
+      "}",
+      "$0"
+    ]
+  },
+  "Import a song": {
+    "prefix": [
+      "import-amplet"
+    ],
+    "description": "Builds another song of the project as that song builds alone (its own ample version, tempo, meter and seeds) and plays one of its outputs: its master, or the output of a block. A change in that song (its text, its modules, a file it reads) gives a new take.",
+    "body": [
+      "import-amplet ${1:import-amplet} {",
+      "  tempo ${2:own}",
       "}",
       "$0"
     ]
@@ -738,6 +775,7 @@
       "  release ${4:100 ms}",
       "  lookahead ${5:5 ms}",
       "  channels ${6:auto}",
+      "  crop ${7:own}",
       "}",
       "$0"
     ]
@@ -801,6 +839,34 @@
       "  invert ${8:off}",
       "  limit ${9:on}",
       "  smooth ${10:0 ms}",
+      "}",
+      "$0"
+    ]
+  },
+  "Marbles": {
+    "prefix": [
+      "marbles"
+    ],
+    "description": "Marbles of Mutable Instruments (Emilie Gillet, MIT), its random section ported to C#: random but musical notes and rhythms, for generative and ambient music. The t section decides when a note plays (a coin toss, clusters, drum patterns, a Markov model), the x section which note (a spread of values around a bias, held to the degrees of a scale), and deja vu repeats what it played as a loop. Give it notes and each chord becomes a window it plays in, rooted at the lowest note of the chord; give it none and it plays everywhere from root. The same song always gives the same notes (the seed of the block). Adapted: it runs on the song's grid instead of its own clock, the jitter is approximate, each section has its own seeded generator, and the pelog and raag scales are rounded to semitones.",
+    "body": [
+      "marbles ${1:marbles} {",
+      "  enabled ${2:on}",
+      "  model ${3:coin}",
+      "  rate ${4:1/8}",
+      "  t-bias ${5:50}",
+      "  jitter ${6:0}",
+      "  deja-vu ${7:0}",
+      "  deja-vu-on ${8:both}",
+      "  length ${9:8}",
+      "  spread ${10:50}",
+      "  x-bias ${11:50}",
+      "  steps ${12:75}",
+      "  scale ${13:major}",
+      "  range ${14:narrow}",
+      "  root ${15:48}",
+      "  voices ${16:t1+t3}",
+      "  gate ${17:50}",
+      "  velocity ${18:90}",
       "}",
       "$0"
     ]
@@ -894,6 +960,7 @@
       "  crossover ${9:48 %}",
       "  output ${10:0 dB}",
       "  rotor-speed ${11:100 %}",
+      "  crop ${12:own}",
       "}",
       "$0"
     ]
@@ -909,6 +976,7 @@
       "  loudness ${3:9.6 dB}",
       "  output ${4:0 dB}",
       "  link ${5:off}",
+      "  crop ${6:own}",
       "}",
       "$0"
     ]
@@ -939,6 +1007,25 @@
       "$0"
     ]
   },
+  "mda SubSynth": {
+    "prefix": [
+      "mda-subsynth"
+    ],
+    "description": "The mda SubSynth of Paul Kellett (mda-vst2, MIT): a sub-octave generator for kick and bass (EDM and trap low end). The two sides are summed and low-passed; the low part is squared (distort), divided to an octave down (divide, invert) or keys a sine oscillator (oscillator), low-passed again and mixed in under the dry sound. Exact against the compiled original. Takes audio and gives stereo audio.",
+    "body": [
+      "mda-subsynth ${1:mda-subsynth} {",
+      "  enabled ${2:on}",
+      "  type ${3:distort}",
+      "  level ${4:30 %}",
+      "  tune ${5:80 Hz}",
+      "  dry ${6:100 %}",
+      "  threshold ${7:-24 dB}",
+      "  release ${8:140 ms}",
+      "  crop ${9:own}",
+      "}",
+      "$0"
+    ]
+  },
   "Meter": {
     "prefix": [
       "meter"
@@ -948,6 +1035,7 @@
       "meter ${1:meter} {",
       "  enabled ${2:on}",
       "  channels ${3:auto}",
+      "  crop ${4:own}",
       "}",
       "$0"
     ]
@@ -990,6 +1078,7 @@
       "  bars ${3:8}",
       "  limiter ${4:soft}",
       "  channels ${5:auto}",
+      "  meter ${6:song}",
       "}",
       "$0"
     ]
@@ -1042,6 +1131,7 @@
       "  track ${8:all}",
       "  ties ${9:join}",
       "  channels ${10:auto}",
+      "  meter ${11:song}",
       "}",
       "$0"
     ]
@@ -1125,6 +1215,7 @@
       "  limit ${6:off}",
       "  max_gain ${7:48}",
       "  channels ${8:auto}",
+      "  crop ${9:own}",
       "}",
       "$0"
     ]
@@ -1143,6 +1234,7 @@
       "  finish ${6:50 %}",
       "  threshold ${7:50 %}",
       "  mix ${8:100 %}",
+      "  crop ${9:own}",
       "}",
       "$0"
     ]
@@ -1160,6 +1252,7 @@
       "  model ${5:ample}",
       "  angle ${6:0 deg}",
       "  turn ${7:80 %}",
+      "  crop ${8:own}",
       "}",
       "$0"
     ]
@@ -1203,6 +1296,7 @@
       "  band6_q ${31:1}",
       "  band6_enabled ${32:on}",
       "  channels ${33:auto}",
+      "  crop ${34:own}",
       "}",
       "$0"
     ]
@@ -1219,6 +1313,7 @@
       "  period ${4:2500 ms}",
       "  mix ${5:50}",
       "  channels ${6:auto}",
+      "  crop ${7:own}",
       "}",
       "$0"
     ]
@@ -1232,7 +1327,7 @@
       "physical ${1:physical} {",
       "  enabled ${2:on}",
       "  model ${3:clarinet}",
-      "  voices ${4:8}",
+      "  voices ${4:auto}",
       "  release ${5:50 %}",
       "  pressure ${6:velocity}",
       "  reed ${7:auto}",
@@ -1242,39 +1337,48 @@
       "  pickup ${11:40 %}",
       "  sustain ${12:83.3 %}",
       "  stiffness ${13:0 %}",
-      "  jet ${14:50 %}",
-      "  aperture ${15:50 %}",
-      "  blow-position ${16:20 %}",
-      "  lip ${17:50 %}",
-      "  slide ${18:50 %}",
-      "  softness ${19:50 %}",
-      "  breath-cutoff ${20:500 Hz}",
-      "  tonehole ${21:100 %}",
-      "  vent ${22:0 %}",
-      "  fipple-pitch ${23:50 %}",
-      "  fipple-gain ${24:50 %}",
-      "  blow-pitch ${25:50 %}",
-      "  bow-pressure ${26:50 %}",
-      "  bow-position ${27:12.7236 %}",
-      "  body ${28:50 %}",
-      "  detune ${29:5 %}",
-      "  mic ${30:1}",
-      "  coupling ${31:66.7 %}",
-      "  instrument ${32:maracas}",
-      "  energy ${33:100 %}",
-      "  decay ${34:50 %}",
-      "  objects ${35:auto}",
-      "  tune ${36:50 %}",
-      "  modulation ${37:auto}",
-      "  crossfade ${38:auto}",
-      "  vowel ${39:auto}",
-      "  preset ${40:auto}",
-      "  hardness ${41:auto}",
-      "  position ${42:auto}",
-      "  stick ${43:auto}",
-      "  size ${44:auto}",
-      "  resonance ${45:auto}",
-      "  gain ${46:0 dB}",
+      "  jet ${14:auto}",
+      "  jet-reflection ${15:auto}",
+      "  end-reflection ${16:auto}",
+      "  breath-sustain ${17:auto}",
+      "  legato ${18:auto}",
+      "  glide ${19:auto}",
+      "  breath-attack ${20:auto}",
+      "  noise-delay ${21:auto}",
+      "  noise-fade ${22:auto}",
+      "  aperture ${23:50 %}",
+      "  blow-position ${24:20 %}",
+      "  lip ${25:50 %}",
+      "  slide ${26:50 %}",
+      "  softness ${27:50 %}",
+      "  breath-cutoff ${28:500 Hz}",
+      "  tonehole ${29:100 %}",
+      "  vent ${30:0 %}",
+      "  fipple-pitch ${31:50 %}",
+      "  fipple-gain ${32:50 %}",
+      "  blow-pitch ${33:50 %}",
+      "  bow-pressure ${34:50 %}",
+      "  bow-position ${35:12.7236 %}",
+      "  body ${36:50 %}",
+      "  detune ${37:5 %}",
+      "  mic ${38:1}",
+      "  coupling ${39:66.7 %}",
+      "  instrument ${40:maracas}",
+      "  energy ${41:100 %}",
+      "  decay ${42:50 %}",
+      "  objects ${43:auto}",
+      "  tune ${44:50 %}",
+      "  modulation ${45:auto}",
+      "  crossfade ${46:auto}",
+      "  vowel ${47:auto}",
+      "  preset ${48:auto}",
+      "  hardness ${49:auto}",
+      "  position ${50:auto}",
+      "  stick ${51:auto}",
+      "  size ${52:auto}",
+      "  resonance ${53:auto}",
+      "  gain ${54:0 dB}",
+      "  tuning ${55:exact}",
       "}",
       "$0"
     ]
@@ -1292,6 +1396,7 @@
       "  humanize ${5:0}",
       "  ties ${6:join}",
       "  channels ${7:auto}",
+      "  tuning ${8:exact}",
       "}",
       "$0"
     ]
@@ -1312,6 +1417,7 @@
       "  mix ${8:100 %}",
       "  quality ${9:high}",
       "  channels ${10:auto}",
+      "  crop ${11:own}",
       "}",
       "$0"
     ]
@@ -1356,6 +1462,7 @@
       "  decay ${5:60%}",
       "  mix ${6:25%}",
       "  channels ${7:auto}",
+      "  crop ${8:own}",
       "}",
       "$0"
     ]
@@ -1369,6 +1476,7 @@
       "reverse ${1:reverse} {",
       "  enabled ${2:on}",
       "  channels ${3:auto}",
+      "  crop ${4:own}",
       "}",
       "$0"
     ]
@@ -1390,6 +1498,7 @@
       "  curve ${9:motor}",
       "  end ${10:stop}",
       "  channels ${11:auto}",
+      "  crop ${12:own}",
       "}",
       "$0"
     ]
@@ -1410,6 +1519,7 @@
       "  mix ${8:100 %}",
       "  wobble_rate ${9:0 Hz}",
       "  wobble_depth ${10:0 %}",
+      "  crop ${11:own}",
       "}",
       "$0"
     ]
@@ -1456,6 +1566,7 @@
       "  depth ${4:120 ms}",
       "  mix ${5:100%}",
       "  channels ${6:auto}",
+      "  crop ${7:own}",
       "}",
       "$0"
     ]
@@ -1497,6 +1608,7 @@
       "  seconds ${3:0}",
       "  beats ${4:0}",
       "  channels ${5:auto}",
+      "  crop ${6:own}",
       "}",
       "$0"
     ]
@@ -1563,6 +1675,7 @@
       "  enabled ${2:on}",
       "  speed ${3:100}",
       "  channels ${4:auto}",
+      "  crop ${5:own}",
       "}",
       "$0"
     ]
@@ -1621,6 +1734,7 @@
       "  limit ${8:off}",
       "  ceiling ${9:9 dB}",
       "  enabled ${10:on}",
+      "  crop ${11:own}",
       "}",
       "$0"
     ]
@@ -1643,6 +1757,7 @@
       "  head-frequency ${10:50 %}",
       "  output ${11:50 %}",
       "  dust ${12:0 %}",
+      "  crop ${13:own}",
       "}",
       "$0"
     ]
@@ -1678,6 +1793,7 @@
       "  law ${10:linear}",
       "  width ${11:100}",
       "  channels ${12:auto}",
+      "  crop ${13:own}",
       "}",
       "$0"
     ]
@@ -1696,6 +1812,7 @@
       "  padding ${6:50 ms}",
       "  fadein ${7:0 ms}",
       "  fadeout ${8:0 ms}",
+      "  crop ${9:own}",
       "}",
       "$0"
     ]
@@ -1768,6 +1885,7 @@
       "  right ${10:on}",
       "  mono ${11:off}",
       "  channels ${12:auto}",
+      "  crop ${13:own}",
       "}",
       "$0"
     ]
@@ -1782,6 +1900,7 @@
       "  enabled ${2:on}",
       "  width ${3:100}",
       "  channels ${4:auto}",
+      "  crop ${5:own}",
       "}",
       "$0"
     ]
@@ -1811,6 +1930,16 @@
       "  gain 12",
       "  from ${6:tune}.notes -> notes",
       "}",
+      "$0"
+    ]
+  },
+  "Tail: ring out past the notes": {
+    "prefix": [
+      "tail"
+    ],
+    "description": "This block runs on past its last note on purpose (a ring-out): bars, beats, s or ms",
+    "body": [
+      "tail ${1|1bar,2beats,500ms|}",
       "$0"
     ]
   }

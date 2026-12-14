@@ -60,9 +60,7 @@ public static class ProjectEncryption
     public static void WriteFile(string file, EncryptionConfig config)
     {
         Directory.CreateDirectory(Path.GetDirectoryName(file)!);
-        string partial = file + ".part";
-        File.WriteAllText(partial, JsonSerializer.Serialize(config, Options) + "\n");
-        File.Move(partial, file, true);
+        Ample.Audio.IO.AtomicFile.ReplaceText(file, JsonSerializer.Serialize(config, Options) + "\n");
     }
 
     /// <summary>Makes a new data key and wraps it with a passphrase.</summary>

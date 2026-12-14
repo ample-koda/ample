@@ -140,7 +140,7 @@ public sealed class KeyProfileTests
     [Fact]
     public void Every_key_tag_of_the_window_names_a_command()
     {
-        string xaml = File.ReadAllText(Path.Combine(AppContext.BaseDirectory, "..", "..", "..", "..", "..", "src", "Ample.Serendipity", "MainWindow.xaml"));
+        string xaml = File.ReadAllText(Path.Combine(global::Ample.Testing.RepoRoot.Folder, "src", "Ample.Serendipity", "MainWindow.xaml"));
         List<string> tags = [.. System.Text.RegularExpressions.Regex.Matches(xaml, "Tag=\"keys:([a-z0-9-]+)\"").Select(m => m.Groups[1].Value)];
         Assert.Contains("play-pause", tags);
         Assert.Contains("play-mode", tags);

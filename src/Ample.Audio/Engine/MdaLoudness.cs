@@ -1,5 +1,5 @@
 // Port of mdaLoudness.cpp of mda-vst2 (https://github.com/elk-audio/mda-vst2, commit 8ea6ef9), MIT licence:
-// Copyright (c) 2008 Paul Kellett, (c) 2021 Elk Audio (see THIRD-PARTY-NOTICES.md for the whole licence text).
+// Copyright (c) 2008 Paul Kellett, (c) 2019 Elk Audio (see THIRD-PARTY-NOTICES.md for the whole licence text).
 using Ample.Speech;
 
 namespace Ample.Audio.Engine;

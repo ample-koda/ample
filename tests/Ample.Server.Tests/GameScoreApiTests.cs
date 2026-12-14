@@ -200,17 +200,17 @@ public sealed class GameRoutesTests : IAsyncLifetime, IDisposable
     public async Task Asking_for_something_that_is_not_built_or_not_allowed_is_an_error_not_a_crash()
     {
         using HttpResponseMessage notBuilt = await http.GetAsync("/api/game/manifest?id=demo-score", CancellationToken.None);
-        Assert.NotEqual(HttpStatusCode.OK, notBuilt.StatusCode);
+        await Refusal.Is(notBuilt, HttpStatusCode.NotFound, "AMP5243");
         using HttpResponseMessage missing = await http.GetAsync("/api/game/stems/nothing.wav", CancellationToken.None);
-        Assert.NotEqual(HttpStatusCode.OK, missing.StatusCode);
+        await Refusal.Is(missing, HttpStatusCode.NotFound, "AMP5243");
         using HttpResponseMessage bad = await http.GetAsync("/api/game/stems/..%2Fproject.json", CancellationToken.None);
-        Assert.NotEqual(HttpStatusCode.OK, bad.StatusCode);
+        await Refusal.Is(bad, HttpStatusCode.BadRequest, "AMP5285");
         using HttpResponseMessage noFile = await Post("/api/game/score/build", new { score = "game/none.json" });
-        Assert.NotEqual(HttpStatusCode.OK, noFile.StatusCode);
+        await Refusal.Is(noFile, HttpStatusCode.NotFound, "AMP5243");
         using HttpResponseMessage outside = await Post("/api/game/score/build", new { score = "../score.json" });
-        Assert.NotEqual(HttpStatusCode.OK, outside.StatusCode);
+        await Refusal.Is(outside, HttpStatusCode.BadRequest, "AMP5285");
         using HttpResponseMessage noVariant = await Post("/api/game/variant", new { score = "game/score.json", variant = "nope" });
-        Assert.NotEqual(HttpStatusCode.OK, noVariant.StatusCode);
+        await Refusal.Is(noVariant, HttpStatusCode.BadRequest, "AMP5285");
     }
 
     [Fact]
@@ -231,7 +231,7 @@ public sealed class GameRoutesTests : IAsyncLifetime, IDisposable
         using HttpResponseMessage reported = await Post("/api/game/state", new { session = "match-1", state = "tension", previous = "calm", intensity = 0.6, advantage = 0.1, signals = new { armyRatio = 1.2 } });
         Assert.True(reported.IsSuccessStatusCode);
         using HttpResponseMessage invalid = await Post("/api/game/state", new { state = "NOT VALID" });
-        Assert.NotEqual(HttpStatusCode.OK, invalid.StatusCode);
+        await Refusal.Is(invalid, HttpStatusCode.BadRequest, "AMP5285");
 
         JsonElement state = await http.GetFromJsonAsync<JsonElement>("/api/game/state?count=5", CancellationToken.None);
         Assert.Equal("tension", state.GetProperty("latest").GetProperty("state").GetString());
@@ -241,12 +241,6 @@ public sealed class GameRoutesTests : IAsyncLifetime, IDisposable
 
     private static string FindAmpleRoot()
     {
-        string? dir = AppContext.BaseDirectory;
-        while (dir is not null && !File.Exists(Path.Combine(dir, "global.json")))
-        {
-            dir = Path.GetDirectoryName(dir);
-        }
-
-        return dir ?? throw new InvalidOperationException("global.json not found.");
+        return global::Ample.Testing.RepoRoot.Folder;
     }
 }

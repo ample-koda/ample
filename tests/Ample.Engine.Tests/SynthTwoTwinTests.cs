@@ -72,13 +72,150 @@ public sealed class SynthTwoTwinTests
         return (l, r);
     }
 
-    // takes float keeps the take of a synth 2.0 in float, which a twin of 16-bit steps cannot give: the take plays (a plain ample 2 song keeps its twin)
-    [Fact]
-    public void With_takes_float_a_synth_2_0_has_no_twin_and_its_float_take_plays()
+    // takes float (ample 2): the build writes the take of a synth 2.0 as floats, and its twin gives those floats, bit for bit, in any buffer size
+    private static async Task<(float[] Left, float[] Right)> FloatTakeOf(BlockNode block)
+    {
+        RenderRequest request = new(block, EngineRig.Spec.Templates["synth"], Rate, Bar, 1, 2, new HashSet<int> { 1, 2 }, new Dictionary<string, byte[]> { ["notes"] = Notes }, 9,
+            Path.GetTempPath())
+        {
+            BeatsPerBar = 4,
+            AmpleVersion = 2,
+            FloatTakes = true,
+        };
+        byte[] wav = (await new SynthRenderer().RenderAsync(request, CancellationToken.None)).Single().Data;
+        Assert.True(FloatTake.Is(wav));
+        (float[] left, float[] right, _, _) = FloatTake.Decode(wav);
+        return (left, right);
+    }
+
+    private static IFloatInstrument FloatTwin(BlockNode block) =>
+        StreamingInstruments.Create(block, EngineRig.Spec.Templates["synth"], Notes, new StreamTiming(1, Bar, Rate, Rate, AmpleVersion: 2, FloatTakes: true), 2, 9,
+            Path.GetTempPath()) as IFloatInstrument ?? throw new InvalidOperationException("no float twin");
+
+    private static (float[] Left, float[] Right) PlayFloat(IFloatInstrument twin, long frames, Func<int> size)
+    {
+        float[] l = new float[frames], r = new float[frames];
+        float[] buffer = new float[2 * 4096];
+        for (long done = 0; done < frames;)
+        {
+            int n = (int)Math.Min(frames - done, size());
+            twin.RenderFloat(buffer, n, 2);
+            for (int i = 0; i < n; i++)
+            {
+                l[done + i] = buffer[2 * i];
+                r[done + i] = buffer[(2 * i) + 1];
+            }
+
+            done += n;
+        }
+
+        return (l, r);
+    }
+
+    // the bits of the floats: an equal sample is the same float, -0 and 0 told apart
+    private static int[] Bits(float[] samples) => [.. samples.Select(BitConverter.SingleToInt32Bits)];
+
+    [Theory]
+    [InlineData(128)]
+    [InlineData(4096)]
+    [InlineData(0)]   // 0: sizes from a seeded generator
+    public async Task With_takes_float_the_twin_gives_the_floats_of_the_take(int size)
     {
         BlockNode block = Block(Patch);
-        Assert.Null(StreamingInstruments.Create(block, EngineRig.Spec.Templates["synth"], Notes, new StreamTiming(1, Bar, Rate, Rate, AmpleVersion: 2, FloatTakes: true), 2, 9,
-            Path.GetTempPath()));
+        (float[] left, float[] right) = await FloatTakeOf(block);
+        IFloatInstrument twin = FloatTwin(block);
+        Assert.True(twin.GivesFloat);
+        Assert.Equal(left.Length, twin.LengthFrames);
+        System.Random sizes = new(5);
+        (float[] l, float[] r) = PlayFloat(twin, left.Length, () => size > 0 ? size : sizes.Next(1, 4096));
+        Assert.Equal(Bits(left), Bits(l));
+        Assert.Equal(Bits(right), Bits(r));
+        Assert.Contains(l, s => Math.Abs(s) > 0.03f);
+    }
+
+    // a 16-bit reader of the float take reads it rounded (FloatTake.Round, halves away from zero), not the 16-bit take of ample 1
+    [Fact]
+    public async Task With_takes_float_the_16_bit_samples_of_the_twin_are_the_float_take_rounded()
+    {
+        BlockNode block = Block(Patch);
+        (float[] left, float[] right) = await FloatTakeOf(block);
+        (short[] l, short[] r) = Play(FloatTwin(block), left.Length, () => 333);
+        Assert.Equal(left.Select(FloatTake.Round), l);
+        Assert.Equal(right.Select(FloatTake.Round), r);
+    }
+
+    // a range from an odd frame inside a note gives the frames of the full render from there; a restart gives the whole take again
+    [Theory]
+    [InlineData(1)]
+    [InlineData(12347)]
+    [InlineData(Bar + 4999)]
+    public async Task With_takes_float_a_range_from_an_odd_frame_gives_the_full_render_from_there(int from)
+    {
+        BlockNode block = Block(Patch);
+        (float[] left, float[] right) = await FloatTakeOf(block);
+        IFloatInstrument twin = FloatTwin(block);
+        Assert.True(((ISeekableInstrument)twin).SkipTo(from));
+        (float[] l, float[] r) = PlayFloat(twin, left.Length - from, () => 777);
+        Assert.Equal(Bits(left[from..]), Bits(l));
+        Assert.Equal(Bits(right[from..]), Bits(r));
+        twin.Restart();
+        Assert.Equal(Bits(left), Bits(PlayFloat(twin, left.Length, () => 1001).Left));
+    }
+
+    // a block with channels mono: Build folds the float take to the mean of its two sides as a float; the fold of the twin is the same, and its 16-bit samples
+    // are that mean rounded (not the mean of two 16-bit steps)
+    [Fact]
+    public async Task With_takes_float_a_mono_fold_is_the_float_mean_of_the_build()
+    {
+        BlockNode block = Block(Patch);
+        (float[] left, float[] right) = await FloatTakeOf(block);
+        float[] mean = [.. left.Select((x, i) => (float)((x + (double)right[i]) / 2))];
+        IFloatInstrument folded = (IFloatInstrument)ChannelFold.Wrap(FloatTwin(block), "mono");
+        Assert.True(folded.GivesFloat);
+        (float[] l, float[] r) = PlayFloat(folded, left.Length, () => 500);
+        Assert.Equal(Bits(mean), Bits(l));
+        Assert.Equal(Bits(mean), Bits(r));
+        IStreamingInstrument foldedShort = ChannelFold.Wrap(FloatTwin(block), "mono");
+        Assert.Equal(mean.Select(FloatTake.Round), Play(foldedShort, left.Length, () => 1500).Left);
+    }
+
+    // the floats of the twin are made on the audio thread with no garbage, as its 16-bit samples
+    [Fact]
+    public async Task With_takes_float_the_floats_allocate_nothing_on_the_audio_thread()
+    {
+        BlockNode block = Block(Patch);
+        (float[] left, _) = await FloatTakeOf(block);
+        Ample.Audio.Voice.SynthEngine.TakeStream twin = (Ample.Audio.Voice.SynthEngine.TakeStream)FloatTwin(block);
+        float[] buffer = new float[2 * 256];
+        float[] got = new float[left.Length];
+        PlayFloat(twin, left.Length, () => 256);   // warms up the JIT
+        twin.Restart();
+        long used = 0;
+        for (int done = 0; done < left.Length; done += 256)
+        {
+            int n = Math.Min(256, left.Length - done);
+            twin.PrepareAhead();
+            SpinWait.SpinUntil(() => !twin.AheadIsBeingMade(), 10_000);
+            long before = GC.GetAllocatedBytesForCurrentThread();
+            twin.RenderFloat(buffer, n, 2);
+            used += GC.GetAllocatedBytesForCurrentThread() - before;
+            for (int i = 0; i < n; i++) got[done + i] = buffer[2 * i];
+        }
+
+        Assert.Equal(0, used);
+        Assert.Equal(Bits(left), Bits(got));
+    }
+
+    // a plain ample 2 song (no takes float) keeps the 16-bit twin, and a twin of floats does not take over from it (nor it from one)
+    [Fact]
+    public void Without_takes_float_the_twin_gives_no_floats_and_the_two_kinds_do_not_take_over()
+    {
+        BlockNode block = Block(Patch);
+        IRetunableInstrument plain = (IRetunableInstrument)Twin(block);
+        Assert.False(((IFloatInstrument)plain).GivesFloat);
+        Assert.False(((IRetunableInstrument)FloatTwin(block)).TakeOver(plain));
+        Assert.False(((IRetunableInstrument)Twin(block)).TakeOver((IStreamingInstrument)FloatTwin(block)));
+        Assert.True(((IRetunableInstrument)FloatTwin(block)).TakeOver((IStreamingInstrument)FloatTwin(block)));
     }
 
     [Theory]
@@ -171,9 +308,154 @@ public sealed class SynthTwoTwinTests
     }
 
     [Fact]
-    public void A_synth_2_with_the_follow_source_plays_its_take()
+    public void A_synth_2_with_the_follow_source_plays_its_take_without_the_key()
     {
-        BlockNode block = Block("  osc 1 { wave saw }\n  mod 1 { from follow  to amp.level  amount 50 % }\n");
+        BlockNode block = Block(Follow);
         Assert.Null(StreamingInstruments.Create(block, EngineRig.Spec.Templates["synth"], Notes, new StreamTiming(1, Bar, Rate, Rate, AmpleVersion: 2), 2, 9, Path.GetTempPath()));
+    }
+
+    private const string Follow = "  osc 1 { wave saw }\n  filter 1 { type lowpass  cutoff 600 Hz }\n  mod 1 { from follow  to amp.level  amount 60 % }\n"
+        + "  mod 2 { from follow  to filter1.cutoff  amount 40 % }\n";
+
+    // a key sound that swells and stops: a 16-bit take of a 110 Hz tone, louder bar by bar, with an odd length
+    private static byte[] KeySound()
+    {
+        short[] key = new short[(2 * Bar) - 77];
+        for (int i = 0; i < key.Length; i++) key[i] = (short)(Math.Sin(2 * Math.PI * 110 * i / Rate) * 20000 * (i % (Bar / 2)) / (Bar / 2));
+        return Wav.Encode(key, Rate);
+    }
+
+    // given the key's sound (as Fuse hands it), the twin of a synth 2.0 that follows it gives the build's take with that key: 16-bit, and floats with takes float
+    [Theory]
+    [InlineData("src/Ample.Engine/Segments", "SegmentPlanner*.cs")]   // every part of the planner (its twin keys too: LocalKeys)
+    [InlineData("src/Ample.Serendipity/Playback", "FuseInstruments.cs")]
+    public void The_twins_of_Fuse_and_the_segment_planner_take_the_seed_the_build_renders_with(string folder, string files)
+    {
+        // guard of the unison seed fix (#2510): a twin or a twin key made here asks BuildEngine.RenderSeed (0 for a seed-free type, as Build), never the song seed
+        string root = global::Ample.Testing.RepoRoot.Folder;
+        string[] found = Directory.GetFiles(Path.Combine(root, folder), files);
+        Assert.NotEmpty(found);
+        Assert.Contains(found, f => File.ReadAllText(f).Contains("BuildEngine.RenderSeed(", StringComparison.Ordinal));
+        Assert.All(found, f => Assert.DoesNotContain("SongSeed(", File.ReadAllText(f), StringComparison.Ordinal));
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void A_key_given_to_a_synth_2_without_the_follow_source_changes_nothing(bool floats)
+    {
+        // the key is the neutral value of the new twin input for a patch that does not listen to it: the same samples as no key
+        BlockNode block = Block(Patch);
+        StreamTiming timing = new(1, Bar, Rate, Rate, AmpleVersion: 2, FloatTakes: floats);
+        IStreamingInstrument plain = StreamingInstruments.Create(block, EngineRig.Spec.Templates["synth"], Notes, timing, 2, 9, Path.GetTempPath())!;
+        IStreamingInstrument keyed = StreamingInstruments.Create(block, EngineRig.Spec.Templates["synth"], Notes, timing, 2, 9, Path.GetTempPath(), key: KeySound())!;
+        (short[] l, short[] r) = Play(plain, plain.LengthFrames, () => 1000);
+        (short[] kl, short[] kr) = Play(keyed, keyed.LengthFrames, () => 1000);
+        Assert.Contains(l, v => v != 0);
+        Assert.Equal(l, kl);
+        Assert.Equal(r, kr);
+    }
+
+    [Fact]
+    public async Task With_takes_float_the_twin_is_the_take_at_48_kHz_in_3_4_from_bar_3()
+    {
+        // outside 44.1 kHz, 4/4 and bar 1: 48 kHz, three beats at 100, a range that starts at bar 3
+        const int rate = 48000, bar = 3 * 60 * rate / 100;
+        byte[] notes = Encoding.UTF8.GetBytes(
+            "{\"notes\":[{\"bar\":3,\"beat\":0,\"beats\":1.5,\"pitch\":57,\"velocity\":100},{\"bar\":3,\"beat\":2,\"beats\":2,\"pitch\":64,\"velocity\":90},"
+            + "{\"bar\":4,\"beat\":1.5,\"beats\":1,\"pitch\":69,\"velocity\":110}]}");
+        BlockNode block = Block(Patch);
+        RenderRequest request = new(block, EngineRig.Spec.Templates["synth"], rate, bar, 3, 2, new HashSet<int> { 3, 4 }, new Dictionary<string, byte[]> { ["notes"] = notes },
+            9, Path.GetTempPath())
+        {
+            BeatsPerBar = 3,
+            AmpleVersion = 2,
+            FloatTakes = true,
+        };
+        (float[] left, float[] right, _, _) = FloatTake.Decode((await new SynthRenderer().RenderAsync(request, CancellationToken.None)).Single().Data);
+        IFloatInstrument twin = StreamingInstruments.Create(block, EngineRig.Spec.Templates["synth"], notes,
+            new StreamTiming(3, bar, rate, rate, BeatsPerBar: 3, AmpleVersion: 2, FloatTakes: true), 2, 9, Path.GetTempPath()) as IFloatInstrument
+            ?? throw new InvalidOperationException("no float twin");
+        Assert.Equal(left.Length, twin.LengthFrames);
+        (float[] l, float[] r) = PlayFloat(twin, left.Length, () => 997);
+        Assert.Contains(left, v => Math.Abs(v) > 0.01);
+        Assert.Equal(Bits(left), Bits(l));
+        Assert.Equal(Bits(right), Bits(r));
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task A_synth_2_with_the_follow_source_follows_the_key_it_is_given(bool floats)
+    {
+        BlockNode block = Block(Follow);
+        byte[] key = KeySound();
+        RenderRequest request = new(block, EngineRig.Spec.Templates["synth"], Rate, Bar, 1, 2, new HashSet<int> { 1, 2 },
+            new Dictionary<string, byte[]> { ["notes"] = Notes, ["key"] = key }, 9, Path.GetTempPath())
+        {
+            BeatsPerBar = 4,
+            AmpleVersion = 2,
+            FloatTakes = floats,
+        };
+        byte[] wav = (await new SynthRenderer().RenderAsync(request, CancellationToken.None)).Single().Data;
+        (float[] left, float[] right, _, _) = FloatTake.Decode(wav);
+        IStreamingInstrument twin = StreamingInstruments.Create(block, EngineRig.Spec.Templates["synth"], Notes,
+            new StreamTiming(1, Bar, Rate, Rate, AmpleVersion: 2, FloatTakes: floats), 2, 9, Path.GetTempPath(), key: key) ?? throw new InvalidOperationException("no twin");
+        if (floats)
+        {
+            (float[] l, float[] r) = PlayFloat((IFloatInstrument)twin, left.Length, () => 700);
+            Assert.Equal(Bits(left), Bits(l));
+            Assert.Equal(Bits(right), Bits(r));
+        }
+        else
+        {
+            (short[] l, _) = Play(twin, left.Length, () => 700);
+            Assert.Equal(left.Select(x => (short)Math.Round(x * 32768f)), l);
+        }
+
+        // the key is heard: without it (the follow curve flat) the take is another one
+        RenderRequest flat = request with { Inputs = new Dictionary<string, byte[]> { ["notes"] = Notes, ["key"] = Wav.Encode(new short[(2 * Bar) - 77], Rate) } };
+        (float[] still, _, _, _) = FloatTake.Decode((await new SynthRenderer().RenderAsync(flat, CancellationToken.None)).Single().Data);
+        Assert.NotEqual(Bits(left), Bits(still));
+    }
+
+    // in a song the build renders a synth (a seed-free type) with seed 0: the twin made with BuildEngine.RenderSeed has the unison phases of the take, also in float
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task In_a_built_song_the_twin_with_the_build_seed_is_the_take_with_unison(bool floats)
+    {
+        string song = "composition \"u\" { ample 2" + (floats ? "  takes float" : string.Empty) + "  tempo 120  master-seed 7 }\n\n"
+            + "midi-clip melody at 1 for 2 {\n  notes 1:0:1:60:110 1:2:1:67:100 2:0:2:72:120\n}\n\n"
+            + "synth lead {\n  from melody.notes -> notes\n  osc 1 { wave saw  unison { voices 3  detune 15 } }\n}\n\nmaster final {\n  from lead.audio -> audio\n}\n";
+        using EngineRig r = await EngineRig.CreateAsync();
+        AmpleDocument doc = EngineRig.Parse(song);
+        Ample.Engine.Engine.BuildReport report = await r.Engine.BuildAsync(doc, new Ample.Engine.Engine.BuildOptions());
+        byte[] Data(string name)
+        {
+            using Stream s = r.Bank.OpenData(r.Bank.GetTake(report.Blocks.Single(b => b.Block == name).TakeId!).Data[0].DataId);
+            using MemoryStream ms = new();
+            s.CopyTo(ms);
+            return ms.ToArray();
+        }
+
+        (float[] left, float[] right, _, _) = FloatTake.Decode(Data("lead"));
+        BlockNode lead = doc.Blocks.Single(b => b.Name == "lead");
+        (int rate, int spb) = Ample.Engine.Engine.BuildEngine.Clock(doc);
+        ulong seed = Ample.Engine.Engine.BuildEngine.RenderSeed(doc, lead);
+        Assert.Equal(0UL, seed);
+        IStreamingInstrument twin = StreamingInstruments.Create(lead, EngineRig.Spec.Templates["synth"], Data("melody"),
+            new StreamTiming(1, spb, rate, rate, 4, 2, floats), Ample.Engine.Engine.BuildEngine.EffectiveBars(lead, doc, r.ProjectRoot, EngineRig.Spec), seed,
+            r.ProjectRoot) ?? throw new InvalidOperationException("no twin");
+        if (floats)
+        {
+            (float[] l, float[] rr) = PlayFloat((IFloatInstrument)twin, left.Length, () => 1024);
+            Assert.Equal(Bits(left), Bits(l));
+            Assert.Equal(Bits(right), Bits(rr));
+        }
+        else
+        {
+            Assert.Equal(left.Select(x => (short)Math.Round(x * 32768f)), Play(twin, left.Length, () => 1024).Left);
+        }
     }
 }

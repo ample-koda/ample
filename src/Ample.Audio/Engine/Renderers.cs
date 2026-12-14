@@ -171,7 +171,8 @@ public static partial class BuiltInRenderers
         new Piano(), new SampledInstruments.Guitar(), new SampledInstruments.Gm(), new MachineExactRenderer(new SampledInstruments.Gm()),
         new MachineExactRenderer(new MidiRender()), new Mixer("mixer"), new Mixer("bus"), new Master(),
         new Group(), new Lyrics(), new MoodScene(), new SplitterRenderer(), new SynthRenderer(), new DelayLlamaRenderer(), new MiauwRenderer(),
-        new SpeechRenderer(), new ImportAudioRenderer(), new RegionMergeRenderer(), new OneShotSamplerRenderer(), new MdaPianoRenderer(), new MdaEPianoRenderer(), new MdaDX10Renderer(),
+        new SpeechRenderer(), new ImportAudioRenderer(), new ImportAmpletRenderer(),
+        new RegionMergeRenderer(),new OneShotSamplerRenderer(), new MdaPianoRenderer(), new MdaEPianoRenderer(), new MdaDX10Renderer(),
         new MacroRenderer(), new ModalRenderer(), new PhysicalRenderer(), new SendRenderer(),
         new FadeRenderer(), new CrossfadeRenderer(), new SequencerRenderer(), new DrumVoiceRenderer(), .. MidiEffects.All, .. AudioEffects.All,
         .. ExtraEffects.All, .. ControlBlocks.All, .. TrimBlock.All, .. SilenceBlock.All, .. ClickBlock.All, .. Extended()];
@@ -528,7 +529,7 @@ public static partial class BuiltInRenderers
     {
         public string BlockType => "midi";
         public string Id => "builtin.midi";
-        public string Version => "9";   // 9: stereo parts stay stereo
+        public string Version => "10";   // 9: stereo parts stay stereo; 10: the note output is cut in bars of the song's meter from ample 3 on (MidiMeter)
 
         public async ValueTask<IReadOnlyList<RenderOutput>> RenderAsync(RenderRequest r, CancellationToken cancellationToken)
         {
@@ -541,6 +542,11 @@ public static partial class BuiltInRenderers
             if (file.TimeSignatures.Any(t => Math.Abs(t.Numerator * 4.0 / (1 << t.DenominatorPower) - r.BeatsPerBar) > 1e-9)) warnings.Add("the meter of the MIDI file differs from the meter of the song: the notes are placed by their time, so they do not fall on the bar lines of the song (write meter on the composition line)");
             int ppq = file.TicksPerQuarter;
             if (ppq <= 0) throw new AmpleException("AMP5501", "The MIDI division is invalid.");
+            // the bar of the note output (MidiMeter): the song's meter from ample 3 on, four quarters before; a bar of 3.5 quarters (7/8) is counted in
+            // half ticks, so the output's ppq is the file's times the denominator and every tick of the output is a whole number
+            (long quarters, long over) = MidiMeter.BarOf(r.Block, r.AmpleVersion, r.BeatsPerBar);
+            int outPpq = checked(ppq * (int)over);
+            long barTicks = checked(quarters * outPpq / over);
             foreach (int index in tracks)
             {
                 MidiNotePairing pairing = MidiNotePairer.Pair(file.Tracks[index], index);
@@ -548,28 +554,29 @@ public static partial class BuiltInRenderers
                 sourceNotes.AddRange(pairing.Notes.Select(SourceNote));
                 if (file.Tracks[index].Events.Any(e => e.Kind == SmfEventKind.ControlChange)) warnings.Add("controllers are not represented in note output");
                 if (file.Tracks[index].Events.Any(e => e.Kind is SmfEventKind.PitchBend or SmfEventKind.PolyphonicPressure or SmfEventKind.ChannelPressure)) warnings.Add("bends and pressure events are not represented in note output");
-                if (pairing.Notes.Any(n => n.StartTick / (4L * ppq) != (n.EndTick - 1) / (4L * ppq))) warnings.Add("notes crossing bars are split into adjacent note events");
+                if (pairing.Notes.Any(n => n.StartTick * over / barTicks != (n.EndTick * over - 1) / barTicks)) warnings.Add("notes crossing bars are split into adjacent note events");
                 foreach (MidiNoteSpan note in pairing.Notes)
                 {
-                    long first = note.StartTick / (4L * ppq), last = (note.EndTick - 1) / (4L * ppq);
+                    long start = checked(note.StartTick * over), stop = checked(note.EndTick * over);
+                    long first = start / barTicks, last = (stop - 1) / barTicks;
                     for (long bar = Math.Max(first, r.FirstBar - 1L); bar <= Math.Min(last, r.FirstBar + (long)r.BarCount - 2); bar++)
                     {
-                        long barStart = bar * 4L * ppq, end = Math.Min(note.EndTick, barStart + 4L * ppq);
+                        long barStart = bar * barTicks, end = Math.Min(stop, barStart + barTicks);
                         if (r.ActiveBars.Contains(checked((int)bar + 1)))
                         {
                             if (notes.Count >= StructuredMidiNotes.MaximumNotes) throw new AmpleException("AMP5504", "The MIDI note output exceeds the structured note limit.");
                             if (bar > first) sourceTies.Add((checked((int)bar + 1), note.Pitch, note.Channel));
-                            notes.Add((checked((int)bar + 1), note.Pitch, Math.Max(0, note.StartTick - barStart), end - Math.Max(note.StartTick, barStart), note.Velocity, note.Channel, note.Bank, note.Program));
+                            notes.Add((checked((int)bar + 1), note.Pitch, Math.Max(0, start - barStart), end - Math.Max(start, barStart), note.Velocity, note.Channel, note.Bank, note.Program));
                         }
                     }
                 }
             }
-            byte[] noteOutput = SerializeNotes(notes.OrderBy(n => n.Bar).ThenBy(n => n.Beat).ThenBy(n => n.Pitch), ppq, sourceTies);
+            byte[] noteOutput = SerializeNotes(notes.OrderBy(n => n.Bar).ThenBy(n => n.Beat).ThenBy(n => n.Pitch), outPpq, sourceTies);
             HashSet<(int Bar, int Pitch, int Channel)> ties = [];
             // the project tempo and the tempo of the file should agree: if not, the notes slide against the bars (and notes over a bar line are tied)
             if (file.TempoMap.Count > 0)
             {
-                double projectBpm = 4.0 * 60 * r.SampleRate / r.SamplesPerBar, fileBpm = 60_000_000.0 / file.TempoMap[0].MicrosecondsPerQuarter;
+                double projectBpm = r.BeatsPerBar * 60 * r.SampleRate / r.SamplesPerBar, fileBpm = 60_000_000.0 / file.TempoMap[0].MicrosecondsPerQuarter;
                 if (Math.Abs(projectBpm - fileBpm) > 0.2) warnings.Add($"AMP5289: the project tempo is {projectBpm:0.##} BPM but the MIDI file is at {fileBpm:0.##} BPM; the notes do not line up with the bars. Set the project tempo to {fileBpm:0.##}.");
             }
             IReadOnlyList<(int Bar, int Pitch, long Beat, long Length, int Velocity, int Channel, int Bank, int Program)> audioNotes = MapTempoNotes(r, file, sourceNotes, ppq, warnings, ties);
@@ -768,6 +775,8 @@ public static partial class BuiltInRenderers
                 instrument.Parameters.Add(new Parameter("gain", (gain / 100m).ToString(CultureInfo.InvariantCulture), 0));
                 instrument.Parameters.Add(new Parameter("limiter", limiter, 0));
                 instrument.Parameters.Add(new Parameter("engine", request.Block.Parameters.FirstOrDefault(p => p.Name == "engine")?.Value ?? "integer", 0));
+                // the notes of MapTempoNotes are in bars of four quarters (converted on the song clock), so the player reads them so in every meter
+                instrument.Parameters.Add(new Parameter("meter", MidiMeter.Legacy, 0));
                 byte[] groupNotes = SerializeNotes(group, ppq, ties);
                 MidiPerformanceEvent[] controls = [.. tracks.SelectMany(track => file.Tracks[track].Events)
                     .Where(e => e.Channel == group.Key.Channel && e.Kind is SmfEventKind.ControlChange or SmfEventKind.PitchBend or SmfEventKind.ChannelPressure or SmfEventKind.PolyphonicPressure)

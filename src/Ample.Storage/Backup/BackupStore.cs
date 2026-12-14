@@ -57,7 +57,11 @@ public sealed class BackupStore
                 continue;
             }
 
-            if (name.EndsWith(".db-wal", StringComparison.Ordinal) || name.EndsWith(".db-shm", StringComparison.Ordinal) || name.EndsWith(".secret", StringComparison.Ordinal) || name.EndsWith(".tmp", StringComparison.Ordinal))
+            if (name.EndsWith(".db-wal", StringComparison.Ordinal)
+                || name.EndsWith(".db-shm", StringComparison.Ordinal)
+                || name.EndsWith(".secret", StringComparison.Ordinal)
+                || name.EndsWith(".tmp", StringComparison.Ordinal)
+                || name.EndsWith(Ample.Audio.IO.AtomicFile.TempSuffix, StringComparison.Ordinal))
             {
                 continue;
             }
@@ -132,17 +136,25 @@ public sealed class BackupStore
                 }
 
                 Directory.CreateDirectory(Path.GetDirectoryName(dest)!);
-                string partial = dest + ".part";
-                if (cipher is not null)
+                string partial = Ample.Audio.IO.AtomicFile.ReserveTemp(dest);   // a random name made exclusively (issue #2546), not a fixed "<object>.part"
+                try
                 {
-                    cipher.SealFile(path, partial);
+                    if (cipher is not null)
+                    {
+                        cipher.SealFile(path, partial);
+                    }
+                    else
+                    {
+                        File.Copy(path, partial, true);
+                    }
                 }
-                else
+                catch
                 {
-                    File.Copy(path, partial, true);
+                    Ample.Audio.IO.AtomicFile.TryDelete(partial);
+                    throw;
                 }
 
-                File.Move(partial, dest, true);
+                Ample.Audio.IO.AtomicFile.MoveOrDelete(partial, dest, overwrite: true);
                 newObjects++;
                 newBytes += size;
             }
@@ -153,8 +165,7 @@ public sealed class BackupStore
             string id = now.ToString("yyyyMMdd-HHmmss", CultureInfo.InvariantCulture) + "-" + digest;
             BackupManifest manifest = new(1, id, projectId, projectName, now, includeTakes, entries);
             string file = Path.Combine(target, "backups", id + ".json");
-            Ample.Audio.IO.RawFiles.WriteText(file + ".part", JsonSerializer.Serialize(manifest, Indented) + "\n");
-            File.Move(file + ".part", file, true);
+            Ample.Audio.IO.AtomicFile.ReplaceText(file, JsonSerializer.Serialize(manifest, Indented) + "\n");
             return new BackupReport(id, entries.Length, newObjects, newBytes, entries.Sum(e => e.Size), sw.ElapsedMilliseconds)
             {
                 LinksLeftOut = LinksLeftOut(projectRoot),
@@ -269,7 +280,11 @@ public sealed class BackupStore
         }
 
         HashSet<string> used = [.. List().SelectMany(m => m.Entries.Select(e => e.Hash))];
-        foreach (string obj in Directory.EnumerateFiles(Path.Combine(target, "objects"), "*", SearchOption.AllDirectories).Where(f => !f.EndsWith(".part", StringComparison.Ordinal)))
+        // .part and AtomicFile temp files are half-written objects, never garbage to sweep.
+        static bool HalfWritten(string f) => f.EndsWith(".part", StringComparison.Ordinal)
+            || f.EndsWith(Ample.Audio.IO.AtomicFile.TempSuffix, StringComparison.Ordinal);
+        string objects = Path.Combine(target, "objects");
+        foreach (string obj in Directory.EnumerateFiles(objects, "*", SearchOption.AllDirectories).Where(f => !HalfWritten(f)))
         {
             if (!used.Contains("sha256:" + Path.GetFileName(obj)))
             {

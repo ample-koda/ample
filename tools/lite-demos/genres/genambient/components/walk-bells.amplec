@@ -1,3 +1,4 @@
+ample 1
 /** Notes in, bells that follow a seeded random walk out. */
 #[DisplayName("Walking bells")]
 #[Category("Generative ambient")]

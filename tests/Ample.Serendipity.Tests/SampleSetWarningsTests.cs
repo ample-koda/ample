@@ -10,9 +10,7 @@ public sealed class SampleSetWarningsTests
     [Fact]
     public void Only_a_missing_sample_folder_warns()
     {
-        string? dir = AppContext.BaseDirectory;
-        while (dir is not null && !Directory.Exists(Path.Combine(dir, "spec"))) dir = Path.GetDirectoryName(dir);
-        SpecData spec = SpecRoot.At(dir ?? throw new DirectoryNotFoundException("spec")).LoadSpecData();
+        SpecData spec = SpecRoot.At(global::Ample.Testing.RepoRoot.Folder).LoadSpecData();
         string project = Directory.CreateTempSubdirectory("ample-sets-").FullName;
         try
         {

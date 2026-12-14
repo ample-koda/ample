@@ -449,3 +449,11 @@ body.no-select :is(input,textarea,select,[contenteditable="true"],[contenteditab
 .ai-attach>summary{cursor:pointer;display:inline-block;padding:3px 8px;border:1px solid var(--line);border-radius:6px;font-size:12px}
 .ai-attach-menu{display:flex;flex-wrap:wrap;gap:6px;align-items:center;margin-top:6px}
 .perf-fallback{font-size:11px;padding:1px 8px;border-radius:10px;background:var(--warn,#c99a2e);color:#1b1b1b}
+/* waveforms (FL look, 2026-12-14): the song dim with the played part bright, a scrub handle on the play head, clips in the colour of their block */
+#tp-wave .tp-wave-rest{opacity:.42;filter:saturate(.7)}#tp-wave .tp-wave-played{pointer-events:none}
+#tp-wave .tp-head{position:absolute;top:0;bottom:0;left:0;width:2px;margin-left:-1px;background:#fff;box-shadow:0 0 6px var(--acc);pointer-events:none;will-change:transform}
+#tp-wave .tp-handle{position:absolute;top:0;left:-6px;width:14px;height:9px;background:#fff;clip-path:polygon(0 0,100% 0,50% 100%)}
+#tp-wave{cursor:ew-resize}#tp-wave:active .tp-handle{background:var(--acc)}
+.clip-wave{position:absolute;inset:0;width:100%;height:100%;pointer-events:none}
+.bar:has(>.clip-wave),.pl-clip:has(>.clip-wave){background:var(--clip-hue-ground)}
+.bar:has(>.clip-wave)>span,.pl-clip:has(>.clip-wave)>span{position:relative;color:#fff;text-shadow:0 1px 2px #000}

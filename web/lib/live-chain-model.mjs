@@ -6,6 +6,55 @@ import { sequencePreviewPlan } from './clientside-sequencer.mjs';
 import { renderLinksAsAudio } from './loop-place.mjs';
 import { looksLikeExpression } from './control-expression.mjs';
 import { isAutomation } from './automation-model.mjs';
+import { blockVersion } from './drum-grid.mjs';
+
+// the effects with a crop line (EffectWindow.Types in src/Ample.Language): an effect with at/for after a mixer plays only its own bars from ample 3
+export const WINDOW_TYPES = new Set(['autotune', 'basskit', 'bitcrusher', 'chop', 'chorus', 'compressor', 'convolution', 'cut', 'deesser', 'delay', 'denoise',
+  'distortion', 'duck', 'eq', 'fade', 'filter', 'flanger', 'galactic', 'gate', 'granular', 'limiter', 'mda-leslie', 'mda-loudness', 'mda-subsynth', 'meter',
+  'normalize', 'orbitkick', 'pan', 'peq', 'phaser', 'pitch', 'reverb', 'reverse', 'rewind', 'ringmod', 'scratch', 'shift', 'stretch', 'talkbox', 'tape',
+  'tremolo', 'trim', 'volume', 'width']);
+
+const LEGACY_WINDOW = 'ample-legacy-v0.2.2';
+
+/**
+ * Whether a node is an effect that plays only its own bars in the build (twin of EffectWindow.Of): a type with a crop line, with at/for, that reads a mixer, a bus or the
+ * master (through effects), in a block of ample 3 or later or with crop own. The browser preview has no such window: the chain refuses it with a reason.
+ */
+export function effectWindowOf(node, byId, links, version) {
+  const type = String(node?.tpl || '').split(' ')[0];
+  if (!WINDOW_TYPES.has(type) || !Array.isArray(node.parts) || node.parts.length === 0) return false;
+  const written = String(node.params?.crop ?? '').split('#')[0].trim().replace(/^"|"$/g, '').trim();
+  if (written ? written === LEGACY_WINDOW : blockVersion(node, version) < 3) return false;
+  const seen = new Set();
+  for (let at = node; at && !seen.has(at.id);) {
+    seen.add(at.id);
+    const link = links.find((l) => l.to === at.id && l.type === 'audio' && !l.disabled && l.inName === 'in');
+    const up = link ? byId.get(link.from) : null;
+    if (!up) return false;
+    if (up.tpl === 'mixer' || up.tpl === 'bus' || up.tpl === 'master') return true;
+    at = up;
+  }
+  return false;
+}
+
+/** The bars an effect window covers (EffectWindow.Of): from the first bar of its first part to the end of its last, gaps included; null without a part of known length. */
+export function effectWindowBars(node) {
+  const parts = (node?.parts || []).filter((p) => Number(p.length) > 0 && Number(p.at) > 0);
+  if (!parts.length) return null;
+  return { first: Math.min(...parts.map((p) => Number(p.at))), end: Math.max(...parts.map((p) => Number(p.at) + Number(p.length))) };
+}
+
+/**
+ * The gate of an effect window over one loop of the chain (#2566): 1 for the samples inside the window's bars, 0 outside. The loop starts at song bar firstBar.
+ * @param {{ first: number, end: number }} span the bars of the window
+ * @param {{ firstBar: number, barSeconds: number, loopSeconds: number, sampleRate: number }} loop
+ */
+export function windowGate(span, { firstBar, barSeconds, loopSeconds, sampleRate }) {
+  const frames = Math.max(1, Math.round(loopSeconds * sampleRate)), gate = new Float32Array(frames);
+  const from = Math.max(0, Math.round((span.first - firstBar) * barSeconds * sampleRate)), to = Math.min(frames, Math.round((span.end - firstBar) * barSeconds * sampleRate));
+  gate.fill(1, from, Math.max(from, to));
+  return gate;
+}
 
 /** Whether the fader of a bus or mixer moves: a curve, a connected control or an expression (the build reads it per sample, Renderers.Mixer.Faded). */
 export function movingMixFader(node, id, links) {
@@ -28,7 +77,7 @@ export function liveRePsycho(node) {
   return node?.tpl === 'pitch' && String(p.method ?? '').trim() === 'repsycho' && String(p.enabled ?? 'on').trim() !== 'off'
     && !['semitones', 'decay', 'threshold', 'hold', 'mix', 'quality'].some((name) => isAutomation(p[name])) && !(Number.parseFloat(String(p.semitones ?? '0')) > 0);
 }
-export const CHAIN_EFFECTS = new Set(['volume', 'eq', 'peq', 'filter', 'compressor', 'duck', 'distortion', 'delay', 'reverb', 'convolution', 'chorus', 'tremolo', 'mda-leslie', 'mda-loudness', 'pan', 'width', 'phaser', 'flanger', 'gate', 'limiter', 'deesser', 'bitcrusher', 'basskit', 'orbitkick', 'reverb nectar', 'galactic', 'tape', 'talkbox', 'master']);
+export const CHAIN_EFFECTS = new Set(['volume', 'eq', 'peq', 'filter', 'compressor', 'duck', 'distortion', 'delay', 'reverb', 'convolution', 'chorus', 'tremolo', 'mda-leslie', 'mda-loudness', 'mda-subsynth', 'pan', 'width', 'phaser', 'flanger', 'gate', 'limiter', 'deesser', 'bitcrusher', 'basskit', 'orbitkick', 'reverb nectar', 'galactic', 'tape', 'talkbox', 'master']);
 /** Instruments that play the notes of a midi-clip (through the five note transforms) and that the browser renders itself: synth, piano, bass, guitar and the pitched sample sets (plan 3.4, 3.5). */
 export const NOTE_INSTRUMENTS = new Set(['synth', 'piano', 'bass', 'guitar']);
 export const SUM_TYPES = new Set(['mixer', 'bus', 'send', 'region-merge']);   // a send has two outputs: `through` (its own id) and `send` (id:send); a region merge adds the body of a loop and its processed seam (issue 79)
@@ -41,7 +90,7 @@ export const PASS_THROUGH = new Set(['meter']);
 /** The id of the block behind a plan id (a splitter output `s:left` is the block `s`). */
 export const baseId = (id) => String(id).split(':')[0];
 /** The five note transforms between a midi-clip and an instrument; they are plain functions of the note list. */
-export const MIDI_TRANSFORMS = new Set(['transpose', 'chord', 'quantize', 'midi-humanize', 'arpeggiator', 'strum']);
+export const MIDI_TRANSFORMS = new Set(['transpose', 'chord', 'quantize', 'midi-humanize', 'arpeggiator', 'strum', 'marbles']);
 
 /** The notes feeding an instrument: { clip, transforms: [{ id, tpl }] } (transforms from the clip towards the instrument), or null when the walk ends anywhere but a midi-clip. */
 export function midiChain(id, byId, links) {
@@ -79,6 +128,7 @@ export function compressorLaw(params) {
 // liveOf(id): the knobs of a block's live form read from its sections (a chorus 2.0 StereoEnsemble, a reverb 2.0 Freeverb room), or null; kcityOf(id) likewise for a kCyberCity room
 export const chainNodes = (nodes, onlyVoice = () => true, liveOf = () => null, kcityOf = () => null) => nodes.map((n) => ({
   id: n.id, tpl: n.tpl, params: n.params, hasSections: Boolean(n.hasSections), ...(n.nectar ? { nectar: n.nectar } : {}),
+  ...(Array.isArray(n.parts) && n.parts.length ? { parts: n.parts } : {}), ...(n.ampleVersion != null ? { ampleVersion: n.ampleVersion } : {}),
   // a chorus 2.0 with voices { model stereo-ensemble } has a live form (ensemble-worklet.mjs): its knobs, read from its sections
   ...(n.tpl === 'chorus' && n.hasSections && liveOf(n.id) ? { ensemble: liveOf(n.id) } : {}),
   // a reverb 2.0 with room { model freeverb } has a live room (freeverb-worklet.mjs): its knobs, read from its sections
@@ -90,12 +140,12 @@ export const chainNodes = (nodes, onlyVoice = () => true, liveOf = () => null, k
 const laneOf = (name) => { if (name === 'body') return 0; if (name === 'region') return 1; const m = /^in(\d+)$/.exec(name || ''); return m ? Number(m[1]) - 1 : -1; };
 
 /**
- * planChain({ nodes, links, target, takeOf })
+ * planChain({ nodes, links, target, takeOf, songVersion })
  *  nodes: [{ id, tpl, params }], links: flat().links, takeOf(id): the built take of a block or a falsy value.
  * Returns { ok: true, items, output, sources } or { ok: false, reason }.
  *  items (dependencies first): { id, kind: 'source' | 'effect' | 'sum', tpl, take?, inputs: [{ from, lane }] } with lane = the mixer lane, or 0 for an effect.
  */
-export function planChain({ nodes, links, target: requested, takeOf }) {
+export function planChain({ nodes, links, target: requested, takeOf, songVersion }) {
   links = renderLinksAsAudio(nodes, links);   // an effect on the render port of another works on the sound of that one
   // the effects 2.0 (delay, reverb, width) have no live graph: they play from their take, as a type without one
   const withSections = ['delay', 'reverb', 'width', 'compressor', 'chorus', 'peq', 'eq', 'limiter', 'gate', 'distortion', 'bitcrusher'];
@@ -235,6 +285,8 @@ export function planChain({ nodes, links, target: requested, takeOf }) {
     if (visiting.has(id)) return 'The blocks are connected in a loop.';
     const node = byId.get(baseId(id));
     if (!node) return `Unknown block ${id}.`;
+    // an effect with at/for after a mixer plays only its own bars from ample 3 (#2566): a live effect gets a gate on its input and output for those bars (live-chain.js)
+    const span = songVersion !== undefined && effectWindowOf(node, byId, links, songVersion) ? effectWindowBars(node) : null;
     // a bitcrusher with a curve on bits or downsample has no live form: its built take plays (the build follows the curve per sample)
     const crushCurve = node.tpl === 'bitcrusher' && ['bits', 'downsample'].some((name) => isAutomation(node.params?.[name]));
     // a bus whose gain follows a curve, or a bus or mixer whose fader moves (a curve, a control, an expression), is not summed live: its built take plays
@@ -242,6 +294,8 @@ export function planChain({ nodes, links, target: requested, takeOf }) {
     const chained = CHAIN_EFFECTS.has(node.tpl) || liveRePsycho(node) || node.tpl === 'chorus ensemble' || node.tpl === 'reverb freeverb'
       || node.tpl === 'reverb kcybercity' || node.tpl === 'reverb alien';
     const effect = chained && !crushCurve, sum = SUM_TYPES.has(node.tpl) && !(node.tpl === 'bus' && isAutomation(node.params?.gain)) && !movingMixFader(node, id, links);
+    // a window on an effect the browser plays from its built take: that take holds only the window's bars and would loop from the start, not at its bar
+    if (span && !effect) return `${baseId(id)} has at/for after a mixer: from ample 3 it plays only its own bars, which the browser preview plays only for an effect it runs live.`;
     if (!effect && !sum) {
       const local = localItem(node, id);
       if (local) { const problem = local(); return problem || null; }
@@ -275,7 +329,7 @@ export function planChain({ nodes, links, target: requested, takeOf }) {
       || looksLikeExpression(String(node.params?.fader ?? '').trim().replace(/^"|"$/g, '')))) notes.push(`${id}: the control on fader is not heard in the Fuse chain`);
     visiting.delete(id);
     if (!inputs.length) return `${id} has no sound coming in: connect a block to its audio input first.`;
-    seen.add(id); items.push({ id, kind: effect ? 'effect' : 'sum', tpl: node.tpl, inputs, ...(key ? { key } : {}) });
+    seen.add(id); items.push({ id, kind: effect ? 'effect' : 'sum', tpl: node.tpl, inputs, ...(key ? { key } : {}), ...(span ? { span } : {}) });
     return null;
   };
   // starting the chain at a Meter starts it at what the Meter is fed by

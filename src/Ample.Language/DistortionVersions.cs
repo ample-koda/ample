@@ -15,7 +15,57 @@ public static class DistortionVersions
     public static readonly IReadOnlyList<string> Models = [.. SectionModels, "peaksonly"];
 
     /// <summary>The flat options the saturation models do not read (their own knobs are in their section).</summary>
-    public static readonly IReadOnlyList<string> FlatParameters = ["drive", "mode", "tone", "level", "mix"];
+    public static readonly IReadOnlyList<string> FlatParameters = ["drive", "mode", "tone", "level", "mix", "oversample"];
+
+    /// <summary>The oversample word of the shaping of AMPLE 0.2.2 and ample 1 and 2: four points on a straight line, no filters (ample 3 shapes at 4x).</summary>
+    public const string LegacyOversample = "ample-legacy-v0.2.2";
+
+    /// <summary>The oversample word of the shaping at four times the rate (the default from ample 3 on).</summary>
+    public const string Oversample4x = "4x";
+
+    /// <summary>The version from which a distortion without an oversample line shapes at 4x.</summary>
+    public const int OversampleSince = 3;
+
+    /// <summary>
+    /// Whether a distortion shapes as 0.2.2 did: the block's own <c>oversample</c> line decides, else its version (<see cref="AmpleVersions.OfBlock"/>).
+    /// Read from the block's own parameters, never through a reader that fills in the template default (the default is the ample 3 word).
+    /// </summary>
+    /// <param name="block">The block.</param>
+    /// <param name="songVersion">The version of the song.</param>
+    public static bool IsLegacyOversample(BlockNode block, int songVersion)
+    {
+        ArgumentNullException.ThrowIfNull(block);
+        string? written = block.Parameters.LastOrDefault(p => p.Name == "oversample")?.Value;
+        return IsLegacyOversample(written, AmpleVersions.OfBlock(block, songVersion));
+    }
+
+    /// <summary>Whether an oversample word (null or empty when not written) gives the 0.2.2 shaping in a block of <paramref name="blockVersion"/>.</summary>
+    /// <param name="written">The value of the oversample line as written, or null.</param>
+    /// <param name="blockVersion">The version the block is read as.</param>
+    public static bool IsLegacyOversample(string? written, int blockVersion)
+    {
+        string word = Comments.WithoutTrailing(written ?? string.Empty).Trim().Trim('"').Trim();
+        return word.Length > 0 ? word == LegacyOversample : blockVersion < OversampleSince;
+    }
+
+    /// <summary>The oversample word a distortion plays (<see cref="IsLegacyOversample(BlockNode, int)"/>), for readers that hand words on.</summary>
+    /// <param name="block">The block.</param>
+    /// <param name="songVersion">The version of the song.</param>
+    public static string OversampleOf(BlockNode block, int songVersion) => IsLegacyOversample(block, songVersion) ? LegacyOversample : Oversample4x;
+
+    /// <summary>
+    /// The step of ample 2 to 3: the plain distortion shapes at four times the rate (oversample 4x); a block of ample 1 or 2 keeps its sound with
+    /// oversample <see cref="LegacyOversample"/>. A block with a saturation model does not run the plain distortion and is left as it is, so is a block that
+    /// already writes oversample.
+    /// </summary>
+    /// <param name="block">The block.</param>
+    /// <returns>The block, with the word added where it keeps the sound.</returns>
+    public static BlockNode KeepOldShaping(BlockNode block)
+    {
+        ArgumentNullException.ThrowIfNull(block);
+        if (block.Type != "distortion" || ModelOf(block) is not null || block.Parameters.Any(p => p.Name == "oversample")) return block;
+        return AmpleVersions.WithParameters(block, [.. block.Parameters, new Parameter("oversample", LegacyOversample, block.Line)]);
+    }
 
     /// <summary>The model a distortion block writes in its saturation section (a model with a section of its own, or peaksonly), or null for the plain distortion or another block.</summary>
     /// <param name="block">The block.</param>

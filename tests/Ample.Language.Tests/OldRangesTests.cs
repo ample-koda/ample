@@ -33,7 +33,7 @@ public sealed class OldRangesTests
         BlockNode built = AmpleVersions.ForBuild(doc).Blocks.Single(b => b.Name == "c");
         Assert.Equal("20", built.Parameters.Single(p => p.Name == "ratio").Value);
         Assert.Equal("500 ms", built.Parameters.Single(p => p.Name == "attack").Value);
-        string migrated = AmpleMigration.Plan(old, Corpus.Spec).Text;
+        string migrated = AmpleMigration.Plan(old, Corpus.Spec, to: 2).Text;
         Assert.Equal(Song(2, "  ratio 20\n  attack 500 ms\n"), migrated);
         Assert.DoesNotContain(Parser.Parse(migrated, Corpus.Spec).Diagnostics, d => d.Code is "AMP2021" or "AMP1133");
     }

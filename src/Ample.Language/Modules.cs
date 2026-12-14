@@ -81,6 +81,7 @@ public sealed class ModuleDefinition
         List<ModuleOutput> outputs = [];
         bool headerSeen = false;
         int ample = AmpleVersions.Unstated;
+        bool versionSeen = false;
         int depth = 0;
         for (int i = 0; i < lines.Length; i++)
         {
@@ -120,7 +121,7 @@ public sealed class ModuleDefinition
                 version = m.Groups[2].Value;
                 lines[i] = string.Empty;
             }
-            else if (AmpleVersions.FileLine(line) is { } stated)
+            else if (AmpleVersions.FileLine(line) is { } stated && (versionSeen = true))
             {
                 ample = stated;
                 lines[i] = string.Empty;
@@ -150,6 +151,11 @@ public sealed class ModuleDefinition
         if (!headerSeen)
         {
             problems.Add("The file has no \"module <name> version <v>\" line.");
+        }
+
+        if (!versionSeen)
+        {
+            problems.Add($"No ample version: write it on a line of its own (ample {AmpleVersions.Current}; an older file keeps its sound with ample {AmpleVersions.Unstated}).");
         }
 
         foreach (string d in ps.GroupBy(p => p.Name).Where(g => g.Count() > 1).Select(g => g.Key))

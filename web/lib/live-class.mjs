@@ -5,7 +5,7 @@
 // Kept here, not in spec/templates: it describes the browser, not the language.
 
 const live = ['volume', 'eq', 'peq', 'filter', 'compressor', 'duck', 'distortion', 'delay', 'reverb', 'chorus', 'convolution',
-  'tremolo', 'flanger', 'phaser', 'pan', 'width', 'gate', 'limiter', 'deesser', 'bitcrusher', 'basskit', 'orbitkick', 'galactic', 'mda-leslie', 'mda-loudness', 'tape', 'talkbox'];
+  'tremolo', 'flanger', 'phaser', 'pan', 'width', 'gate', 'limiter', 'deesser', 'bitcrusher', 'basskit', 'orbitkick', 'galactic', 'mda-leslie', 'mda-loudness', 'mda-subsynth', 'tape', 'talkbox'];
 const T = {};
 for (const id of live) T[id] = ['live', ''];
 const add = (cls, reason, ids) => { for (const id of ids.split(' ')) T[id] = [cls, reason]; };
@@ -17,11 +17,11 @@ T['mda-epiano'] = ['live', ''];   // live notes from the engine of the build in 
 T['mda-dx10'] = ['live', ''];   // the same (dx10-live.js)
 add('offline', 'Plays from a render of the built sources; live moves are planned.', 'meter normalize');
 add('buffer', 'An edit of the decoded take; heard after a short re-render, live moves are planned.', 'cut fade shift join crossfade reverse splitter trim silence rewind scratch');
-add('source', 'A source: it plays the take it makes, there is nothing to move live.', 'import-audio ambience click drum-voice');
+add('source', 'A source: it plays the take it makes, there is nothing to move live.', 'import-audio import-amplet ambience click drum-voice');
 add('offline', 'A voice that plays from a browser render; live notes are planned.', 'synth bass piano sampler drums guitar sequencer macro');
 // modal: the piano roll and the keyboard play it live (modal-worklet.mjs, the module of the build); a range still previews from a browser render
 T.modal = ['live', ''];
-add('midi', 'Changes notes; you hear it through the instrument after it.', 'transpose chord quantize midi-humanize arpeggiator strum midi-clip');
+add('midi', 'Changes notes; you hear it through the instrument after it.', 'transpose chord quantize midi-humanize arpeggiator strum marbles midi-clip');
 add('server', 'The cat is made on the server; the browser plays the built take.', 'miauw');
 add('sampled', 'Needs the SoundFont render of the server; the browser plays the built take.', 'midi-render midi');
 add('offline', 'Plays from a browser render of the twin of the build\'s SoundFont player (bit for bit); send, chorus and controller lanes play the take.', 'gm');

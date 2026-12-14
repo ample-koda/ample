@@ -54,7 +54,8 @@ internal static class ComponentsApi
     public static async Task<object> GraphAsync(ProjectSession s, string path, string block, CancellationToken ct, IReadOnlyDictionary<string, string>? overrides = null)
     {
         string text = (await s.DocAsync(path, ct).ConfigureAwait(false)).Text;
-        (ComponentDefinition def, AudioGraph graph) = ComponentCatalog.GraphOf(Service(s), text, s.Spec, block, overrides);
+        // the blocks of a component file are read as that file's version; the files are read once for the graph and the version (every knob move asks)
+        (ComponentDefinition def, AudioGraph graph, int? fileVersion) = ComponentCatalog.GraphWithVersionOf(Service(s), text, s.Spec, block, overrides);
         return new
         {
             block,
@@ -67,6 +68,7 @@ internal static class ComponentsApi
                 n.Processor,
                 n.Template,
                 version = n.Version,
+                ampleVersion = fileVersion,
                 block = block + "__" + n.Id,
                 parameters = n.Parameters.Select(p => new { name = p.Name, value = p.Value }),
                 inputs = n.Inputs.Select(i => new { port = i.Port, source = i.Source }),
@@ -151,7 +153,7 @@ internal static class ComponentsApi
     /// <param name="projectStrict">Whether the project asks for strict checks.</param>
     public static object CheckText(SpecData spec, Func<string, string?> read, string text, bool projectStrict = false)
     {
-        AmpleDocument doc = Parser.Parse(text, spec, new ParseOptions { RequireProjectLine = false, ReadFile = read, ProjectStrict = projectStrict });
+        AmpleDocument doc = Parser.Parse(text, spec, new ParseOptions { RequireProjectLine = false, ComponentFile = true, ReadFile = read, ProjectStrict = projectStrict });
         return new
         {
             diagnostics = doc.Diagnostics.Select(d => new

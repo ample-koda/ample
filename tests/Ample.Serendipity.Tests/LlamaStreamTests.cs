@@ -1,3 +1,4 @@
+using Ample.Language;
 using Ample.Serendipity.Playback;
 
 namespace Ample.Serendipity.Tests;
@@ -73,9 +74,34 @@ public sealed class LlamaStreamTests
     public void The_settings_come_from_the_block_and_a_knob_changes_one_of_them()
     {
         Dictionary<string, string> block = new() { ["vowel"] = "u", ["mouth"] = "auto(1:0, 2:100)", ["glide"] = "120 ms", ["unison"] = "9", ["gain"] = "-12 dB" };
-        LlamaSettings s = LlamaSettings.From(n => block.GetValueOrDefault(n));
+        LlamaSettings s = LlamaSettings.From(n => block.GetValueOrDefault(n), AmpleVersions.Current);
         Assert.Equal((1.0, 0.6, 120.0, 7, -12.0), (s.Vowel, s.Mouth, s.GlideMs, s.Unison, s.GainDb));   // a curve gives the default, the unison is held at 7
         Assert.Equal(0.4, LlamaVoice.With(s, "breath", 40).Breath, 6);
         Assert.Equal(s, LlamaVoice.With(s, "nothing", 1));
+    }
+
+    // the limit follows the block's version and its own line, as the build (LlamaLimit.IsLegacy), and the live voice plays the build's output stage
+    [Fact]
+    public void The_live_voice_bends_loud_peaks_with_the_knee_in_ample_2_and_keeps_them_under_the_ceiling_in_ample_3()
+    {
+        Dictionary<string, string> loud = new() { ["voice"] = "50", ["mouth"] = "100", ["gain"] = "12 dB" };
+        Assert.True(LlamaSettings.From(n => loud.GetValueOrDefault(n), 2).Knee);
+        Assert.False(LlamaSettings.From(n => loud.GetValueOrDefault(n), 3).Knee);
+        Assert.False(LlamaSettings.From(n => n == "limit" ? "clean" : loud.GetValueOrDefault(n), 2).Knee);
+        Assert.True(LlamaSettings.From(n => n == "limit" ? LlamaLimit.Legacy : loud.GetValueOrDefault(n), 3).Knee);
+
+        double Peak(int version)
+        {
+            LlamaStream s = new(Rate);
+            s.Apply(LlamaSettings.From(n => loud.GetValueOrDefault(n), version));
+            s.NoteOn(96, 127);
+            float[] l = new float[Rate], r = new float[Rate];
+            s.Render(l, r);
+            return Math.Max(l.Max(Math.Abs), r.Max(Math.Abs));
+        }
+
+        double knee = Peak(2), clean = Peak(3);
+        Assert.True(knee > Ample.Audio.Engine.DelayLlama.OutputStage.Ceiling, $"the knee lets a loud peak pass the ceiling ({knee})");
+        Assert.True(clean <= Ample.Audio.Engine.DelayLlama.OutputStage.Ceiling + 1e-6, $"the clean limit holds the ceiling ({clean})");
     }
 }

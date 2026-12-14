@@ -190,4 +190,97 @@ public static partial class StreamingEffects
             started = false;
         }
     }
+
+    // the mda SubSynth (MdaSubSynthCore): stereo only; the host blocks of 64 frames are counted from frame 0 of the take, as the build counts them
+    private static MdaSubSynthStream? MdaSubSynth(Func<string, string> text, bool off, int sampleRate, int channels, bool valuesOnly)
+    {
+        if (channels != 2) return null;   // it always writes stereo
+        string? Written(string name) => text(name);
+        return new MdaSubSynthStream(off, MdaSubSynthRenderer.KnobsOf(Written, sampleRate), valuesOnly);
+    }
+
+    private sealed class MdaSubSynthStream(bool off, float[] knobs, bool valuesOnly) : IRetunableEffect, IStatefulEffect
+    {
+        private const int Chunk = 256;
+        private readonly bool isOff = off;
+        private readonly float[] knobs = knobs;
+        private readonly float[] inL = valuesOnly ? [] : new float[Chunk];
+        private readonly float[] inR = valuesOnly ? [] : new float[Chunk];
+        private readonly float[] outL = valuesOnly ? [] : new float[Chunk];
+        private readonly float[] outR = valuesOnly ? [] : new float[Chunk];
+        private MdaSubSynthCore core = new(knobs);
+        private long take;
+        private bool started;
+
+        public string BlockType => MdaSubSynthRenderer.Type;
+
+        public bool Exact => true;
+
+        public int LatencyFrames => 0;
+
+        public void Process(Span<int> interleaved, int frames, long takeFrame)
+        {
+            take = takeFrame;
+            Process(interleaved, frames);
+        }
+
+        public void Process(Span<int> interleaved, int frames)
+        {
+            if (!started) core.StartAt(take);   // a twin made in the middle of a take: its host blocks end where the build's do
+            started = true;
+            take += frames;
+            if (isOff) return;
+            for (int at = 0; at < frames; at += Chunk)
+            {
+                int n = Math.Min(Chunk, frames - at);
+                for (int i = 0; i < n; i++)
+                {
+                    int j = 2 * (at + i);
+                    inL[i] = interleaved[j] / 32768f;
+                    inR[i] = interleaved[j + 1] / 32768f;
+                }
+
+                core.Process(inL.AsSpan(0, n), inR.AsSpan(0, n), outL.AsSpan(0, n), outR.AsSpan(0, n));
+                for (int i = 0; i < n; i++)
+                {
+                    int j = 2 * (at + i);
+                    interleaved[j] = MdaSubSynthRenderer.ToSample(outL[i]);
+                    interleaved[j + 1] = MdaSubSynthRenderer.ToSample(outR[i]);
+                }
+            }
+        }
+
+        public bool TryRetune(IStreamingEffect fresh)
+        {
+            if (fresh is not MdaSubSynthStream other || other.isOff != isOff) return false;
+            other.knobs.CopyTo(knobs, 0);
+            core.Set(knobs);
+            return true;
+        }
+
+        public long[] SaveState()
+        {
+            long[] state = new long[MdaSubSynthCore.StateLength + 2];
+            core.Save(state);
+            state[^2] = take;
+            state[^1] = started ? 1 : 0;
+            return state;
+        }
+
+        public void RestoreState(long[] state)
+        {
+            ArgumentNullException.ThrowIfNull(state);
+            if (state.Length != MdaSubSynthCore.StateLength + 2) throw new ArgumentException("not a state of the mda SubSynth", nameof(state));
+            core.Load(state);
+            take = state[^2];
+            started = state[^1] != 0;
+        }
+
+        public void Reset()
+        {
+            core = new MdaSubSynthCore(knobs);
+            take = 0;
+            started = false;
+        }
+    }
 }

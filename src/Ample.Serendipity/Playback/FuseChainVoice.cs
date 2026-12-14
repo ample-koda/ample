@@ -20,6 +20,9 @@ public sealed class BlockMeter
     /// <summary>Gets the time the block's twin took per frame, in seconds, since the chain began (W10: which blocks cost the most).</summary>
     public double SecondsPerFrame => Interlocked.Read(ref frames) is var f and > 0 ? Interlocked.Read(ref ticks) / (double)System.Diagnostics.Stopwatch.Frequency / f : 0;
 
+    /// <summary>Gets the frames the block ran since the chain began: a reader that sees it stand still knows the chain no longer runs (F5.1: no stale level on a card).</summary>
+    public long Frames => Interlocked.Read(ref frames);
+
     internal void Set(float inPeak, float outPeak)
     {
         Volatile.Write(ref peakIn, inPeak);

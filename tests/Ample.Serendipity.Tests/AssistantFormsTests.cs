@@ -48,7 +48,7 @@ public sealed class AssistantFormsTests : IDisposable
     [Fact]
     public void Every_set_param_and_set_form_case_of_the_shared_table_gives_what_it_says()
     {
-        string root = StudioSession.FindAmpleRoot();
+        string root = global::Ample.Testing.RepoRoot.Folder;
         SpecData spec = SpecRoot.At(root).LoadSpecData();
         JsonObject table = JsonNode.Parse(File.ReadAllText(Path.Combine(root, "spec-tests", "assistant-forms", "cases.json")))!.AsObject();
         string song = string.Join('\n', table["song"]!.AsArray().Select(l => (string)l!));

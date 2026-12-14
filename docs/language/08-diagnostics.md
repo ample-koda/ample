@@ -47,7 +47,7 @@ A comment that starts with `#ample-check:` (or `# ample-check:`) switches warnin
 - A directive inside a string or a block comment is no directive. Directives are comments: they work in `ample 1` and `ample 2`, and a song without them reads as before.
 
 **strict** is opt-in and never the default: `strict on` in the composition line, or `"strict": true` in the `settings` of `.ample/project.json`. The song's
-`strict on` or `strict off` goes before the project. Under strict every warning that is left counts as an error (except the ample 1 warnings `AMP1118` and `AMP1133`, which never fail a check) (`ample check` exits 1 and the build stops);
+`strict on` or `strict off` goes before the project. Under strict every warning that is left counts as an error (except the ample 1 warning `AMP1133`, which never fails a check) (`ample check` exits 1 and the build stops);
 notes stay notes. Under strict a directive that switches a warning off needs a reason after `--` (the error `AMP1014`). Any other value of strict is `AMP1144`.
 
 A component file (`.amplec`) or a module file (`.module`) has no composition line: it says `strict on` or `strict off` on a line of its own, as its `ample N`.

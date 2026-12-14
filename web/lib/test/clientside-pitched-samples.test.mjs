@@ -28,3 +28,8 @@ test('sample worker renders piano note timing and bass one-octave-down pulses', 
   assert.equal(bass[1000], 0);
   assert.ok(bass[2000] > 0.05);
 });
+
+test('the real shifted packs are never played by the browser preview: their files carry layers and round robins (SetTuning.cs)', () => {
+  assert.equal(pitchedSampleNotes([{ name: 'a2.wav' }, { name: 'a2_v2.wav' }, { name: 'a2_r2.wav' }, { name: 'e2.wav' }]), null);
+  assert.equal(pitchedSampleNotes([{ name: 'a2_v2_r3.wav' }]), null);
+});

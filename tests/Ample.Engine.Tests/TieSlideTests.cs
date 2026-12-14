@@ -120,9 +120,9 @@ public sealed class TieSlideTests : IDisposable
     public void The_exact_frame_word_is_written_only_where_a_tie_from_after_beat_1_can_reach(string type, string word)
     {
         const string fromBeatOne = "\"1:0:6:60:100\"", fromBeatThree = "\"1:2:4:60:100\"", saved = "\"1:0:4:60:100;tie=1 2:0:2:60:100;tie=1\"";
-        Assert.Equal(Song(2, type, fromBeatOne), AmpleMigration.Plan(Song(1, type, fromBeatOne), EngineRig.Spec).Text);   // ends on the bar line at any rate
-        Assert.Equal(Song(2, type, saved), AmpleMigration.Plan(Song(1, type, saved), EngineRig.Spec).Text);
-        Assert.Equal(Song(2, type, fromBeatThree, $"  ties {word}\n"), AmpleMigration.Plan(Song(1, type, fromBeatThree), EngineRig.Spec).Text);
+        Assert.Equal(Song(2, type, fromBeatOne), AmpleMigration.Plan(Song(1, type, fromBeatOne), EngineRig.Spec, to: 2).Text);   // ends on the bar line at any rate
+        Assert.Equal(Song(2, type, saved), AmpleMigration.Plan(Song(1, type, saved), EngineRig.Spec, to: 2).Text);
+        Assert.Equal(Song(2, type, fromBeatThree, $"  ties {word}\n"), AmpleMigration.Plan(Song(1, type, fromBeatThree), EngineRig.Spec, to: 2).Text);
     }
 
     [Theory]
@@ -131,7 +131,9 @@ public sealed class TieSlideTests : IDisposable
     public void A_block_that_struck_every_tied_piece_gets_ties_restrike_also_for_a_tie_from_beat_1(string type)
     {
         const string fromBeatOne = "\"1:0:6:60:100\"";
-        Assert.Equal(Song(2, type, fromBeatOne, "  ties restrike\n"), AmpleMigration.Plan(Song(1, type, fromBeatOne), EngineRig.Spec).Text);
+        Assert.Equal(Song(2, type, fromBeatOne, "  ties restrike\n"), AmpleMigration.Plan(Song(1, type, fromBeatOne), EngineRig.Spec, to: 2).Text);
+        // straight to ample 3: the ties step still runs on the way
+        Assert.Equal(Song(3, type, fromBeatOne, "  ties restrike\n"), AmpleMigration.Plan(Song(1, type, fromBeatOne), EngineRig.Spec, to: 3).Text);
     }
 
     [Fact]

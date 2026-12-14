@@ -30,7 +30,7 @@ public sealed class MelodyLengthsVersionTests
         byte[] played = await Notes(Song(1, Melody));
         Assert.Equal(await Notes(Song(2, "c4:1 d4:1 r:1 e4:1 f4:2")), played);   // the 0.1.32 reading: every fraction one beat
         string migrated = AmpleMigration.Plan(Song(1, Melody), EngineRig.Spec).Text;
-        Assert.Equal(Song(2, Melody, "  melody-lengths ample-legacy-v0.1.32\n"), migrated);
+        Assert.Equal(Song(AmpleVersions.Current, Melody, "  melody-lengths ample-legacy-v0.1.32\n"), migrated);
         Assert.Equal(played, await Notes(migrated));
         Assert.NotEqual(played, await Notes(Song(2, Melody)));   // ample 2 reads the note values
     }
@@ -40,7 +40,7 @@ public sealed class MelodyLengthsVersionTests
     {
         string song = Song(1, "c4:1/4 d4:2/8 e4:2");
         Assert.DoesNotContain(EngineRig.Parse(song).Diagnostics, d => d.Code == "AMP1133" && d.Message.Contains("read differently", StringComparison.Ordinal));
-        Assert.Equal(song.Replace("ample 1", "ample 2", StringComparison.Ordinal), AmpleMigration.Plan(song, EngineRig.Spec).Text);
+        Assert.Equal(song.Replace("ample 1", "ample 2", StringComparison.Ordinal), AmpleMigration.Plan(song, EngineRig.Spec, to: 2).Text);
     }
 
     [Fact]

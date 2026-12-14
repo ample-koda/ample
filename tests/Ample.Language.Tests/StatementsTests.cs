@@ -166,7 +166,7 @@ public sealed class StatementsTests
         Assert.Equal("  osc 1 { wave saw }  # osc 2 { wave sine }", lines[8]);
         Assert.Equal("  }  # gain -3 dB", lines[11]);
         AmpleDocument after = Parse(plan.Text);
-        Assert.Equal(2, AmpleVersions.Of(after));
+        Assert.Equal(AmpleVersions.Current, AmpleVersions.Of(after));
         Assert.Equal(before.Blocks.Select(Values), after.Blocks.Select(Values));
         Assert.Equal(before.Blocks[2].Sections.Select(x => x.Path), after.Blocks[2].Sections.Select(x => x.Path));
         Assert.Equal(string.Empty, Errors(after));

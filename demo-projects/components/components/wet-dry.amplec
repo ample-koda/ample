@@ -1,3 +1,4 @@
+ample 1
 /** Branching: the dry sound and an echo with a reverb, mixed with their own levels. */
 #[DisplayName("Wet and dry")]
 #[Category("Audio effects")]

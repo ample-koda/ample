@@ -1,0 +1,62 @@
+{
+  "description": "A block that runs past its notes on purpose says so with tail (a ring-out): AMP2049 counts the tail, for auto adds it, and a span is derived through a pipeline.",
+  "project": {
+    "name": "demo",
+    "tempo": 120,
+    "masterSeed": 424242
+  },
+  "blocks": [
+    {
+      "type": "midi-clip",
+      "name": "held",
+      "class": "stable",
+      "version": "1.1"
+    },
+    {
+      "type": "midi-clip",
+      "name": "line",
+      "class": "stable",
+      "version": "1.1"
+    },
+    {
+      "type": "synth",
+      "name": "ringOut",
+      "class": "stable",
+      "version": "2.0"
+    },
+    {
+      "type": "synth",
+      "name": "follows",
+      "class": "stable",
+      "version": "2.0"
+    },
+    {
+      "type": "synth",
+      "name": "tooLong",
+      "class": "stable",
+      "version": "2.0"
+    },
+    {
+      "type": "mixer",
+      "name": "mix",
+      "class": "stable",
+      "version": "1.0"
+    },
+    {
+      "type": "master",
+      "name": "out",
+      "class": "live",
+      "version": "1.0"
+    }
+  ],
+  "diagnostics": [
+    {
+      "code": "AMP2049",
+      "severity": "info",
+      "line": 19,
+      "col": 24,
+      "endCol": 26,
+      "message": "The notes that feed this block are 8 bar(s) long, this part says 10."
+    }
+  ]
+}

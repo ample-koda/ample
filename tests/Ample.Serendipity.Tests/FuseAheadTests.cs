@@ -11,6 +11,7 @@ namespace Ample.Serendipity.Tests;
 /// W1, W10: the heavy branches of a live tree rendered ahead on workers into rings. A tree with rings gives the samples of the same tree pulled on one thread
 /// (the same take frames, a lap, a seek, a warm-up of a hand-over); the audio thread does not allocate; an empty ring is silence and an underrun, never a wait.
 /// </summary>
+[Collection(FlakyUnderLoad.Name)]
 public sealed class FuseAheadTests
 {
     private const int Rate = 48000;

@@ -87,15 +87,12 @@ public sealed class EnginePrivateFolderTests : IDisposable
     public void A_link_inside_the_project_that_leads_into_the_private_folder_is_refused()
     {
         string inner = Path.Combine(project, "inner"), deeper = Path.Combine(project, "sub", "deeper");
-        if (!Junction.TryCreate(inner, Path.Combine(project, ".ample")))
-        {
-            Assert.False(OperatingSystem.IsWindows(), "a junction could not be made on Windows");
-            return;
-        }
-
-        Assert.True(Junction.TryCreate(deeper, inner));   // a link to the link
+        TestLinks.Folder(inner, Path.Combine(project, ".ample"));   // a junction on Windows, a symbolic link elsewhere: the test runs everywhere (#2523)
+        TestLinks.Folder(deeper, inner);   // a link to the link
         Assert.Equal("AMP5202", Code(() => EngineFiles.Resolve(project, "inner/a.wav")));
-        Assert.Equal("AMP5202", Code(() => EngineFiles.Resolve(project, "./INNER/kit/kick.wav")));
+        // another case is the link only on a file system that ignores case (Windows); elsewhere INNER is a folder that is not there, and nothing is read
+        if (Directory.Exists(Path.Combine(project, "INNER"))) Assert.Equal("AMP5202", Code(() => EngineFiles.Resolve(project, "./INNER/kit/kick.wav")));
+        else Assert.False(File.Exists(EngineFiles.Resolve(project, "./INNER/kit/kick.wav")));
         Assert.Equal("AMP5202", Code(() => EngineFiles.Resolve(project, "sub\\deeper\\a.wav")));
         Assert.Equal("AMP5202", Code(() => EngineFiles.Resolve(project, "inner")));
         Assert.Equal("AMP5202", Code(() => { _ = ImportAudioRenderer.FileOf(project, Block("import-audio", "file", "inner/a.wav")); }));

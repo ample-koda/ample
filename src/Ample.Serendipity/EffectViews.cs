@@ -169,7 +169,7 @@ public sealed class Knob : FrameworkElement
         Point centre = new(ActualWidth / 2, 18 + (Dial / 2));
         double n = EffectMath.Normalize(value, Min, Max, Log);
         Color glow = TryFindResource("Accent") is SolidColorBrush themed ? themed.Color : Color.FromRgb(0x00, 0x7A, 0xCC);
-        KnobControl.DrawKnob(dc, centre, (Dial / 2) - 2, IsEnabled ? n : 0, glow, IsKeyboardFocused);
+        KnobControl.DrawKnob(dc, centre, (Dial / 2) - 2, IsEnabled ? n : 0, glow, ShotFocus.Shows(this));
         double lcdWidth = Math.Min(ActualWidth - 2, 62), lcdTop = 18 + Dial + 8;
         Rect lcd = new((ActualWidth - lcdWidth) / 2, lcdTop, lcdWidth, 17);
         Skin.DrawInset(dc, lcd);
@@ -531,14 +531,14 @@ public sealed class EffectPlot : FrameworkElement
     {
         ArgumentNullException.ThrowIfNull(dc);
         double scale = ActualWidth / BoxWidth;
-        dc.DrawRoundedRectangle(Paint(0x1E, 0x1E, 0x1E), new Pen(Paint(0x3F, 0x3F, 0x46), IsKeyboardFocused ? 0 : 1), new Rect(RenderSize), 3, 3);
-        if (IsKeyboardFocused) dc.DrawRoundedRectangle(null, new Pen(Paint(0x00, 0x7A, 0xCC), 1), new Rect(RenderSize), 3, 3);
+        dc.DrawRoundedRectangle(Paint(0x1E, 0x1E, 0x1E), new Pen(Paint(0x3F, 0x3F, 0x46), ShotFocus.Shows(this) ? 0 : 1), new Rect(RenderSize), 3, 3);
+        if (ShotFocus.Shows(this)) dc.DrawRoundedRectangle(null, new Pen(Paint(0x00, 0x7A, 0xCC), 1), new Rect(RenderSize), 3, 3);
         dc.PushTransform(new ScaleTransform(scale, scale));
         paint(dc, this);
         foreach (PlotHandle h in handles)
         {
             Point at = h.At();
-            bool on = ReferenceEquals(h, chosen) && IsKeyboardFocused;
+            bool on = ReferenceEquals(h, chosen) && ShotFocus.Shows(this);
             dc.DrawEllipse(Paint(0x00, 0x7A, 0xCC, 0x55), new Pen(on || ReferenceEquals(h, active) ? Paint(0xF1, 0xF1, 0xF1) : Paint(0x00, 0x7A, 0xCC), 2), at, 7, 7);
         }
 

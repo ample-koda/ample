@@ -61,6 +61,7 @@ public sealed partial class Takebank
         Takebank bank = new(fs, clock, projectRoot, true);
         if (!fs.FileExists(bank.databasePath)) throw new AmpleException("AMP5223", "The project takebank is not available for read-only cache lookup.");
         using SqliteConnection connection = TakeDatabase.OpenReadOnly(bank.databasePath);
+        TakeDatabase.CheckParts(connection);
         return bank;
     }
 
@@ -825,13 +826,24 @@ public sealed partial class Takebank
     private string DataPath(string dataId)
     {
         string hex = HexOf(dataId);
-        string configured = StorageSettings.Load(root).DataPath ?? string.Empty;
+        StorageSettings settings = StorageSettings.Load(root);
+        string configured = settings.DataPath ?? string.Empty;
         if (configured.Length > 0)
         {
             string moved = Path.Combine(Path.GetFullPath(configured), hex[..2], hex);
             if (fs.FileExists(moved))
             {
                 return moved;
+            }
+        }
+
+        // a move that did not finish left data in the folders it moved from (#2555)
+        foreach (string from in settings.MovingFrom)
+        {
+            string left = Path.Combine(Path.GetFullPath(from), hex[..2], hex);
+            if (fs.FileExists(left))
+            {
+                return left;
             }
         }
 
@@ -885,10 +897,9 @@ public sealed partial class Takebank
         }
         catch (SqliteException ex)
         {
-            int at = ex.Message.IndexOf("AMP52", StringComparison.Ordinal);
-            if (at >= 0)
+            if (AmpleException.FromTrigger(ex) is { } raised)
             {
-                throw new AmpleException(ex.Message.Substring(at, 7), ex.Message[(at + 9)..]);
+                throw raised;
             }
 
             throw;

@@ -15,9 +15,7 @@ public sealed class ConnectTests
 
     private static (AmpleDocument Doc, SpecData Spec) Parse()
     {
-        string? dir = AppContext.BaseDirectory;
-        while (dir is not null && !Directory.Exists(Path.Combine(dir, "spec"))) dir = Path.GetDirectoryName(dir);
-        SpecData spec = SpecRoot.At(dir ?? throw new DirectoryNotFoundException("spec")).LoadSpecData();
+        SpecData spec = SpecRoot.At(global::Ample.Testing.RepoRoot.Folder).LoadSpecData();
         return (Parser.Parse(Song, spec, new ParseOptions { RequireProjectLine = false }), spec);
     }
 

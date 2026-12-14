@@ -5,6 +5,7 @@
     <PackageReference Include="Verify.Xunit" />
     <PackageReference Include="xunit" />
     <PackageReference Include="xunit.runner.visualstudio" PrivateAssets="all" />
+    <ProjectReference Include="../Ample.Testing/Ample.Testing.csproj" />
     <ProjectReference Include="../../src/Ample.Cli/Ample.Cli.csproj" />
     <ProjectReference Include="../Ample.Golden/Ample.Golden.csproj" />
   </ItemGroup>

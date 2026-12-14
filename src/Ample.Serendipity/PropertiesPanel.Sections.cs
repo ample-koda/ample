@@ -3,7 +3,6 @@ using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Input;
 using System.Windows.Media;
-using System.Windows.Threading;
 
 namespace Ample.Serendipity;
 
@@ -107,7 +106,7 @@ public sealed partial class PropertiesPanel
             if (!commits.TryGetValue(path, out SectionCommit? commit))
             {
                 commits[path] = commit = new(song, () => made.Revision, blockName, path, string.Empty,
-                    edit => Dispatcher.BeginInvoke(DispatcherPriority.Normal, new Action(() => ParameterChanged?.Invoke(edit))));
+                    edit => Write(edit.Owner, made, () => ParameterChanged?.Invoke(edit with { Revision = edit.Owner.Revision })));   // a second turn is written too
             }
 
             commit.Commit(text);
@@ -146,7 +145,7 @@ public sealed partial class PropertiesPanel
                 }
 
                 // an option with no effect with the other options as they are is greyed and kept in its place
-                FrameworkElement cell = OptionCard.Cell(r, Send, Act, false, accent);
+                FrameworkElement cell = OptionCard.Cell(r, Send, Act, false, accent, OptionCard.Hear(blockName, FuseChainHost.Preview));
                 if (!r.Enabled)
                 {
                     cell.IsEnabled = false;

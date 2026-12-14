@@ -3,6 +3,7 @@
 // approximations show how far they are, so the word "approximate" is a measurement. Advisory; nothing is written. @ample:live-parity
 import { liveEffectGraph, prepareWorklets } from './studio/preview/audio.js';
 import { PARITY_REFERENCES, LIVE_PARITY_TYPES, testSignal, RATE } from '../lib/dsp-references.mjs';
+import { CURRENT_AMPLE } from '../lib/drum-kit-names.mjs';
 import { automationFocus } from '../lib/volume-auto.mjs';
 import { barBeats } from '../lib/meter.mjs';
 export { PARITY_REFERENCES, LIVE_PARITY_TYPES, testSignal };
@@ -30,7 +31,8 @@ export async function renderLive(type, params, signal, tempo = 120, { firstBar =
   // the LFOs start with the sound, as in the render they are compared with
   const response = impulse ? context.createBuffer(1, impulse.length, signal.sampleRate) : undefined;
   response?.copyToChannel(impulse, 0);
-  const graph = liveEffectGraph(context, source, out, type, params, tempo, response, { position: () => context.currentTime, loop: () => frames / signal.sampleRate, firstBar: () => firstBar });
+  const clock = { position: () => context.currentTime, loop: () => frames / signal.sampleRate, firstBar: () => firstBar };
+  const graph = liveEffectGraph(context, source, out, type, params, tempo, response, clock, CURRENT_AMPLE);   // the references are read as the current version
   source.start();
   const live = await context.startRendering(), latencySamples = Math.round((graph.latency || 0) * signal.sampleRate);
   graph.dispose();
@@ -54,7 +56,8 @@ export async function parityCheck(type, params, { tempo = 120, seconds = 2 } = {
   const source = context.createBufferSource(), out = context.createGain();
   source.buffer = buffer; out.connect(context.destination);
   // the LFOs start with the sound, as in the render they are compared with
-  const graph = liveEffectGraph(context, source, out, type, params, tempo, undefined, { position: () => context.currentTime, loop: () => frames / RATE, firstBar: () => firstBar });
+  const clock = { position: () => context.currentTime, loop: () => frames / RATE, firstBar: () => firstBar };
+  const graph = liveEffectGraph(context, source, out, type, params, tempo, undefined, clock, CURRENT_AMPLE);   // the references are read as the current version
   source.start();
   const live = await context.startRendering(), delay = Math.round((graph.latency || 0) * RATE);
   graph.dispose();

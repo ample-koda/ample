@@ -1,3 +1,4 @@
+ample 1
 /** Notes in, sound out: a piano with an echo and a room, one block with the notes of a melody going in. */
 #[DisplayName("Dream piano")]
 #[Category("Instruments")]

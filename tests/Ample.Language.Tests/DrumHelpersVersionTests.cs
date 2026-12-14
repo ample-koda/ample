@@ -47,7 +47,7 @@ public sealed class DrumHelpersVersionTests
             Assert.Same(block, AmpleVersions.UpgradeBlock(block, 1));
             // the ample 1 warning stays; no block reads differently
             Assert.DoesNotContain(doc.Diagnostics, d => d.Code == "AMP1133" && d.Message.Contains("read differently", StringComparison.Ordinal));
-            Assert.Equal(AmpleVersions.Current, AmpleVersions.OfBlock(block, 1));
+            Assert.Equal(AmpleVersions.SectionsSince, AmpleVersions.OfBlock(block, 1));
         }
     }
 

@@ -283,9 +283,15 @@ public sealed class StorageWindow : Window
     {
         int current = StorageSettings.Load(session.ProjectRoot).KeepMinutes;
         keepLoading = true;
-        keepBox.ItemsSource = StorageReport.KeepChoices(current).Select(StorageReport.KeepLabel).ToList();
-        keepBox.SelectedItem = StorageReport.KeepLabel(current);
-        keepLoading = false;
+        try
+        {
+            keepBox.ItemsSource = StorageReport.KeepChoices(current).Select(StorageReport.KeepLabel).ToList();
+            keepBox.SelectedItem = StorageReport.KeepLabel(current);
+        }
+        finally
+        {
+            keepLoading = false;
+        }
     }
 
     private async Task KeepChangedAsync()

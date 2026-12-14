@@ -1,7 +1,7 @@
 // The FM operators of the voice engine (plan instrument-depth M7): the JavaScript twin of Ample.Audio.Voice.FmOperators. Waves of the oscillators that modulate each other through a
 // free matrix (phase, frequency, ring or amplitude). At every frame they are worked out from the last to the first, so a connection from a higher numbered operator arrives in the same
 // frame and one from a lower numbered operator one frame later. Feedback is the mean of the operator's last two samples. Quality high runs the whole stack at 4 times the rate.
-// Shared with the engine through the vectors of web/lib/dsp-vectors.json (synth~fm-*). @ample:voice-fm
+// Shared with the engine through the vectors of web/lib/dsp-vectors/ (synth~fm-*). @ample:voice-fm
 import { StableRng } from './stable-rng.mjs';
 import { envelopeLevel } from './voice-core.mjs';
 import { findModDestination, applyModDestination } from './voice-modmatrix.mjs';

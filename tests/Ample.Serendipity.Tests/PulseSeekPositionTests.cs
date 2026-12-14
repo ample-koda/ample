@@ -16,14 +16,13 @@ public sealed class PulseSeekPositionTests
     [Fact]
     public void Without_a_seek_the_live_position_is_shown() => Assert.Equal(7.5, FuseChainHost.HeldPosition(null, 1, 7.5));
 
+    // a source check (a seek needs a playing tree, which a unit test cannot make): the shape of the three steps, never their comments or spacing (#2538)
     [Fact]
     public void A_seek_in_Pulse_sets_the_target_and_the_new_clock_clears_it()
     {
-        string dir = AppContext.BaseDirectory;
-        while (!Directory.Exists(Path.Combine(dir, "src", "Ample.Serendipity"))) dir = Path.GetDirectoryName(dir)!;
-        string host = File.ReadAllText(Path.Combine(dir, "src", "Ample.Serendipity", "FuseChainHost.cs")).Replace("\r\n", "\n", StringComparison.Ordinal);
-        Assert.Contains("if (pulse) seekTarget = seconds;", host, StringComparison.Ordinal);
-        Assert.Contains("public double PositionSeconds => HeldPosition(seekTarget, listening, LivePositionSeconds);", host, StringComparison.Ordinal);
-        Assert.Contains("seekTarget = null;   // the clock runs from the new place now", host, StringComparison.Ordinal);
+        string host = File.ReadAllText(Path.Combine(global::Ample.Testing.RepoRoot.Folder, "src", "Ample.Serendipity", "FuseChainHost.cs"));
+        Assert.Matches(@"if\s*\(\s*pulse\s*\)\s*seekTarget\s*=\s*seconds\s*;", host);
+        Assert.Matches(@"PositionSeconds\s*=>\s*HeldPosition\(\s*seekTarget\s*,", host);
+        Assert.Matches(@"seekTarget\s*=\s*null\s*;", host);
     }
 }

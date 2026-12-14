@@ -16,9 +16,7 @@ public sealed class StaleBuildTests
     [InlineData("Ample.Storage")]
     public void The_tested_assembly_is_newer_than_its_sources(string project)
     {
-        string? root = AppContext.BaseDirectory;
-        while (root is not null && !File.Exists(Path.Combine(root, "Ample.sln"))) root = Path.GetDirectoryName(root);
-        if (root is null) return;   // a copy of the test folder without its sources has nothing to compare with
+        string root = global::Ample.Testing.RepoRoot.Folder;
 
         string folder = Path.Combine(root, "src", project);
         string separator = Path.DirectorySeparatorChar.ToString();

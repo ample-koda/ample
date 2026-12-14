@@ -85,7 +85,7 @@ public partial class MainWindow
             };
         }
 
-        doc.LiveListenRequested += block => _ = FuseChainHost.Shared.ListenAsync(doc, block);
+        doc.LiveListenRequested += block => FuseChainHost.Shared.Listen(doc, block);
         doc.Closed += () =>
         {
             // only the song that plays stops the chain when it closes (Z45: a recording of it ends with the song closing)
@@ -98,6 +98,7 @@ public partial class MainWindow
             listenPause.Tick += (_, _) =>
             {
                 listenPause.Stop();
+                // fire-and-forget-ok: ListenAsync(SongDocument) catches every failure but a cancel and shows it on the Listen status
                 if (listenWaiting is { } waiting) _ = ListenAsync(waiting);
             };
         }
@@ -184,7 +185,7 @@ public partial class MainWindow
         {
             listenShotTaken = true;   // a picture of the live chain of a block (J2): silent, the status line says what runs live
             StudioAudioOutput.Shared.Volume = 0f;
-            _ = FuseChainHost.ListenTo(fuseSong, fuseBlock);
+            FuseChainHost.ListenTo(fuseSong, fuseBlock);
             DispatcherTimer fuseWait = new() { Interval = TimeSpan.FromSeconds(5) };
             fuseWait.Tick += (_, _) =>
             {
@@ -356,7 +357,7 @@ public partial class MainWindow
             listenPlayer.SetLoop(ListenModel.LoopOf(job, tempo, beats, listenPlayer.Length));
             doc.Listen.ShowStatus("Playing " + job.Label + (same ? " (change plays next loop)" : string.Empty) + ". " + message + skipped);
         }
-        catch (Exception ex) when (ex is IOException or InvalidOperationException or UnauthorizedAccessException or InvalidDataException)
+        catch (Exception ex) when (ex is not OutOfMemoryException and not OperationCanceledException)   // E4: also an AmpleException of the build; it is said, never lost
         {
             run.Fail("Listening failed: " + ex.Message);
             doc.Listen.ShowStatus("Listening failed: " + ex.Message);

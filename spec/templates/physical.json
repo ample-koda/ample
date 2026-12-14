@@ -77,11 +77,11 @@
     {
       "name": "voices",
       "type": "text",
-      "default": "8",
+      "default": "auto",
       "kind": "number",
       "min": 1,
       "max": 16,
-      "doc": "Notes that sound at the same time. A new note takes a free voice, or the one that started longest ago."
+      "doc": "Notes that sound at the same time, 1 to 16. A new note takes a free voice, or the one that started longest ago. auto: 8, or 1 for a flute preset (its legato needs the same voice)."
     },
     {
       "name": "release",
@@ -161,12 +161,91 @@
     {
       "name": "jet",
       "type": "text",
-      "default": "50 %",
+      "default": "auto",
+      "kind": "number",
+      "unit": "%",
+      "min": 0,
+      "max": 200,
+      "doc": "flute: the length of the jet against the bore (jet delay 0.08 + 0.48 x value; 50 % is the STK default of 0.32). Lower overblows. Above 100 % the line goes on to 1.04 at 200 % (ChucK's jetDelay of 0.08 to 1.04). auto: 50 %, the STK default of 0.32, or the preset's."
+    },
+    {
+      "name": "jet-reflection",
+      "type": "text",
+      "default": "auto",
       "kind": "number",
       "unit": "%",
       "min": 0,
       "max": 100,
-      "doc": "flute: the length of the jet against the bore (jet delay 0.08 + 0.48 x value; 50 % is the STK default of 0.32). Lower overblows."
+      "doc": "flute: the part of the bore's wave that goes back into the jet (coefficient = value; 50 % is the STK default of 0.5). auto: 50 %, the STK default of 0.5, or the preset's."
+    },
+    {
+      "name": "end-reflection",
+      "type": "text",
+      "default": "auto",
+      "kind": "number",
+      "unit": "%",
+      "min": 0,
+      "max": 100,
+      "doc": "flute: the part of the bore's wave that the open end sends back (coefficient = value; 50 % is the STK default of 0.5). When it and jet-reflection add up to more than 100 %, the bore can ring on after the breath stops. auto: 50 %, the STK default of 0.5, or the preset's."
+    },
+    {
+      "name": "breath-sustain",
+      "type": "text",
+      "default": "auto",
+      "kind": "number",
+      "unit": "%",
+      "min": 0,
+      "max": 100,
+      "doc": "flute: the breath level each note settles at after its attack, of its peak (80 % is the STK default; ChucK's pressure control sets the same level). auto: 80 %, the STK default, or the preset's."
+    },
+    {
+      "name": "legato",
+      "type": "text",
+      "default": "auto",
+      "kind": "choice",
+      "options": [
+        "auto",
+        "off",
+        "on"
+      ],
+      "doc": "flute: on: a note that starts while the breath is still on (voices 1, or notes that touch) does not blow again; only the bore changes length. off: every note blows again (STK). auto: off, or the preset's."
+    },
+    {
+      "name": "glide",
+      "type": "text",
+      "default": "auto",
+      "kind": "number",
+      "unit": "ms",
+      "min": 0,
+      "max": 200,
+      "doc": "flute: while the breath is on, the bore and the jet move to the length of a new note over this time instead of at once (0 ms: STK). 15 to 25 ms takes the chirp out of a note change; with legato on and voices 1 for a melody. auto: 0 ms (STK), or the preset's."
+    },
+    {
+      "name": "breath-attack",
+      "type": "text",
+      "default": "auto",
+      "kind": "text",
+      "doc": "flute: the attack of the breath of a note that blows from the start, in ms (0 to 200). auto: STK's, from the velocity (about 1.5 ms), or the preset's."
+    },
+    {
+      "name": "noise-delay",
+      "type": "text",
+      "default": "auto",
+      "kind": "number",
+      "unit": "ms",
+      "min": 0,
+      "max": 200,
+      "doc": "flute: the breath noise of a note that blows from the start waits this long, then comes up over as long again (0 ms: at once, STK). 50 ms takes the hiss out of the first attack. auto: 0 ms (STK), or the preset's."
+    },
+    {
+      "name": "noise-fade",
+      "type": "text",
+      "default": "auto",
+      "kind": "number",
+      "unit": "ms",
+      "min": 0,
+      "max": 2000,
+      "doc": "flute: the breath noise of a note that blows from the start fades out over this time (0 ms: it stays, STK). auto: 0 ms, the noise stays (STK), or the preset's."
     },
     {
       "name": "aperture",
@@ -446,9 +525,12 @@
         "bar",
         "tuned-bar",
         "glass",
-        "bowl"
+        "bowl",
+        "velvet",
+        "velvet-pure",
+        "crystal"
       ],
-      "doc": "modalbar: marimba (auto), vibraphone, agogo, wood1, reso, wood2, beats, two-fixed, clump. bandedwg: bar (auto), tuned-bar, glass, bowl. A preset of the other model is auto."
+      "doc": "modalbar: marimba (auto), vibraphone, agogo, wood1, reso, wood2, beats, two-fixed, clump. bandedwg: bar (auto), tuned-bar, glass, bowl. A preset of the other model is auto. flute: velvet (breath noise only in the attack, almost no vibrato), velvet-pure (velvet without breath noise), crystal (steady breath noise, a clear vibrato). The flute presets play legato with a 20 ms glide and one voice, are tuned note by note from C4 to E6, and die away after the note-off; options written beside the preset change it."
     },
     {
       "name": "hardness",
@@ -494,6 +576,17 @@
       "min": -36,
       "max": 24,
       "doc": "Output level."
+    },
+    {
+      "name": "tuning",
+      "type": "text",
+      "default": "exact",
+      "kind": "choice",
+      "options": [
+        "exact",
+        "ample-legacy-v0.2.2"
+      ],
+      "doc": "exact: the note sounds at its pitch; the delays of the loop are taken off the length of the string or bore (the default from ample 3). ample-legacy-v0.2.2: the lengths of STK as ample 1 and 2 played them: plucked strings flat by up to 40 cents at C6, flute about 26 cents sharp, blowhole up to 210 cents sharp, percflut a fifth up. A block without the line plays the reading of its song's version."
     }
   ],
   "innerGraph": null,

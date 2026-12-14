@@ -32,6 +32,10 @@ public sealed record CodeAction(string Title, string NewText, bool Preferred)
 
     /// <summary>Gets the question the editor asks above its limit (<c>Expand 480 notes into 480 lines?</c>), or null.</summary>
     public string? Question { get; init; }
+
+    /// <summary>Gets whether it is an autofix: a safe fix of a problem (not a suggestion that changes what the song means, not "fix all" or a refactor).
+    /// The menus list more than one autofix under "Auto fixes available (N)".</summary>
+    public bool AutoFix { get; init; }
 }
 
 /// <summary>
@@ -273,7 +277,13 @@ public sealed class SongLanguage(
         List<LangDiagnostic> fixable = [.. doc.Diagnostics.Where(d => d.Fix is not null)];
         foreach (LangDiagnostic d in fixable.Where(d => d.Line >= firstLine && d.Line <= lastLine))
         {
-            if (Apply(text, lines, [d.Fix!]) is { } fixedText) actions.Add(new CodeAction(d.Fix!.Label, fixedText, !d.Fix.Risky));
+            if (Apply(text, lines, [d.Fix!]) is { } fixedText) actions.Add(new CodeAction(d.Fix!.Label, fixedText, !d.Fix.Risky) { AutoFix = !d.Fix.Risky });
+
+            // the other fixes of the same problem, each with its own edit (the language server lists them the same way)
+            foreach (Fix other in d.Alternatives ?? [])
+            {
+                if (Apply(text, lines, [other]) is { } otherText) actions.Add(new CodeAction(other.Label, otherText, false) { AutoFix = !other.Risky });
+            }
         }
 
         List<Fix> safe = [.. fixable.Where(d => !d.Fix!.Risky).Select(d => d.Fix!).OrderBy(f => f.Line).ThenBy(f => f.Col)];
@@ -398,4 +408,22 @@ public sealed class SongLanguage(
     }
 
     private static bool IsWordChar(char c) => char.IsLetterOrDigit(c) || c is '_' or '-' or '.';
+}
+
+/// <summary>One entry of the quick actions of the source editor (Alt+Enter, Ctrl+., the top of the right-click menu).</summary>
+/// <param name="Title">The menu text.</param>
+/// <param name="Run">What a choice does (its own edit).</param>
+/// <param name="Preferred">Whether it is the safe first choice (shown in bold).</param>
+/// <param name="AutoFix">Whether it is an autofix (see <see cref="CodeAction.AutoFix"/>).</param>
+public sealed record QuickItem(string Title, Action Run, bool Preferred, bool AutoFix)
+{
+    /// <summary>The number of autofixes in a list; more than one go into a submenu.</summary>
+    /// <param name="items">The list.</param>
+    /// <returns>The count.</returns>
+    public static int AutoFixCount(IEnumerable<QuickItem> items) => items.Count(i => i.AutoFix);
+
+    /// <summary>The title of the submenu that holds the autofixes when there are more than one.</summary>
+    /// <param name="count">How many.</param>
+    /// <returns>The title, <c>Auto fixes available (2)</c>.</returns>
+    public static string GroupTitle(int count) => "Auto fixes available (" + count.ToString(System.Globalization.CultureInfo.InvariantCulture) + ")";
 }

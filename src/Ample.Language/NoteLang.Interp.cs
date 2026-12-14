@@ -749,6 +749,10 @@ public static partial class NotePipeline
                         return new CallNode("stable", [new StringNode(name is StrV s ? s.V : ValText(name), c.Args[0].Start, c.Args[0].End)], c.Start, c.End, c.NameEnd);
                     }
 
+                // stable() or stable(a, b): evaluating it would call Seed again on the same node, without end (a stack overflow took the process down)
+                case CallNode { Name: "stable" } c:
+                    throw new LangFailure("seed-error", "stable takes one name: stable(\"name\")", c);
+
                 case CallNode { Name: "random-seed" }: return n;
                 case MethodNode { Name: "fork" } m:
                     {

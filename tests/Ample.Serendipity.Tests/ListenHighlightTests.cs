@@ -17,7 +17,7 @@ public sealed class ListenHighlightTests
         "}",
         string.Empty);
 
-    [Theory]
+    [RepoFileTheory("web/lib/listen-highlight.mjs")]   // a packaged Studio has no web folder (#2523)
     [InlineData("lead", 1.0)]
     [InlineData("lead", 1.3)]
     [InlineData("lead", 2.5)]
@@ -29,7 +29,6 @@ public sealed class ListenHighlightTests
         IReadOnlyList<ListenMark> mine = ListenHighlight.Marks(Song, block, bar);
         Assert.Contains(mine, m => !m.Now);   // the block itself
         string web = Path.Combine(StudioSession.FindAmpleRoot(), "web", "lib", "listen-highlight.mjs");
-        if (!File.Exists(web)) return;
         string script = $"import {{ blockSpan, notesLines, soundingTokens, chordMarks, melodyMarks }} from {System.Text.Json.JsonSerializer.Serialize(new Uri(web).AbsoluteUri)};\n"
             + $"const text = {System.Text.Json.JsonSerializer.Serialize(Song)}; const span = blockSpan(text, {System.Text.Json.JsonSerializer.Serialize(block)});\n"
             + $"const bar = {bar.ToString(System.Globalization.CultureInfo.InvariantCulture)};\n"

@@ -7,9 +7,7 @@ public sealed class DrumStepGridTests
 {
     private static JsonDocument Read(string name)
     {
-        string? dir = AppContext.BaseDirectory;
-        while (dir is not null && !File.Exists(Path.Combine(dir, "Ample.sln"))) dir = Path.GetDirectoryName(dir);
-        return JsonDocument.Parse(File.ReadAllText(Path.Combine(dir ?? throw new InvalidOperationException("no Ample.sln"), "spec-tests", "drum-grid", name)));
+        return JsonDocument.Parse(File.ReadAllText(Path.Combine(global::Ample.Testing.RepoRoot.Folder, "spec-tests", "drum-grid", name)));
     }
 
     private static string Shape(DrumStep s) =>

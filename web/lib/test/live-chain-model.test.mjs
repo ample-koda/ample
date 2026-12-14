@@ -376,3 +376,59 @@ test('the live chain makes a synth 2.0 with the twin of the 2.0 engine, the one 
   assert.match(text, /if \(item\.voice === 'synth2'\) return synthTwoAudio\(/);
   assert.match(text, /async function synthTwoAudio\([^)]*\) \{[\s\S]*?await previewSynth2\(\{/);
 });
+
+// issue 2480/#2566: an effect with at/for after a mixer plays only its own bars from ample 3 (EffectWindow): a live effect carries the window, a built one is refused
+test('an effect with at/for after a mixer carries its window from ample 3, and plays as before in ample 2 and with the old word', () => {
+  const fx = (extra = {}) => ({ id: 'fx', tpl: 'volume', params: {}, parts: [{ at: 5, length: 2 }], ...extra });
+  const nodes = (fxNode) => [node('piano', 'piano'), { id: 'mix', tpl: 'mixer', params: {} }, fxNode];
+  const links = [link('piano', 'mix', 'in1'), link('mix', 'fx')];
+  const plan = (fxNode, songVersion) => planChain({ nodes: nodes(fxNode), links, target: 'fx', takeOf, songVersion });
+  const spanOf = (p) => p.items.find((i) => i.id === 'fx')?.span;
+  assert.deepEqual(spanOf(plan(fx(), 3)), { first: 5, end: 7 });
+  assert.deepEqual(spanOf(plan(fx({ parts: [{ at: 3, length: 1 }, { at: 7, length: 1 }] }), 3)), { first: 3, end: 8 });   // one span, the gap included
+  assert.equal(spanOf(plan(fx(), 2)), undefined);   // ample 2: the whole input, as before
+  assert.equal(spanOf(plan(fx({ params: { crop: 'ample-legacy-v0.2.2' } }), 3)), undefined);
+  assert.deepEqual(spanOf(plan(fx({ params: { crop: 'own' } }), 2)), { first: 5, end: 7 });   // the word wins over the version
+  assert.equal(spanOf(plan(fx({ parts: [] }), 3)), undefined);   // no placement: no window
+  // an effect the browser plays from its built take cannot be placed at its bar: refused with a reason
+  const built = plan(fx({ tpl: 'reverse' }), 3);
+  assert.equal(built.ok, false);
+  assert.match(built.reason, /fx has at\/for after a mixer: from ample 3 it plays only its own bars/);
+  assert.equal(planChain({ nodes: nodes(fx()), links, target: 'fx', takeOf }).items.find((i) => i.id === 'fx').span, undefined);   // a caller without a version is not asked
+  // an effect that reads an instrument is the placed effect of 2026-12-09, not this window
+  const direct = planChain({ nodes: [node('piano', 'piano'), fx()], links: [link('piano', 'fx')], target: 'fx', takeOf, songVersion: 3 });
+  assert.equal(direct.items.find((i) => i.id === 'fx').span, undefined);
+  // through another effect to the mixer
+  const chained = planChain({ nodes: [node('piano', 'piano'), { id: 'mix', tpl: 'mixer', params: {} }, node('eq1', 'eq'), fx()],
+    links: [link('piano', 'mix', 'in1'), link('mix', 'eq1'), link('eq1', 'fx')], target: 'fx', takeOf, songVersion: 3 });
+  assert.deepEqual(chained.items.find((i) => i.id === 'fx').span, { first: 5, end: 7 });
+});
+
+// #2566: the gate is 1 exactly on the window's samples, at any rate and meter, and for a loop that starts after bar 1
+test('the gate of an effect window covers exactly its bars at 48 kHz, in 3/4 and from a later first bar', async () => {
+  const { windowGate } = await import('../live-chain-model.mjs');
+  const ones = (g) => { let a = -1, b = -1; g.forEach((v, i) => { if (v === 1) { if (a < 0) a = i; b = i + 1; } }); return [a, b, g.filter((v) => v === 1).length]; };
+  // 4/4 at 120 BPM, 44.1 kHz, loop from bar 1 over 8 bars: bars 5 and 6 are seconds 8 to 12
+  assert.deepEqual(ones(windowGate({ first: 5, end: 7 }, { firstBar: 1, barSeconds: 2, loopSeconds: 16, sampleRate: 44100 })), [8 * 44100, 12 * 44100, 4 * 44100]);
+  // 3/4 at 90 BPM (a bar is 2 s), 48 kHz, the loop starts at bar 4: bars 5 and 6 are seconds 2 to 6 of the loop
+  assert.deepEqual(ones(windowGate({ first: 5, end: 7 }, { firstBar: 4, barSeconds: 60 / 90 * 3, loopSeconds: 8, sampleRate: 48000 })), [2 * 48000, 6 * 48000, 4 * 48000]);
+  // a window before the loop: no sample; a window past the loop's end: cut at the end
+  assert.deepEqual(ones(windowGate({ first: 1, end: 3 }, { firstBar: 4, barSeconds: 2, loopSeconds: 8, sampleRate: 22050 })), [-1, -1, 0]);
+  assert.deepEqual(ones(windowGate({ first: 6, end: 20 }, { firstBar: 4, barSeconds: 2, loopSeconds: 8, sampleRate: 22050 })), [4 * 22050, 8 * 22050, 4 * 22050]);
+});
+
+test('the playing chain and the offline render both gate a windowed effect', async () => {
+  const { readFileSync } = await import('node:fs');
+  const text = readFileSync(new URL('../../app/live-chain.js', import.meta.url), 'utf8');
+  assert.equal((text.match(/if \(item\.span\) \{/g) || []).length, 2);
+  assert.match(text, /s\.tracked\.add\(gates\.node\)/);   // a loop region moves the gate with the sources
+});
+
+test('the browser list of effects with a window is the list of templates that have the crop line', async () => {
+  const { readdirSync, readFileSync } = await import('node:fs');
+  const { WINDOW_TYPES } = await import('../live-chain-model.mjs');
+  const dir = new URL('../../../spec/templates/', import.meta.url);
+  const withCrop = readdirSync(dir).filter((f) => f.endsWith('.json'))
+    .map((f) => JSON.parse(readFileSync(new URL(f, dir), 'utf8'))).filter((t) => t.parameters.some((p) => p.name === 'crop')).map((t) => t.id).sort();
+  assert.deepEqual([...WINDOW_TYPES].sort(), withCrop);
+});

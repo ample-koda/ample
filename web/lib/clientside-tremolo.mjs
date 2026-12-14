@@ -44,7 +44,7 @@ export async function tremoloAudio(audio, params, tempo, firstBar, signal) {
   // a note value is a part of a whole note (four beats) in any meter, as the server: 1/8 is an eighth note in 3/4 too (tremolo 2 for the gate steps)
   const wholeNote = samplesPerBar * 4 / barBeats(), period = syncedPeriod(params.sync, wholeNote);
   if (period !== null) hz = rate / period;
-  const depth = Math.max(0, Math.min(100, Number.parseFloat(params.depth) || 0)) / 100, phase = (Number.parseFloat(params.phase) || 0) / 360, pan = params.mode === 'autopan', shape = params.shape || 'sine';
+  const depth = Math.max(0, Math.min(100, Number.parseFloat(params.depth ?? '50') || 0)) / 100, phase = (Number.parseFloat(params.phase) || 0) / 360, pan = params.mode === 'autopan', shape = params.shape || 'sine';
   const equalPower = params.law === 'equal-power', widthNumber = Number.parseFloat(params.width), width = Math.max(0, Math.min(100, Number.isFinite(widthNumber) ? widthNumber : 100)) / 100;
   if (!TREMOLO_SHAPES.includes(shape)) throw new Error(`Unsupported tremolo shape “${shape}”.`);
   const pattern = shape === 'gate' ? String(params.pattern ?? 'x.x.x.x.x.x.x.x.').replace(/^"|"$/g, '') : '';

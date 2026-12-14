@@ -811,6 +811,8 @@ export function runLang(ast, kit) {
       const name = evalNode(n.args[0], env);
       return { kind: 'call', name: 'stable', args: [{ kind: 'string', value: name.k === 'str' ? name.v : valText(name), start: n.args[0].start, end: n.args[0].end }], start: n.start, end: n.end, nameEnd: n.nameEnd };
     }
+    // stable() or stable(a, b): evaluating it would ask for its seed again, without end (the C# twin overflowed its stack)
+    if (n.kind === 'call' && n.name === 'stable') throw new Failure('seed-error', 'stable takes one name: stable("name")', n);
     if (n.kind === 'call' && n.name === 'random-seed') return n;
     if (n.kind === 'method' && n.name === 'fork') {
       let result = seedTree(n.target, env);

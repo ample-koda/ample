@@ -3,11 +3,16 @@
 // Ported from the Synthesis ToolKit in C++ (STK) by Perry R. Cook and Gary P. Scavone (MIT-style licence, see stk-core.mjs and THIRD-PARTY-NOTICES.md).
 import {
   M, PI, TWO_PI, ONE_OVER_128, DelayL, DelayA, OneZero, Envelope, SineWave, BiQuad, Adsr, PoleZero, OnePoleGain, Iir, phaseDelay, jetTable, reedTable,
-  numberOf,
+  numberOf, exactOf,
 } from './stk-core.mjs';
 import { MANDOLIN_RAW } from './stk-rawwaves.mjs';
 
 const inRange = (v) => v >= 0.0 && v <= 128.0;
+
+// The measured corrections of the exact tuning, the numbers of PhysicalTuning (src/Ample.Audio/Stk/StkTuning.cs), measured at 44.1 kHz by the spectral peak:
+// the jet of the flute pulls the note 24 cents and a quarter sample up (2^(-24/1200) as a literal, so both runtimes read the same double); the open tonehole
+// of blowhole (the default) takes 7.56 samples off the period.
+export const FLUTE_RATIO = 0.9833884619739165, FLUTE_SAMPLES = 0.3, BLOWHOLE_OPEN = 7.56;
 
 export class Flute {
   constructor(rate, random, lowest = 8.0) {
@@ -23,24 +28,62 @@ export class Flute {
     this.dcBlock.setBlockZero();
     this.adsr.setAllTimes(0.005, 0.01, 0.8, 0.010);
     this.endReflection = 0.5; this.jetReflection = 0.5; this.noiseGain = 0.15; this.vibratoGain = 0.05; this.jetRatio = 0.32; this.maxPressure = 0.0;
-    this.outputGain = 0; this.boreDelayValue = 0;
+    this.outputGain = 0; this.boreDelayValue = 0; this.jetBase = 0;
+    this.outputTrim = 1.0; this.chuckLoop = false; this.noiseFadeSamples = 0; this.releaseDamp = 1.0; this.released = false;
+    this.tuneTable = null; this.attackSamples = 0; this.noiseDelaySamples = 0; this.noiseAge = 0;
+    this.speakReflection = 0.0; this.speakSamples = 0; this.speakAge = 0; this.dampNow = 1.0; this.blowToSustain = false;
+    this.primeLevel = 0.0; this.primePeriod = 1.0; this.primeAge = 0; this.primeLength = 0;
+    this.legato = false; this.glideSamples = 0; this.glideLeft = 0; this.boreNow = 0; this.jetNow = 0; this.boreTo = 0; this.jetTo = 0; this.boreStep = 0; this.jetStep = 0;
     this.jetDelay.clear(); this.boreDelay.clear(); this.filter.clear(); this.dcBlock.clear();
     this.setFrequency(220.0);
   }
   setFrequency(f) {
-    const last = f * 0.66666;
-    const delay = (this.sampleRate / last) - this.filter.phaseDelay(last, this.sampleRate) - 1.0;
+    f *= this.tuneOf(f);
+    // STK's lengths; the jet keeps its length in exact too (a longer jet brings the low notes near the third harmonic)
+    let legacy = (this.sampleRate / (f * 0.66666)) - this.filter.phaseDelay(f * 0.66666, this.sampleRate) - 1.0;
+    // exact: the jet pulls the note up, the bore is made longer by a measured ratio and part of a sample (StkTuning)
+    const last = f * 0.66666 * FLUTE_RATIO;
+    let delay = this.exact ? (this.sampleRate / last) - this.filter.phaseDelay(last, this.sampleRate) - 1.0 + (FLUTE_SAMPLES * this.sampleRate / 44100.0) : legacy;
+    // ChucK's flute (STK 4): the bore is the period of the jet's frequency less two samples, no filter delay taken off
+    if (this.chuckLoop) { legacy = (this.sampleRate / (f * 0.66666)) - 2.0; delay = legacy; }
     this.boreDelayValue = delay;
-    this.boreDelay.setDelay(delay);
-    this.jetDelay.setDelay(delay * this.jetRatio);
+    this.jetBase = legacy;
+    if (this.glideSamples > 0 && this.adsr.value > 0.0) {
+      // glide: bore and jet move to their new lengths in equal steps, one per sample
+      this.boreTo = delay; this.jetTo = legacy * this.jetRatio;
+      this.boreStep = (this.boreTo - this.boreNow) / this.glideSamples; this.jetStep = (this.jetTo - this.jetNow) / this.glideSamples;
+      this.glideLeft = this.glideSamples;
+      return;
+    }
+    this.glideLeft = 0; this.boreNow = delay; this.jetNow = legacy * this.jetRatio;
+    this.boreDelay.setDelay(this.boreNow);
+    this.jetDelay.setDelay(this.jetNow);
   }
-  setJetDelay(ratio) { this.jetRatio = ratio; this.jetDelay.setDelay(this.boreDelayValue * ratio); }
+  setJetDelay(ratio) { this.jetRatio = ratio; this.jetNow = this.jetBase * ratio; this.jetTo = this.jetNow; this.jetStep = 0.0; this.jetDelay.setDelay(this.jetNow); }
+  // a preset's own tuning (StkFlute.TuneOf): pairs of Hz and cents, interpolated in Hz, held at both ends
+  tuneOf(f) {
+    const t = this.tuneTable;
+    if (!t || t.length < 2) return 1.0;
+    let cents = t[1];
+    if (f >= t[t.length - 2]) cents = t[t.length - 1];
+    else for (let i = 0; i + 2 < t.length; i += 2) if (f >= t[i] && f < t[i + 2]) cents = t[i + 1] + ((t[i + 3] - t[i + 1]) * (f - t[i]) / (t[i + 2] - t[i]));
+    return M.pow(2.0, cents / 1200.0);
+  }
+  setJetReflection(c) { this.jetReflection = c; }
+  setEndReflection(c) { this.endReflection = c; }
+  setBreathSustain(level) { this.adsr.setAllTimes(0.005, 0.01, level, 0.010); }
   startBlowing(amplitude, rate) { if (amplitude <= 0.0 || rate <= 0.0) return; this.adsr.setAttackRate(rate); this.maxPressure = amplitude / 0.8; this.adsr.keyOn(); }
   stopBlowing(rate) { if (rate < 0.0) return; this.adsr.setReleaseRate(rate); this.adsr.keyOff(); }
   setPressure(v) { this.adsr.setTarget(v); }
   setVibratoFrequency(hz) { this.vibrato.setFrequency(hz); }
-  noteOn(f, amplitude) { this.setFrequency(f); this.startBlowing(1.1 + (amplitude * 0.20), amplitude * 0.02); this.outputGain = amplitude + 0.001; }
-  noteOff(amplitude) { this.stopBlowing(amplitude * 0.02); }
+  noteOn(f, amplitude) { this.setFrequency(f); this.released = false; if (this.legato && this.adsr.value > 0.0) { this.adsr.hold(); return; }
+    this.noiseAge = 0; this.speakAge = 0;
+    // a triangle wave at the note's period goes into the bore over two bore lengths, so a weak setting starts at once (primeLevel; 0: none)
+    if (this.primeLevel > 0.0) { this.primePeriod = this.sampleRate / f; this.primeLength = Math.ceil(2.0 * this.boreDelayValue); this.primeAge = 0; }
+    this.startBlowing(1.1 + (amplitude * 0.20), this.attackSamples > 0 ? 1.0 / this.attackSamples : amplitude * 0.02);
+    // straight to the sustain level over the attack, not to full pressure first (with a low sustain: a burst off the note's pitch)
+    if (this.blowToSustain && this.attackSamples > 0) { this.adsr.hold(); this.adsr.setAttackRate(this.adsr.sustainLevel / this.attackSamples); } this.outputGain = amplitude + 0.001; }
+  noteOff(amplitude) { this.released = true; this.stopBlowing(amplitude * 0.02); }
   controlChange(number, value) {
     if (!inRange(value)) return;
     const n = value * ONE_OVER_128;
@@ -53,14 +96,44 @@ export class Flute {
     }
   }
   tick() {
+    if (this.glideLeft > 0) {
+      this.glideLeft--;
+      this.boreNow = this.glideLeft === 0 ? this.boreTo : this.boreNow + this.boreStep;
+      this.jetNow = this.glideLeft === 0 ? this.jetTo : this.jetNow + this.jetStep;
+      this.boreDelay.setDelay(this.boreNow); this.jetDelay.setDelay(this.jetNow);
+    }
+    let noiseWeight = 1.0;
+    if (this.noiseDelaySamples > 0 || this.noiseFadeSamples > 0) {
+      if (this.noiseDelaySamples > 0) noiseWeight = Math.min(1.0, Math.max(0.0, (this.noiseAge - this.noiseDelaySamples) / this.noiseDelaySamples));
+      if (this.noiseFadeSamples > 0) noiseWeight *= Math.max(0.0, 1.0 - (this.noiseAge / this.noiseFadeSamples));
+      if (this.noiseAge < Math.max(2 * this.noiseDelaySamples, this.noiseFadeSamples)) this.noiseAge++;
+    }
     let breath = this.maxPressure * this.adsr.tick();
-    breath += breath * ((this.noiseGain * this.random.noise()) + (this.vibratoGain * this.vibrato.tick()));
-    const temp = -this.filter.tick(this.boreDelay.last);
-    let pd = breath - (this.jetReflection * temp);
+    breath += breath * ((this.noiseGain * noiseWeight * this.random.noise()) + (this.vibratoGain * this.vibrato.tick()));
+    let temp = -this.filter.tick(this.boreDelay.last);
+    if (this.chuckLoop) temp = this.dcBlock.tick(temp);
+    // the factor on the reflections moves to releaseDamp after a note-off by 0.005 of the way per sample (about 5 ms), so a note-off one sample before
+    // the next note-on (rounded note ends) puts no step into the loop
+    this.dampNow += ((this.released ? this.releaseDamp : 1.0) - this.dampNow) * 0.005;
+    const damp = this.dampNow;
+    let reflection = this.jetReflection;
+    if (this.speakAge < this.speakSamples) {
+      reflection += (this.speakReflection - this.jetReflection) * (1.0 - (this.speakAge / this.speakSamples));
+      this.speakAge++;
+    }
+    let pd = breath - (reflection * damp * temp);
     pd = this.jetDelay.tick(pd);
-    pd = this.dcBlock.tick(jetTable(pd)) + (this.endReflection * temp);
+    pd = (this.chuckLoop ? jetTable(pd) : this.dcBlock.tick(jetTable(pd))) + (this.endReflection * damp * temp);
+    if (this.primeAge < this.primeLength) {
+      // faded in and out over two bore lengths (a triangle window), so nothing jumps
+      let phase = this.primeAge / this.primePeriod;
+      phase -= Math.floor(phase);
+      const window = 1.0 - Math.abs((2.0 * this.primeAge / this.primeLength) - 1.0);
+      pd += this.primeLevel * window * (phase < 0.5 ? (4.0 * phase) - 1.0 : 3.0 - (4.0 * phase));
+      this.primeAge++;
+    }
     const y = 0.3 * this.boreDelay.tick(pd);
-    return y * this.outputGain;
+    return y * this.outputGain * this.outputTrim;
   }
 }
 
@@ -78,7 +151,8 @@ export class Saxofony {
     this.delay0.clear(); this.delay1.clear(); this.filter.clear();
   }
   setFrequency(f) {
-    const delay = (this.sampleRate / f) - this.filter.phaseDelay(f, this.sampleRate) - 1.0;
+    // exact: both delay lines are read one sample late (STK takes off one)
+    const delay = (this.sampleRate / f) - this.filter.phaseDelay(f, this.sampleRate) - (this.exact ? 2.0 : 1.0);
     this.delay0Value = (1.0 - this.position) * delay;
     this.delay1Value = this.position * delay;
     this.delay0.setDelay(this.delay0Value);
@@ -361,6 +435,8 @@ export class BlowHole {
   setFrequency(f) {
     let delay = (this.sampleRate / f * 0.5) - 3.5;
     delay -= this.delay0Value + this.delay2Value;
+    // exact: the open tonehole (the default) shortens the period by a measured number of samples (PhysicalTuning: BLOWHOLE_OPEN)
+    if (this.exact) delay += 0.5 * BLOWHOLE_OPEN * this.sampleRate / 44100.0;
     this.delay1.setDelay(delay);
   }
   setVent(v) { this.vent.gain = v <= 0.0 ? 0.0 : v >= 1.0 ? this.rhGain : v * this.rhGain; }
@@ -527,7 +603,8 @@ export class Bowed {
     this.neckDelay.clear(); this.bridgeDelay.clear(); this.stringFilter.clear();
   }
   setFrequency(f) {
-    this.baseDelay = (this.sampleRate / f) - 4.0;
+    // exact: both delay lines are read one sample late and the string filter delays (PhysicalTuning); STK takes off 4
+    this.baseDelay = this.exact ? (this.sampleRate / f) - 2.0 - this.stringFilter.phaseDelay(f, this.sampleRate) : (this.sampleRate / f) - 4.0;
     if (this.baseDelay <= 0.0) this.baseDelay = 0.3;
     this.bridgeDelay.setDelay(this.baseDelay * this.betaRatio);
     this.neckDelay.setDelay(this.baseDelay * (1.0 - this.betaRatio));
@@ -597,7 +674,8 @@ export class Plucked {
     this.setFrequency(220.0);
   }
   setFrequency(f) {
-    this.delay = (this.sampleRate / f) - this.loopFilter.phaseDelay(f, this.sampleRate);
+    // exact: the loop reads the last output, one sample more (PhysicalTuning)
+    this.delay = (this.sampleRate / f) - this.loopFilter.phaseDelay(f, this.sampleRate) - (this.exact ? 1.0 : 0.0);
     this.delayLine.setDelay(this.delay);
     this.loopGain = 0.995 + (f * 0.000005);
     if (this.loopGain >= 1.0) this.loopGain = 0.99999;
@@ -628,7 +706,7 @@ export class Sitar {
     this.delayLine.clear(); this.loopFilter.clear();
   }
   setFrequency(f) {
-    this.targetDelay = this.sampleRate / f;
+    this.targetDelay = this.exact ? (this.sampleRate / f) - this.loopFilter.phaseDelay(f, this.sampleRate) - 1.0 : this.sampleRate / f;
     this.delay = this.targetDelay * (1.0 + (0.05 * this.random.noise()));
     this.delayLine.setDelay(this.delay);
     this.loopGain = 0.995 + (f * 0.0000005);
@@ -658,7 +736,7 @@ export class Twang {
   setLowestFrequency(lowest) { const n = Math.trunc(this.sampleRate / lowest); this.delayLine.setMaximumDelay(n + 1); this.combDelay.setMaximumDelay(n + 1); }
   setFrequency(v) {
     this.frequency = v;
-    const delay = (this.sampleRate / v) - phaseDelay([0.5, 0.5], [], this.filterGain, v, this.sampleRate);
+    const delay = (this.sampleRate / v) - phaseDelay([0.5, 0.5], [], this.filterGain, v, this.sampleRate) - (this.exact ? 1.0 : 0.0);
     this.delayLine.setDelay(delay);
     this.setLoopGain(this.loopGain);
     this.combDelay.setDelay(0.5 * this.pluckPosition * delay);
@@ -847,24 +925,85 @@ export class Guitar {
 
 /** The defaults of the group 1 options with one default for every model (PhysicalModels.OptionDefaults). */
 export const OPTION_DEFAULTS = {
-  jet: 50, aperture: 50, 'blow-position': 20, lip: 50, slide: 50, softness: 50, tonehole: 100, vent: 0, 'fipple-pitch': 50, 'fipple-gain': 50, 'blow-pitch': 50,
+  jet: 50, 'jet-reflection': 50, 'end-reflection': 50, 'breath-sustain': 80,
+  aperture: 50, 'blow-position': 20, lip: 50, slide: 50, softness: 50, tonehole: 100, vent: 0, 'fipple-pitch': 50, 'fipple-gain': 50, 'blow-pitch': 50,
   'bow-pressure': 50, 'bow-position': 12.7236, pickup: 40, sustain: 83.3, body: 50, detune: 5, coupling: 66.7, 'breath-cutoff': 500,
 };
 const D = OPTION_DEFAULTS;
 
 // a percent option: applied when it is written and differs from the default (auto and empty leave the instrument as STK builds it)
-function cc(text, name, defaultPercent, apply) {
+// The jet of the flute: up to 100 % through STK control 2 (0.08 + 0.48 x value); above it, the same line on to 1.04 at 200 % (ChucK's jetDelay
+// takes the ratio itself).
+function jet(text, f, all = false) {
+  const written = text('jet');
+  if (written === '' || written === 'auto') return;
+  const percent = Math.min(200, Math.max(0, numberOf(written, D.jet)));
+  if (percent === D.jet && !all) return;
+  if (percent <= 100) f.controlChange(2, (percent / 100.0) * 128); else f.setJetDelay(0.08 + (0.48 * (percent / 100.0)));
+}
+
+
+// A time option of the flute in samples (0 to 200 ms), or null when it is not written, auto, or 0 ms (its default) without a preset (all: false);
+// with one (all: true) 0 ms is applied.
+function msOf(text, name, rate, all = false, max = 200) {
+  let written = String(text(name) ?? '').trim();
+  if (written === '' || written === 'auto') return null;
+  if (written.endsWith('ms')) written = written.slice(0, -2);
+  const ms = Math.min(max, Math.max(0, numberOf(written, 0)));
+  return ms === 0 && !all ? null : Math.round(ms * rate / 1000.0);
+}
+
+// The tuning of the tones of the flute presets (PhysicalModels.Tuning9 and Tuning3): pairs of a note's frequency in Hz and its correction in cents,
+// measured every two semitones from C4 to E6 at 44.1 kHz; below and above, the end values.
+const TUNING_9 = [
+  261.626, -45.0, 293.665, -39.0, 329.628, -33.0, 369.994, -28.0, 415.305, -24.0,
+  466.164, -20.0, 523.251, -17.0, 587.330, -13.0, 659.255, -10.0, 739.989, -7.0,
+  830.609, -5.0, 932.328, -2.0, 1046.502, 0.0, 1174.659, 3.0, 1318.510, -30.0,
+];
+const TUNING_3 = [
+  261.626, 8.0, 293.665, 9.0, 329.628, 13.0, 369.994, 16.0, 415.305, 18.0,
+  466.164, 21.0, 523.251, 23.0, 587.330, 24.0, 659.255, 25.0, 739.989, 26.0,
+  830.609, 26.0, 932.328, 26.0, 1046.502, 27.0, 1174.659, 26.0, 1318.510, 26.0,
+];
+
+/** The flute presets (PhysicalModels.FlutePresets): ChucK's Flute controls (jetDelay, jetReflection, endReflection, noiseGain, vibratoFreq, vibratoGain,
+ * pressure) as ChucK maps them, then the noise (a factor), the fade of the noise in ms (0: it stays), the tuning and a level that brings the preset
+ * near the plain flute (measured on one phrase: about -9 dB and +9 dB) and the jet reflection at the start of a note from silence (0: none; it goes
+ * back over 60 ms, and the breath goes straight to its level: velvet speaks in about 50 ms instead of 0.5 s on A4 and 1 s on C4); every preset plays legato with a
+ * glide of 20 ms, a first attack of 30 ms, the noise 50 ms late and reflections that add up to 0.8 after the note-off. A rename is the key here, in
+ * PhysicalModels.FlutePresets and in spec/templates/physical.json. */
+export const FLUTE_PRESETS = {
+  'velvet': [0.635095, 0.128101, 0.955012, 0.502305, 3.329017, 0.020460, 0.139014, 1.0, 200.0, TUNING_9, 0.35, 0.6],
+  'velvet-pure': [0.635095, 0.128101, 0.955012, 0.502305, 3.329017, 0.020460, 0.139014, 0.0, 0.0, TUNING_9, 0.35, 0.6],
+  'crystal': [0.715627, 0.886769, 0.367547, 0.098785, 8.386506, 0.312175, 0.091329, 1.0, 0.0, TUNING_3, 2.85, 0.0],
+};
+
+// true when the name is a flute preset (then set on the flute)
+function flutePreset(name, f, rate) {
+  const p = Object.hasOwn(FLUTE_PRESETS, name) ? FLUTE_PRESETS[name] : null;
+  if (!p) return false;
+  f.setJetDelay(p[0]); f.setJetReflection(p[1]); f.setEndReflection(p[2]); f.noiseGain = p[3] * 0.4 * p[7]; f.setVibratoFrequency(p[4]); f.vibratoGain = p[5] * 0.4;
+  f.setBreathSustain(p[6]); f.noiseFadeSamples = Math.round(p[8] * rate / 1000.0); f.tuneTable = p[9]; f.outputTrim = p[10];
+  if (p[11] > 0.0) {
+    f.speakReflection = p[11]; f.speakSamples = Math.round(60.0 * rate / 1000.0); f.blowToSustain = true; f.primeLevel = 0.4;
+  }
+  f.releaseDamp = Math.min(1.0, 0.8 / (p[1] + p[2])); f.chuckLoop = true;
+  f.legato = true; f.glideSamples = Math.round(20.0 * rate / 1000.0); f.attackSamples = Math.round(30.0 * rate / 1000.0); f.noiseDelaySamples = Math.round(50.0 * rate / 1000.0);
+  return true;
+}
+
+function cc(text, name, defaultPercent, apply, all = false) {
   const written = text(name);
   if (written === '' || written === 'auto') return;
   const percent = Math.min(100, Math.max(0, numberOf(written, defaultPercent)));
-  if (percent !== defaultPercent) apply(percent / 100.0);
+  if (percent !== defaultPercent || all) apply(percent / 100.0);
 }
 // an option in Hz: applied when it is written and differs from the default
-function hz(text, name, defaultHz, apply, max = 20) {
+function hz(text, name, defaultHz, apply, max = 20, all = false) {
   const written = text(name);
   if (written === '' || written === 'auto') return;
   const v = Math.min(max, Math.max(0, numberOf(written, defaultHz)));
-  if (v !== defaultHz) apply(v);
+  if (v !== defaultHz || all) apply(v);
 }
 
 // an instrument whose controls are sent again after every note-on (Brass sets its lip and slide from the note's frequency)
@@ -881,15 +1020,34 @@ class EachNote {
 // the instruments with a breath (IStkBreath of the C#): the player sends them a fixed pressure or a pressure curve
 for (const C of [Flute, Saxofony, Brass, Recorder, BlowBotl, BlowHole, Whistle, Bowed, EachNote]) C.prototype.breath = true;
 
+// the tuning of a made instrument (PhysicalModels.WithExact): on the instrument, the one inside EachNote and the strings of mandolin and guitar
+function withExact(instrument, exact) {
+  instrument.exact = exact;
+  if (instrument.inner) instrument.inner.exact = exact;
+  for (const s of instrument.strings ?? []) s.exact = exact;
+  return instrument;
+}
+
 /** Group 1's models, as PhysicalModels.AddGroup1 adds them. */
 export function addGroup1(models) {
-  const add = (name, make) => { models[name] = { make }; };
+  const add = (name, make) => { models[name] = { make: (text, rate, random) => withExact(make(text, rate, random), exactOf(text)) }; };
   add('flute', (text, rate, random) => {
     const f = new Flute(rate, random);
-    cc(text, 'jet', D.jet, (v) => f.controlChange(2, v * 128));
-    cc(text, 'noise', 37.5, (v) => f.controlChange(4, v * 128));
-    cc(text, 'vibrato', 12.5, (v) => f.controlChange(1, v * 128));
-    hz(text, 'vibrato-rate', 5.925, (v) => f.setVibratoFrequency(v));
+    // with a preset every written value is applied, its default and 0 ms too; without one a written default leaves the STK flute (ample 1 and 2)
+    const all = flutePreset(text('preset'), f, rate);
+    jet(text, f, all);
+    cc(text, 'jet-reflection', D['jet-reflection'], (v) => f.setJetReflection(v), all);
+    cc(text, 'end-reflection', D['end-reflection'], (v) => f.setEndReflection(v), all);
+    cc(text, 'breath-sustain', D['breath-sustain'], (v) => f.setBreathSustain(v), all);
+    if (text('legato') === 'on') f.legato = true;
+    const glide = msOf(text, 'glide', rate, all); if (glide !== null) f.glideSamples = glide;
+    if (text('legato') === 'off') f.legato = false;
+    const attack = msOf(text, 'breath-attack', rate, all); if (attack !== null) f.attackSamples = attack;
+    const delay = msOf(text, 'noise-delay', rate, all); if (delay !== null) f.noiseDelaySamples = delay;
+    const fade = msOf(text, 'noise-fade', rate, all, 2000); if (fade !== null) f.noiseFadeSamples = fade;
+    cc(text, 'noise', 37.5, (v) => f.controlChange(4, v * 128), all);
+    cc(text, 'vibrato', 12.5, (v) => f.controlChange(1, v * 128), all);
+    hz(text, 'vibrato-rate', 5.925, (v) => f.setVibratoFrequency(v), 20, all);
     return f;
   });
   add('saxofony', (text, rate, random) => {
@@ -966,7 +1124,7 @@ export function addGroup1(models) {
   models.guitar = {
     make() { throw new Error('guitar hands out its notes itself'); },
     poly(text, rate, random, voices) {
-      const g = new Guitar(rate, random, Math.max(voices, 1));
+      const g = withExact(new Guitar(rate, random, Math.max(voices, 1)), exactOf(text));
       cc(text, 'pickup', D.pickup, (v) => g.controlChange(4, v * 128));
       cc(text, 'coupling', D.coupling, (v) => g.controlChange(2, v * 128));
       return g;

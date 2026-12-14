@@ -26,7 +26,7 @@ internal sealed class AmpleClassifier : IClassifier
     private const string Id = "(?:\"(?:[^\"\\\\]|\\\\.)*\"|[A-Za-z0-9_-]+)";
     private const string BlockTypes = "ace-music|ai-voice|ambience|arpeggiator|autotune|bass|bitcrusher|bus|choir|chop|chord|chorus|click|compressor|convolution|"
         + "crossfade|curve|cut|deesser|delay|delay-llama|denoise|distortion|drums|duck|eq|fade|filter|fire|flanger|follow|gate|gm|granular|group|guitar|"
-        + "import-audio|join|limiter|lyrics|map|master|meter|midi|midi-clip|midi-humanize|midi-render|mixer|mood-scene|normalize|pan|peq|phaser|piano|"
+        + "import-amplet|import-audio|join|limiter|lyrics|map|master|meter|midi|midi-clip|midi-humanize|midi-render|mixer|mood-scene|normalize|pan|peq|phaser|piano|"
         + "pitch|quantize|region-merge|reverb|reverse|rewind|sampler|scorer|scratch|send|sequencer|shift|silence|speech|splitter|stretch|synth|"
         + "transpose|tremolo|trim|variants|vocoder|voice-clone|volume|width";
 

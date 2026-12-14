@@ -23,6 +23,7 @@ public static class ComponentFileLanguage
         Parser.Parse(text ?? string.Empty, spec, new ParseOptions
         {
             RequireProjectLine = false,
+            ComponentFile = true,
             ReadFile = Reader(projectRoot),
             ProjectStrict = Ample.Engine.Modules.ModuleService.ProjectStrictAt(projectRoot),
         });

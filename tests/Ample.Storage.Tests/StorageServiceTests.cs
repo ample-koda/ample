@@ -6,6 +6,7 @@ namespace Ample.Core.Tests;
 
 /// <summary>The protection rules and the clean-up of the takebank.</summary>
 [Trait("Category", "Takebank")]
+[Collection("Working directory")]
 public sealed class StorageServiceTests
 {
     private static readonly DateTimeOffset Later = new(2026, 10, 3, 9, 0, 0, TimeSpan.Zero);
@@ -165,21 +166,17 @@ public sealed class StorageServiceTests
         }
     }
 
-    [Fact]
+    [SecondVolumeFact]
     public void A_folder_behind_a_junction_in_the_middle_of_the_path_reports_the_volume_it_is_on()
     {
-        if (!OperatingSystem.IsWindows()) return;   // junctions and the volume call are Windows
+        (DriveInfo here, DriveInfo there, string target) = SecondVolumeFactAttribute.Find()!.Value;
         string temp = Path.GetFullPath(Path.GetTempPath());
-        DriveInfo? here = DriveInfo.GetDrives().FirstOrDefault(d => temp.StartsWith(d.Name, StringComparison.OrdinalIgnoreCase));
-        DriveInfo? there = DriveInfo.GetDrives().FirstOrDefault(d => d.IsReady && d.DriveType == DriveType.Fixed && here is not null && d.Name != here.Name);
-        string? target = there is null ? null : Directory.EnumerateDirectories(there.Name).FirstOrDefault(d => !d.Contains('$'));
-        if (here is null || there is null || target is null) return;   // no second fixed volume with a readable folder on this machine: nothing to tell apart
         string root = Path.Combine(temp, "ample-junction-" + Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(root);
         string link = Path.Combine(root, "link");
         try
         {
-            if (!Junction.TryCreate(link, target)) return;   // junctions are not allowed here
+            Assert.True(Junction.TryCreate(link, target), "a junction could not be made");
             // the data folder is a child of the link, so the folder itself is no link: only the call on the folder follows the junction in the middle
             string inside = Directory.EnumerateDirectories(link).FirstOrDefault() ?? link;
             string asked = Path.GetRelativePath(root, inside);
@@ -371,7 +368,9 @@ public sealed class StorageServiceTests
 
             // new data goes to the new place
             string b = await MakeAsync(bank, "block:drums", "{\"v\":1}", new string((char)98, 5000));
-            Assert.Single(Directory.GetFiles(Path.Combine(root, ".ample", "data"), "*", SearchOption.AllDirectories).Where(_ => false).DefaultIfEmpty("none"));
+            // #2531: was Assert.Single(... .Where(_ => false).DefaultIfEmpty("none")), true whatever the folder held
+            string projectData = Path.Combine(root, ".ample", "data");
+            Assert.Empty(Directory.Exists(projectData) ? Directory.GetFiles(projectData, "*", SearchOption.AllDirectories) : []);
             Assert.Equal(2, Directory.GetFiles(other, "*", SearchOption.AllDirectories).Length);
             Assert.Empty(await bank.VerifyAsync(b));
 

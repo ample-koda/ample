@@ -1,5 +1,4 @@
 using FlaUI.Core.AutomationElements;
-using FlaUI.Core.Input;
 using FlaUI.Core.Tools;
 using FlaUI.Core.WindowsAPI;
 
@@ -22,60 +21,52 @@ public sealed class ArrangementClipTests
     private static void WaitStatusBar(StudioApp studio, string part) =>
         UiAssert.True(Retry.WhileFalse(() => studio.StatusText().Contains(part, StringComparison.Ordinal), Patience, Poll).Result, studio.StatusText());
 
-    private static void Press(VirtualKeyShort key, params VirtualKeyShort[] held)
-    {
-        if (held.Length == 0) Keyboard.Type(key);
-        else Keyboard.TypeSimultaneously([.. held, key]);
-        Wait.UntilInputIsProcessed();
-    }
-
     private static AutomationElement OpenArrangement(StudioApp studio)
     {
         studio.WaitForTab("song.amplet");
         studio.WaitFor("Arrangement").AsTabItem().Select();
         AutomationElement timeline = Retry.WhileNull(() => studio.Main.FindFirstDescendant(studio.By.ByClassName("TimelineView")), Patience, Poll).Result
             ?? throw new InvalidOperationException("no arrangement view");
-        studio.Main.SetForeground();
-        timeline.Focus();
+        studio.FocusForKeys(timeline);
         return timeline;
     }
 
-    [UiFact]
+    [RealInputUiFact]
     public void The_ruler_chooses_bars_with_the_arrow_keys_and_delete_clears_them()
     {
         using StudioApp studio = StudioApp.Start();
         AutomationElement timeline = OpenArrangement(studio);
-        Press(VirtualKeyShort.TAB);
+        studio.Keys(VirtualKeyShort.TAB);
         WaitStatus(timeline, s => s == "ruler, no bars chosen");
-        Press(VirtualKeyShort.RIGHT);
+        studio.Keys(VirtualKeyShort.RIGHT);
         WaitStatus(timeline, s => s == "Bar 1 selected");
-        Press(VirtualKeyShort.RIGHT);
+        studio.Keys(VirtualKeyShort.RIGHT);
         WaitStatus(timeline, s => s == "Bar 2 selected");
-        Press(VirtualKeyShort.LEFT);
+        studio.Keys(VirtualKeyShort.LEFT);
         WaitStatus(timeline, s => s == "Bar 1 selected");
         // Shift with an arrow (more or fewer bars) is not sent here: a simulated Shift+arrow reaches WPF as a numpad arrow without Shift; ArrangementKeysTests covers the rule
-        Press(VirtualKeyShort.DELETE);   // Escape is the Stop of the window, which takes it first
+        studio.Keys(VirtualKeyShort.DELETE);   // Escape is the Stop of the window, which takes it first
         WaitStatus(timeline, s => s == "ruler, no bars chosen");
     }
 
-    [UiFact]
+    [RealInputUiFact]
     public void A_clip_is_split_from_the_keys_a_copy_over_another_clip_is_refused_and_its_timing_is_typed_in()
     {
         using StudioApp studio = StudioApp.Start();
         AutomationElement timeline = OpenArrangement(studio);
-        Press(VirtualKeyShort.TAB);   // the ruler
-        Press(VirtualKeyShort.TAB);   // the clip of sq (bars 1 to 8 in the starter song)
+        studio.Keys(VirtualKeyShort.TAB);   // the ruler
+        studio.Keys(VirtualKeyShort.TAB);   // the clip of sq (bars 1 to 8 in the starter song)
         string clip = WaitStatus(timeline, s => s.StartsWith("clip ", StringComparison.Ordinal));
         string block = clip["clip ".Length..].Split(' ')[0];
-        Press(VirtualKeyShort.KEY_S);   // nothing plays: the split goes in the middle
+        studio.Keys(VirtualKeyShort.KEY_S);   // nothing plays: the split goes in the middle
         WaitStatusBar(studio, $"Split clip 1 of {block} at bar 5.");
         studio.WaitForTab("song.amplet*");
-        Press(VirtualKeyShort.KEY_D);   // the copy of bars 1 to 4 would lie over the second piece (bars 5 to 8)
+        studio.Keys(VirtualKeyShort.KEY_D);   // the copy of bars 1 to 4 would lie over the second piece (bars 5 to 8)
         WaitStatusBar(studio, "lie over the clip at bar 5");
 
         WaitStatus(timeline, s => s.StartsWith("clip ", StringComparison.Ordinal));   // the clip is still selected after the song was read again
-        timeline.Focus();
-        Press(VirtualKeyShort.RETURN);   // the exact timing of the selected clip
+        studio.FocusForKeys(timeline);
+        studio.Keys(VirtualKeyShort.RETURN);   // the exact timing of the selected clip
         Window dialog = Retry.WhileNull(() => studio.Main.ModalWindows.FirstOrDefault(w => w.Title == "Clip timing"), Patience, Poll).Result
             ?? throw new TimeoutException("no timing dialog");
         dialog.FindFirstDescendant(studio.By.ByName("Start bar").And(studio.By.ByControlType(FlaUI.Core.Definitions.ControlType.Edit)))!.Patterns.Value.Pattern.SetValue("9");

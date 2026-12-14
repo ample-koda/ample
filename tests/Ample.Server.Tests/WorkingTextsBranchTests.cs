@@ -9,8 +9,7 @@ public sealed class WorkingTextsBranchTests
     [Fact]
     public async Task After_the_working_files_change_a_clean_working_copy_is_read_from_the_files_again_and_a_draft_stays()
     {
-        string? ampleRoot = AppContext.BaseDirectory;
-        while (ampleRoot is not null && !File.Exists(Path.Combine(ampleRoot, "global.json"))) ampleRoot = Path.GetDirectoryName(ampleRoot);
+        string? ampleRoot = global::Ample.Testing.RepoRoot.Folder;
         string root = ampleRoot ?? throw new InvalidOperationException("AMPLE root not found.");
         string folder = Path.Combine(Path.GetTempPath(), "ample-texts-branch-" + Guid.NewGuid().ToString("N"));
         string library = folder + "-library";
@@ -53,8 +52,7 @@ public sealed class WorkingTextsBranchTests
     [Fact]
     public async Task A_file_changed_by_another_program_updates_a_clean_copy_and_is_never_overwritten_by_a_draft()
     {
-        string? root = AppContext.BaseDirectory;
-        while (root is not null && !File.Exists(Path.Combine(root, "global.json"))) root = Path.GetDirectoryName(root);
+        string? root = global::Ample.Testing.RepoRoot.Folder;
         string folder = Path.Combine(Path.GetTempPath(), "ample-texts-disk-" + Guid.NewGuid().ToString("N"));
         string library = folder + "-library";
         try

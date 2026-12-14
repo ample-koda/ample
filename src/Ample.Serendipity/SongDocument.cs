@@ -130,6 +130,7 @@ public sealed partial class SongDocument : UserControl, IStudioDocument
     private const double LightStep = 1.0 / 8;   // the lit set is worked out again every eighth of a bar
     private const double SilentLevel = 0.012;   // a block whose own sound is quieter than this is not lit
     private readonly BoardLightsLayer lights = new();
+    private readonly CardMeterLayer cardMeters = new();   // F5.1: the level of a live block on its card
     private readonly BoardPlayheadLayer playhead = new();
     private ActivityGraph activityGraph = ActivityGraph.Empty;
     private IReadOnlyDictionary<string, WavePeaks> blockPeaks = new Dictionary<string, WavePeaks>();
@@ -198,6 +199,8 @@ public sealed partial class SongDocument : UserControl, IStudioDocument
         Grid boardHost = new() { ClipToBounds = true };   // cards and llamas past the edge must not cover the view tabs
         boardHost.Children.Add(board);
         boardHost.Children.Add(lights);   // the play lights lie over the board and take no input
+        cardMeters.Follow(board);
+        boardHost.Children.Add(cardMeters);   // F5.1: the meters of the live blocks, over the cards, no input
         playhead.Follow(board);
         boardHost.Children.Add(playhead);   // the play position of a block that plays on its own
         boardHost.Children.Add(llamaLayer);   // plan S2: the llamas of the Delay Llama blocks float over the board
@@ -291,9 +294,15 @@ public sealed partial class SongDocument : UserControl, IStudioDocument
         board.FileDropped += (path, at, on) => _ = DropFileAsync(path, at, on);
         board.BlockMoved += MoveBlock;
         board.BlocksMoved += MoveBlocks;
-        board.GroupOpened += id => OpenGroup(id);
+        board.GroupExpandRequested += (id, on) => ExpandGroup(id, on);
+        board.GroupPortsRequested += (id, on) => CollapsePorts(id, on);
+        board.GroupKeys = GroupKey;
         board.GroupCardItems = GroupCardItems;
-        board.BlockOpened += node => { if (node.Type == BlockGraph.GroupCardType) OpenGroup(node.Name); else GoToLine(node.Line, 1); };
+        board.BlockOpened += node =>
+        {
+            if (node.Type == BlockGraph.GroupCardType) OpenGroup(node.Name);
+            else if (!node.IsGroupPart) GoToLine(node.Line, 1);
+        };
         board.BlockAvatarRequested += name => { llamaLayer.Toggle(name); board.InvalidateVisual(); };
         board.AvatarOut = name => llamaLayer.Out.Contains(name);
         board.SelectionChanged += block => { ShowRoll(); SelectionChanged?.Invoke(block); };
@@ -304,14 +313,21 @@ public sealed partial class SongDocument : UserControl, IStudioDocument
         board.BoardCommandRequested += id => RunBoardCommand(id);
         board.PinRequested += (blocks, on) => ApplyEdit((_, text) => (SongPins.Set(text, blocks, on), null), on ? $"Pinned {string.Join(", ", blocks)}." : $"Unpinned {string.Join(", ", blocks)}.");
         board.ArrangeRequested += ArrangeBlocks;
+        board.ArrangeBoardRequested += ArrangeBoard;
         board.MoreBlockItems = node =>
             [.. ListenItems(node), .. LlamaItems(node), .. PluginMenu(node), .. MelodyItems(node), .. DrumVoiceItems(node), .. SynthItems(node), .. SamplerItems(node), .. FadeItems(node),
                 .. GroupItems(node), .. BakeItems(node), .. ComponentItems(node), .. EditorItems(node)];
         board.CardFace = CardFaceOf;   // F5: the dials of a component on its card (SongDocument.Editors.cs)
-        board.CardDialChanged += (block, property, value) => ApplyEdit(
-            (doc, text) => Edits.SetParameter(doc, block, property, value) is { Ok: true } r ? (Edits.Apply(text, r.Edits), null) : (null, $"{property} of {block} could not be set."),
-            $"{block}: {property} {value}");
-        board.CrumbClicked += level => { if (level == 0) OpenGroup(null); };
+        board.CardDialChanged += (block, property, value) =>
+        {
+            long before = Revision;
+            ApplyEdit(
+                (doc, text) => Edits.SetParameter(doc, block, property, value) is { Ok: true } r ? (Edits.Apply(text, r.Edits), null) : (null, $"{property} of {block} could not be set."),
+                $"{block}: {property} {value}");
+            if (Revision == before) board.DialNotWritten(block, property);   // refused: the dial shows the written value again
+        };
+        board.CardDialMoved += (block, property, value) => FuseChainHost.Preview(block, property, value);   // heard while it turns when it runs live
+        board.CrumbClicked += level => { if (level == 0) OpenGroup(null); };   // one level of groups, as on the web
         board.BlockEnableRequested += SwitchBlock;
         board.BlockPlayRequested += node => BlockPlayRequested?.Invoke(node.Name, null);   // the play button of a card plays the block on its own (again: stop)
         board.BlockScrubbed += (node, part) => BlockPlayRequested?.Invoke(node.Name, part);
@@ -890,20 +906,7 @@ public sealed partial class SongDocument : UserControl, IStudioDocument
         }
 
         ApplyEdit(
-            (doc, text) =>
-            {
-                string next = text;
-                AmpleDocument model = doc;
-                foreach ((string name, string value) in changes)
-                {
-                    (string? changed, string? error) = BlockGraph.WithParameter(model, next, block, name, value, session.Spec);
-                    if (changed is null) return (null, error);
-                    next = changed;
-                    model = session.Parse(next);
-                }
-
-                return (next, null);
-            },
+            (doc, text) => Edits.WithParameters(doc, text, block, changes, session.Parse, session.Spec),   // D4: no parse per value on the UI thread
             $"{block} " + string.Join(", ", changes.Select(c => $"{c.Name} {c.Value}")));
     }
 
@@ -978,11 +981,13 @@ public sealed partial class SongDocument : UserControl, IStudioDocument
                 if (added is null || made is null) return (null, error ?? "A midi-clip could not be added.");
                 name = made;
                 AmpleDocument next = session.Parse(added);
-                EditResult set = Edits.SetParameter(next, made, "notes", System.Text.Json.JsonSerializer.Serialize(notes));
-                if (!set.Ok) return (null, set.Error ?? "The hummed notes could not be written.");
-                string withNotes = Edits.Apply(added, set.Edits);
-                EditResult length = Edits.SetParameter(session.Parse(withNotes), made, "bars", Math.Clamp(bars, 1, 999).ToString(System.Globalization.CultureInfo.InvariantCulture));
-                return length.Ok ? (Edits.Apply(withNotes, length.Edits), null) : (withNotes, null);
+                string notesValue = System.Text.Json.JsonSerializer.Serialize(notes);
+                // D4: the notes and the length from one parse; a length that cannot be written leaves the notes, as before
+                string barsValue = Math.Clamp(bars, 1, 999).ToString(System.Globalization.CultureInfo.InvariantCulture);
+                (string? both, _) = Edits.WithParameters(next, added, made, [("notes", notesValue), ("bars", barsValue)], session.Parse);
+                if (both is not null) return (both, null);
+                EditResult set = Edits.SetParameter(next, made, "notes", notesValue);
+                return set.Ok ? (Edits.Apply(added, set.Edits), null) : (null, set.Error ?? "The hummed notes could not be written.");
             },
             "Added a midi-clip with the hummed notes.");
         views.SelectedIndex = 0;
@@ -1054,7 +1059,7 @@ public sealed partial class SongDocument : UserControl, IStudioDocument
     {
         ArgumentNullException.ThrowIfNull(keys);
         UIElement target = views.SelectedIndex switch { 2 => timeline, 4 => mixer, 5 => playlist, _ => board };
-        target.Focus();
+        ShotFocus.Pretend(target);   // a picture run has no keyboard focus: the logical focus stands in
         PresentationSource? source = PresentationSource.FromVisual(target);
         if (source is null) return;
         foreach (Key key in keys) target.RaiseEvent(new KeyEventArgs(Keyboard.PrimaryDevice, source, 0, key) { RoutedEvent = Keyboard.KeyDownEvent });
@@ -1207,6 +1212,7 @@ public sealed partial class SongDocument : UserControl, IStudioDocument
     public void MarkSaved(string text)
     {
         savedText = text;
+        GroupsSaved(text);   // the Studio's older groups go aside once the song on disk holds them
         NotifyDirty();
         _ = draftKeeper.KeepLater(savedText, editor.Text, Dirty);   // saved: the draft goes (or follows what was typed since)
     }
@@ -1375,6 +1381,13 @@ public sealed partial class SongDocument : UserControl, IStudioDocument
         static string ToOf(string k) => k[(k.IndexOf('>', StringComparison.Ordinal) + 1)..k.LastIndexOf(':')];
         HashSet<string> links = [.. lit.Links.Where(k => nodes.Contains(FromOf(k)) && nodes.Contains(ToOf(k)))];
         Dictionary<string, string> types = activityGraph.Nodes.GroupBy(n => n.Id).ToDictionary(g => g.Key, g => g.First().Type, StringComparer.Ordinal);
+        foreach ((string card, double level) in groupLights ? BlockGroups.LitCards(shownBoard, nodes, levels) : new Dictionary<string, double>())
+        {
+            nodes.Add(card);   // a group card glows with its loudest block: its blocks are not drawn
+            levels[card] = level;
+            types[card] = BlockGraph.GroupCardType;
+        }
+
         litLevels = new Dictionary<string, double>(levels);
         lights.Show(new ActivityState(nodes, links), activityGraph.Links, types, levels, 60.0 / (tempo > 0 ? tempo : 120), seconds);
     }
@@ -1458,10 +1471,19 @@ public sealed partial class SongDocument : UserControl, IStudioDocument
         checks.Next();
         Revision++;
         NotifyDirty();
-        TextChanged?.Invoke();
-        if (closed) return;
-        checkTimer.Stop();
-        checkTimer.Start();
+        try
+        {
+            TextChanged?.Invoke();
+        }
+        finally
+        {
+            // also when a subscriber threw (D5, issue 2524): the new text is checked, so the problems, the model and undo follow it
+            if (!closed)
+            {
+                checkTimer.Stop();
+                checkTimer.Start();
+            }
+        }
     }
 
     private void NotifyDirty()
@@ -2107,12 +2129,10 @@ public sealed partial class SongDocument : UserControl, IStudioDocument
                 EditResult added = Edits.AddBlock(doc, session.Spec, "midi-clip", clip);
                 if (!added.Ok) return (null, added.Error);
                 string withBlock = Edits.Apply(text, added.Edits);
-                EditResult notes = Edits.SetParameter(session.Parse(withBlock), clip, "notes", "\"" + notesText + "\"");
-                if (!notes.Ok) return (null, notes.Error);
-                string withNotes = Edits.Apply(withBlock, notes.Edits);
-                if (bars is not { } length) return (withNotes, null);
-                EditResult sized = Edits.SetParameter(session.Parse(withNotes), clip, "bars", length.ToString(System.Globalization.CultureInfo.InvariantCulture));
-                return sized.Ok ? (Edits.Apply(withNotes, sized.Edits), null) : (null, sized.Error);
+                // D4: the notes and the length from one parse
+                List<(string Name, string Value)> values = [("notes", "\"" + notesText + "\"")];
+                if (bars is { } length) values.Add(("bars", length.ToString(System.Globalization.CultureInfo.InvariantCulture)));
+                return Edits.WithParameters(session.Parse(withBlock), withBlock, clip, values, session.Parse);
             },
             $"Added {clip} with {what}; connect it where you need it.");
         board.SelectBlock(clip);
@@ -2153,6 +2173,7 @@ public sealed partial class SongDocument : UserControl, IStudioDocument
     /// <summary>Applies an edit of the song made from the text as it is now (the board, the properties and the source all edit this one text).</summary>
     private void ApplyEdit(Func<AmpleDocument, string, (string? Text, string? Error)> edit, string done)
     {
+        System.Diagnostics.Debug.Assert(Dispatcher.CheckAccess(), "An edit of the song runs on the UI thread: the editor, undo and Redux are the UI thread's.");
         string text = editor.Text;
         // the model of the last check is the model of this text when nothing was typed since: no parse on the UI thread then
         AmpleDocument model = Parsed is not null && checkedText == text ? Parsed : session.Parse(text);
@@ -2161,20 +2182,32 @@ public sealed partial class SongDocument : UserControl, IStudioDocument
         if (string.Equals(next, text, StringComparison.Ordinal)) return;   // nothing changes: no step of Undo
         if (lastText is not null && (undo.Count == 0 || undo.Peek() != text)) { undo.Push(text); redo.Clear(); }
         recorder.Edit(done, text, next, Revision + 1);   // one step for Redux, after the typing before it
-        restoring = true;
-        editor.ReplaceChanged(next);   // only the changed part: the caret, the foldings and the colouring of the rest stay (perf review #9)
-        restoring = false;
+        Replace(next);   // only the changed part: the caret, the foldings and the colouring of the rest stay (perf review #9)
         StatusChanged?.Invoke(done);
     }
 
     private void Restore(string text, string done)
     {
         recorder.Navigated(done, editor.Text, text, Revision + 1);   // an undo or a redo is a step of its own (kept at the level Everything)
-        restoring = true;
-        editor.ReplaceChanged(text);   // as every edit: only the changed part, so the caret and the foldings stay
-        restoring = false;
-        lastText = text;
+        lastText = text;   // before the text goes in: a TextChanged subscriber that throws leaves the editor at this text, and the next typing is a step from it
+        Replace(text);   // as every edit: only the changed part, so the caret and the foldings stay
         StatusChanged?.Invoke(done);
+    }
+
+    // writes a text the Studio made (an edit, an undo or a redo) into the editor; the typing that TextChanged records is not this. The flag comes down in a
+    // finally: a TextChanged subscriber that throws (the App goes on after it) left it up, and undo and Redux stopped recording typing for good (D5, issue 2524)
+    private void Replace(string text)
+    {
+        System.Diagnostics.Debug.Assert(Dispatcher.CheckAccess(), "The editor is the UI thread's.");
+        restoring = true;
+        try
+        {
+            editor.ReplaceChanged(text);
+        }
+        finally
+        {
+            restoring = false;
+        }
     }
 
     /// <summary>Gets or sets the clock the last build of this song read (what "bake clock values" writes), or null before a build.</summary>
@@ -2193,22 +2226,7 @@ public sealed partial class SongDocument : UserControl, IStudioDocument
     public void SetParameters(string block, IReadOnlyList<(string Name, string Value)> values, string done)
     {
         if (values is null || values.Count == 0) return;
-        ApplyEdit(
-            (doc, text) =>
-            {
-                string current = text;
-                AmpleDocument model = doc;
-                foreach ((string name, string value) in values)
-                {
-                    (string? next, string? error) = BlockGraph.WithParameter(model, current, block, name, value, session.Spec);
-                    if (next is null) return (null, error);
-                    current = next;
-                    model = session.Parse(current);
-                }
-
-                return (current, null);
-            },
-            done);
+        ApplyEdit((doc, text) => Edits.WithParameters(doc, text, block, values, session.Parse, session.Spec), done);   // D4: no parse per value on the UI thread
     }
 
     /// <summary>Draws the board again (after a switch that every board shares, such as the minimap).</summary>
@@ -2372,146 +2390,6 @@ public sealed partial class SongDocument : UserControl, IStudioDocument
         if (LastBuildClock is not null && ReadsClock(model, node.Name)) yield return ("Bake clock values of this block…", string.Empty, () => _ = BakeClockValuesAsync(node.Name));
     }
 
-    private BlockGraph? lastShown;
-    private string songTitle = string.Empty;
-    private GroupStore? groupStore;
-    private IReadOnlyList<BoardGroup>? groups;
-    private string? openGroup;
-
-    /// <summary>Gets the groups of the board of this song (view data, kept outside the song).</summary>
-    public IReadOnlyList<BoardGroup> Groups => groups ?? [];
-
-    // the groups of this song, read once from the Studio's own folder
-    private IReadOnlyList<BoardGroup> LoadGroups()
-    {
-        groupStore ??= new GroupStore(GroupStore.FolderFor(System.IO.Path.GetDirectoryName(StudioSettings.DefaultPath)!, session.ProjectRoot));
-        return groups ??= groupStore.Load(session.RelativePath(Path));
-    }
-
-    // the groups with the blocks the board shows now (an action on the groups starts from these, and writes them)
-    private IReadOnlyList<BoardGroup> CurrentGroups() =>
-        lastShown is { Nodes.Count: > 0 } shown ? BlockGroups.Prune(LoadGroups(), shown.Nodes.Select(n => n.Name)) : LoadGroups();
-
-    private void SaveGroups(IReadOnlyList<BoardGroup> next)
-    {
-        groups = next;
-        if (groupStore?.Save(session.RelativePath(Path), next) == false) StatusChanged?.Invoke("The groups could not be kept on disk; they stay while the song is open.");
-    }
-
-    // the board: the inside of the open group (with the song and the group in the breadcrumb) or the whole song with a frame around each group
-    private void ShowGrouped()
-    {
-        if (lastShown is not { } shown) return;
-        IReadOnlyList<BoardGroup> known = LoadGroups();
-        IReadOnlyList<BoardGroup> pruned = BlockGroups.Prune(known, shown.Nodes.Select(n => n.Name));
-        // pruned for the view only: a song that is half typed has no blocks for a moment, and its groups must not be lost (an action on the groups writes the pruned ones)
-        if (openGroup is not null && pruned.FirstOrDefault(g => g.Id == openGroup) is { } open)
-        {
-            board.Show(shown.Only(new HashSet<string>(open.Members, StringComparer.Ordinal)));   // inside a group it is never a card
-            board.SetGroups([]);
-            board.SetCrumbs([songTitle, $"{open.Title} ({BlockGroups.LinesText(BlockGroups.Lines(open, shown.Links))})"]);
-            return;
-        }
-
-        openGroup = null;
-        board.Show(BlockGroups.WithCards(shown, pruned));
-        IReadOnlyList<BoardGroup> framed = [.. pruned.Where(g => !g.Collapsed)];
-        board.SetGroups([.. framed.Select(g => ($"{g.Title} · {BlockGroups.LinesText(BlockGroups.Lines(g, shown.Links))}", g.Members))], [.. framed.Select(g => g.Id)]);
-        board.SetCrumbs([songTitle]);
-    }
-
-    /// <summary>Goes into a group (only its blocks and the links between them show; the breadcrumb goes back) or back to the whole song (null).</summary>
-    /// <param name="id">The group, or null.</param>
-    public void OpenGroup(string? id)
-    {
-        openGroup = id;
-        ShowGrouped();
-        board.Fit();
-        if (id is not null) StatusChanged?.Invoke("Inside the group. The breadcrumb goes back to the song.");
-    }
-
-    // the group items of the menu of a block: group the selection, open or ungroup the group of the block
-    private IEnumerable<(string Header, string Gesture, Action Run)> GroupItems(GraphNode node)
-    {
-        IReadOnlyList<BoardGroup> now = CurrentGroups();
-        IReadOnlyList<string> chosen = board.SelectedBlocks;
-        if (openGroup is null && chosen.Count >= 2 && BlockGroups.Group(now, lastShown?.Nodes.Select(n => n.Name) ?? [], chosen).Made is not null)
-        {
-            yield return ($"Group {chosen.Count} blocks", string.Empty, () => GroupSelection(chosen));
-        }
-
-        if (openGroup is null && BlockGroups.Of(now, node.Name) is { } g)
-        {
-            yield return ($"Collapse {g.Title} to one card", string.Empty, () => CollapseGroup(g.Id, true));
-            yield return ($"Open {g.Title}", string.Empty, () => OpenGroup(g.Id));
-            yield return ($"Rename {g.Title}…", string.Empty, () => RenameGroup(g.Id, g.Title));
-            yield return ($"Ungroup {g.Title}", string.Empty, () =>
-            {
-                SaveGroups(BlockGroups.Ungroup(CurrentGroups(), g.Id));
-                ShowGrouped();
-                StatusChanged?.Invoke($"Ungrouped {g.Title}. Groups live in this view; the source is unchanged.");
-            }
-            );
-        }
-    }
-
-    // the menu of a collapsed group card (B4)
-    private IEnumerable<(string Header, string Gesture, Action Run)> GroupCardItems(GraphNode card)
-    {
-        if (CurrentGroups().FirstOrDefault(g => g.Id == card.Name) is not { } g) yield break;
-        yield return ($"Expand {g.Title}", string.Empty, () => CollapseGroup(g.Id, false));
-        yield return ($"Open {g.Title}", string.Empty, () => OpenGroup(g.Id));
-        yield return ($"Rename {g.Title}…", string.Empty, () => RenameGroup(g.Id, g.Title));
-        yield return ($"Ungroup {g.Title}", string.Empty, () =>
-        {
-            SaveGroups(BlockGroups.Ungroup(CurrentGroups(), g.Id));
-            ShowGrouped();
-            StatusChanged?.Invoke($"Ungrouped {g.Title}. Groups live in this view; the source is unchanged.");
-        }
-        );
-    }
-
-    /// <summary>Collapses a group to one card on the board, or expands it (B4; view data, kept with the groups).</summary>
-    /// <param name="id">The group.</param>
-    /// <param name="collapsed">True to collapse.</param>
-    public void CollapseGroup(string id, bool collapsed)
-    {
-        SaveGroups(BlockGroups.SetCollapsed(CurrentGroups(), id, collapsed));
-        ShowGrouped();
-        StatusChanged?.Invoke(collapsed ? "Collapsed the group to one card." : "Expanded the group.");
-    }
-
-    private void RenameGroup(string id, string current)
-    {
-        string hint = "Groups live in this view; the song text is unchanged.";
-        Dictionary<string, string>? values = ToolForm.Ask(Window.GetWindow(this), "Rename the group", hint, "Rename", [new ToolField("title", "Title", current)]);
-        if (values is null) return;
-        ApplyGroupTitle(id, values["title"]);
-    }
-
-    private void ApplyGroupTitle(string id, string title)
-    {
-        (IReadOnlyList<BoardGroup>? next, string? error) = BlockGroups.Rename(CurrentGroups(), id, title);
-        if (next is null) { StatusChanged?.Invoke(error ?? "The group was not renamed."); return; }
-        SaveGroups(next);
-        ShowGrouped();
-        StatusChanged?.Invoke("Renamed the group.");
-    }
-
-    /// <summary>Groups the first two blocks of the song and gives the group a title (a picture run of the groups).</summary>
-    /// <param name="title">The title.</param>
-    public void RenameGroupForPicture(string title)
-    {
-        if (CurrentGroups().FirstOrDefault() is { } first) ApplyGroupTitle(first.Id, title);
-    }
-
-    /// <summary>Groups the first two blocks of the song (a picture run of the groups; the group is view data, not text).</summary>
-    public void GroupForPicture()
-    {
-        if (Parsed is not { } model || model.Blocks.Count < 2) return;
-        GroupSelection([model.Blocks[0].Name, model.Blocks[1].Name]);
-    }
-
     /// <summary>
     /// Puts the fix a sound check suggests into the song (Z10, the web's sound check fix): a normalize or a volume block after the block, as one change that Undo
     /// takes back. Gives null when it was put in, else the reason.
@@ -2541,20 +2419,6 @@ public sealed partial class SongDocument : UserControl, IStudioDocument
 
     /// <summary>Shows the hint of the badge of the first block that is not heard (a picture run of the badge, Z17).</summary>
     public void BadgeHintForPicture() => board.HoverBadgeForPicture();
-
-    private void GroupSelection(IReadOnlyList<string> chosen)
-    {
-        (IReadOnlyList<BoardGroup>? next, BoardGroup? made, string? error) = BlockGroups.Group(CurrentGroups(), lastShown?.Nodes.Select(n => n.Name) ?? [], chosen);
-        if (next is null || made is null)
-        {
-            StatusChanged?.Invoke(error ?? "No group was made.");
-            return;
-        }
-
-        SaveGroups(next);
-        ShowGrouped();
-        StatusChanged?.Invoke($"Made {made.Title} of {made.Members.Count} blocks. Groups live in this view; the source is unchanged.");
-    }
 
     // the component menus of an instance, as the web: the internal graph of an Audio or Mixed one, and a migration to each other version (the impact is shown first)
     private IEnumerable<(string Header, string Gesture, Action Run)> ComponentItems(GraphNode node)
@@ -2639,10 +2503,13 @@ public sealed partial class SongDocument : UserControl, IStudioDocument
     private static bool ReadsClock(Ample.Language.AmpleDocument model, string block) =>
         model.StabilityNotes.Any(line => line.StartsWith(block + ": ", StringComparison.Ordinal) || line.StartsWith(block + ".", StringComparison.Ordinal));
 
+    // a baked import-amplet block gets its recipe, an unbaked one loses it (plan 4.7)
+    internal string StampRecipes(string text) => Ample.Engine.Engine.ImportAmpletRecipes.Stamp(text, session.ProjectRoot, Spec);
+
     // bake keeps the take of the block in the project with its plan; unbake takes only the word away (the take stays recoverable)
     private void SetBaked(string block, bool on) => ApplyEdit(
         (doc, text) => (on ? Edits.AddFlag(doc, block, "bake") : Edits.RemoveFlag(doc, block, "bake")) is { Ok: true } r
-            ? (Edits.Apply(text, r.Edits), null)
+            ? (StampRecipes(Edits.Apply(text, r.Edits)), null)
             : (null, on ? $"{block} could not be baked." : $"{block} could not be unbaked."),
         on ? $"Baked {block}: its result is kept in the project." : $"Unbaked {block}: back to the recipe (the take stays recoverable).");
 
@@ -2712,67 +2579,258 @@ public sealed partial class SongDocument : UserControl, IStudioDocument
     /// <summary>Raised when the document asks the window to open a file of the project (a song it made).</summary>
     public event Action<string>? OpenRequested;
 
-    private (string Key, ArrangeMode Mode, string Places)? lastArrange;   // Auto format again on the same blocks, where it left them, tries the next layout
+    private bool fitAfterFormat;   // the board fits the view once the formatted song is shown
 
-    // Auto format of the chosen blocks (the web canvas's rules): one change for all their places; pinned blocks stay and the others go around them
+    // the Studio's own folder of this project for Auto format (the last kind chosen), named by a hash of the project folder
+    private string ProjectViewFolder() => System.IO.Path.Combine(System.IO.Path.GetDirectoryName(StudioSettings.DefaultPath)!, "auto-format",
+        ReduxPatch.Hash(System.IO.Path.GetFullPath(session.ProjectRoot).ToUpperInvariant())[..24]);
+
+    // Auto format of the chosen blocks: the chooser, then one change for all their places (one step of Undo); pinned blocks and group cards stay
     private void ArrangeBlocks(IReadOnlyList<string> blocks)
     {
-        IReadOnlyList<ArrangeNode> nodes = board.ArrangeNodes();
-        IReadOnlySet<string> pinned = Parsed is null ? new HashSet<string>() : SongPins.Read(editor.Text);
-        string key = string.Join("|", blocks.Order(StringComparer.Ordinal));
-        string Places(Func<ArrangeNode, (double X, double Y)> at) =>
-            string.Join("|", blocks.Order(StringComparer.Ordinal).Select(id => nodes.FirstOrDefault(n => n.Id == id) is { } n ? $"{id}@{at(n).X},{at(n).Y}" : id));
-        ArrangeMode[] modes = [ArrangeMode.LeftToRight, ArrangeMode.TopToBottom, ArrangeMode.Wrap];
-        bool again = lastArrange is { } last && last.Key == key && last.Places == Places(n => (n.X, n.Y));
-        int first = again ? (Array.IndexOf(modes, lastArrange!.Value.Mode) + 1) % modes.Length : 0;
-        Dictionary<string, (double X, double Y)> placed = [];
-        ArrangeMode mode = modes[first];
-        for (int k = 0; k < modes.Length; k++)
-        {
-            mode = modes[(first + k) % modes.Length];
-            placed = AutoArrange.Arrange(nodes, board.ArrangeLinks(), blocks, pinned, mode);
-            if (placed.Count == 0) break;
-            if (placed.Any(p => nodes.First(n => n.Id == p.Key) is var n && (n.X != p.Value.X || n.Y != p.Value.Y))) break;   // this one moves something
-        }
+        string folder = ProjectViewFolder();
+        AutoFormatOption? choice = AutoFormatDialog.Ask(Window.GetWindow(this), AutoFormat.Load(folder), blocks.Count);
+        if (choice is null) return;
+        if (!AutoFormat.Save(folder, choice)) StatusChanged?.Invoke("The choice of Auto format could not be kept on disk.");
+        _ = FormatBlocksAsync(blocks, choice);
+    }
 
-        if (placed.Count == 0)
+    // Auto format of the inside of a group (its card menu, or the empty board inside it): only its blocks move; its card and every block outside stay
+    private void ArrangeGroup(string id)
+    {
+        if (CurrentGroups().FirstOrDefault(g => g.Id == id) is not { } group) return;
+        string folder = ProjectViewFolder();
+        AutoFormatOption? choice = AutoFormatDialog.Ask(Window.GetWindow(this), AutoFormat.Load(folder), group.Members.Count);
+        if (choice is null) return;
+        if (!AutoFormat.Save(folder, choice)) StatusChanged?.Invoke("The choice of Auto format could not be kept on disk.");
+        _ = FormatBlocksAsync(group.Members, choice, id);
+    }
+
+    // the empty board's Auto format: every block of the song level, or the inside of the open group
+    private void ArrangeBoard()
+    {
+        if (openGroup is { } open) ArrangeGroup(open);
+        else ArrangeBlocks(board.ArrangeAll());
+    }
+
+    /// <summary>Formats blocks of the board with one kind of Auto format; a big board is worked out off the UI thread.</summary>
+    /// <param name="blocks">The blocks.</param>
+    /// <param name="choice">The kind.</param>
+    /// <param name="group">The group whose blocks these are (formatted inside it: its card keeps its place), or null for blocks of the board.</param>
+    /// <returns>The work.</returns>
+    internal async Task FormatBlocksAsync(IReadOnlyList<string> blocks, AutoFormatOption choice, string? group = null)
+    {
+        if (formatting)
         {
-            StatusChanged?.Invoke("Select two or more blocks that are not pinned to arrange them.");
+            StatusChanged?.Invoke("Auto format is still running.");
             return;
         }
 
-        List<(string Block, int X, int Y)> layout = [.. placed.Select(p => (p.Key, (int)Math.Round(p.Value.X), (int)Math.Round(p.Value.Y)))];
-        ApplyEdit(
-            (doc, text) => Edits.SetLayouts(doc, layout) is { Ok: true } r ? (Edits.Apply(text, r.Edits), null) : (null, "The blocks could not be arranged."),
-            $"Arranged {placed.Count} blocks {AutoArrange.NameOf(mode)}. Auto format again gives another layout.");
-        lastArrange = (key, mode, Places(n => placed.TryGetValue(n.Id, out var p) ? p : (n.X, n.Y)));
+        formatting = true;
+        try
+        {
+            string before = editor.Text;
+            HashSet<string> pinned = Parsed is null ? [] : SongPins.Read(before);
+            IReadOnlyList<ArrangeNode> nodes;
+            IReadOnlyList<(string From, string To)> links;
+            List<IReadOnlyList<string>> groupLists;
+            BoardGroup? inside = null;
+            List<ArrangeNode> cards = [];
+            (double X, double Y) corner = (0, 0);
+            IReadOnlyList<ArrangeNode> layoutNodes;
+            IReadOnlyList<(string From, string To)> layoutLinks;
+            if (group is null)
+            {
+                nodes = board.ArrangeNodes();
+                links = board.ArrangeLinks();
+                pinned.UnionWith(board.ArrangeCards());
+                groupLists = [.. CurrentGroups().Select(g => g.Members)];
+                (layoutNodes, layoutLinks) = (nodes, links);
+            }
+            else
+            {
+                IReadOnlyList<BoardGroup> groups = lastShown is null ? [] : BlockGroups.Prune(CurrentGroups(), lastShown.Nodes.Select(n => n.Name));
+                inside = groups.FirstOrDefault(g => g.Id == group);
+                if (inside is null || lastShown is null)
+                {
+                    StatusChanged?.Invoke("The group is not on the board.");
+                    return;
+                }
+
+                (nodes, links) = GroupInside(BlockGroups.Shown(lastShown, groups, group), inside);
+                groupLists = [];
+
+                // the inputs and outputs cards are cleared afterwards, all blocks together; the layout sees the blocks from their own corner,
+                // so the shape (snapped to the grid) does not depend on where the group lies and a second run gives the same places
+                cards = [.. nodes.Where(n => IsGroupPart(n.Id))];
+                List<ArrangeNode> own = [.. nodes.Where(n => !IsGroupPart(n.Id))];
+                if (own.Count > 0) corner = (own.Min(n => n.X), own.Min(n => n.Y));
+                layoutNodes = [.. own.Select(n => n with { X = n.X - corner.X, Y = n.Y - corner.Y })];
+                HashSet<string> ownIds = new(own.Select(n => n.Id), StringComparer.Ordinal);
+                layoutLinks = [.. links.Where(l => ownIds.Contains(l.From) && ownIds.Contains(l.To))];
+            }
+
+            double aspect = board.ActualWidth > 1 && board.ActualHeight > 1 ? board.ActualWidth / board.ActualHeight : 16.0 / 9;
+            Dictionary<string, (double X, double Y)> Work() => AutoFormat.Layout(choice.Kind, layoutNodes, layoutLinks, blocks, pinned, groupLists, aspect);
+            System.Diagnostics.Stopwatch clock = System.Diagnostics.Stopwatch.StartNew();
+            Dictionary<string, (double X, double Y)> placed;
+            if (nodes.Count > FormatOffThread)
+            {
+                StatusChanged?.Invoke($"Auto format: {choice.Label}…");
+                placed = await Task.Run(Work);
+            }
+            else
+            {
+                placed = Work();
+            }
+
+            LastFormatMilliseconds = clock.Elapsed.TotalMilliseconds;
+            BeforeFormatWrite?.Invoke();
+            if (!string.Equals(editor.Text, before, StringComparison.Ordinal))
+            {
+                StatusChanged?.Invoke("The song changed during Auto format. Nothing was moved.");
+                return;
+            }
+
+            if (placed.Count == 0)
+            {
+                StatusChanged?.Invoke(choice.Kind == AutoFormatKind.NewOnly ? "No new blocks to place." : "Select two or more blocks that are not pinned.");
+                return;
+            }
+
+            if (inside is not null)
+            {
+                // the card stays; a card with a place of its own inside the group still wins: the blocks move down together past it, so the middle may move
+                HashSet<string> moving = new(inside.Members.Where(m => placed.ContainsKey(m) && !pinned.Contains(m)), StringComparer.Ordinal);
+                Dictionary<string, (double X, double Y)> back = placed.Where(p => moving.Contains(p.Key)).ToDictionary(p => p.Key, p => (p.Value.X + corner.X, p.Value.Y + corner.Y));
+                placed = AutoFormat.KeepCentre(back, nodes, inside.Members, inside.X is null, inside.Y is null);
+                placed = AutoArrange.ClearAsOne(placed, [.. nodes.Where(n => !moving.Contains(n.Id))], nodes);
+            }
+
+            Dictionary<string, ArrangeNode> now = [];
+            foreach (ArrangeNode n in nodes) now.TryAdd(n.Id, n);
+            List<(string Block, int X, int Y)> layout = [.. placed
+                .Where(p => !(now.TryGetValue(p.Key, out ArrangeNode? n) && n.Placed && n.X == p.Value.X && n.Y == p.Value.Y))
+                .Select(p => (p.Key, (int)Math.Round(p.Value.X), (int)Math.Round(p.Value.Y)))];
+            if (layout.Count == 0)
+            {
+                StatusChanged?.Invoke($"Auto format: {choice.Label}. Nothing moved.");
+                return;
+            }
+
+            ApplyEdit(
+                (doc, text) => Edits.SetLayouts(doc, layout) is { Ok: true } r ? (Edits.Apply(text, r.Edits), null) : (null, "The blocks could not be arranged."),
+                $"Auto format: {choice.Label}, {layout.Count} blocks.");
+            fitAfterFormat = (group is null || group == openGroup) && !string.Equals(editor.Text, before, StringComparison.Ordinal);   // only when written and in view
+        }
+        catch (Exception ex) when (ex is InvalidOperationException or ArgumentException or KeyNotFoundException or IndexOutOfRangeException or OverflowException)
+        {
+            StatusChanged?.Invoke("Auto format failed: " + ex.Message);
+        }
+        finally
+        {
+            formatting = false;
+        }
     }
+
+    private bool formatting;   // one Auto format at a time: a second one is refused while the first runs
+
+    // the inside of a group for Auto format: its blocks, and its inputs and outputs cards only where the song gives them a place (they then stay, as obstacles);
+    // a card without a place is put next to the blocks when the group is shown, so it follows them and no line is written for it
+    private static (IReadOnlyList<ArrangeNode> Nodes, IReadOnlyList<(string From, string To)> Links) GroupInside(BlockGraph shown, BoardGroup group)
+    {
+        bool Kept(GraphNode n) => n.Name switch
+        {
+            BlockGroups.InCard => group.ProxyIn is not null,
+            BlockGroups.OutCard => group.ProxyOut is not null,
+            _ => true,
+        };
+        List<ArrangeNode> nodes = [.. shown.Nodes.Where(Kept).Select(n => new ArrangeNode(n.Name, n.X, n.Y, BlockGraph.NodeWidth, n.Height, n.Type == "master", n.Placed))];
+        HashSet<string> ids = new(nodes.Select(n => n.Id), StringComparer.Ordinal);
+        List<(string From, string To)> links = [.. shown.Links.Where(l => ids.Contains(l.From) && ids.Contains(l.To)).Select(l => (l.From, l.To)).Distinct()];
+        return (nodes, links);
+    }
+
+    /// <summary>For a test or a picture: formats the inside of a group with the kind of this id (no chooser).</summary>
+    /// <param name="group">The group.</param>
+    /// <param name="id">The id of the kind.</param>
+    /// <returns>The work.</returns>
+    internal Task FormatGroupAsync(string group, string id) =>
+        CurrentGroups().FirstOrDefault(g => g.Id == group) is { } g ? FormatBlocksAsync(g.Members, AutoFormat.Of(id), group) : Task.CompletedTask;
+
+    /// <summary>Gets or sets a test hook: runs after the layout was worked out and before it is written (a change of the text there cancels the write).</summary>
+    internal Action? BeforeFormatWrite { get; set; }
+
+    /// <summary>Gets whether the views were made from the text as it is now (a picture waits for this after an edit).</summary>
+    internal bool ViewsAreCurrent => !IsChecking && checkedText is not null && string.Equals(checkedText, editor.Text, StringComparison.Ordinal);
+
+    /// <summary>More blocks than this are formatted off the UI thread.</summary>
+    internal const int FormatOffThread = 120;
+
+    /// <summary>Gets how long the last Auto format took to work out, in milliseconds (without the edit of the text).</summary>
+    internal double LastFormatMilliseconds { get; private set; }
+
+    /// <summary>For a picture: formats every block of the board with the kind of this id (no chooser).</summary>
+    /// <param name="id">The id of the kind.</param>
+    /// <returns>The work.</returns>
+    internal Task FormatForPictureAsync(string id)
+    {
+        views.SelectedIndex = 0;
+        return openGroup is { } open ? FormatGroupAsync(open, id) : FormatBlocksAsync(board.ArrangeAll(), AutoFormat.Of(id));   // as the menu of the empty board
+    }
+
+    /// <summary>For a picture: the menu of a group card, made but not opened, and its top left corner in the window.</summary>
+    /// <param name="group">The group.</param>
+    /// <returns>The menu and its place, or null when the board shows no card of that group.</returns>
+    internal (ContextMenu Menu, Point At)? GroupMenuForPicture(string group) =>
+        board.CardMenuForPicture(group) is { } m && Window.GetWindow(this) is { } window ? (m.Menu, board.TranslatePoint(m.At, window)) : null;
+
+    /// <summary>Gets the blocks and cards of the board with their places (for a test).</summary>
+    internal IReadOnlyList<ArrangeNode> BoardNodes => board.ArrangeNodes();
+
+    /// <summary>For a picture: the whole board in view, at any zoom.</summary>
+    internal void FitBoardForPicture() => board.FitForPicture();
+
+    /// <summary>For a picture: the chooser of Auto format, shown without waiting for it.</summary>
+    /// <returns>The window.</returns>
+    /// <param name="probe">Text added to every label and line (a check of cut letters).</param>
+    internal Window AutoFormatChooserForPicture(string probe = "") =>
+        AutoFormatDialog.ForPicture(Window.GetWindow(this), AutoFormat.Load(ProjectViewFolder()), board.ArrangeNodes().Count - board.ArrangeCards().Count, probe);
 
     private void MoveBlock(string block, double x, double y)
     {
-        // a collapsed group card moves all its blocks by the same distance
-        if (CurrentGroups().FirstOrDefault(g => g.Collapsed && g.Id == block) is { } card && board.PlaceOf(block) is { } from && lastShown is { } shown)
+        if (IsBoardCard(block))
         {
-            double dx = x - from.X, dy = y - from.Y;
-            MoveBlocks([.. shown.Nodes.Where(n => card.Members.Contains(n.Name)).Select(n => (n.Name, n.X + dx, n.Y + dy))]);
+            MoveBlocks([(block, x, y)]);   // a group card or the inputs or outputs card inside a group: its place in the view block
             return;
         }
 
         ApplyEdit((doc, text) => (BlockGraph.Moved(doc, text, block, x, y), "The block could not be moved."), $"Moved {block}.");
     }
 
-    /// <summary>Moves several blocks as one change that Undo takes back (the drag of a group, B4).</summary>
-    /// <param name="places">The new place of each block.</param>
+    /// <summary>Moves several blocks and group cards as one change that Undo takes back (a block's layout line, a card's place in the view block).</summary>
+    /// <param name="places">The new place of each block or card.</param>
     public void MoveBlocks(IReadOnlyList<(string Name, double X, double Y)> places)
     {
         if (places.Count == 0) return;
+        List<(string Name, double X, double Y)> blocks = [.. places.Where(p => !IsBoardCard(p.Name))];
+        List<(string Name, double X, double Y)> cards = [.. places.Where(p => IsBoardCard(p.Name))];
         ApplyEdit(
             (doc, text) =>
             {
-                EditResult result = Edits.SetLayouts(doc, [.. places.Select(p => (p.Name, (int)Math.Round(p.X), (int)Math.Round(p.Y)))]);
-                return result.Ok ? (Edits.Apply(text, result.Edits), null) : (null, result.Error ?? "The blocks could not be moved.");
+                string next = text;
+                if (blocks.Count > 0)
+                {
+                    EditResult result = Edits.SetLayouts(doc, [.. blocks.Select(p => (p.Name, (int)Math.Round(p.X), (int)Math.Round(p.Y)))]);
+                    if (!result.Ok) return (null, result.Error ?? "The blocks could not be moved.");
+                    next = Edits.Apply(text, result.Edits);
+                }
+
+                if (cards.Count > 0) next = BlockGroups.Write(next, MovedCards(CurrentGroups(), cards));
+                return (next, null);
             },
-            places.Count == 1 ? $"Moved {places[0].Name}." : $"Moved {places.Count} blocks.");
+            places.Count == 1 ? $"Moved {Shown(places[0].Name)}." : $"Moved {places.Count} blocks.");
+        if (cards.Count > 0) ShowGrouped();
     }
 
     /// <summary>
@@ -2800,11 +2858,27 @@ public sealed partial class SongDocument : UserControl, IStudioDocument
         ApplyEdit((_, text) => ControlSteering.Steer(text, spec, block, parameter, choice.Steer, session.Parse), done);
     }
 
-    private void Connect(GraphLink link) =>
+    private void Connect(GraphLink link)
+    {
+        if (RefusesGroupLink(link)) return;
         ApplyEdit((doc, text) => BlockGraph.Connected(doc, doc.Spec ?? session.Spec, text, link), $"Connected {link.From}.{link.Output} to {link.To}.{link.Input}.");
+    }
 
-    private void Disconnect(GraphLink link) =>
+    private void Disconnect(GraphLink link)
+    {
+        if (shownBoard?.RealLinks.TryGetValue(link, out GraphLink? real) == true)
+        {
+            link = real;   // a link of a group card: the link of the song it stands for
+        }
+        else if (shownBoard is not null && (IsCard(link.From) || IsCard(link.To)))
+        {
+            StatusChanged?.Invoke("This line stands for several links. Open the group to delete one of them.");
+            return;
+        }
+
+        if (RefusesGroupLink(link)) return;
         ApplyEdit((doc, text) => BlockGraph.Disconnected(doc, text, link), $"Removed the link to {link.To}.{link.Input}.");
+    }
 
     /// <summary>
     /// The name field of a block on the board: a small text box over the name of its card. Enter renames the block and every link and use of it in the song (one change that
@@ -2995,6 +3069,13 @@ public sealed partial class SongDocument : UserControl, IStudioDocument
 
     private void AskBlockName(GraphNode node, Rect header)
     {
+        if (node.Type == BlockGraph.GroupCardType)
+        {
+            AskGroupTitle(node, header);
+            return;
+        }
+
+        if (node.IsGroupPart) return;
         TextBox box = new() { Text = node.Name, MinWidth = Math.Max(120, header.Width - 16), Padding = new Thickness(4, 2, 4, 2), FontSize = 13 };
         System.Windows.Automation.AutomationProperties.SetName(box, "Block name");
         TextBlock hint = new() { Text = "Enter renames, Esc cancels", FontSize = 11, Margin = new Thickness(2, 2, 2, 0), Opacity = 0.75 };
@@ -3048,6 +3129,7 @@ public sealed partial class SongDocument : UserControl, IStudioDocument
     /// <returns>True when it was a board command.</returns>
     public bool RunBoardCommand(string id)
     {
+        if (RunGroupCommand(id)) return true;
         IReadOnlyList<string> chosen = board.SelectedBlocks;
         switch (id)
         {
@@ -3169,6 +3251,9 @@ public sealed partial class SongDocument : UserControl, IStudioDocument
     private void DeleteChosen(IReadOnlyList<string> chosen, string done) =>
         ApplyEdit((doc, text) => BlockCopy.DeleteAndDisconnect(doc, text, chosen, session.Parse), done);
 
-    private void RemoveBlock(string block) =>
-        ApplyEdit((doc, text) => BlockGraph.Removed(doc, text, block), $"Removed {block}.");
+    private void RemoveBlock(string block)
+    {
+        if (IsCard(block)) Ungroup(block);   // Delete on a group card ungroups it, as on the web
+        else if (!IsGroupPart(block)) ApplyEdit((doc, text) => BlockGraph.Removed(doc, text, block), $"Removed {block}.");
+    }
 }

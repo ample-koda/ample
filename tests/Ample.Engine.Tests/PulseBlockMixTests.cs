@@ -6,6 +6,7 @@ using Ample.Language;
 namespace Ample.Core.Tests;
 
 /// <summary>A twin of added hits mixes a stretch at a time (<see cref="StreamingInstruments.BlockMix"/>): every sample is the one the frame-by-frame mix gives.</summary>
+[Collection("Streaming block mix (process-wide static)")]
 public sealed class PulseBlockMixTests
 {
     [Theory]

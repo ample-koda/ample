@@ -1,0 +1,93 @@
+# type	parameter	finding	reason (test: twin-parameter-sweep.test.mjs; C# twin: tests/Ample.Engine.Tests/parameter-sweep.tsv)
+bus	fader-curve	value nectar changes nothing	the fader stays at its default 0 dB, where every curve gives the same gain; the C# sweep does not cover this block
+bus	inputs	value 7.5 changes nothing	the reference mixes one lane; lanes without a connection add nothing; the C# sweep does not cover this block
+chop	gap	value 395 ms changes nothing	as the C# sweep: the probe never gets quiet: Chop.AutoSlices finds one slice at 0 with gap 150 and 395 ms alike (worked out on the probe), so nothing moves
+chop	sensitivity	value 75 % changes nothing	as the C# sweep: the probe never gets quiet: Chop.AutoSlices finds one slice at 0 with sensitivity 50 and 75 % alike (worked out on the probe)
+compressor	makeup	value 15 dB does not render	as the C# sweep: the template range is the one with sections; a block without sections keeps 0 to 12 dB and refuses 15 dB on purpose
+convolution	ir	value room changes nothing	the reference always feeds the fixture impulse; the preview fetches the built-in impulse (fetchConvolutionImpulse), not the reference
+convolution	length	value 8 s changes nothing	as the C# sweep: the impulse response (probe.wav) is 0.25 s, shorter than the default 3 s and the swept 8 s: both use all of it
+deesser	drive	value 10 dB changes nothing	as the C# sweep: acts with model mda only (template); the sweep renders the default model
+deesser	envelope	value legacy changes nothing	as the C# sweep: the probe (sines of 220 and 330 Hz, peak -7.4 dBFS, 16 kHz) never makes the de-esser reduce, so how its follower counts does not show
+deesser	frequency	value 8500 Hz changes nothing	as the C# sweep: the probe (sines of 220 and 330 Hz, peak -7.4 dBFS, 16 kHz) has nothing near the split (6 kHz and up): there is no sibilance to reduce
+deesser	ratio	value 8.75 changes nothing	as the C# sweep: the probe (sines of 220 and 330 Hz, peak -7.4 dBFS, 16 kHz) has nothing above the split: the high band never passes the threshold
+deesser	threshold	value -15 dB changes nothing	as the C# sweep: the probe (sines of 220 and 330 Hz, peak -7.4 dBFS, 16 kHz) has nothing above the split: the high band never passes the threshold
+distortion	tone	value 11875 Hz changes nothing	as the C# sweep: the default 8000 Hz and the swept 11875 Hz are both at or above Nyquist of the 16 kHz probe, so both are capped the same
+eq	rounding	value legacy changes nothing	as the C# sweep: with all band gains at 0 dB the three bands add up to the input exactly (Effects.Eq: low + (mid - low) + (x - mid)), whatever the low passes round
+filter	drive	value 25 % changes nothing	as the C# sweep: filter 2.0 only (a model or sections); the sweep renders the 1.x filter
+filter	gain	value 12 dB changes nothing	as the C# sweep: filter 2.0 only, and only for a peak or shelf type; the sweep renders the 1.x low-pass
+filter	lfo_depth	value 2 oct changes nothing	as the C# sweep: acts only while lfo_rate runs; lfo_rate is off by default (template: "Off keeps the cutoff still")
+filter	lfo_rate	value 1/1 changes nothing	as the C# sweep: lfo_depth is 0 oct by default (no swing), so a rate alone changes nothing
+filter	lfo_shape	value triangle changes nothing	as the C# sweep: acts only while lfo_rate runs; lfo_rate is off by default
+filter	rounding	value legacy changes nothing	real twin gap: clientside-filter.mjs does not read rounding, so a pinned legacy filter plays precise in the browser (filter is marked differs in coverage.md)
+filter	slope	value 6 changes nothing	as the C# sweep: 6 dB is a slope of filter 2.0 (a model) only; the 1.x filter does not take it
+filter	vowel	value 1 changes nothing	as the C# sweep: filter 2.0 type formant only; the sweep renders the 1.x low-pass
+gate	hold	value 1080 ms does not render	as the C# sweep: the template range is the one with sections; a block without sections keeps 0 to 1000 ms and refuses 1080 ms on purpose
+gate	release	value 1149.75 ms changes nothing	as the C# sweep: the probe stays above the -50 dB threshold except about 1 ms around each swell zero, far shorter than the 80 ms hold: the gate never closes
+limiter	ceiling	value -7 dB changes nothing	as the C# sweep: the probe (sines of 220 and 330 Hz, peak -7.4 dBFS, 16 kHz) peaks at -7.4 dBFS, below the swept ceiling of -7 dB: nothing to limit
+limiter	lookahead	value 30 ms does not render	as the C# sweep: the template range is the one with sections; a block without sections keeps 1 to 20 ms and refuses 30 ms on purpose
+limiter	release	value 1099.75 ms does not render	as the C# sweep: the template range is the one with sections; a block without sections keeps 10 to 1000 ms and refuses 1099.75 ms on purpose
+master	limiter	value -4 dB changes nothing	the probe peaks at -7.4 dBFS, under a -4 dB ceiling, so the limiter does not act; the C# sweep does not cover this block
+mda-subsynth	release	value 514.75 ms changes nothing	as the C# sweep: acts for the oscillator type only (template: "The other types ignore it"); the sweep renders the default type
+mixer	fader-curve	value nectar changes nothing	the fader stays at its default 0 dB, where every curve gives the same gain; the C# sweep does not cover this block
+mixer	inputs	value 7.5 changes nothing	the reference mixes one lane; lanes without a connection add nothing; the C# sweep does not cover this block
+normalize	limit	value on changes nothing	as the C# sweep: loudness mode only (template); the sweep renders the default mode
+normalize	loudness	value -3 LUFS changes nothing	as the C# sweep: loudness mode only (template); the sweep renders the default mode
+normalize	max_gain	value 33 dB changes nothing	as the C# sweep: peak mode lifts the probe (sines of 220 and 330 Hz, peak -7.4 dBFS, 16 kHz) by 6.4 dB, under both the default 48 dB and the swept 33 dB
+orbitkick	finish	value 75 % changes nothing	as the C# sweep: the probe triggers the kick again every swell, so its speed never falls to where finish cuts it (worked out on the probe: the same frames for 50 and 75 %)
+pan	angle	value 90 deg changes nothing	as the C# sweep: mda-roundpan only (template); the sweep renders the default pan
+pan	turn	value 55 % changes nothing	as the C# sweep: mda-roundpan only (template); the sweep renders the default pan
+peq	band1_enabled	value off changes nothing	as the C# sweep: every band gain is 0 dB by default, and a peak or shelf band at 0 dB is skipped (ExtraPeq: gain == 0 continue): its on/off, type, frequency and q change nothing
+peq	band1_hz	value 5075 Hz changes nothing	as the C# sweep: every band gain is 0 dB by default, and a peak or shelf band at 0 dB is skipped (ExtraPeq: gain == 0 continue): its on/off, type, frequency and q change nothing
+peq	band1_q	value 5.5 changes nothing	as the C# sweep: every band gain is 0 dB by default, and a peak or shelf band at 0 dB is skipped (ExtraPeq: gain == 0 continue): its on/off, type, frequency and q change nothing
+peq	band1_type	value peak changes nothing	as the C# sweep: every band gain is 0 dB by default, and a peak or shelf band at 0 dB is skipped (ExtraPeq: gain == 0 continue): its on/off, type, frequency and q change nothing
+peq	band2_enabled	value off changes nothing	as the C# sweep: every band gain is 0 dB by default, and a peak or shelf band at 0 dB is skipped (ExtraPeq: gain == 0 continue): its on/off, type, frequency and q change nothing
+peq	band2_hz	value 5245 Hz changes nothing	as the C# sweep: every band gain is 0 dB by default, and a peak or shelf band at 0 dB is skipped (ExtraPeq: gain == 0 continue): its on/off, type, frequency and q change nothing
+peq	band2_q	value 5.5 changes nothing	as the C# sweep: every band gain is 0 dB by default, and a peak or shelf band at 0 dB is skipped (ExtraPeq: gain == 0 continue): its on/off, type, frequency and q change nothing
+peq	band2_type	value lowshelf changes nothing	as the C# sweep: every band gain is 0 dB by default, and a peak or shelf band at 0 dB is skipped (ExtraPeq: gain == 0 continue): its on/off, type, frequency and q change nothing
+peq	band3_enabled	value off changes nothing	as the C# sweep: every band gain is 0 dB by default, and a peak or shelf band at 0 dB is skipped (ExtraPeq: gain == 0 continue): its on/off, type, frequency and q change nothing
+peq	band3_hz	value 5795 Hz changes nothing	as the C# sweep: every band gain is 0 dB by default, and a peak or shelf band at 0 dB is skipped (ExtraPeq: gain == 0 continue): its on/off, type, frequency and q change nothing
+peq	band3_q	value 5.5 changes nothing	as the C# sweep: every band gain is 0 dB by default, and a peak or shelf band at 0 dB is skipped (ExtraPeq: gain == 0 continue): its on/off, type, frequency and q change nothing
+peq	band3_type	value lowshelf changes nothing	as the C# sweep: every band gain is 0 dB by default, and a peak or shelf band at 0 dB is skipped (ExtraPeq: gain == 0 continue): its on/off, type, frequency and q change nothing
+peq	band4_enabled	value off changes nothing	as the C# sweep: every band gain is 0 dB by default, and a peak or shelf band at 0 dB is skipped (ExtraPeq: gain == 0 continue): its on/off, type, frequency and q change nothing
+peq	band4_hz	value 7495 Hz changes nothing	as the C# sweep: every band gain is 0 dB by default, and a peak or shelf band at 0 dB is skipped (ExtraPeq: gain == 0 continue): its on/off, type, frequency and q change nothing
+peq	band4_q	value 5.5 changes nothing	as the C# sweep: every band gain is 0 dB by default, and a peak or shelf band at 0 dB is skipped (ExtraPeq: gain == 0 continue): its on/off, type, frequency and q change nothing
+peq	band4_type	value lowshelf changes nothing	as the C# sweep: every band gain is 0 dB by default, and a peak or shelf band at 0 dB is skipped (ExtraPeq: gain == 0 continue): its on/off, type, frequency and q change nothing
+peq	band5_enabled	value off changes nothing	as the C# sweep: every band gain is 0 dB by default, and a peak or shelf band at 0 dB is skipped (ExtraPeq: gain == 0 continue): its on/off, type, frequency and q change nothing
+peq	band5_hz	value 10995 Hz changes nothing	as the C# sweep: every band gain is 0 dB by default, and a peak or shelf band at 0 dB is skipped (ExtraPeq: gain == 0 continue): its on/off, type, frequency and q change nothing
+peq	band5_q	value 5.5 changes nothing	as the C# sweep: every band gain is 0 dB by default, and a peak or shelf band at 0 dB is skipped (ExtraPeq: gain == 0 continue): its on/off, type, frequency and q change nothing
+peq	band5_type	value lowshelf changes nothing	as the C# sweep: every band gain is 0 dB by default, and a peak or shelf band at 0 dB is skipped (ExtraPeq: gain == 0 continue): its on/off, type, frequency and q change nothing
+peq	band6_enabled	value off changes nothing	as the C# sweep: every band gain is 0 dB by default, and a peak or shelf band at 0 dB is skipped (ExtraPeq: gain == 0 continue): its on/off, type, frequency and q change nothing
+peq	band6_hz	value 16995 Hz changes nothing	as the C# sweep: every band gain is 0 dB by default, and a peak or shelf band at 0 dB is skipped (ExtraPeq: gain == 0 continue): its on/off, type, frequency and q change nothing
+peq	band6_q	value 5.5 changes nothing	as the C# sweep: every band gain is 0 dB by default, and a peak or shelf band at 0 dB is skipped (ExtraPeq: gain == 0 continue): its on/off, type, frequency and q change nothing
+peq	band6_type	value peak changes nothing	as the C# sweep: every band gain is 0 dB by default, and a peak or shelf band at 0 dB is skipped (ExtraPeq: gain == 0 continue): its on/off, type, frequency and q change nothing
+pitch	decay	value 25 % changes nothing	as the C# sweep: method repsycho only (template); the sweep renders the default method
+pitch	hold	value 162.5 ms changes nothing	as the C# sweep: method repsycho only (template); the sweep renders the default method
+pitch	method	value voice changes nothing	as the C# sweep: semitones is 0 by default: there is no shift for a method to make
+pitch	mix	value 75 % changes nothing	as the C# sweep: method repsycho only (template); the sweep renders the default method
+pitch	quality	value low changes nothing	as the C# sweep: method repsycho only (template); the sweep renders the default method
+pitch	range	value 24 changes nothing	as the C# sweep: acts only on a curve value (template: "Only for a curve"); the sweep writes plain numbers
+pitch	threshold	value -4.5 dB changes nothing	as the C# sweep: method repsycho only (template); the sweep renders the default method
+rewind	blend	value 245 ms changes nothing	as the C# sweep: acts only during a scratch, and events is empty by default: nothing is scratched
+rewind	brake	value 500 ms changes nothing	as the C# sweep: acts only during a scratch, and events is empty by default: nothing is scratched
+rewind	curve	value linear changes nothing	as the C# sweep: acts only during a scratch, and events is empty by default: nothing is scratched
+rewind	end	value loop changes nothing	as the C# sweep: acts only during a scratch, and events is empty by default: nothing is scratched
+rewind	fade	value 17.5 ms changes nothing	as the C# sweep: acts only during a scratch, and events is empty by default: nothing is scratched
+rewind	hardness	value 75 % changes nothing	as the C# sweep: acts only during a scratch, and events is empty by default: nothing is scratched
+rewind	smear	value 500 ms changes nothing	as the C# sweep: acts only during a scratch, and events is empty by default: nothing is scratched
+rewind	sound	value fx does not render	as the C# sweep: fx needs a sample on the fx input, which the sweep does not connect; the block says so
+ringmod	follow	value notes does not render	follow notes needs a note input, which the probe does not have; the twin refuses with a message, the server plays it unchanged
+ringmod	ratio	value 2.965 changes nothing	as the C# sweep: acts with follow notes only, and the sweep connects no notes
+ringmod	wobble_depth	value 25 % changes nothing	as the C# sweep: acts only while wobble_rate is above 0; it is 0 by default (no wobble)
+ringmod	wobble_rate	value 5 Hz changes nothing	as the C# sweep: wobble_depth is 0 % by default: a rate alone moves nothing
+sequencer	*	does not render: Cannot read properties of undefined (reading 'split')	the reference renders a vector song, not an audio input
+talkbox	*	does not render: Cannot read properties of undefined (reading 'split')	needs a carrier and a song; the reference renders a vector song, not an audio input
+tape	bias	value 75 % changes nothing	as the C# sweep: bias limits the slew per sample; the probe (220 and 330 Hz sines at 16 kHz) moves about 0.06 a sample, far under the limit at 50 and 75 %
+tremolo	law	value equal-power changes nothing	as the C# sweep: autopan only (template); the sweep renders the default mode
+tremolo	width	value 75 % changes nothing	as the C# sweep: autopan with a stereo input only (template); the sweep renders the default mode
+trim	gap	value 5397.5 ms changes nothing	as the C# sweep: the probe has sound from start to end, so trim finds one stretch 0.00-4.00 s and the report stays the same
+trim	padding	value 1300 ms changes nothing	as the C# sweep: the probe has sound from start to end, so trim finds one stretch 0.00-4.00 s and the report stays the same
+trim	sections	value all changes nothing	as the C# sweep: the probe has sound from start to end, so trim finds one stretch 0.00-4.00 s and the report stays the same
+trim	threshold	value -24 dB changes nothing	as the C# sweep: the probe has sound from start to end, so trim finds one stretch 0.00-4.00 s and the report stays the same
+vocoder	*	does not render: Cannot read properties of undefined (reading 'split')	needs a carrier and a song; the reference renders a vector song, not an audio input
+volume	fader-curve	value nectar changes nothing	as the C# sweep: fader is 100 % by default, 0 dB under both curves
+volume	linked	value off changes nothing	as the C# sweep: moves the channel faders together in the editors; it does not change audio by itself (template)

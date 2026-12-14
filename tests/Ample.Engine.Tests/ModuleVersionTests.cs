@@ -56,7 +56,7 @@ public sealed class ModuleVersionTests
     {
         using EngineRig rig = await EngineRig.CreateAsync();
         (_, string before) = await Build(rig, Host(1), null);
-        string migrated = AmpleMigration.Plan(Host(1), EngineRig.Spec).Text;
+        string migrated = AmpleMigration.Plan(Host(1), EngineRig.Spec, to: 2).Text;
         Assert.Contains("ample 2", migrated, StringComparison.Ordinal);
         (_, string after) = await Build(rig, migrated, null);
         Assert.Equal(before, after);

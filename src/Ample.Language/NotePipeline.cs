@@ -2352,10 +2352,21 @@ public static partial class NotePipeline
             List<PipeNote> events = [];
             for (int i = 0; i < symbols.Count; i++)
             {
-                if (!NoteTheory.TryChord(symbols[i], out int root, out int[] intervals)) { Problem(errors, "bad-argument", $"\"{symbols[i]}\" is not a chord symbol (examples: C, Am, F#m7, Bbmaj7, Gsus4, E7)", g); return null; }
-                foreach (int interval in intervals)
+                if (!NoteTheory.TryChordTones(symbols[i], 12 * ((int)octave + 1), out int[] tones, out bool badBass))
                 {
-                    int pitch = (int)Math.Clamp((12 * (octave + 1)) + root + interval, 0, 127);
+                    Problem(errors, "bad-argument", $"\"{symbols[i]}\" is not a chord symbol (examples: C, Am, F#m7, Bbmaj7, Gsus4, E7, C/E)", g);
+                    return null;
+                }
+
+                if (badBass)
+                {
+                    Problem(errors, "bad-argument", $"\"{symbols[i]}\" has a bass note after the slash that is not a note name (examples: C/E, Am/C, D/F#)", g);
+                    return null;
+                }
+
+                foreach (int tone in tones)
+                {
+                    int pitch = Math.Clamp(tone, 0, 127);
                     events.Add(new PipeNote(i * length, length, pitch, (int)velocity, string.Empty, ";chord=" + (i + 1).ToString(CultureInfo.InvariantCulture)));
                 }
             }

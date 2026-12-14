@@ -98,15 +98,15 @@ public sealed class DemoSongTests : IDisposable
         foreach (string spelling in new[] { "demo.amplet", "DEMO.AMPLET", "%2Fdemo.amplet" })
         {
             using HttpResponseMessage delete = await http.DeleteAsync("/api/project/file?path=" + spelling);
-            Assert.NotEqual(HttpStatusCode.OK, delete.StatusCode);
+            await Refusal.Is(delete, HttpStatusCode.BadRequest, "AMP5285");
             Assert.Contains("demo song stays", await delete.Content.ReadAsStringAsync(), StringComparison.Ordinal);
         }
 
         // not moved away or renamed
         using HttpResponseMessage move = await http.PostAsync("/api/project/move", Json(new { source = DemoSongRules.FileName, destination = "other.amplet" }));
-        Assert.NotEqual(HttpStatusCode.OK, move.StatusCode);
+        await Refusal.Is(move, HttpStatusCode.BadRequest, "AMP5285");
         using HttpResponseMessage rename = await http.PostAsync("/api/project/rename", Json(new { source = DemoSongRules.FileName, destination = "renamed.amplet" }));
-        Assert.NotEqual(HttpStatusCode.OK, rename.StatusCode);
+        await Refusal.Is(rename, HttpStatusCode.BadRequest, "AMP5285");
 
         Assert.True(File.Exists(path));
         Assert.False(File.Exists(Path.Combine(folder, "other.amplet")));
@@ -123,7 +123,7 @@ public sealed class DemoSongTests : IDisposable
             http.DefaultRequestHeaders.Add("X-Ample-Token", server.Token);
             string path = Path.Combine(folder, DemoSongRules.FileName);
             using HttpResponseMessage refused = await http.DeleteAsync("/api/project/file?path=demo.amplet");
-            Assert.NotEqual(HttpStatusCode.OK, refused.StatusCode);   // while the setup is still to be done
+            await Refusal.Is(refused, HttpStatusCode.BadRequest, "AMP5285");   // while the setup is still to be done
             using HttpResponseMessage done = await http.PostAsync("/api/project/first-run/complete", Json(new { }));
             Assert.Equal(HttpStatusCode.OK, done.StatusCode);
             using HttpResponseMessage deleted = await http.DeleteAsync("/api/project/file?path=demo.amplet");
@@ -172,8 +172,6 @@ public sealed class DemoSongTests : IDisposable
 
     private static string FindAmpleRoot()
     {
-        string? dir = AppContext.BaseDirectory;
-        while (dir is not null && !File.Exists(Path.Combine(dir, "global.json"))) dir = Path.GetDirectoryName(dir);
-        return dir ?? throw new InvalidOperationException("global.json not found.");
+        return global::Ample.Testing.RepoRoot.Folder;
     }
 }

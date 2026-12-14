@@ -8,10 +8,15 @@ internal static class BlockTiming
 {
     internal static bool IsTimeline(BlockNode block) => block.Type is "mixer" or "bus" or "master";
 
+    /// <summary>
+    /// Whether a block is on the song's time (<see cref="EffectWindow.IsArranged"/>) and plays over it as a whole. An effect with a window of its own (ample 3,
+    /// <see cref="EffectWindow.Of"/>) is a placed effect, made on its own bars, and so is what follows it until a mixer, a bus or the master.
+    /// </summary>
     internal static bool IsArranged(BlockNode block, AmpleDocument document, HashSet<string> visited)
     {
         if (IsTimeline(block)) return true;
         if (!visited.Add(block.Name)) return false;
+        if (EffectWindow.Of(block, document.Blocks, AmpleVersions.Of(document.Project)) is not null) return false;
         FromLine? input = block.Froms.Where(f => !f.Disabled).FirstOrDefault(f => f.Input is "in" or "render_in");
         BlockNode? parent = document.Blocks.FirstOrDefault(b => b.Name == input?.Block);
         return parent is not null && IsArranged(parent, document, visited);

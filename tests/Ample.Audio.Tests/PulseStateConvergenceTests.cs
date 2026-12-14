@@ -85,7 +85,8 @@ public sealed class PulseStateConvergenceTests(ITestOutputHelper output)
         return last == frames - 1 ? -1 : last + 1;
     }
 
-    [Theory]
+    [MeasureTheory("how long two start states of a twin take to agree (prints, no limit)")]
+    [Trait("Category", "Benchmark")]
     [MemberData(nameof(Twins))]
     public void H1_two_start_states_under_the_same_input(string type, string values)
     {
@@ -103,7 +104,8 @@ public sealed class PulseStateConvergenceTests(ITestOutputHelper output)
         output.WriteLine($"H1 {type} [{values}]: {verdict}; MemoryOf {memory * 1000.0 / Rate:0} ms");
     }
 
-    [Theory]
+    [MeasureTheory("how long two start states of a twin take to agree (prints, no limit)")]
+    [Trait("Category", "Benchmark")]
     [MemberData(nameof(Twins))]
     public void H1b_silence_brings_the_state_of_a_fresh_twin(string type, string values)
     {

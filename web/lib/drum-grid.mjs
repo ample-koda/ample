@@ -1,7 +1,7 @@
 // The one reading of a drum grid (plan note-tools NT11): the JavaScript twin of Ample.Language.DrumGrid (src/Ample.Language/DrumGrid.cs). The shared
 // table spec-tests/drum-grid/steps.json runs both. A grid of the older kind (one character per step: x X o . and 1 to 9) reads exactly as before; a step can add
 // a strength digit after x X o f (x7), a nudge (< << > >>), a chance (? or ?30%), _ per extra step of length; f is a flam, r2 to r32 a roll. @ample:drum-grid
-import { explicitKit, explicitMap } from './drum-kit-names.mjs';
+import { CURRENT_AMPLE, explicitKit, explicitMap } from './drum-kit-names.mjs';
 
 /** The most hits of a roll (the ratchet limit of the note pipelines, NotePipeline.MaxRatchet). */
 export const MAX_ROLL = 32;
@@ -13,7 +13,9 @@ export const ALLOWED = 'x, X, o, the digits 1 to 9, ., f (flam), r2 to r32 (roll
 const digit = (c) => c >= '0' && c <= '9';
 
 /** The AMPLE version this reader knows (AmpleVersions.Current). */
-export const CURRENT_VERSION = 2;
+export const CURRENT_VERSION = CURRENT_AMPLE;
+// a block with sections was written for ample 2 or later (AmpleVersions.SectionsSince): the steps of ample 1 never reach it
+export const SECTIONS_SINCE = 2;
 /** The first AMPLE version in which a digit right after x X o f is the strength of that step (DrumGrid.StrengthSince); before it, x7 is two steps. */
 export const STRENGTH_SINCE = 2;
 
@@ -155,7 +157,7 @@ export const songFloatTakes = (project) => (project?.floatTakes ?? project?.Floa
  * the current version; the steps of ample 1 never apply to it. A block written in a module or component file follows that file's own version (ampleVersion).
  * node is a graph node ({ tpl, hasSections, ampleVersion }).
  */
-export const blockVersion = (node, version) => (node?.hasSections && node.tpl !== 'trim' ? CURRENT_VERSION : node?.ampleVersion ?? version);
+export const blockVersion = (node, version) => (node?.hasSections && node.tpl !== 'trim' ? Math.max(SECTIONS_SINCE, node?.ampleVersion ?? version) : node?.ampleVersion ?? version);
 
 /**
  * The parameters of a drums block as the build reads them (AmpleVersions.ForBuild): before ample 2 the grids of pattern and patterns are carried to ample 2,

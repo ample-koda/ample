@@ -83,8 +83,7 @@ public sealed class MdaPianoCorpusTests
 
     private static string FindRoot()
     {
-        string? root = AppContext.BaseDirectory;
-        while (root is not null && !Directory.Exists(Path.Combine(root, "spec-tests"))) root = Path.GetDirectoryName(root);
+        string? root = global::Ample.Testing.RepoRoot.FolderOrNull;
         return root ?? throw new DirectoryNotFoundException("spec-tests");
     }
 }

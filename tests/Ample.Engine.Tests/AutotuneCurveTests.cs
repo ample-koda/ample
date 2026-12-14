@@ -69,8 +69,7 @@ public sealed class AutotuneCurveTests
         Autotune.Track track = FlatTrack();
         double[] curve = [.. Enumerable.Range(0, track.Midi.Length).Select(f => f < 100 ? 0.0 : f < 250 ? 0.6 : 0.2 + (0.8 * (f - 250) / 150.0))];
         double[] c = Autotune.Corrections(track, new Autotune.Settings(CMajor, 20, 1, 0.3, 1) { AmountCurve = curve }, [], []);
-        string? root = AppContext.BaseDirectory;
-        while (root is not null && !Directory.Exists(Path.Combine(root, "spec-tests"))) root = Path.GetDirectoryName(root);
+        string? root = global::Ample.Testing.RepoRoot.FolderOrNull;
         string file = Path.Combine(root ?? throw new DirectoryNotFoundException("spec-tests"), "spec-tests", "curves", "autotune.json");
         if (Environment.GetEnvironmentVariable("AMPLE_WRITE_CORPUS") == "1")
         {

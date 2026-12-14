@@ -45,7 +45,7 @@ public static class PackInstall
                 continue;
             }
 
-            string partial = target + ".part";
+            string partial = Ample.Audio.IO.AtomicFile.ReserveTemp(target);   // a random name made exclusively (issue #2546), not a fixed "<file>.part"
             try
             {
                 string address = (baseUrl ?? BaseUrl) + name;

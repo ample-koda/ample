@@ -46,9 +46,16 @@ public static class KodaExplain
     /// <param name="kind">The Fuse state of the block, or null.</param>
     /// <param name="why">Why the chain stops at its source (<c>FusePlan.Why</c>), or empty.</param>
     /// <param name="lookAheadMs">The look-ahead of the chain in milliseconds.</param>
+    /// <param name="measures">The block whose take this block measures before it plays at its level (a normalize in Pulse), or null.</param>
     /// <returns>The sentence.</returns>
-    public static string FuseSentence(FuseKind? kind, string why, double lookAheadMs)
+    public static string FuseSentence(FuseKind? kind, string why, double lookAheadMs, string? measures = null)
     {
+        if (kind == FuseKind.Rendering && measures is { Length: > 0 })
+        {
+            return $"Fuse: this block measures its input first (the take of {measures}, built in the background); it plays at 0 dB until then and moves to the measured "
+                + "level on a bar line.";
+        }
+
         if (kind is null) return string.Empty;
         string ahead = lookAheadMs > 0 ? $" The live chain looks {lookAheadMs:0} ms ahead." : string.Empty;
         if (kind == FuseKind.Realtime) return "Fuse: this block runs live while you listen, so a changed value is heard at once." + ahead;

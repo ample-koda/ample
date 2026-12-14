@@ -15,6 +15,7 @@ import { triangleWave, phaserWave, filterWave, tremoloWave, autopanWave, fillWav
 import { syncedPeriod } from '../../../lib/clientside-tremolo.mjs';
 import { curvePerSample } from '../../../lib/curve-reader.mjs';
 import { BUILD_RATE, buildImpulseScale } from '../../../lib/clientside-convolution.mjs';
+import { LEGACY_OVERSAMPLE, OVERSAMPLE_LATENCY, legacyOversample } from '../../../lib/distortion-core.mjs';
 
 const effectTypes = new Set(['eq', 'peq', 'filter', 'compressor', 'duck', 'distortion', 'delay', 'reverb', 'volume', 'chorus', 'tremolo']);   // the offline approximate render (effectGraph); the live graph below knows more types
 const FILTER_CYCLES = { '1/1': 1, '1/2': 2, '1/4': 4, '1/8': 8, '1/16': 16, '1/32': 32, '1/4t': 6, '1/8t': 12, '1/16t': 24 };   // oscillator cycles per bar of the filter LFO (as clientside-filter.mjs)
@@ -44,7 +45,7 @@ const peqBand = (params, n) => {
 // AudioWorklet blocks (the exact reverb): the module is loaded once per audio context; a graph built before it is ready falls back to the Web Audio nodes.
 const worklets = new WeakMap();
 const WORKLET_NAMES = ['reverb', 'freeverb', 'kcybercity', 'alien', 'dynamics', 'distortion', 'lufs', 'bitcrusher', 'filter-pair', 'fx', 'basskit', 'orbitkick', 'nectar',
-  'galactic', 'mda-leslie', 'mda-loudness', 'tape', 'ensemble', 'talkbox'];
+  'galactic', 'mda-leslie', 'mda-loudness', 'mda-subsynth', 'tape', 'ensemble', 'talkbox'];
 const WORKLET_MODULES = WORKLET_NAMES.map((name) => `/lib/${name}-worklet.mjs`);
 /** Loads the worklets of the live effects into an audio context (resolves true when they are ready; callers await it before building a chain). */
 export function prepareWorklets(context) {
@@ -99,7 +100,8 @@ function lfoNode(context, clock) {
 export const delaySeconds = (params, rate, tempo) => (syncSamples(params, rate, tempo) || Math.max(1, Math.trunc(clamp(serverDb(params.time, 250), 1, 2000) * rate / 1000))) / rate;
 
 // Persistent nodes: changing a knob never replaces or restarts the playing sample. `clock` ({ position(), loop(), tracked }) lets the LFOs follow the loop of the chain (see lfoNode).
-export function liveEffectGraph(context, source, output, type, initial, tempo, impulse, clock = null) {
+// `version`: the version the block is read as (blockVersion of drum-grid.mjs); a distortion without an oversample line follows it (legacyOversample).
+export function liveEffectGraph(context, source, output, type, initial, tempo, impulse, clock = null, version = undefined) {
   const nodes = [], node = (value) => { nodes.push(value); return value; };
   const dry = node(context.createGain()), wet = node(context.createGain()), input = node(context.createGain());
   source.connect(dry).connect(output); source.connect(input); wet.connect(output);
@@ -401,10 +403,17 @@ export function liveEffectGraph(context, source, output, type, initial, tempo, i
       set(wet.gain, clamp(number(params, 'mix', 100), 0, 100) / 100);
     };
   } else if (type === 'distortion' && workletReady(context)) {
-    // the exact distortion: the core of the offline render (distortion-core.mjs), four-point mean and mix inside, so no oversampler latency shifts the wet path
-    const stage = node(new AudioWorkletNode(context, 'ample-distortion', { numberOfInputs: 1, numberOfOutputs: 1, outputChannelCount: [2], channelCount: 2, channelCountMode: 'explicit', processorOptions: { params: initial } }));
+    // the exact distortion: the core of the offline render (distortion-core.mjs), shaping and mix inside, so the dry and wet paths stay together;
+    // the 4x shaping of ample 3 makes the whole block 24 frames late (declared as latency, as the limiter's look-ahead)
+    // the oversample word is resolved here (the block's word, else its version) and sent written; the latency follows a switch (the core starts fresh)
+    const resolved = (params) => ({ ...params, oversample: legacyOversample(params.oversample, version) ? LEGACY_OVERSAMPLE : '4x' });
+    const latencyOf = (params) => (params.enabled !== 'off' && !legacyOversample(params.oversample, version) ? OVERSAMPLE_LATENCY / context.sampleRate : 0);
+    const stage = node(new AudioWorkletNode(context, 'ample-distortion', {
+      numberOfInputs: 1, numberOfOutputs: 1, outputChannelCount: [2], channelCount: 2, channelCountMode: 'explicit', processorOptions: { params: resolved(initial) },
+    }));
     input.connect(stage).connect(wet);
-    updateEffect = (params) => stage.port.postMessage({ params });
+    latency = latencyOf(initial);
+    updateEffect = (params) => { latency = latencyOf(params); stage.port.postMessage({ params: resolved(params) }); };
   } else if (type === 'distortion') {
     const shaper = node(context.createWaveShaper()), tone = node(context.createBiquadFilter()), level = node(context.createGain());
     shaper.oversample = '4x'; tone.type = 'lowpass'; input.connect(shaper).connect(tone).connect(level).connect(wet);
@@ -602,6 +611,12 @@ export function liveEffectGraph(context, source, output, type, initial, tempo, i
     // the mda Loudness of the build (mda-loudness-core.mjs) in an AudioWorklet: a turned knob keeps the filter memories; without the worklet it passes the sound
     const options = { numberOfInputs: 1, numberOfOutputs: 1, outputChannelCount: [2], channelCount: 2, channelCountMode: 'explicit', processorOptions: { params: initial } };
     const stage = node(new AudioWorkletNode(context, 'ample-mda-loudness', options));
+    input.connect(stage).connect(wet);
+    updateEffect = (params) => stage.port.postMessage({ params });
+  } else if (type === 'mda-subsynth' && workletReady(context)) {
+    // the mda SubSynth of the build (mda-subsynth-core.mjs) in an AudioWorklet: a turned knob keeps the filter memories; without the worklet it passes the sound
+    const options = { numberOfInputs: 1, numberOfOutputs: 1, outputChannelCount: [2], channelCount: 2, channelCountMode: 'explicit', processorOptions: { params: initial } };
+    const stage = node(new AudioWorkletNode(context, 'ample-mda-subsynth', options));
     input.connect(stage).connect(wet);
     updateEffect = (params) => stage.port.postMessage({ params });
   } else { input.connect(wet); updateEffect = () => {}; }

@@ -33,7 +33,7 @@ public sealed class MigrationShapesRenderTests
         BuildReport played = await rig.Engine.BuildAsync(EngineRig.Parse(old.Replace("\r\n", "\n", StringComparison.Ordinal)));
         Assert.All(played.Blocks, b => Assert.Contains(b.Status, Built));
         string migrated = AmpleMigration.Plan(old, EngineRig.Spec).Text;
-        Assert.StartsWith("composition \"c\" { ample 2", migrated, StringComparison.Ordinal);
+        Assert.StartsWith($"composition \"c\" {{ {AmpleVersions.Stated}", migrated, StringComparison.Ordinal);
         BuildReport after = await rig.Engine.BuildAsync(EngineRig.Parse(migrated));
         Assert.All(after.Blocks, b => Assert.Contains(b.Status, Built));
         Assert.True(rig.MasterSha(played) == rig.MasterSha(after), shape);

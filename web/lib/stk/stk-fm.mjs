@@ -272,7 +272,8 @@ export class PercFlut extends Fm {
     this.twozero.gain = 0.0;
     this.modDepth = 0.005;
   }
-  setFrequency(frequency) { this.baseFrequency = frequency; }
+  // exact: the carrier runs at 1.5 times the base, so the base is the note / 1.5 (PhysicalTuning); STK plays a fifth up
+  setFrequency(frequency) { this.baseFrequency = this.exact ? frequency / 1.5 : frequency; }
   noteOn(frequency, amplitude) {
     this.opGains[0] = amplitude * FM_GAINS[99] * 0.5;
     this.opGains[1] = amplitude * FM_GAINS[71] * 0.5;

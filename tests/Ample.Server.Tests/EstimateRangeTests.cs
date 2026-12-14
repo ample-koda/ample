@@ -10,8 +10,7 @@ public sealed class EstimateRangeTests
     [Fact]
     public async Task A_range_build_is_estimated_as_the_whole_song_because_every_block_is_made_over_the_whole_song()
     {
-        string? ampleRoot = AppContext.BaseDirectory;
-        while (ampleRoot is not null && !File.Exists(Path.Combine(ampleRoot, "global.json"))) ampleRoot = Path.GetDirectoryName(ampleRoot);
+        string? ampleRoot = global::Ample.Testing.RepoRoot.Folder;
         string root = ampleRoot ?? throw new InvalidOperationException("AMPLE root not found.");
         string folder = Path.Combine(Path.GetTempPath(), "ample-estimate-range-" + Guid.NewGuid().ToString("N"));
         string library = folder + "-library";

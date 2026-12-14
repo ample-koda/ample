@@ -1,5 +1,7 @@
 using System.Globalization;
+using System.Text;
 using System.Text.Json.Nodes;
+using Ample.Language;
 
 namespace Ample.Audio.Engine;
 
@@ -27,7 +29,95 @@ public static class DelayLlama
     /// <summary>The settings of one Delay Llama (percent values 0..1, times in ms).</summary>
     public sealed record Settings(double Vowel = 0.5, double Voice = 0.5, double Mouth = 0.6, double GlideMs = 60, double Vibrato = 0.3, double VibratoHz = 5.5,
         double Breath = 0.5, int Unison = 1, double DetuneCents = 12, double Spread = 0.6, double AttackMs = 20, double DecayMs = 200, double Sustain = 0.85,
-        double ReleaseMs = 180, double GainDb = -6, double Echo = 0, double Leveler = 0.5);
+        double ReleaseMs = 180, double GainDb = -6, double Echo = 0, double Leveler = 0.5)
+    {
+        /// <summary>Gets a value indicating whether the output passes the soft knee of ample 1 and 2 (limit ample-legacy-v0.2.2) instead of the clean limit of ample 3.</summary>
+        public bool Knee { get; init; }
+    }
+
+    /// <summary>What a render tells about its output: the highest peak that reached the knee of ample 2 (0 when none did or the limit is clean).</summary>
+    public sealed class Report
+    {
+        /// <summary>Gets or sets the highest peak, before the knee, of a render with the knee.</summary>
+        public double KneePeak { get; set; }
+
+        /// <summary>Gets how much the knee took off that peak, in dB (0 when no peak reached it).</summary>
+        public double KneeBendDb => KneePeak <= OutputStage.KneeStart ? 0 : 20 * EngineMath.Log(KneePeak / OutputStage.Soft(KneePeak)) / EngineMath.LogOf10;
+    }
+
+    /// <summary>
+    /// The end of the voice, after the leveler: with <see cref="Settings.Knee"/> the soft knee of ample 1 and 2 (linear to 0.8, then tanh to 1), which bends every
+    /// peak above -1.9 dBFS; without it (ample 3, limit clean) a peak limit that turns both sides down at once when a peak would pass -0.5 dBFS: at once on the
+    /// peak, held 50 ms (longer than a pitch period, so the gain does not move with the waveform), then back up over 400 ms. Below the ceiling it changes nothing.
+    /// One per render or stream; the same steps in LlamaStream (Pulse) and both web twins.
+    /// </summary>
+    public struct OutputStage
+    {
+        /// <summary>Where the knee of ample 2 starts (-1.94 dBFS).</summary>
+        public const double KneeStart = 0.8;
+
+        /// <summary>The highest output of the clean limit: -0.5 dBFS (10^(-0.5/20)).</summary>
+        public const double Ceiling = 0.944060876285923;
+
+        private readonly bool knee;
+        private readonly double release;
+        private readonly int holdFrames;
+        private double envelope;
+        private int holding;
+
+        /// <summary>Initializes a new instance of the <see cref="OutputStage"/> struct.</summary>
+        /// <param name="knee">The knee of ample 2 instead of the clean limit.</param>
+        /// <param name="rate">The sample rate.</param>
+        public OutputStage(bool knee, int rate)
+        {
+            this.knee = knee;
+            release = 1 - EngineMath.Exp(-1 / (rate * 0.4));
+            holdFrames = Math.Max(1, (int)(rate * 0.05));
+        }
+
+        /// <summary>Gets the highest peak that reached the knee so far (before it).</summary>
+        public double KneePeak { get; private set; }
+
+        /// <summary>The soft knee of ample 1 and 2: linear below 0.8, then 0.8 + 0.2 tanh((x - 0.8) / 0.2).</summary>
+        /// <param name="x">A sample.</param>
+        public static double Soft(double x) => Math.Abs(x) < KneeStart ? x : Math.Sign(x) * (KneeStart + (0.2 * EngineMath.Tanh((Math.Abs(x) - KneeStart) / 0.2)));
+
+        /// <summary>One frame.</summary>
+        /// <param name="l">The left sample.</param>
+        /// <param name="r">The right sample.</param>
+        public (double Left, double Right) Next(double l, double r)
+        {
+            double peak = Math.Max(Math.Abs(l), Math.Abs(r));
+            if (knee)
+            {
+                if (peak >= KneeStart && peak > KneePeak) KneePeak = peak;
+                return (Soft(l), Soft(r));
+            }
+
+            if (peak >= envelope)
+            {
+                envelope = peak;
+                holding = holdFrames;
+            }
+            else if (holding > 0)
+            {
+                holding--;
+            }
+            else
+            {
+                envelope += release * (peak - envelope);
+            }
+
+            double g = envelope > Ceiling ? Ceiling / envelope : 1;
+            return (l * g, r * g);
+        }
+
+        /// <summary>The state, for a stream that saves and restores it.</summary>
+        internal readonly (double Envelope, int Holding, double KneePeak) State => (envelope, holding, KneePeak);
+
+        /// <summary>Puts a saved state back.</summary>
+        internal void Restore((double Envelope, int Holding, double KneePeak) state) => (envelope, holding, KneePeak) = state;
+    }
 
     /// <summary>
     /// Curves per sample for the number parameters (units as in <see cref="Settings"/>: percent values 0..1, times in ms, gain in dB), or null for the setting.
@@ -98,7 +188,7 @@ public static class DelayLlama
     /// <paramref name="bend"/> is a pitch bend in semitones per sample (or null). Returns left and right (equal for one voice without echo).
     /// </summary>
     public static (double[] Left, double[] Right) Render(IReadOnlyList<Note> notes, Settings s, int rate, int length, ulong seed, double[]? vowel = null, double[]? voice = null,
-        double[]? mouth = null, double[]? bend = null, Curves? curves = null, CancellationToken cancellationToken = default)
+        double[]? mouth = null, double[]? bend = null, Curves? curves = null, Report? report = null, CancellationToken cancellationToken = default)
     {
         double[] left = new double[length], right = new double[length];
         int voices = Math.Clamp(s.Unison, 1, 7);
@@ -134,6 +224,7 @@ public static class DelayLlama
         double[]? gainCurve = curves?.GainDb, levelerCurve = curves?.Leveler;
         // the leveler: what gets louder than about -10 dBFS is pulled back, slowly (it follows the loudness over 10 ms up and 250 ms down), so a low note, an open mouth
         // or three llamas in unison do not jump out; it only turns down, never up. leveler 0 is off, 1 holds everything to that level.
+        OutputStage stage = new(s.Knee, rate);
         double envelope = 0, attackCoefficient = 1 - EngineMath.Exp(-1 / (rate * 0.01)), releaseCoefficient = 1 - EngineMath.Exp(-1 / (rate * 0.25)), level = Math.Clamp(s.Leveler, 0, 1);
         for (int i = 0; i < length; i++)
         {
@@ -151,14 +242,13 @@ public static class DelayLlama
             envelope += (peak > envelope ? attackCoefficient : releaseCoefficient) * (peak - envelope);
             double turn = envelope > 0.3 ? 0.3 / envelope : 1;
             double g = 1 - (level * (1 - turn));
-            left[i] = Soft(l * g);
-            right[i] = Soft(r * g);
+            (left[i], right[i]) = stage.Next(l * g, r * g);
         }
 
+        if (report is not null) report.KneePeak = stage.KneePeak;
         return (left, right);
     }
 
-    // a gentle limit near full scale, so a loud unison never clips hard
     /// <summary>A damped sine sin(w n + p) e^(-d n) as a rotating complex number: Start uses the exact functions once, Step multiplies by one rotation.</summary>
     private struct Damped
     {
@@ -182,8 +272,6 @@ public static class DelayLlama
             re = nextRe;
         }
     }
-
-    private static double Soft(double x) => Math.Abs(x) < 0.8 ? x : Math.Sign(x) * (0.8 + (0.2 * EngineMath.Tanh((Math.Abs(x) - 0.8) / 0.2)));
 
     // the classic stereo echo: two taps (about 310 and 398 ms), each feeding back into itself, added to the dry sound
     private static void Echo(double[] left, double[] right, int rate, double amount, double[]? amountCurve = null)
@@ -480,7 +568,7 @@ internal sealed class DelayLlamaRenderer : IBlockRenderer
 
     public string Id => "builtin.delay-llama";
 
-    public string Version => "5";   // 2: the vowels follow the axis a e i o u; 3: the leveler; 4: EngineMath (the same bits on every machine)
+    public string Version => "6";   // 2: the vowels follow the axis a e i o u; 3: the leveler; 4: EngineMath (the same bits on every machine); 6: limit clean (ample 3)
 
     public string Determinism => "machine-exact";
 
@@ -498,7 +586,8 @@ internal sealed class DelayLlamaRenderer : IBlockRenderer
         (double vowel, double[]? vowelCurve) = DelayLlama.Shape(Text("vowel"), defaults.Vowel, r, length, vowel: true);
         (double voice, double[]? voiceCurve) = DelayLlama.Shape(Text("voice"), defaults.Voice, r, length);
         (double mouth, double[]? mouthCurve) = DelayLlama.Shape(Text("mouth"), defaults.Mouth, r, length);
-        settings = settings with { Vowel = vowel, Voice = voice, Mouth = mouth };
+        // limit: the block's own line, else its version (LlamaLimit: never through Text, whose template default is the ample 3 word)
+        settings = settings with { Vowel = vowel, Voice = voice, Mouth = mouth, Knee = LlamaLimit.IsLegacy(r.Block, r.AmpleVersion) };
         // a curve on a number parameter (auto, lfo or env), one reader for all of them
         double[]? Follow(string name, double min, double max, double scale = 1)
         {
@@ -525,10 +614,28 @@ internal sealed class DelayLlamaRenderer : IBlockRenderer
         byte[]? notes = r.Inputs.GetValueOrDefault("notes");
         // the bend of the notes (the curve of the clip, the bend of a note) is sung by the voice itself, so the vowels stay where they are
         double[]? bend = notes is null ? null : PitchBend.Curve(notes, r.FirstBar, r.SamplesPerBar, r.SampleRate, length, r.BeatsPerBarDecimal);
-        (double[] left, double[] right) = DelayLlama.Render(DelayLlama.NotesOf(notes, r), settings, r.SampleRate, length, r.Seed, vowelCurve, voiceCurve, mouthCurve, bend, curves, cancellationToken);
+        DelayLlama.Report report = new();
+        (double[] left, double[] right) = DelayLlama.Render(DelayLlama.NotesOf(notes, r), settings, r.SampleRate, length, r.Seed, vowelCurve, voiceCurve, mouthCurve, bend, curves,
+            report, cancellationToken);
         short[] l = [.. left.Select(v => (short)Math.Clamp(Math.Round(v * 32767), short.MinValue, short.MaxValue))];
         short[] rr = [.. right.Select(v => (short)Math.Clamp(Math.Round(v * 32767), short.MinValue, short.MaxValue))];
         bool stereo = settings.Unison > 1 || settings.Echo > 0 || curves.Stereo;
-        return ValueTask.FromResult<IReadOnlyList<RenderOutput>>([new RenderOutput("audio", stereo ? StereoWav.Encode(new StereoBuffer(l, rr), r.SampleRate) : Wav.Encode(l, r.SampleRate, cancellationToken))]);
+        RenderOutput audio = new("audio", stereo ? StereoWav.Encode(new StereoBuffer(l, rr), r.SampleRate) : Wav.Encode(l, r.SampleRate, cancellationToken));
+        string? warning = KneeWarning(r, report);
+        return ValueTask.FromResult<IReadOnlyList<RenderOutput>>(warning is null ? [audio] : [audio, new RenderOutput("warnings", Encoding.UTF8.GetBytes(warning))]);
+    }
+
+    /// <summary>The take of 1 dB that AMP5942 starts at: the knee bends a peak that far only when it is well past 0 dBFS (about +1 dBFS before the knee).</summary>
+    internal const double KneeWarningDb = 1;
+
+    /// <summary>AMP5942 for a block of an older song whose peaks the knee of ample 2 bent by more than <see cref="KneeWarningDb"/>; null otherwise.</summary>
+    internal static string? KneeWarning(RenderRequest r, DelayLlama.Report report)
+    {
+        // a song of ample 3 that writes the old word asks for it: no warning. A block of a module or component file is carried to the current version
+        // (ForBuild), so it gets none either: its file states its version and the song cannot change the block (spec/diagnostics.json AMP5942)
+        if (report.KneeBendDb <= KneeWarningDb || AmpleVersions.OfBlock(r.Block, r.AmpleVersion) >= LlamaLimit.CleanSince) return null;
+        string bend = report.KneeBendDb.ToString("0.0", CultureInfo.InvariantCulture);
+        return $"AMP5942: delay-llama \"{r.Block.Name}\": the knee of ample {AmpleVersions.OfBlock(r.Block, r.AmpleVersion)} took {bend} dB off its loudest peak, heard as distortion. "
+            + $"Migrate the song (ample migrate) and set limit {LlamaLimit.Clean}, or lower the gain.";
     }
 }

@@ -122,6 +122,7 @@ internal sealed class LlamaStream : ISeekableInstrument, IWindowedInstrument
     private readonly int[] owners = new int[Chunk];
     private readonly double attackCoefficient, releaseCoefficient;
     private double gain, level, envelope;
+    private DelayLlama.OutputStage stage;
 
     private LlamaStream(RenderRequest request, byte[]? notesBytes, DelayLlama.Settings settings, Curves curves, LlamaCurve? vowelCurve, LlamaCurve? voiceCurve,
         LlamaCurve? mouthCurve, int length, bool silent)
@@ -244,7 +245,8 @@ internal sealed class LlamaStream : ISeekableInstrument, IWindowedInstrument
             (double vowel, _) = DelayLlama.Shape(Text("vowel"), defaults.Vowel, request, 0, vowel: true);
             (double voice, _) = DelayLlama.Shape(Text("voice"), defaults.Voice, request, 0);
             (double mouth, _) = DelayLlama.Shape(Text("mouth"), defaults.Mouth, request, 0);
-            settings = settings with { Vowel = vowel, Voice = voice, Mouth = mouth };
+            // limit: the block's own line, else its version (LlamaLimit, as DelayLlamaRenderer)
+            settings = settings with { Vowel = vowel, Voice = voice, Mouth = mouth, Knee = LlamaLimit.IsLegacy(block, request.AmpleVersion) };
             Curves curves = new()
             {
                 Vibrato = LlamaCurve.Follow(Text("vibrato"), request, 0, 100, 0.01),
@@ -311,6 +313,7 @@ internal sealed class LlamaStream : ISeekableInstrument, IWindowedInstrument
         Array.Clear(lineLeft);
         Array.Clear(lineRight);
         envelope = 0;
+        stage = new DelayLlama.OutputStage(settings.Knee, rate);
         gain = EngineMath.Pow(10, Math.Clamp(settings.GainDb, -48, 12) / 20);
         level = Math.Clamp(settings.Leveler, 0, 1);
         Position = 0;
@@ -396,10 +399,8 @@ internal sealed class LlamaStream : ISeekableInstrument, IWindowedInstrument
         envelope += (peak > envelope ? attackCoefficient : releaseCoefficient) * (peak - envelope);
         double turn = envelope > 0.3 ? 0.3 / envelope : 1;
         double g = 1 - (level * (1 - turn));
-        return (Soft(l * g), Soft(r * g));
+        return stage.Next(l * g, r * g);
     }
-
-    private static double Soft(double x) => Math.Abs(x) < 0.8 ? x : Math.Sign(x) * (0.8 + (0.2 * EngineMath.Tanh((Math.Abs(x) - 0.8) / 0.2)));
 
     /// <inheritdoc/>
     public long[] SaveState()
@@ -411,6 +412,10 @@ internal sealed class LlamaStream : ISeekableInstrument, IWindowedInstrument
         state.Add(BitConverter.DoubleToInt64Bits(envelope));
         state.Add(BitConverter.DoubleToInt64Bits(gain));
         state.Add(BitConverter.DoubleToInt64Bits(level));
+        (double stageEnvelope, int stageHolding, double kneePeak) = stage.State;
+        state.Add(BitConverter.DoubleToInt64Bits(stageEnvelope));
+        state.Add(stageHolding);
+        state.Add(BitConverter.DoubleToInt64Bits(kneePeak));
         return [.. state];
     }
 
@@ -430,6 +435,9 @@ internal sealed class LlamaStream : ISeekableInstrument, IWindowedInstrument
         envelope = BitConverter.Int64BitsToDouble(values[at++]);
         gain = BitConverter.Int64BitsToDouble(values[at++]);
         level = BitConverter.Int64BitsToDouble(values[at++]);
+        double savedEnvelope = BitConverter.Int64BitsToDouble(values[at++]);
+        int savedHolding = (int)values[at++];
+        stage.Restore((savedEnvelope, savedHolding, BitConverter.Int64BitsToDouble(values[at++])));
     }
 
     /// <inheritdoc/>
@@ -439,6 +447,8 @@ internal sealed class LlamaStream : ISeekableInstrument, IWindowedInstrument
         // a curve is read at its place in the song, so the same notes at another bar are another sound
         Func<string, string> text = name => request.Block.Parameters.FirstOrDefault(p => p.Name == name)?.Value ?? string.Empty;
         if (ParameterNames.Any(n => Automation.Is(text(n).Trim().Trim('"')))) sb.Append("bar=").Append(bar).Append(';');
+        // the limit can follow the song's version and not a line of the block: a window made with the knee of ample 2 is not one of the clean limit
+        if (!settings.Knee) sb.Append("clean;");
         foreach (DelayLlama.Note n in notes)
         {
             if (Math.Max(0, n.Start) >= to || n.Start + n.Length <= from) continue;

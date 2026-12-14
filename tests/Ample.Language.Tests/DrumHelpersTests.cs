@@ -7,9 +7,7 @@ public sealed class DrumHelpersTests
 {
     private static string Root()
     {
-        string? dir = AppContext.BaseDirectory;
-        while (dir is not null && !File.Exists(Path.Combine(dir, "Ample.sln"))) dir = Path.GetDirectoryName(dir);
-        return dir ?? throw new InvalidOperationException("no Ample.sln");
+        return global::Ample.Testing.RepoRoot.Folder;
     }
 
     private static JsonDocument ReadCorpus() => JsonDocument.Parse(File.ReadAllText(Path.Combine(Root(), "spec-tests", "drum-helpers", "cases.json")));

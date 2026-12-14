@@ -1,3 +1,4 @@
+ample 1
 /** Four drum groups in, one drum bus out: a level for each group, glue compression, a little drive. */
 #[DisplayName("Drum bus")]
 #[Category("Trance")]

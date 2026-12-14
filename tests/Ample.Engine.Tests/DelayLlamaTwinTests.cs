@@ -18,6 +18,9 @@ public sealed class DelayLlamaTwinTests
         ("plain", new DelayLlama.Settings(GainDb: -6), null),
         ("gain-curve", new DelayLlama.Settings(GainDb: -6), new DelayLlama.Curves { GainDb = Ramp(-40, -6) }),
         ("breath-curve", new DelayLlama.Settings(GainDb: -6, Breath: 0), new DelayLlama.Curves { Breath = Ramp(0, 1) }),
+        // loud (about +10 dBFS before the end of the voice): the clean limit of ample 3 and the knee of ample 1 and 2
+        ("loud-clean", new DelayLlama.Settings(GainDb: 6, Mouth: 1, Leveler: 0), null),
+        ("loud-knee", new DelayLlama.Settings(GainDb: 6, Mouth: 1, Leveler: 0) { Knee = true }, null),
     ];
 
     private static double[] Levels(double[] x)
@@ -36,8 +39,7 @@ public sealed class DelayLlamaTwinTests
     [Fact]
     public void The_corpus_is_the_level_of_the_engine()
     {
-        string? dir = AppContext.BaseDirectory;
-        while (dir is not null && !Directory.Exists(Path.Combine(dir, "spec-tests"))) dir = Path.GetDirectoryName(dir);
+        string? dir = global::Ample.Testing.RepoRoot.FolderOrNull;
         string path = Path.Combine(dir!, "spec-tests", "curves", "delay-llama-twin.json");
         IReadOnlyList<DelayLlama.Note> notes = [new DelayLlama.Note(0, Length, 57, 100)];
         Dictionary<string, double[]> made = [];
@@ -55,6 +57,7 @@ public sealed class DelayLlamaTwinTests
         Dictionary<string, double[]> stored = JsonSerializer.Deserialize<JsonElement>(File.ReadAllText(path)).GetProperty("levels")
             .EnumerateObject().ToDictionary(p => p.Name, p => p.Value.EnumerateArray().Select(v => v.GetDouble()).ToArray());
         foreach ((string name, double[] levels) in made) Assert.Equal(stored[name], levels);
+        Assert.NotEqual(made["loud-knee"], made["loud-clean"]);
         Assert.True(made["gain-curve"][1] < made["plain"][1] - 20, made["gain-curve"][1].ToString(CultureInfo.InvariantCulture));
     }
 }

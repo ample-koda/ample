@@ -118,7 +118,7 @@ public sealed partial class TimelineView
         }
 
         dc.Pop();
-        if (rulerFocused && IsKeyboardFocused && keyboardUsed)
+        if (rulerFocused && ShotFocus.Shows(this) && keyboardUsed)
         {
             dc.DrawRectangle(null, FocusPen, new Rect(HeaderWidth + 1, SectionHeight + 1, Math.Max(0, areaWidth - 2), RulerHeight - SectionHeight - 2));
         }

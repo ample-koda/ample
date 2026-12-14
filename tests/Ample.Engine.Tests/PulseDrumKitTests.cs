@@ -72,9 +72,10 @@ public sealed class PulseDrumKitTests(ITestOutputHelper output)
         Assert.Equal(keys[4], Key("  kit ample-legacy-v0.1.32\n", 1));
     }
 
-    private static readonly string VoiceSong = P.Header()
-        + "drum-voice pad {\n  voice kick {\n    preset 808-kick\n  }\n  voice snare {\n    preset 909-snare\n  }\n  voice hat {\n    preset 808-hat\n  }\n}\n"
-        + $"drums beat at 1 for {Bars} {{\n  kit synth:pad\n  pattern \"kick:x...x...x...x... snare:....x.......x... hat:x.x.x.x.x.x.x.x.\"\n}}\n";
+    // a lane that takes its sound from a synth block (played at a note) has no live twin: the twin cannot see the other block
+    private static readonly string VoiceSong = P.Header2()
+        + "synth bell at 1 for 1 {\n  wave sine\n}\n"
+        + $"drums beat at 1 for {Bars} {{\n  voice cowbell {{ source synth:bell  note C5  length 200 ms }}\n  pattern \"cowbell:x...x...x...x...\"\n}}\n";
 
     [Fact]
     public async Task A_drums_block_with_no_live_twin_plays_its_take_and_says_why()
@@ -95,7 +96,7 @@ public sealed class PulseDrumKitTests(ITestOutputHelper output)
         Assert.Equal(0, P.Differ(jump.Range("beat", a, a + P.Bar), take, a, a + P.Bar));
     }
 
-    private static string SectionSong(string preset) => P.Header()
+    private static string SectionSong(string preset) => P.Header2()
         + $"drums beat at 1 for {Bars} {{\n  voice kick {{ preset 808-kick  {preset} }}\n  pattern \"kick:x...x...x...x... hat:x.x.x.x.x.x.x.x.\"\n}}\n";
 
     private static string KeyOf(AmpleDocument doc, Dictionary<string, short[][]>? takes)
@@ -160,7 +161,7 @@ public sealed class PulseDrumKitTests(ITestOutputHelper output)
                 lock (told) told.Add(line);
                 output.WriteLine(line);
             });
-        lock (told) Assert.Contains(told, l => l.Contains("other plays from its take", StringComparison.Ordinal));
+        lock (told) Assert.DoesNotContain(told, l => l.Contains("other plays from its take", StringComparison.Ordinal));   // kit synth:pad has a twin now
         long place = 3L * P.Bar, got = 0;
         session.Input.Seek(place);
         short[] left = new short[512], right = new short[512];
@@ -190,9 +191,9 @@ public sealed class PulseDrumKitTests(ITestOutputHelper output)
     public async Task A_block_that_is_not_heard_from_the_master_gets_no_take()
     {
         string song = P.Header()
-            + "drum-voice pad {\n  voice kick {\n    preset 808-kick\n  }\n}\n"
-            + "drums heard at 1 for 4 {\n  kit synth:pad\n  pattern \"kick:x...x...\"\n}\n"
-            + "drums lost at 1 for 4 {\n  kit synth:pad\n  pattern \"kick:..x...x.\"\n}\n"
+            + "synth bell at 1 for 1 {\n  wave sine\n}\n"
+            + "drums heard at 1 for 4 {\n  voice kick { source synth:bell }\n  pattern \"kick:x...x...\"\n}\n"
+            + "drums lost at 1 for 4 {\n  voice kick { source synth:bell }\n  pattern \"kick:..x...x.\"\n}\n"
             + "master master {\n  from heard.audio -> audio\n}\n";
         using EngineRig rig = await EngineRig.CreateAsync();
         List<string> told = [];

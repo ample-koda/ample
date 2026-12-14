@@ -101,6 +101,11 @@ public sealed partial class PulseSegmentPlannerTests(ITestOutputHelper output)
 
     internal static string Header() => "composition \"plan\" { ample 1  tempo 120  master-seed 7 }\n";
 
+    /// <summary>The header of an ample 2 song (the version a new song has), with an optional meter written like <c>"  meter 3/4"</c>.</summary>
+    /// <param name="meter">The meter text, or empty for 4/4.</param>
+    /// <returns>The composition line.</returns>
+    internal static string Header2(string meter = "") => "composition \"plan\" { ample 2  tempo 120" + meter + "  master-seed 7 }\n";
+
     [Fact]
     public async Task Ranges_anywhere_in_the_song_come_out_as_Build_made_them_from_a_live_instrument_through_the_master()
     {

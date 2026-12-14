@@ -70,6 +70,11 @@ public sealed record Instrument(IReadOnlyList<Region> Regions)
     /// <summary>Gets a value indicating whether any region is pitched (named by note).</summary>
     public bool HasPitched => Regions.Any(r => r.Root >= 0);
 
+    /// <summary>The instrument with the root and the key range of every pitched region moved by some semitones (a set whose names are off the sound, <see cref="Ample.Language.SetTuning"/>).</summary>
+    /// <param name="semitones">The semitones to add to the notes.</param>
+    public Instrument WithRootShift(int semitones) => semitones == 0 ? this
+        : new Instrument([.. Regions.Select(g => g.Root < 0 ? g : g with { Root = g.Root + semitones, KeyLo = g.KeyLo + semitones, KeyHi = g.KeyHi + semitones })]);
+
     /// <summary>Gets a value indicating whether a voice (for example <c>kick</c>) has a region.</summary>
     public bool HasVoice(string name) => Regions.Any(r => r.Root < 0 && r.Name == name);
 

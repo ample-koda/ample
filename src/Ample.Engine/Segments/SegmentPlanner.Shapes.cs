@@ -85,12 +85,13 @@ internal sealed partial class SegmentPlanner
         foreach (FromLine f in block.Froms.Where(f => !f.Disabled))
         {
             int bars = BuildEngine.InputShift(doc, spec, block, f);
-            if (bars == 0) continue;
+            if (bars == 0 && Window(block) is null) continue;
             bool plain = f.Input == "in" && KeyOf(block) is null
                 && block.Type is not ("crossfade" or "vocoder" or "reverse" or "convolution" or "follow");
             if (!plain)
             {
-                string what = $"a placed {block.Type} whose input '{f.Input}' starts at another bar";
+                string what = Window(block) is null ? $"a placed {block.Type} whose input '{f.Input}' starts at another bar"
+                    : $"a {block.Type} with at/for after a mixer (it plays only its own bars from ample 3; its input '{f.Input}' is cut to them)";
                 throw new NotSupportedException($"{block.Name}: {what} is built, not live");
             }
             shift = -(long)bars * Bar;
@@ -99,11 +100,18 @@ internal sealed partial class SegmentPlanner
         return shift;
     }
 
+    // the window of an effect with at/for after a mixer, a bus or the master (EffectWindow, ample 3): Build makes it a placed effect on its own bars
+    private (int At, int Bars)? Window(BlockNode block) =>
+        StreamingInstruments.Types.Contains(block.Type) ? null : EffectWindow.Of(block, doc.Blocks, AmpleVersions.Of(doc));
+
+    // whether Build cuts the input of the effect to its own bars: it is placed at another bar than its input, or it has a window after an arranged sound
+    private bool Cropped(BlockNode block) => EffectShift(block) != 0 || Window(block) is not null;
+
     // the input of a shifted effect as Build gives it (BuildEngine.InputShift): cut at the effect's own end, silence from there;
     // `first` is the own frame of heard[.][0]
     private short[][] CutAtEnd(BlockNode block, short[][] heard, long first)
     {
-        if (EffectShift(block) == 0) return heard;
+        if (!Cropped(block)) return heard;
         long end = Length(block.Name), from = Math.Max(0, end - first);
         if (from >= heard[0].LongLength) return heard;
         // heard may be a memoised range of the input: never write into it

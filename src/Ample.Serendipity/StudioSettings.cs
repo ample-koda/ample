@@ -103,12 +103,10 @@ public sealed class StudioSettings
     public bool Save(string path)
     {
         ArgumentNullException.ThrowIfNull(path);
-        string temp = path + ".tmp";
         try
         {
             Directory.CreateDirectory(Path.GetDirectoryName(Path.GetFullPath(path))!);
-            File.WriteAllText(temp, JsonSerializer.Serialize(this, Json));
-            SafeFile.MoveOver(temp, path);   // a scanner may hold the new file for a moment
+            SafeFile.Replace(path, JsonSerializer.Serialize(this, Json));
             return true;
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)

@@ -175,8 +175,7 @@ public sealed class AnalysisService
         }
 
         Directory.CreateDirectory(folder);
-        File.WriteAllText(file + ".part", json);
-        File.Move(file + ".part", file, true);
+        Ample.Audio.IO.AtomicFile.ReplaceText(file, json);
         Link(take.TakeId, analyzer, key);
         return new AnalysisRecord(take.TakeId, analyzer.Id, analyzer.Version, key, json, false);
     }
@@ -211,8 +210,7 @@ public sealed class AnalysisService
         entries.Add(new IndexEntry(takeId, analyzer.Id, analyzer.Version, key));
         Directory.CreateDirectory(folder);
         string index = Path.Combine(folder, "index.json");
-        File.WriteAllText(index + ".part", JsonSerializer.Serialize(entries, Options) + "\n");
-        File.Move(index + ".part", index, true);
+        Ample.Audio.IO.AtomicFile.ReplaceText(index, JsonSerializer.Serialize(entries, Options) + "\n");
     }
 
     private sealed record IndexEntry(string TakeId, string Analyzer, string Version, string Key);

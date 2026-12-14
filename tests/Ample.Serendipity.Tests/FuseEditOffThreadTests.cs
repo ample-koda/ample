@@ -72,9 +72,7 @@ public sealed class FuseEditOffThreadTests(Xunit.Abstractions.ITestOutputHelper 
 
     private static string RepoRoot()
     {
-        string? dir = AppContext.BaseDirectory;
-        while (dir is not null && !Directory.Exists(Path.Combine(dir, "spec"))) dir = Path.GetDirectoryName(dir);
-        return dir ?? throw new DirectoryNotFoundException("spec");
+        return global::Ample.Testing.RepoRoot.Folder;
     }
 }
 
@@ -87,8 +85,7 @@ public sealed class BigSongFactAttribute : FactAttribute
     /// <summary>Initializes a new instance of the <see cref="BigSongFactAttribute"/> class.</summary>
     public BigSongFactAttribute()
     {
-        string? dir = AppContext.BaseDirectory;
-        while (dir is not null && !Directory.Exists(Path.Combine(dir, "spec"))) dir = Path.GetDirectoryName(dir);
+        string? dir = global::Ample.Testing.RepoRoot.FolderOrNull;
         if (dir is null || !File.Exists(Path.Combine(dir, Song))) Skip = "the big song is not in this copy of the sources";
     }
 }

@@ -14,9 +14,7 @@ public sealed class PerformanceBudgetTests
 {
     private static SpecData Spec()
     {
-        string? dir = AppContext.BaseDirectory;
-        while (dir is not null && !Directory.Exists(Path.Combine(dir, "spec"))) dir = Path.GetDirectoryName(dir);
-        return SpecRoot.At(dir ?? throw new DirectoryNotFoundException("spec")).LoadSpecData();
+        return SpecRoot.At(global::Ample.Testing.RepoRoot.Folder).LoadSpecData();
     }
 
     [Fact]

@@ -86,3 +86,43 @@ public static class CardFace
         return items;
     }
 }
+
+/// <summary>
+/// What a turned dial lets the live chain hear (F5.1): each new value while it turns (the same value again is nothing), and the written value again when the turn
+/// is given up (Esc, the mouse taken away). The chain itself limits how often a component instance is expanded (<c>FuseChainHost.PreviewInstance</c>, 24 a second).
+/// </summary>
+public sealed class DialAudition
+{
+    private string? start;
+    private string? heard;
+
+    /// <summary>A turn starts at the written value.</summary>
+    /// <param name="written">The value as the song writes it.</param>
+    public void Begin(string written)
+    {
+        start = written;
+        heard = written;
+    }
+
+    /// <summary>The dial moved to a value.</summary>
+    /// <param name="value">The value as it would be written.</param>
+    /// <returns>The value to hear, or null when nothing new is to be heard.</returns>
+    public string? Moved(string value)
+    {
+        if (start is null || value == heard) return null;
+        heard = value;
+        return value;
+    }
+
+    /// <summary>The turn is given up.</summary>
+    /// <returns>The written value to hear again, or null when the chain already hears it.</returns>
+    public string? Cancelled()
+    {
+        string? back = start is not null && heard != start ? start : null;
+        start = heard = null;
+        return back;
+    }
+
+    /// <summary>The dial is let go: its value is written (the chain takes it from the text).</summary>
+    public void Released() => start = heard = null;
+}

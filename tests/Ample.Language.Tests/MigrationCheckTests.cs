@@ -11,7 +11,7 @@ public sealed class MigrationCheckTests
     private static bool Offered(string old) =>
         Parser.Parse(old, Corpus.Spec).Diagnostics
             .SelectMany(d => (d.Fix is null ? Array.Empty<Fix>() : [d.Fix]).Concat(d.Alternatives ?? []))
-            .Any(f => f.Label == "Migrate to ample 2");
+            .Any(f => f.Label == $"Migrate to {AmpleVersions.Stated}");
 
     [Fact]
     public void A_migration_that_would_add_a_block_is_refused()
@@ -39,7 +39,7 @@ public sealed class MigrationCheckTests
     public void Quotes_and_a_renamed_default_are_no_difference(string body)
     {
         SongMigrationPlan plan = AmpleMigration.Plan(Head + body, Corpus.Spec);
-        Assert.Equal(2, Parser.Parse(plan.Text, Corpus.Spec).Project!.Ample);
+        Assert.Equal(AmpleVersions.Current, Parser.Parse(plan.Text, Corpus.Spec).Project!.Ample);
         Assert.True(Offered(Head + body));
     }
 }

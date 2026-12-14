@@ -115,60 +115,68 @@ public static class TxWriter
         head["packageFormat"] = AmpleTx.FormatVersion;
         head["kind"] = kind;
         head["entries"] = new JsonArray(prepared.Select(p => (JsonNode)EntryJson(p.Entry)).ToArray());
-        string temporary = outputPath + ".part";
+        string? temporary = null;   // a random name made exclusively next to the package (issue #2546): a link at a fixed "<file>.part" is never written through
         string result;
-        using (SHA256 hash = SHA256.Create())
+        try
         {
-            using (FileStream file = new(temporary, FileMode.Create, FileAccess.Write, FileShare.None, 1 << 20))
-            using (CryptoStream crypto = new(file, hash, CryptoStreamMode.Write, leaveOpen: true))
+            using (SHA256 hash = SHA256.Create())
             {
-                void Line(string text) { byte[] b = Utf8.GetBytes(text + "\n"); crypto.Write(b, 0, b.Length); }
-                Line($"#AMPLETX {AmpleTx.FormatVersion}");
-                Line("#kind " + kind);
-                Line("#manifest " + head.ToJsonString());
-                foreach ((TxSource source, TxEntry entry, byte[]? held) in prepared)
+                using (FileStream file = Ample.Audio.IO.AtomicFile.CreateTemp(outputPath, out temporary))
+                using (CryptoStream crypto = new(file, hash, CryptoStreamMode.Write, leaveOpen: true))
                 {
-                    Line("#entry " + EntryJson(entry).ToJsonString());
-                    if (entry.Encoding == "text")
+                    void Line(string text) { byte[] b = Utf8.GetBytes(text + "\n"); crypto.Write(b, 0, b.Length); }
+                    Line($"#AMPLETX {AmpleTx.FormatVersion}");
+                    Line("#kind " + kind);
+                    Line("#manifest " + head.ToJsonString());
+                    foreach ((TxSource source, TxEntry entry, byte[]? held) in prepared)
                     {
-                        string text = source.Text ?? Utf8.GetString(held!);
-                        string[] lines = text.Split('\n');
-                        int count = entry.TrailingNewline ? lines.Length - 1 : lines.Length;
-                        for (int i = 0; i < count; i++)
+                        Line("#entry " + EntryJson(entry).ToJsonString());
+                        if (entry.Encoding == "text")
                         {
-                            Line("|" + lines[i]);
-                        }
-                    }
-                    else
-                    {
-                        using Stream content = held is not null ? new MemoryStream(held) : new FileStream(source.File!, FileMode.Open, FileAccess.Read, FileShare.Read, 1 << 20);
-                        byte[] buffer = new byte[AmpleTx.LineBytes * 1024];
-                        int read;
-                        while ((read = ReadFull(content, buffer)) > 0)
-                        {
-                            StringBuilder chunk = new(read / 3 * 4 + read / AmpleTx.LineBytes * 2 + 8);
-                            for (int at = 0; at < read; at += AmpleTx.LineBytes)
+                            string text = source.Text ?? Utf8.GetString(held!);
+                            string[] lines = text.Split('\n');
+                            int count = entry.TrailingNewline ? lines.Length - 1 : lines.Length;
+                            for (int i = 0; i < count; i++)
                             {
-                                chunk.Append(Convert.ToBase64String(buffer, at, Math.Min(AmpleTx.LineBytes, read - at))).Append('\n');
+                                Line("|" + lines[i]);
                             }
-
-                            byte[] bytes = Utf8.GetBytes(chunk.ToString());
-                            crypto.Write(bytes, 0, bytes.Length);
                         }
+                        else
+                        {
+                            using Stream content = held is not null ? new MemoryStream(held) : new FileStream(source.File!, FileMode.Open, FileAccess.Read, FileShare.Read, 1 << 20);
+                            byte[] buffer = new byte[AmpleTx.LineBytes * 1024];
+                            int read;
+                            while ((read = ReadFull(content, buffer)) > 0)
+                            {
+                                StringBuilder chunk = new(read / 3 * 4 + read / AmpleTx.LineBytes * 2 + 8);
+                                for (int at = 0; at < read; at += AmpleTx.LineBytes)
+                                {
+                                    chunk.Append(Convert.ToBase64String(buffer, at, Math.Min(AmpleTx.LineBytes, read - at))).Append('\n');
+                                }
+
+                                byte[] bytes = Utf8.GetBytes(chunk.ToString());
+                                crypto.Write(bytes, 0, bytes.Length);
+                            }
+                        }
+
+                        Line("#end");
                     }
 
-                    Line("#end");
+                    Line("#endpackage");
+                    crypto.FlushFinalBlock();
+                    file.Flush(true);
                 }
 
-                Line("#endpackage");
-                crypto.FlushFinalBlock();
-                file.Flush(true);
+                result = Convert.ToHexStringLower(hash.Hash!);
             }
-
-            result = Convert.ToHexStringLower(hash.Hash!);
+        }
+        catch
+        {
+            if (temporary is not null) Ample.Audio.IO.AtomicFile.TryDelete(temporary);
+            throw;
         }
 
-        File.Move(temporary, outputPath, true);
+        Ample.Audio.IO.AtomicFile.MoveOrDelete(temporary!, outputPath, overwrite: true);
         return result;
     }
 

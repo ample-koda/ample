@@ -160,7 +160,7 @@ public sealed record PlaylistLayout(
 public static class PlaylistModel
 {
     // the categories of the spec that the walk needs (spec/templates/*.json "category"; the C# template does not carry it): a test compares this table with the spec files
-    internal static readonly IReadOnlySet<string> MidiEffects = new HashSet<string>(StringComparer.Ordinal) { "arpeggiator", "strum", "chord", "midi-humanize", "quantize", "transpose" };
+    internal static readonly IReadOnlySet<string> MidiEffects = new HashSet<string>(StringComparer.Ordinal) { "arpeggiator", "strum", "chord", "midi-humanize", "quantize", "transpose", "marbles" };
     internal static readonly IReadOnlySet<string> Controls = new HashSet<string>(StringComparer.Ordinal) { "curve", "fire", "follow", "group", "map", "scorer", "variants" };
     internal static readonly IReadOnlySet<string> DataTypes = new HashSet<string>(StringComparer.Ordinal) { "lyrics", "mood-scene" };
 

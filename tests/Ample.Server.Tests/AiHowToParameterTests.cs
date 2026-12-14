@@ -11,8 +11,7 @@ public sealed class AiHowToParameterTests
     [Fact]
     public async Task Lookup_returns_matching_how_tos_and_search_results()
     {
-        string? ampleRoot = AppContext.BaseDirectory;
-        while (ampleRoot is not null && !File.Exists(Path.Combine(ampleRoot, "global.json"))) ampleRoot = Path.GetDirectoryName(ampleRoot);
+        string? ampleRoot = global::Ample.Testing.RepoRoot.Folder;
         string root = ampleRoot ?? throw new InvalidOperationException("AMPLE root not found.");
         string folder = Path.Combine(Path.GetTempPath(), "ample-ai-lookup-" + Guid.NewGuid().ToString("N"));
         string library = folder + "-library";
@@ -38,8 +37,7 @@ public sealed class AiHowToParameterTests
     [Fact]
     public void Automation_how_to_only_names_parameters_declared_by_its_block_template()
     {
-        string? root = AppContext.BaseDirectory;
-        while (root is not null && !File.Exists(Path.Combine(root, "global.json"))) root = Path.GetDirectoryName(root);
+        string? root = global::Ample.Testing.RepoRoot.Folder;
         string spec = Path.Combine(root ?? throw new InvalidOperationException("AMPLE root not found."), "spec");
         Dictionary<string, HashSet<string>> parameters = Directory.GetFiles(Path.Combine(spec, "templates"), "*.json")
             .Select(file => JsonDocument.Parse(File.ReadAllText(file)))

@@ -1,7 +1,8 @@
 import { test, expect } from '@playwright/test';
 import { api, freshServer, openApp } from '../../web/tests/support';
 
-freshServer({ files: { 'modules/generated-midi.module': `module generated-midi version 1.0
+freshServer({ files: { 'modules/generated-midi.module': `ample 3
+module generated-midi version 1.0
 output audio mix.mix
 
 midi-clip clip at 1 for 1 {

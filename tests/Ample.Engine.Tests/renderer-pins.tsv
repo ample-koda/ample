@@ -1,3 +1,4 @@
+# made on linux-x64
 volume	default/mono	7/audio-rate-1	c5e429d47695b07eab80
 volume	default/stereo	7/audio-rate-1	7b6c0dae7a2dac27799e
 cut	default/mono	1/audio-rate-1	51881a56b834ba3515ea
@@ -12,8 +13,8 @@ eq	default/mono	5/audio-rate-1	ec157137b7dfa5dfedb1
 eq	default/stereo	5/audio-rate-1	a541c2adbf818a1fb067
 eq	bands/mono	5/audio-rate-1	09de52fc1895b34a9d13
 eq	bands/stereo	5/audio-rate-1	a2ee0804d6c14876e2d1
-distortion	default/mono	3/audio-rate-1	a4853536cd9dddac8a29
-distortion	default/stereo	3/audio-rate-1	3f52b5eea94544fb2f74
+distortion	default/mono	4/audio-rate-1	3ef3cfd8f4948aed94a5
+distortion	default/stereo	4/audio-rate-1	60b79c7dcc8e6f50ded9
 delay	default/mono	3/audio-rate-1	faadca186318f3d72aa8
 delay	default/stereo	3/audio-rate-1	0316007570a22c9970da
 reverb	default/mono	8/audio-rate-1	7338c638eb54173d1d35
@@ -90,6 +91,8 @@ tape	default/mono	1/audio-rate-1	916de6be6a03b6ebe083
 tape	default/stereo	1/audio-rate-1	bd05934b33ca24fc1db5
 mda-loudness	default/mono	1/audio-rate-1	737362053badaa3e8cd3
 mda-loudness	default/stereo	1/audio-rate-1	7e999e8ca2af09e063ae
+mda-subsynth	default/mono	1/audio-rate-1	1aaca6429434365416a9
+mda-subsynth	default/stereo	1/audio-rate-1	e12483f94ec78bc7e137
 peq	default/mono	2/audio-rate-1	6f8e8ad2e5a12206eb08
 peq	default/stereo	2/audio-rate-1	5b88cbaa402676d63978
 peq	bands/mono	2/audio-rate-1	d735e7a26f90d8896db2

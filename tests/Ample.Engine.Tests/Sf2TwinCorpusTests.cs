@@ -33,8 +33,7 @@ public sealed class Sf2TwinCorpusTests : IDisposable
 
     private static string Corpus()
     {
-        string? dir = AppContext.BaseDirectory;
-        while (dir is not null && !Directory.Exists(Path.Combine(dir, "spec-tests"))) dir = Path.GetDirectoryName(dir);
+        string? dir = global::Ample.Testing.RepoRoot.FolderOrNull;
         return Path.Combine(dir ?? throw new DirectoryNotFoundException("spec-tests not found"), "spec-tests", "sf2-twin");
     }
 
@@ -52,7 +51,23 @@ public sealed class Sf2TwinCorpusTests : IDisposable
         return [("rich.sf2", Sf2Songs.Rich()), ("plain.sf2", Sf2Songs.Plain()), ("rich24.sf2", rich24)];
     }
 
-    private sealed record Case(string Name, string Font, string Parameters, string Notes, MidiPerformanceEvent[] Events, int Bars = 3);
+    // BeatsPerBar, Ample and SamplesPerBar: the meter cases (#2554, MidiMeter); 0 samples per bar is the corpus bar
+    private sealed record Case(
+        string Name, string Font, string Parameters, string Notes, MidiPerformanceEvent[] Events, int Bars = 3, double BeatsPerBar = 4, int Ample = 0,
+        int SamplesPerBar = 0);
+
+    // notes in a 3/4 bar (beats 0 to 3) and ticks of a 7/8 bar of an odd ppq, which only fit the bar of the song's meter
+    private static string ThreeFourNotes() => "{\"notes\":[" + string.Join(',', [
+        "{\"bar\":1,\"pitch\":60,\"beat\":0,\"beats\":1,\"velocity\":100}",
+        "{\"bar\":1,\"pitch\":64,\"beat\":2,\"beats\":0.5,\"velocity\":90}",
+        "{\"bar\":2,\"pitch\":67,\"beat\":1.5,\"beats\":1,\"velocity\":110}",
+    ]) + "]}";
+
+    private static string SevenEightTicks() => "{\"notes\":[" + string.Join(',', [
+        "{\"bar\":1,\"pitch\":60,\"tick\":0,\"ticks\":97,\"ppq\":97,\"velocity\":100}",
+        "{\"bar\":1,\"pitch\":62,\"tick\":291,\"ticks\":48,\"ppq\":97,\"velocity\":100}",
+        "{\"bar\":2,\"pitch\":64,\"tick\":145,\"ticks\":194,\"ppq\":97,\"velocity\":100}",
+    ]) + "]}";
 
     private static string HighNotes() => "{\"notes\":[" + string.Join(',', [
         "{\"bar\":1,\"pitch\":100,\"beat\":0,\"beats\":1,\"velocity\":110}",
@@ -100,6 +115,10 @@ public sealed class Sf2TwinCorpusTests : IDisposable
         yield return new("rich-subset", "rich-subset.sf2", "program 5", notes, controls);
         yield return new("piano", "piano.sf2", "program 0", PackNotes(45), []);
         yield return new("piano-controls", "piano.sf2", "program 0|gain -6", PackNotes(57), controls);
+        yield return new("rich-3-4", "rich.sf2", "program 5", ThreeFourNotes(), [], 2, 3, 3, 66_157);
+        yield return new("rich-3-4-ample-2", "rich.sf2", "program 5", ThreeFourNotes(), [], 2, 3, 2, 66_157);
+        yield return new("rich-3-4-legacy-word", "rich.sf2", "program 5|meter ample-legacy-v0.2.2", ThreeFourNotes(), [], 2, 3, 3, 66_157);
+        yield return new("rich-7-8-ticks", "rich.sf2", "program 5", SevenEightTicks(), [], 2, 3.5, 3, 77_183);
         if (!withPack) yield break;
         foreach ((int program, int low) in new[] { (0, 48), (24, 40), (48, 48), (56, 55), (73, 60), (81, 48) })
         {
@@ -190,9 +209,9 @@ public sealed class Sf2TwinCorpusTests : IDisposable
                 string file = c.Font == "pack" ? SoundFontAsset.GeneralMidi : c.Font;
                 BlockNode block = Sf2VoiceTests.Block("gm", "file " + file + "|" + c.Parameters);
                 RenderRequest request = new RenderRequest(
-                    block, EngineRig.Spec.Templates["gm"], Rate, Bar, 1, c.Bars, new HashSet<int>(Enumerable.Range(1, c.Bars)),
+                    block, EngineRig.Spec.Templates["gm"], Rate, c.SamplesPerBar > 0 ? c.SamplesPerBar : Bar, 1, c.Bars, new HashSet<int>(Enumerable.Range(1, c.Bars)),
                     new Dictionary<string, byte[]> { ["notes"] = Encoding.UTF8.GetBytes(c.Notes) }, 7, folder) with
-                { PerformanceEvents = c.Events };
+                { PerformanceEvents = c.Events, BeatsPerBar = c.BeatsPerBar, AmpleVersion = c.Ample > 0 ? c.Ample : AmpleVersions.Current };
                 IReadOnlyList<RenderOutput> outputs = await BuiltInRenderers.All.First(r => r.BlockType == "gm").RenderAsync(request, CancellationToken.None);
                 json.WriteStartObject();
                 json.WriteString("name", c.Name);
@@ -202,6 +221,12 @@ public sealed class Sf2TwinCorpusTests : IDisposable
                 foreach (Parameter p in block.Parameters) json.WriteString(p.Name, p.Value);
                 json.WriteEndObject();
                 json.WriteNumber("bars", c.Bars);
+                if (c.SamplesPerBar > 0)
+                {
+                    json.WriteNumber("samplesPerBar", c.SamplesPerBar);
+                    json.WriteNumber("beatsPerBar", c.BeatsPerBar);
+                    json.WriteNumber("ample", c.Ample);
+                }
                 json.WritePropertyName("input");
                 using (JsonDocument parsed = JsonDocument.Parse(c.Notes)) parsed.RootElement.WriteTo(json);
                 json.WriteStartArray("events");

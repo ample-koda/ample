@@ -10,7 +10,7 @@ public sealed class MeterStepTests
     [Fact]
     public void A_4_4_song_migrates_without_a_meter_word_and_a_3_4_song_keeps_four_beats()
     {
-        Assert.Equal(Song(2, string.Empty), AmpleMigration.Plan(Song(1, string.Empty), Corpus.Spec).Text);
-        Assert.Equal(Song(2, "  meter 3/4", "  meter ample-legacy-v0.1.32\n"), AmpleMigration.Plan(Song(1, "  meter 3/4"), Corpus.Spec).Text);
+        Assert.Equal(Song(2, string.Empty), AmpleMigration.Plan(Song(1, string.Empty), Corpus.Spec, to: 2).Text);
+        Assert.Equal(Song(2, "  meter 3/4", "  meter ample-legacy-v0.1.32\n"), AmpleMigration.Plan(Song(1, "  meter 3/4"), Corpus.Spec, to: 2).Text);
     }
 }

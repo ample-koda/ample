@@ -1,0 +1,42 @@
+{
+  "Versions": {
+    "project": 1,
+    "takebank": 1,
+    "archive": 1,
+    "ampletx": 1,
+    "historyArchive": 1
+  },
+  "Release": "0.2.2",
+  "Made": "2026-12-14",
+  "Takes": [
+    {
+      "TakeId": "sha256:af6915921d5dfb8bec954b756861f35f4ea9b026b266776678165a7d40f69878",
+      "Block": "drums",
+      "DataIds": [
+        "sha256:ca00b8b5313a807307de57db44adbbb5a2bb0a3845e5e98a06b3be3905c0a549"
+      ]
+    },
+    {
+      "TakeId": "sha256:3b01828401b7f4815733a3e5a5accdbdb226c6a2c4cdac4faac2854d5e85d024",
+      "Block": "bass",
+      "DataIds": [
+        "sha256:c2087b3cc7fdbba97f172e751aaa803240573af3331b12a84efc5ffc36ff32b4"
+      ]
+    }
+  ],
+  "ArchivedBlob": "sha256:5304924ef6b9696140e12ff4a21301933e24a3902f8a0142b8282b435a9b1361",
+  "ArchivedText": "composition \u0022sample\u0022 { ample 3  tempo 120  master-seed 7 }\n",
+  "ArchiveEntries": 14,
+  "Package": [
+    {
+      "Path": "song.amplet",
+      "Role": "source",
+      "Sha256": "8104bf1c5e62dea0e07c996f4734afb9161a1a724934d078e04ccde91647494e"
+    },
+    {
+      "Path": "samples/hit.bin",
+      "Role": "derived",
+      "Sha256": "5e62a906ba05040729ff6e2b3e3f7d744671a3c64f375cc2159b29483ed29bc1"
+    }
+  ]
+}

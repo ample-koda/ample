@@ -26,12 +26,7 @@ public sealed class SfzIdentityTests : IDisposable
 
     private static string RepoRoot()
     {
-        for (DirectoryInfo? d = new(AppContext.BaseDirectory); d is not null; d = d.Parent)
-        {
-            if (Directory.Exists(Path.Combine(d.FullName, "tools", "dsp-fixtures"))) return d.FullName;
-        }
-
-        throw new InvalidOperationException("the repository root was not found");
+        return global::Ample.Testing.RepoRoot.Folder;
     }
 
     private static byte[] Wav(short value, int count = 64) => Ample.Audio.Engine.Wav.Encode(Enumerable.Repeat(value, count).ToArray(), 44100);

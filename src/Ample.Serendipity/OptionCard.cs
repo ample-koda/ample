@@ -30,12 +30,14 @@ public static class OptionCard
     /// <param name="commit">Writes a value (path, text).</param>
     /// <param name="act">Runs a menu action (id, path): remove, reset, raw.</param>
     /// <param name="advanced">True when the card shows raw text input.</param>
+    /// <param name="accent">The colour of the knob.</param>
+    /// <param name="hear">Lets the live chain hear a value while its knob turns (path, text), or null.</param>
     /// <returns>The cell.</returns>
-    public static FrameworkElement Cell(SectionRow row, Action<string, string> commit, Action<string, string> act, bool advanced, Color accent = default)
+    public static FrameworkElement Cell(SectionRow row, Action<string, string> commit, Action<string, string> act, bool advanced, Color accent = default, Action<string, string>? hear = null)
     {
         ArgumentNullException.ThrowIfNull(row);
         if (accent == default) accent = Colors.DeepSkyBlue;
-        FrameworkElement cell = OptionCardLogic.KindOf(row) == OptionControlKind.Slider ? KnobCell(row, commit, accent) : LabeledCell(row, commit);
+        FrameworkElement cell = OptionCardLogic.KindOf(row) == OptionControlKind.Slider ? KnobCell(row, commit, accent, hear) : LabeledCell(row, commit);
         return ContextActions.Attach(cell, () => OptionCardLogic.MenuActions(row, advanced), id => act(id, row.Path));
     }
 
@@ -90,7 +92,28 @@ public static class OptionCard
         return cell;
     }
 
-    private static FrameworkElement KnobCell(SectionRow r, Action<string, string> commit, Color accent)
+    /// <summary>
+    /// The live audition of a block's option knobs: a plain parameter (the main card) or an option inside a section (a dotted path) is heard while its knob turns
+    /// when the block runs live (the preview places it in a copy of the block; nothing is written before the release).
+    /// </summary>
+    /// <param name="block">The block.</param>
+    /// <param name="preview">Hears a value (block, parameter or option path, value); the Studio passes <c>FuseChainHost.Preview</c>.</param>
+    /// <returns>What a knob calls while it turns.</returns>
+    public static Action<string, string> Hear(string block, Func<string, string, string, bool> preview)
+    {
+        ArgumentNullException.ThrowIfNull(preview);
+        return (path, text) =>
+        {
+            if (Heard(path)) preview(block, path, text);
+        };
+    }
+
+    /// <summary>Whether an option path can be heard while it turns: a plain parameter or an option inside a section, not an empty path.</summary>
+    /// <param name="path">The path.</param>
+    /// <returns>True when it is heard.</returns>
+    public static bool Heard(string path) => !string.IsNullOrWhiteSpace(path);
+
+    private static FrameworkElement KnobCell(SectionRow r, Action<string, string> commit, Color accent, Action<string, string>? hear)
     {
         // one rule for every control (OptionValues): the knob and its box write only valid values; an invalid value in the song fades the cell (OptionFade)
         OptionFade fade = OptionFade.Of(r.Limits, r.Value, r.Default);
@@ -123,6 +146,7 @@ public static class OptionCard
         {
             OptionFadeLook.Moved(cell, fade);
             lcd.Text = Show(p);
+            hear?.Invoke(r.Path, lcd.Text);   // heard while it turns when the block runs live (written on release)
         };
         knob.Committed += p =>
         {

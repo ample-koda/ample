@@ -14,8 +14,7 @@ public sealed class KeyedTwinKeyEndTests
 
     private static SpecData Spec()
     {
-        string? root = AppContext.BaseDirectory;
-        while (root is not null && !Directory.Exists(Path.Combine(root, "spec"))) root = Path.GetDirectoryName(root);
+        string? root = global::Ample.Testing.RepoRoot.FolderOrNull;
         string spec = Path.Combine(root ?? throw new DirectoryNotFoundException("spec"), "spec");
         return SpecData.FromFiles(Directory.GetFiles(spec, "*.json", SearchOption.AllDirectories)
             .ToDictionary(f => Path.GetRelativePath(spec, f).Replace('\\', '/'), File.ReadAllText));

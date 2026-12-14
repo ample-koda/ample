@@ -16,6 +16,7 @@ namespace Ample.Serendipity.Playback;
 /// <param name="SourceOutput">The output of the source the chain reads (a send's send or through).</param>
 /// <param name="NotesFrom">When the source is an instrument that plays live (W18): the block and output its notes come from.</param>
 /// <param name="PlaysOwn">When the source is an instrument that plays live from its own text, without notes (W20: drums).</param>
+/// <param name="KeyFrom">When the source is a synth 2.0 that plays live with a sound on its key input (the follow source): the block and output of that sound.</param>
 /// <param name="Approximate">The live blocks whose twin is an approximation (W11): they are heard close to the build, not equal to it.</param>
 /// <param name="Stepped">
 /// The live blocks the budget stepped down to a cheaper strategy (W4, <see cref="FuseBudget"/>), with the value their twin is made with instead of the
@@ -28,7 +29,8 @@ namespace Ample.Serendipity.Playback;
 public sealed record FusePlan(
     string Target, string Source, IReadOnlyList<string> Live, string Why, IReadOnlyDictionary<string, FusePlan>? Keys = null, IReadOnlyDictionary<string, FusePlan>? Inputs = null,
     string? SourceOutput = null, (string Block, string Output)? NotesFrom = null, bool PlaysOwn = false, IReadOnlyList<string>? Approximate = null,
-    IReadOnlyDictionary<string, (string Name, string Value)>? Stepped = null, IReadOnlyDictionary<string, string>? Reads = null)
+    IReadOnlyDictionary<string, (string Name, string Value)>? Stepped = null, IReadOnlyDictionary<string, string>? Reads = null,
+    (string Block, string Output)? KeyFrom = null)
 {
     /// <summary>
     /// Gets the bar this chain is placed at in the song when it is an input of a live mixer or bus (the build's rule, BuildEngine.PlacedAt): its sound,
@@ -85,6 +87,7 @@ public sealed record FusePlan(
         Dictionary<string, string> reads = new(StringComparer.Ordinal);   // Z87: the same for every live block
         Dictionary<string, EffectSections> sections = new(StringComparer.Ordinal);   // the 2.0 effects: their twins read the sections
         (string Block, string Output)? notesFrom = null;
+        (string Block, string Output)? keyFrom = null;
         bool playsOwn = false;
         while (seen.Add(at) && doc.Blocks.FirstOrDefault(b => b.Name == at && !b.Skipped) is { } node)
         {
@@ -111,11 +114,33 @@ public sealed record FusePlan(
                 // the notes come in on notes; a midi-render also plays a MIDI sequence (its input sequence)
                 bool NotesIn(FromLine f) => f.Input == "notes" || (node.Type == "midi-render" && f.Input == "sequence");
                 FromLine[] notes = [.. node.Froms.Where(f => !f.Disabled && NotesIn(f))];
+                // a synth 2.0 also reads its key (the follow source): its twin gets the key's take, as the build reads it when it is not placed or shifted
+                bool KeyIn(FromLine f) => node.Type == "synth" && node.Sections.Count > 0 && f.Input == "key";
+                FromLine[] keyed = [.. node.Froms.Where(f => !f.Disabled && KeyIn(f))];
                 // one part that starts where its notes do plays live on its own time (the mixer above places it, PlacedInput); more parts play the take
-                bool alone = OnePlace(doc, node, notes) && !node.Froms.Any(f => !f.Disabled && !NotesIn(f));
-                if (notes.Length == 1 && alone) notesFrom = (notes[0].Block, notes[0].Output);
+                bool alone = OnePlace(doc, node, notes) && !node.Froms.Any(f => !f.Disabled && !NotesIn(f) && !KeyIn(f));
+                FromLine? movedKey = keyed.FirstOrDefault(f => Ample.Engine.Engine.BuildEngine.PlacedAt(doc, spec, node, f) > 0
+                    || Ample.Engine.Engine.BuildEngine.InputShift(doc, spec, node, f) != 0);
+                if (notes.Length == 1 && alone && keyed.Length <= 1 && movedKey is null)
+                {
+                    notesFrom = (notes[0].Block, notes[0].Output);
+                    if (keyed.Length == 1) keyFrom = (keyed[0].Block, keyed[0].Output);
+                }
+                else if (notes.Length == 1 && alone)
+                {
+                    why = movedKey is { } k
+                        ? $"{node.Name} reads its key from {k.Block} at another bar: it plays from its take."
+                        : $"{node.Name} gets its key from more than one block: it plays from its take.";
+                }
                 else if (notes.Length == 0 && alone && StreamingInstruments.OwnText.Contains(node.Type)) playsOwn = true;
                 else why = InstrumentWhy(node, notes.Length, NotesIn);   // Z51: the take plays, and the board and the log say why
+                break;
+            }
+
+            // an effect with at/for after a mixer is a placed effect from ample 3 (EffectWindow): the build cuts its input to its own bars, so its take plays
+            if (EffectWindow.Of(node, doc.Blocks, AmpleVersions.Of(doc)) is not null)
+            {
+                why = $"{at} has at/for after a mixer: it plays only its own bars of the sound it reads, so its take plays.";
                 break;
             }
 
@@ -145,7 +170,7 @@ public sealed record FusePlan(
             // W5: a second sound input (a compressor's key, a vocoder's voice, a crossfade's b) runs beside the chain at the same take frames
             string? second = StreamingEffects.SecondInput(node.Type);
             FromLine[] key = [.. node.Froms.Where(f => !f.Disabled && f.Input == second && SoundInput(spec, node.Type, f.Input))];
-            Func<string, string> reader = Reader(node, spec, draft);
+            Func<string, string> reader = Reader(node, spec, draft, AmpleVersions.Of(doc));
             // what the host measures or reads first: a normalize's one gain (W30), a denoise's noise floor (Z63), a vocoder's scales (W29), the impulse
             // response of a convolution (W28)
             bool analysed = StreamingEffects.Measured(node.Type);
@@ -207,7 +232,7 @@ public sealed record FusePlan(
         string source = at;
         return new FusePlan(
             target, source, live, why, keys.Where(k => live.Contains(k.Key)).ToDictionary(k => k.Key, k => k.Value, StringComparer.Ordinal), inputs, via, notesFrom, playsOwn,
-            [.. approximate.Where(live.Contains)], Reads: reads.Count > 0 ? reads : null)
+            [.. approximate.Where(live.Contains)], Reads: reads.Count > 0 ? reads : null, KeyFrom: keyFrom)
         {
             Sections = sections.Where(s => live.Contains(s.Key)).ToDictionary(s => s.Key, s => s.Value, StringComparer.Ordinal) is { Count: > 0 } kept ? kept : null,
         };
@@ -240,7 +265,8 @@ public sealed record FusePlan(
         }
 
         s.Append(Target).Append('|').Append(Source).Append('|').Append(SourceOutput).Append('|').Append(string.Join(",", Live));
-        s.Append("|n=").Append(NotesFrom is { } n ? n.Block + "." + n.Output : string.Empty).Append("|own=").Append(PlaysOwn).Append("|at=").Append(PlacedBar);
+        s.Append("|n=").Append(NotesFrom is { } n ? n.Block + "." + n.Output : string.Empty);
+        s.Append("|key=").Append(KeyFrom is { } kf ? kf.Block + "." + kf.Output : string.Empty).Append("|own=").Append(PlaysOwn).Append("|at=").Append(PlacedBar);
         s.Append("|a=").Append(string.Join(",", Approximate ?? []));
         Map("st", Stepped, v => v.Name + ":" + v.Value);
         Map("r", Reads, v => v);
@@ -357,8 +383,9 @@ public sealed record FusePlan(
     /// <param name="spec">The templates.</param>
     /// <param name="draft">The dragged value, or null.</param>
     /// <returns>The reader.</returns>
-    public static Func<string, string> Reader(BlockNode node, SpecData spec, (string Block, string Name, string Value)? draft) =>
-        FuseParameters.Of(node, spec, draft is { } d && d.Block == node.Name ? (d.Name, d.Value) : null);
+    /// <param name="songVersion">The version of the song (AmpleVersions.Of(doc)).</param>
+    public static Func<string, string> Reader(BlockNode node, SpecData spec, (string Block, string Name, string Value)? draft, int songVersion = AmpleVersions.Current) =>
+        FuseParameters.Of(node, spec, draft is { } d && d.Block == node.Name ? (d.Name, d.Value) : null, songVersion);
 
     private static bool SoundInput(SpecData spec, string type, string input) =>
         spec.Templates.TryGetValue(type, out TemplateSpec? t) && t.Inputs.Any(i => i.Name == input && i.Type == "audio");

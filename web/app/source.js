@@ -32,6 +32,7 @@ import { UPLOAD_FOLDER, draggedFile, outsideDragKind } from './dragfile.js';
 import { uploadProjectFiles, openProjectFilePicker } from './filepicker.js';
 import { rankFiles } from '../lib/fuzzy.mjs';
 import { liveMarks } from '../lib/build-errors.mjs';
+import { groupAutoFixes, isAutoFix } from '../lib/quick-fixes.mjs';
 import { buildTargetNow, connectEditor, flushListening, listenBar, toggleListening } from './listen.js';
 import { beforeSave, createSaveControl, refreshSaveControls, typedProbe } from './savecontrol.js';
 import { resolveTypedConflict } from './typed-conflict.js';
@@ -892,8 +893,17 @@ function showErrTip(mark, lineIndex) {
     const foot = tip.querySelector('.et-foot'), shown = tip;
     SE.lsp.ask('textDocument/codeAction', { range: mark.diags[0].range, context: { diagnostics: mark.diags } }).then((actions) => {
       if (tip !== shown || !foot.isConnected) return;
-      for (const action of (actions || []).filter((a) => a.kind === 'quickfix' && a.edit?.changes)) {
-        foot.prepend(el('button', { className: 'et-fix', textContent: action.title, onclick: () => { applyEdits(Object.values(action.edit.changes).flat()); hideErrTip(); } }));
+      // in the server's order, before the buttons already there; more than one autofix sit behind one button with a list
+      const fixes = (actions || []).filter((a) => a.kind === 'quickfix' && a.edit?.changes)
+        .map((a) => ({ label: a.title, autofix: isAutoFix(a), run: () => { applyEdits(Object.values(a.edit.changes).flat()); hideErrTip(); } }));
+      const before = foot.firstChild;
+      for (const row of groupAutoFixes(fixes)) {
+        const open = async (event) => {
+          const r = event.currentTarget.getBoundingClientRect();
+          const { showQuickList } = await import('./note-view.js');
+          showQuickList(row.children, { top: r.top, bottom: r.bottom, left: r.left, right: r.right });
+        };
+        foot.insertBefore(el('button', { className: 'et-fix', textContent: row.children ? `${row.label} \u25B8` : row.label, onclick: row.children ? open : row.run }), before);
       }
     }).catch(() => {});
     const soft = mark.diags.filter((d) => d.severity > 1);

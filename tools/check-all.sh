@@ -47,6 +47,14 @@ fi
 node --test ${node_isolation[@]+"${node_isolation[@]}"} "$repository_root/tools/validate-spec.test.mjs"
 node --test ${node_isolation[@]+"${node_isolation[@]}"} "$repository_root/tools/check-all.test.mjs"
 node --test ${node_isolation[@]+"${node_isolation[@]}"} "$repository_root/tools/quarantine-failed.test.mjs"
+# #2522: every container job that runs fetch-gm-soundfont.mjs installs the programs it starts (unzip); the guard ships with the tool (release-paths.txt)
+if [[ -f "$repository_root/tools/fetch-gm-soundfont.test.mjs" ]]; then
+  node --test ${node_isolation[@]+"${node_isolation[@]}"} "$repository_root/tools/fetch-gm-soundfont.test.mjs"
+fi
+# #2523: the skip report of the CI test runs
+if [[ -f "$repository_root/tools/test-skips.test.mjs" ]]; then
+  node --test ${node_isolation[@]+"${node_isolation[@]}"} "$repository_root/tools/test-skips.test.mjs"
+fi
 node --test ${node_isolation[@]+"${node_isolation[@]}"} "$repository_root/tools/issue-sync/sync.test.mjs"
 node --test ${node_isolation[@]+"${node_isolation[@]}"} "$repository_root/faer/server.test.mjs" "$repository_root/faer/gpu-manager.test.mjs"
 node "$repository_root/tools/validate-spec.mjs"
@@ -56,14 +64,22 @@ if [[ -f "$repository_root/tools/check-security-patterns.mjs" ]]; then
   node --test ${node_isolation[@]+"${node_isolation[@]}"} "$repository_root/tools/check-security-patterns.test.mjs"
   node "$repository_root/tools/check-security-patterns.mjs"
 fi
+# the test and async patterns of the owner's review rules (AGENTS.md, Review rules): only new places fail, the baseline only shrinks
+if [[ -f "$repository_root/tools/check-test-patterns.mjs" ]]; then
+  node --test ${node_isolation[@]+"${node_isolation[@]}"} "$repository_root/tools/check-test-patterns.test.mjs"
+  node "$repository_root/tools/check-test-patterns.mjs"
+fi
 # a deepEqual of two takes prints a diff of the whole array when it fails (one run grew to 9 GB): web tests use sameSamples
 if [[ -f "$repository_root/tools/check-sample-asserts.mjs" ]]; then
   node --test ${node_isolation[@]+"${node_isolation[@]}"} "$repository_root/tools/check-sample-asserts.test.mjs"
   node "$repository_root/tools/check-sample-asserts.mjs"
 fi
-node "$repository_root/tools/gen-prng-vectors.mjs" --check
-node "$repository_root/tools/gen-drum-kits.mjs" --check
-node "$repository_root/tools/gen-effect-sections.mjs" --check
+# every generator that has a --check (spec-marker above, gen-editor-assets and the guide below): a merge that takes one side of a generated
+# file does not make it again (7851ebaf0, #2485), so check-all is where a stale one shows. tools/check-all.test.mjs keeps this list complete.
+for generator in gen-prng-vectors gen-drum-kits gen-effect-sections gen-synth-sections gen-block-units gen-builtin-components \
+    gen-instrument-tables gen-live-coverage gen-marbles-corpus gen-note-catalog gen-parameter-coverage vectors-sync; do
+  if [[ -f "$repository_root/tools/$generator.mjs" ]]; then node "$repository_root/tools/$generator.mjs" --check; fi
+done
 node --test ${node_isolation[@]+"${node_isolation[@]}"} "$repository_root/web/lib/test/stable-rng.test.mjs" "$repository_root/web/lib/test/geometry.test.mjs" "$repository_root/web/lib/test/history.test.mjs" "$repository_root/web/lib/test/lyrics.test.mjs" "$repository_root/web/lib/test/pluginui.test.mjs" "$repository_root/web/lib/test/stepseq.test.mjs" "$repository_root/web/lib/test/numfield.test.mjs"
 
 node "$repository_root/tools/gen-editor-assets.mjs" --check
@@ -85,6 +101,13 @@ elif [[ "$full" -eq 1 ]]; then
   exit 1
 else
   echo 'Playwright parity tests skipped (run npm install in the repository to enable them).'
+fi
+
+# the old-song corpus (#2518): every song renders as the release that read it (the solution was built above)
+if [[ "$skip_tests" -eq 1 ]]; then
+  echo 'Old-song corpus skipped (--skip-tests).'
+else
+  node "$repository_root/tools/old-songs.mjs" --check
 fi
 
 if [[ -f "$repository_root/spec/.docs-check-enabled" ]]; then

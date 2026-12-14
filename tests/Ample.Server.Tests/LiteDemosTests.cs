@@ -30,9 +30,7 @@ public sealed class LiteDemosTests : IDisposable
 
     private static string FindRoot()
     {
-        string? dir = AppContext.BaseDirectory;
-        while (dir is not null && !File.Exists(Path.Combine(dir, "global.json"))) dir = Path.GetDirectoryName(dir);
-        return dir ?? throw new InvalidOperationException("AMPLE root not found.");
+        return global::Ample.Testing.RepoRoot.Folder;
     }
 
     private static JsonElement Catalog() => JsonDocument.Parse(File.ReadAllText(Path.Combine(Web, "demos", "catalog.json"))).RootElement.Clone();
@@ -53,24 +51,37 @@ public sealed class LiteDemosTests : IDisposable
         return files;
     }
 
+    /// <summary>The demos that play only their own files.</summary>
+    /// <returns>Their ids.</returns>
+    public static IEnumerable<object[]> OwnSoundDemoIds() => DemoIds().Where(d => !PlaysSharedBank((string)d[0]));
+
+    /// <summary>The demos that play the shared sound bank: built with the library of this machine.</summary>
+    /// <returns>Their ids.</returns>
+    public static IEnumerable<object[]> SharedBankDemoIds() => DemoIds().Where(d => PlaysSharedBank((string)d[0]));
+
+    private static JsonElement Demo(string id) => Catalog().EnumerateArray().First(d => d.GetProperty("id").GetString() == id);
+
+    private static bool PlaysSharedBank(string id) => FilesOf(Demo(id)).Any(f =>
+        (f.Path.EndsWith(".ampleseq", StringComparison.Ordinal) || f.Path.EndsWith(".amplet", StringComparison.Ordinal) || f.Path.EndsWith(".amplec", StringComparison.Ordinal))
+        && System.Text.Encoding.UTF8.GetString(f.Data).Contains(LitePolicy.SharedBank, StringComparison.Ordinal));
+
     [Theory]
-    [MemberData(nameof(DemoIds))]
-    public async Task Every_demo_builds_with_the_limits_of_Lite(string id)
+    [MemberData(nameof(OwnSoundDemoIds))]
+    public Task Every_demo_builds_with_the_limits_of_Lite(string id) => BuildsWithTheLimitsOfLite(id, home);
+
+    // #2523: was a silent return inside the theory above where the bank is not installed; now Skipped with the reason
+    [GmBankTheory]
+    [MemberData(nameof(SharedBankDemoIds))]
+    public Task Every_demo_with_the_shared_bank_builds_with_the_limits_of_Lite(string id) =>
+        BuildsWithTheLimitsOfLite(id, Ample.Storage.Library.Library.DefaultHome());
+
+    private async Task BuildsWithTheLimitsOfLite(string id, string buildHome)
     {
-        JsonElement demo = Catalog().EnumerateArray().First(d => d.GetProperty("id").GetString() == id);
+        JsonElement demo = Demo(id);
         List<LiteFile> files = FilesOf(demo);
         string entry = demo.TryGetProperty("entry", out JsonElement e) ? e.GetString()! : files.First(f => f.Path.EndsWith(".amplet", StringComparison.Ordinal)).Path;
         LitePolicy.CheckFiles(entry, files, LiteLimits.Default);
         SpecData spec = Ample.Docs.SpecRoot.At(Root).LoadSpecData();
-        string buildHome = home;
-        if (files.Any(f => (f.Path.EndsWith(".ampleseq", StringComparison.Ordinal) || f.Path.EndsWith(".amplet", StringComparison.Ordinal) || f.Path.EndsWith(".amplec", StringComparison.Ordinal)) && System.Text.Encoding.UTF8.GetString(f.Data).Contains(LitePolicy.SharedBank, StringComparison.Ordinal)))
-        {
-            // a demo that plays the shared sound bank: it is built with the library of this machine, and skipped where the bank is not installed
-            string real = Ample.Storage.Library.Library.DefaultHome();
-            if (!Directory.Exists(Path.Combine(real, "audio-packs", "licensed", "musescore-general"))) return;
-            buildHome = real;
-        }
-
         LiteBuildResult result = await LiteBuilder.BuildAsync(spec, buildHome, entry, files, LiteLimits.Default, new LiteOutputs(), CancellationToken.None);
         Assert.True(result.Ok, string.Join("; ", result.Diagnostics.Where(d => d.Severity == "error").Select(d => $"{d.Code} line {d.Line}: {d.Message}")));
         Assert.InRange(result.AudioSeconds, 3, 240);

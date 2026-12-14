@@ -1,12 +1,13 @@
 import { test, expect } from '@playwright/test';
 import fs from 'node:fs';
+import { readVectors } from '../../web/lib/dsp-vectors-store.mjs';
 import { freshServerPerTest, openApp } from '../../web/tests/support';
 
 freshServerPerTest();
 
 // The browser twins of the synth 2.0 and sampler 2.0 engines, run as modules inside the page, against the vectors the engine made from the same song text
-// (web/lib/dsp-vectors.json, cases with a song of the kinds synth and sampler; the other kinds have their own specs). The files a song copies into its project are handed over as bytes.
-const vectors = JSON.parse(fs.readFileSync(new URL('../../web/lib/dsp-vectors.json', import.meta.url), 'utf8'));
+// (web/lib/dsp-vectors/, cases with a song of the kinds synth and sampler; the other kinds have their own specs). The files a song copies into its project are handed over as bytes.
+const vectors = readVectors();
 const template = (name: string) => JSON.parse(fs.readFileSync(new URL(`../../spec/templates/${name}.json`, import.meta.url), 'utf8')).sections;
 const isTwinCase = (name: string, entry: any) => entry.params.song !== undefined && ['synth', 'sampler'].includes(name.split('~')[0]);
 const songs = Object.fromEntries(Object.entries<any>(vectors.cases).filter(([name, entry]) => isTwinCase(name, entry)).map(([name, entry]) => {

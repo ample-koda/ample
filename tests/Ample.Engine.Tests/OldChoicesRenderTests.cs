@@ -42,10 +42,10 @@ public sealed class OldChoicesRenderTests
         string sha = rig.MasterSha(played);
         Assert.Equal(sha, rig.MasterSha(await rig.Engine.BuildAsync(EngineRig.Parse(CutSong(2, "on", TailOff)))));
         string migrated = AmpleMigration.Plan(old, EngineRig.Spec).Text;
-        Assert.Equal(CutSong(2, "on", TailOff), migrated);
+        Assert.Equal(CutSong(AmpleVersions.Current, "on", TailOff), migrated);
         Assert.NotEqual(sha, rig.MasterSha(await rig.Engine.BuildAsync(EngineRig.Parse(CutSong(2, "off")))));   // the test can tell
         // a plain off was off in 0.1.32 too
-        Assert.Equal(CutSong(2, "off", TailOff), AmpleMigration.Plan(CutSong(1, "off"), EngineRig.Spec).Text);
+        Assert.Equal(CutSong(2, "off", TailOff), AmpleMigration.Plan(CutSong(1, "off"), EngineRig.Spec, to: 2).Text);
     }
 
     // review of #2021 (Q1): 0.1.32 did not read enabled of a map, so map enabled off played on; ample 1 keeps that and the migration writes enabled on
@@ -57,7 +57,7 @@ public sealed class OldChoicesRenderTests
             + $"map m {{\n  enabled {enabled}\n  out_low 0\n  out_high 1\n}}\n";
         BlockNode built = AmpleVersions.ForBuild(EngineRig.Parse(Song(1, "off"))).Blocks.Single(b => b.Name == "m");
         Assert.Equal("on", built.Parameters.Single(p => p.Name == "enabled").Value);
-        Assert.Equal(Song(2, "on"), AmpleMigration.Plan(Song(1, "off"), EngineRig.Spec).Text);
-        Assert.Equal(Song(2, "on"), AmpleMigration.Plan(Song(1, "on"), EngineRig.Spec).Text);
+        Assert.Equal(Song(2, "on"), AmpleMigration.Plan(Song(1, "off"), EngineRig.Spec, to: 2).Text);
+        Assert.Equal(Song(2, "on"), AmpleMigration.Plan(Song(1, "on"), EngineRig.Spec, to: 2).Text);
     }
 }

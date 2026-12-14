@@ -495,8 +495,12 @@ public sealed class ControlService : IBuildControl
         }
         catch (SqliteException ex)
         {
-            int at = ex.Message.IndexOf("AMP52", StringComparison.Ordinal);
-            throw at >= 0 ? new AmpleException(ex.Message.Substring(at, 7), ex.Message[(at + 9)..]) : ex;
+            if (AmpleException.FromTrigger(ex) is { } raised)
+            {
+                throw raised;
+            }
+
+            throw;
         }
     }
 

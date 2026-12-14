@@ -1,5 +1,6 @@
 using System.Globalization;
 using Ample.Audio.Stk;
+using Ample.Language;
 using Ample.Speech;
 
 namespace Ample.Audio.Engine;
@@ -45,7 +46,10 @@ internal sealed class PhysicalRenderer : IBlockRenderer
     /// </summary>
     internal static PhysicalPlayer? PlayerOf(RenderRequest r, CancellationToken cancellationToken = default)
     {
-        string Text(string name) => r.Block.Parameters.LastOrDefault(p => p.Name == name)?.Value.Trim().Trim('"') is { Length: > 0 } v
+        // tuning: the block's own line, else its version (PhysicalTuning: never through the template default, which is the ample 3 word)
+        string tuning = PhysicalTuning.IsExact(r.Block, r.AmpleVersion) ? PhysicalTuning.Exact : PhysicalTuning.Legacy;
+        string Text(string name) => name == "tuning" ? tuning
+            : r.Block.Parameters.LastOrDefault(p => p.Name == name)?.Value.Trim().Trim('"') is { Length: > 0 } v
             ? v
             : r.Template.Parameters.GetValueOrDefault(name) ?? string.Empty;
         if (Text("enabled") == "off") return null;
@@ -85,7 +89,7 @@ internal sealed class PhysicalRenderer : IBlockRenderer
             return new Knobs
             {
                 Model = PhysicalModels.All.ContainsKey(model) ? model : PhysicalModels.Default,
-                Voices = (int)Math.Clamp(Number(text("voices"), 8), 1, MaxVoices),
+                Voices = (int)Math.Clamp(Number(text("voices"), model == "flute" && PhysicalModels.FlutePresets.ContainsKey(text("preset")) ? 1 : 8), 1, MaxVoices),
                 Release = Percent(text, "release", 50),
                 Pressure = pressure is "" or "velocity" || Automation.Is(pressure) ? null : Percent(text, "pressure", 85),
             };
@@ -171,6 +175,17 @@ internal static partial class PhysicalModels
 
     private static double P(Func<string, string> text, string name, double percent, double max = 1.0) => PhysicalRenderer.Percent(text, name, percent, max);
 
+    /// <summary>The exact tuning as a model reads it: the player (PhysicalRenderer.PlayerOf) has put the decided word into <c>tuning</c>.</summary>
+    internal static bool ExactOf(Func<string, string> text) => text("tuning") == PhysicalTuning.Exact;
+
+    // the tuning of a made instrument (web: withExact of stk-group1.mjs): on the instrument, or the one inside EachNote; mandolin and guitar pass it to their strings
+    internal static T WithExact<T>(T instrument, bool exact)
+    {
+        if (instrument is IStkTuned tuned) tuned.Exact = exact;
+        if (instrument is EachNote { Inner: IStkTuned inner }) inner.Exact = exact;
+        return instrument;
+    }
+
     /// <summary>The shaker type of the instrument option (maracas when it is not one).</summary>
     public static int ShakerType(Func<string, string> text) => Math.Max(0, ShakerInstruments.ToList().IndexOf(text("instrument")));
 
@@ -189,7 +204,7 @@ internal static partial class PhysicalModels
         }));
         Add(new PhysicalModel("stifkarp", (text, rate, random) =>
         {
-            StkStifKarp s = new(rate, random);
+            StkStifKarp s = new(rate, random) { Exact = ExactOf(text) };
             s.ControlChange(4, P(text, "pickup", 40) * 128);        // pickup position
             s.ControlChange(11, P(text, "sustain", 83.3) * 128);    // base loop gain 0.97 + 0.03 x value
             s.ControlChange(1, P(text, "stiffness", 0) * 128);      // stretch 0.9 + 0.1 x (1 - value)

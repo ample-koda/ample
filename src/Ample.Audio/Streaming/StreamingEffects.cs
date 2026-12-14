@@ -1,4 +1,5 @@
 using Ample.Audio.Engine;
+using Ample.Speech;
 
 namespace Ample.Audio.Streaming;
 
@@ -104,7 +105,7 @@ public static partial class StreamingEffects
         = ["volume", "eq", "delay", "width", "bitcrusher", "distortion",
         "filter", "gate", "reverb", "compressor", "deesser", "pan", "chorus", "flanger", "phaser", "tremolo", "peq", "limiter", "duck", "master",
         "meter", "fade", "pitch", "stretch", "normalize", "scratch", "shift", "denoise", "splitter", "crossfade", "cut", "region-merge", "vocoder",
-        "convolution", "basskit", "orbitkick", "galactic", "mda-leslie", "mda-loudness", "tape", "talkbox"];
+        "convolution", "basskit", "orbitkick", "galactic", "mda-leslie", "mda-loudness", "mda-subsynth", "tape", "talkbox"];
 
     /// <summary>Whether the engine gives a mono input a stereo output for this block (pan, and the reverb and chorus that widen it); every other block keeps mono mono.</summary>
     /// <param name="blockType">The block type.</param>
@@ -119,6 +120,7 @@ public static partial class StreamingEffects
         || (blockType == "shift" && (text?.Invoke("enabled") ?? string.Empty).Trim().Trim('"') != "off")   // the shift writes a stereo take (Z63)
         || (blockType == "mda-leslie" && (text?.Invoke("enabled") ?? string.Empty).Trim().Trim('"') != "off")   // two rotors, always stereo
         || (blockType == "mda-loudness" && (text?.Invoke("enabled") ?? string.Empty).Trim().Trim('"') != "off")   // always stereo (MdaLoudnessRenderer)
+        || (blockType == "mda-subsynth" && (text?.Invoke("enabled") ?? string.Empty).Trim().Trim('"') != "off")   // always stereo (MdaSubSynthRenderer)
         || (blockType == "splitter" && (text?.Invoke("channels") ?? string.Empty).Trim().Trim('"') == "stereo");   // its sound, made stereo (A01)
 
     /// <summary>
@@ -435,6 +437,8 @@ public static partial class StreamingEffects
                 return MdaLeslie(text, off, sampleRate, c, valuesOnly);
             case "mda-loudness":
                 return MdaLoudness(text, off, sampleRate, c, valuesOnly);
+            case "mda-subsynth":
+                return MdaSubSynth(text, off, sampleRate, c, valuesOnly);
 
             case "volume":
                 {
@@ -556,7 +560,10 @@ public static partial class StreamingEffects
                     for (int left = drive; left > 0; left -= 1200) gain = gain * FixedAudio.GainFromCentiDb(Math.Min(left, 1200)) >> 15;
                     int level = FixedAudio.GainFromCentiDb(Math.Clamp(Number("level", 0), -2400, 1200));
                     long tone = AudioEffects.CutoffCoefficientCenti(Math.Clamp(Ample.Language.Decibels.Hundredths(T("tone"), 800000), 50000, 1600000), sampleRate);
-                    return new DistortionStream(off, gain, T("mode") == "hard", level, tone, Math.Clamp(Ample.Language.Decibels.Hundredths(T("mix"), 10000), 0, 10000), c);
+                    // ample 3: 4x (DistortionOversampler); the readers write the block's word or the one its version plays (OversampleOf)
+                    bool oversample = !Ample.Language.DistortionVersions.IsLegacyOversample(text("oversample"), timing?.AmpleVersion ?? Ample.Language.AmpleVersions.Current);
+                    int dirtMix = Math.Clamp(Ample.Language.Decibels.Hundredths(T("mix"), 10000), 0, 10000);
+                    return new DistortionStream(off, gain, T("mode") == "hard", level, tone, dirtMix, c, oversample);
                 }
 
             case "filter":
@@ -904,6 +911,14 @@ public static partial class StreamingEffects
         };
     }
 
+    // the warm-up of the mda SubSynth's filters in frames: 40 / filti (the one-pole coefficient of the tune), at most two seconds
+    private static int SubSynthWarm(Func<string, string> text, int sampleRate)
+    {
+        float[] knobs = MdaSubSynthRenderer.KnobsOf(n => text(n), sampleRate);
+        double filti = (int)(3.5 * knobs[0]) == 3 ? 0.018f : (float)DeterministicMath.Exp10(-3.0 + (2.0 * knobs[2]));
+        return (int)Math.Min(2L * sampleRate, (long)Math.Ceiling(40 / filti));
+    }
+
     // whether a compressor takes the law path of the build (AudioEffects.Compress: mode nectar, reduction db or a knee over 0)
     private static bool CompressorLaw(Func<string, string> t) =>
         t("mode") == "nectar" || t("reduction") == "db" || Ample.Language.Decibels.Hundredths(t("knee"), 0) > 0;
@@ -931,6 +946,9 @@ public static partial class StreamingEffects
             "flanger" => Ms(20 * Echoes(Math.Clamp(Read("feedback", 50), 0, 90))),
             "chorus" => Ms(40),
             "mda-loudness" => Ms(250),   // two one-pole stages per side, the slowest at 23 Hz: 250 ms is 36 time constants, past the float's last bit
+            // the filters: 40 time constants of the slowest (a low tune), at least 500 ms; the divider and the phase are state (a saved state is exact,
+            // a warm-up is near)
+            "mda-subsynth" => Math.Max(Ms(500), SubSynthWarm(text, sampleRate)),
             "mda-leslie" => Ms(100),   // a horn delay of 200 frames and the crossover; the rotors follow the time (MdaLeslieCore.StartAt)
             "compressor" or "gate" or "deesser" or "limiter" or "master" => Ms(Math.Clamp(Read("attack", 10), 0, 500) + Math.Clamp(Read("hold", 0), 0, 1000)
                 + Math.Clamp(Read("release", 150), 0, 2000) + 20),
@@ -972,9 +990,12 @@ public static partial class StreamingEffects
         ArgumentNullException.ThrowIfNull(analysis);
         string T(string name) => (text(name) ?? string.Empty).Trim().Trim('"');
         if (T("enabled") == "off") return new PassStream("normalize");
-        double g = NormalizeRenderer.GainOf(
-            analysis.Peak, () => analysis.Lufs, T("mode"), ExtraEffect.NumberOf(T("peak"), -1), ExtraEffect.NumberOf(T("loudness"), -18), ExtraEffect.NumberOf(T("max_gain"), 48));
-        IStreamingEffect made = new NormalizeStream(g, Math.Clamp(channels, 1, 2));
+        string mode = T("mode");
+        double peak = ExtraEffect.NumberOf(T("peak"), -1), loudness = ExtraEffect.NumberOf(T("loudness"), -18), most = ExtraEffect.NumberOf(T("max_gain"), 48);
+        double GainOf(NormalizeAnalysis a) => NormalizeRenderer.GainOf(a.Peak, () => a.Lufs, mode, peak, loudness, most);
+        NormalizeStream stream = new(analysis.Later is null ? GainOf(analysis) : 1, Math.Clamp(channels, 1, 2), timing, analysis.Later is not null);
+        analysis.Later?.When(measured => stream.Retarget(GainOf(measured)));   // off the audio thread: the gain moves on the next bar line
+        IStreamingEffect made = stream;
         return timing is not null && timing.DeviceRate != timing.SongRate ? new OffRateStream(made) : made;
     }
 
@@ -1065,12 +1086,12 @@ public static partial class StreamingEffects
             for (int f = 0; f < frames; f++)
             {
                 long i = first + f;
-                int p = MixAt(i), slot = (int)(i % size), mx = mixRamp.Next(mix);
+                int p = MixAt(i), slot = Wrap(i, size), mx = mixRamp.Next(mix);
                 for (int ch = 0; ch < channels; ch++)
                 {
                     int at = (f * channels) + ch, x = interleaved[at];
                     long offset = rightAhead && ch == 1 ? (long)period / 4 : 0;
-                    long modulation = ((AudioEffects.Triangle(i + offset, period) - 16384L) * depth * 256) >> 14;
+                    long modulation = ((AudioEffects.Triangle(Wrap(i + offset, period), period) - 16384L) * depth * 256) >> 14;
                     long delayQ8 = Math.Max(2 * 256, (baseSamples * 256) + modulation);
                     long position = (i * 256) - delayQ8;
                     long delayed = 0;
@@ -1080,7 +1101,7 @@ public static partial class StreamingEffects
                         long index = position >> 8;
                         int frac = (int)(position & 255);
                         int[] source = feedback > 0 ? ws[ch] : xs[ch];
-                        delayed = ((source[(int)(index % size)] * (long)(256 - frac)) + (source[(int)((index + 1) % size)] * (long)frac)) >> 8;
+                        delayed = ((source[Wrap(index, size)] * (long)(256 - frac)) + (source[Wrap(index + 1, size)] * (long)frac)) >> 8;
                     }
 
                     ws[ch][slot] = (int)(x + (delayed * feedback / 10000));
@@ -1089,6 +1110,9 @@ public static partial class StreamingEffects
                 }
             }
         }
+
+        // a place in a ring of n for a frame that may be below 0 (Fuse hands the take frame minus its look-ahead, #2569); the same as % for a frame of 0 or more
+        private static int Wrap(long frame, int n) => (int)(((frame % n) + n) % n);
 
         public long[] SaveState() => StateIo.Save(Walk);
 
@@ -1835,22 +1859,94 @@ public static partial class StreamingEffects
         public void Reset() => take = 0;
     }
 
-    /// <summary>The normalize with its gain from a cached analysis (W30): each sample times the gain, rounded as the engine rounds.</summary>
-    private sealed class NormalizeStream(double gain, int channels) : IStreamingEffect
+    /// <summary>
+    /// The normalize with its gain from a cached analysis (W30): each sample times the gain, rounded as the engine rounds. A provisional one (Pulse, the take of
+    /// its input not built yet) plays at 0 dB; when the measurement lands (<see cref="Retarget"/>, any thread) the gain moves to it in
+    /// <see cref="RampMs"/> from the next bar line, so the level step is a short fade on the beat. Nothing is allocated on the audio thread.
+    /// </summary>
+    internal sealed class NormalizeStream(double gain, int channels, StreamTiming? timing = null, bool provisional = false) : IStreamingEffect
     {
+        /// <summary>The length of the move to a measured gain, in milliseconds.</summary>
+        public const int RampMs = 50;
+
+        private const long NoTarget = long.MinValue;
+        private long wanted = NoTarget;   // the bits of a gain asked for by Retarget, read by the audio thread
+        private double now = gain;
+        private double from;
+        private double to;
+        private long startAt = -1;   // the frame the move starts at (a bar line), or -1
+        private int rampLeft;
+        private long take;
+        private bool measured = !provisional;
+
         public string BlockType => "normalize";
 
-        public bool Exact => true;
+        public bool Exact => Volatile.Read(ref measured);
 
         public int LatencyFrames => 0;
 
+        /// <summary>Gets the gain that is applied now (the test seam).</summary>
+        internal double Gain => now;
+
+        private int RampFrames => Math.Max(1, (timing?.DeviceRate ?? 44100) * RampMs / 1000);
+
+        /// <summary>The measured gain: the move to it starts on the next bar line (at once without a timing).</summary>
+        /// <param name="next">The gain.</param>
+        public void Retarget(double next)
+        {
+            Interlocked.Exchange(ref wanted, BitConverter.DoubleToInt64Bits(next));
+            Volatile.Write(ref measured, true);
+        }
+
         public void Process(Span<int> interleaved, int frames)
         {
-            for (int i = 0; i < frames * channels; i++) interleaved[i] = FixedAudio.Clip((long)Math.Round(interleaved[i] * gain));
+            long asked = Interlocked.Exchange(ref wanted, NoTarget);
+            if (asked != NoTarget)
+            {
+                to = BitConverter.Int64BitsToDouble(asked);
+                startAt = NextLine(take);
+            }
+
+            for (int f = 0; f < frames; f++)
+            {
+                if (startAt >= 0 && take + f >= startAt)
+                {
+                    startAt = -1;
+                    from = now;
+                    rampLeft = RampFrames;
+                }
+
+                if (rampLeft > 0)
+                {
+                    rampLeft--;
+                    now = to + ((from - to) * rampLeft / RampFrames);
+                }
+
+                for (int ch = 0; ch < channels; ch++)
+                {
+                    int i = (f * channels) + ch;
+                    interleaved[i] = FixedAudio.Clip((long)Math.Round(interleaved[i] * now));
+                }
+            }
+
+            take += frames;
         }
 
         public void Reset()
         {
+            take = 0;
+            if (rampLeft > 0 || startAt >= 0) now = to;   // a jump does not wait for a bar line: the measured gain plays from the new place
+            rampLeft = 0;
+            startAt = -1;
+        }
+
+        // the first frame of the take at or after a frame that is on a bar line of the song
+        private long NextLine(long frame)
+        {
+            if (timing is null || timing.SamplesPerBar <= 0) return frame;
+            long song = timing.SongSample(frame);
+            long rest = (timing.SamplesPerBar - (song % timing.SamplesPerBar)) % timing.SamplesPerBar;
+            return frame + (timing.DeviceRate == timing.SongRate ? rest : rest * timing.DeviceRate / Math.Max(1, timing.SongRate));
         }
     }
 
@@ -3513,11 +3609,18 @@ public static partial class StreamingEffects
         }
     }
 
-    /// <summary>The distortion: four shaped points per sample (less aliasing), the tone low-pass, the level, then the dry and wet blend; state per channel.</summary>
-    private sealed class DistortionStream(bool off, long gain, bool hard, int level, long tone, int mix, int channels) : IRetunableEffect, IStatefulEffect
+    /// <summary>
+    /// The distortion: the shaping at four times the rate (<see cref="DistortionOversampler"/>, ample 3; its output and the dry sound are
+    /// <see cref="DistortionOversampler.Latency"/> frames late) or the four points on a line of ample-legacy-v0.2.2, then the tone low-pass, the level, then the
+    /// dry and wet blend; state per channel.
+    /// </summary>
+    private sealed class DistortionStream(bool off, long gain, bool hard, int level, long tone, int mix, int channels, bool oversample) : IRetunableEffect, IStatefulEffect
     {
         private readonly bool off = off;
         private readonly int channels = channels;
+        private readonly bool oversample = oversample;
+        private readonly DistortionOversampler[] shapers = oversample ? [new(), new()] : [];
+        private long t;
         private long gain = gain, tone = tone;
         private bool hard = hard;
         private int level = level, mix = mix;
@@ -3529,7 +3632,7 @@ public static partial class StreamingEffects
 
         public bool TryRetune(IStreamingEffect fresh)
         {
-            if (fresh is not DistortionStream o || o.off != off || o.channels != channels) return false;
+            if (fresh is not DistortionStream o || o.off != off || o.channels != channels || o.oversample != oversample) return false;
             levelRamp.Retune(level, o.level);
             mixRamp.Retune(mix, o.mix);
             (gain, hard, level, tone, mix) = (o.gain, o.hard, o.level, o.tone, o.mix);
@@ -3538,11 +3641,17 @@ public static partial class StreamingEffects
 
         public bool Exact => true;
 
-        public int LatencyFrames => 0;
+        public int LatencyFrames => off || !oversample ? 0 : DistortionOversampler.Latency;
 
         public void Process(Span<int> interleaved, int frames)
         {
             if (off) return;
+            if (oversample)
+            {
+                ProcessOversampled(interleaved, frames);
+                return;
+            }
+
             for (int f = 0; f < frames; f++)
             {
                 int lv = levelRamp.Next(level), mx = mixRamp.Next(mix);
@@ -3565,6 +3674,31 @@ public static partial class StreamingEffects
             }
         }
 
+        // the first Latency frames give the samples before the take (silence out, no filter state); then the build's sample of Latency frames ago
+        private void ProcessOversampled(Span<int> interleaved, int frames)
+        {
+            for (int f = 0; f < frames; f++, t++)
+            {
+                bool ready = t >= DistortionOversampler.Latency;
+                int lv = ready ? levelRamp.Next(level) : level, mx = ready ? mixRamp.Next(mix) : mix;
+                for (int ch = 0; ch < channels; ch++)
+                {
+                    int i = (f * channels) + ch;
+                    DistortionOversampler shaper = shapers[ch];
+                    int driven = shaper.Step(interleaved[i], gain, hard);
+                    if (!ready)
+                    {
+                        interleaved[i] = 0;
+                        continue;
+                    }
+
+                    state[ch] += tone * (driven - state[ch]) >> 15;
+                    int wet = (int)((long)(int)state[ch] * lv >> 15);
+                    interleaved[i] = FixedAudio.Clip((((long)shaper.Dry * (10000 - mx)) + ((long)wet * mx)) / 10000);
+                }
+            }
+        }
+
         public long[] SaveState() => StateIo.Save(Walk);
 
         public void RestoreState(long[] state) => StateIo.Restore(state, Walk);
@@ -3573,7 +3707,11 @@ public static partial class StreamingEffects
         private void Walk(StateIo io)
         {
             io.Io(ref gain); io.Io(ref tone); io.Io(ref hard); io.Io(ref level); io.Io(ref mix); io.Io(ref levelRamp); io.Io(ref mixRamp);
-            io.Io(previous); io.Io(state);
+            io.Io(previous); io.Io(state); io.Io(ref t);
+            foreach (DistortionOversampler shaper in shapers)
+            {
+                io.Io(shaper.Inputs); io.Io(shaper.Points); io.Io(ref shaper.InputAt); io.Io(ref shaper.PointAt);
+            }
         }
 
         public void Reset()
@@ -3582,6 +3720,8 @@ public static partial class StreamingEffects
             mixRamp.Left = 0;
             Array.Clear(previous);
             Array.Clear(state);
+            t = 0;
+            foreach (DistortionOversampler shaper in shapers) shaper.Reset();
         }
     }
 

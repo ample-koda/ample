@@ -1,7 +1,7 @@
 // The models of group 2 of the physical block for the live twin: the JS of src/Ample.Audio/Engine/PhysicalModels.Group2.cs (the same options sent as the
 // same STK controls, in the same order). An option left out or written auto sends nothing, so the voice is STK's own. @ample:physical
 import { isAutomation } from '../automation-model.mjs';
-import { numberOf } from './stk-core.mjs';
+import { numberOf, exactOf } from './stk-core.mjs';
 import { FM_MODELS, FmVoices } from './stk-fm.mjs';
 import { ModalBar, BandedWG, VoicForm, Mesh2D, Resonate } from './stk-modal.mjs';
 
@@ -28,6 +28,7 @@ const isCurve = (t) => isAutomation(t) || String(t).trimStart().startsWith('ctl:
 // the FM controls of STK under plain names: modulation (control 2), crossfade (4; fmvoices: vowel), vibrato depth (1), vibrato rate (Hz)
 function fm(voice, text) {
   let v;
+  voice.exact = exactOf(text);   // PercFlut reads it (PhysicalTuning)
   if ((v = written(text, 'modulation')) !== null) voice.controlChange(2, v * 128);
   if ((v = written(text, voice instanceof FmVoices ? 'vowel' : 'crossfade')) !== null) voice.controlChange(4, v * 128);
   if ((v = written(text, 'vibrato')) !== null) voice.controlChange(1, v * 128);

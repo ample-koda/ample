@@ -1,6 +1,5 @@
 using System.Drawing;
 using System.IO;
-using System.Runtime.InteropServices;
 using FlaUI.Core.AutomationElements;
 using FlaUI.Core.Tools;
 
@@ -24,9 +23,6 @@ public sealed class RollAuditionUiTests
     private static readonly TimeSpan Wait = TimeSpan.FromSeconds(20);
     private static readonly TimeSpan Poll = TimeSpan.FromMilliseconds(200);
 
-    [DllImport("user32.dll")]
-    private static extern bool PrintWindow(IntPtr window, IntPtr device, uint flags);
-
     [UiFact]
     public void A_key_plays_the_synth_twin_and_a_sampler_2_0_key_says_why_it_is_a_tone()
     {
@@ -47,7 +43,7 @@ public sealed class RollAuditionUiTests
         // the first press may hear the tone while the twin renders; the press after it plays the kept sound
         UiAssert.True(Retry.WhileFalse(() => Press(roll, "60") == "60 synth lead", Wait, TimeSpan.FromMilliseconds(500)).Result,
             $"the roll played '{roll.Patterns.Value.Pattern.Value.Value}'");
-        Picture(studio.Main, "roll-audition-synth");
+        studio.Picture(studio.Main, "roll-audition-synth");
 
         studio.ChooseBlock("chops");
         roll = ShowRoll(studio);
@@ -55,7 +51,7 @@ public sealed class RollAuditionUiTests
             Wait, TimeSpan.FromMilliseconds(500)).Result,
             $"the roll played '{roll.Patterns.Value.Pattern.Value.Value}'");
         UiAssert.True(studio.StatusText().Contains("hit has no live voice", StringComparison.Ordinal), $"status: '{studio.StatusText()}'");
-        Picture(studio.Main, "roll-audition-sampler-two");
+        studio.Picture(studio.Main, "roll-audition-sampler-two");
     }
 
     // the Piano roll view, then the roll itself (the tab and the roll share the name; the roll's class tells them apart)
@@ -72,27 +68,5 @@ public sealed class RollAuditionUiTests
         studio.Need(Retry.WhileNull(() => studio.Main.FindFirstDescendant(studio.By.ByName("Piano roll").And(studio.By.ByControlType(FlaUI.Core.Definitions.ControlType.TabItem))),
             Wait, Poll).Result).AsTabItem().Select();
         return studio.Need(Retry.WhileNull(() => studio.Main.FindFirstDescendant(studio.By.ByName("Piano roll").And(studio.By.ByClassName("PianoRollView"))), Wait, Poll).Result);
-    }
-
-    private static void Picture(AutomationElement window, string name)
-    {
-        if (Environment.GetEnvironmentVariable("AMPLE_STUDIO_UITEST_SHOTS") is not { Length: > 0 } folder) return;
-        Directory.CreateDirectory(folder);
-        Rectangle bounds = window.BoundingRectangle;
-        using Bitmap bitmap = new(Math.Max(1, bounds.Width), Math.Max(1, bounds.Height));
-        using (Graphics graphics = Graphics.FromImage(bitmap))
-        {
-            IntPtr device = graphics.GetHdc();
-            try
-            {
-                _ = PrintWindow(window.Properties.NativeWindowHandle.Value, device, 2);   // PW_RENDERFULLCONTENT
-            }
-            finally
-            {
-                graphics.ReleaseHdc(device);
-            }
-        }
-
-        bitmap.Save(Path.Combine(folder, name + ".png"), System.Drawing.Imaging.ImageFormat.Png);
     }
 }

@@ -96,13 +96,22 @@ internal static class TxImport
         string file = Path.Combine(folder, master.Sha256 + ".wav");
         if (!File.Exists(file))
         {
-            string part = file + ".part";
-            using (FileStream target = new(part, FileMode.Create, FileAccess.Write, FileShare.None, 1 << 20))
+            string part;
+            using (FileStream target = Ample.Audio.IO.AtomicFile.CreateTemp(file, out part))   // a random name made exclusively (issue #2546)
             {
-                p.CopyTo(master, target);
+                try
+                {
+                    p.CopyTo(master, target);
+                }
+                catch
+                {
+                    target.Dispose();
+                    Ample.Audio.IO.AtomicFile.TryDelete(part);
+                    throw;
+                }
             }
 
-            File.Move(part, file, true);
+            Ample.Audio.IO.AtomicFile.MoveOrDelete(part, file, overwrite: true);
         }
 
         return file;

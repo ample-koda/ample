@@ -26,7 +26,7 @@ public static class FileKinds
         new("lyrics", "Lyrics file", [".lyr", ".lrc", ".amplelrc", ".txt"], "lyrics", "file"),
         new("sequence", "Sequence", [".ampleseq", ".seq"], "sequencer", "file"),
         new("module", "Module", [".module"], null, null),
-        new("song", "Song", [".amplet"], null, null),
+        new("song", "Song", [".amplet"], "import-amplet", "file"),
         new("folder", "Folder", [], "drums", "kit"),
     ];
 

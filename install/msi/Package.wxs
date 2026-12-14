@@ -16,6 +16,7 @@
 -->
 <Wix xmlns="http://wixtoolset.org/schemas/v4/wxs" xmlns:util="http://wixtoolset.org/schemas/v4/wxs/util">
   <?include StudioCheck.wxi ?>
+  <?include FeatureState.wxi ?>
   <Package Name="AMPLE" Manufacturer="AMPLE" Version="$(Version)" UpgradeCode="6f1d0a52-8a5e-4c43-9d1b-3c2f7e8b9a10"
            Scope="perUser" Language="1033" Compressed="yes" InstallerVersion="500">
     <SummaryInformation Description="AMPLE (beta): songs as reproducible text" />
@@ -62,30 +63,27 @@
     <Feature Id="Web" Title="Web studio" Level="1" AllowAdvertise="no"
              Description="The studio in your browser: the ample command serves it on this computer only. With the tray hub below it, a tray icon starts and stops it.">
       <Files Include="$(SourceDir)\web\**" Directory="WEBFOLDER" />
-      <!-- The Start menu entry for the studio must not depend on the optional tray hub. Without the hub the entry starts the server for the
-           most recent project and opens the studio through the ample command (it needs neither the tray nor the .NET Desktop Runtime).
-           When the hub is installed, its own entry "AMPLE" (in the Hub feature) is the one that is shown. -->
-<?if $(HasHub) = 1?>
-      <Component Id="StudioCliShortcutComponent" Directory="AmpleMenuFolder" Guid="e1b2c3d4-6a7b-4c8d-9e0f-3c4d5e6f7a81" Condition="NOT &amp;Hub=3">
-        <Shortcut Id="StudioCliShortcut" Name="AMPLE studio" Description="Start AMPLE and open the studio (without the tray hub)" Target="[INSTALLFOLDER]ample.exe" Arguments="open --last" WorkingDirectory="INSTALLFOLDER" />
+      <!-- One Start menu entry for the web studio, "AMPLE Web", whether the tray hub is installed or not. Two entries with a condition on the hub did not work: the
+           condition of a component is read before the features are chosen, so both entries were installed. The target is set after costing, when the state of the
+           Hub feature is known: the hub when it is installed (it starts AMPLE and opens the studio), else the ample command (it needs neither the tray nor the
+           .NET Desktop Runtime). Its registry value is the marker "the web studio is installed" that the update dialog reads (AmpleUI.wxs); versions before it
+           are told by their Start menu markers (FeatureState.wxi). The removals are for entries of older versions that a major upgrade did not take away. -->
+      <Component Id="WebShortcutComponent" Directory="AmpleMenuFolder" Guid="a8db9e5f-7b1c-485f-ba7d-cebd424acd3c">
+        <Shortcut Id="WebShortcut" Name="AMPLE Web" Description="Start AMPLE and open the web studio" Target="[WEBSTART_TARGET]" Arguments="[WEBSTART_ARGS]" WorkingDirectory="INSTALLFOLDER" />
+        <RemoveFile Id="RemoveOldStudioCli1" Directory="AmpleMenuFolder" Name="AMPLE studio.lnk" On="install" />
+        <RemoveFile Id="RemoveOldStudioCli2" Directory="AmpleMenuFolder" Name="AMPLE Web (without tray).lnk" On="install" />
+        <RemoveFile Id="RemoveOldHubName" Directory="AmpleMenuFolder" Name="AMPLE.lnk" On="install" />
+        <RemoveRegistryValue Root="HKCU" Key="Software\AMPLE\msi" Name="menu-studio-cli" />
         <RemoveFolder Id="RemoveAmpleMenuFolder3" On="uninstall" />
-        <RegistryValue Root="HKCU" Key="Software\AMPLE\msi" Name="menu-studio-cli" Type="integer" Value="1" KeyPath="yes" />
+        <RegistryValue Root="HKCU" Key="Software\AMPLE\msi" Name="feature-web" Type="integer" Value="1" KeyPath="yes" />
       </Component>
-<?else?>
-      <Component Id="StudioCliShortcutComponent" Directory="AmpleMenuFolder" Guid="e1b2c3d4-6a7b-4c8d-9e0f-3c4d5e6f7a81">
-        <Shortcut Id="StudioCliShortcut" Name="AMPLE studio" Description="Start AMPLE and open the studio (without the tray hub)" Target="[INSTALLFOLDER]ample.exe" Arguments="open --last" WorkingDirectory="INSTALLFOLDER" />
-        <RemoveFolder Id="RemoveAmpleMenuFolder3" On="uninstall" />
-        <RegistryValue Root="HKCU" Key="Software\AMPLE\msi" Name="menu-studio-cli" Type="integer" Value="1" KeyPath="yes" />
-      </Component>
-<?endif?>
 
 <?if $(HasHub) = 1?>
     <Feature Id="Hub" Title="Tray hub" Level="1" AllowAdvertise="no"
              Description="A small tray icon (Windows program) to see, start, stop and restart AMPLE, and to open an overview. Needs the .NET 9 Desktop Runtime; the setup after the install says if it is missing.">
       <Files Include="$(SourceDir)\hub\**" Directory="HUBFOLDER" />
+      <!-- the marker of the hub entry (an older version had its own Start menu entry; the entry is now the one of the Web feature) -->
       <Component Id="StudioShortcutComponent" Directory="AmpleMenuFolder" Guid="d9a3e4f5-6b7c-4d8e-9fa0-2b3c4d5e6f70">
-        <Shortcut Id="StudioShortcut" Name="AMPLE" Description="Start AMPLE and open the studio" Target="[HUBFOLDER]Ample.Hub.exe" Arguments="--start-main --open-studio" WorkingDirectory="HUBFOLDER" />
-        <RemoveFolder Id="RemoveAmpleMenuFolder2" On="uninstall" />
         <RegistryValue Root="HKCU" Key="Software\AMPLE\msi" Name="menu-studio" Type="integer" Value="1" KeyPath="yes" />
       </Component>
       <Feature Id="HubAutostart" Title="Start the hub when I sign in" Level="1" AllowAdvertise="no"
@@ -106,7 +104,7 @@
              Description="The AMPLE Studio as a Windows program: edits, builds and plays a song without a browser or a server. Needs the .NET 9 Desktop Runtime; the setup after the install says if it is missing.">
       <Files Include="$(StudioDir)\**" Directory="INSTALLFOLDER" />
       <Component Id="NativeShortcutComponent" Directory="AmpleMenuFolder" Guid="a9a3eeab-3938-4e87-8bc2-a6f0f627bd0b">
-        <Shortcut Id="NativeShortcut" Name="AMPLE Serendipity (beta)" Description="AMPLE Serendipity, the AMPLE Studio as a Windows program" Target="[INSTALLFOLDER]Ample.Serendipity.exe" WorkingDirectory="INSTALLFOLDER">
+        <Shortcut Id="NativeShortcut" Name="AMPLE Serendipity" Description="AMPLE Serendipity, the AMPLE Studio as a Windows program" Target="[INSTALLFOLDER]Ample.Serendipity.exe" WorkingDirectory="INSTALLFOLDER">
           <!-- the same AppUserModelID as the program (AppIdentity.cs): a pin and the taskbar button stay one, whatever the path of the exe -->
           <ShortcutProperty Key="System.AppUserModel.ID" Value="AMPLE.Serendipity" />
         </Shortcut>
@@ -132,6 +130,27 @@
 
     <Feature Id="Audiveris" Title="Audiveris, the reader of sheet music (optional, download)" Level="2" AllowAdvertise="no"
              Description="Lets AMPLE and Koda import a PDF or a picture of sheet music as notes (optical music recognition, audiveris.org). About 80 MB, fetched at the end by ample itself, checked against a fixed SHA-256 and unpacked for you alone. AMPLE works without it." />
+
+    <!-- What is installed already (an update or a change): the markers the components of the features write into HKCU, and the Run value of the tray (the one
+         the hub and the Tune-up switch share). The update dialog (AmpleUI.wxs) shows an installed feature ticked and greyed; the conditions are in FeatureState.wxi. -->
+    <Property Id="WEB_MARK"><RegistrySearch Id="WebMark" Root="HKCU" Key="Software\AMPLE\msi" Name="feature-web" Type="raw" /></Property>
+    <Property Id="WEB_MENU"><RegistrySearch Id="WebMenu" Root="HKCU" Key="Software\AMPLE\msi" Name="menu-studio-cli" Type="raw" /></Property>
+    <Property Id="WEB_MENU2"><RegistrySearch Id="WebMenu2" Root="HKCU" Key="Software\AMPLE\msi" Name="menu-studio" Type="raw" /></Property>
+    <Property Id="NATIVE_MARK"><RegistrySearch Id="NativeMark" Root="HKCU" Key="Software\AMPLE\msi" Name="menu-native" Type="raw" /></Property>
+    <Property Id="AUTOSTART_MARK"><RegistrySearch Id="AutostartMark" Root="HKCU" Key="Software\Microsoft\Windows\CurrentVersion\Run" Name="AMPLE Hub" Type="raw" /></Property>
+    <!-- what the web entry starts (set after costing, see the component WebShortcutComponent) -->
+    <Property Id="WEBSTART_TARGET" Value="ample" />
+    <Property Id="WEBSTART_ARGS" Value="open --last" />
+<?if $(HasHub) = 1?>
+    <SetProperty Action="SetWebTargetHub" Id="WEBSTART_TARGET" Value="[HUBFOLDER]Ample.Hub.exe" Sequence="execute" After="CostFinalize" Condition="&amp;Hub=3" />
+    <SetProperty Action="SetWebArgsHub" Id="WEBSTART_ARGS" Value="--start-main --open-studio" Sequence="execute" After="CostFinalize" Condition="&amp;Hub=3" />
+    <SetProperty Action="SetWebTargetCli" Id="WEBSTART_TARGET" Value="[INSTALLFOLDER]ample.exe" Sequence="execute" After="CostFinalize" Condition="NOT &amp;Hub=3" />
+<?else?>
+    <SetProperty Id="WEBSTART_TARGET" Value="[INSTALLFOLDER]ample.exe" Sequence="execute" After="CostFinalize" />
+<?endif?>
+    <SetProperty Id="WEB_SEL" Value="1" Sequence="ui" After="AppSearch" Condition="$(WebWas)" />
+    <SetProperty Id="NATIVE_SEL" Value="1" Sequence="ui" After="AppSearch" Condition="$(NativeWas)" />
+    <SetProperty Id="AUTOSTART_SEL" Value="1" Sequence="ui" After="AppSearch" Condition="$(AutostartWas) OR NOT ($(WebWas))" />
 
     <Binary Id="AmpleCa" SourceFile="$(CaDll)" />
     <!-- The extras are fetched by ample.exe itself at the end of the install, as the person who installs (deferred, impersonated). The managed custom action reads what ample reports and shows it in the wizard. AMPLEHOME (optional) is a different AMPLE home. -->

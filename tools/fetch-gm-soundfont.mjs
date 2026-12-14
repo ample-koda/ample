@@ -4,7 +4,7 @@ import { execFileSync } from 'node:child_process';
 import { appendFileSync, closeSync, createReadStream, createWriteStream, existsSync, mkdirSync, openSync, readFileSync, writeFileSync, readSync, readdirSync, renameSync, rmSync, statSync } from 'node:fs';
 import { createServer } from 'node:http';
 import { dirname, join } from 'node:path';
-import { fileURLToPath } from 'node:url';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 import { Readable, Transform } from 'node:stream';
 import { pipeline } from 'node:stream/promises';
 
@@ -111,6 +111,16 @@ function demoPacks() {
   return [...found].sort();
 }
 
+// whether a program can be started here (asked before a download, so a missing tool says its name instead of ENOENT halfway)
+function hasProgram(name) {
+  try {
+    execFileSync(name, ['-v'], { stdio: 'ignore' });
+    return true;
+  } catch (error) {
+    return error.code !== 'ENOENT';
+  }
+}
+
 async function fetchPack(entry, index) {
   const [tier, id] = entry.split('/');
   const pack = index.find((p) => p.tier === tier && p.id === id);
@@ -141,24 +151,83 @@ async function fetchPack(entry, index) {
   }
 }
 
-const mode = process.argv[2];
-if (!['--download', '--verify'].includes(mode)) {
-  process.stderr.write('Usage: node tools/fetch-gm-soundfont.mjs --download|--verify [--into]\n');
-  process.exitCode = 2;
-} else {
+// #2522: one pack that cannot be fetched (a hiccup of the release host, a wrong digest) fails only that pack. Each pack is tried a few times; the
+// packs that still fail are named in a warning and the step goes on, so the browser tests of the other demos run and only the demos of that pack fail.
+// The SoundFont itself stays a hard failure: every General MIDI test needs it.
+export async function fetchEach(entries, fetchOne, { attempts = 3, pause = (ms) => new Promise((done) => setTimeout(done, ms)), log = () => {} } = {}) {
+  const installed = [];
+  const failed = [];
+  for (const entry of entries) {
+    for (let attempt = 1; ; attempt++) {
+      try {
+        installed.push(`${entry}: ${await fetchOne(entry)}`);
+        break;
+      } catch (error) {
+        if (attempt >= attempts) {
+          failed.push({ entry, reason: error.message });
+          break;
+        }
+        log(`Demo pack ${entry}: attempt ${attempt} of ${attempts} failed (${error.message}); trying again`);
+        await pause(2000 * attempt);
+      }
+    }
+  }
+  return { installed, failed };
+}
+
+// the folders and marker files of the demo packs under the pack folder (relative to the repository with --into), one per line: the paths of the CI cache of
+// the demo packs, so a run takes them from the cache and the marker check downloads only a pack whose digest changed
+export function packCachePaths(packs, folder = 'audio-packs') {
+  return packs.flatMap((entry) => {
+    const [tier, id] = entry.split('/');
+    return [`${folder}/${tier}/${id}`, `${folder}/${tier}/${id}.sha256`];
+  });
+}
+
+async function main() {
+  const mode = process.argv[2];
+  if (mode === '--pack-cache-paths') {
+    const folder = INTO_REPOSITORY ? 'audio-packs' : PACKS.split(String.fromCharCode(92)).join('/');
+    process.stdout.write(`${packCachePaths(demoPacks(), folder).join('\n')}\n`);
+    return;
+  }
+
+  if (!['--download', '--verify'].includes(mode)) {
+    process.stderr.write('Usage: node tools/fetch-gm-soundfont.mjs --download|--verify [--into] | --pack-cache-paths\n');
+    process.exitCode = 2;
+    return;
+  }
+
   try {
     mkdirSync(OUT, { recursive: true });
-  if (mode === '--verify') await measured('verify-bank', verify);
-  else {
+    if (mode === '--verify') {
+      await measured('verify-bank', verify);
+      return;
+    }
+
     const results = [];
     for (const name of ASSETS) results.push(await measured(`download-${name.endsWith('.sf2') ? 'soundfont' : 'provenance'}`, () => download(name, name.endsWith('.sf2') ? EXPECTED_SHA256 : null)));
     const sf2 = results[0];
     process.stdout.write(`Installed MuseScore General bank: ${sf2.bytes} bytes, 1 SoundFont, 2 provenance files.\n`);
     const index = JSON.parse(readFileSync(join(ROOT, 'audio-packs', 'packs-index.json'), 'utf8'));
-    for (const entry of demoPacks()) process.stdout.write(`Demo pack ${await measured(`pack-${entry.replace('/', '-')}`, () => fetchPack(entry, index))}\n`);
+    const packs = demoPacks();
+    if (packs.length && process.platform !== 'win32' && !hasProgram('unzip')) {
+      throw new Error(`unzip is not installed; it unpacks the demo packs (${packs.join(', ')}). Install it (apt-get install unzip) and run this again.`);
     }
+
+    const each = await fetchEach(packs, (entry) => measured(`pack-${entry.replace('/', '-')}`, () => fetchPack(entry, index)),
+      { log: (line) => process.stdout.write(`${line}\n`) });
+    for (const line of each.installed) process.stdout.write(`Demo pack ${line}\n`);
+    for (const { entry, reason } of each.failed) {
+      // a GitHub annotation on the run; the demos of this pack fail in the browser tests, the other demos run
+      process.stdout.write(`::warning title=Demo pack not fetched::${entry}: ${reason}\n`);
+    }
+    process.stdout.write(`Demo packs: ${each.installed.length} ready, ${each.failed.length} not fetched.\n`);
   } catch (error) {
     process.stderr.write(`SoundFont ${mode === '--verify' ? 'verification' : 'download'} failed: ${error.message}\n`);
     process.exitCode = 1;
   }
 }
+
+// run as a program; imported by its test, it only gives its functions
+if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) await main();

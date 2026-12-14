@@ -20,6 +20,7 @@ public static class MidiEffects
         new MidiFx("arpeggiator", "2", Arpeggio),
         new MidiFx("strum", "2", Strum),
         new MidiFx("chord", "1", ChordNotes),
+        new MidiFx("marbles", "1", MarblesNotes.Transform),
 //REGISTER
     ];
 

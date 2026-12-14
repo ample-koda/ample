@@ -140,7 +140,7 @@ public sealed class TemplatesSource : IDocSource
     private static string Example(JsonElement t)
     {
         StringBuilder sb = new();
-        sb.Append("composition \"demo\" { ample 2  tempo 92  master-seed 424242 }\n");
+        sb.Append("composition \"demo\" { " + Ample.Language.AmpleVersions.Stated + "  tempo 92  master-seed 424242 }\n");
         sb.Append(t.GetProperty("id").GetString()).Append(" example {\n");
         foreach (JsonElement p in t.GetProperty("parameters").EnumerateArray().Where(p => p.GetProperty("default").ToString().Length > 0))
         {

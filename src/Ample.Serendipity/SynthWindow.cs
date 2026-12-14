@@ -241,7 +241,7 @@ public sealed partial class SynthWindow : Window
             foreach (SectionRow r in shown)
             {
                 WrapPanel target = OptionCardLogic.KindOf(r) == OptionControlKind.Slider ? knobs : options;
-                target.Children.Add(OptionCard.Cell(r, (path, text) => song.SetParameter(block, path, text), Act2, false, accent));
+                target.Children.Add(OptionCard.Cell(r, (path, text) => song.SetParameter(block, path, text), Act2, false, accent, OptionCard.Hear(block, FuseChainHost.Preview)));
             }
             List<SectionRow> rest = [.. all.Where(r => shown.All(x => x.Name != r.Name))];
             headActions.Children.Add(OptionCard.Picker(rest, name => { extra.Add(name); Refresh(); }));

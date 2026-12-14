@@ -139,6 +139,17 @@
       "max": 100,
       "doc": "How far the frequency wobbles, as a part of the frequency (50 moves it between half and one and a half times). Can be a curve (auto, lfo, env), followed at every sample.",
       "follows": "sample"
+    },
+    {
+      "name": "crop",
+      "type": "text",
+      "default": "own",
+      "kind": "choice",
+      "options": [
+        "own",
+        "ample-legacy-v0.2.2"
+      ],
+      "doc": "Which bars the effect plays when it has at/for and reads a mixer, a bus, the master or a block they feed. own: only its own bars, silent elsewhere (the default from ample 3). ample-legacy-v0.2.2: the whole input, as ample 1 and 2 played it. A block without the line plays the reading of its song's version."
     }
   ],
   "innerGraph": null,

@@ -308,6 +308,24 @@
     "assets": []
   },
   {
+    "id": "marbles",
+    "name": "Marbles",
+    "description": "The marbles block (Marbles): a slow pad of chords, and two generative lines that play inside each chord, a looping high line and a low pulse on the strong degrees.",
+    "category": "Instruments",
+    "level": "Beginner",
+    "tags": [
+      "marbles",
+      "generative",
+      "ambient",
+      "random",
+      "midi effect"
+    ],
+    "files": [
+      "song.amplet"
+    ],
+    "assets": []
+  },
+  {
     "id": "modal",
     "name": "Modal",
     "description": "The modal block (Elements): bells struck with a soft mallet over a bowed string pad, both with the reverb of the module. In the piano roll each note plays live.",
@@ -377,6 +395,26 @@
       "mda",
       "bass",
       "tone"
+    ],
+    "files": [
+      "song.amplet"
+    ],
+    "assets": []
+  },
+  {
+    "id": "mda-subsynth",
+    "name": "mda SubSynth",
+    "description": "The mda SubSynth block, a sub-octave under kick and bass: a half-time groove, and for each of the four types one bar as it is, one bar with the sub under it and one bar with the sub alone.",
+    "category": "Effects",
+    "level": "Beginner",
+    "tags": [
+      "subsynth",
+      "sub bass",
+      "sub octave",
+      "808",
+      "mda",
+      "kick",
+      "bass"
     ],
     "files": [
       "song.amplet"
@@ -1056,6 +1094,24 @@
       "stretch",
       "voice",
       "llama"
+    ],
+    "files": [
+      "song.amplet"
+    ],
+    "assets": []
+  },
+  {
+    "id": "glass-orbit",
+    "name": "Glass Orbit",
+    "description": "A short melodic house track in A minor: marbles makes the arp and the marimba line from a seed, mda-subsynth puts a sub octave under the bass and a low tone under the kick.",
+    "category": "Genres",
+    "level": "Beginner",
+    "tags": [
+      "house",
+      "marbles",
+      "mda-subsynth",
+      "generative",
+      "marimba"
     ],
     "files": [
       "song.amplet"
@@ -1957,6 +2013,26 @@
     "assets": []
   },
   {
+    "id": "tr-808",
+    "name": "TR-808 beat and bass",
+    "description": "The free tr-808 pack (Michael Fischer's samples of a real Roland TR-808): a 12-bar beat with kick, snare, hats, clap, rim, cowbell, toms, congas and cymbal, and a tuned 808 bass line (G1, 49 Hz) from the same pack.",
+    "category": "Instruments",
+    "level": "Beginner",
+    "tags": [
+      "tr-808",
+      "808",
+      "drums",
+      "bass",
+      "kit",
+      "sample pack",
+      "electro"
+    ],
+    "files": [
+      "song.amplet"
+    ],
+    "assets": []
+  },
+  {
     "id": "all-demos",
     "name": "All demos in one project",
     "description": "Every demo of Remix in one project, with Welcome to AMPLE open: one folder for each demo, the sounds shared. Browse the file list, open any song and play it.",
@@ -1983,10 +2059,12 @@
       "mda-piano-live/song.amplet",
       "talkbox/song.amplet",
       "mda-deess/song.amplet",
+      "marbles/song.amplet",
       "modal/song.amplet",
       "mda-epiano/song.amplet",
       "mda-leslie/song.amplet",
       "mda-loudness/song.amplet",
+      "mda-subsynth/song.amplet",
       "mda-dx10/song.amplet",
       "physical/song.amplet",
       "physical-keys/song.amplet",
@@ -2029,6 +2107,7 @@
       "autotune/song.amplet",
       "chop-voice/song.amplet",
       "pitch-stretch/song.amplet",
+      "glass-orbit/song.amplet",
       "house/components/arrange.amplec",
       "house/components/drum-bus.amplec",
       "house/components/house-bass.amplec",
@@ -2126,6 +2205,7 @@
       "sailor-cg-watches/song.amplet",
       "roundpan/song.amplet",
       "concerto-for-violin/song.amplet",
+      "tr-808/song.amplet",
       "README.md"
     ],
     "assets": [

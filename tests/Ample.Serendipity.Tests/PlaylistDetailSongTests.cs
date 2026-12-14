@@ -1,4 +1,3 @@
-using System.IO;
 using Ample.Docs;
 using Ample.Language;
 
@@ -22,9 +21,7 @@ public sealed class PlaylistDetailSongTests
 
     private static AmpleDocument Parse()
     {
-        string? dir = AppContext.BaseDirectory;
-        while (dir is not null && !Directory.Exists(Path.Combine(dir, "spec"))) dir = Path.GetDirectoryName(dir);
-        SpecData spec = SpecRoot.At(dir ?? throw new DirectoryNotFoundException("spec")).LoadSpecData();
+        SpecData spec = SpecRoot.At(global::Ample.Testing.RepoRoot.Folder).LoadSpecData();
         return Parser.Parse(Text, spec, new ParseOptions { RequireProjectLine = false });
     }
 

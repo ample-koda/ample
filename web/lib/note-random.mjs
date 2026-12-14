@@ -105,6 +105,28 @@ export function tryRoot(text) {
   return ((pc % 12) + 12) % 12;
 }
 
+/**
+ * The tones of one chord symbol as MIDI notes above octaveBase (the C of the octave, for example 48), the one rule for slash chords (mirror of
+ * NoteTheory.TryChordTones): `C/E` puts the named bass note lowest, an inversion when it is a tone of the chord, else an extra bass note below the root.
+ * Returns { tones, badBass }, or null when the part before the slash is not a chord.
+ */
+export function chordTones(symbol, octaveBase) {
+  const slash = symbol.indexOf('/');
+  const main = slash > 0 ? symbol.slice(0, slash) : symbol;
+  const chord = tryChord(main);
+  if (!chord) return null;
+  const root = octaveBase + chord.root;
+  let tones = chord.intervals.map((i) => root + i);
+  if (slash <= 0) return { tones, badBass: false };
+  const bassClass = tryRoot(symbol.slice(slash + 1));
+  if (bassClass === null) return { tones, badBass: true };
+  const at = tones.findIndex((x) => (((x % 12) + 12) % 12) === bassClass);
+  if (at >= 0) return { tones: tones.map((x, i) => (i < at ? x + 12 : x)).sort((a, b) => a - b), badBass: false };
+  let low = octaveBase + bassClass;
+  while (low >= Math.min(...tones)) low -= 12;
+  return { tones: [low, ...tones], badBass: false };
+}
+
 /** A chord symbol (Am, F, G7, C#m7, Bbmaj7) as { root, intervals }, or null. */
 export function tryChord(symbol) {
   if (!symbol) return null;

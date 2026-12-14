@@ -6,6 +6,8 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { midiSourceEvents } from '../clientside-midi-source.mjs';
 import { splitAtBars } from '../note-frames.mjs';
+import { midiBarBeats } from '../midi-meter.mjs';
+import { CURRENT_VERSION } from '../drum-grid.mjs';
 
 // The workers load before the first test is registered: a test registered after a top-level await can be cancelled under --test-force-exit
 // once the tests registered before it have finished ("Promise resolution is still pending but the event loop has already resolved").
@@ -22,8 +24,10 @@ const guitarWorker = self.onmessage;
 const corpus = JSON.parse(readFileSync(new URL('../../../spec-tests/midi-bar-pieces/cases.json', import.meta.url), 'utf8'));
 for (const c of corpus.cases) {
   test(`midi bar pieces: ${c.id}`, () => {
-    const events = midiSourceEvents({ ppq: c.ppq, notes: c.notes.map(([start, end, pitch, velocity]) => ({ start, end, pitch, velocity })) }, [], c.bars);
-    assert.deepEqual(splitAtBars(events, 4).map((n) => [n.bar, n.beat, n.beats, n.pitch, n.tie === true]), c.pieces);
+    // the bar of the notes as the build reads a midi block of that version (MidiMeter): the song's meter in ample 3, four quarters in ample 2
+    const beats = midiBarBeats(undefined, c.ample ?? CURRENT_VERSION, c.beatsPerBar ?? 4);
+    const events = midiSourceEvents({ ppq: c.ppq, notes: c.notes.map(([start, end, pitch, velocity]) => ({ start, end, pitch, velocity })) }, [], c.bars, beats);
+    assert.deepEqual(splitAtBars(events, beats).map((n) => [n.bar, n.beat, n.beats, n.pitch, n.tie === true]), c.pieces);
   });
 }
 

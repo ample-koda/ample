@@ -134,6 +134,17 @@
       "min": 0,
       "max": 200,
       "doc": "Scales both rotor speeds: at 100 % fast turns the drum 5.31 and the horn 6.4 times a second, slow 0.49 and 0.66 times; 200 % is twice as fast, 0 % stands still."
+    },
+    {
+      "name": "crop",
+      "type": "text",
+      "default": "own",
+      "kind": "choice",
+      "options": [
+        "own",
+        "ample-legacy-v0.2.2"
+      ],
+      "doc": "Which bars the effect plays when it has at/for and reads a mixer, a bus, the master or a block they feed. own: only its own bars, silent elsewhere (the default from ample 3). ample-legacy-v0.2.2: the whole input, as ample 1 and 2 played it. A block without the line plays the reading of its song's version."
     }
   ],
   "innerGraph": null,

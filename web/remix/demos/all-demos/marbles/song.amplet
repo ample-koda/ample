@@ -1,0 +1,105 @@
+composition "marbles" { ample 2  tempo 72  master-seed 2026 }
+
+# The marbles block: Marbles of Mutable Instruments (Emilie Gillet, MIT), random notes and rhythms that stay musical.
+# A slow pad of chords, two bars each; two marbles blocks play inside each chord, rooted at its lowest note: a high line that loops
+# (deja-vu 50 keeps the last 8 values) and a low pulse that takes the strong degrees only (steps 90).
+# Try another master-seed, deja-vu 0 (always new) or 80 (the loop in a new order), or model clusters or markov.
+# Measured: -16.0 LUFS, true peak -5.4 dBFS (normalize to -16 LUFS, then the master limiter).
+
+midi-clip changes at 1 for 16 {
+  chords Dm Dm Bb Bb F F C C Dm Dm Bb Bb Gm Gm A A
+}
+
+marbles line at 1 for 16 {
+  model coin
+  rate 1/8
+  t-bias 45
+  jitter 10
+  deja-vu 50
+  length 8
+  spread 40
+  x-bias 60
+  steps 75
+  scale minor
+  range positive
+  voices t1+t3
+  gate 80
+  velocity 80
+  from changes.notes -> notes
+}
+
+marbles pulse at 1 for 16 {
+  model drums
+  rate 1/8
+  t-bias 30
+  deja-vu 50
+  length 16
+  spread 30
+  x-bias 35
+  steps 90
+  scale minor
+  range narrow
+  voices t1
+  gate 60
+  velocity 70
+  from changes.notes -> notes
+}
+
+synth bells at 1 for 16 {
+  wave triangle
+  attack 5 ms
+  decay 900 ms
+  sustain 20
+  release 1200 ms
+  cutoff 5000 Hz
+  gain -12 dB
+  from line.notes -> notes
+}
+
+synth low at 1 for 16 {
+  wave sine
+  attack 20 ms
+  decay 600 ms
+  sustain 40
+  release 800 ms
+  gain -12 dB
+  from pulse.notes -> notes
+}
+
+synth pad at 1 for 16 {
+  wave saw
+  attack 1500 ms
+  decay 2000 ms
+  sustain 70
+  release 2500 ms
+  detune 12
+  cutoff 1200 Hz
+  gain -24 dB
+  from changes.notes -> notes
+}
+
+mixer mix {
+  from bells.audio -> audio1
+  from low.audio -> audio2
+  from pad.audio -> audio3
+}
+
+reverb space {
+  size 85%
+  decay 75%
+  mix 35%
+  from mix.audio -> audio
+}
+
+normalize level {
+  mode loudness
+  loudness -16
+  limit on
+  peak -2.5
+  from space.audio -> audio
+}
+
+master out {
+  limiter -2 dB
+  from level.audio -> audio
+}

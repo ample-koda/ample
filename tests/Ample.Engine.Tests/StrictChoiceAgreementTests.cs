@@ -18,7 +18,8 @@ public sealed class StrictChoiceAgreementTests : IDisposable
     private static readonly string[] Notes = ["{\"notes\":[{\"bar\":1,\"beat\":0,\"beats\":1,\"pitch\":72,\"velocity\":100},{\"bar\":1,\"beat\":1,\"beats\":1,\"pitch\":69,\"velocity\":100}]}"];
     // galactic, basskit, orbitkick and tape have no choice but enabled (not tested): it only needs to be listed
     private static readonly string[] Adapters =
-        ["ringmod", "miauw", "gm", "mda-piano", "mda-epiano", "mda-dx10", "galactic", "mda-leslie", "mda-loudness", "basskit", "orbitkick", "macro", "modal", "physical", "tape"];
+        ["ringmod", "miauw", "gm", "mda-piano", "mda-epiano", "mda-dx10", "galactic", "mda-leslie", "mda-loudness", "mda-subsynth",
+         "basskit", "orbitkick", "macro", "modal", "physical", "tape", "marbles"];
     private readonly string folder = Directory.CreateTempSubdirectory("ample-strict-").FullName;
 
     public StrictChoiceAgreementTests() => File.WriteAllBytes(Path.Combine(folder, "tiny.sf2"), Sf2Fixture.Tiny());
@@ -76,7 +77,7 @@ public sealed class StrictChoiceAgreementTests : IDisposable
             block.Parameters.Add(new Parameter("program", "5", 2));
             inputs["notes"] = Encoding.UTF8.GetBytes(Notes[0]);
         }
-        else if (type is "miauw" or "mda-piano" or "mda-epiano" or "mda-dx10" or "macro" or "modal" or "physical")
+        else if (type is "miauw" or "mda-piano" or "mda-epiano" or "mda-dx10" or "macro" or "modal" or "physical" or "marbles")
         {
             inputs["notes"] = Encoding.UTF8.GetBytes(Notes[0]);
         }

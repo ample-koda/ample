@@ -11,9 +11,7 @@ public sealed class ProjectFilesTests
 {
     private static string RepoRoot()
     {
-        string? dir = AppContext.BaseDirectory;
-        while (dir is not null && !Directory.Exists(Path.Combine(dir, "spec"))) dir = Path.GetDirectoryName(dir);
-        return dir ?? throw new DirectoryNotFoundException("spec");
+        return global::Ample.Testing.RepoRoot.Folder;
     }
 
     // the file actions record a Redux step that is written in the background after the session is closed: the folder is removed once it is free

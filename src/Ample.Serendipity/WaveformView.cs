@@ -16,11 +16,16 @@ namespace Ample.Serendipity;
 public sealed class WaveformView : FrameworkElement
 {
     private static readonly Brush Back = Frozen(new SolidColorBrush(StudioTheme.Rgb(0x1B, 0x1B, 0x1C)));
-    private static readonly Brush Wave = Frozen(new SolidColorBrush(StudioTheme.Rgb(0x4E, 0xC9, 0xB0)));
+    // the FL look (owner, 2026-12-14): the shape lighter at its edges and darker at the middle line, the part not yet played dim, the played part bright with
+    // a light outline, and a handle on the play position
+    private static readonly Brush Wave = FrozenGradient(StudioTheme.Rgb(0x9C, 0xF2, 0xE0), StudioTheme.Rgb(0x2E, 0x8F, 0x7E), 1);
+    private static readonly Brush WaveDim = FrozenGradient(StudioTheme.Rgb(0x9C, 0xF2, 0xE0), StudioTheme.Rgb(0x2E, 0x8F, 0x7E), 0.4);
+    private static readonly Pen WaveEdge = FrozenPen(new SolidColorBrush(StudioTheme.Rgb(0xC8, 0xFF, 0xF2)), 0.75);
+    private static readonly Brush HandleBrush = Frozen(new SolidColorBrush(StudioTheme.Rgb(0xF1, 0xF1, 0xF1)));
+    private static readonly Geometry Handle = FrozenGeometry(Geometry.Parse("M -6,0 L 6,0 L 0,8 Z"));
     private static readonly Brush MapWave = Frozen(new SolidColorBrush(StudioTheme.Rgb(0x3A, 0x8F, 0x7E)));
     private static readonly Brush MapBack = Frozen(new SolidColorBrush(StudioTheme.Rgb(0x14, 0x14, 0x15)));
     private static readonly Brush MapWindow = Frozen(new SolidColorBrush(StudioTheme.Argb(0x40, 0xFF, 0xFF, 0xFF)));
-    private static readonly Brush Played = Frozen(new SolidColorBrush(StudioTheme.Argb(0x30, 0x00, 0x7A, 0xCC)));
     private static readonly Brush RegionFill = Frozen(new SolidColorBrush(StudioTheme.Argb(0x30, 0xFF, 0xB9, 0x00)));
     private static readonly Brush DraftFill = Frozen(new SolidColorBrush(StudioTheme.Argb(0x24, 0xFF, 0xFF, 0xFF)));
     private static readonly Brush CaptionBrush = Frozen(new SolidColorBrush(StudioTheme.Rgb(0xE5, 0xA0, 0x00)));
@@ -46,7 +51,7 @@ public sealed class WaveformView : FrameworkElement
     private WavePeaks? peaks;
     private WavePyramid? pyramid;
     private double solidPart = 1, readPart = 1;   // how far the take was read before the last part came, and now
-    private SolidColorBrush? freshWave, freshMap;
+    private Brush? freshWave, freshMap;
     private WaveZoom zoom;
     private (WaveZoom Zoom, double Width, double Top, double Height, int Level)? waveKey;
     private StreamGeometry? waveShape;   // the visible part, in pixels; made again only when the view or the size changes
@@ -103,7 +108,7 @@ public sealed class WaveformView : FrameworkElement
         double read = waveform?.ReadPart ?? 1;
         solidPart = pyramid is null || !sameLength || read < readPart ? 0 : readPart;
         readPart = pyramid is null ? 1 : read;
-        freshWave = readPart > solidPart ? Fading(Wave) : null;
+        freshWave = readPart > solidPart ? Fading(WaveDim) : null;
         freshMap = readPart > solidPart ? Fading(MapWave) : null;
         zoom = sameLength ? zoom.Clamp(Seconds) : WaveZoom.All(Seconds);
         waveKey = null;
@@ -136,7 +141,7 @@ public sealed class WaveformView : FrameworkElement
             return;
         }
 
-        if (Math.Abs(X(position) - before) >= 0.5) InvalidateVisual();
+        if (Math.Abs(X(position) - before) >= 0.5) DrawPlay();   // playing moves only the play layer, the strip itself is not drawn again
     }
 
     /// <summary>Shows a loop range of whole bars (null for none) without reporting it.</summary>
@@ -163,12 +168,14 @@ public sealed class WaveformView : FrameworkElement
     /// <inheritdoc/>
     protected override void OnRender(DrawingContext dc)
     {
+        FullRenders++;
         double w = ActualWidth, h = ActualHeight, bottom = BodyBottom;
         dc.DrawRectangle(Back, null, new Rect(0, 0, w, h));
         double total = Seconds;
         if (peaks is null || pyramid is null || total <= 0)
         {
             DrawText(dc, "No waveform", 10, 8);
+            DrawPlay();
             return;
         }
 
@@ -198,10 +205,7 @@ public sealed class WaveformView : FrameworkElement
             }
         }
 
-        double playedX = X(position);
-        if (playedX > 0) dc.DrawRectangle(Played, null, new Rect(0, RulerHeight, Math.Min(w, playedX), bottom - RulerHeight));
-        DrawRead(dc, WaveShape(w, RulerHeight + 2, bottom - RulerHeight - 4), Wave, freshWave, X(solidPart * Seconds), X(readPart * Seconds), RulerHeight, bottom);
-        dc.DrawLine(HeadPen, new Point(playedX, 0), new Point(playedX, bottom));
+        DrawRead(dc, WaveShape(w, RulerHeight + 2, bottom - RulerHeight - 4), WaveDim, freshWave, X(solidPart * Seconds), X(readPart * Seconds), RulerHeight, bottom);
         dc.Pop();
         if (caption is { Length: > 0 } text)
         {
@@ -211,6 +215,46 @@ public sealed class WaveformView : FrameworkElement
         }
 
         if (MapShown) DrawMap(dc, w, bottom);
+        DrawPlay();
+    }
+
+    /// <summary>How often the whole strip was drawn (OnRender), for the test that playing moves only the play layer.</summary>
+    internal int FullRenders { get; private set; }
+
+    // the play layer over the strip: the played part of the waveform bright, the play head with its handle, and the head on the minimap
+    private readonly DrawingVisual play = new();
+
+    /// <summary>Initializes a new instance of the <see cref="WaveformView"/> class.</summary>
+    public WaveformView() => AddVisualChild(play);
+
+    /// <inheritdoc/>
+    protected override int VisualChildrenCount => 1;
+
+    /// <inheritdoc/>
+    protected override Visual GetVisualChild(int index) => index == 0 ? play : throw new ArgumentOutOfRangeException(nameof(index));
+
+    private void DrawPlay()
+    {
+        using DrawingContext dc = play.RenderOpen();
+        double w = ActualWidth, bottom = BodyBottom, total = Seconds;
+        if (peaks is null || pyramid is null || total <= 0 || w <= 0) return;
+        double playedX = X(position);
+        dc.PushClip(new RectangleGeometry(new Rect(0, 0, w, bottom)));
+        if (playedX > 0)
+        {
+            dc.PushClip(new RectangleGeometry(new Rect(0, RulerHeight, Math.Min(w, playedX), bottom - RulerHeight)));
+            dc.DrawGeometry(Wave, WaveEdge, WaveShape(w, RulerHeight + 2, bottom - RulerHeight - 4));
+            dc.Pop();
+        }
+
+        dc.DrawLine(HeadPen, new Point(playedX, 0), new Point(playedX, bottom));
+        dc.PushTransform(new TranslateTransform(playedX, 0));
+        dc.DrawGeometry(HandleBrush, null, Handle);
+        dc.Pop();
+        dc.Pop();
+        if (!MapShown) return;
+        double head = Math.Round(Math.Clamp(position / total, 0, 1) * w) + 0.5;
+        dc.DrawLine(MapHeadPen, new Point(head, bottom), new Point(head, bottom + MapHeight));
     }
 
     // the minimap: the whole song small, the part in view as a light window, the play position as a thin line
@@ -226,15 +270,13 @@ public sealed class WaveformView : FrameworkElement
 
         DrawRead(dc, mapShape, MapWave, freshMap, solidPart * w, readPart * w, top, top + MapHeight);
         double x1 = zoom.Start / total * w, x2 = zoom.End / total * w;
-        dc.DrawRectangle(MapWindow, null, new Rect(x1, top, Math.Max(3, x2 - x1), MapHeight));
-        double head = Math.Round(Math.Clamp(position / total, 0, 1) * w) + 0.5;
-        dc.DrawLine(MapHeadPen, new Point(head, top), new Point(head, top + MapHeight));
+        dc.DrawRectangle(MapWindow, null, new Rect(x1, top, Math.Max(3, x2 - x1), MapHeight));   // its head is on the play layer
     }
 
-    private static SolidColorBrush Fading(Brush plain)
+    private static Brush Fading(Brush plain)
     {
-        SolidColorBrush brush = ((SolidColorBrush)plain).Clone();
-        brush.BeginAnimation(Brush.OpacityProperty, new DoubleAnimation(0, 1, TimeSpan.FromMilliseconds(300)) { FillBehavior = FillBehavior.HoldEnd });
+        Brush brush = plain.Clone();
+        brush.BeginAnimation(Brush.OpacityProperty, new DoubleAnimation(0, plain.Opacity, TimeSpan.FromMilliseconds(300)) { FillBehavior = FillBehavior.HoldEnd });
         return brush;
     }
 
@@ -452,6 +494,20 @@ public sealed class WaveformView : FrameworkElement
     {
         brush.Freeze();
         return brush;
+    }
+
+    private static Brush FrozenGradient(Color edge, Color middle, double opacity)
+    {
+        LinearGradientBrush brush = new(
+            new GradientStopCollection { new(edge, 0), new(middle, 0.5), new(edge, 1) }, new Point(0, 0), new Point(0, 1)) { Opacity = opacity };
+        brush.Freeze();
+        return brush;
+    }
+
+    private static Geometry FrozenGeometry(Geometry geometry)
+    {
+        geometry.Freeze();
+        return geometry;
     }
 
     private static Pen FrozenPen(Brush brush, double thickness)

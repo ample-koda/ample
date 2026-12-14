@@ -1,3 +1,5 @@
+using Ample.Audio.Engine;
+
 namespace Ample.Audio.Streaming;
 
 /// <summary>
@@ -63,8 +65,31 @@ public static class ChannelFold
         public long LongestHitFrames => inner.LongestHitFrames;
     }
 
-    private class MonoInstrument(IStreamingInstrument inner) : IStreamingInstrument, IMeasuredInstrument
+    // a twin of a float take (ample 2) is folded as Build folds a float take: the mean of the two floats as a float, read as 16 bits only after that
+    private class MonoInstrument(IStreamingInstrument inner) : IStreamingInstrument, IMeasuredInstrument, IFloatInstrument
     {
+        private const int Piece = 1024;
+        private readonly float[] scratch = inner is IFloatInstrument { GivesFloat: true } ? new float[2 * Piece] : [];
+
+        public bool GivesFloat => scratch.Length > 0;
+
+        public void RenderFloat(Span<float> interleaved, int frames, int channels)
+        {
+            if (inner is not IFloatInstrument floating) throw new InvalidOperationException("this twin gives no floats");
+            floating.RenderFloat(interleaved, frames, channels);
+            if (channels == 2) FoldFloat(interleaved, frames);
+        }
+
+        private static void FoldFloat(Span<float> interleaved, int frames)
+        {
+            for (int i = 0; i < frames; i++)
+            {
+                float mid = (float)((interleaved[i * 2] + (double)interleaved[(i * 2) + 1]) / 2);
+                interleaved[i * 2] = mid;
+                interleaved[(i * 2) + 1] = mid;
+            }
+        }
+
         public IReadOnlyList<TwinMeasure> Measured => (inner as IMeasuredInstrument)?.Measured ?? [];
 
         public string BlockType => inner.BlockType;
@@ -77,6 +102,20 @@ public static class ChannelFold
 
         public void Render(Span<int> interleaved, int frames, int channels)
         {
+            if (GivesFloat && channels == 2)
+            {
+                // the 16-bit step of the folded float take, not the fold of two 16-bit steps
+                for (int done = 0; done < frames;)
+                {
+                    int n = Math.Min(Piece, frames - done);
+                    RenderFloat(scratch, n, 2);
+                    for (int i = 0; i < 2 * n; i++) interleaved[(2 * done) + i] = FloatTake.Round(scratch[i]);
+                    done += n;
+                }
+
+                return;
+            }
+
             inner.Render(interleaved, frames, channels);
             if (channels == 2) Fold(interleaved, frames);
         }

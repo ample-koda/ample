@@ -26,7 +26,8 @@ export function packageMarks(text) {
 
 /** Sets or clears a marker of a block in the working copy of the song (it is saved with the song, like any change). */
 export async function markBlock(block, kind) {
-  try { await api.post('/api/tx/mark', { path: S.path, block, kind }); await reloadDoc(); } catch (error) { say(error); }
+  // the version of the text this choice was made on: a song that changed in another tab meanwhile is refused (AMP5280), not marked blind (#2533)
+  try { await api.post('/api/tx/mark', { path: S.path, block, kind, baseVersion: S.doc?.version }); await reloadDoc(); } catch (error) { say(error); }
 }
 
 /** Whether a block type reads files of its own (so it can be an "always include as-is" source). */

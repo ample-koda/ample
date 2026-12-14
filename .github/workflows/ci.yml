@@ -52,7 +52,9 @@ jobs:
         uses: actions/cache@v4
         with:
           path: ${{ github.workspace }}/.ample-home/audio-packs
-          key: musescore-general-home-${{ hashFiles('tools/fetch-gm-soundfont.mjs') }}
+          # the folder also holds the audio packs of the Lite demos: the key changes with their digests, so a changed pack is kept again (#2522)
+          key: musescore-general-home-${{ hashFiles('tools/fetch-gm-soundfont.mjs', 'audio-packs/packs-index.json') }}
+          restore-keys: musescore-general-home-
       - name: Fetch the General MIDI SoundFont
         # into the library folder the tests use (AMPLE_HOME); the script checks the size and the pinned SHA-256 and does not download again when the file is there
         env:
@@ -73,8 +75,13 @@ jobs:
           esac
           for project in $projects; do
             [ -f "$project" ] || continue
-            dotnet test "$project" -c Release --nologo
+            # a .trx per project, so the skip report below can count what did not run and why (#2523)
+            dotnet test "$project" -c Release --nologo --logger trx --results-directory "test-results/$(basename "$project" .csproj)"
           done
+      - name: Report the skipped tests
+        # a skipped test says why (a Windows-only test here on Linux, a tool that is missing, a measurement that is off); the counts go to the run summary
+        if: always() && hashFiles('tools/test-skips.mjs') != ''
+        run: node tools/test-skips.mjs test-results --summary "$GITHUB_STEP_SUMMARY"
 
   serendipity-build:
     # Release guard, not a UI test: the release variant of Serendipity (the native Windows Studio, WPF) must build and hold no unfinished feature. The Serendipity tests are in ui-tests.yml.

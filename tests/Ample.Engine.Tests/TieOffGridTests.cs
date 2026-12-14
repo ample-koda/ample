@@ -85,11 +85,11 @@ public sealed class TieOffGridTests
         static string Song(int version, string notes, string extra = "") =>
             $"composition \"t\" {{ ample {version}  tempo 120  master-seed 1 }}\n\nmidi-clip c {{\n  notes {notes}\n}}\n\n"
             + $"synth lead {{\n{extra}  wave saw\n  from c.notes -> notes\n}}\n";
-        Assert.Equal(Song(2, "1:2:4:60:100", "  ties " + TieJoin.Legacy + "\n"), AmpleMigration.Plan(Song(1, "1:2:4:60:100"), EngineRig.Spec).Text);
-        Assert.Equal(Song(2, "1:0:2:60:100"), AmpleMigration.Plan(Song(1, "1:0:2:60:100"), EngineRig.Spec).Text);
+        Assert.Equal(Song(2, "1:2:4:60:100", "  ties " + TieJoin.Legacy + "\n"), AmpleMigration.Plan(Song(1, "1:2:4:60:100"), EngineRig.Spec, to: 2).Text);
+        Assert.Equal(Song(2, "1:0:2:60:100"), AmpleMigration.Plan(Song(1, "1:0:2:60:100"), EngineRig.Spec, to: 2).Text);
         // pieces written with their tie id (how a cut note is saved) can tie too, although no note runs past a bar line
         const string marked = "\"1:0.01:3.99:48:100;tie=1 2:0:4:48:100;tie=1\"";
-        Assert.Equal(Song(2, marked, "  ties " + TieJoin.Legacy + "\n"), AmpleMigration.Plan(Song(1, marked), EngineRig.Spec).Text);
+        Assert.Equal(Song(2, marked, "  ties " + TieJoin.Legacy + "\n"), AmpleMigration.Plan(Song(1, marked), EngineRig.Spec, to: 2).Text);
         BlockNode built = AmpleVersions.ForBuild(EngineRig.Parse(Song(1, "1:2:4:60:100"))).Blocks.Single(b => b.Name == "lead");
         Assert.Equal(TieJoin.Legacy, built.Parameters.Single(p => p.Name == "ties").Value);
     }
@@ -208,6 +208,21 @@ public sealed class TieOffGridTests
 
         Assert.Equal(2, Voices(1));
         Assert.Equal(1, Voices(2));
+    }
+
+    // the planner hands its streaming twins the song's stated version, as Build hands it to a renderer (before ample 3 they all read the current one,
+    // so an ample 1 synth joined an off-grid tie in Pulse that Build struck again)
+    [Theory]
+    [InlineData("ample 1  ", 1)]
+    [InlineData("ample 2  ", 2)]
+    [InlineData("", 1)]
+    public void The_segment_planner_gives_the_twins_the_songs_version(string stated, int expected)
+    {
+        string song = $"composition \"t\" {{ {stated}tempo 120  master-seed 1 }}\n\nmidi-clip c at 1 for 3 {{\n  notes \"1:0:1:48:100\"\n}}\n\n"
+            + "synth s at 1 for 3 {\n  wave saw\n  from c.notes -> notes\n}\n";
+        AmpleDocument doc = EngineRig.Parse(song);
+        Planner planner = new(EngineRig.Spec, doc, new Dictionary<string, byte[]>(StringComparer.Ordinal), 3, PulseSegmentPlannerTests.FromStart);
+        Assert.Equal(expected, planner.Timing(1, 3).AmpleVersion);
     }
 
     [Fact]

@@ -17,7 +17,7 @@ namespace Ample.Setup
     {
         private sealed class PackInfo
         {
-            internal string Id, Tier, Title, License, Author, Description;
+            internal string Id, Tier, Title, License, LicenseLabel, Author, Description;
             internal long Bytes, InstalledBytes;
             internal bool Installed, CreditRequired, Remove;
             internal CheckBox Box;
@@ -185,7 +185,8 @@ namespace Ample.Setup
                     var d = (Dictionary<string, object>)o;
                     PackInfo info = new PackInfo
                     {
-                        Id = Field(d, "id"), Tier = Field(d, "tier"), Title = Field(d, "title"), License = Field(d, "license"), Author = Field(d, "author"), Description = Field(d, "description"),
+                        Id = Field(d, "id"), Tier = Field(d, "tier"), Title = Field(d, "title"), License = Field(d, "license"),
+                        LicenseLabel = Field(d, "licenseLabel"), Author = Field(d, "author"), Description = Field(d, "description"),
                         Bytes = LongField(d, "bytes"), InstalledBytes = LongField(d, "installedBytes"), Installed = Field(d, "installed") == "True", CreditRequired = Field(d, "creditRequired") == "True",
                     };
                     list.Add(info);
@@ -237,10 +238,7 @@ namespace Ample.Setup
 
             y += 24;
 
-            string credit = "CREDIT REQUIRED. Creative Commons BY: if you publish music made with this pack you must credit "
-                + (info.Author.Length > 0 ? info.Author : "its author") + ". Most people do not want that: leave it unticked"
-                + (info.Installed ? ", or use Remove to take it away" : "") + ". (" + info.License + ")";
-            string licence = info.CreditRequired ? credit : "No credit needed: " + info.License + ".";
+            string licence = PackLicenceText.Describe(info.LicenseLabel, info.License, info.CreditRequired, info.Author, info.Installed);
             y = AddWrapped(row, licence, small, info.CreditRequired ? Warn : Good, y, width - 20);
 
             // what it holds: the first sentence (the whole text is in the tip), so that a few packs fit on the screen

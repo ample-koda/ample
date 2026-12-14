@@ -25,7 +25,7 @@ using System.Reflection;
 namespace Ample.Audio.Stk;
 
 /// <summary>Bowed: a bowed string (BowTable) between a neck and a bridge delay, with a body of six BiQuads, after Smith and Cook.</summary>
-internal sealed class StkBowed : IStkInstrument, IStkBreath
+internal sealed class StkBowed : IStkInstrument, IStkBreath, IStkTuned
 {
     private readonly int sampleRate;
     private readonly StkDelayL neckDelay = new(), bridgeDelay = new();
@@ -82,9 +82,13 @@ internal sealed class StkBowed : IStkInstrument, IStkBreath
 
     public double VibratoGain { get; private set; }
 
+    /// <inheritdoc/>
+    public bool Exact { get; set; }
+
     public void SetFrequency(double frequency)
     {
-        baseDelay = (sampleRate / frequency) - 4.0;
+        // exact: both delay lines are read one sample late and the string filter delays (StkTuning); STK takes off 4
+        baseDelay = Exact ? (sampleRate / frequency) - 2.0 - stringFilter.PhaseDelay(frequency, sampleRate) : (sampleRate / frequency) - 4.0;
         if (baseDelay <= 0.0) baseDelay = 0.3;
         bridgeDelay.SetDelay(baseDelay * BetaRatio);
         neckDelay.SetDelay(baseDelay * (1.0 - BetaRatio));
@@ -177,7 +181,7 @@ internal sealed class StkBowed : IStkInstrument, IStkBreath
 }
 
 /// <summary>Plucked: the Karplus-Strong string, a noise burst through a one-pole into a DelayA loop with a one-zero loss.</summary>
-internal sealed class StkPlucked : IStkInstrument
+internal sealed class StkPlucked : IStkInstrument, IStkTuned
 {
     private readonly int sampleRate;
     private readonly StkRandom random;
@@ -196,9 +200,13 @@ internal sealed class StkPlucked : IStkInstrument
 
     public double LoopGain { get; private set; }
 
+    /// <inheritdoc/>
+    public bool Exact { get; set; }
+
     public void SetFrequency(double frequency)
     {
-        delay = (sampleRate / frequency) - loopFilter.PhaseDelay(frequency, sampleRate);
+        // exact: the loop reads the last output, one sample more (StkTuning)
+        delay = (sampleRate / frequency) - loopFilter.PhaseDelay(frequency, sampleRate) - (Exact ? 1.0 : 0.0);
         delayLine.SetDelay(delay);
         LoopGain = 0.995 + (frequency * 0.000005);
         if (LoopGain >= 1.0) LoopGain = 0.99999;
@@ -227,7 +235,7 @@ internal sealed class StkPlucked : IStkInstrument
 }
 
 /// <summary>Sitar: a string whose delay wanders towards its target, excited by enveloped noise, after Cook.</summary>
-internal sealed class StkSitar : IStkInstrument
+internal sealed class StkSitar : IStkInstrument, IStkTuned
 {
     private readonly int sampleRate;
     private readonly StkRandom random;
@@ -255,9 +263,13 @@ internal sealed class StkSitar : IStkInstrument
 
     public double LoopGain { get; private set; }
 
+    /// <inheritdoc/>
+    public bool Exact { get; set; }
+
     public void SetFrequency(double frequency)
     {
-        targetDelay = sampleRate / frequency;
+        // exact: the loop reads the last output and the loss filter delays (StkTuning)
+        targetDelay = Exact ? (sampleRate / frequency) - loopFilter.PhaseDelay(frequency, sampleRate) - 1.0 : sampleRate / frequency;
         delay = targetDelay * (1.0 + (0.05 * random.Noise()));
         delayLine.SetDelay(delay);
         LoopGain = 0.995 + (frequency * 0.0000005);
@@ -314,6 +326,9 @@ internal sealed class StkTwang
 
     public double Last { get; private set; }
 
+    /// <summary>Gets or sets a value indicating whether the string plays the exact tuning (StkTuning).</summary>
+    public bool Exact { get; set; }
+
     public void SetLowestFrequency(double lowest)
     {
         int nDelays = (int)(sampleRate / lowest);
@@ -324,7 +339,8 @@ internal sealed class StkTwang
     public void SetFrequency(double value)
     {
         frequency = value;
-        double delay = (sampleRate / value) - StkPhase.Delay(TwoPointAverage, ReadOnlySpan<double>.Empty, filterGain, value, sampleRate);
+        // exact: the loop reads the last output, one sample more (StkTuning)
+        double delay = (sampleRate / value) - StkPhase.Delay(TwoPointAverage, ReadOnlySpan<double>.Empty, filterGain, value, sampleRate) - (Exact ? 1.0 : 0.0);
         delayLine.SetDelay(delay);
         SetLoopGain(LoopGain);
         combDelay.SetDelay(0.5 * PluckPosition * delay);
@@ -443,7 +459,7 @@ internal sealed class StkWaveIn(double[] wave, int sampleRate)
 }
 
 /// <summary>Mandolin: two detuned Twang strings plucked by a recorded body wave, after Cook.</summary>
-internal sealed class StkMandolin : IStkInstrument
+internal sealed class StkMandolin : IStkInstrument, IStkTuned
 {
     private readonly int sampleRate;
     private readonly StkTwang[] strings;
@@ -469,6 +485,17 @@ internal sealed class StkMandolin : IStkInstrument
     public double Detuning { get; private set; }
 
     public double LoopGain => strings[0].LoopGain;
+
+    /// <inheritdoc/>
+    public bool Exact
+    {
+        get => strings[0].Exact;
+        set
+        {
+            strings[0].Exact = value;
+            strings[1].Exact = value;
+        }
+    }
 
     public double PluckPosition => strings[0].PluckPosition;
 
@@ -538,7 +565,7 @@ internal sealed class StkMandolin : IStkInstrument
 /// built). Notes go to the strings in turn (the first note to string 0, the next to string 1, ...); a note-off ends the note only while its
 /// string still plays it.
 /// </summary>
-internal sealed class StkGuitar : IStkPoly
+internal sealed class StkGuitar : IStkPoly, IStkTuned
 {
     private const double BaseCouplingGain = 0.01;
     private readonly int sampleRate;
@@ -552,6 +579,16 @@ internal sealed class StkGuitar : IStkPoly
     private readonly StkOnePoleGain couplingFilter = new(), pickFilter = new();
     private long nextTag = 23456, notes;
     private double last;
+
+    /// <inheritdoc/>
+    public bool Exact
+    {
+        get => strings[0].Exact;
+        set
+        {
+            foreach (StkTwang s in strings) s.Exact = value;
+        }
+    }
 
     public StkGuitar(int sampleRate, StkRandom random, int nStrings = 6)
     {

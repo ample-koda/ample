@@ -1,3 +1,4 @@
+using System;
 using System.Collections.Generic;
 using System.Text.Json;
 
@@ -161,5 +162,35 @@ public class HubSettingsMergeTests
         JsonElement result = JsonDocument.Parse(text).RootElement;
         Assert.Equal(7, result.GetProperty("mainport").GetInt32());   // the existing spelling is kept and no second mainPort is added
         Assert.False(result.TryGetProperty("mainPort", out _));
+    }
+}
+
+public class PackLicenceTextTests
+{
+    [Fact]
+    public void A_free_pack_shows_its_label_and_never_reads_as_cc0()
+    {
+        string cc0 = PackLicenceText.Describe("CC0", "CC0 1.0 (public domain dedication)", false, "Karoryfer Samples", false);
+        Assert.Equal("CC0. No credit needed. CC0 1.0 (public domain dedication).", cc0);
+        string free = PackLicenceText.Describe("Free to use", "No licence text. The author says \"ABSOLUTELY FREE!\" Check the terms yourself.", false, "Michael Fischer", true);
+        Assert.StartsWith("Free to use. No credit asked by the author. No licence text.", free, StringComparison.Ordinal);
+        Assert.Contains("ABSOLUTELY FREE!", free, StringComparison.Ordinal);
+        Assert.DoesNotContain("CC0", free, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void A_pack_that_needs_a_credit_keeps_showing_that_a_credit_is_needed()
+    {
+        string text = PackLicenceText.Describe("Credit needed", "CC BY 4.0", true, "Bengt Nilsson", true);
+        Assert.StartsWith("CREDIT REQUIRED.", text, StringComparison.Ordinal);
+        Assert.Contains("credit Bengt Nilsson", text, StringComparison.Ordinal);
+        Assert.Contains("use Remove", text, StringComparison.Ordinal);
+        Assert.Contains("its author", PackLicenceText.Describe("", "CC BY", true, "", false), StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void An_older_ample_without_a_label_still_gives_the_old_text()
+    {
+        Assert.Equal("No credit needed. CC0 1.0.", PackLicenceText.Describe(null, "CC0 1.0", false, null, false));
     }
 }

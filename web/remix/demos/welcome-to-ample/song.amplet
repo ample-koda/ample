@@ -68,6 +68,7 @@ midi-clip stab_notes at 1 for 60 {
 }
 
 synth stab at 1 for 60 {
+  tail 4bars
   ties ample-legacy-v0.1.32
   wave saw
   detune 14
@@ -91,6 +92,7 @@ midi-clip bass_notes at 1 for 60 {
 }
 
 synth bass at 1 for 60 {
+  tail 4bars
   ties ample-legacy-v0.1.32
   wave saw
   attack 2 ms
@@ -123,6 +125,7 @@ midi-clip lead_notes at 1 for 60 {
 }
 
 synth lead at 1 for 60 {
+  tail 4bars
   ties ample-legacy-v0.1.32
   wave square
   detune 8
@@ -159,6 +162,7 @@ midi-clip drum_notes at 1 for 60 {
 }
 
 gm drums at 1 for 60 {
+  tail 4bars
   ties ample-legacy-v0.1.32
   file pack:musescore-general
   program 0

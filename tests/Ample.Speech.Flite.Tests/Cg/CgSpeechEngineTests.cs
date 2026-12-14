@@ -51,8 +51,7 @@ public sealed class CgSpeechEngineTests
     [Fact]
     public void The_panel_shows_the_defaults_that_the_voices_have()
     {
-        string root = AppContext.BaseDirectory;
-        while (root is not null && !File.Exists(Path.Combine(root, "Ample.sln"))) root = Path.GetDirectoryName(root)!;
+        string root = global::Ample.Testing.RepoRoot.Folder;
         string table = File.ReadAllText(Path.Combine(root!, "web", "lib", "speech-defaults.mjs"));
         foreach (string voice in FliteSpeechEngine.Voices)
         {

@@ -1,3 +1,4 @@
+ample 1
 /** Cleans up a voice recording: rumble out, noise down, quiet gaps closed, harsh s sounds softened. */
 #[DisplayName("Voice clean")]
 #[Category("Audio effects")]

@@ -79,7 +79,7 @@ public sealed class InstrumentKnobHostTests
         // default takes the line away: the template's value plays, as when the line is not written
         BlockNode back = FuseChainHost.Drafted(node, synth, [("cutoff", "default")])!;
         Assert.DoesNotContain(back.Parameters, p => p.Name == "cutoff");
-        Assert.Null(FuseChainHost.Drafted(node, synth, [("osc1.wave", "saw")]));   // not a parameter of the template: heard once written
+        Assert.Null(FuseChainHost.Drafted(node, synth, [("osc1.wave", "saw")]));   // a section the block does not write: heard once written
     }
 
     private static IStreamingInstrument Constant(short value, int frames) => StreamingInstruments.FromTake("x", [[.. Enumerable.Repeat(value, frames)]]);

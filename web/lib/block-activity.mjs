@@ -12,12 +12,12 @@ const KIND_OF = {
   pulse: ['drums', 'drum-voice', 'sampler', 'scratch', 'click', 'orbitkick'],
   low: ['bass', 'basskit'],
   note: [
-    'midi-clip', 'midi', 'arpeggiator', 'strum', 'chord', 'quantize', 'transpose', 'midi-humanize', 'piano', 'mda-piano', 'mda-epiano', 'mda-dx10', 'guitar', 'gm',
+    'midi-clip', 'midi', 'arpeggiator', 'strum', 'marbles', 'chord', 'quantize', 'transpose', 'midi-humanize', 'piano', 'mda-piano', 'mda-epiano', 'mda-dx10', 'guitar', 'gm',
     'synth', 'macro', 'modal', 'physical', 'delay-llama', 'midi-render', 'fire', 'miauw'
   ],
-  wave: ['ace-music', 'ai-voice', 'choir', 'voice-clone', 'speech', 'import-audio', 'ambience', 'granular'],
+  wave: ['ace-music', 'ai-voice', 'choir', 'voice-clone', 'speech', 'import-audio', 'import-amplet', 'ambience', 'granular'],
   sweep: [
-    'trim', 'follow', 'curve', 'map', 'rewind', 'filter', 'eq', 'peq', 'deesser', 'denoise', 'gate', 'tremolo', 'mda-leslie', 'mda-loudness', 'ringmod',
+    'trim', 'follow', 'curve', 'map', 'rewind', 'filter', 'eq', 'peq', 'deesser', 'denoise', 'gate', 'tremolo', 'mda-leslie', 'mda-loudness', 'mda-subsynth', 'ringmod',
     'phaser', 'flanger', 'chorus', 'pitch', 'autotune', 'vocoder', 'talkbox', 'chop', 'shift', 'stretch', 'reverse', 'bitcrusher',
     'distortion', 'tape', 'normalize', 'fade', 'cut', 'crossfade', 'width', 'pan', 'volume', 'meter'
   ],

@@ -24,7 +24,8 @@ public sealed class RecoveryDraftsTests : IDisposable
         Assert.Equal("changed", draft.Text);
         Assert.Equal(ReduxPatch.Hash("saved"), draft.BaseHash);
         Assert.Equal("song.amplet", draft.Path);
-        Assert.Empty(Directory.GetFiles(drafts.Folder, "*.tmp"));
+        Assert.Empty(Directory.GetFiles(drafts.Folder, "*" + Ample.Audio.IO.AtomicFile.TempSuffix));   // the temporary file of the save (issue #2546: a random name)
+        Assert.Single(Directory.GetFiles(drafts.Folder));
     }
 
     [Fact]
@@ -70,11 +71,13 @@ public sealed class RecoveryDraftsTests : IDisposable
         RecoveryDrafts drafts = Drafts();
         drafts.Save("song.amplet", "s", "first text", DateTimeOffset.UtcNow);
         string file = Directory.GetFiles(drafts.Folder).Single();
-        File.WriteAllText(file + ".tmp", "{ \"relativePath\": \"song.amplet\", \"te");   // what a crash in the middle of the next write leaves: a cut file next to the draft, never the draft itself
+        // what a crash in the middle of the next write leaves: a cut temporary file (a random name since #2546) next to the draft, never the draft itself
+        string cut = file + ".0123456789ab" + Ample.Audio.IO.AtomicFile.TempSuffix;
+        File.WriteAllText(cut, "{ \"relativePath\": \"song.amplet\", \"te");
         Assert.Equal("first text", drafts.Load("song.amplet")!.Text);   // after the restart the last whole draft is the one that is offered
         drafts.Save("song.amplet", "s", "second text", DateTimeOffset.UtcNow);   // and the next save is not troubled by what was left
         Assert.Equal("second text", drafts.Load("song.amplet")!.Text);
-        Assert.False(File.Exists(file + ".tmp"));
+        Assert.Equal([cut], Directory.GetFiles(drafts.Folder, "*" + Ample.Audio.IO.AtomicFile.TempSuffix));   // the leftover is for the doctor; the save left none of its own
     }
 
     [Fact]

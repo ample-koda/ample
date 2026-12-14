@@ -8,7 +8,7 @@ public sealed class OneAudioOutputTests
     [Fact]
     public void No_window_opens_a_device_of_its_own()
     {
-        string source = Path.Combine(RepoRoot.Folder, "src", "Ample.Serendipity");
+        string source = Path.Combine(global::Ample.Testing.RepoRoot.Folder, "src", "Ample.Serendipity");
         string[] own = [.. Directory.EnumerateFiles(source, "*.cs", SearchOption.AllDirectories)
             .Where(f => !f.Contains(Path.DirectorySeparatorChar + "obj" + Path.DirectorySeparatorChar, StringComparison.Ordinal))
             .Where(f => File.ReadAllText(f).Contains("new AudioPlayer", StringComparison.Ordinal) || File.ReadAllText(f).Contains("new WasapiOut", StringComparison.Ordinal))

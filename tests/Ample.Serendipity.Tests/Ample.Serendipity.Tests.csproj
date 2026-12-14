@@ -9,6 +9,7 @@
     <PackageReference Include="xunit" />
     <PackageReference Include="xunit.runner.visualstudio" PrivateAssets="all" />
     <!-- the tests cover Perform too, so the Studio is built with it (src/Ample.Serendipity/Experimental.cs) -->
+    <ProjectReference Include="../Ample.Testing/Ample.Testing.csproj" />
     <ProjectReference Include="../../src/Ample.Serendipity/Ample.Serendipity.csproj" AdditionalProperties="Experimental=true" />
     <!-- W41: the remote Fuse tests start an AMPLE server in this process -->
     <ProjectReference Include="../../src/Ample.Server/Ample.Server.csproj" />

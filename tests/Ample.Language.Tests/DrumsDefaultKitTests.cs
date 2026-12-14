@@ -49,7 +49,7 @@ public sealed class DrumsDefaultKitTests
         Assert.Contains(doc.Diagnostics, x => x.Code == "AMP1133");
         Parameter kit = AmpleVersions.ForBuild(doc).Blocks.Single(b => b.Name == "d").Parameters.Single(p => p.Name == "kit");
         Assert.Equal("ample-legacy-v0.1.32", kit.Value);
-        string migrated = AmpleMigration.Plan(old, Corpus.Spec).Text;
+        string migrated = AmpleMigration.Plan(old, Corpus.Spec, to: 2).Text;
         Assert.Equal(Song.Replace("{\n  pattern", "{\n  kit ample-legacy-v0.1.32\n  pattern", StringComparison.Ordinal), migrated);
         Assert.DoesNotContain(Parse(migrated).Diagnostics, x => x.Code is "AMP1127" or "AMP1133");
     }

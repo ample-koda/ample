@@ -307,17 +307,12 @@ public sealed partial class CodeEditor
         }
 
         // the quick actions of the caret's line first, as in Alt+Enter (fixes, line actions, the views of a notes line)
-        List<(string Title, Action Run, bool Preferred)> quick = QuickActionItems(out _);
+        List<QuickItem> quick = QuickActionItems(out _);
         if (quick.Count > 0)
         {
             // the section header carries the keys; the item further down is left out, so quick actions are in the menu once
             menu.Items.Add(new MenuItem { Header = "Quick actions", InputGestureText = KeysText("quick-actions"), IsEnabled = false, FontWeight = FontWeights.SemiBold });
-            foreach ((string title, Action run, bool preferred) in quick)
-            {
-                MenuItem q = new() { Header = title, FontWeight = preferred ? FontWeights.SemiBold : FontWeights.Normal };
-                q.Click += (_, _) => run();
-                menu.Items.Add(q);
-            }
+            AddQuickItems(menu, quick);
 
             menu.Items.Add(new Separator());
             Edit("Cut", "Ctrl+X", ApplicationCommands.Cut);
@@ -699,10 +694,10 @@ public sealed partial class CodeEditor
     /// </summary>
     /// <param name="quiet">Receives the warnings and notes of those lines (they can be suppressed or ignored).</param>
     /// <returns>The items in order.</returns>
-    internal List<(string Title, Action Run, bool Preferred)> QuickActionItems(out List<Diagnostic> quiet)
+    internal List<QuickItem> QuickActionItems(out List<Diagnostic> quiet)
     {
         quiet = [];
-        List<(string, Action, bool)> items = [];
+        List<QuickItem> items = [];
         if (Assist is not { } language || IsReadOnly) return items;
         (int line, _) = Caret();
         int first = line, last = line;
@@ -715,12 +710,46 @@ public sealed partial class CodeEditor
         TextLocation caretAt = editor.Document.GetLocation(editor.CaretOffset);
         foreach (CodeAction action in language.Actions(editor.Text, first, last, editor.SelectionLength == 0 ? caretAt.Column : 0))
         {
-            items.Add((action.Title, () => RunAction(action), action.Preferred));
+            items.Add(new QuickItem(action.Title, () => RunAction(action), action.Preferred, action.AutoFix));
         }
 
-        foreach ((string title, Action run) in NoteViewActions(line)) items.Add((title, run, false));
+        foreach ((string title, Action run) in NoteViewActions(line)) items.Add(new QuickItem(title, run, false, false));
         quiet = QuietProblems(first, last);
         return items;
+    }
+
+    /// <summary>
+    /// Puts quick actions into a menu in their order. One autofix is an item of its own, as before; more than one go into a submenu
+    /// "Auto fixes available (N)" at the place of the first one, so each still runs its own edit. Suggestions and the other actions stay items.
+    /// </summary>
+    /// <param name="menu">The menu (the Alt+Enter list or the right-click menu).</param>
+    /// <param name="items">The actions.</param>
+    internal static void AddQuickItems(ItemsControl menu, IReadOnlyList<QuickItem> items)
+    {
+        int autos = QuickItem.AutoFixCount(items);
+        MenuItem? group = null;
+        foreach (QuickItem quick in items)
+        {
+            MenuItem item = new() { Header = quick.Title, FontWeight = quick.Preferred ? FontWeights.SemiBold : FontWeights.Normal };
+            System.Windows.Automation.AutomationProperties.SetName(item, quick.Title);
+            Action run = quick.Run;
+            item.Click += (_, _) => run();
+            if (quick.AutoFix && autos > 1)
+            {
+                if (group is null)
+                {
+                    group = new MenuItem { Header = QuickItem.GroupTitle(autos) };
+                    System.Windows.Automation.AutomationProperties.SetName(group, QuickItem.GroupTitle(autos));
+                    menu.Items.Add(group);
+                }
+
+                group.Items.Add(item);
+            }
+            else
+            {
+                menu.Items.Add(item);
+            }
+        }
     }
 
     private void RunAction(CodeAction action)
@@ -732,7 +761,7 @@ public sealed partial class CodeEditor
     private void ShowActions()
     {
         if (Assist is null || IsReadOnly) return;
-        List<(string Title, Action Run, bool Preferred)> actions = QuickActionItems(out List<Diagnostic> quiet);
+        List<QuickItem> actions = QuickActionItems(out List<Diagnostic> quiet);
         if (actions.Count == 0 && quiet.Count == 0)
         {
             AssistStatus?.Invoke("No quick actions");
@@ -751,12 +780,7 @@ public sealed partial class CodeEditor
             FontSize = 12,
         };
         System.Windows.Automation.AutomationProperties.SetName(menu, "Quick actions");
-        foreach ((string title, Action run, bool preferred) in actions)
-        {
-            MenuItem item = new() { Header = title, FontWeight = preferred ? FontWeights.SemiBold : FontWeights.Normal };
-            item.Click += (_, _) => run();
-            menu.Items.Add(item);
-        }
+        AddQuickItems(menu, actions);
 
         // a warning or a note can be suppressed in the song (a comment) or only hidden for this session, as in the web source editor
         if (quiet.Count > 0 && actions.Count > 0) menu.Items.Add(new Separator());
@@ -773,7 +797,24 @@ public sealed partial class CodeEditor
         }
 
         quickMenu = menu;
+        FocusFirstWhenOpen(menu);
         menu.IsOpen = true;
+    }
+
+    /// <summary>
+    /// Puts the keyboard on the first item of a list opened by a key (Alt+Enter, Ctrl+., a button of the problem popup), so the arrows walk it from the top and
+    /// the right arrow opens the submenu of the autofixes; WPF opens such a menu with no item focused.
+    /// </summary>
+    /// <param name="menu">The list, before it opens.</param>
+    internal static void FocusFirstWhenOpen(ContextMenu menu)
+    {
+        menu.Opened += (_, _) =>
+        {
+            if (menu.Items.OfType<MenuItem>().FirstOrDefault(i => i.IsEnabled) is { } first)
+            {
+                menu.Dispatcher.BeginInvoke(System.Windows.Threading.DispatcherPriority.Input, () => first.Focus());
+            }
+        };
     }
 
     /// <summary>Gets the quick-action list that was opened last (for a test and the pictures).</summary>
@@ -1026,24 +1067,52 @@ public sealed partial class CodeEditor
             return b;
         }
 
-        if (d.Fix is { } fix && !IsReadOnly)
+        // the fixes of the problem, each with its own edit: one autofix is a button, more than one sit behind "Auto fixes available (N)"; a suggestion is a button
+        List<Fix> fixes = IsReadOnly ? [] : [.. new[] { d.Fix }.OfType<Fix>().Concat(d.Alternatives ?? [])];
+        void ApplyOne(Fix chosen)
         {
-            Action(fix.Label, () =>
-            {
-                if (SongLanguage.ApplyFix(editor.Text, fix) is { } fixedText) TextReplaced?.Invoke(fixedText, fix.Label + ".");
-                else AssistStatus?.Invoke("The fix no longer fits the text: the problem is checked again.");
-            });
+            if (SongLanguage.ApplyFix(editor.Text, chosen) is { } fixedText) TextReplaced?.Invoke(fixedText, chosen.Label + ".");
+            else AssistStatus?.Invoke("The fix no longer fits the text: the problem is checked again.");
         }
 
-        foreach (Fix other in d.Alternatives ?? [])
+        int autos = fixes.Count(f => !f.Risky);
+        Button? group = null;
+        foreach (Fix one in fixes)
         {
-            if (IsReadOnly) break;
-            Fix alternative = other;
-            Action(alternative.Label, () =>
+            Fix chosen = one;
+            if (chosen.Risky || autos < 2)
             {
-                if (SongLanguage.ApplyFix(editor.Text, alternative) is { } fixedText) TextReplaced?.Invoke(fixedText, alternative.Label + ".");
-                else AssistStatus?.Invoke("The fix no longer fits the text: the problem is checked again.");
-            });
+                Action(chosen.Label, () => ApplyOne(chosen));
+                continue;
+            }
+
+            if (group is not null) continue;
+            List<Fix> autoFixes = [.. fixes.Where(f => !f.Risky)];
+            string title = QuickItem.GroupTitle(autos) + " \u25B8";
+            group = new Button { Content = title, Padding = new Thickness(8, 1, 8, 1), Margin = new Thickness(0, 0, 6, 0), FontFamily = UiFont, FontSize = 12 };
+            System.Windows.Automation.AutomationProperties.SetName(group, QuickItem.GroupTitle(autos));
+            Button anchor = group;
+            group.Click += (_, _) =>
+            {
+                ContextMenu list = new() { PlacementTarget = anchor, Placement = PlacementMode.Bottom, FontFamily = UiFont, FontSize = 12 };
+                foreach (Fix f in autoFixes)
+                {
+                    Fix picked = f;
+                    MenuItem item = new() { Header = picked.Label };
+                    System.Windows.Automation.AutomationProperties.SetName(item, picked.Label);
+                    item.Click += (_, _) =>
+                    {
+                        ClosePopup();
+                        ApplyOne(picked);
+                        editor.TextArea.Focus();
+                    };
+                    list.Items.Add(item);
+                }
+
+                FocusFirstWhenOpen(list);
+                list.IsOpen = true;
+            };
+            actions.Children.Add(group);
         }
 
         if (d.Severity != Severity.Error)

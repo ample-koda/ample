@@ -149,7 +149,17 @@ public sealed class SampleSet
         false);
 
     /// <summary>Gets the instrument (regions) built from the files.</summary>
-    public Instrument Instrument { get; }
+    public Instrument Instrument { get; private set; }
+
+    /// <summary>The set with the roots of its notes moved by some semitones; the loaded set (shared through the cache) stays as it is.</summary>
+    /// <param name="semitones">The semitones to add to the note names.</param>
+    public SampleSet WithRootShift(int semitones)
+    {
+        if (semitones == 0) return this;
+        SampleSet copy = (SampleSet)MemberwiseClone();
+        copy.Instrument = Instrument.WithRootShift(semitones);
+        return copy;
+    }
 
     /// <summary>Gets the files by name.</summary>
     public IReadOnlyDictionary<string, SampleFile> Files { get; }

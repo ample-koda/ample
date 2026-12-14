@@ -43,6 +43,7 @@ public static class MidiModuleConverter
             warnings.Add($"the file is in {meterText}: the song that uses this module must say meter {meterText} on its composition line");
         List<string> instruments = [];
         int totalNotes = 0;
+        source.Append(AmpleVersions.Stated).Append('\n');   // a module file states its ample version (AMP1118)
         source.Append("module ").Append(name).AppendLine(" version 1.0");
         source.Append("# midi-source version=1 format=").Append(file.Format.ToString(CultureInfo.InvariantCulture)).Append(" ppq=").Append(file.TicksPerQuarter.ToString(CultureInfo.InvariantCulture)).Append(meterFact).AppendLine();
         source.Append("ample ").AppendLine(AmpleVersions.Current.ToString(CultureInfo.InvariantCulture));   // a new module states the current version (V3 of #2021)

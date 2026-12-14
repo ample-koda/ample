@@ -1,6 +1,7 @@
 // AMPLE Remix: the page. A file tree, an editor, build and play. Everything is kept on this browser (lite-store.mjs); the server only builds what it is sent.
 // Plan: plan/lite/PLAN.md. This file imports nothing of Studio except the token helper (api.js) and the language client (lsp.js).
 
+import { CURRENT_AMPLE } from '../lib/drum-kit-names.mjs';
 import { initToken, getToken } from '../app/api.js';
 import { buildForm, sendSummary, sizeText, withHashes, checkBuild, describe, neededFiles, pickEntry } from './lite-build.mjs';
 import { missingFileDiagnostics } from './lite-missing-files.mjs';
@@ -301,7 +302,7 @@ async function openProject(id) {
 }
 
 const SONG_TEMPLATE = (name) => songTemplate(name);   // a starter song that plays: chords, a bass and a beat through a mixer to the master (lite-templates.mjs)
-const COMPONENT_TEMPLATE = (name) => `/** What this component does, in one sentence. */\ncomponent koda.lite.${name.replace(/[^A-Za-z0-9]/g, '') || 'thing'} version 1.0.0 current {\n  id "demo.koda.lite.${name.toLowerCase().replace(/[^a-z0-9]+/g, '-') || 'thing'}"\n\n  input source: Notes\n  output notes: Notes\n\n  process {\n    emit source\n  }\n}\n`;
+const COMPONENT_TEMPLATE = (name) => `ample ${CURRENT_AMPLE}\n/** What this component does, in one sentence. */\ncomponent koda.lite.${name.replace(/[^A-Za-z0-9]/g, '') || 'thing'} version 1.0.0 current {\n  id "demo.koda.lite.${name.toLowerCase().replace(/[^a-z0-9]+/g, '-') || 'thing'}"\n\n  input source: Notes\n  output notes: Notes\n\n  process {\n    emit source\n  }\n}\n`;
 
 async function newProject() {
   const name = await dialog({ title: 'New project', field: { label: 'Project name', value: 'My song' }, ok: 'Create' });

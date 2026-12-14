@@ -9,6 +9,7 @@
 - **Before 1.0** a minor version may break; every break has a migration note and the tool offers `ample migrate` once real songs exist.
 
 ## What the `ample N` line is for
+Every song (in its composition line), every component file and every module file (on a line of its own) states it; without it the file has the error `AMP1118`.
 `ample N` pins how a song sounds. It goes up only when something that already exists starts to sound different: a changed default, a changed formula, a changed unit.
 A song keeps its `ample N` and keeps its sound; `ample migrate` and a warning on upgrade say which sounds may change.
 

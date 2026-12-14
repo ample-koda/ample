@@ -10,8 +10,7 @@ public sealed class RepoFileFactAttribute : FactAttribute
     /// <param name="relativePath">The path of the file, from the root of the sources, with forward slashes.</param>
     public RepoFileFactAttribute(string relativePath)
     {
-        string? dir = AppContext.BaseDirectory;
-        while (dir is not null && !Directory.Exists(Path.Combine(dir, "spec"))) dir = Path.GetDirectoryName(dir);
+        string? dir = global::Ample.Testing.RepoRoot.FolderOrNull;
         if (dir is null || !File.Exists(Path.Combine(dir, relativePath))) Skip = relativePath + " is not in this copy of the sources";
     }
 }

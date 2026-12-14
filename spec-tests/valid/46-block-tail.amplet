@@ -1,0 +1,30 @@
+# A block that runs past its notes on purpose says so with tail (a ring-out): AMP2049 counts the tail, for auto adds it, and a span is derived through a pipeline.
+composition "demo" { ample 2  tempo 120  master-seed 424242 }
+midi-clip held {
+  notes 1:0:4:57:80
+}
+midi-clip line {
+  notes held.notes |> repeat(8) |> merge(held.notes |> transpose(+12) |> repeat(3) |> shift(4bars))
+}
+synth ringOut at 1 for 9 {
+  tail 1bar
+  wave sine
+  from line.notes -> notes
+}
+synth follows at 1 for auto {
+  tail 2beats
+  wave sine
+  from line.notes -> notes
+}
+synth tooLong at 1 for 10 {
+  wave sine
+  from line.notes -> notes
+}
+mixer mix {
+  from ringOut.audio -> audio1
+  from follows.audio -> audio2
+  from tooLong.audio -> audio3
+}
+master out {
+  from mix.audio -> audio
+}

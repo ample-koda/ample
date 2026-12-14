@@ -26,7 +26,7 @@ public sealed class OldChoicesTests
             + "tremolo t {\n  sync 3/8\n}\n\ncurve c {\n  unit oct\n}\n";
         foreach (int version in new[] { 1, 2 })
             Assert.DoesNotContain(Parser.Parse(Kept(version), Corpus.Spec).Diagnostics, d => d.Code == "AMP2104");
-        Assert.Equal(Kept(2), AmpleMigration.Plan(Kept(1), Corpus.Spec).Text);
+        Assert.Equal(Kept(2), AmpleMigration.Plan(Kept(1), Corpus.Spec, to: 2).Text);
         Assert.True(OldChoices.Keeps("autotune", "vibrato", "50"));
         Assert.False(OldChoices.Keeps("autotune", "vibrato", "wobble"));
         Assert.Contains(Parser.Parse(Kept(2).Replace("vibrato 50", "vibrato wobble", StringComparison.Ordinal), Corpus.Spec).Diagnostics, d => d.Code == "AMP2104");
@@ -41,7 +41,7 @@ public sealed class OldChoicesTests
         BlockNode built = AmpleVersions.ForBuild(doc).Blocks.Single(b => b.Name == "f");
         Assert.Equal("out", built.Parameters.Single(p => p.Name == "direction").Value);
         Assert.Equal("lin", built.Parameters.Single(p => p.Name == "shape").Value);
-        string migrated = AmpleMigration.Plan(old, Corpus.Spec).Text;
+        string migrated = AmpleMigration.Plan(old, Corpus.Spec, to: 2).Text;
         Assert.Equal(Song(2, "  direction out\n  shape lin\n"), migrated);
         Assert.DoesNotContain(Parser.Parse(migrated, Corpus.Spec).Diagnostics, d => d.Code is "AMP2104" or "AMP1133");
     }

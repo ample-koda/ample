@@ -3,11 +3,21 @@ using Xunit.Abstractions;
 
 namespace Ample.Speech.Tests;
 
+[CollectionDefinition(SpeechBudgetTests.Alone, DisableParallelization = true)]
+public sealed class SpeechBudgetGroup
+{
+}
+
+// the refusal time is a wall-clock limit that states a requirement (issue 2530): the class runs alone, and that test is tagged Performance (the quick suite leaves it out)
+[Collection(Alone)]
 public sealed class SpeechBudgetTests(ITestOutputHelper output)
 {
+    public const string Alone = "Speech budgets (measured alone)";
+
     private static string Words(int count) => string.Join(' ', Enumerable.Repeat("robot", count));
 
     [Fact]
+    [Trait("Category", "Performance")]
     public void The_working_budget_is_charged_word_by_word_and_stops_planning_early()
     {
         // 20,000 internal samples is a few words; 5,000 words would take much longer to plan than to refuse

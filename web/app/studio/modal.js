@@ -4,7 +4,8 @@ import { snapshotBar } from '../live-snapshots.js';
 import { el } from '../ui.js';
 import { LIVE_PARITY_TYPES as PARITY_TYPES } from '../../lib/dsp-references.mjs';
 import { whyNotLive, liveClassOf, hasLocalPreview } from '../../lib/live-class.mjs';
-import { S, subscribe } from '../store.js';
+import { S, flat, subscribe } from '../store.js';
+import { blockVersion, songVersion } from '../../lib/drum-grid.mjs';
 import { foreignKeys, windowKey } from '../../lib/studio-window-key.mjs';
 import { knob } from './knob.js';
 import { toast } from '../ui.js';
@@ -296,7 +297,8 @@ async function playLocalPreview(state, params, preservePosition) {
 
   const previous = playerState();
   applyPreviewLoop(state);
-  await playLivePreview(audio, (context, source, output) => liveEffectGraph(context, source, output, panel.type, state.liveParams, panel.tempo, impulse));
+  await playLivePreview(audio, (context, source, output) => liveEffectGraph(context, source, output, panel.type, state.liveParams, panel.tempo, impulse, null,
+    blockVersion(flat().nodes.find((n) => n.id === panel.block), songVersion(S.doc?.project))));
   setAuditionBlock(panel.block);
   if (generation !== state.localGeneration || !state.dialog.open) return;
   if (preservePosition && previous.duration > 0) seekFraction(previous.time / previous.duration);

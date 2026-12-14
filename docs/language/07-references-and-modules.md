@@ -16,12 +16,36 @@ Blocks that point at files (for example `lyrics` with `file lyrics/chorus.lyr`) 
 `features { ... }` switches opt-in modules on or off: `quality`, `credits`, `signing`, `secrets`, `lyrics`, `git-mirror`; `assist` sets how much help the editor gives (`off diff button auto`). Reusable block modules are defined below (added in chunk 94).
 
 ## Not yet specified
-`include` of other `.amplet` files, imports of audio, MIDI or lyrics files, and the statement style of the older examples. They are tracked in open-questions.
+Imports of MIDI or lyrics files as text, and the statement style of the older examples. They are tracked in open-questions.
 
-## Reusable modules (use and module files)
-A **module** is a file `modules/<name>.module` in the project (or in a linked folder or pack, found the same way as other assets). Its first line says what it is, then it declares its knobs and doors, then it holds ordinary blocks:
+## Another song as a sound (import-amplet)
+The `import-amplet` block builds another song of the project and plays one of its outputs. It is not a text include: the other song builds as it builds alone, with its own `ample N`, tempo, meter and seeds, and only its audio comes in.
 
 ```
+import-amplet intro at 1 for 8 {
+  file songs/intro
+  output pads.audio
+}
+```
+
+- `file` is a song of the project, without `.amplet`. Without `output` the song's master plays; `output pads` is the audio of the block `pads`.
+- The song is never built with a guessed version: one without `ample N`, with a newer one than this AMPLE reads, or with errors stops the build (`AMP5401`, naming the song's own code). Open it and fix it first.
+- The song keeps its own tempo and meter. When they differ from this song, the block says so (`AMP5406`), since its bars then do not line up with this song's bars. `tempo song` builds it at this song's tempo instead (its meter stays its own).
+- An older song (`ample 1`, `ample 2`) builds as it builds alone: the steps to the current version write its old reading. The block shows `AMP5407` with the block types of that song a step reads differently.
+- A baked block (`bake`) plays its take without building the song. `recipe "sha256:..."` is the hash of the song as it was baked: its text with modules and components, the songs it imports, and the output. When that song changes, the block says so (`AMP5405`); `override` after the recipe keeps the baked take on purpose. A baked block whose song is gone still plays (`AMP5400`). The recipe cannot see a sample file inside the song.
+- The take keeps where it came from: the song, the hash of the text that was built, its `ample N`, the steps, its master seed and tempo, the output and the inner take. Any change of that text gives a new take, also one that keeps the sound.
+- The take of the chosen output is part of the plan: a change in that song (its text, a module it uses, a file it reads) gives a new take; nothing changed, nothing is rendered again.
+- A song that imports itself or a loop of songs (`AMP5403`), more than 4 levels, or more than 32 imports in one build (`AMP5404`) is refused before anything is built. The path stays inside the project and never reaches the private folder (`AMP5201`, `AMP5202`).
+- The song plays from the block's first bar for its bars; a shorter song ends in silence, a longer one is cut.
+- `left split.left` with `right split.right` plays two outputs of the song as a stereo pair: the first on the left, the second on the right. Both or neither, and not with `output` (`AMP5402`).
+- `bars 9..17` plays only bars 9 to 16 of the song, `section "Drop"` the bars of that section in its view. The part is cut from the whole song (effects keep what came before) and stops at its last bar. Not both at once; a range that is not whole bars or a section the song lacks is `AMP5402`.
+- Not yet: writing the recipe when baking (and its fixes), a picker, live playing and Remix (plan/amplet-render-block, phases P3-P7).
+
+## Reusable modules (use and module files)
+A **module** is a file `modules/<name>.module` in the project (or in a linked folder or pack, found the same way as other assets). It states its ample version on a line of its own (required, as in a song), then says what it is, then declares its knobs and doors, then holds ordinary blocks:
+
+```
+ample 3
 module groove version 1.2
 param kit kit/tape        # a parameter with its default
 input chords              # a door the song connects

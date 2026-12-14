@@ -13,7 +13,7 @@ public sealed class AiVersionNoteTests
     public void An_ample_1_song_gets_the_forms_that_differ_and_the_way_to_migrate()
     {
         string text = Task("# a riff\ncomposition \"s\" { ample 1  tempo 100  master-seed 1 }\n");
-        Assert.Contains("The song is ample 1; the current version is 2.", text, StringComparison.Ordinal);
+        Assert.Contains($"The song is ample 1; the current version is {AmpleVersions.Current}.", text, StringComparison.Ordinal);
         Assert.Contains("x7 becomes xx7", text, StringComparison.Ordinal);   // drum grids
         Assert.Contains("c4:1/8", text, StringComparison.Ordinal);   // melody fractions
         Assert.Contains("A drums block without kit", text, StringComparison.Ordinal);
@@ -33,10 +33,11 @@ public sealed class AiVersionNoteTests
     }
 
     [Fact]
-    public void A_song_without_a_version_is_ample_1_and_an_ample_2_song_gets_no_note()
+    public void A_song_without_a_version_is_ample_1_and_a_song_of_the_current_version_gets_no_note()
     {
         Assert.Contains("The song is ample 1", Task("composition \"s\" { tempo 100  master-seed 1 }\n"), StringComparison.Ordinal);
-        Assert.DoesNotContain("The song is ample", Task("composition \"s\" { ample 2  tempo 100  master-seed 1 }\n"), StringComparison.Ordinal);
-        Assert.Null(AmpleVersions.WritingNote("composition \"s\" { ample 2  tempo 100  master-seed 1 }\n"));
+        string current = $"composition \"s\" {{ {AmpleVersions.Stated}  tempo 100  master-seed 1 }}\n";
+        Assert.DoesNotContain("The song is ample", Task(current), StringComparison.Ordinal);
+        Assert.Null(AmpleVersions.WritingNote(current));
     }
 }

@@ -3,7 +3,7 @@
 // Worklets cannot read a clock, so the heaviest block is picked from a cost table (what a block costs per sample), not measured per block; native nodes cost little and are listed for completeness.
 
 /** Relative cost of a live block per sample (reverb is eight combs and four all-passes per channel; a plain gain is almost free). Unknown types count 1. */
-export const BLOCK_COST = { reverb: 10, convolution: 8, distortion: 4, phaser: 3, flanger: 3, chorus: 3, deesser: 3, limiter: 3, filter: 2, peq: 2, delay: 2, compressor: 2, gate: 2, eq: 1, tremolo: 1, 'mda-leslie': 1, 'mda-loudness': 1, duck: 1, pan: .5, width: .5, volume: .3 };
+export const BLOCK_COST = { reverb: 10, convolution: 8, distortion: 4, phaser: 3, flanger: 3, chorus: 3, deesser: 3, limiter: 3, filter: 2, peq: 2, delay: 2, compressor: 2, gate: 2, eq: 1, tremolo: 1, 'mda-leslie': 1, 'mda-loudness': 1, 'mda-subsynth': 1, duck: 1, pan: .5, width: .5, volume: .3 };
 export const costOf = (type) => BLOCK_COST[type] ?? 1;
 
 export const WARN = 0.7, BYPASS = 0.9;

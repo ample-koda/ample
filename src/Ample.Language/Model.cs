@@ -269,7 +269,19 @@ public sealed class AmpleDocument
     public IReadOnlyList<string> Lines { get; init; } = [];
 
     /// <summary>Gets the project line, or null.</summary>
-    public ProjectInfo? Project { get; init; }
+    public ProjectInfo? Project { get => project; init => project = value; }
+
+    private ProjectInfo? project;
+
+    /// <summary>A copy of this document with another project line (the text stays as it is): an import-amplet block plays a song at this song's tempo.</summary>
+    /// <param name="line">The project line of the copy.</param>
+    /// <returns>The copy.</returns>
+    public AmpleDocument WithProject(ProjectInfo line)
+    {
+        AmpleDocument copy = (AmpleDocument)MemberwiseClone();
+        copy.project = line;
+        return copy;
+    }
 
     /// <summary>Gets the module switches from the features line.</summary>
     public IReadOnlyDictionary<string, bool> Features { get; init; } = new Dictionary<string, bool>();

@@ -49,6 +49,6 @@ test('guitar: the chord of a long note is strummed in every bar it is held', () 
 
 // the voice is one legato line: pieces of the same pitch that follow each other sing on as one note, also without cutting
 test('delay llama: a long note is sung as the pieces are', () => {
-  const sing = (notes) => renderLlamaRange(notes.filter((n) => n.pitch === 60), {}, rate, 1, 3, samplesPerBar).left;
+  const sing = (notes) => renderLlamaRange(notes.filter((n) => n.pitch === 60), {}, rate, 1, 3, samplesPerBar, 1, Infinity, 3).left;
   assert.equal(firstDifference(sing(long), sing(pieces)), -1);
 });

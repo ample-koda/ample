@@ -8,8 +8,7 @@ public sealed class AiFileWindowTests
     [Fact]
     public async Task File_windows_a_long_text_file_instead_of_silently_cutting_it()
     {
-        string? ampleRoot = AppContext.BaseDirectory;
-        while (ampleRoot is not null && !File.Exists(Path.Combine(ampleRoot, "global.json"))) ampleRoot = Path.GetDirectoryName(ampleRoot);
+        string? ampleRoot = global::Ample.Testing.RepoRoot.Folder;
         string root = ampleRoot ?? throw new InvalidOperationException("AMPLE root not found.");
         string folder = Path.Combine(Path.GetTempPath(), "ample-ai-filewindow-" + Guid.NewGuid().ToString("N"));
         string library = folder + "-library";

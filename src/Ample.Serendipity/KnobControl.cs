@@ -72,7 +72,7 @@ public sealed class KnobControl : FrameworkElement
     protected override void OnRender(DrawingContext dc)
     {
         double half = ActualWidth / 2;
-        DrawKnob(dc, new Point(half, half), half - 8, position, Accent, IsKeyboardFocused);
+        DrawKnob(dc, new Point(half, half), half - 8, position, Accent, ShotFocus.Shows(this));
     }
 
     /// <summary>Draws a knob: tick marks, the value arc with a glow, the body with a highlight and the pointer.</summary>

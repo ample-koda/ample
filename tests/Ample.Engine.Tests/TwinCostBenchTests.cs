@@ -24,6 +24,17 @@ public sealed class TwinCostBenchTests(Xunit.Abstractions.ITestOutputHelper outp
     private static readonly int[] Buffers = [128, 480, 1024];
     private static readonly int[] HeldCounts = [1, 2, 4, 8, 16], HeldTwo = [1, 8], HeldMda = [1, 4, 8];
 
+    /// <summary>A measurement of one or more groups (#2523: a benchmark, Skipped with the reason unless AMPLE_TWIN_BENCH=1 and the group is asked).</summary>
+    [AttributeUsage(AttributeTargets.Method)]
+    private sealed class TwinBenchFactAttribute(params string[] groups) : FactAttribute
+    {
+        public override string? Skip
+        {
+            get => base.Skip ?? (groups.Any(Wanted) ? null : "a measurement: set AMPLE_TWIN_BENCH=1 (and AMPLE_TWIN_BENCH_ONLY to one of " + string.Join(", ", groups) + ") to run it");
+            set => base.Skip = value;
+        }
+    }
+
     private static bool Wanted(string group) =>
         Environment.GetEnvironmentVariable("AMPLE_TWIN_BENCH") == "1"
         && (Environment.GetEnvironmentVariable("AMPLE_TWIN_BENCH_ONLY") is not { Length: > 0 } only || only.Split(',').Contains(group));
@@ -55,10 +66,10 @@ public sealed class TwinCostBenchTests(Xunit.Abstractions.ITestOutputHelper outp
         return x;
     }
 
-    [Fact]
+    [TwinBenchFact("effects")]
+    [Trait("Category", "Benchmark")]
     public void Effect_twins_with_the_defaults_of_their_template()
     {
-        if (!Wanted("effects")) return;
         string[] only = Environment.GetEnvironmentVariable("AMPLE_TWIN_BENCH_TYPES")?.Split(',', StringSplitOptions.RemoveEmptyEntries) ?? [];
         foreach (string type in StreamingEffects.Types.Order(StringComparer.Ordinal))
         {
@@ -83,10 +94,32 @@ public sealed class TwinCostBenchTests(Xunit.Abstractions.ITestOutputHelper outp
         }
     }
 
-    [Fact]
+    [TwinBenchFact("mda-subsynth-oscillator")]
+    [Trait("Category", "Benchmark")]
+    public void Mda_subsynth_oscillator_twin_stereo()
+    {
+        // the oscillator type of mda-subsynth (a sine of every sample): the type the default row (distort) does not reach; found slow on 2026-12-13, see MdaSubSynthCore.SineOfFloat
+        Dictionary<string, string> values = new(EngineRig.Spec.Templates["mda-subsynth"].Parameters)
+        {
+            ["type"] = "oscillator",
+            ["level"] = "12 %",
+            ["tune"] = "52 Hz",
+            ["dry"] = "100 %",
+            ["threshold"] = "-28 dB",
+            ["release"] = "110 ms",
+        };
+        foreach (int rate in Rates)
+        {
+            int[] input = Signal(rate, rate * Seconds);
+            (double[] per, double p99, double bytes) = Measure(() => Make("mda-subsynth", values, rate)!, input, rate, 480);
+            Row("effect", "mda-subsynth oscillator", $"{rate} Hz, buffer 480, stereo", per, p99, bytes, "exact");
+        }
+    }
+
+    [TwinBenchFact("mda-repsycho")]
+    [Trait("Category", "Benchmark")]
     public void Mda_repsycho_twin_stereo()
     {
-        if (!Wanted("mda-repsycho")) return;
         Dictionary<string, string> values = new(EngineRig.Spec.Templates["pitch"].Parameters)
         {
             ["method"] = "repsycho",
@@ -103,10 +136,10 @@ public sealed class TwinCostBenchTests(Xunit.Abstractions.ITestOutputHelper outp
         }
     }
 
-    [Fact]
+    [TwinBenchFact("mda-deess")]
+    [Trait("Category", "Benchmark")]
     public void Mda_de_ess_twin_stereo()
     {
-        if (!Wanted("mda-deess")) return;
         Dictionary<string, string> values = new(EngineRig.Spec.Templates["deesser"].Parameters) { ["model"] = "mda", ["threshold"] = "-40 dB", ["frequency"] = "5000 Hz", ["drive"] = "6 dB" };
         foreach (int rate in Rates)
         {
@@ -116,10 +149,10 @@ public sealed class TwinCostBenchTests(Xunit.Abstractions.ITestOutputHelper outp
         }
     }
 
-    [Fact]
+    [TwinBenchFact("talkbox-twin")]
+    [Trait("Category", "Benchmark")]
     public void Talkbox_twin_stereo_measured_and_estimated()
     {
-        if (!Wanted("talkbox-twin")) return;
         Dictionary<string, string> values = new(EngineRig.Spec.Templates["talkbox"].Parameters);
         foreach (int rate in Rates)
         {
@@ -230,10 +263,10 @@ public sealed class TwinCostBenchTests(Xunit.Abstractions.ITestOutputHelper outp
         return Encoding.UTF8.GetBytes(s.Append("]}").ToString());
     }
 
-    [Fact]
+    [TwinBenchFact("instruments")]
+    [Trait("Category", "Benchmark")]
     public async Task Instrument_twins_held_notes_and_an_arpeggio()
     {
-        if (!Wanted("instruments")) return;
         using EngineRig rig = await EngineRig.CreateAsync();
         const string Pattern = "pattern \"kick:X..x..x. snare:....X..o hat:xxxxxxxxxxxxxxxx\"\n  bars 6";
         foreach (string type in new[] { "synth", "bass", "piano", "drums" })
@@ -269,10 +302,10 @@ public sealed class TwinCostBenchTests(Xunit.Abstractions.ITestOutputHelper outp
         }
     }
 
-    [Fact]
+    [TwinBenchFact("physical")]
+    [Trait("Category", "Benchmark")]
     public async Task Physical_twins_one_and_eight_held()
     {
-        if (!Wanted("physical")) return;
         using EngineRig rig = await EngineRig.CreateAsync();
         foreach (string model in Ample.Audio.Engine.PhysicalModels.All.Keys.Order())
         {
@@ -299,11 +332,11 @@ public sealed class TwinCostBenchTests(Xunit.Abstractions.ITestOutputHelper outp
         }
     }
 
-    [Fact]
+    [TwinBenchFact("effects")]
+    [Trait("Category", "Benchmark")]
     public void Pan_model_roundpan_the_mda_roundpan_twin()
     {
         // the mda RoundPan as a pan block (model mda-roundpan, angle 0 deg, turn 80 %): a row of its own beside the AMPLE pan
-        if (!Wanted("effects")) return;
         Dictionary<string, string> defaults = new(EngineRig.Spec.Templates["pan"].Parameters) { ["model"] = "mda-roundpan" };
         foreach (int rate in Rates)
         {
@@ -317,11 +350,11 @@ public sealed class TwinCostBenchTests(Xunit.Abstractions.ITestOutputHelper outp
         }
     }
 
-    [Fact]
+    [TwinBenchFact("effects")]
+    [Trait("Category", "Benchmark")]
     public void Pan_model_roundpan_offline_render()
     {
         // the offline renderer the build runs over a whole take (MdaRoundPanCore.Render, knobs 0 deg and 80 %): one run per rate, the output arrays are its allocation
-        if (!Wanted("effects")) return;
         foreach (int rate in Rates)
         {
             short[] left = new short[rate * Seconds], right = new short[rate * Seconds];
@@ -335,10 +368,10 @@ public sealed class TwinCostBenchTests(Xunit.Abstractions.ITestOutputHelper outp
         }
     }
 
-    [Fact]
+    [TwinBenchFact("macro-twin")]
+    [Trait("Category", "Benchmark")]
     public async Task Macro_twin_with_one_four_and_eight_held_voices()
     {
-        if (!Wanted("macro-twin")) return;
         using EngineRig rig = await EngineRig.CreateAsync();
         foreach (string engine in new[] { "analog", "fm", "chords", "swarm", "wavetable" })
         {
@@ -358,11 +391,11 @@ public sealed class TwinCostBenchTests(Xunit.Abstractions.ITestOutputHelper outp
         }
     }
 
-    [Fact]
+    [TwinBenchFact("mda")]
+    [Trait("Category", "Benchmark")]
     public async Task Mda_twins_one_four_and_eight_voices()
     {
         // the performance gate of the mda ports (2026-12-10): 1, 4 and 8 held voices and the arpeggio, the realtime factor and the bytes per second
-        if (!Wanted("mda")) return;
         using EngineRig rig = await EngineRig.CreateAsync();
         foreach (string type in StreamingInstruments.Mda.Order(StringComparer.Ordinal))
         {
@@ -390,10 +423,10 @@ public sealed class TwinCostBenchTests(Xunit.Abstractions.ITestOutputHelper outp
     /// The SoundFont player live (SoundFontStream, the gm block in Pulse) on a small font made in code (Sf2Songs.Rich: a looped tone with an envelope,
     /// the filter, both LFOs and modulators; no font file is needed), held notes and an arpeggio, as the other instruments. Group "sf2".
     /// </summary>
-    [Fact]
+    [TwinBenchFact("sf2")]
+    [Trait("Category", "Benchmark")]
     public async Task Sf2_twin_held_notes_and_an_arpeggio()
     {
-        if (!Wanted("sf2")) return;
         using EngineRig rig = await EngineRig.CreateAsync();
         Directory.CreateDirectory(Path.Combine(rig.ProjectRoot, "fonts"));
         await File.WriteAllBytesAsync(Path.Combine(rig.ProjectRoot, "fonts", "rich.sf2"), Sf2Songs.Rich());
@@ -421,10 +454,10 @@ public sealed class TwinCostBenchTests(Xunit.Abstractions.ITestOutputHelper outp
     }
 
     // the mda Piano twin (MdaPianoStream) at 1, 4, 8 and 16 held voices: the realtime share and the bytes per second of the audio thread
-    [Fact]
+    [TwinBenchFact("mda-piano")]
+    [Trait("Category", "Benchmark")]
     public async Task Mda_piano_twin_held_voices()
     {
-        if (!Wanted("mda-piano")) return;
         using EngineRig rig = await EngineRig.CreateAsync();
         const int rate = 44100, buffer = 480;
         BlockNode block = EngineRig.Parse(Header + "mda-piano inst at 1 for 6 {\n}\n").Blocks.Single(b => b.Name == "inst");
@@ -494,10 +527,10 @@ public sealed class TwinCostBenchTests(Xunit.Abstractions.ITestOutputHelper outp
         Row(group, name, config, per, null, bytes / (double)Seconds, $"{runs} runs{(note.Length > 0 ? ", " + note : string.Empty)}");
     }
 
-    [Fact]
+    [TwinBenchFact("macro")]
+    [Trait("Category", "Benchmark")]
     public void Macro_engines_offline_one_and_eight_voices()
     {
-        if (!Wanted("macro")) return;
         foreach (int rate in Rates)
         {
             for (int engine = 0; engine < MacroRenderer.EngineNames.Length; engine++)
@@ -514,10 +547,10 @@ public sealed class TwinCostBenchTests(Xunit.Abstractions.ITestOutputHelper outp
         }
     }
 
-    [Fact]
+    [TwinBenchFact("modal")]
+    [Trait("Category", "Benchmark")]
     public void Modal_models_offline_one_and_eight_voices()
     {
-        if (!Wanted("modal")) return;
         foreach (int rate in Rates)
         {
             foreach (ResonatorModel model in Enum.GetValues<ResonatorModel>())
@@ -535,10 +568,10 @@ public sealed class TwinCostBenchTests(Xunit.Abstractions.ITestOutputHelper outp
 
     // the modal twin (ModalStream) of every model at 1, 2, 4 and 8 held voices: the realtime share and the bytes per second of the audio thread
     // (3 runs of 4 s: model modal at 8 voices costs about 4 s per second of sound)
-    [Fact]
+    [TwinBenchFact("modal-twin")]
+    [Trait("Category", "Benchmark")]
     public async Task Modal_twin_held_voices()
     {
-        if (!Wanted("modal-twin")) return;
         using EngineRig rig = await EngineRig.CreateAsync();
         const int rate = 44100, buffer = 480;
         foreach (string model in new[] { "modal", "string", "strings", "ominous" })
@@ -556,10 +589,10 @@ public sealed class TwinCostBenchTests(Xunit.Abstractions.ITestOutputHelper outp
         }
     }
 
-    [Fact]
+    [TwinBenchFact("basskit")]
+    [Trait("Category", "Benchmark")]
     public void Basskit_twin_with_the_defaults_of_its_template()
     {
-        if (!Wanted("basskit")) return;
         Dictionary<string, string> defaults = new(EngineRig.Spec.Templates["basskit"].Parameters);
         foreach (int rate in Rates)
         {
@@ -572,10 +605,10 @@ public sealed class TwinCostBenchTests(Xunit.Abstractions.ITestOutputHelper outp
         }
     }
 
-    [Fact]
+    [TwinBenchFact("orbitkick")]
+    [Trait("Category", "Benchmark")]
     public void Orbitkick_twin_with_the_defaults_of_its_template()
     {
-        if (!Wanted("orbitkick")) return;
         Dictionary<string, string> defaults = new(EngineRig.Spec.Templates["orbitkick"].Parameters);
         foreach (int rate in Rates)
         {
@@ -588,10 +621,10 @@ public sealed class TwinCostBenchTests(Xunit.Abstractions.ITestOutputHelper outp
         }
     }
 
-    [Fact]
+    [TwinBenchFact("nectar")]
+    [Trait("Category", "Benchmark")]
     public void Nectar_room_twin_lines_and_tank()
     {
-        if (!Wanted("nectar")) return;
         foreach ((string shape, string body) in new[] { ("lines", PulseNectarTwinTests.Lines), ("tank", PulseNectarTwinTests.Tank) })
         {
             // the room of the song's rate (the twin of a take at 44.1 kHz and 48 kHz)
@@ -607,10 +640,10 @@ public sealed class TwinCostBenchTests(Xunit.Abstractions.ITestOutputHelper outp
         }
     }
 
-    [Fact]
+    [TwinBenchFact("galactic")]
+    [Trait("Category", "Benchmark")]
     public void Galactic_twin_with_the_defaults_of_its_template()
     {
-        if (!Wanted("galactic")) return;
         Dictionary<string, string> defaults = new(EngineRig.Spec.Templates["galactic"].Parameters);
         foreach (int rate in Rates)
         {
@@ -623,10 +656,10 @@ public sealed class TwinCostBenchTests(Xunit.Abstractions.ITestOutputHelper outp
         }
     }
 
-    [Fact]
+    [TwinBenchFact("tape")]
+    [Trait("Category", "Benchmark")]
     public void Tape_twin_with_the_defaults_and_with_dust()
     {
-        if (!Wanted("tape")) return;
         Dictionary<string, string> defaults = new(EngineRig.Spec.Templates["tape"].Parameters);
         Dictionary<string, string> dusty = new(defaults) { ["dust"] = "40 %", ["flutter"] = "80 %" };
         foreach ((string label, Dictionary<string, string> values) in new[] { ("defaults", defaults), ("dust 40, flutter 80", dusty) })
@@ -643,10 +676,10 @@ public sealed class TwinCostBenchTests(Xunit.Abstractions.ITestOutputHelper outp
         }
     }
 
-    [Fact]
+    [TwinBenchFact("ensemble")]
+    [Trait("Category", "Benchmark")]
     public void Sectioned_chorus_stereo_ensemble()
     {
-        if (!Wanted("ensemble")) return;
         BlockNode block;
         using (SyntaxGate.Use(SyntaxGate.Implemented))
         {
@@ -668,10 +701,10 @@ public sealed class TwinCostBenchTests(Xunit.Abstractions.ITestOutputHelper outp
         }
     }
 
-    [Fact]
+    [TwinBenchFact("galactic", "talkbox")]
+    [Trait("Category", "Benchmark")]
     public void Galactic_and_talkbox_offline()
     {
-        if (!Wanted("galactic") && !Wanted("talkbox")) return;
         foreach (int rate in Rates)
         {
             int frames = rate * Seconds;
@@ -699,10 +732,10 @@ public sealed class TwinCostBenchTests(Xunit.Abstractions.ITestOutputHelper outp
     }
 
     // the 2.0 rooms whose twin needs the sections (the effect row above reads only the flat defaults): Freeverb in both flavours and the AlienSpaceship, stereo
-    [Fact]
+    [TwinBenchFact("rooms")]
+    [Trait("Category", "Benchmark")]
     public void Sectioned_reverb_rooms()
     {
-        if (!Wanted("rooms")) return;
         (string Name, string Body)[] rooms =
         [
             ("freeverb jezar", "  room { model freeverb }\n"),

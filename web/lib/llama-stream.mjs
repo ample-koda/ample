@@ -2,11 +2,10 @@
 // state between the blocks (phases, envelope, the grains that still ring), so notes can start and stop at any moment, in real time, without anything being rendered in advance.
 // No browser objects in here: the AudioWorklet (llama-worklet.mjs) feeds it, and the tests run it in node. @ample:delay-llama
 
-import { DEFAULTS, formant } from './clientside-delay-llama.mjs';
+import { DEFAULTS, formant, outputStage } from './clientside-delay-llama.mjs';
 
 const BANDWIDTHS = [32.5, 47.5, 62.5];
 const RING = 8192;
-const soft = (x) => (Math.abs(x) < 0.8 ? x : Math.sign(x) * (0.8 + 0.2 * Math.tanh((Math.abs(x) - 0.8) / 0.2)));
 
 class Voice {
   constructor(rate, seed, cents, pan, tables) {
@@ -140,7 +139,8 @@ export class LlamaStream {
       const peak = Math.max(Math.abs(l), Math.abs(r));
       this.leveler += (peak > this.leveler ? this.attackCoefficient : this.releaseCoefficient) * (peak - this.leveler);
       const g = 1 - level * (1 - (this.leveler > 0.3 ? 0.3 / this.leveler : 1));
-      left[i] = soft(l * g); right[i] = soft(r * g);
+      if (!this.stage || this.stage.knee !== Boolean(s.knee)) { this.stage = outputStage(Boolean(s.knee), rate); this.stage.knee = Boolean(s.knee); }
+      [left[i], right[i]] = this.stage.next(l * g, r * g);
       this.sample++;
     }
   }

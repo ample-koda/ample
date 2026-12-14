@@ -147,7 +147,8 @@ internal static class ProjectExports
 
     private static async Task ConvertAsync(Job job)
     {
-        ProcessStartInfo info = new(Environment.GetEnvironmentVariable("AMPLE_FFMPEG") is { Length: > 0 } exe ? exe : "ffmpeg") { UseShellExecute = false, CreateNoWindow = true, RedirectStandardOutput = true, RedirectStandardError = true };
+        // the program by the one rule of the server (#2542); the job's cancel already kills the run with its children (the registration below)
+        ProcessStartInfo info = new(Ample.Plugins.Ffmpeg.Program()) { UseShellExecute = false, CreateNoWindow = true, RedirectStandardOutput = true, RedirectStandardError = true };
         string codec = job.Format switch { "mp3" => "libmp3lame", "flac" => "flac", _ => "pcm_s24le" };
         string[] convertArguments =
         [

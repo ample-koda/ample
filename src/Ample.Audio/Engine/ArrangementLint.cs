@@ -14,7 +14,7 @@ public static class ArrangementLint
     {
         "drums", "bass", "piano", "guitar", "sampler", "mda-piano", "mda-epiano", "mda-dx10", "macro", "modal", "physical", "sequencer", "synth", "click", "choir",
         "ace-music", "ai-voice", "ambience", "gm",
-        "import-audio", "midi-render", "scratch", "rewind",
+        "import-audio", "import-amplet", "midi-render", "scratch", "rewind",
     };
     private static readonly HashSet<string> HarmonyTypes = new(StringComparer.Ordinal) { "piano", "guitar", "synth", "choir" };
 

@@ -79,6 +79,20 @@ try {
     if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
   }
 
+  # the test and async patterns of the owner's review rules (AGENTS.md, Review rules): only new places fail, the baseline only shrinks
+  if (Test-Path (Join-Path $repositoryRoot 'tools\check-test-patterns.mjs')) {
+    node --test @nodeIsolation (Join-Path $repositoryRoot 'tools\check-test-patterns.test.mjs')
+    if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+    node (Join-Path $repositoryRoot 'tools\check-test-patterns.mjs')
+    if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+  }
+
+  # #2522: every container job that runs fetch-gm-soundfont.mjs installs the programs it starts (unzip); the guard ships with the tool (release-paths.txt)
+  if (Test-Path (Join-Path $repositoryRoot 'tools\fetch-gm-soundfont.test.mjs')) {
+    node --test @nodeIsolation (Join-Path $repositoryRoot 'tools\fetch-gm-soundfont.test.mjs')
+    if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+  }
+
   # a deepEqual of two takes prints a diff of the whole array when it fails (one run grew to 9 GB): web tests use sameSamples
   if (Test-Path (Join-Path $repositoryRoot 'tools\check-sample-asserts.mjs')) {
     node --test @nodeIsolation (Join-Path $repositoryRoot 'tools\check-sample-asserts.test.mjs')
@@ -87,8 +101,17 @@ try {
     if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
   }
 
-  node (Join-Path $repositoryRoot 'tools\gen-prng-vectors.mjs') --check
-  if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+  # every generator that has a --check (gen-editor-assets below): a merge that takes one side of a generated file does not make it again
+  # (7851ebaf0, #2485). tools/check-all.test.mjs keeps this list complete and equal to the one of check-all.sh.
+  $generators = @('spec-marker', 'gen-prng-vectors', 'gen-drum-kits', 'gen-effect-sections', 'gen-synth-sections', 'gen-block-units',
+    'gen-builtin-components', 'gen-instrument-tables', 'gen-live-coverage', 'gen-marbles-corpus', 'gen-note-catalog', 'gen-parameter-coverage', 'vectors-sync', 'guide\build')
+  foreach ($generator in $generators) {
+    $script = Join-Path $repositoryRoot "tools\$generator.mjs"
+    if (Test-Path -LiteralPath $script) {
+      node $script --check
+      if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+    }
+  }
 
   node --test @nodeIsolation (Join-Path $repositoryRoot 'web\lib\test\stable-rng.test.mjs') (Join-Path $repositoryRoot 'web\lib\test\geometry.test.mjs') (Join-Path $repositoryRoot 'web\lib\test\history.test.mjs') (Join-Path $repositoryRoot 'web\lib\test\lyrics.test.mjs') (Join-Path $repositoryRoot 'web\lib\test\pluginui.test.mjs') (Join-Path $repositoryRoot 'web\lib\test\stepseq.test.mjs') (Join-Path $repositoryRoot 'web\lib\test\numfield.test.mjs')
   if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }

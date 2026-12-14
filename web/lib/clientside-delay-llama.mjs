@@ -1,6 +1,7 @@
 import { unitNumber } from './unit-values.mjs';
 import { curvePerSample, curveValueAt } from './curve-reader.mjs';
 import { cutRange } from './pre-roll.mjs';
+import { blockVersion, songVersion } from './drum-grid.mjs';
 // Delay Llama in the browser: the same FOF voice as the engine (src/Ample.Audio/Engine/DelayLlama.cs), step for step and number for number, for the live preview of the
 // block, the singing in its window and Jam. Notes in samples { start, length, pitch, velocity, fine }, settings as the engine reads them. @ample:delay-llama
 
@@ -18,8 +19,30 @@ export function formant(index, vowel) {
   return 0.5 * (2 * p1 + (-p0 + p2) * t + (2 * p0 - 5 * p1 + 4 * p2 - p3) * t2 + (-p0 + 3 * p1 - 3 * p2 + p3) * t3);
 }
 
-/** The settings of a block from its parameters (the text values of the song); vowel, voice and mouth also give a curve maker when they are auto(...). */
-export function llamaSettings(params = {}) {
+// the limit of the output (LlamaLimit of src/Ample.Language): limit clean from ample 3 on, the soft knee of ample 1 and 2 (limit ample-legacy-v0.2.2)
+export const LIMIT_CLEAN = 'clean';
+export const LIMIT_LEGACY = 'ample-legacy-v0.2.2';
+export const LIMIT_CLEAN_SINCE = 3;
+
+/**
+ * The version a delay-llama is read as, for every browser caller (AmpleVersions.OfBlock, as the build): the version of the module or component file it was written
+ * in (node.ampleVersion, given by the graph and the component graph), else the song's. node: a graph node; project: the song's composition line (S.doc.project).
+ */
+export const llamaVersion = (node, project) => blockVersion(node, songVersion(project));
+
+/** Whether a limit word as written (empty when not written) plays the knee of ample 2 in a block of blockVersion (blockVersion of drum-grid.mjs). */
+export function llamaKnee(written, blockVersion) {
+  const word = String(written ?? '').replace(/\s#.*$/, '').trim().replace(/^"|"$/g, '').trim();
+  if (word) return word === LIMIT_LEGACY;
+  if (!Number.isInteger(blockVersion)) throw new Error('llamaKnee: the version of the block is needed');
+  return blockVersion < LIMIT_CLEAN_SINCE;
+}
+
+/**
+ * The settings of a block from its parameters (the text values of the song); vowel, voice and mouth also give a curve maker when they are auto(...).
+ * blockVersion: the version the block is read as; the limit of a block without a limit line follows it.
+ */
+export function llamaSettings(params = {}, blockVersion) {
   const clean = (v) => String(v ?? '').replace(/^"|"$/g, '').trim();
   const UNITS = { glide: 'ms', attack: 'ms', decay: 'ms', release: 'ms', vibrato_rate: 'Hz' };
   const num = (name, fallback, min, max) => { const v = unitNumber(clean(params[name]), UNITS[name] ?? '', Number.NaN); return Number.isFinite(v) ? Math.min(max, Math.max(min, v)) : fallback; };
@@ -37,10 +60,33 @@ export function llamaSettings(params = {}) {
     breath: num('breath', d.breath * 100, 0, 100) / 100, unison: Math.round(num('unison', d.unison, 1, 7)), detuneCents: num('detune', d.detuneCents, 0, 100),
     spread: num('spread', d.spread * 100, 0, 100) / 100, attackMs: num('attack', d.attackMs, 0, 5000), decayMs: num('decay', d.decayMs, 0, 5000),
     sustain: num('sustain', d.sustain * 100, 0, 100) / 100, releaseMs: num('release', d.releaseMs, 0, 8000), gainDb: num('gain', d.gainDb, -48, 12), echo: num('echo', d.echo * 100, 0, 100) / 100, leveler: num('leveler', d.leveler * 100, 0, 100) / 100,
+    knee: llamaKnee(params.limit, blockVersion),
   };
 }
 
-const soft = (x) => (Math.abs(x) < 0.8 ? x : Math.sign(x) * (0.8 + 0.2 * Math.tanh((Math.abs(x) - 0.8) / 0.2)));
+export const KNEE_START = 0.8;
+export const CEILING = 0.944060876285923;   // -0.5 dBFS
+export const soft = (x) => (Math.abs(x) < KNEE_START ? x : Math.sign(x) * (KNEE_START + 0.2 * Math.tanh((Math.abs(x) - KNEE_START) / 0.2)));
+
+/**
+ * The end of the voice (DelayLlama.OutputStage): with knee the soft knee of ample 1 and 2, else the clean limit of ample 3: both sides turned down at once when a peak
+ * would pass -0.5 dBFS, held 50 ms, back up over 400 ms. next(l, r) gives [left, right]; kneePeak is the highest peak that reached the knee.
+ */
+export function outputStage(knee, rate) {
+  const release = 1 - Math.exp(-1 / (rate * 0.4)), hold = Math.max(1, Math.floor(rate * 0.05));
+  let envelope = 0, holding = 0;
+  const stage = {
+    kneePeak: 0,
+    next(l, r) {
+      const peak = Math.max(Math.abs(l), Math.abs(r));
+      if (knee) { if (peak >= KNEE_START && peak > stage.kneePeak) stage.kneePeak = peak; return [soft(l), soft(r)]; }
+      if (peak >= envelope) { envelope = peak; holding = hold; } else if (holding > 0) holding--; else envelope += release * (peak - envelope);
+      const g = envelope > CEILING ? CEILING / envelope : 1;
+      return [l * g, r * g];
+    },
+  };
+  return stage;
+}
 
 function echo(left, right, rate, amount, amountCurve = null) {
   const tapLeft = Math.floor(rate * 0.3096), tapRight = Math.floor(rate * 0.3984), feedback = 0.45;
@@ -154,6 +200,7 @@ export function renderLlama(notes, settings, rate, length, seed = 1, curves = {}
   const outLeft = new Float32Array(length), outRight = new Float32Array(length);
   // the leveler of the engine: what gets louder than about -10 dBFS is pulled back slowly (10 ms up, 250 ms down); it only turns down
   let envelope = 0;
+  const stage = outputStage(Boolean(s.knee), rate);
   const attackCoefficient = 1 - Math.exp(-1 / (rate * 0.01)), releaseCoefficient = 1 - Math.exp(-1 / (rate * 0.25)); let level = Math.min(1, Math.max(0, s.leveler));
   for (let i = 0; i < length; i++) {
     if (curves.gainDb) gain = 10 ** (Math.min(12, Math.max(-48, curves.gainDb[i])) / 20);
@@ -161,7 +208,7 @@ export function renderLlama(notes, settings, rate, length, seed = 1, curves = {}
     const l = left[i] * gain, r = right[i] * gain, peak = Math.max(Math.abs(l), Math.abs(r));
     envelope += (peak > envelope ? attackCoefficient : releaseCoefficient) * (peak - envelope);
     const g = 1 - level * (1 - (envelope > 0.3 ? 0.3 / envelope : 1));
-    outLeft[i] = soft(l * g); outRight[i] = soft(r * g);
+    [outLeft[i], outRight[i]] = stage.next(l * g, r * g);
   }
   return { left: outLeft, right: outRight };
 }
@@ -216,9 +263,9 @@ export const LLAMA_PRE_ROLL_BARS = 24;   // about 2 s of render on the owner's P
  * (glide, vibrato, breath noise and the leveler carry on from note to note), and its random numbers and vibrato run from the first frame of the take, also
  * through silence: the range is always cut from a render from bar 1 (#2018 review: a range with no note before it differed too), at most maxPreRollBars before it.
  */
-export function renderLlamaRange(notes, params, rate, firstBar, bars, samplesPerBar, seed = 1, maxPreRollBars = Infinity) {
+export function renderLlamaRange(notes, params, rate, firstBar, bars, samplesPerBar, seed = 1, maxPreRollBars = Infinity, blockVersion = undefined) {
   if (firstBar - 1 > maxPreRollBars) throw new Error(`Llama preview: the range starts ${firstBar - 1} bars into the take (limit ${maxPreRollBars}).`);
-  const settings = llamaSettings(params);
+  const settings = llamaSettings(params, blockVersion);
   const render = (first, count) => {
     const length = count * samplesPerBar;
     if (!Number.isSafeInteger(length) || llamaWorkingSetBytes(length, settings.unison) > 128 * 1024 * 1024) throw new Error('Llama preview exceeds its working-set limit.');

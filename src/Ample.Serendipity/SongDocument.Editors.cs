@@ -19,7 +19,11 @@ public sealed partial class SongDocument
     /// <param name="block">The block.</param>
     /// <param name="level">The level.</param>
     public void SetFreezeLevel(string block, string level) => ApplyEdit(
-        (doc, text) => FreezeLadder.WithLevel(doc, text, block, level, session.Parse),
+        (doc, text) =>
+        {
+            (string? next, string? error) = FreezeLadder.WithLevel(doc, text, block, level, session.Parse);
+            return (next is null ? null : StampRecipes(next), error);
+        },
         $"{block} is frozen as {FreezeLadder.Levels.FirstOrDefault(l => l.Level == level).Label ?? level}.");
 
     /// <summary>Tells the person something in the status bar.</summary>

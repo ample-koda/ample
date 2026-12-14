@@ -93,7 +93,7 @@ test('bass: the tone of a range keeps the phase of the song', () => {
 test('delay llama: a sung line that goes on over the range start', () => {
   const notes = [{ bar: 1, beat: 2, beats: 2, pitch: 60, velocity: 100 }, { bar: 2, beat: 0, beats: 1.5, pitch: 64, velocity: 100 }, { bar: 3, beat: 0, beats: 1, pitch: 67, velocity: 90 }];
   const params = { release: '400 ms', echo: '30', vowel: 'auto(1:0, 3:100)' };
-  const whole = renderLlamaRange(notes, params, rate, 1, 3, samplesPerBar), range = renderLlamaRange(notes, params, rate, 2, 2, samplesPerBar);
+  const whole = renderLlamaRange(notes, params, rate, 1, 3, samplesPerBar, 1, Infinity, 3), range = renderLlamaRange(notes, params, rate, 2, 2, samplesPerBar, 1, Infinity, 3);
   assert.ok(loud(range.left));
   assert.equal(worst([whole.left, whole.right], [range.left, range.right], 2), 0);
 });

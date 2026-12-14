@@ -630,12 +630,15 @@ public sealed class LspServer(SpecData spec, string helpBase = "/help",
 
         foreach (Ample.Language.Diagnostic x in fixable.Where(x => x.Line >= startLine && x.Line <= endLine))
         {
-            actions.Add(new { title = x.Fix!.Label, kind = "quickfix", isPreferred = !x.Fix.Risky, diagnostics = new[] { new { code = x.Code, message = x.Message, range = Positions.RangeOf(x.Line - 1, 0, x.Line - 1, 0) } }, edit = new { changes = new Dictionary<string, object[]> { [uri] = [FixEdit(x.Fix)] } } });
+            // each fix of the problem is its own action with its own edit; data.autofix marks a safe fix (the editors list more than one under
+            // "Auto fixes available (N)"), a risky one is a suggestion
+            var about = new[] { new { code = x.Code, message = x.Message, range = Positions.RangeOf(x.Line - 1, 0, x.Line - 1, 0) } };
+            var first = new { changes = new Dictionary<string, object[]> { [uri] = [FixEdit(x.Fix!)] } };
+            actions.Add(new { title = x.Fix!.Label, kind = "quickfix", isPreferred = !x.Fix.Risky, diagnostics = about, edit = first, data = new { autofix = !x.Fix.Risky } });
             foreach (Fix other in x.Alternatives ?? [])
             {
-                var about = new[] { new { code = x.Code, message = x.Message, range = Positions.RangeOf(x.Line - 1, 0, x.Line - 1, 0) } };
                 var edit = new { changes = new Dictionary<string, object[]> { [uri] = [FixEdit(other)] } };
-                actions.Add(new { title = other.Label, kind = "quickfix", isPreferred = false, diagnostics = about, edit });
+                actions.Add(new { title = other.Label, kind = "quickfix", isPreferred = false, diagnostics = about, edit, data = new { autofix = !other.Risky } });
             }
         }
 

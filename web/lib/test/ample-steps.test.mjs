@@ -62,3 +62,15 @@ test('a block from a module file follows the module version in either direction'
   assert.equal(playedParams(sampler(1), {}, 2).ties, 'restrike');   // ample 1 module in an ample 2 song
   assert.equal(playedParams(sampler(null), {}, 1).ties, 'restrike');   // a block of the song itself
 });
+
+test('an ample 1 or 2 distortion keeps the shaping of 0.2.2; ample 3 and a written word keep theirs (DistortionVersions.KeepOldShaping)', () => {
+  for (const version of [1, 2]) assert.equal(stepParams('distortion', { mode: 'hard' }, { version }).oversample, 'ample-legacy-v0.2.2');
+  assert.equal(stepParams('distortion', { mode: 'hard' }, { version: 2, sections: true }).oversample, 'ample-legacy-v0.2.2');
+  assert.equal(stepParams('distortion', { mode: 'hard' }, { version: 3 }).oversample, undefined);
+  assert.equal(stepParams('distortion', { oversample: '4x' }, { version: 2 }).oversample, '4x');
+  // a saturation model does not run the plain distortion: left as it is, as KeepOldShaping (the server sends the model as saturationModel)
+  for (const model of ['density3', 'peaksonly']) assert.equal(stepParams('distortion', {}, { version: 2, sections: true, model }).oversample, undefined);
+  assert.equal(playedParams({ tpl: 'distortion', params: {}, hasSections: true, saturationModel: 'tube2' }, {}, 2).oversample, undefined);
+  assert.equal(playedParams({ tpl: 'distortion', params: {}, hasSections: true, saturationModel: null }, {}, 2).oversample, 'ample-legacy-v0.2.2');
+  assert.equal(playedParams({ tpl: 'distortion', params: {}, hasSections: false }).oversample, undefined);   // no version: the current one
+});

@@ -314,8 +314,6 @@ internal sealed class AssistantSessionStore
     private static void WriteAtomic(string path, string text)
     {
         Directory.CreateDirectory(Path.GetDirectoryName(path)!);
-        string temporary = path + ".tmp";
-        File.WriteAllText(temporary, text, new UTF8Encoding(false));
-        File.Move(temporary, path, true);
+        Ample.Audio.IO.AtomicFile.ReplaceText(path, text);
     }
 }

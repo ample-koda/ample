@@ -23,6 +23,7 @@ public static class ExtraEffects
         new AudioRateRenderer(new MdaLeslieRenderer()),
         new AudioRateRenderer(new TapeRenderer()),
         new AudioRateRenderer(new MdaLoudnessRenderer()),
+        new AudioRateRenderer(new MdaSubSynthRenderer()),
         new AudioRateRenderer(new PeqRenderer()),
         new AmbienceRenderer(),
         new AudioRateRenderer(new GranularRenderer()),
@@ -39,7 +40,7 @@ public static class ExtraEffects
     internal static readonly HashSet<string> Types = new(
     [
         "reverse", "normalize", "meter", "tremolo", "ringmod", "galactic", "basskit", "orbitkick",
-        "mda-leslie", "mda-loudness", "tape", "peq", "ambience", "granular", "denoise", "convolution", "rewind",
+        "mda-leslie", "mda-loudness", "mda-subsynth", "tape", "peq", "ambience", "granular", "denoise", "convolution", "rewind",
         "autotune", "vocoder", "talkbox", "chop"
     ], StringComparer.Ordinal);
 }

@@ -34,9 +34,13 @@ public sealed class QuantityRequestTests
     public async Task Clips_can_be_read_while_another_thread_adds_them()
     {
         AiTask task = new();
+        const int Adds = 2000;
+        using ManualResetEventSlim firstRead = new(false);
         Task writer = Task.Run(() =>
         {
-            for (int i = 0; i < 2000; i++)
+            // The writer starts only after the reader has taken one snapshot, so reads and adds overlap.
+            firstRead.Wait();
+            for (int i = 0; i < Adds; i++)
             {
                 lock (task.ClipsLock)
                 {
@@ -45,10 +49,16 @@ public sealed class QuantityRequestTests
             }
         });
         int reads = 0;
-        while (!writer.IsCompleted)
+        int last = 0;
+        do
         {
-            reads += task.ClipsNow().Count(c => c.Source == "proposal") >= 0 ? 1 : 0;
+            int count = task.ClipsNow().Count(c => c.Source == "proposal");
+            Assert.InRange(count, last, Adds);
+            last = count;
+            reads++;
+            firstRead.Set();
         }
+        while (!writer.IsCompleted);
 
         await writer;
         Assert.True(reads > 0);

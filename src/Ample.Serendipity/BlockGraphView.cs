@@ -79,9 +79,11 @@ public sealed partial class BlockGraphView : FrameworkElement
         (new Typeface(new FontFamily("Segoe MDL2 Assets"), FontStyles.Normal, FontWeights.Normal, FontStretches.Normal), 11, Muted),   // 9 the pin of a pinned block
         (BadgeFace, 11, Frozen(new SolidColorBrush(StudioTheme.Rgb(0xF1, 0xF1, 0xF1)))),   // 10 the "i" of an information badge
         (SmallFace, 8, Frozen(new SolidColorBrush(StudioTheme.Rgb(0x9D, 0x9D, 0x9D)))),   // 11 the value under a dial of a card's face
+        (SmallFace, 9, Frozen(new SolidColorBrush(StudioTheme.Rgb(0x76, 0x80, 0x8B)))),   // 12 the block a port of a group card belongs to, dimmed
     ];
 
     private const int TitleStyle = 0, TypeStyle = 1, PortStyle = 2, TipStyle = 3, TipMutedStyle = 4, HintStyle = 5, BadgeStyle = 6, VersionStyle = 7, ButtonStyle = 8, PinStyle = 9;
+    private const int PortBlockStyle = 12;
     private const int InfoBadgeStyle = 10;
 
     // Port and link colours by port family (audio, midi, control, unknown)
@@ -383,6 +385,7 @@ public sealed partial class BlockGraphView : FrameworkElement
     {
         graph = next;
         derived = new Derived(next);
+        dialLetGo.Clear();   // the graph of a newer text: its dials say what is written
         moved = [];
         HashSet<string> names = new(graph.Nodes.Select(n => n.Name), StringComparer.Ordinal);
         if (pendingSelection is { } wanted && wanted.Any(names.Contains))
@@ -449,6 +452,18 @@ public sealed partial class BlockGraphView : FrameworkElement
         InvalidateVisual();
     }
 
+    /// <summary>For a picture: every block in view, also below the smallest zoom a person can choose.</summary>
+    public void FitForPicture()
+    {
+        if (graph.Nodes.Count == 0 || ActualWidth <= 0) return;
+        double left = graph.Nodes.Min(n => n.X), top = graph.Nodes.Min(n => n.Y);
+        double right = graph.Nodes.Max(n => n.X) + BlockGraph.NodeWidth, bottom = graph.Nodes.Max(n => n.Y + n.Height);
+        zoom = Math.Clamp(Math.Min((ActualWidth - 40) / Math.Max(1, right - left), (ActualHeight - 40) / Math.Max(1, bottom - top)), 0.01, 1.5);
+        panX = 20 - (left * zoom);
+        panY = 20 - (top * zoom);
+        InvalidateVisual();
+    }
+
     /// <summary>Selects a block by name (null: none).</summary>
     /// <summary>Selects a block and brings it into view (a Ctrl+click on its name in the source editor).</summary>
     /// <param name="block">The block.</param>
@@ -511,7 +526,6 @@ public sealed partial class BlockGraphView : FrameworkElement
         dc.PushTransform(new MatrixTransform(zoom, 0, 0, zoom, panX, panY));
         Dictionary<string, GraphNode> byName = derived.ByName;
         Rect visible = new(ToBoard(new Point(0, 0)), ToBoard(new Point(ActualWidth, ActualHeight)));   // in board coordinates: what is outside it is not drawn
-        DrawGroupFrames(dc, byName, dpi);   // under the links and the cards
 
         // links, under the blocks
         foreach (GraphLink link in graph.Links)
@@ -582,7 +596,7 @@ public sealed partial class BlockGraphView : FrameworkElement
         dc.Pop();
 
         // the keyboard focus: a thin ring inside the edge, shown after a key (not after a click)
-        if (IsKeyboardFocused && keyboardUsed) dc.DrawRectangle(null, MarqueePen, new Rect(1.5, 1.5, Math.Max(0, ActualWidth - 3), Math.Max(0, ActualHeight - 3)));
+        if (ShotFocus.Shows(this) && keyboardUsed) dc.DrawRectangle(null, MarqueePen, new Rect(1.5, 1.5, Math.Max(0, ActualWidth - 3), Math.Max(0, ActualHeight - 3)));
 
         // screen-space overlays: the selection rectangle, the port tip, the zoom buttons
         if (marquee is { } m)
@@ -596,7 +610,12 @@ public sealed partial class BlockGraphView : FrameworkElement
             Point tp = Where(tipNode);
             (double X, double Y)? c = tip.Output ? tipNode.OutputAt(tip.Port, tp.X, tp.Y) : tipNode.InputAt(tip.Port, tp.X, tp.Y);
             string type = tip.Output ? tipNode.OutputType(tip.Port) : tipNode.InputType(tip.Port);
-            if (c is { } cc) DrawPortTip(dc, ToScreen(new Point(cc.X, cc.Y)), tip.Port, type, tip.Output, dpi);
+            string said = tip.Output ? tipNode.OutputTip(tip.Port) : tipNode.InputTip(tip.Port);
+            if (c is { } cc) DrawPortTip(dc, ToScreen(new Point(cc.X, cc.Y)), said.Length > 0 ? said : tip.Port, type, tip.Output, dpi);
+        }
+        else if (hoverLinkTip is { } linkTip)
+        {
+            DrawPortTip(dc, linkTip.At, linkTip.Text, string.Empty, true, dpi);   // a link bundled into a collapsed point: the port it really ends at
         }
 
         if (hoverBadge is not null && byName.TryGetValue(hoverBadge, out GraphNode? badgeNode))
@@ -636,6 +655,12 @@ public sealed partial class BlockGraphView : FrameworkElement
 
     private void DrawNode(DrawingContext dc, GraphNode node, HashSet<string> usedIn, HashSet<string> usedOut, string? draftType, double dpi)
     {
+        if (node.IsGroupPart)
+        {
+            DrawGroupCard(dc, node, usedIn, usedOut, draftType, dpi);
+            return;
+        }
+
         Point p = Where(node);
         double w = BlockGraph.NodeWidth;
         Rect box = new(p.X, p.Y, w, node.Height);
@@ -696,53 +721,11 @@ public sealed partial class BlockGraphView : FrameworkElement
         if (node.HasAudio && zoom >= 0.3) DrawFooter(dc, node, p, w);
         if (off) dc.Pop();
 
-        bool labels = zoom >= 0.45;
-        for (int i = 0; i < node.Inputs.Count; i++)
+        DrawPorts(dc, node, p, usedIn, usedOut, draftType, dpi);
+
+        if (zoom >= 0.55 && FaceOf(node) is { Count: > 0 } face)
         {
-            string port = node.Inputs[i];
-            (double x, double y) = node.InputAt(port, p.X, p.Y)!.Value;
-            string type = i < node.InputTypes.Count ? node.InputTypes[i] : "";
-            bool hot = hoverPort is { } h && !h.Output && h.Block == node.Name && h.Port == port;
-            bool ownInput = linkFromInput && linking is { } own1 && own1.Block == node.Name && own1.Output == port;
-            bool accept = !linkFromInput && draftType is not null && linking is { } d && d.Block != node.Name && Accepts(draftType, type);
-            bool dim = draftType is not null && !accept && !ownInput;
-            if (dim) dc.PushOpacity(0.3);
-            DrawPort(dc, new Point(x, y), type, usedIn.Contains(node.Name + "\n" + port) || ownInput, hot || ownInput, accept);
-            if (labels) dc.DrawText(Text(node.InputLabel(port), PortStyle, 88, dpi), new Point(x + Strip + 7, y - 7));
-            if (dim) dc.Pop();
-        }
-
-        for (int i = 0; i < node.Outputs.Count; i++)
-        {
-            string port = node.Outputs[i];
-            (double x, double y) = node.OutputAt(port, p.X, p.Y)!.Value;
-            string type = i < node.OutputTypes.Count ? node.OutputTypes[i] : "";
-            bool hot = hoverPort is { } h && h.Output && h.Block == node.Name && h.Port == port;
-            bool own = !linkFromInput && linking is { } d && d.Block == node.Name && d.Output == port;
-            bool take = linkFromInput && draftType is not null && linking is { } from && from.Block != node.Name && Accepts(type, draftType);   // an output that fits the input being dragged
-            bool dim = draftType is not null && !own && !take;
-            if (dim) dc.PushOpacity(0.3);
-            DrawPort(dc, new Point(x, y), type, usedOut.Contains(node.Name + "\n" + port) || own, hot || own, take);
-            if (labels)
-            {
-                FormattedText label = Text(node.OutputLabel(port), PortStyle, 88, dpi);
-                dc.DrawText(label, new Point(x - 9 - label.WidthIncludingTrailingWhitespace, y - 7));
-            }
-
-            if (dim) dc.Pop();
-        }
-
-        if (zoom >= 0.55 && CardFace?.Invoke(node) is { Count: > 0 } face)
-        {
-            // F5: the dials of a component's layout; a dial being turned shows where the hand has it
-            if (dialTurn is { } t && t.Block == node.Name && t.Index < face.Count)
-            {
-                List<CardFaceItem> shown = [.. face];
-                shown[t.Index] = face[t.Index] with { Part = t.Part, Value = Serendipity.CardFace.ValueAt(face[t.Index], t.Part) };
-                face = shown;
-            }
-
-            DrawFace(dc, face, box, dpi);
+            DrawFace(dc, face, box, dpi);   // F5: the dials of a component's layout; a dial being turned shows where the hand has it
         }
 
         // a block whose sound goes nowhere: an amber "!" at the right end of the header (it stays visible when zoomed far out)
@@ -826,8 +809,96 @@ public sealed partial class BlockGraphView : FrameworkElement
         if (!node.Enabled) dc.Pop();
     }
 
+    // the input ports on the left edge and the output ports on the right edge of a card, with their names when zoomed in enough
+    private void DrawPorts(DrawingContext dc, GraphNode node, Point p, HashSet<string> usedIn, HashSet<string> usedOut, string? draftType, double dpi)
+    {
+        bool labels = zoom >= 0.45;
+        for (int i = 0; i < node.Inputs.Count; i++)
+        {
+            string port = node.Inputs[i];
+            (double x, double y) = node.InputAt(port, p.X, p.Y)!.Value;
+            string type = i < node.InputTypes.Count ? node.InputTypes[i] : "";
+            bool hot = hoverPort is { } h && !h.Output && h.Block == node.Name && h.Port == port;
+            bool ownInput = linkFromInput && linking is { } own1 && own1.Block == node.Name && own1.Output == port;
+            // a port that fits the output being dragged (never a collapsed point)
+            bool accept = !linkFromInput && draftType is not null && linking is { } d && d.Block != node.Name && Accepts(draftType, type) && TakesNewLinks(node);
+            bool dim = draftType is not null && !accept && !ownInput;
+            if (dim) dc.PushOpacity(0.3);
+            bool usedPoint = node.PortsCollapsed && UsesPoint(usedIn, node.Name, port);   // a collapsed point with links
+            DrawPort(dc, new Point(x, y), type, usedIn.Contains(node.Name + "\n" + port) || usedPoint || ownInput, hot || ownInput, accept);
+            if (labels) DrawPortLabel(dc, node.InputLabel(port), node.InputBlock(port), x + Strip + 7, y - 7, input: true, dpi);
+            if (dim) dc.Pop();
+        }
+
+        for (int i = 0; i < node.Outputs.Count; i++)
+        {
+            string port = node.Outputs[i];
+            (double x, double y) = node.OutputAt(port, p.X, p.Y)!.Value;
+            string type = i < node.OutputTypes.Count ? node.OutputTypes[i] : "";
+            bool hot = hoverPort is { } h && h.Output && h.Block == node.Name && h.Port == port;
+            bool own = !linkFromInput && linking is { } d && d.Block == node.Name && d.Output == port;
+            // an output that fits the input being dragged (never a collapsed point)
+            bool take = linkFromInput && draftType is not null && linking is { } from && from.Block != node.Name && Accepts(type, draftType) && TakesNewLinks(node);
+            bool dim = draftType is not null && !own && !take;
+            if (dim) dc.PushOpacity(0.3);
+            bool usedPoint = node.PortsCollapsed && UsesPoint(usedOut, node.Name, port);   // a collapsed point with links
+            DrawPort(dc, new Point(x, y), type, usedOut.Contains(node.Name + "\n" + port) || usedPoint || own, hot || own, take);
+            if (labels) DrawPortLabel(dc, node.OutputLabel(port), node.OutputBlock(port), x - 9, y - 7, input: false, dpi);
+
+            if (dim) dc.Pop();
+        }
+    }
+
     // F5.1: a dial of a card's face turned by a vertical drag (150 px is the whole turn); written as one change on release, Esc puts it back
     private (string Block, int Index, double StartY, double StartPart, double Part)? dialTurn;
+
+    private CardFaceItem? dialItem;
+    private readonly DialAudition dialHeard = new();
+
+    // dials let go at a value that is written but not yet in the graph (the check of the text lands later, much later in a big song): they stay where the hand
+    // left them until the next graph, instead of going back to the value before the turn and forward again
+    private readonly Dictionary<(string Block, int Index), (double Part, string Property)> dialLetGo = [];
+
+    /// <summary>A dial that was let go was not written (the edit was refused, or changed nothing): it shows what the graph has again.</summary>
+    /// <param name="block">The block.</param>
+    /// <param name="property">The property of the dial.</param>
+    internal void DialNotWritten(string block, string property)
+    {
+        foreach ((string Block, int Index) key in dialLetGo.Where(d => d.Key.Block == block && d.Value.Property == property).Select(d => d.Key).ToList())
+        {
+            dialLetGo.Remove(key);
+        }
+
+        InvalidateVisual();
+    }
+
+    /// <summary>The dials of a card as they are shown: a dial that is turned where the hand has it, one that was let go where it was let go.</summary>
+    /// <param name="node">The card.</param>
+    /// <returns>The dials, or an empty list.</returns>
+    internal IReadOnlyList<CardFaceItem> FaceOf(GraphNode node)
+    {
+        ArgumentNullException.ThrowIfNull(node);
+        if (CardFace?.Invoke(node) is not { Count: > 0 } face) return [];
+        List<CardFaceItem>? shown = null;
+        for (int i = 0; i < face.Count; i++)
+        {
+            double? part = dialTurn is { } t && t.Block == node.Name && t.Index == i ? t.Part : dialLetGo.TryGetValue((node.Name, i), out var left) ? left.Part : null;
+            if (part is not { } at) continue;
+            shown ??= [.. face];
+            shown[i] = face[i] with { Part = at, Value = Serendipity.CardFace.ValueAt(face[i], at) };
+        }
+
+        return shown ?? face;
+    }
+
+    /// <summary>Raised while a dial on a card turns, at each new value (the block, the property and the value as text): the live chain hears it before it is written.</summary>
+    public event Action<string, string, string>? CardDialMoved;
+
+    // a turn that is given up: the chain hears the written value again
+    private void HearDialBack(string block)
+    {
+        if (dialItem is { } item && dialHeard.Cancelled() is { } back) CardDialMoved?.Invoke(block, item.Property, back);
+    }
 
     /// <summary>Raised when a dial on a card is let go at a new value (the block, the property and the value as text).</summary>
     public event Action<string, string, string>? CardDialChanged;
@@ -842,7 +913,7 @@ public sealed partial class BlockGraphView : FrameworkElement
             GraphNode node = graph.Nodes[n];
             Point p = Where(node);
             if (!new Rect(p.X, p.Y, BlockGraph.NodeWidth, node.Height).Contains(b)) continue;
-            IReadOnlyList<CardFaceItem> face = CardFace(node);
+            IReadOnlyList<CardFaceItem> face = FaceOf(node);   // a second turn starts where the first was let go
             for (int i = 0; i < face.Count; i++)
             {
                 if (face[i].Property.Length > 0 && FaceDialRect(face.Count, i, new Rect(p.X, p.Y, BlockGraph.NodeWidth, node.Height)).Contains(b)) return (node, i, face[i]);
@@ -1013,6 +1084,14 @@ public sealed partial class BlockGraphView : FrameworkElement
             GraphNode node = graph.Nodes[n];
             Point p = Where(node);
             if (!new Rect(p.X, p.Y, BlockGraph.NodeWidth, node.Height).Contains(b)) continue;
+            if (node.IsGroupPart)
+            {
+                if (node.Type != BlockGraph.GroupCardType) return null;
+                if (PowerRect(p).Contains(b)) return (node, "contents");   // the arrow that shows or hides the contents
+                if (PortsRect(p).Contains(b)) return (node, "ports");   // the button that collapses or shows the ports
+                return SourceRect(p).Contains(b) ? (node, "open") : null;
+            }
+
             if (PowerRect(p).Contains(b)) return (node, "power");
             if (SourceRect(p).Contains(b)) return (node, "source");
             if (HasAvatar(node.Type) && AvatarRect(p).Contains(b)) return (node, "avatar");
@@ -1138,73 +1217,8 @@ public sealed partial class BlockGraphView : FrameworkElement
         return result;
     }
 
-    private IReadOnlyList<(string Title, IReadOnlyList<string> Members)> groupFrames = [];
-    private IReadOnlyList<string> groupIds = [];
-    private static readonly Brush GroupFill = Frozen(new SolidColorBrush(StudioTheme.Argb(0x22, 0xF0, 0xC8, 0x69)));
-    private static readonly Pen GroupEdge = Frozen(new Pen(new SolidColorBrush(StudioTheme.Argb(0x99, 0xF0, 0xC8, 0x69)), 1.5) { DashStyle = DashStyles.Dash });
-
-    /// <summary>Sets the groups the board shows as a frame with a title around their blocks (view data, never in the song); one redraw.</summary>
-    /// <param name="frames">The title (with its lines) and the blocks of each group.</param>
-    /// <param name="ids">The id of each group (same order), for opening one with a double-click on its title strip; null when the frames cannot be opened.</param>
-    public void SetGroups(IReadOnlyList<(string Title, IReadOnlyList<string> Members)> frames, IReadOnlyList<string>? ids = null)
-    {
-        groupFrames = frames ?? throw new ArgumentNullException(nameof(frames));
-        groupIds = ids ?? [];
-        InvalidateVisual();
-    }
-
-    /// <summary>Gets the group frames as they show (for a test).</summary>
-    public IReadOnlyList<(string Title, IReadOnlyList<string> Members)> GroupFrames => groupFrames;
-
-    /// <summary>Raised when the title strip of a group frame is dragged: the new place of every block of the group (B4; one change for the song, so one Undo).</summary>
+    /// <summary>Raised when several blocks or cards were dragged together: the new place of each (one change for the song, so one Undo).</summary>
     public event Action<IReadOnlyList<(string Name, double X, double Y)>>? BlocksMoved;
-
-    /// <summary>Raised when the title strip of a group frame is double-clicked: the id of the group (B4).</summary>
-    public event Action<string>? GroupOpened;
-
-    // the frame around the blocks of a group (null when none of them is on the board)
-    private Rect? FrameOf(IReadOnlyList<string> members)
-    {
-        Rect? around = null;
-        foreach (string m in members)
-        {
-            if (!derived.ByName.TryGetValue(m, out GraphNode? n)) continue;
-            Rect card = new(Where(n), new Size(BlockGraph.NodeWidth, n.Height));
-            around = around is { } r ? Rect.Union(r, card) : card;
-        }
-
-        return around is { } box ? new Rect(box.X - 16, box.Y - 40, box.Width + 32, box.Height + 56) : null;
-    }
-
-    // the group whose title strip (the top 36 units of its frame) is at this screen point; -1 when none
-    private int GroupStripAt(Point screen)
-    {
-        Point b = ToBoard(screen);
-        for (int i = groupFrames.Count - 1; i >= 0; i--)
-        {
-            if (FrameOf(groupFrames[i].Members) is { } f && new Rect(f.X, f.Y, f.Width, 36).Contains(b)) return i;
-        }
-
-        return -1;
-    }
-
-    /// <summary>Gets where the title strip of a group frame is on the screen (for a test), or null.</summary>
-    /// <param name="index">The frame, in the order of <see cref="GroupFrames"/>.</param>
-    public Point? GroupStripPoint(int index) =>
-        index >= 0 && index < groupFrames.Count && FrameOf(groupFrames[index].Members) is { } f ? FromBoard(new Point(f.X + 20, f.Y + 18)) : null;
-
-    // a frame around the blocks of each group, with its title above them
-    private void DrawGroupFrames(DrawingContext dc, Dictionary<string, GraphNode> byName, double dpi)
-    {
-        foreach ((string title, IReadOnlyList<string> members) in groupFrames)
-        {
-            if (FrameOf(members) is not { } frame) continue;
-            dc.DrawRoundedRectangle(GroupFill, GroupEdge, frame, 10, 10);
-            // the title sits at the right of the frame: the breadcrumb of the board (song name) is drawn at the top left of the view and would cover it
-            FormattedText label = Text(title, TypeStyle, Math.Max(60, frame.Width - 16), dpi);
-            dc.DrawText(label, new Point(Math.Max(frame.X + 10, frame.Right - label.WidthIncludingTrailingWhitespace - 10), frame.Y + 8));
-        }
-    }
 
     private bool miniDragging;
     private MiniFrame? miniFrame;
@@ -1503,6 +1517,8 @@ public sealed partial class BlockGraphView : FrameworkElement
         {
             ChooseBlock(dial.Node.Name);
             dialTurn = (dial.Node.Name, dial.Index, at.Y, dial.Item.Part, dial.Item.Part);
+            dialItem = dial.Item;
+            dialHeard.Begin(dial.Item.Value);
             CaptureMouse();
             e.Handled = true;
             return;
@@ -1512,11 +1528,19 @@ public sealed partial class BlockGraphView : FrameworkElement
         {
             ChooseBlock(pressed.Node.Name);
             if (pressed.Button == "power") BlockEnableRequested?.Invoke(pressed.Node.Name, !pressed.Node.Enabled);
-            else if (pressed.Button == "source") BlockOpened?.Invoke(pressed.Node);
+            else if (pressed.Button is "source" or "open") BlockOpened?.Invoke(pressed.Node);
+            else if (pressed.Button == "contents") GroupExpandRequested?.Invoke(pressed.Node.Name, !pressed.Node.Expanded);
+            else if (pressed.Button == "ports") GroupPortsRequested?.Invoke(pressed.Node.Name, !pressed.Node.PortsCollapsed);
             else if (pressed.Button == "avatar") BlockAvatarRequested?.Invoke(pressed.Node.Name);
             else if (pressed.Button == "led") BlockFailureRequested?.Invoke(pressed.Node);
             else BlockPlayRequested?.Invoke(pressed.Node);
             e.Handled = true;
+            return;
+        }
+
+        if (e.ChangedButton == MouseButton.Left && PortHit(at, outputs: true, inputs: true) is { } shut && !TakesNewLinks(shut.Block))
+        {
+            e.Handled = true;   // the point of collapsed ports: no new link starts here (its hover text says so)
             return;
         }
 
@@ -1549,25 +1573,6 @@ public sealed partial class BlockGraphView : FrameworkElement
         {
             rightDown = at;
             panFrom = at;
-        }
-        else if (e.ChangedButton == MouseButton.Left && HitTest(at) is null && GroupStripAt(at) is var strip and >= 0)
-        {
-            // B4: the title strip of a group frame takes the whole group along (a double-click goes inside)
-            if (e.ClickCount == 2 && strip < groupIds.Count)
-            {
-                GroupOpened?.Invoke(groupIds[strip]);
-                e.Handled = true;
-                return;
-            }
-
-            List<string> members = [.. groupFrames[strip].Members.Where(derived.ByName.ContainsKey)];
-            SelectedLink = null;
-            selected.Clear();
-            selected.UnionWith(members);
-            Select(members.FirstOrDefault());
-            Dictionary<string, Point> starts = new(StringComparer.Ordinal);
-            foreach (string m in members.Where(m => !pins.Contains(m))) starts[m] = Where(derived.ByName[m]);
-            if (starts.Count > 0) dragging = new DragState(ToBoard(at), at, starts.Keys.First(), starts) { Group = true };
         }
         else if (e.ChangedButton == MouseButton.Left && HitTest(at) is { } hit)
         {
@@ -1631,6 +1636,7 @@ public sealed partial class BlockGraphView : FrameworkElement
         {
             double part = Math.Clamp(turn.StartPart + ((turn.StartY - e.GetPosition(this).Y) / 150), 0, 1);
             dialTurn = turn with { Part = part };
+            if (dialItem is { } item && dialHeard.Moved(Serendipity.CardFace.ValueAt(item, part)) is { } heard) CardDialMoved?.Invoke(turn.Block, item.Property, heard);
             InvalidateVisual();
             return;
         }
@@ -1735,10 +1741,12 @@ public sealed partial class BlockGraphView : FrameworkElement
         if (dialTurn is { } turned)
         {
             dialTurn = null;
+            dialHeard.Released();   // the value is written now (or it did not move): the chain takes it from the text
             ReleaseMouseCapture();
             if (Math.Abs(turned.Part - turned.StartPart) > 0.0001 && derived.ByName.TryGetValue(turned.Block, out GraphNode? node)
                 && CardFace?.Invoke(node) is { } face && turned.Index < face.Count)
             {
+                dialLetGo[(turned.Block, turned.Index)] = (turned.Part, face[turned.Index].Property);
                 CardDialChanged?.Invoke(turned.Block, face[turned.Index].Property, Serendipity.CardFace.ValueAt(face[turned.Index], turned.Part));
             }
 
@@ -1781,9 +1789,9 @@ public sealed partial class BlockGraphView : FrameworkElement
             if (linkFromInput)
             {
                 // started at an input port: it ends at an output port of another block, and the link goes from there to the input
-                if (OutputHit(at) is { } source && source.Block != d.Block) LinkRequested?.Invoke(new GraphLink(source.Block, source.Port, d.Block, d.Output));
+                if (OutputHit(at) is { } source && source.Block != d.Block && TakesNewLinks(source.Block)) LinkRequested?.Invoke(new GraphLink(source.Block, source.Port, d.Block, d.Output));
             }
-            else if (InputHit(at) is { } input && input.Block != d.Block)
+            else if (InputHit(at) is { } input && input.Block != d.Block && TakesNewLinks(input.Block))
             {
                 LinkRequested?.Invoke(new GraphLink(d.Block, d.Output, input.Block, input.Port));
             }
@@ -1799,7 +1807,7 @@ public sealed partial class BlockGraphView : FrameworkElement
                 }
             }
 
-            if (drag.Group) BlocksMoved?.Invoke([.. changes.Select(c => (c.Name, c.Place.X, c.Place.Y))]);
+            if (changes.Count > 1) BlocksMoved?.Invoke([.. changes.Select(c => (c.Name, c.Place.X, c.Place.Y))]);   // one change, one step of Undo
             else foreach ((string name, Point place) in changes) BlockMoved?.Invoke(name, place.X, place.Y);
         }
         else if (drag is { Started: false, Additive: false } && selected.Count > 1)
@@ -1826,9 +1834,10 @@ public sealed partial class BlockGraphView : FrameworkElement
     protected override void OnLostMouseCapture(MouseEventArgs e)
     {
         base.OnLostMouseCapture(e);
-        if (dialTurn is not null)
+        if (dialTurn is { } lost)
         {
             dialTurn = null;   // taken away mid-turn: the dial goes back, nothing is written
+            HearDialBack(lost.Block);
             InvalidateVisual();
         }
 
@@ -1847,7 +1856,8 @@ public sealed partial class BlockGraphView : FrameworkElement
     {
         base.OnMouseLeave(e);
         if (IsMouseCaptured) return;
-        if (hoverBlock is null && hoverPort is null && hoverButton < 0 && hoverBadge is null) return;
+        if (hoverBlock is null && hoverPort is null && hoverButton < 0 && hoverBadge is null && hoverLinkTip is null) return;
+        hoverLinkTip = null;
         hoverBlock = null;
         hoverPort = null;
         hoverBadge = null;
@@ -1860,9 +1870,10 @@ public sealed partial class BlockGraphView : FrameworkElement
     /// <inheritdoc/>
     protected override void OnKeyDown(KeyEventArgs e)
     {
-        if (dialTurn is not null && e.Key == Key.Escape)
+        if (dialTurn is { } cancelled && e.Key == Key.Escape)
         {
             dialTurn = null;
+            HearDialBack(cancelled.Block);
             ReleaseMouseCapture();
             InvalidateVisual();
             e.Handled = true;
@@ -1870,6 +1881,12 @@ public sealed partial class BlockGraphView : FrameworkElement
         }
 
         ModifierKeys mods = Keyboard.Modifiers;
+        if (linking is null && marquee is null && dragging is null && GroupKeys?.Invoke(e.Key, mods) == true)
+        {
+            e.Handled = true;   // a key on a group: open it, go back up, ungroup it
+            return;
+        }
+
         Point centre = new(ActualWidth / 2, ActualHeight / 2);
         if (dragging is { } drag && e.Key == Key.System && e.SystemKey is Key.LeftAlt or Key.RightAlt)
         {
@@ -1950,6 +1967,11 @@ public sealed partial class BlockGraphView : FrameworkElement
         }
 
         (string Block, string Button)? card = button < 0 && port is null && CardButtonAt(at) is { } c ? (c.Node.Name, c.Button) : null;
+        // a link bundled into a collapsed point says where it really ends (looked for only when a card has collapsed ports)
+        (string Text, Point At)? linkTip = button < 0 && port is null && block is null && graph.LinkTips.Count > 0 && LinkHit(at, graph.LinkTips.Keys) is { } l
+            && graph.LinkTips.TryGetValue(l, out string? said) ? (said, at) : null;
+        if (linkTip?.Text != hoverLinkTip?.Text) InvalidateVisual();
+        hoverLinkTip = linkTip;
         if (button == hoverButton && block == hoverBlock && port == hoverPort && badge == hoverBadge && card == hoverButton2) return;
         if (button != hoverButton) ShowZoomTip(button);
         hoverButton = button;
@@ -1957,7 +1979,8 @@ public sealed partial class BlockGraphView : FrameworkElement
         hoverPort = port;
         hoverBadge = badge;
         hoverButton2 = card;
-        Cursor = button >= 0 || card is not null || port is { Output: true } ? Cursors.Hand : null;
+        Cursor = port is { } closed && !TakesNewLinks(closed.Block) ? Cursors.No
+            : button >= 0 || card is not null || port is { Output: true } ? Cursors.Hand : null;
         InvalidateVisual();
     }
 
@@ -2023,7 +2046,8 @@ public sealed partial class BlockGraphView : FrameworkElement
                 ("Paste", KeyMap.KeysOf(null, "board-paste"), () => BoardCommandRequested?.Invoke("board-paste")),
                 ("Fit to view", "F", Fit),
                 ("Zoom to 100%", "0", () => ZoomTo(1, centre)),
-                ("Select all", "Ctrl+A", SelectAll));
+                ("Select all", "Ctrl+A", SelectAll),
+                ("Auto format…", string.Empty, () => ArrangeBoardRequested?.Invoke()));
         }
     }
 
@@ -2094,6 +2118,9 @@ public sealed partial class BlockGraphView : FrameworkElement
     /// <summary>The person asks Auto format for the selected blocks.</summary>
     public event Action<IReadOnlyList<string>>? ArrangeRequested;
 
+    /// <summary>The person asks Auto format from the menu of the empty board (the whole song level, or the inside of the open group).</summary>
+    public event Action? ArrangeBoardRequested;
+
     /// <summary>The links of the board for Auto format.</summary>
     /// <returns>(from, to).</returns>
     public IReadOnlyList<(string From, string To)> ArrangeLinks() => [.. graph.Links.Select(l => (l.From, l.To))];
@@ -2101,7 +2128,15 @@ public sealed partial class BlockGraphView : FrameworkElement
     /// <summary>The blocks of the board with their place and size, for Auto format (the master is marked to end in the last column).</summary>
     /// <returns>The blocks.</returns>
     public IReadOnlyList<ArrangeNode> ArrangeNodes() =>
-        [.. graph.Nodes.Select(n => new ArrangeNode(n.Name, Where(n).X, Where(n).Y, BlockGraph.NodeWidth, n.Height, n.Type == "master"))];
+        [.. graph.Nodes.Select(n => new ArrangeNode(n.Name, Where(n).X, Where(n).Y, BlockGraph.NodeWidth, n.Height, n.Type == "master", n.Placed))];
+
+    /// <summary>The cards of the board (group cards, the inputs and outputs cards inside a group): Auto format leaves them where they are.</summary>
+    /// <returns>Their names.</returns>
+    public IReadOnlyList<string> ArrangeCards() => [.. graph.Nodes.Where(n => n.IsGroupPart).Select(n => n.Name)];
+
+    /// <summary>Every block of the board (no cards), for Auto format from the menu of the empty board.</summary>
+    /// <returns>Their names.</returns>
+    internal List<string> ArrangeAll() => [.. graph.Nodes.Where(n => !n.IsGroupPart).Select(n => n.Name)];
 
     // the pin items of the menu of the selected blocks, and Auto format for two or more
     private IEnumerable<(string Header, string Gesture, Action Run)> PinAndArrangeItems()
@@ -2110,10 +2145,25 @@ public sealed partial class BlockGraphView : FrameworkElement
         bool allPinned = chosen.Count > 0 && chosen.All(pins.Contains);
         string what = chosen.Count > 1 ? $" {chosen.Count} blocks" : string.Empty;
         yield return (allPinned ? "Unpin" + what : "Pin" + what, string.Empty, () => PinRequested?.Invoke(chosen, !allPinned));
-        if (chosen.Count > 1) yield return ($"Auto format {chosen.Count} blocks", string.Empty, () => ArrangeRequested?.Invoke(chosen));
+        if (chosen.Count > 1) yield return ("Auto format…", string.Empty, () => ArrangeRequested?.Invoke(chosen));
     }
 
-    private void ShowMenu(params (string Header, string Gesture, Action Run)[] items)
+    private void ShowMenu(params (string Header, string Gesture, Action Run)[] items) => MakeMenu(items).IsOpen = true;
+
+    /// <summary>For a picture: the menu of a group card as a right-click opens it (made, not opened, so no window comes up), and where it opens on the board.</summary>
+    /// <param name="card">The group card.</param>
+    /// <returns>The menu and its top left corner in the board's own coordinates, or null when the board has no such card.</returns>
+    internal (ContextMenu Menu, Point At)? CardMenuForPicture(string card)
+    {
+        if (graph.Nodes.FirstOrDefault(n => n.Name == card && n.Type == BlockGraph.GroupCardType) is not { } node || CardRectInView(card) is not { } box) return null;
+        selected.Clear();
+        selected.Add(card);
+        Select(card);
+        InvalidateVisual();
+        return (MakeMenu([.. GroupCardItems?.Invoke(node) ?? []]), new Point(box.Left + (box.Width * 0.6), box.Top + 24));
+    }
+
+    private ContextMenu MakeMenu((string Header, string Gesture, Action Run)[] items)
     {
         menuTemplate ??= MakeMenuTemplate();
         itemTemplate ??= MakeItemTemplate();
@@ -2134,7 +2184,7 @@ public sealed partial class BlockGraphView : FrameworkElement
             menu.Items.Add(item);
         }
 
-        menu.IsOpen = true;
+        return menu;
     }
 
     private static ControlTemplate MakeMenuTemplate()
@@ -2313,12 +2363,37 @@ public sealed partial class BlockGraphView : FrameworkElement
         return null;
     }
 
-    private GraphLink? LinkHit(Point screen)
+    private GraphLink? LinkHit(Point screen) => LinkHit(screen, graph.Links);
+
+    // the last of some links whose curve passes near a point: a box around the curve first, the curve itself only for the links whose box holds the point
+    private GraphLink? LinkHit(Point screen, IEnumerable<GraphLink> among)
     {
         Point b = ToBoard(screen);
-        Dictionary<string, GraphNode> byName = graph.Nodes.ToDictionary(n => n.Name, StringComparer.Ordinal);
-        Pen wide = new(Brushes.Black, Math.Max(8, 10 / zoom));
-        return graph.Links.LastOrDefault(l => LinkEnds(l, byName) is { } ends && Curve(ends.Start, ends.End).StrokeContains(wide, b));
+        double width = Math.Max(8, 10 / zoom);
+        if (hitPen is null || hitPenZoom != zoom)
+        {
+            hitPen = new Pen(Brushes.Black, width);
+            hitPen.Freeze();
+            hitPenZoom = zoom;
+        }
+
+        GraphLink? found = null;
+        foreach (GraphLink l in among)
+        {
+            if (LinkEnds(l, derived.ByName) is not { } ends || !CurveBox(ends.Start, ends.End, width / 2).Contains(b)) continue;
+            LinkCurveTests++;
+            if (Curve(ends.Start, ends.End).StrokeContains(hitPen, b)) found = l;
+        }
+
+        return found;
+    }
+
+    // a box that holds a curve of BuildCurve (a Bezier curve lies inside the box of its four points), widened by half the stroke
+    private static Rect CurveBox(Point start, Point end, double half)
+    {
+        double bend = Math.Max(40, Math.Abs(end.X - start.X) / 2);
+        double left = Math.Min(Math.Min(start.X, end.X), end.X - bend), right = Math.Max(Math.Max(start.X, end.X), start.X + bend);
+        return new Rect(left - half, Math.Min(start.Y, end.Y) - half, right - left + (2 * half), Math.Abs(end.Y - start.Y) + (2 * half));
     }
 
     /// <summary>A cached text: the board draws in board units under one transform, so a text does not depend on the zoom and is made once.</summary>
@@ -2417,9 +2492,6 @@ public sealed partial class BlockGraphView : FrameworkElement
 
         /// <summary>Gets whether Ctrl or Shift was held when the drag began (then a plain click keeps the rest of the selection).</summary>
         public bool Additive { get; init; }
-
-        /// <summary>Gets whether the whole group is dragged by its title strip (its blocks move as one change).</summary>
-        public bool Group { get; init; }
     }
 
     // ---- for an overlay that follows the board (the play lights, BoardLightsLayer) ----
@@ -2429,6 +2501,9 @@ public sealed partial class BlockGraphView : FrameworkElement
     /// <see cref="LinkCurve"/> then.
     /// </summary>
     public event Action? Drawn;
+
+    /// <summary>Gets or sets what the meter on a block's card says for UI Automation (F5.1, <see cref="CardMeterLayer"/>), or null; null from it says nothing.</summary>
+    internal Func<string, string?>? CardMeterStatus { get; set; }
 
     /// <summary>Gets the transform from board coordinates to the view (zoom and pan).</summary>
     public Matrix BoardTransform => new(zoom, 0, 0, zoom, panX, panY);

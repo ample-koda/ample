@@ -1,3 +1,4 @@
+using Ample.Core.Abstractions;
 using Microsoft.Data.Sqlite;
 
 namespace Ample.Storage.Takes;
@@ -6,6 +7,21 @@ namespace Ample.Storage.Takes;
 internal static class TakeDatabase
 {
     internal const int SchemaVersion = 1;
+
+    /// <summary>
+    /// Every part of the project database and the newest version of it this code reads: the takebank and its segment blobs here, the history
+    /// (HistoryService) and the control store (ControlService) in their own code. A database that names a newer version, or a part this list
+    /// does not know, was written by a newer AMPLE and is refused (AMP5206) before anything writes to it. A bump changes the version here and
+    /// where the part writes its row (SchemaPartsTests checks both), keeps the frozen sample of the old version and adds one of the new
+    /// (tests/Ample.Storage.Tests/fixtures/formats, FormatFixtureTests).
+    /// </summary>
+    internal static readonly IReadOnlyDictionary<string, int> KnownParts = new Dictionary<string, int>(StringComparer.Ordinal)
+    {
+        ["takebank"] = SchemaVersion,
+        ["segment_blobs"] = 1,
+        ["history"] = 1,
+        ["control"] = 1,
+    };
 
     private const string Schema = """
         CREATE TABLE IF NOT EXISTS schema_parts (part TEXT PRIMARY KEY, version INTEGER NOT NULL);
@@ -91,8 +107,32 @@ internal static class TakeDatabase
         return connection;
     }
 
+    /// <summary>Refuses a database that a newer AMPLE wrote: a part of <c>schema_parts</c> with a newer version than <see cref="KnownParts"/> names, or a part
+    /// it does not know. A database without the table yet (a new one) passes.</summary>
+    /// <param name="connection">An open connection, read-only or not.</param>
+    internal static void CheckParts(SqliteConnection connection)
+    {
+        using SqliteCommand exists = connection.CreateCommand();
+        exists.CommandText = "SELECT COUNT(*) FROM sqlite_master WHERE type = 'table' AND name = 'schema_parts'";
+        if ((long)exists.ExecuteScalar()! == 0) return;
+        using SqliteCommand read = connection.CreateCommand();
+        read.CommandText = "SELECT part, version FROM schema_parts";
+        using SqliteDataReader rows = read.ExecuteReader();
+        while (rows.Read())
+        {
+            string part = rows.GetString(0);
+            long version = rows.GetInt64(1);
+            if (!KnownParts.TryGetValue(part, out int known) || version > known)
+            {
+                string what = KnownParts.ContainsKey(part) ? $"version {version} of its part '{part}' (this AMPLE reads up to {known})" : $"a part '{part}' this AMPLE does not know";
+                throw new AmpleException("AMP5206", $"The project's takebank was written by a newer AMPLE: it has {what}. Open the project with a newer AMPLE.");
+            }
+        }
+    }
+
     internal static void Initialize(SqliteConnection connection)
     {
+        CheckParts(connection);
         using SqliteCommand wal = connection.CreateCommand();
         wal.CommandText = "PRAGMA journal_mode = WAL;";
         wal.ExecuteNonQuery();

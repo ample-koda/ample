@@ -11,9 +11,7 @@ public sealed class NoteLinesTests
 {
     private static string Root()
     {
-        string? dir = AppContext.BaseDirectory;
-        while (dir is not null && !File.Exists(Path.Combine(dir, "Ample.sln"))) dir = Path.GetDirectoryName(dir);
-        return dir ?? throw new InvalidOperationException("no Ample.sln");
+        return global::Ample.Testing.RepoRoot.Folder;
     }
 
     private static JsonDocument Read() => JsonDocument.Parse(File.ReadAllText(Path.Combine(Root(), "spec-tests", "note-lines", "cases.json")));
@@ -153,13 +151,17 @@ public sealed class NoteLinesTests
     private static IEnumerable<(string Block, string Notes)> NotesOf(AmpleDocument doc) =>
         doc.Blocks.Where(b => b.Type == "midi-clip").Select(b => (b.Name, b.Parameters.FirstOrDefault(p => p.Name == "notes")?.Value ?? string.Empty));
 
-    [Theory]
+    // #2523: the tutorial song is not in the public tree, so it is its own case, Skipped there with the reason instead of passed without running
+    [SourceFileTheory("docs/examples/24-tutorial-song/song.amplet")]
     [InlineData("docs/examples/24-tutorial-song/song.amplet")]
+    public void The_tutorial_song_with_its_notes_expanded_parses_to_the_same_notes_and_no_new_problem(string file) =>
+        A_song_with_its_notes_expanded_parses_to_the_same_notes_and_no_new_problem(file);
+
+    [Theory]
     [InlineData("spec/demo/demo.amplet")]
     [InlineData("web/remix/demos/funk-it-up/song.amplet")]
     public void A_song_with_its_notes_expanded_parses_to_the_same_notes_and_no_new_problem(string file)
     {
-        if (!File.Exists(Path.Combine(Root(), file))) return;   // not in this copy of the sources
         string compact = AsVersion2(File.ReadAllText(Path.Combine(Root(), file)));
         string expanded = Expanded(compact);
         Assert.NotEqual(compact, expanded);
@@ -267,5 +269,16 @@ public sealed class NoteLinesTests
         LineAction split = Assert.Single(LineActions.At(song, 3), a => a.Id == "line.split");
         Assert.Equal("Split into 2 lines", split.Title);
         Assert.Equal(["  notes 1:0:1:45:100 1:2:1:45:90", "  bars 2  # two"], split.NewLines);
+    }
+
+    /// <summary>A theory on a file that is not in every copy of the sources: Skipped with the reason where it is missing.</summary>
+    [AttributeUsage(AttributeTargets.Method)]
+    private sealed class SourceFileTheoryAttribute(string file) : TheoryAttribute
+    {
+        public override string? Skip
+        {
+            get => base.Skip ?? (File.Exists(Path.Combine(Root(), file)) ? null : file + " is not in this copy of the sources");
+            set => base.Skip = value;
+        }
     }
 }

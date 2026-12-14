@@ -1,5 +1,6 @@
 namespace Ample.Docs.Tests;
 
+[Collection("Working directory")]
 public sealed class SpecRootTests : IDisposable
 {
     private readonly string temp = Path.Combine(Path.GetTempPath(), "ample-specroot-" + Guid.NewGuid().ToString("N"));

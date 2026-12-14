@@ -18,8 +18,7 @@ public sealed class AiAccessTests : IAsyncLifetime
 
     public async Task InitializeAsync()
     {
-        string? root = AppContext.BaseDirectory;
-        while (root is not null && !File.Exists(Path.Combine(root, "global.json"))) root = Path.GetDirectoryName(root);
+        string? root = global::Ample.Testing.RepoRoot.Folder;
         folder = Path.Combine(Path.GetTempPath(), "ample-ai-access-" + Guid.NewGuid().ToString("N"));
         library = folder + "-library";
         outside = folder + "-outside";
@@ -184,7 +183,7 @@ public sealed class AiAccessTests : IAsyncLifetime
         AiTask task = NewTask();
         File.WriteAllBytes(Path.Combine(outside, "loop.bin"), [0, 1, 2, 3]);
         File.WriteAllBytes(Path.Combine(task.Workspace, "project", "real.bin"), [0, 9, 9]);
-        if (!Junction.TryCreate(Path.Combine(task.Workspace, "project", "jn"), outside)) return;   // no link could be made here: nothing to prove
+        TestLinks.Folder(Path.Combine(task.Workspace, "project", "jn"), outside);   // a junction on Windows, a symbolic link elsewhere (#2523)
         try
         {
             List<string> staged = session.Ai.StagedBinaries(task);

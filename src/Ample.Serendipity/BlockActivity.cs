@@ -91,14 +91,14 @@ public static partial class BlockActivity
         ["low"] = ["bass", "basskit"],
         ["note"] =
         [
-            "midi-clip", "midi", "arpeggiator", "strum", "chord", "quantize", "transpose", "midi-humanize", "piano", "guitar", "gm", "synth", "delay-llama",
+            "midi-clip", "midi", "arpeggiator", "strum", "marbles", "chord", "quantize", "transpose", "midi-humanize", "piano", "guitar", "gm", "synth", "delay-llama",
             "miauw", "midi-render", "fire", "macro", "mda-piano", "mda-epiano", "mda-dx10", "modal", "physical",
         ],
-        ["wave"] = ["ace-music", "ai-voice", "choir", "voice-clone", "speech", "import-audio", "ambience", "granular"],
+        ["wave"] = ["ace-music", "ai-voice", "choir", "voice-clone", "speech", "import-audio", "import-amplet", "ambience", "granular"],
         ["sweep"] =
         [
             "trim", "follow", "curve", "map", "rewind", "filter", "eq", "peq", "deesser", "denoise", "gate",
-            "tremolo", "mda-leslie", "mda-loudness", "ringmod", "phaser", "flanger", "chorus", "pitch", "autotune",
+            "tremolo", "mda-leslie", "mda-loudness", "mda-subsynth", "ringmod", "phaser", "flanger", "chorus", "pitch", "autotune",
             "vocoder", "chop", "shift", "stretch", "reverse", "bitcrusher", "distortion", "tape", "normalize", "fade", "cut", "crossfade", "width", "pan", "volume", "meter",
             "talkbox",
         ],

@@ -25,6 +25,15 @@ public sealed record SongFacts(double BeatsPerBar, IReadOnlyList<BlockNode> Bloc
     public static SongFacts Of(ProjectInfo? project, IReadOnlyList<BlockNode> blocks, IEnumerable<HelperInfo> helpers) =>
         Of(project, blocks) with { Helpers = new HashSet<string>(helpers.Where(h => h.Kind == "helper").Select(h => h.Name), StringComparer.OrdinalIgnoreCase) };
 
+    /// <summary>
+    /// Gets what a host that knows the project says about a <c>set</c> value: the semitones the set sounds from its note names (<see cref="SetTuning.ShiftOf"/>).
+    /// With it the migration writes the legacy tuning word only where the shift is not 0; without it (a browser, a plain parse) it writes the word for every project folder.
+    /// </summary>
+    public Func<string, int>? SetShift { get; init; }
+
+    /// <summary>Gets a value indicating whether a project folder is left out of the tuning step (used to see whether a song has any other change that is audible).</summary>
+    public bool QuietFolders { get; init; }
+
     /// <summary>Gets the names of the helpers of the song (compared ignoring case): a call of one of them is the helper's, not the built-in step with its name.</summary>
     public IReadOnlySet<string> Helpers { get; init; } = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
 

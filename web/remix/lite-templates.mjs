@@ -85,4 +85,6 @@ master out {
 `;
 
 /** The text of a new song: the composition line and the starter body. */
-export const songTemplate = (name, { tempo = 100, seed = 1 } = {}) => `composition "${name}" { ample 2  tempo ${tempo}  master-seed ${seed} }\n${STARTER_BODY}`;
+// the current ample N (AmpleVersions.Current, CURRENT_AMPLE of web/lib/drum-kit-names.mjs; a node test keeps them equal)
+export const LITE_AMPLE = 3;
+export const songTemplate = (name, { tempo = 100, seed = 1 } = {}) => `composition "${name}" { ample ${LITE_AMPLE}  tempo ${tempo}  master-seed ${seed} }\n${STARTER_BODY}`;

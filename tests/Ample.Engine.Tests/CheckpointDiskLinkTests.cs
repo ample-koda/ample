@@ -3,10 +3,9 @@ namespace Ample.Core.Tests;
 /// <summary>The checkpoint store clears out only its own files: nothing it did not write, and nothing behind a link that leads out of its folder.</summary>
 public sealed class CheckpointDiskLinkTests
 {
-    [Fact]
+    [WindowsFact("a junction; a symbolic link elsewhere follows the same rule (not tested here)")]
     public void Trimming_leaves_files_behind_a_junction_and_files_the_store_did_not_write()
     {
-        if (!OperatingSystem.IsWindows()) return;   // a junction; a symbolic link elsewhere needs the same rule and is not tested here
         string root = Path.Combine(Path.GetTempPath(), "ample-ckp-link-" + Guid.NewGuid().ToString("N"));
         string store = Path.Combine(root, "pulse-state"), outside = Path.Combine(root, "outside");
         Directory.CreateDirectory(Path.Combine(store, "state"));

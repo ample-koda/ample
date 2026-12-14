@@ -1,0 +1,26 @@
+{
+  "version": 1,
+  "at": "2026-10-02T09:00:00.0000000Z",
+  "reason": "reclaim",
+  "lines": [
+    {
+      "name": "experiment",
+      "head": "node:238fee33c47c6919f543fc582aa20343",
+      "revisions": [
+        {
+          "id": "node:238fee33c47c6919f543fc582aa20343",
+          "message": "experiment work",
+          "files": {
+            "song.amplet": "sha256:5304924ef6b9696140e12ff4a21301933e24a3902f8a0142b8282b435a9b1361"
+          }
+        }
+      ]
+    }
+  ],
+  "blobs": [
+    {
+      "id": "sha256:5304924ef6b9696140e12ff4a21301933e24a3902f8a0142b8282b435a9b1361",
+      "bytes": 59
+    }
+  ]
+}

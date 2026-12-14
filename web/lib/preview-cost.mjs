@@ -7,7 +7,7 @@ import { DEFAULT_ENVELOPE, NECTAR_TAIL_LENGTH_MS } from './voice-core.mjs';
 import { beatFrames } from './note-frames.mjs';
 import { synth2PreRollBar, noteStart } from './clientside-synth2.mjs';
 import { sampler2RunsFree } from './clientside-sampler-two.mjs';
-import { llamaSettings } from './clientside-delay-llama.mjs';
+import { LIMIT_CLEAN_SINCE, llamaSettings } from './clientside-delay-llama.mjs';
 
 /** The estimated render time (seconds) above which the built take plays (owner: 10 s from 2026-12-09, was 3 s). The one value every preview cost is checked against. */
 export const PREVIEW_COST_LIMIT_S = 10;
@@ -80,7 +80,7 @@ export function sampler2Cost({ lines, header, block, specs, notes, rate, firstBa
 
 /** Delay llama: the take from bar 1 to the end of the range, per unison voice. */
 export function llamaCost(params, rate, firstBar, bars, samplesPerBar) {
-  return (firstBar - 1 + bars) * samplesPerBar / rate * COSTS.llama.unisonVoice * Math.max(1, llamaSettings(params).unison) * COSTS.margin;
+  return (firstBar - 1 + bars) * samplesPerBar / rate * COSTS.llama.unisonVoice * Math.max(1, llamaSettings(params, LIMIT_CLEAN_SINCE).unison) * COSTS.margin;
 }
 
 /** Guitar: at most every string from bar 1 to the end of the range (the worker starts later when nothing rings into the range). */

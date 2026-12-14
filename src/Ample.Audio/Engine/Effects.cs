@@ -16,7 +16,7 @@ public static class AudioEffects
         new ShiftRenderer(),
         new JoinRenderer(),
         new Effect("eq", Eq, null, "5"),
-        new Effect("distortion", Distortion, null, "3"),
+        new Effect("distortion", Distortion, null, "4"),   // 4: oversample 4x (ample 3)
         new Effect("delay", Delay, null, "3"),
         new Effect("reverb", (p, x, rate) => Reverb(p, x, rate, false), (p, rate, l, rt) => (Reverb(p, l, rate, false), Reverb(p, rt, rate, true)), "8"),
         new Effect(
@@ -767,6 +767,7 @@ public static class AudioEffects
                     ? (Text("mode") == "nectar" && !r.Block.Parameters.Any(q => q.Name == "knee") ? -1
                         : Automation.Is(Text(name)) ? 0   // a knee curve is read per sample (ModCurves.KneeDb)
                         : Decibels.Hundredths(Text(name), fallback))
+                : blockType == "distortion" && name == "oversample" ? (DistortionVersions.IsLegacyOversample(r.Block, r.AmpleVersion) ? 0 : 4)   // the block's word, else its version
                 : Text(name) is "hard" or "highpass" ? 1
                 : Text(name) is "soft" or "lowpass" ? 0
                 : Decibels.Is(blockType, name) || Fine.Is(blockType, name) ? Decibels.Hundredths(Text(name), fallback)
@@ -1494,15 +1495,35 @@ public static class AudioEffects
         int lastDrive = drive;
 
         bool hard = p("mode", 0) == 1;
+        bool oversampled = p("oversample", 4) == 4;   // ample 3: four times the rate with real filters; ample-legacy-v0.2.2: the four points below
         int level = Db(p, "level", 0, -24, 12);
         int lastLevelCenti = int.MinValue;
         int[] driven = ScratchPool.Rent<int>(x.Length);   // scratch: shaped, then low passed, then gone
         int[] tone = ScratchPool.Rent<int>(x.Length);
         try
         {
-            // four times over: four points on the line from the last sample to this one, each shaped, and their mean. The shaping makes harmonics above half the sample rate;
-            // without this they fold back as fizz (aliasing), with it far less of them do.
-            for (int i = 0; i < x.Length; i++)
+            if (oversampled)
+            {
+                long fixedGain = gain;
+                long GainAt(int i)
+                {
+                    if (driveCurve is null) return fixedGain;
+                    int centi = Math.Clamp((int)Math.Round(driveCurve[i] * 100), 0, 3600);
+                    if (centi != lastDrive)
+                    {
+                        lastDrive = centi;
+                        gain = GainOf(centi);
+                    }
+
+                    return gain;
+                }
+
+                DistortionOversampler.Run(x, x.Length, GainAt, hard, driven);
+            }
+
+            // ample-legacy-v0.2.2: four points on the line from the last sample to this one, each shaped, and their mean. The shaping makes harmonics above
+            // half the sample rate; without this they fold back as fizz (aliasing), with it somewhat less of them do.
+            for (int i = 0; !oversampled && i < x.Length; i++)
             {
                 if (driveCurve is not null)
                 {

@@ -7,6 +7,8 @@ import { toast } from './ui.js';
 import { playbackOutput } from './playback-volume.js';
 import { getContext } from '../lib/audio-engine.mjs';
 import { prepareWorklets } from './studio/preview/audio.js';
+import { drawWave } from './wave-draw.js';
+import { pairsOf } from '../lib/wave-shape.mjs';
 
 const audio = new Audio();
 audio.preload = 'metadata';
@@ -300,15 +302,15 @@ window.AMPLE_PLAYER = { state: playerState };
 
 /** Draws min/max pairs into a canvas (values -1 to 1). */
 export function drawPeaks(canvas, peaks, color, overlay = false) {
+  if (!overlay) { drawWave(canvas, peaks, { color }); return; }   // every waveform has the one look (wave-draw.js)
   const ctx = canvas.getContext('2d');
   const w = canvas.width, h = canvas.height;
-  if (!overlay) ctx.clearRect(0, 0, w, h);   // overlay: drawn on top of what is there, and silence is left out
   ctx.fillStyle = color;
-  const n = peaks.length / 2;
+  const list = pairsOf(peaks), n = list.length / 2;
   for (let x = 0; x < w; x++) {
     const i = Math.min(n - 1, Math.floor((x / w) * n));
-    const lo = peaks[i * 2], hi = peaks[i * 2 + 1];
-    if (overlay && Math.abs(lo) < 1e-4 && Math.abs(hi) < 1e-4) continue;
+    const lo = list[i * 2], hi = list[i * 2 + 1];
+    if (Math.abs(lo) < 1e-4 && Math.abs(hi) < 1e-4) continue;   // overlay: drawn on top of what is there, and silence is left out
     const y0 = h / 2 - hi * (h / 2), y1 = h / 2 - lo * (h / 2);
     ctx.fillRect(x, y0, 1, Math.max(1, y1 - y0));
   }

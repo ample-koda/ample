@@ -196,7 +196,8 @@ public sealed partial class LlamaWindow : Window
     internal bool LiveOn => live is not null;
 
     private Playback.LlamaSettings LiveSettings() =>
-        Playback.LlamaSettings.From(Value) with { Vowel = Place.Vowel, Mouth = Place.Mouth };
+        Playback.LlamaSettings.From(Value, Node is { } node ? AmpleVersions.OfBlock(node, AmpleVersions.Of(doc.Parsed?.Project)) : AmpleVersions.Current)
+            with { Vowel = Place.Vowel, Mouth = Place.Mouth };
 
     private Playback.LlamaVoice? Live()
     {

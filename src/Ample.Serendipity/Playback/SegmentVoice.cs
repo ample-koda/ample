@@ -74,6 +74,12 @@ public sealed class SegmentVoice : IAudioVoice
     /// <inheritdoc/>
     public string Name => "pulse segments";
 
+    /// <summary>Gets the input it plays (a hand-over reads its place).</summary>
+    internal SegmentInput Input => input;
+
+    /// <summary>Gets the song frames that must be ready before the sound goes on after a start, a jump or a gap.</summary>
+    internal long ReserveFrames => reserve;
+
     /// <summary>Goes on from a frame of the song (any thread but the audio thread).</summary>
     /// <param name="frame">The frame.</param>
     public void Seek(long frame)

@@ -586,7 +586,8 @@ public sealed class ServerTests : IAsyncLifetime, IDisposable
     public void Every_ai_context_route_is_open_to_a_task_token_by_prefix_and_no_path_list_is_kept()
     {
         string source = File.ReadAllText(Path.Combine(FindAmpleRoot(), "src", "Ample.Server", "AmpleServer.cs"));
-        Assert.Contains("(context.Request.Method == HttpMethods.Get || context.Request.Method == HttpMethods.Post) && context.Request.Path.StartsWithSegments(\"/api/ai/context\"", source, StringComparison.Ordinal);
+        // a source check on purpose (a security boundary): the gate is a prefix for GET and POST; its shape, not its exact text (#2538)
+        Assert.Matches(@"Method\s*==\s*HttpMethods\.Get\s*\|\|\s*[\w.]*Method\s*==\s*HttpMethods\.Post\s*\)\s*&&\s*[\w.]*Path\.StartsWithSegments\(\s*""/api/ai/context""", source);
         foreach (ApiOperation op in Routes.Catalog.Where(o => o.Path.StartsWith("/api/ai/context/", StringComparison.Ordinal)))
         {
             Assert.True(op.Method is "GET" or "POST");   // a task token cannot use another method
@@ -596,12 +597,6 @@ public sealed class ServerTests : IAsyncLifetime, IDisposable
 
     private static string FindAmpleRoot()
     {
-        string? dir = AppContext.BaseDirectory;
-        while (dir is not null && !File.Exists(Path.Combine(dir, "global.json")))
-        {
-            dir = Path.GetDirectoryName(dir);
-        }
-
-        return dir ?? throw new InvalidOperationException("AMPLE root not found.");
+        return global::Ample.Testing.RepoRoot.Folder;
     }
 }

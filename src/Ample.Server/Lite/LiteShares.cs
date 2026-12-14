@@ -252,9 +252,7 @@ public sealed class LiteShares
                 string hash = LiteBlobs.Hash(data);
                 if (demo || blobSizes.ContainsKey(hash)) continue;
                 string target = Path.Combine(blobs, hash);
-                string temp = target + ".tmp";
-                File.WriteAllBytes(temp, data);
-                File.Move(temp, target, true);
+                Ample.Audio.IO.AtomicFile.WriteNew(target, data, overwrite: true);
                 blobSizes[hash] = data.LongLength;
             }
 
@@ -304,8 +302,7 @@ public sealed class LiteShares
                 string hash = LiteBlobs.Hash(data);
                 if (blobSizes.ContainsKey(hash)) continue;
                 string target = Path.Combine(blobs, hash);
-                File.WriteAllBytes(target + ".tmp", data);
-                File.Move(target + ".tmp", target, true);
+                Ample.Audio.IO.AtomicFile.WriteNew(target, data, overwrite: true);
                 blobSizes[hash] = data.LongLength;
             }
 
@@ -569,9 +566,7 @@ public sealed class LiteShares
 
     private static void WriteAtomic(string path, string text)
     {
-        string temp = path + ".tmp";
-        File.WriteAllText(temp, text);
-        File.Move(temp, path, true);
+        Ample.Audio.IO.AtomicFile.ReplaceText(path, text);
     }
 
     private static string HashCode(string code) => Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(code))).ToLowerInvariant();

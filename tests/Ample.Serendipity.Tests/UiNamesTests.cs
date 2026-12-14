@@ -218,6 +218,15 @@ public sealed class UiNamesTests
         Assert.True(lacking.Count == 0, file + " uses patterns the elements do not have: " + string.Join("; ", lacking));
     }
 
+    // a UI test file with a Song constant that looks up no literal name: it is listed as such, and fails here once it starts to look one up
+    private static void NoPanelNames(string file)
+    {
+        Checked.Add(file);
+        string source = File.ReadAllText(Path.Combine(Root(), file));
+        string[] wanted = [.. System.Text.RegularExpressions.Regex.Matches(source, @"(?:ByName|WaitFor|FindAnywhere)\(""([^""]+)""").Select(m => m.Groups[1].Value)];
+        Assert.True(wanted.Length == 0, file + " now looks up names (" + string.Join(", ", wanted) + "): give it a CheckNames call with its block");
+    }
+
     // UI Automation SetFocus fails when the desktop is not in front (the test VM): a test sets values and invokes through patterns, and only a test
     // that types with the keyboard (it must have the focus anyway) may call Focus()
     [Fact]
@@ -325,6 +334,7 @@ public sealed class UiNamesTests
                 CheckNames(session, "DrumVoiceEditorUiTests.cs", "kit", d => new DrumVoiceWindow(d, "kit"),
                     "mode 1 of kick", "metal of kick", "Choose kit", "ample-circuit");   // the cards after the Add buttons; the kit button and its menu belong to a drums block
                 CheckNames(session, "ControlSteeringUiTests.cs", "lp", null, "Steer");
+                CheckNames(session, "AutoFormatUiTests.cs", "lead", null, "Auto format…", "Compact grid", "Format");   // the menu item and the chooser
                 CheckNames(session, "SamplerEditorUiTests.cs", "s", d => new SynthWindow(d, "s", "sampler"), "Section zone1.loop");
                 CheckNames(session, "EffectPanelUiTests.cs", "d", null);
                 // after the search; band 2 and the unwritten band 8 are of eq3, shown once the test chooses it
@@ -332,6 +342,11 @@ public sealed class UiNamesTests
                 // the piano roll is a tab of the main window, opened by the test: its names come after that action
                 CheckNames(session, "RollChordKeysUiTests.cs", "a", null, "Piano roll");
                 CheckNames(session, "RollAuditionUiTests.cs", "keys", null, "Piano roll");
+                // Find and replace is a bar of the editor, opened by the test through the Edit menu: its names come after that action
+                CheckNames(session, "SegmentEditUiTests.cs", "echo", null, "Find", "Replace with", "Replace all");
+                // these play their song through the menus and read the status line and the board: they look up no name of a panel (said, and checked)
+                NoPanelNames("CardMeterUiTests.cs");
+                NoPanelNames("PulseQuickPlayUiTests.cs");
                 // a UI test file with a Song constant needs a CheckNames call above (its block, editor and names after an action differ per file, so
                 // it cannot be checked without one); the files checked are the calls themselves, not a second list
                 string[] unlisted = [.. Directory.GetFiles(Root(), "*.cs").Where(p => File.ReadAllText(p).Contains("private const string Song =", StringComparison.Ordinal))

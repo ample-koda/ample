@@ -167,4 +167,64 @@ public sealed record NormalizeAnalysis(double Peak, double? Lufs)
 
     /// <summary>Gets the impulse response of a convolution (W28), or null.</summary>
     public Engine.ConvolutionImpulse? Impulse { get; init; }
+
+    /// <summary>
+    /// Gets the measurement that comes later, or null when this one is the measurement. Pulse has no take of the input yet (a stand-in is silence, never measured):
+    /// the normalize plays at 0 dB and moves to the measured gain on a bar line once the take lands.
+    /// </summary>
+    public NormalizeLater? Later { get; init; }
+
+    /// <summary>A normalize that waits for the take of its input: 0 dB until it lands.</summary>
+    /// <param name="later">Where the measurement comes from.</param>
+    /// <returns>The provisional analysis.</returns>
+    public static NormalizeAnalysis Provisional(NormalizeLater later) => new(0, null) { Later = later };
+}
+
+/// <summary>The measurement of a normalize's input that lands after the tree was made (Pulse); thread-safe, the gain moves on the audio thread.</summary>
+public sealed class NormalizeLater
+{
+    private readonly object gate = new();
+    private readonly List<Action<NormalizeAnalysis>> listeners = [];
+    private NormalizeAnalysis? measured;
+
+    /// <summary>Gets the measurement once it landed, or null.</summary>
+    public NormalizeAnalysis? Measured
+    {
+        get
+        {
+            lock (gate) return measured;
+        }
+    }
+
+    /// <summary>Calls the action with the measurement when it lands, or now when it landed already.</summary>
+    /// <param name="action">The action.</param>
+    public void When(Action<NormalizeAnalysis> action)
+    {
+        ArgumentNullException.ThrowIfNull(action);
+        NormalizeAnalysis? now;
+        lock (gate)
+        {
+            now = measured;
+            if (now is null) listeners.Add(action);
+        }
+
+        if (now is not null) action(now);
+    }
+
+    /// <summary>The measurement landed (once; a second one is ignored).</summary>
+    /// <param name="analysis">The analysis of the input's take.</param>
+    public void Land(NormalizeAnalysis analysis)
+    {
+        ArgumentNullException.ThrowIfNull(analysis);
+        Action<NormalizeAnalysis>[] tell;
+        lock (gate)
+        {
+            if (measured is not null) return;
+            measured = analysis;
+            tell = [.. listeners];
+            listeners.Clear();
+        }
+
+        foreach (Action<NormalizeAnalysis> action in tell) action(analysis);
+    }
 }

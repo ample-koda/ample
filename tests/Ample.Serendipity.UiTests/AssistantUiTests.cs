@@ -53,6 +53,7 @@ public sealed class AssistantUiTests
     {
         string fake = Path.Combine(Path.GetTempPath(), "ample-ui-fake-codex-" + Guid.NewGuid().ToString("N")[..8] + ".js");
         File.WriteAllText(fake, FakeCodex);
+        string? codexBefore = Environment.GetEnvironmentVariable("AMPLE_CODEX");
         Environment.SetEnvironmentVariable("AMPLE_CODEX", fake);   // the machine names Codex; the Studio starts it with node
         try
         {
@@ -77,7 +78,7 @@ public sealed class AssistantUiTests
         }
         finally
         {
-            Environment.SetEnvironmentVariable("AMPLE_CODEX", null);
+            Environment.SetEnvironmentVariable("AMPLE_CODEX", codexBefore);
             File.Delete(fake);
         }
     }

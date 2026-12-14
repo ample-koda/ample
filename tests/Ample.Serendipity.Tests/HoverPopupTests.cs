@@ -23,9 +23,7 @@ public sealed class HoverPopupTests
 
     private static string FindRoot()
     {
-        string? dir = AppContext.BaseDirectory;
-        while (dir is not null && !Directory.Exists(Path.Combine(dir, "spec"))) dir = Path.GetDirectoryName(dir);
-        return dir ?? throw new DirectoryNotFoundException("spec");
+        return global::Ample.Testing.RepoRoot.Folder;
     }
 
     private static readonly string Song = "composition \"p\" { ample 2  tempo 120  master-seed 3 }\n\nmidi-clip lead at 1 for 4 {\n  notes 1:0:1:45:100\n}\n\n"

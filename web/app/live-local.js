@@ -34,8 +34,10 @@ import { quantizeMidiEvents } from '../lib/clientside-midi-quantize.mjs';
 import { humanizeMidiEvents } from '../lib/clientside-midi-humanize.mjs';
 import { strumMidiEvents } from '../lib/clientside-midi-strum.mjs';
 import { arpeggiateMidiEvents } from '../lib/clientside-midi-arpeggiator.mjs';
+import { marblesMidiEvents } from '../lib/clientside-midi-marbles.mjs';
 import { parseEffectiveGranularSeed } from '../lib/clientside-granular.mjs';
 import { barBeats } from '../lib/meter.mjs';
+import { midiBarBeats } from '../lib/midi-meter.mjs';
 import { fitLiveBars, liveBarsNote, windowNotes, windowStart } from '../lib/live-bars.mjs';
 import { fireNotes, followSeries } from '../lib/control-follow.mjs';
 import { curveLevel } from '../lib/control-live.mjs';
@@ -125,14 +127,14 @@ const nodeOf = (id) => flat().nodes.find((n) => n.id === id);
  * A gm block through the browser twin of the build's SoundFont player (sf2-twin-*.mjs) on a subset of its font with only its preset. The take is made
  * from bar 1 (as the build) to one bar past the range, so the end fade of the take never falls inside the range, and the range is cut from it.
  */
-async function gmTwinAudio(params, ties, notes, first, bars, per) {
+async function gmTwinAudio(params, ties, notes, first, bars, per, noteBeats = 4) {
   const total = first + bars;
   if (total * per * 6 * 8 > 512 * 1024 * 1024) throw new Error('This SoundFont range is too long for the browser; it is built by the server.');
   const [{ loadSubset, presetOf }, { planGm, renderGm, toFloat }] = await Promise.all([import('../lib/sf2-twin-load.mjs'), import('../lib/sf2-twin-render.mjs')]);
   const file = String(params.file || 'samples/musescore-general/MuseScore_General.sf2').replace(/^"|"$/g, '');
   const font = await loadSubset(file, [presetOf(params)], getToken());
   const tieFrames = ties === 'restrike' || ties === 'ample-legacy-v0.1.32' ? 0 : 2;   // TieJoin.FramesOf
-  const plan = planGm(font, params, { notes }, [], { rate: RATE, samplesPerBar: per, firstBar: 1, barCount: total, tieFrames });
+  const plan = planGm(font, params, { notes }, [], { rate: RATE, samplesPerBar: per, firstBar: 1, barCount: total, tieFrames, barBeats: noteBeats });
   const from = (first - 1) * per, to = from + bars * per;
   return { sampleRate: RATE, channels: toFloat(renderGm(plan).audio.map((c) => c.subarray(from, to))) };
 }
@@ -173,6 +175,7 @@ export async function notesOf(chain, paramsOf) {
       const played = stepParams(tpl, params, { version: blockVersion(nodeOf(id), version) });
       notes = arpeggiateMidiEvents({ notes }, played, off || params.pattern !== 'random' ? '0' : await effectiveSeed(id), bar).notes;
     }
+    else if (tpl === 'marbles') notes = marblesMidiEvents({ notes }, params, off ? '0' : await effectiveSeed(id), bar).notes;
   }
   return notes;
 }
@@ -272,7 +275,11 @@ export async function renderLocal(item, { paramsOf, inputs, context, signal }) {
     // the ties word as the build reads it (an ample 1 synth: ties ample-legacy-v0.1.32, an ample 1 piano: restrike)
     const version = songVersion(S.doc?.project), played = { ...node, params };
     if (item.voice === 'synth2') return synthTwoAudio(node, notes, first, bars, per, signal, params);
-    if (item.voice === 'sf2-twin') return gmTwinAudio(params, playedParams(played, {}, version).ties, notes, first, bars, per);
+    if (item.voice === 'sf2-twin') {
+      // the bar the notes' beats count in, as the build reads the block (MidiMeter: the song's meter from ample 3 on)
+      const noteBeats = midiBarBeats(playedParams(played, {}, version).meter, blockVersion(node, version), barBeats());
+      return gmTwinAudio(params, playedParams(played, {}, version).ties, notes, first, bars, per, noteBeats);
+    }
     if (item.voice === 'synth') {
       const ties = playedParams(played, {}, version).ties;
       channels = await renderSynthChannels(notes, { ...params, ties }, RATE, first, bars, per, signal, barBeats());

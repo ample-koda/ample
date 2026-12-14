@@ -8,7 +8,7 @@ public sealed class SpecNextToProgramTests
     [Fact]
     public void Publish_copies_spec_next_to_the_program()
     {
-        string project = File.ReadAllText(Path.Combine(RepoRoot.Folder, "src", "Ample.Serendipity", "Ample.Serendipity.csproj"));
+        string project = File.ReadAllText(Path.Combine(global::Ample.Testing.RepoRoot.Folder, "src", "Ample.Serendipity", "Ample.Serendipity.csproj"));
         Assert.Contains("<Content Include=\"../../spec/**\" LinkBase=\"spec\" CopyToOutputDirectory=\"Never\" CopyToPublishDirectory=\"PreserveNewest\"", project, StringComparison.Ordinal);
     }
 

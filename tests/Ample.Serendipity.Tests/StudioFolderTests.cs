@@ -1,5 +1,4 @@
 using System.IO;
-using Ample.Audio.IO;
 
 namespace Ample.Serendipity.Tests;
 
@@ -152,7 +151,7 @@ public sealed class StudioFolderTests : IDisposable
         Directory.CreateDirectory(outside);
         File.WriteAllText(Path.Combine(outside, "other.txt"), "somebody else's file");
         string link = Path.Combine(Earlier, "linked");
-        if (!Junction.TryCreate(link, outside)) return;   // a junction needs Windows and cmd.exe: without them this case cannot be made (the other tests do not need it)
+        TestLinks.Folder(link, outside);   // a junction on Windows, a symbolic link elsewhere (#2523)
 
         MigrationReport report = StudioFolder.Migrate(local, MoveFails);
         Assert.Equal(FolderMigration.Copied, report.Result);
@@ -265,7 +264,7 @@ public sealed class StudioFolderTests : IDisposable
         Assert.Equal(FolderMigration.Moved, StudioFolder.Migrate(local, Calm).Result);
     }
 
-    [Fact]
+    [PwshFact("the other process is a PowerShell 7 script that holds a file")]
     public void A_lease_held_by_another_process_keeps_the_folder_and_ends_with_that_process()
     {
         Fill(Earlier);
@@ -274,7 +273,7 @@ public sealed class StudioFolderTests : IDisposable
         using (System.Diagnostics.Process? child = HoldInAnotherProcess(
             "param($path)", "$f = [IO.File]::Open($path, 'OpenOrCreate', 'ReadWrite', 'None')", "'held'", path))
         {
-            if (child is null) return;   // no PowerShell 7 here: the cross-process case cannot be made
+            Assert.NotNull(child);   // PwshFact checked that PowerShell 7 can start
             try
             {
                 Assert.Equal("held", child.StandardOutput.ReadLine());
@@ -319,7 +318,7 @@ public sealed class StudioFolderTests : IDisposable
         Assert.Equal("{\"a\":1}", File.ReadAllText(Path.Combine(Current, "settings.json")));
     }
 
-    [Fact]
+    [PwshFact("the other process is a PowerShell 7 script that holds a file")]
     public void A_marker_held_by_another_process_keeps_the_folder_and_ends_with_that_process()
     {
         Fill(Earlier);
@@ -327,7 +326,7 @@ public sealed class StudioFolderTests : IDisposable
         using (System.Diagnostics.Process? child = HoldInAnotherProcess(
             "param($name)", "$e = [Threading.EventWaitHandle]::new($false, 'ManualReset', $name)", "'held'", FolderLease.MarkerNames(local)[0]))
         {
-            if (child is null) return;   // no PowerShell 7 here
+            Assert.NotNull(child);   // PwshFact checked that PowerShell 7 can start
             try
             {
                 Assert.Equal("held", child.StandardOutput.ReadLine());
@@ -412,14 +411,14 @@ public sealed class StudioFolderTests : IDisposable
         Assert.False(FolderLease.InUse(local));
     }
 
-    [Fact]
+    [PwshFact("the other process is a PowerShell 7 script that holds a file")]
     public void A_migration_held_by_another_process_past_the_timeout_leaves_a_late_start_in_the_earlier_folder_under_a_lease()
     {
         Fill(Earlier);
         using (System.Diagnostics.Process? child = HoldInAnotherProcess(
             "param($name)", "$m = [Threading.Mutex]::new($false, $name); $null = $m.WaitOne(0)", "'held'", StudioFolder.TurnName(local)))
         {
-            if (child is null) return;   // no PowerShell 7 here
+            Assert.NotNull(child);   // PwshFact checked that PowerShell 7 can start
             try
             {
                 Assert.Equal("held", child.StandardOutput.ReadLine());   // the other Serendipity is in the middle of taking the folder over

@@ -100,6 +100,22 @@ public sealed class BlockCardTests
     }
 
     [Fact]
+    public void The_mda_subsynth_has_a_card_with_its_options_and_what_the_block_writes()
+    {
+        const string song = "composition \"x\" { ample 2  tempo 100  master-seed 1 }\n\nmidi-clip c at 1 for 1 {\n  notes 1:0:1:36:100\n}\n\n"
+            + "bass low at 1 for 1 {\n  from c.notes -> notes\n}\n\nmda-subsynth sub at 1 for 1 {\n  type oscillator\n  level 60 %\n"
+            + "  from low.audio -> audio\n}\n";
+        AmpleDocument doc = Parser.Parse(song, Corpus.Spec);
+        BlockCard card = Queries.BlockCardAt(doc, Corpus.Spec, 11, 3)!;
+        Assert.Equal("mda-subsynth", card.Id);
+        Assert.Equal("mda SubSynth", card.Title);
+        Assert.Equal("Effects", card.Category);
+        Assert.Equal(["audio", "audio"], card.Inputs.Single());
+        Assert.Contains(card.Parameters, p => p[0] == "dry" && p[1] == "100 %");
+        Assert.Equal(["level=60 %", "type=oscillator"], card.Set.Select(p => p[0] + "=" + p[1]).Order(StringComparer.Ordinal));
+    }
+
+    [Fact]
     public void A_parameter_line_and_a_clip_note_give_no_card()
     {
         AmpleDocument doc = Parser.Parse(Song, Corpus.Spec);

@@ -189,7 +189,7 @@ public sealed class CgEngineTests
             try
             {
                 FliteRenderResult result = engine.RenderText(input, new FliteCgOptions { MaxSamples = 16000 * 120 });
-                Assert.True(result.Samples.Length >= 0);
+                Assert.InRange(result.Samples.Length, 0, 16000 * 120);   // #2531: was Length >= 0; the cap of MaxSamples holds
             }
             catch (Exception e) when (e is FliteRenderException or SpeechResourceLimitException)
             {

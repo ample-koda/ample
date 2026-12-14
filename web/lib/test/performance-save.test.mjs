@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { BUS_INPUTS, saveModel, slug, songText } from '../performance-save.mjs';
+import { CURRENT_AMPLE } from '../drum-kit-names.mjs';
 
 const capture = (runs, beatsPerBar = 4) => ({ beatsPerBar, runs });
 
@@ -45,7 +46,7 @@ test('the song has a block for every run, a bus for every lane and a set bus, an
     { clip: 'pad', lane: 'Chords', from: 18, to: 24 },
   ]), (id) => (id === 'kick' ? 'Kick' : 'Pad'));
   const text = songText({ title: 'Live 1', source: 'night', when: '2026-11-15 11:42', tempo: 126, model, files: new Map([['kick', 'set-clips/Kick.wav'], ['pad', 'set-clips/Pad.wav']]) });
-  assert.match(text, /^composition "Live 1" \{ ample 2  tempo 126  master-seed 1 \}/);
+  assert.ok(text.startsWith(`composition "Live 1" { ample ${CURRENT_AMPLE}  tempo 126  master-seed 1 }`));
   assert.match(text, /import-audio Kick-1 at 1 for 2 \{\n  file "set-clips\/Kick.wav"\n  loop on\n\}/);
   assert.match(text, /import-audio Kick-2 at 5 for 1 /);
   assert.match(text, /import-audio Pad-1 at 2 for 2 /);

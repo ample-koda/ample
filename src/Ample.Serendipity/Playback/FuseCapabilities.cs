@@ -13,7 +13,8 @@ public static class FuseCapabilities
     /// <summary>The note of the drums block: which kits play live and which play from their take.</summary>
     public const string DrumsNote =
         "plays its notes live, exact: the built-in kits, the legacy sound and a sample set (round robins, loops, filters, expression); live notes, 32 voices; "
-        + "a kit with synth: voices, voice sections or a kit that is not found plays from its take";
+        + "voice sections (source, gain, pan) and kits of drum-voice blocks (synth:) play live in Pulse; "
+        + "a lane that takes a synth block, a voice with a choke section or a kit that is not found plays from its take";
 
     /// <summary>The capability of a block type.</summary>
     /// <param name="spec">The templates.</param>
@@ -63,7 +64,21 @@ public static class FuseCapabilities
         if (type == "region-merge") return ("live twin", "its body alone passes on, exact (W24); with a region it plays from its take");
         if (type == "scratch") return ("live twin", "exact, with a look-ahead of the depth (four times it for a spin back, Z63)");
         if (type == "shift") return ("live twin", "later by up to 2 s: exact as a delay line (Z63); earlier or further plays from its take");
-        if (StreamingEffects.Types.Contains(type)) return ("live twin", "exact against Build at the song's rate; values over time where the engine has them");
+        const string Twin = "exact against Build at the song's rate; values over time where the engine has them";
+        if (type == "bitcrusher") return ("live twin", Twin + "; the lo-fi models (bitglitter) have a twin of their own with state, knobs retune without cutting the tail");
+        if (type == "distortion")
+        {
+            return ("live twin", Twin + "; the saturation models (density3, purestdrive, mackity, tube2) have a twin of their own with state, "
+                + "knobs retune without cutting the tail");
+        }
+
+        if (type == "reverb")
+        {
+            return ("live twin", Twin + "; `room { model freeverb }` too, both flavours (its knobs live, its freeze curve followed), "
+                + "`model alien-spaceship` too (its knobs live), `model nectar` plays its take");
+        }
+
+        if (StreamingEffects.Types.Contains(type)) return ("live twin", Twin);
         string reason = FuseReasons.Of(spec, new BlockNode { Type = type, Name = type });
         if (reason.Length == 0 && spec.Templates.TryGetValue(type, out TemplateSpec? t) && !t.Outputs.Any(o => o.Type == "audio"))
         {

@@ -127,16 +127,19 @@ public sealed class PulseSession : IDisposable
         if (FloatRefusal(doc) is { } floats) throw new NotSupportedException(floats);
         string[] wanted = [.. doc.Blocks.SelectMany(b => b.Froms).Where(f => f.Input == "notes" && !f.Disabled).Select(f => f.Block)
             .Concat(doc.Blocks.Where(b => b.Type == "curve").Select(b => b.Name))
+            // the notes that cut a sampler 2.0 are read like the notes it plays
+            .Concat(doc.Blocks.SelectMany(b => Ample.Audio.Streaming.StreamingInstruments.ChokeFeeds(b, doc.Blocks)).Where(f => f.Output == "notes").Select(f => f.Block))
             .Distinct(StringComparer.Ordinal).Where(n => doc.Blocks.Any(x => x.Name == n && !x.Skipped))];
         // an instrument block with no live twin (drums with sections or a synth block, a 2.0 synth or sampler) plays its take: it is built now with the notes;
         // in Exact, so does one whose segment key is not audited (a click, an ambience, an import-audio, a guitar, a midi block): Exact would refuse its frames;
         // Dynamic and Quick start such a block at once with its twin (no take is built first)
         // only a block the master can hear: a block that is not reached from it is never played, so its take is not made (time and memory)
         HashSet<string> heard = HeardFrom(doc, master);
+        IReadOnlyDictionary<string, BlockNode> voiceBlocks = Ample.Audio.Engine.DrumKitSources.VoiceBlocks(doc.Blocks);
         Dictionary<string, string> fromTake = doc.Blocks.Where(b => !b.Skipped && heard.Contains(b.Name))
             .Select(b => (b.Name, Why: options.Mode == PulseMode.Exact
-                ? SegmentPlanner.TakeReason(b, projectRoot)
-                : Ample.Audio.Streaming.StreamingInstruments.TakeReason(b, projectRoot)))
+                ? SegmentPlanner.TakeReason(b, projectRoot, voiceBlocks, doc.Blocks)
+                : Ample.Audio.Streaming.StreamingInstruments.TakeReason(b, projectRoot, voiceBlocks, doc.Blocks)))
             .Where(x => x.Why is not null).ToDictionary(x => x.Name, x => x.Why!, StringComparer.Ordinal);
         Dictionary<string, byte[]> notes = new(StringComparer.Ordinal), controls = new(StringComparer.Ordinal);
         Dictionary<string, short[][]> takes = new(StringComparer.Ordinal);

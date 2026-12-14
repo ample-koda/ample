@@ -11,6 +11,7 @@ namespace Ample.Serendipity.Tests;
 /// The fader knob of a bus and a mixer in the native mixer (after #2174): it writes <c>fader 42.19 %</c> through the mixer's write, a wheel turn is one write,
 /// a reset writes the default, the hover text gives the level from the build's rule, and a curve or a control makes it read-only.
 /// </summary>
+[Collection(FlakyUnderLoad.Name)]
 public sealed class MixerFaderKnobTests
 {
     private const string Song = """

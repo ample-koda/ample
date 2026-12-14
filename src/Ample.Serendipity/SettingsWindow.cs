@@ -139,8 +139,14 @@ public sealed class SettingsWindow : Window
                 {
                     // the setting refused the choice (live without its acknowledgement): the list shows what holds
                     filling = true;
-                    list.SelectedIndex = held;
-                    filling = false;
+                    try
+                    {
+                        list.SelectedIndex = held;
+                    }
+                    finally
+                    {
+                        filling = false;
+                    }
                 }
 
                 Changed?.Invoke();

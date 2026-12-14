@@ -104,7 +104,7 @@ public sealed class PianoTieTests
         written.AmpleVersion = 2;
         BlockNode built = AmpleVersions.ForBuild(doc).Blocks.Single(b => b.Name == "keys");
         Assert.DoesNotContain(built.Parameters, p => p.Name == "ties");
-        Assert.Equal(2, AmpleVersions.OfBlock(built, 1));
+        Assert.Equal(AmpleVersions.Current, AmpleVersions.OfBlock(built, 1));
         Assert.Single(BuiltInRenderers.ToneHitsOf(Request(built, Pieces(2), 1))!);
     }
 
@@ -117,10 +117,10 @@ public sealed class PianoTieTests
     {
         const string crossing = "1:2:4:60:100", inside = "1:0:2:60:100";
         string migrated = AmpleMigration.Plan(Song(1, crossing), EngineRig.Spec).Text;
-        Assert.Equal(Song(2, crossing, "  ties restrike\n"), migrated);
-        Assert.Equal(Song(2, inside), AmpleMigration.Plan(Song(1, inside), EngineRig.Spec).Text);   // no tie can reach it: no word
+        Assert.Equal(Song(AmpleVersions.Current, crossing, "  ties restrike\n"), migrated);
+        Assert.Equal(Song(2, inside), AmpleMigration.Plan(Song(1, inside), EngineRig.Spec, to: 2).Text);   // no tie can reach it: no word
         const string marked = "\"1:0:4:60:100;tie=1 2:0:4:60:100;tie=1\"";   // pieces saved with their tie id
-        Assert.Equal(Song(2, marked, "  ties restrike\n"), AmpleMigration.Plan(Song(1, marked), EngineRig.Spec).Text);
+        Assert.Equal(Song(2, marked, "  ties restrike\n"), AmpleMigration.Plan(Song(1, marked), EngineRig.Spec, to: 2).Text);
         BlockNode old = AmpleVersions.ForBuild(EngineRig.Parse(Song(1, crossing))).Blocks.Single(b => b.Name == "keys");
         BlockNode after = AmpleVersions.ForBuild(EngineRig.Parse(migrated)).Blocks.Single(b => b.Name == "keys");
         Assert.Equal(2, BuiltInRenderers.ToneHitsOf(Request(old, Pieces(2), 1))!.Count);

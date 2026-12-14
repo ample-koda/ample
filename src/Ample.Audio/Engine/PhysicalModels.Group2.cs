@@ -32,7 +32,7 @@ internal static partial class PhysicalModels
     {
         foreach ((string name, Func<int, StkFm> make) in FmModels)
         {
-            models.Add(name, new PhysicalModel(name, (text, rate, _) => Fm(make(rate), text)));
+            models.Add(name, new PhysicalModel(name, (text, rate, _) => Fm(WithExact(make(rate), ExactOf(text)), text)));   // percflut reads it
         }
 
         models.Add("modalbar", new PhysicalModel("modalbar", (text, rate, _) => ModalBar(new StkModalBar(rate), text)));

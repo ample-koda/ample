@@ -1,6 +1,6 @@
 // The sampler 2.0 of the browser: the JavaScript twin of OneShotSamplerRenderer, SamplerVoice, SampleLoop and the integer resampling of SampleSet (src/Ample.Audio/Engine).
 // The samples are 16-bit integers as in the engine: the file is mixed to mono, resampled to the project rate in fixed point, moved in pitch in fixed point, and the hits are
-// added into the take one after the other with a clip at every add. Shared with the engine through the vectors of web/lib/dsp-vectors.json (sampler~*). @ample:voice-sampler
+// added into the take one after the other with a clip at every add. Shared with the engine through the vectors of web/lib/dsp-vectors/ (sampler~*). @ample:voice-sampler
 import { curveAtSample } from './curve-at-note.mjs';
 import { envelopeLevel } from './voice-core.mjs';
 import { createFilter, cutoffFor } from './voice-filters.mjs';

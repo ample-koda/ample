@@ -3,11 +3,12 @@
 // number of micro-beats (1 beat = 1_000_000, 1 bar = 4 beats), seconds convert with the song tempo and round half to even. @ample:note-pipeline
 
 import { typed } from './note-typed.mjs';
+import { CURRENT_AMPLE } from './drum-kit-names.mjs';
 import { CURVE_LANES, isCurveKey, parseCurve, scaleCurveExt } from './note-curves.mjs';
 import { noteSwing, noteValue } from './swing.mjs';
 import { chordDrop, chordInversion, chordVoicing } from './chord-voicings.mjs';
 import { buildHelperTable, limitsFrom, needsLang, runLang } from './note-lang.mjs';
-import { SCALES, UNIT_DENOMINATOR, below, chanceHit, drawBits, snapDelta, stepPitch, explicitKey, forkKey, hex, stableKey, tryChord, tryRoot, unitNumerator } from './note-random.mjs';
+import { SCALES, UNIT_DENOMINATOR, below, chanceHit, drawBits, snapDelta, stepPitch, explicitKey, forkKey, hex, stableKey, chordTones, tryRoot, unitNumerator } from './note-random.mjs';
 
 export const BEAT = 1_000_000, MAX_EVENTS = 1_000_000;
 
@@ -926,7 +927,7 @@ export function evaluate(text, options = {}) {
 
 function evaluateCore(text, {
   sources = {}, tempo = 120, limit = MAX_EVENTS, guard = new Set(), master = 0, streams: streamDefinitions = null, helpers = null,
-  limits = null, clock = null, osRandom = null, capabilities = null, environment = null, assertions = false, version = 2,
+  limits = null, clock = null, osRandom = null, capabilities = null, environment = null, assertions = false, version = CURRENT_AMPLE,
 } = {}) {
   const parsed = parseExpression(text, { isHelper: (name) => !!helpers?.helper(name) });
   const errors = [...parsed.errors], warnings = [];
@@ -1587,10 +1588,11 @@ function evaluateCore(text, {
     if (named.velocity && (velocity = whole(named.velocity, 'velocity', 1, 127)) === null) return null;
     const events = [];
     for (let i = 0; i < symbols.length; i++) {
-      const chord = tryChord(symbols[i]);
-      if (!chord) { problem(errors, 'bad-argument', `"${symbols[i]}" is not a chord symbol (examples: C, Am, F#m7, Bbmaj7, Gsus4, E7)`, g); return null; }
-      for (const interval of chord.intervals) {
-        const pitch = Math.max(0, Math.min(127, 12 * (octave + 1) + chord.root + interval));
+      const chord = chordTones(symbols[i], 12 * (octave + 1));
+      if (!chord) { problem(errors, 'bad-argument', `"${symbols[i]}" is not a chord symbol (examples: C, Am, F#m7, Bbmaj7, Gsus4, E7, C/E)`, g); return null; }
+      if (chord.badBass) { problem(errors, 'bad-argument', `"${symbols[i]}" has a bass note after the slash that is not a note name (examples: C/E, Am/C, D/F#)`, g); return null; }
+      for (const tone of chord.tones) {
+        const pitch = Math.max(0, Math.min(127, tone));
         events.push({ at: i * length, len: length, pitch, vel: velocity, tail: '', ext: `;chord=${i + 1}` });
       }
     }

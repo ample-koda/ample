@@ -1,3 +1,4 @@
+ample 1
 /** Four drum groups in, one punchy drum bus out: a level for each group, glue compression, a touch of tape drive and some air. */
 #[DisplayName("Drum bus")]
 #[Category("Techno")]

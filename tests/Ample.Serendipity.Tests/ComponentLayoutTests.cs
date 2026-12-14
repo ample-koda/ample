@@ -93,9 +93,7 @@ public sealed class ComponentLayoutTests : IDisposable
 
     private (ComponentDefinition Definition, IReadOnlyList<ComponentUiNode> Panel) Load()
     {
-        string? dir = AppContext.BaseDirectory;
-        while (dir is not null && !Directory.Exists(Path.Combine(dir, "spec"))) dir = Path.GetDirectoryName(dir);
-        SpecData spec = SpecRoot.At(dir ?? throw new DirectoryNotFoundException("spec")).LoadSpecData();
+        SpecData spec = SpecRoot.At(global::Ample.Testing.RepoRoot.Folder).LoadSpecData();
         using ModuleService modules = ModuleService.WithUserLibrary(root, new SystemClock());
         (IReadOnlyList<ComponentDefinition> components, _) = modules.ComponentsForEditors(Song, spec);
         AmpleDocument doc = Parser.Parse(Song, spec, new ParseOptions { Components = components });

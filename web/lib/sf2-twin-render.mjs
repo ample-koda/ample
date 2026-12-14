@@ -4,6 +4,7 @@
 // are the build's, bit for bit (spec-tests/sf2-twin). Sf2TakeStream plays the same take a frame at a time (the twin of SoundFontStream.Part), with live
 // notes added at the take's level. @ample:sf2-twin
 import { hundredths, gainFromCentiDb } from './fixed-math.mjs';
+import { barFraction } from './meter.mjs';
 import { resolvePreset, choosePreset } from './sf2-twin-font.mjs';
 import { Sf2Voice, blankFrame, controlLane } from './sf2-twin-voice.mjs';
 
@@ -52,7 +53,7 @@ function microbeats(value) {
 /**
  * The plan of a gm take (Gm.PlanOf). `font`: readSf2(...) of the font (or of its subset); `params`: the block's values as written (program, bank,
  * channel, gain, limiter, level); `input`: the notes input ({ notes: [...] } as the build hands it); `events`: the performance events
- * [{ sample, kind: 'cc' | 'bend' | 'pressure' | 'poly', channel, data1, data2 }]; `timing`: { rate, samplesPerBar, firstBar, barCount, tieFrames }.
+ * [{ sample, kind: 'cc' | 'bend' | 'pressure' | 'poly', channel, data1, data2 }]; `timing`: { rate, samplesPerBar, firstBar, barCount, tieFrames, barBeats }.
  */
 export function planGm(font, params, input, events = [], timing = {}) {
   const rate = timing.rate ?? 44100, samplesPerBar = timing.samplesPerBar ?? 88200, firstBar = timing.firstBar ?? 1, barCount = timing.barCount ?? 1;
@@ -76,6 +77,8 @@ export function planGm(font, params, input, events = [], timing = {}) {
   for (const e of performance) { if (!lanes.has(e.channel)) lanes.set(e.channel, []); lanes.get(e.channel).push(e); }
   for (const [key, list] of lanes) lanes.set(key, controlLane(list));
   const pending = [], slideNotes = [], portNotes = [], slidePaths = new Map(), tieFrames = timing.tieFrames ?? TIE_FRAMES;
+  // the bar the beats of a note count in (MidiMeter.BarOf): timing.barBeats quarters (the song's meter from ample 3 on, nodeBarBeats), 4 by default
+  const { quarters: barQuarters, over } = barFraction(timing.barBeats ?? 4);
   for (const note of rawNotes) {
     const bar = note.bar;
     if (bar < firstBar || bar >= firstBar + barCount) continue;
@@ -86,15 +89,16 @@ export function planGm(font, params, input, events = [], timing = {}) {
     let beat, beats, ppq;
     if (note.tick !== undefined && note.ticks !== undefined && note.ppq !== undefined) {
       beat = note.tick; beats = note.ticks; ppq = note.ppq;
-      if (ppq < 1 || ppq > 1_000_000 || beat < 0 || beat >= 4 * ppq || beats < 1 || beats > 4 * ppq - beat) {
+      if (ppq < 1 || ppq > 1_000_000 || beat < 0 || beat * over >= barQuarters * ppq || beats < 1 || (beat + beats) * over > barQuarters * ppq) {
         throw new Error('AMP5502: The note input has invalid exact MIDI ticks.');
       }
     } else {
       beat = note.beat !== undefined ? microbeats(note.beat) : 0; beats = microbeats(note.beats); ppq = MICROBEATS;
     }
     if (timing.tempoMap) throw new Error('A MIDI tempo map is not played by the browser twin.');
-    const start = Math.trunc((bar - firstBar) * samplesPerBar + Math.trunc(beat * samplesPerBar / (4 * ppq)));
-    const duration = Math.max(1, Math.trunc(beats * samplesPerBar / (4 * ppq)));
+    const barTicks = barQuarters * ppq;   // in 1/over of a tick
+    const start = Math.trunc((bar - firstBar) * samplesPerBar + Math.trunc(beat * over * samplesPerBar / barTicks));
+    const duration = Math.max(1, Math.trunc(beats * over * samplesPerBar / barTicks));
     const noteChannel = note.channel ?? channel, lane = lanes.get(noteChannel) ?? null, tied = note.tie === true;
     if (slide) { slideNotes.push({ start, end: start + duration, pitch, channel: noteChannel, tied }); continue; }
     let previous = -1;

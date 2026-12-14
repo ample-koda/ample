@@ -2,6 +2,7 @@ using Ample.Core.Abstractions;
 
 namespace Ample.Server.Tests;
 
+[Collection("AMPLE_FFMPEG env")]
 public sealed class DecodeToWavTests
 {
     [Theory]

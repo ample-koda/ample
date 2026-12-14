@@ -26,10 +26,12 @@ using Microsoft.AspNetCore.Http.Features;
 
 namespace Ample.Server;
 
-/// <summary>All API routes. Every route is recorded in <see cref="Catalog"/>, which is the source of the OpenAPI document; every state change is journaled (a command) and the dangerous acts are two-step.</summary>
+/// <summary>All API routes. Every route is recorded in <see cref="Catalog"/>, which is the source of the OpenAPI document. A change of a file is journaled (a command);
+/// a change of a song's working copy is journaled when it is saved; the dangerous acts are two-step. The flag of a route follows its method (RouteContractTests).</summary>
 public static class Routes
 {
-    private static readonly ConcurrentDictionary<string, SemaphoreSlim> UploadGates = new(StringComparer.OrdinalIgnoreCase);
+    // #2543: one upload at a time per file; a gate lives only while someone holds or waits for it
+    private static readonly KeyedGates UploadGates = new();
     private static readonly ConcurrentDictionary<string, byte[]> EffectPreviewCache = new(StringComparer.Ordinal);
     private static readonly ConcurrentQueue<string> EffectPreviewCacheOrder = new();
     private static readonly ConcurrentDictionary<string, object> ProjectPreviewCache = new(StringComparer.Ordinal);
@@ -38,6 +40,10 @@ public static class Routes
     private static long EffectPreviewCacheBytes;
     private static readonly string[] UploadExtensions = [".wav", ".mp3", ".flac", ".ogg", ".m4a", ".mid", ".midi", ".lyr", ".lrc", ".srt", ".txt", ".json", ".amplet", ".module", ".amplec", ".sf2", ".sf3", ".sfz", ".pdf", ".png", ".jpg", ".jpeg", ".webp"];
     /// <summary>The value of a file parameter as it is written in the song: a path with a space or another character that cannot stand bare is put in double quotes (with \" and \ escaped), so it stays one value.</summary>
+    // a baked import-amplet block gets its recipe, an unbaked one loses it (plan 4.7): only after an edit that can change the bake flag
+    private static string AfterBake(ProjectSession s, JsonElement op, string text) =>
+        Str(op, "type") is "addFlag" or "removeFlag" or "setFreeze" ? ImportAmpletRecipes.Stamp(text, s.Root, s.Spec) : text;
+
     /// <summary>One graph edit of the document route, as an edit of the text. Shared by the single edit and by the atomic list of edits.</summary>
     private static EditResult RunDocEdit(ProjectSession s, AmpleDocument parsed, JsonElement b, JsonElement op)
     {
@@ -127,32 +133,15 @@ public static class Routes
         try
         {
             await File.WriteAllBytesAsync(input, data, cancellationToken).ConfigureAwait(false);
-            // AMPLE_FFMPEG is the owner's own setting: it is used only when it is the full path of a file that exists, never as free text
-            string decoder = Environment.GetEnvironmentVariable("AMPLE_FFMPEG") is { Length: > 0 } configured && Path.IsPathFullyQualified(configured) && File.Exists(configured) ? configured : "ffmpeg";
-            ProcessStartInfo info = new(decoder) { UseShellExecute = false, RedirectStandardError = true, CreateNoWindow = true };
             // the arguments one by one, no shell and no command line text: the paths are ours (a new temp folder, a fixed file name, an allowed extension)
             string[] arguments =
             [
                 "-y", "-hide_banner", "-loglevel", "error", "-protocol_whitelist", "file", "-i", input,
                 "-vn", "-map_metadata", "-1", "-fflags", "+bitexact", "-flags:a", "+bitexact", "-c:a", "pcm_s16le", output,
             ];
-            foreach (string argument in arguments)
-            {
-                info.ArgumentList.Add(argument);
-            }
-            using Process process = new() { StartInfo = info };
-            try
-            {
-                process.Start();
-            }
-            catch (System.ComponentModel.Win32Exception)
-            {
-                throw new AmpleException("AMP5290", "Converting this file to WAV needs ffmpeg. Install ffmpeg or set AMPLE_FFMPEG to its executable path.");
-            }
-
-            _ = await process.StandardError.ReadToEndAsync(cancellationToken).ConfigureAwait(false);
-            await process.WaitForExitAsync(cancellationToken).ConfigureAwait(false);
-            if (process.ExitCode != 0 || !File.Exists(output))
+            const string Missing = "Converting this file to WAV needs ffmpeg. Install ffmpeg or set AMPLE_FFMPEG to its executable path.";
+            (int exit, _, _) = await Ffmpeg.RunAsync(Ffmpeg.Program(), arguments, Ffmpeg.Limit, "AMP5290", Missing, null, cancellationToken).ConfigureAwait(false);
+            if (exit != 0 || !File.Exists(output))
             {
                 throw new AmpleException("AMP5290", "ffmpeg could not decode this audio file.");
             }
@@ -181,39 +170,19 @@ public static class Routes
                 await wav.CopyToAsync(file, cancellationToken).ConfigureAwait(false);
             }
 
-            string encoder = Environment.GetEnvironmentVariable("AMPLE_FFMPEG") is { Length: > 0 } configured ? configured : "ffmpeg";
-            ProcessStartInfo versionInfo = new(encoder, "-version") { UseShellExecute = false, RedirectStandardOutput = true, CreateNoWindow = true };
-            using Process version = new() { StartInfo = versionInfo };
-            try
-            {
-                version.Start();
-            }
-            catch (System.ComponentModel.Win32Exception)
-            {
-                throw new AmpleException("AMP5290", "MP3 export needs ffmpeg. Install ffmpeg or set AMPLE_FFMPEG to its executable path.");
-            }
-
-            string encoderVersion = await version.StandardOutput.ReadLineAsync(cancellationToken).ConfigureAwait(false) ?? "ffmpeg";
-            await version.WaitForExitAsync(cancellationToken).ConfigureAwait(false);
-            if (version.ExitCode != 0)
+            // the same program rule, the same runner (a time limit, killed when the request ends) and the arguments one by one as the decoder (#2542)
+            string encoder = Ffmpeg.Program();
+            const string Missing = "MP3 export needs ffmpeg. Install ffmpeg or set AMPLE_FFMPEG to its executable path.";
+            (int versionExit, string versionText, _) = await Ffmpeg.RunAsync(encoder, ["-version"], Ffmpeg.Limit, "AMP5290", Missing, null, cancellationToken).ConfigureAwait(false);
+            if (versionExit != 0)
             {
                 throw new AmpleException("AMP5290", "ffmpeg could not report its version for MP3 export.");
             }
 
-            ProcessStartInfo info = new(encoder, $"-y -hide_banner -loglevel error -i \"{input}\" -codec:a libmp3lame \"{output}\"") { UseShellExecute = false, RedirectStandardError = true, CreateNoWindow = true };
-            using Process process = new() { StartInfo = info };
-            try
-            {
-                process.Start();
-            }
-            catch (System.ComponentModel.Win32Exception)
-            {
-                throw new AmpleException("AMP5290", "MP3 export needs ffmpeg. Install ffmpeg or set AMPLE_FFMPEG to its executable path.");
-            }
-
-            string error = await process.StandardError.ReadToEndAsync(cancellationToken).ConfigureAwait(false);
-            await process.WaitForExitAsync(cancellationToken).ConfigureAwait(false);
-            if (process.ExitCode != 0 || !File.Exists(output))
+            string encoderVersion = versionText.Split('\n', 2)[0].TrimEnd('\r') is { Length: > 0 } first ? first : "ffmpeg";
+            string[] arguments = ["-y", "-hide_banner", "-loglevel", "error", "-protocol_whitelist", "file", "-i", input, "-codec:a", "libmp3lame", output];
+            (int exit, _, string error) = await Ffmpeg.RunAsync(encoder, arguments, Ffmpeg.Limit, "AMP5290", Missing, null, cancellationToken).ConfigureAwait(false);
+            if (exit != 0 || !File.Exists(output))
             {
                 throw new AmpleException("AMP5290", "ffmpeg could not encode this WAV as MP3" + (string.IsNullOrWhiteSpace(error) ? "." : ". Check the installed encoder."));
             }
@@ -288,7 +257,18 @@ public static class Routes
     private static async Task<JsonElement> Body(HttpContext c) => await c.Request.ReadFromJsonAsync<JsonElement>(c.RequestAborted);
 
     private static readonly JsonSerializerOptions Web = new(JsonSerializerDefaults.Web) { Converters = { new System.Text.Json.Serialization.JsonStringEnumConverter(JsonNamingPolicy.CamelCase), new UInt64AsStringConverter() } };
+    // #2543: the peaks of a take per number of points; a key may be any take and any of 3,985 point counts, so the cache is emptied when it reaches its cap
     private static readonly System.Collections.Concurrent.ConcurrentDictionary<string, object> PeakCache = new();
+
+    internal const int PeakCacheCap = 512;
+
+    internal static int PeakCacheCount => PeakCache.Count;
+
+    internal static object CachedPeaks(string key, Func<string, object> make)
+    {
+        if (PeakCache.Count >= PeakCacheCap && !PeakCache.ContainsKey(key)) PeakCache.Clear();
+        return PeakCache.GetOrAdd(key, make);
+    }
 
     private static IResult Ok(object value) => Results.Json(value, Web);
 
@@ -472,9 +452,7 @@ public static class Routes
         try
         {
             Directory.CreateDirectory(Path.GetDirectoryName(file)!);
-            string temp = file + "." + Environment.ProcessId + ".tmp";
-            File.WriteAllText(temp, JsonSerializer.Serialize(peaks));
-            File.Move(temp, file, true);
+            Ample.Audio.IO.AtomicFile.ReplaceText(file, JsonSerializer.Serialize(peaks));
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
@@ -669,6 +647,7 @@ public static class Routes
                 // the browser reads a block with sections as the current version and plays it with the 2.0 twins (graph.js hasSections, blockVersion)
                 sections = b.Sections.Select(x => new { x.Kind, x.Label, x.Path }),
                 b.AmpleVersion,   // a block written in a module or component file: that file's version
+                saturationModel = DistortionVersions.ModelOf(b),   // the 2 -> 3 step leaves a distortion with a model as it is (ample-steps.mjs)
                 controlRefs = b.ControlRefs.Select(c => new { c.Block, c.Output, c.Parameter }),
                 layout = parsed.Layout.TryGetValue(b.Name, out (int X, int Y) pos) ? new { x = pos.X, y = pos.Y } : null,
             }),
@@ -1101,8 +1080,7 @@ public static class Routes
             if (ProjectPath.IsPrivate(relative, anyDepth: true)) throw new AmpleException("AMP5285", "Files cannot be uploaded into the private project folder.");
             if (HasProjectLink(s.Fs, s.Root, relative)) throw new AmpleException("AMP5243", "Project files inside links cannot be changed.");
             string parent = Path.GetDirectoryName(full)!;
-            SemaphoreSlim gate = UploadGates.GetOrAdd(full, _ => new SemaphoreSlim(1, 1));
-            await gate.WaitAsync(c.RequestAborted).ConfigureAwait(false);
+            KeyedGates.Held gate = await UploadGates.EnterAsync(full, c.RequestAborted).ConfigureAwait(false);
             try
             {
                 string? existing = s.Fs.DirectoryExists(parent) ? s.Fs.GetFiles(parent).FirstOrDefault(path => string.Equals(Path.GetFileName(path), name, StringComparison.OrdinalIgnoreCase)) : null;
@@ -1148,7 +1126,7 @@ public static class Routes
                 events!.Publish("files.changed", new { paths = converted is null ? new[] { relative } : new[] { relative, converted } });
                 return Ok(new { path = relative, sizeBytes = bytes.Length, sha256 = Convert.ToHexStringLower(System.Security.Cryptography.SHA256.HashData(bytes)), converted, convertError });
             }
-            finally { gate.Release(); }
+            finally { gate.Dispose(); }
         });
         add("DELETE", "/api/project/file", "project", "Deletes one project file through the command bus with a recoverable pre-image.", true, s is null ? null : async (HttpContext c) =>
         {
@@ -2000,13 +1978,7 @@ public static class Routes
             EditResult variantEdit = Edits.SetParameter(nextParsed, blockName, "variant-file", outputPath);
             if (!variantEdit.Ok) throw new AmpleException("AMP5504", "The MIDI block cannot retain its exported variant path.");
             string nextText = Edits.Apply(nextDocument.Text, variantEdit.Edits);
-            lock (document)
-            {
-                Check(document, body);
-                document.Text = nextText;
-                document.Version++;
-            }
-            events!.Publish("doc.changed", new { document.Path, document.Version });
+            ChangeDoc(document, body, versionRequired: true, basis: null, _ => nextText, events);
             return Ok(new { midi = DocView(document, s.Parse(document), s), path = outputPath, warnings = export.Warnings });
         });
         add("POST", "/api/midi/module-download", "documents", "Exports edited notes from a generated MIDI module and merges them with retained source events.", false, s is null ? null : async (HttpContext c) =>
@@ -2092,7 +2064,7 @@ public static class Routes
         });
         add("POST", "/api/projects/open", "projects", "Opens another project in a server of its own and returns its address (this server keeps its project).", true, s is null ? null : async (HttpContext c) =>
         {
-            string folder = Path.GetFullPath(Str(await Body(c), "folder"));
+            string folder = ServerPaths.Folder(Str(await Body(c), "folder"), "project folder");   // finding 124: one rule for a folder a request names
             if (string.Equals(folder, Path.GetFullPath(s.Root), StringComparison.OrdinalIgnoreCase))
             {
                 throw new AmpleException("AMP5285", "That project is the one open here.");
@@ -2135,7 +2107,7 @@ public static class Routes
             FirstRunSettings first = (await ReadManifest(s, c.RequestAborted)).Settings.FirstRun;
             return Ok(new { pending = first.Pending, origin = first.Origin, wizardVersion = FirstRunSettings.WizardVersion, doneVersion = first.DoneVersion, doneAt = first.DoneAt });
         });
-        add("POST", "/api/project/first-run/complete", "project", "Marks the first-time setup wizard as walked through (the same again does nothing more) and says what the studio opens: the demo song of a new project (play: true), otherwise the song that was open (play: false).", false, s is null ? null : async (HttpContext c) =>
+        add("POST", "/api/project/first-run/complete", "project", "Marks the first-time setup wizard as walked through (the same again does nothing more) and says what the studio opens: the demo song of a new project (play: true), otherwise the song that was open (play: false).", true, s is null ? null : async (HttpContext c) =>
         {
             ProjectManifest m = await ReadManifest(s, c.RequestAborted);
             FirstRunSettings first = m.Settings.FirstRun;
@@ -2282,7 +2254,9 @@ public static class Routes
         add("POST", "/api/backup/verify", "backup", "Rehashes a backup (default: the latest in the remembered target).", true, s is null ? null : async (HttpContext c) =>
         {
             JsonElement b = Obj(await Body(c));
-            string target = Opt(b, "target") ?? Ample.Storage.Backup.BackupPolicy.Read(s.Root, s.Clock)?.Target ?? throw new AmpleException("AMP5285", "Say where the backups are (target).");
+            string given = Opt(b, "target") ?? Ample.Storage.Backup.BackupPolicy.Read(s.Root, s.Clock)?.Target
+                ?? throw new AmpleException("AMP5285", "Say where the backups are (target).");
+            string target = ServerPaths.Folder(given, "backup target");
             return Ok(new Ample.Storage.Backup.BackupStore(target, s.Clock).Verify(Opt(b, "id") ?? "latest", c.RequestAborted));
         });
         add("POST", "/api/backup/policy", "backup", "Chooses the target and whether a backup is made before every dangerous act (takes effect the next time the server starts).", true, s is null ? null : async (HttpContext c) =>
@@ -2295,6 +2269,7 @@ public static class Routes
         add("POST", "/api/export", "backup", "Writes the project into an archive file (no secrets, a consistent copy of the database).", true, s is null ? null : async (HttpContext c) =>
         {
             JsonElement b = await Body(c);
+            string file = ServerPaths.File(Str(b, "file"), "export file");   // finding 124: before anything is written
             try
             {
                 Ample.Engine.Credits.CreditsService.Refresh(s.Root, s.Manifest.Name, s.Spec, s.Clock, s.Library);
@@ -2304,7 +2279,8 @@ public static class Routes
                 // The export goes on without a fresh credit sheet.
             }
 
-            Ample.Storage.Backup.BackupManifest m = Ample.Storage.Backup.Archive.Export(s.Root, s.Manifest.Id, s.Manifest.Name, Path.GetFullPath(Str(b, "file")), !(b.TryGetProperty("includeTakes", out JsonElement t) && t.ValueKind == JsonValueKind.False), s.Clock);
+            bool includeTakes = !(b.TryGetProperty("includeTakes", out JsonElement t) && t.ValueKind == JsonValueKind.False);
+            Ample.Storage.Backup.BackupManifest m = Ample.Storage.Backup.Archive.Export(s.Root, s.Manifest.Id, s.Manifest.Name, file, includeTakes, s.Clock);
             return Ok(new { file = Str(b, "file"), files = m.Entries.Count, bytes = m.Entries.Sum(e => e.Size) });
         });
         add("GET", "/api/library", "library", "The user's library: linked folders with their live state, the assets (up to 5000) and groups of duplicates.", false, s is null ? null : () => Ok(LibraryView(s)));
@@ -2418,13 +2394,8 @@ public static class Routes
             if (!result.Ok) throw new AmpleException("AMP5286", result.Error!);
             foreach (Ample.Engine.Library.BundleFileWrite file in placement.Files) await s.Bus.ExecuteAsync(new ImportFileCommand(file.Path, file.Data), c.RequestAborted).ConfigureAwait(false);
             if (placement.Files.Count > 0) events!.Publish("files.changed", new { paths = placement.Files.Select(f => f.Path).ToArray() });
-            lock (d)
-            {
-                d.Text = Edits.Apply(d.Text, result.Edits);
-                d.Version++;
-            }
-
-            events!.Publish("doc.changed", new { d.Path, d.Version });
+            // the edits were made for the parsed text: refused when the song changed meanwhile (#2533)
+            ChangeDoc(d, b, versionRequired: false, basis: parsed.Text, text => Edits.Apply(text, result.Edits), events);
             // the saved audio becomes the take of each block that still is what was saved
             List<string> adopted = [];
             AmpleDocument after = s.ParseExpanded(d);
@@ -2751,26 +2722,8 @@ public static class Routes
             Check(state.Document, b);
             AmpleDocument parsed = s.Parse(state.Document);
             JsonElement op = b.GetProperty("op");
-            EditResult result = Str(op, "type") switch
-            {
-                "addBlock" => Edits.AddBlock(parsed, s.Spec, Str(op, "blockType"), Str(op, "name"), Opt(op, "version")),
-                "removeBlock" => Edits.RemoveBlock(parsed, Str(op, "block")),
-                "connect" => Edits.Connect(parsed, s.Spec, Str(op, "from"), Str(op, "output"), Str(op, "to"), Str(op, "input")),
-                "disconnect" => Edits.Disconnect(parsed, Str(op, "to"), Str(op, "input")),
-                "setConnectionDisabled" => Edits.SetConnectionDisabled(parsed, Str(op, "to"), Str(op, "input"), op.GetProperty("disabled").GetBoolean()),
-                "rename" => Edits.RenameBlock(parsed, Str(op, "block"), Str(op, "newName")),
-                "setParameter" => Edits.SetParameter(parsed, Str(op, "block"), Str(op, "name"), FileParameterValue(s, parsed, Str(op, "block"), Str(op, "name"), Str(op, "value"))),
-                "bakeCallSite" => Edits.BakeCallSite(parsed, op.GetProperty("line").GetInt32(), op.GetProperty("col").GetInt32(), s.LastBuildAt.TryGetValue(Str(b, "path"), out DateTime callAt) ? callAt : parsed.ParsedAt),
-                "bakeDynamicHelpers" => Edits.BakeDynamicHelpers(parsed, s.LastBuildAt.TryGetValue(Str(b, "path"), out DateTime builtAt) ? builtAt : parsed.ParsedAt, op.TryGetProperty("block", out JsonElement bakeBlock) && bakeBlock.ValueKind == JsonValueKind.String ? bakeBlock.GetString() : null),
-                "setPropertyValue" => Edits.SetPropertyValue(parsed, Str(op, "block"), Str(op, "name"), op.TryGetProperty("value", out JsonElement pv) && pv.ValueKind == JsonValueKind.String ? pv.GetString()! : string.Empty, Str(op, "mode")),
-                "removeParameter" => Edits.RemoveParameter(parsed, Str(op, "block"), Str(op, "name")),
-                "addFlag" => Edits.AddFlag(parsed, Str(op, "block"), Str(op, "flag")),
-                "removeFlag" => Edits.RemoveFlag(parsed, Str(op, "block"), Str(op, "flag")),
-                "setFreeze" => Edits.SetFreeze(parsed, Str(op, "block"), Str(op, "level")),
-                "setLayout" => Edits.SetLayout(parsed, Str(op, "block"), op.GetProperty("x").GetInt32(), op.GetProperty("y").GetInt32()),
-                "setParts" => Edits.SetParts(parsed, Str(op, "block"), op.GetProperty("parts").EnumerateArray().Select(p => new Part(p.GetProperty("at").GetInt32(), p.GetProperty("length").GetInt32(), p.TryGetProperty("name", out JsonElement pn) ? pn.GetString() ?? string.Empty : string.Empty)).ToArray()),
-                _ => new EditResult([], "Unknown module edit type."),
-            };
+            // the same dispatcher as a song edit (#2540): a hand copy here drifted and refused copyBlock, insertEffect, bypassEffect and the settings
+            EditResult result = RunDocEdit(s, parsed, b, op);
             if (!result.Ok) throw new AmpleException("AMP5286", result.Error!);
             lock (state)
             {
@@ -2793,15 +2746,8 @@ public static class Routes
         {
             JsonElement b = await Body(c);
             DocSession d = await s.DocAsync(Str(b, "path"), c.RequestAborted);
-            Check(d, b);
-            lock (d)
-            {
-                Check(d, b);
-                d.Text = Str(b, "text");
-                d.Version++;
-            }
-
-            events!.Publish("doc.changed", new { d.Path, d.Version });
+            string text = Str(b, "text");
+            ChangeDoc(d, b, versionRequired: true, basis: null, _ => text, events);
             return Ok(DocView(d, s.Parse(d), s));
         });
         add("POST", "/api/doc/edit", "documents", "Applies a graph edit (set parameter, add or remove block, connect, disconnect, rename, flag) as a text edit.", true, s is null ? null : async (HttpContext c) =>
@@ -2817,19 +2763,7 @@ public static class Routes
                 throw new AmpleException("AMP5286", result.Error!);
             }
 
-            lock (d)
-            {
-                Check(d, b);
-                if (!string.Equals(d.Text, parsed.Text, StringComparison.Ordinal))
-                {
-                    throw new AmpleException("AMP5280", "The document changed while the edit was prepared; try again.");
-                }
-
-                d.Text = Edits.Apply(d.Text, result.Edits);
-                d.Version++;
-            }
-
-            events!.Publish("doc.changed", new { d.Path, d.Version });
+            ChangeDoc(d, b, versionRequired: true, basis: parsed.Text, text => AfterBake(s, op, Edits.Apply(text, result.Edits)), events);
             return Ok(DocView(d, s.Parse(d), s));
         });
         add("POST", "/api/doc/edits", "documents", "Applies a list of graph edits to one version of the text, all of them or none: when one is refused nothing changes. One version step.", true, s is null ? null : async (HttpContext c) =>
@@ -2849,7 +2783,7 @@ public static class Routes
                     throw new AmpleException("AMP5286", $"Edit {index} of the list was refused, so nothing changed: {result.Error}");
                 }
 
-                text = Edits.Apply(text, result.Edits);
+                text = AfterBake(s, op, Edits.Apply(text, result.Edits));
             }
 
             lock (d)
@@ -2878,19 +2812,7 @@ public static class Routes
                 throw new AmpleException("AMP5286", result.Error!);
             }
 
-            lock (d)
-            {
-                Check(d, b);
-                if (!string.Equals(d.Text, parsed.Text, StringComparison.Ordinal))
-                {
-                    throw new AmpleException("AMP5280", "The document changed while the edit was prepared; try again.");
-                }
-
-                d.Text = Edits.Apply(d.Text, result.Edits);
-                d.Version++;
-            }
-
-            events!.Publish("doc.changed", new { d.Path, d.Version });
+            ChangeDoc(d, b, versionRequired: true, basis: parsed.Text, text => Edits.Apply(text, result.Edits), events);
             return Ok(DocView(d, s.Parse(d), s));
         });
         add("POST", "/api/doc/save", "documents", "Writes the working copy to the file through the command bus (AMPLE Redux keeps the old text).", true, s is null ? null : async (HttpContext c) =>
@@ -3318,16 +3240,17 @@ public static class Routes
             DocSession d = await s.DocAsync(Str(b, "path"), c.RequestAborted);
             string kind = Str(b, "kind");
             if (kind is not ("bake" or "as-is" or "none")) throw new AmpleException("AMP5285", "The kind must be bake, as-is or none.");
-            string text = TxMarks.With(d.Text, Str(b, "block"), kind);
-            d.Text = text;
-            d.Version++;
+            string block = Str(b, "block");
+            // the mark is put into the text that is there under the lock, for the version the caller saw (#2533)
+            ChangeDoc(d, b, versionRequired: true, basis: null, text => TxMarks.With(text, block, kind), events);
             return Ok(DocView(d, s.Parse(d), s));
         });
         add("POST", "/api/doc/revert", "documents", "Throws the changes of the working copy away: the song goes back to the text of the saved file.", true, s is null ? null : async (HttpContext c) =>
         {
             JsonElement b = await Body(c);
             DocSession d = await s.DocAsync(Str(b, "path"), c.RequestAborted);
-            d.Text = d.Saved;
+            // a new version, so a tab that still holds the thrown-away text cannot write it back (#2533)
+            ChangeDoc(d, b, versionRequired: false, basis: null, _ => d.Saved, events);
             return Ok(DocView(d, s.Parse(d), s));
         });
         add("POST", "/api/doc/save-as", "documents", "Writes the working copy of a song to a new song file of the project (an existing name is refused); the open song stays as it is.", true, s is null ? null : async (HttpContext c) =>
@@ -3555,7 +3478,7 @@ public static class Routes
             return Ok(StorageApi.StartMove(s, Opt(b, "path"), (name, data) => events!.Publish(name, data)));
         });
         add("GET", "/api/storage/status", "storage", "The state and progress of the clean-up.", false, s is null ? null : () => Ok(StorageApi.Status(s)));
-        add("POST", "/api/storage/cancel", "storage", "Stops a running clean-up between items.", false, s is null ? null : () => Ok(StorageApi.Cancel(s)));
+        add("POST", "/api/storage/cancel", "storage", "Stops a running clean-up between items.", true, s is null ? null : () => Ok(StorageApi.Cancel(s)));
         add("POST", "/api/storage/settings", "storage", "Changes the storage options of the project (soft limit, how many older takes stay, keep window, archive folder, intermediates).", true, s is null ? null : async (HttpContext c) =>
         {
             JsonElement b = await Body(c);
@@ -3653,18 +3576,8 @@ public static class Routes
                 throw new AmpleException("AMP5286", failure ?? "The fix could not be put into the song.");
             }
 
-            lock (d)
-            {
-                if (!string.Equals(d.Text, text, StringComparison.Ordinal))
-                {
-                    throw new AmpleException("AMP5280", "The document changed while the fix was prepared; try again.");
-                }
-
-                d.Text = next;
-                d.Version++;
-            }
-
-            events!.Publish("doc.changed", new { d.Path, d.Version });
+            string fixedText = next;
+            ChangeDoc(d, b, versionRequired: false, basis: text, _ => fixedText, events);
             return Ok(DocView(d, s.Parse(d), s));
         });
         add("GET", "/api/takes", "takes", "Lists takes, newest first (optionally of one block).", false, s is null ? null : () => Ok(s.Bank.ListTakes().Select(t => new { t.TakeId, t.PlanId, t.Created, t.Tombstoned, t.TombstoneReason, data = t.Data })));
@@ -3780,7 +3693,7 @@ public static class Routes
             string role = c.Request.Query["role"].ToString();
             string audio = (role.Length > 0 ? r.Take.Data.FirstOrDefault(d => d.Role == role)?.DataId ?? throw new AmpleException("AMP5243", $"This take has no output named \"{role}\".") : AudioDataId(s, r.Take)) ?? throw new AmpleException("AMP5243", "This take has no audio.");
             int points = int.TryParse(c.Request.Query["points"], System.Globalization.NumberStyles.None, System.Globalization.CultureInfo.InvariantCulture, out int p) ? Math.Clamp(p, 16, 4000) : 800;
-            object peaks = PeakCache.GetOrAdd($"{audio}:{points}", _ => PeaksFromDiskOrCompute(s, audio, points));
+            object peaks = CachedPeaks($"{audio}:{points}", _ => PeaksFromDiskOrCompute(s, audio, points));
             return Ok(new { take = r.Take.TakeId, dataId = audio, peaks });
         });
         add("GET", "/api/takes/{id}/control", "takes", "The curve of a control take (a follow, curve or map block), cut down to at most points values for drawing a lane: the first bar it belongs to, its unit and the values (a general control from 0 to 1000, a typed one in its unit times 1000). role=<output name> picks one output (level or gate).", false, s is null ? null : (string id, HttpContext c) =>
@@ -3986,20 +3899,23 @@ public static class Routes
         });
         add("POST", "/api/acts/replace-take", "acts", "Dry run of replacing the selected take with a regenerated one.", false, s is null ? null : async (HttpContext c) =>
         {
-            ControlService k = await ControlFor(s, c, Opt(await Body(c), "path"));
-            ReplaceTakeAct act = new(k, Str(await Body(c), "id"));
+            JsonElement b = await Body(c);   // read once: a second read finds an empty stream (#2534)
+            ControlService k = await ControlFor(s, c, Opt(b, "path"));
+            ReplaceTakeAct act = new(k, Str(b, "id"));
             return await DryRun(s, c, act.Title, act.Acceptance, act.DryRunAsync, (typed, why) => act.ExecuteAsync(s.Journal, s.Context, "ui", typed, why).AsTask());
         });
         add("POST", "/api/acts/prune-backups", "acts", "Dry run of pruning old backups (the last good one stays); returns a token and what to type.", false, s is null ? null : async (HttpContext c) =>
         {
             JsonElement b = await Body(c);
-            Ample.Storage.Backup.PruneBackupsAct act = new(new Ample.Storage.Backup.BackupStore(Str(b, "target"), s.Clock), new Ample.Storage.Backup.PruneRules(b.TryGetProperty("keepLast", out JsonElement k) ? k.GetInt32() : 5, b.TryGetProperty("keepDaily", out JsonElement d) ? d.GetInt32() : 0));
+            Ample.Storage.Backup.BackupStore store = new(ServerPaths.Folder(Str(b, "target"), "backup target"), s.Clock);
+            int keepLast = b.TryGetProperty("keepLast", out JsonElement k) ? k.GetInt32() : 5, keepDaily = b.TryGetProperty("keepDaily", out JsonElement d) ? d.GetInt32() : 0;
+            Ample.Storage.Backup.PruneBackupsAct act = new(store, new Ample.Storage.Backup.PruneRules(keepLast, keepDaily));
             return await DryRun(s, c, act.Title, act.Acceptance, act.DryRunAsync, (typed, why) => act.RunAsync(s.Journal, s.Context, "ui", typed, why).AsTask());
         });
         add("POST", "/api/acts/restore-in-place", "acts", "Dry run of restoring a backup into this project; returns a token and what to type.", false, s is null ? null : async (HttpContext c) =>
         {
             JsonElement b = await Body(c);
-            Ample.Storage.Backup.RestoreInPlaceAct act = new(new Ample.Storage.Backup.BackupStore(Str(b, "target"), s.Clock), Str(b, "id"), s.Root);
+            Ample.Storage.Backup.RestoreInPlaceAct act = new(new Ample.Storage.Backup.BackupStore(ServerPaths.Folder(Str(b, "target"), "backup target"), s.Clock), Str(b, "id"), s.Root);
             return await DryRun(s, c, act.Title, act.Acceptance, act.DryRunAsync, (typed, why) => act.RunAsync(s.Journal, s.Context, "ui", typed, why).AsTask());
         });
         add("POST", "/api/acts/unlink-mount", "acts", "Dry run of unlinking a folder from the library (no file is touched); returns a token and what to type.", false, s is null ? null : async (HttpContext c) =>
@@ -4091,6 +4007,33 @@ public static class Routes
         {
             target.Parameters.Add(new Parameter(name, value, -1));
         }
+    }
+
+    /// <summary>
+    /// The one way a route changes the working copy of a song (#2533): the version the change was made for is checked (always when
+    /// <paramref name="versionRequired"/>, else when the request names one), before and again under the lock of the document; when the change was computed
+    /// from a text (<paramref name="basis"/>), that text must still be the working copy; then the new text, the next version, and doc.changed for the other tabs.
+    /// </summary>
+    /// <returns>The new version.</returns>
+    internal static int ChangeDoc(DocSession d, JsonElement body, bool versionRequired, string? basis, Func<string, string> next, EventBus? events)
+    {
+        bool check = versionRequired || (body.ValueKind == JsonValueKind.Object && body.TryGetProperty("baseVersion", out _));
+        if (check) Check(d, body);
+        int version;
+        lock (d)
+        {
+            if (check) Check(d, body);
+            if (basis is not null && !string.Equals(d.Text, basis, StringComparison.Ordinal))
+            {
+                throw new AmpleException("AMP5280", "The document changed while the change was prepared; try again.");
+            }
+
+            d.Text = next(d.Text);
+            version = ++d.Version;
+        }
+
+        events?.Publish("doc.changed", new { d.Path, Version = version });
+        return version;
     }
 
     private static void Check(DocSession d, JsonElement body)

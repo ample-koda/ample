@@ -9,11 +9,12 @@ public static class FuseParameters
     /// <param name="block">The block.</param>
     /// <param name="spec">The templates.</param>
     /// <param name="draft">A parameter and the value to read for it instead, or null.</param>
+    /// <param name="songVersion">The version of the song (AmpleVersions.Of(doc)).</param>
     /// <returns>The reader.</returns>
-    public static Func<string, string> Of(BlockNode block, SpecData spec, IReadOnlyList<(string Name, string Value)> drafts)
+    public static Func<string, string> Of(BlockNode block, SpecData spec, IReadOnlyList<(string Name, string Value)> drafts, int songVersion = AmpleVersions.Current)
     {
         ArgumentNullException.ThrowIfNull(drafts);
-        Func<string, string> own = Of(block, spec);
+        Func<string, string> own = Of(block, spec, songVersion: songVersion);
         return name =>
         {
             foreach ((string n, string v) in drafts)
@@ -29,8 +30,9 @@ public static class FuseParameters
     /// <param name="block">The block.</param>
     /// <param name="spec">The templates.</param>
     /// <param name="draft">One value being tried, or null.</param>
+    /// <param name="songVersion">The version of the song (AmpleVersions.Of(doc): the current one for a stepped song, as the Studio plays it).</param>
     /// <returns>The reader.</returns>
-    public static Func<string, string> Of(BlockNode block, SpecData spec, (string Name, string Value)? draft = null)
+    public static Func<string, string> Of(BlockNode block, SpecData spec, (string Name, string Value)? draft = null, int songVersion = AmpleVersions.Current)
     {
         ArgumentNullException.ThrowIfNull(block);
         ArgumentNullException.ThrowIfNull(spec);
@@ -40,6 +42,8 @@ public static class FuseParameters
             if (draft is { } d && d.Name == name) return d.Value;
             if (name == "envelope" && block.Type is "compressor" or "gate" or "deesser") return Envelopes.Of(block);   // also a pin
             if (name == "rounding" && block.Type is "eq" or "filter" or "reverb") return Rounding.Of(block);   // also a pin
+            // a distortion's oversample: the block's word, else its block's version (a component file's own), never the template's word
+            if (name == "oversample" && block.Type == "distortion") return DistortionVersions.OversampleOf(block, songVersion);
             string? own = block.Parameters.FirstOrDefault(p => p.Name == name)?.Value.Trim().Trim('"');
             return own is { Length: > 0 } ? own : template?.Parameters.GetValueOrDefault(name) ?? string.Empty;
         };

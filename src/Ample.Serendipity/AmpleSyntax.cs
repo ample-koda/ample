@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using Ample.Language;
 
 namespace Ample.Serendipity;
 
@@ -15,6 +16,16 @@ internal enum AmpleTokenKind
     Brace,
     Arrow,
     Word,
+    /// <summary>A built-in function or method of the note catalogue (bars, transpose, Note).</summary>
+    Function,
+    /// <summary>A call of a name the catalogue does not know: a helper of the song.</summary>
+    UserFunction,
+    /// <summary>The name after a dot (block.port, x.notes).</summary>
+    Property,
+    /// <summary>A plain name inside an expression (a variable, a clip or let name).</summary>
+    Variable,
+    /// <summary>The pipe and range operators: |>, .., ..=.</summary>
+    Operator,
 }
 
 /// <summary>One coloured piece of a line: start and length are UTF-16 indexes into the line text.</summary>
@@ -37,6 +48,29 @@ internal static class AmpleSyntax
         "st", "oct", "cents", "beat", "beats", "bar", "bars", "ms", "dB", "Hz", "kHz", "s",
     };
 
+    /// <summary>Words of the language that look like a call but are statements (if, for, return ...).</summary>
+    private static readonly HashSet<string> StatementWords = new(StringComparer.Ordinal);
+
+    /// <summary>The functions and methods of the language: the operators and built-in functions of spec/note-ops.json (one source with the web editor).</summary>
+    private static readonly HashSet<string> FunctionNames = BuildFunctionNames();
+
+    private static HashSet<string> BuildFunctionNames()
+    {
+        HashSet<string> names = new(NoteCatalog.Signatures.Keys, StringComparer.Ordinal);
+        names.UnionWith(NoteCatalog.CurveFunctions);
+        names.UnionWith(NoteCatalog.FadeFunctions);
+        foreach (var b in NoteCatalog.Builtins.Values)
+        {
+            if (b.Kind is "function" or "method") names.Add(b.Id);
+            else if (b.Kind == "keyword") StatementWords.Add(b.Id);
+        }
+
+        return names;
+    }
+
+    /// <summary>Whether the catalogue knows this name as a function or method (the test of the coverage of the classifier reads it).</summary>
+    internal static bool IsBuiltinFunction(string name) => FunctionNames.Contains(name);
+
     // Longest first, so "beats" wins over "beat" and "ms" over "s".
     private static readonly string[] Units = { "cents", "beats", "bars", "beat", "bar", "oct", "kHz", "dB", "Hz", "ms", "st", "s" };
 
@@ -44,8 +78,17 @@ internal static class AmpleSyntax
     /// <param name="text">The line without its line break.</param>
     /// <param name="inComment">Whether the line starts inside a block comment.</param>
     /// <param name="tokens">Cleared and filled with the tokens, in order.</param>
-    public static bool TokenizeLine(string text, bool inComment, List<AmpleToken> tokens)
+    public static bool TokenizeLine(string text, bool inComment, List<AmpleToken> tokens) => TokenizeLine(text, inComment, tokens, 0, out _);
+
+    /// <summary>Splits one line into tokens, knowing how many parentheses of a call on the lines above are still open. Returns whether a block comment is still open at the end of the line.</summary>
+    /// <param name="text">The line without its line break.</param>
+    /// <param name="inComment">Whether the line starts inside a block comment.</param>
+    /// <param name="tokens">Cleared and filled with the tokens, in order.</param>
+    /// <param name="startDepth">The parentheses open at the start of the line.</param>
+    /// <param name="endDepth">The parentheses open at the end of the line (0 again at a line that starts at column 0).</param>
+    public static bool TokenizeLine(string text, bool inComment, List<AmpleToken> tokens, int startDepth, out int endDepth)
     {
+        endDepth = 0;
         tokens.Clear();
         int n = text.Length;
         int i = 0;
@@ -55,7 +98,7 @@ internal static class AmpleSyntax
             if (close < 0)
             {
                 if (n > 0) tokens.Add(new AmpleToken(0, n, AmpleTokenKind.Comment));
-                return true;
+                endDepth = startDepth; return true;
             }
 
             tokens.Add(new AmpleToken(0, close + 2, AmpleTokenKind.Comment));
@@ -65,6 +108,11 @@ internal static class AmpleSyntax
         int indent = 0;
         while (indent < n && (text[indent] == ' ' || text[indent] == '\t')) indent++;
 
+        // a pipeline or a call in the code of this line (not in a string or comment): names are split at the dot and classified by what follows them
+        if (indent == 0) startDepth = 0;   // a line at column 0 is no continuation: a stray ( cannot colour the rest of the song
+        bool expr = startDepth > 0 || HasExpression(text, i);
+        int depth = startDepth;
+        bool afterDot = false;
         bool first = true;
         bool afterNumber = false;
         while (i < n)
@@ -82,13 +130,13 @@ internal static class AmpleSyntax
             if (c == '#' && (i == 0 || char.IsWhiteSpace(prev)))
             {
                 tokens.Add(new AmpleToken(i, n - i, AmpleTokenKind.Comment));
-                return false;
+                endDepth = depth; return false;
             }
 
             if (c == '/' && next == '/')
             {
                 tokens.Add(new AmpleToken(i, n - i, AmpleTokenKind.Comment));
-                return false;
+                endDepth = depth; return false;
             }
 
             if (c == '/' && next == '*' && !char.IsLetterOrDigit(prev))
@@ -97,7 +145,7 @@ internal static class AmpleSyntax
                 if (close < 0)
                 {
                     tokens.Add(new AmpleToken(i, n - i, AmpleTokenKind.Comment));
-                    return true;
+                    endDepth = depth; return true;
                 }
 
                 tokens.Add(new AmpleToken(i, close + 2 - i, AmpleTokenKind.Comment));
@@ -122,6 +170,36 @@ internal static class AmpleSyntax
                 continue;
             }
 
+            if (c == '|' && next == '>')
+            {
+                expr = true;
+                tokens.Add(new AmpleToken(i, 2, AmpleTokenKind.Operator));
+                i += 2;
+                first = false;
+                afterNumber = false;
+                continue;
+            }
+
+            if (expr && c == '.' && next == '.')
+            {
+                int len = i + 2 < n && text[i + 2] == '=' ? 3 : 2;
+                tokens.Add(new AmpleToken(i, len, AmpleTokenKind.Operator));
+                i += len;
+                first = false;
+                afterNumber = false;
+                continue;
+            }
+
+            if (expr && c == '.' && IsWordChar(next) && (IsWordChar(prev) || prev == ')'))
+            {
+                afterDot = true;
+                i++;
+                continue;
+            }
+
+            if (c == '(') depth++;
+            else if (c == ')' && depth > 0) depth--;
+
             if (c == '-' && next == '>')
             {
                 tokens.Add(new AmpleToken(i, 2, AmpleTokenKind.Arrow));
@@ -143,7 +221,7 @@ internal static class AmpleSyntax
             if (char.IsDigit(c) || ((c == '-' || c == '+' || c == '.') && char.IsDigit(next) && !IsWordChar(prev)))
             {
                 int j = i + 1;
-                while (j < n && (char.IsDigit(text[j]) || text[j] == '.' || text[j] == ':')) j++;
+                while (j < n && (char.IsDigit(text[j]) || (text[j] == '.' && !(expr && j + 1 < n && text[j + 1] == '.')) || text[j] == ':')) j++;
                 j += UnitLength(text, j);
                 tokens.Add(new AmpleToken(i, j - i, AmpleTokenKind.Number));
                 i = j;
@@ -162,7 +240,7 @@ internal static class AmpleSyntax
                     {
                         j++;
                     }
-                    else if ((d == '-' || d == '.') && j + 1 < n && IsWordChar(text[j + 1]))
+                    else if ((d == '-' || (d == '.' && !expr)) && j + 1 < n && IsWordChar(text[j + 1]))
                     {
                         j += 2;
                     }
@@ -174,7 +252,31 @@ internal static class AmpleSyntax
 
                 string word = text.Substring(i, j - i);
                 AmpleTokenKind kind;
-                if (Keywords.Contains(word))
+                int after = j;
+                while (after < n && (text[after] == ' ' || text[after] == '	')) after++;
+                bool call = after < n && text[after] == '(';
+                if (call) expr = true;
+                bool named = expr && depth > 0 && after < n && text[after] == '=' && (after + 1 >= n || text[after + 1] != '=');
+                bool member = afterDot;
+                afterDot = false;
+                if (member)
+                {
+                    kind = call ? (FunctionNames.Contains(word) ? AmpleTokenKind.Function : AmpleTokenKind.UserFunction) : AmpleTokenKind.Property;
+                }
+                else if (named)
+                {
+                    kind = AmpleTokenKind.Parameter;
+                }
+                else if (expr && StatementWords.Contains(word))
+                {
+                    kind = AmpleTokenKind.Keyword;
+                }
+                else if (call && (FunctionNames.Contains(word) || !Keywords.Contains(word)))
+                {
+                    kind = FunctionNames.Contains(word) ? AmpleTokenKind.Function
+                        : char.IsUpper(word[0]) ? AmpleTokenKind.BlockType : AmpleTokenKind.UserFunction;
+                }
+                else if (Keywords.Contains(word))
                 {
                     kind = AmpleTokenKind.Keyword;
                 }
@@ -186,13 +288,13 @@ internal static class AmpleSyntax
                 {
                     kind = AmpleTokenKind.BlockType;
                 }
-                else if (first && indent > 0)
+                else if (first && indent > 0 && startDepth == 0)
                 {
                     kind = AmpleTokenKind.Parameter;
                 }
                 else
                 {
-                    kind = AmpleTokenKind.Word;
+                    kind = expr ? AmpleTokenKind.Variable : AmpleTokenKind.Word;
                 }
 
                 tokens.Add(new AmpleToken(i, j - i, kind));
@@ -206,6 +308,29 @@ internal static class AmpleSyntax
             i++;
             first = false;
             afterNumber = false;
+        }
+
+        endDepth = depth; return false;
+    }
+
+    /// <summary>Whether the code of the line (from <paramref name="from"/>; strings and comments skipped) has a ( or a |>.</summary>
+    private static bool HasExpression(string text, int from)
+    {
+        int n = text.Length;
+        for (int i = from; i < n; i++)
+        {
+            char c = text[i];
+            char next = i + 1 < n ? text[i + 1] : ' ';
+            if (c == '(' || (c == '|' && next == '>')) return true;
+            if (c == '#' && (i == 0 || char.IsWhiteSpace(text[i - 1]))) return false;
+            if (c == '/' && (next == '/' || (next == '*' && (i == 0 || !char.IsLetterOrDigit(text[i - 1]))))) return false;
+            if (c != '"') continue;
+            i++;
+            while (i < n && text[i] != '"')
+            {
+                if (text[i] == '\\' && i + 1 < n) i++;
+                i++;
+            }
         }
 
         return false;

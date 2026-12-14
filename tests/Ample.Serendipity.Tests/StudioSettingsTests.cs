@@ -47,6 +47,7 @@ public sealed class StudioSettingsTests : IDisposable
         s.AddRecent(folder);
         Assert.True(s.Save(File_));
         Assert.False(File.Exists(File_ + ".tmp"));
+        Assert.Empty(Directory.GetFiles(Path.GetDirectoryName(File_)!, "*" + Ample.Audio.IO.AtomicFile.TempSuffix));   // the random temporary file of #2546 is moved too
         Assert.Single(StudioSettings.Load(File_).RecentProjects);
     }
 

@@ -148,15 +148,13 @@ internal sealed partial class AiService
             Summary = full,
             Detail = $"Codex wants to write here. Why: {(why.Length == 0 ? "(no reason given)" : why)}. For: {minutes} minute(s) in this task{(mode == "passthrough" ? "; only through AMPLE's own commands (ample_write_outside)" : string.Empty)}.",
         };
-        task.Approvals[ask.Id] = ask;
-        task.Status = "waiting-approval";
+        task.OpenApproval(ask);
         task.Add("approval", $"Codex asks to write outside the project: {full} ({why}), {minutes} min.");
         using CancellationTokenSource limit = CancellationTokenSource.CreateLinkedTokenSource(ct, task.Cancel.Token);
         string decision;
         try { decision = await ask.Decision.Task.WaitAsync(TimeSpan.FromMinutes(10), limit.Token).ConfigureAwait(false); }
         catch (Exception ex) when (ex is TimeoutException or OperationCanceledException) { decision = "decline"; }
-        ask.Answered = decision;
-        task.Status = "running";
+        task.CloseApproval(ask, decision);
         if (decision is not ("accept" or "acceptForSession"))
         {
             task.Add("approval", "Denied: nothing is written outside the project.");

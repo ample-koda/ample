@@ -98,13 +98,18 @@ public sealed class ExportEngineTests
         Assert.Equal(ExportFormat.Flac, ExportOptions.Target(@"C:\out\a.flac", 1)?.Format);
     }
 
-    [Theory]
-    [InlineData(Mp3Engine.Lame)]
-    [InlineData(Mp3Engine.MediaFoundation)]
-    [InlineData(Mp3Engine.Ffmpeg)]
-    public async Task Each_available_engine_writes_an_mp3_with_a_header_and_a_length(Mp3Engine engine)
+    // #2523: one test per engine, each Skipped with the reason where its engine is not on this machine (was one theory that returned early)
+    [Mp3EngineFact(Mp3Engine.Lame)]
+    public Task Lame_writes_an_mp3_with_a_header_and_a_length() => WritesAnMp3WithAHeaderAndALength(Mp3Engine.Lame);
+
+    [Mp3EngineFact(Mp3Engine.MediaFoundation)]
+    public Task Media_Foundation_writes_an_mp3_with_a_header_and_a_length() => WritesAnMp3WithAHeaderAndALength(Mp3Engine.MediaFoundation);
+
+    [Mp3EngineFact(Mp3Engine.Ffmpeg)]
+    public Task Ffmpeg_writes_an_mp3_with_a_header_and_a_length() => WritesAnMp3WithAHeaderAndALength(Mp3Engine.Ffmpeg);
+
+    private static async Task WritesAnMp3WithAHeaderAndALength(Mp3Engine engine)
     {
-        if (!ExportEngines.Here().First(s => s.Engine == engine).Available) return;   // this machine does not have that engine: nothing to encode with
         string root = Directory.CreateTempSubdirectory("export").FullName;
         try
         {
@@ -121,10 +126,9 @@ public sealed class ExportEngineTests
         finally { Directory.Delete(root, true); }
     }
 
-    [Fact]
+    [Mp3EngineFact(Mp3Engine.Lame)]
     public async Task A_stop_during_a_native_encode_leaves_no_file()
     {
-        if (!ExportEngines.Here().First(s => s.Engine == Mp3Engine.Lame).Available) return;
         string root = Directory.CreateTempSubdirectory("export").FullName;
         try
         {
@@ -136,5 +140,16 @@ public sealed class ExportEngineTests
             Assert.Empty(Directory.GetFiles(root));
         }
         finally { Directory.Delete(root, true); }
+    }
+
+    /// <summary>A test that encodes with one MP3 engine: Skipped with the reason where that engine is not on this machine.</summary>
+    [AttributeUsage(AttributeTargets.Method)]
+    private sealed class Mp3EngineFactAttribute(Mp3Engine engine) : FactAttribute
+    {
+        public override string? Skip
+        {
+            get => base.Skip ?? (ExportEngines.Here().First(s => s.Engine == engine).Available ? null : engine + " is not on this machine: nothing to encode with");
+            set => base.Skip = value;
+        }
     }
 }

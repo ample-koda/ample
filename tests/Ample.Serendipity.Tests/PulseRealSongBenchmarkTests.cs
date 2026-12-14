@@ -16,11 +16,11 @@ public sealed class PulseRealSongBenchmarkTests(Xunit.Abstractions.ITestOutputHe
 {
     private const int Buffer = 441;
 
-    [Fact]
+    [SongFileFact("AMPLE_PULSE_SONG")]
+    [Trait("Category", "Benchmark")]
     public async Task A_real_song_plays_in_Pulse_from_an_empty_and_a_full_cache()
     {
-        string? original = Environment.GetEnvironmentVariable("AMPLE_PULSE_SONG");
-        if (string.IsNullOrEmpty(original) || !File.Exists(original)) return;
+        string original = Environment.GetEnvironmentVariable("AMPLE_PULSE_SONG")!;   // SongFileFact checked it names a file
         if (int.TryParse(Environment.GetEnvironmentVariable("AMPLE_PULSE_PASS_WAIT"), out int passWait) && passWait >= 0) FuseChainHost.PassWaitMs = passWait;
         int seconds = int.TryParse(Environment.GetEnvironmentVariable("AMPLE_BENCH_SECONDS"), out int s) && s > 0 ? s : 10;
         string folder = Path.Combine(Path.GetTempPath(), "ample-pulsebench-" + Guid.NewGuid().ToString("N"));
@@ -89,11 +89,11 @@ public sealed class PulseRealSongBenchmarkTests(Xunit.Abstractions.ITestOutputHe
         }
     }
 
-    [Fact]
+    [SongFileFact("AMPLE_PULSE_SONG")]
+    [Trait("Category", "Benchmark")]
     public async Task The_pass_of_a_real_song_stage_by_stage()
     {
-        string? original = Environment.GetEnvironmentVariable("AMPLE_PULSE_SONG");
-        if (string.IsNullOrEmpty(original) || !File.Exists(original)) return;
+        string original = Environment.GetEnvironmentVariable("AMPLE_PULSE_SONG")!;   // SongFileFact checked it names a file
         string folder = Path.Combine(Path.GetTempPath(), "ample-pulsestage-" + Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(folder);
         try
@@ -304,9 +304,7 @@ public sealed class PulseRealSongBenchmarkTests(Xunit.Abstractions.ITestOutputHe
 
     private static string Root()
     {
-        string? dir = AppContext.BaseDirectory;
-        while (dir is not null && !Directory.Exists(Path.Combine(dir, "spec"))) dir = Path.GetDirectoryName(dir);
-        return dir ?? throw new DirectoryNotFoundException("spec");
+        return global::Ample.Testing.RepoRoot.Folder;
     }
 
     // the project with the time of its note builds and dry runs counted

@@ -211,7 +211,9 @@ internal static class BuildCommands
 
                 using Journal journal = await Journal.OpenAsync(Fs, Clock, projectRoot, open.Manifest.Id.ToString("D"), cancellationToken: token);
                 string relative = Path.GetRelativePath(projectRoot, song).Replace('\\', '/');
-                await new CommandBus(journal, new CommandContext(Fs, projectRoot, Clock), "cli").ExecuteAsync(new WriteFileCommand(relative, Edits.Apply(doc.Text, edit.Edits)), token);
+                // a baked import-amplet block gets its recipe (plan 4.7)
+                string bakedText = ImportAmpletRecipes.Stamp(Edits.Apply(doc.Text, edit.Edits), projectRoot, spec);
+                await new CommandBus(journal, new CommandContext(Fs, projectRoot, Clock), "cli").ExecuteAsync(new WriteFileCommand(relative, bakedText), token);
                 output.WriteLine($"Baked '{only}': the song source now says bake.");
             }
 

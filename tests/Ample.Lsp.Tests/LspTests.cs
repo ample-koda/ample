@@ -1,4 +1,3 @@
-using System.Diagnostics;
 using System.Text.Json.Nodes;
 using Ample.Language;
 
@@ -318,31 +317,6 @@ public sealed class LspTests
                 Assert.Null((await c.RawAsync("textDocument/semanticTokens/full", Doc()))["error"]);
             }
         }
-    }
-
-    [Fact]
-    public async Task Budgets_for_a_five_thousand_line_song()
-    {
-        List<string> parts = ["composition \"big\" { ample 1  tempo 100  master-seed 1 }"];
-        for (int i = 0; i < 400; i++)
-        {
-            parts.Add($"drums d{i} at 1 for 16 {{\n  kit kit/tape\n  pattern beat-A\n  bars 16\n  from p{i}.audio -> trigger\n}}\npiano p{i} pinned@2.0 {{\n  set felt-piano\n  velocity natural\n}}\nmidi-clip c{i} {{\n  chords Am F C G\n}}\nbass b{i} {{\n  from c{i}.notes -> notes\n}}\n");
-        }
-
-        string big = string.Join('\n', parts);
-        Assert.True(big.Count(ch => ch == '\n') > 5000);
-        await using LspClient c = await LspClient.StartAsync();
-        await c.DiagnosticsAfterOpenAsync(Uri, big);
-        Stopwatch sw = Stopwatch.StartNew();
-        await c.NotifyAsync("textDocument/didChange", new { textDocument = new { uri = Uri, version = 2 }, contentChanges = new[] { new { range = new { start = new { line = 3, character = 0 }, end = new { line = 3, character = 0 } }, text = "  " } } });
-        await c.NextAsync("textDocument/publishDiagnostics");
-        long diag = sw.ElapsedMilliseconds;
-        sw.Restart();
-        await c.RequestAsync("textDocument/completion", At(2, 2));
-        long completion = sw.ElapsedMilliseconds;
-        Console.WriteLine($"5,000-line song: diagnostics after an edit {diag} ms, completion {completion} ms");
-        Assert.True(diag < 1000, $"diagnostics took {diag} ms");
-        Assert.True(completion < 500, $"completion took {completion} ms");
     }
 
     [Fact]

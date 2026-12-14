@@ -5,7 +5,10 @@ import { S, flat } from './store.js';
 import { createNoteAudition } from './note-audition.js';
 import { llamaLive, llamaTweaks, onLlamaTweak } from './llama-live.js';
 import { physicalLive } from './physical-live.js';
-import { llamaSettings } from '../lib/clientside-delay-llama.mjs';
+import { withTuning } from '../lib/physical-stream.mjs';
+import { llamaSettings, llamaVersion as versionOf } from '../lib/clientside-delay-llama.mjs';
+// the version a llama block is read as: its limit follows it when it has no limit line (LlamaLimit)
+const llamaVersion = (node) => versionOf(node, S.doc?.project);
 import { liveInstrumentOf } from './live-instruments.js';
 import { liveAudioContext } from './live-play.js';
 import { playbackOutput } from './playback-volume.js';
@@ -62,8 +65,8 @@ function createPlayer() {
     }
     llamaNode = target.node;
     llamaStop?.();
-    llamaStop = onLlamaTweak((block, patch) => { if (block === llamaNode?.id) llama.set(llamaSettings({ ...llamaNode.params, ...llamaTweaks(block), ...patch })); });
-    llama.set(llamaSettings({ ...target.node.params, ...llamaTweaks(target.node.id) }));
+    llamaStop = onLlamaTweak((block, patch) => { if (block === llamaNode?.id) llama.set(llamaSettings({ ...llamaNode.params, ...llamaTweaks(block), ...patch }, llamaVersion(llamaNode))); });
+    llama.set(llamaSettings({ ...target.node.params, ...llamaTweaks(target.node.id) }, llamaVersion(target.node)));
     return llama;
   }
   let physical = null;
@@ -75,7 +78,7 @@ function createPlayer() {
       const out = ctx.createGain(); out.connect(playbackOutput(ctx));
       physical.connect(out);
     }
-    physical.set(target.node.params || {});
+    physical.set(withTuning(target.node.params || {}, llamaVersion(target.node)));   // the tuning of its version (PhysicalTuning)
     return physical;
   }
 

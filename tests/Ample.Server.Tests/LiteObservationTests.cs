@@ -39,9 +39,7 @@ public sealed class LiteObservationTests : IDisposable
 
     private static string FindRoot()
     {
-        string? dir = AppContext.BaseDirectory;
-        while (dir is not null && !File.Exists(Path.Combine(dir, "global.json"))) dir = Path.GetDirectoryName(dir);
-        return dir ?? throw new InvalidOperationException("AMPLE root not found.");
+        return global::Ample.Testing.RepoRoot.Folder;
     }
 
     private static SpecData Spec => Ample.Docs.SpecRoot.At(Root).LoadSpecData();
@@ -100,11 +98,10 @@ public sealed class LiteObservationTests : IDisposable
         Assert.DoesNotContain(result.Observations!, o => o.Level == "debug");   // info, not debug
     }
 
-    [Fact]
+    [GmBankFact]   // the demo plays the shared sound bank
     public async Task The_diagnostics_demo_explains_itself_at_every_level_and_always_sounds_the_same()
     {
         string library = Ample.Storage.Library.Library.DefaultHome();
-        if (!Directory.Exists(Path.Combine(library, "audio-packs", "licensed", "musescore-general"))) return;   // the demo plays the shared sound bank
         List<LiteFile> files = [new LiteFile("song.amplet", File.ReadAllBytes(Path.Combine(Root, "web", "remix", "demos", "watch-it-think", "song.amplet")))];
         async Task<(LiteBuildResult Result, byte[]? Wav)> Run(Dictionary<string, string>? options)
         {

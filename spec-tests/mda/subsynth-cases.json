@@ -1,0 +1,11 @@
+{
+  "about": "The mda-subsynth block from its option text to the 16-bit take: read by tests/Ample.Audio.Tests/MdaReferenceTests.cs and web/lib/test/mda-subsynth-twin.test.mjs. text: what the block writes (the template gives the rest); input: saw, noise and gap as in tools/mda-reference/fxref.cpp; hash: FNV-1a over the 16-bit samples of all of left, then all of right.",
+  "cases": [
+    { "name": "nothing written", "rate": 44100, "length": 44100, "input": [30, 10, 0], "text": {}, "hash": "0x90fb8851" },
+    { "name": "divide, level and dry written", "rate": 44100, "length": 44100, "input": [100, 20, 4000], "text": { "type": "divide", "level": "80 %", "dry": "50 %", "threshold": "-50 dB" }, "hash": "0x95326481" },
+    { "name": "oscillator at 48 kHz, tune in Hz, release in ms, quoted type", "rate": 48000, "length": 24000, "input": [20, 80, 3000], "text": { "type": "\"oscillator\"", "tune": "55 Hz", "release": "400 ms", "threshold": "-45 dB", "level": "100 %" }, "hash": "0x5453f08b" },
+    { "name": "invert at 22.05 kHz, a tune past the ends", "rate": 22050, "length": 22050, "input": [100, 100, 0], "text": { "type": "invert", "tune": "5000 Hz", "release": "0 ms", "threshold": "-30 dB" }, "hash": "0x360f31f6" },
+    { "name": "values past the ends, a type that is no choice, a level that is not a number", "rate": 44100, "length": 22050, "input": [60, 60, 0], "text": { "type": "square", "level": "x", "dry": "250 %", "threshold": "12 dB", "release": "99999 ms", "tune": "0.001 Hz" }, "hash": "0x59b506c8" },
+    { "name": "off", "rate": 44100, "length": 4410, "input": [30, 30, 0], "text": { "enabled": "off" }, "hash": "0x06c9ffba" }
+  ]
+}

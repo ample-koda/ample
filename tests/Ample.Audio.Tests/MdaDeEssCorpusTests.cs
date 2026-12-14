@@ -97,8 +97,7 @@ public sealed class MdaDeEssCorpusTests
 
     private static JsonElement Load()
     {
-        string? root = AppContext.BaseDirectory;
-        while (root is not null && !Directory.Exists(Path.Combine(root, "spec-tests"))) root = Path.GetDirectoryName(root);
+        string? root = global::Ample.Testing.RepoRoot.FolderOrNull;
         string path = Path.Combine(root ?? throw new DirectoryNotFoundException("spec-tests"), "spec-tests", "deesser-mda", "cases.json");
         using JsonDocument doc = JsonDocument.Parse(File.ReadAllText(path));
         return doc.RootElement.Clone();

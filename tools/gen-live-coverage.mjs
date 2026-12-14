@@ -19,6 +19,7 @@ const FIDELITY = {
   // the live voice of the piano roll and the keyboard is the render's own module, bit for bit (web/lib/test/modal-stream.test.mjs)
   modal: 'exact (the notes of a take give the browser render bit for bit)',
   'mda-loudness': 'exact (the engine of the build in an AudioWorklet; the build preview bit for bit)',
+  'mda-subsynth': 'exact (the engine of the build in an AudioWorklet; the build preview bit for bit)',
   'mda-leslie': 'exact (the engine of the build in an AudioWorklet; the build preview bit for bit)',
   'mda-epiano': 'exact (the engine of the build; live notes in a worklet, the build preview bit for bit)',
   'mda-dx10': 'exact (the engine of the build; live notes in a worklet, the build preview bit for bit)',

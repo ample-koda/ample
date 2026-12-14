@@ -124,7 +124,7 @@ public sealed class PulseParallelWarmTests(ITestOutputHelper output)
         // what finished stays, and a key asked afterwards is still the serial one
         (Planner again, _, _) = Fresh(built);
         Assert.Equal(again.SegKey("master", 7L * P.Bar, 8L * P.Bar), planner.SegKey("master", 7L * P.Bar, 8L * P.Bar));
-        Assert.True(ledger.Advanced >= 0);
+        Assert.True(ledger.Advanced > 0, "the bars made before the stop are kept in the ledger");   // #2531: was Advanced >= 0, true for any count
     }
 
     [Fact]

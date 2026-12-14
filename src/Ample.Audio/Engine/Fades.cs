@@ -39,7 +39,7 @@ public static partial class Fades
     private const int One = 32768;
 
     /// <summary>Gets whether the text is a fade expression.</summary>
-    public static bool Is(string text) => text.TrimStart().StartsWith("fadein(", StringComparison.Ordinal) || text.TrimStart().StartsWith("fadeout(", StringComparison.Ordinal);
+    public static bool Is(string text) => Ample.Language.NoteCatalog.FadeFunctions.Any(f => text.TrimStart().StartsWith(f + "(", StringComparison.Ordinal));
 
     /// <summary>Reads a fade expression.</summary>
     /// <exception cref="AmpleException">AMP5371 when it is malformed.</exception>

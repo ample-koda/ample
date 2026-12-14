@@ -93,3 +93,11 @@ test('a range has the phase of the whole song at its first bar', async () => {
     sameSamples([...range.channels[1]], [...whole.channels[1].slice(n)]);
   }
 });
+
+test('a tremolo without depth plays the template default (50), as the server does (#2625)', async () => {
+  const flat = () => ({ sampleRate: 1600, channels: [new Float32Array(3200).fill(0.5)] });
+  const omitted = await tremoloAudio(flat(), { sync: '1/4' }, 60, 1, new AbortController().signal);
+  const written = await tremoloAudio(flat(), { sync: '1/4', depth: '50' }, 60, 1, new AbortController().signal);
+  sameSamples(omitted.channels[0], written.channels[0]);
+  assert.ok(Math.min(...omitted.channels[0]) < 0.4, 'the default depth moves the level');
+});

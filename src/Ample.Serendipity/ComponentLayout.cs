@@ -118,9 +118,10 @@ public static class ComponentLayout
     /// <param name="audition">Hears a value while a knob turns (the live chain), or null.</param>
     /// <param name="jam">The button that opens the note roll of a Notes property, or null.</param>
     /// <param name="level">The level 0..1 a meter shows (its property, or null for the block's output) while the block runs live, null when it does not.</param>
+    /// <param name="auditionMany">Hears several values as one change while an xy pad moves, or null.</param>
     public static FrameworkElement Build(ComponentDefinition definition, IReadOnlyList<ComponentUiNode> nodes, IReadOnlyDictionary<string, string> values,
         Action<IReadOnlyList<(string Name, string Value)>> commit, Func<string, string, bool>? audition = null, Func<string?, double?>? level = null,
-        Func<string, FrameworkElement?>? jam = null)
+        Func<string, FrameworkElement?>? jam = null, Func<IReadOnlyList<(string Name, string Value)>, bool>? auditionMany = null)
     {
         ArgumentNullException.ThrowIfNull(definition);
         ArgumentNullException.ThrowIfNull(commit);
@@ -160,7 +161,8 @@ public static class ComponentLayout
                 case "slider":
                 {
                     var r = RangeOf(p);
-                    return Labelled(label, SettledSlider(label, NumberOf(value, r.Min), r.Min, r.Max, r.Step, r.Decimals, control.Unit, v => commit([(p.Name, NumberText(v, control.Unit))])));
+                    return Labelled(label, SettledSlider(label, NumberOf(value, r.Min), r.Min, r.Max, r.Step, r.Decimals, control.Unit, v => commit([(p.Name, NumberText(v, control.Unit))]),
+                        v => audition?.Invoke(p.Name, NumberText(v, control.Unit))));
                 }
 
                 case "toggle":
@@ -195,7 +197,7 @@ public static class ComponentLayout
                 case "xy":
                 {
                     if (n.Second is null || !properties.TryGetValue(n.Second, out ComponentProperty? q)) return null;
-                    return Labelled(n.Label ?? $"{p.Name} / {q.Name}", XyPad(p, q, ValueOf(p), ValueOf(q), commit));
+                    return Labelled(n.Label ?? $"{p.Name} / {q.Name}", XyPad(p, q, ValueOf(p), ValueOf(q), commit, auditionMany ?? (all => all.All(v => audition?.Invoke(v.Name, v.Value) == true))));
                 }
 
                 case "readout":
@@ -299,7 +301,8 @@ public static class ComponentLayout
     }
 
     // a slider that writes when it rests: after a drag, a key or a change from UI Automation (never once per pixel)
-    private static FrameworkElement SettledSlider(string label, double value, double min, double max, double step, int decimals, string? unit, Action<double> commit)
+    private static FrameworkElement SettledSlider(
+        string label, double value, double min, double max, double step, int decimals, string? unit, Action<double> commit, Action<double>? hear = null)
     {
         Slider slider = new() { Minimum = min, Maximum = max, Value = value, SmallChange = step, LargeChange = (max - min) / 10, Width = 140, VerticalAlignment = VerticalAlignment.Center };
         if (step > 0) { slider.TickFrequency = step; slider.IsSnapToTickEnabled = (max - min) / step <= 2000; }
@@ -323,6 +326,7 @@ public static class ComponentLayout
         slider.ValueChanged += (_, e) =>
         {
             shown.Text = Knob.Format(e.NewValue, decimals) + (unit ?? string.Empty);
+            if (Math.Round(e.NewValue, decimals) != Math.Round(e.OldValue, decimals)) hear?.Invoke(Math.Round(e.NewValue, decimals));   // heard before it is written
             settle.Stop();
             settle.Start();
         };
@@ -334,7 +338,9 @@ public static class ComponentLayout
     }
 
     // an xy pad over two number properties: a drag writes both in one change; the two sliders under it are the keyboard and UI Automation face
-    private static FrameworkElement XyPad(ComponentProperty px, ComponentProperty py, string xText, string yText, Action<IReadOnlyList<(string Name, string Value)>> commit)
+    private static FrameworkElement XyPad(
+        ComponentProperty px, ComponentProperty py, string xText, string yText, Action<IReadOnlyList<(string Name, string Value)>> commit,
+        Func<IReadOnlyList<(string Name, string Value)>, bool> hear)
     {
         var rx = RangeOf(px);
         var ry = RangeOf(py);
@@ -365,6 +371,7 @@ public static class ComponentLayout
             {
                 x = EffectMath.Denormalize((p.X - 6) / 148, rx.Min, rx.Max, rx.Log);
                 y = EffectMath.Denormalize((104 - p.Y) / 98, ry.Min, ry.Max, ry.Log);
+                hear([(px.Name, NumberText(Math.Round(x, rx.Decimals), ux)), (py.Name, NumberText(Math.Round(y, ry.Decimals), uy))]);   // both axes as one change
             },
             (dx, dy) =>
             {
@@ -374,8 +381,8 @@ public static class ComponentLayout
             Done));
         StackPanel column = new();
         column.Children.Add(pad);
-        column.Children.Add(SettledSlider(px.Name, x, rx.Min, rx.Max, rx.Step, rx.Decimals, ux, v => commit([(px.Name, NumberText(v, ux))])));
-        column.Children.Add(SettledSlider(py.Name, y, ry.Min, ry.Max, ry.Step, ry.Decimals, uy, v => commit([(py.Name, NumberText(v, uy))])));
+        column.Children.Add(SettledSlider(px.Name, x, rx.Min, rx.Max, rx.Step, rx.Decimals, ux, v => commit([(px.Name, NumberText(v, ux))]), v => hear([(px.Name, NumberText(v, ux))])));
+        column.Children.Add(SettledSlider(py.Name, y, ry.Min, ry.Max, ry.Step, ry.Decimals, uy, v => commit([(py.Name, NumberText(v, uy))]), v => hear([(py.Name, NumberText(v, uy))])));
         return column;
     }
 
