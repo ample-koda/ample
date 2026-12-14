@@ -2062,20 +2062,7 @@ public static partial class Parser
                     string value = p.Value.Trim().Trim('"').Trim();
                     if (value.StartsWith("auto(", StringComparison.Ordinal) && value.EndsWith(')'))
                     {
-                        // the furthest point beyond the block (a point on bar length + 1 closes the curve and is fine)
-                        double furthest = 0;
-                        string? furthestPoint = null;
-                        foreach (string point in value[5..^1].Split(','))
-                        {
-                            int colon = point.IndexOf(':', StringComparison.Ordinal);
-                            if (colon < 0 || !double.TryParse(point[..colon].Trim(), NumberStyles.Float, CultureInfo.InvariantCulture, out double bar)) continue;
-                            if (bar <= length + 1 || bar <= furthest) continue;
-                            furthest = bar;
-                            furthestPoint = point.Trim();
-                        }
-
-                        string pointText = $"The point at bar {Fmt(furthest)} of {p.Name} is outside this block, which is {size} long; {Rule}.";
-                        if (furthestPoint is not null) Add(p.Line, "AMP2264", Severity.Warning, pointText, new Opts { Needle = furthestPoint });
+                        CurveOutside(p, value, length, $"this block, which is {size} long; {Rule}");
                     }
                     else if (p.Name == "song" && b.Type is "drums" or "drum-voice")
                     {
@@ -2118,6 +2105,62 @@ public static partial class Parser
                     Add(b.Line, "AMP2264", Severity.Warning, $"A note at bar {last} is outside this block, which is {size} long; {Rule}.", new Opts());
                     break;
                 }
+            }
+
+            // a block with no placement of its own that follows a placed block (an effect after an import-audio at bar 3) is made on the bars of that block
+            // (#2597): its curves count from 1 where that block starts, as in the placed block itself
+            Dictionary<string, BlockNode> byName = [];
+            foreach (BlockNode x in blocks) byName.TryAdd(x.Name, x);
+            foreach (BlockNode b in blocks.Where(x => !x.Skipped && !IsComponentBlock(x) && x.Parts.Count == 0 && x.Parameters.Any(IsAutoCurve)))
+            {
+                if (PlacedAhead(b, byName) is not { } placed) continue;
+                int length = placed.Parts.Max(p => p.Length);
+                string size = length == 1 ? "1 bar" : $"{length} bars";
+                string where = $"this block, which follows {placed.Name} ({size} from bar {placed.Parts.Min(p => p.At)}); its bars count from 1 where {placed.Name} starts";
+                foreach (Parameter p in b.Parameters.Where(IsAutoCurve)) CurveOutside(p, p.Value.Trim().Trim('"').Trim(), length, where);
+            }
+        }
+
+        private static bool IsAutoCurve(Parameter p)
+        {
+            string value = p.Value.Trim().Trim('"').Trim();
+            return value.StartsWith("auto(", StringComparison.Ordinal) && value.EndsWith(')');
+        }
+
+        // the furthest point of a curve beyond a block of this length (a point on bar length + 1 closes the curve and is fine)
+        private void CurveOutside(Parameter p, string value, int length, string where)
+        {
+            double furthest = 0;
+            string? furthestPoint = null;
+            foreach (string point in value[5..^1].Split(','))
+            {
+                int colon = point.IndexOf(':', StringComparison.Ordinal);
+                if (colon < 0 || !double.TryParse(point[..colon].Trim(), NumberStyles.Float, CultureInfo.InvariantCulture, out double bar)) continue;
+                if (bar <= length + 1 || bar <= furthest) continue;
+                furthest = bar;
+                furthestPoint = point.Trim();
+            }
+
+            if (furthestPoint is not null)
+                Add(p.Line, "AMP2264", Severity.Warning, $"The point at bar {Fmt(furthest)} of {p.Name} is outside {where}.", new Opts { Needle = furthestPoint });
+        }
+
+        // the placed block whose bars a block without a placement is made on: up its main input (BlockTiming.Origin of the build), null when the chain
+        // reaches a mixer, a bus or the master (the song's time) or a block with no input
+        // (the song may still carry the written port names here: audio, audio1; they are resolved as the model does)
+        private BlockNode? PlacedAhead(BlockNode block, Dictionary<string, BlockNode> byName)
+        {
+            HashSet<string> seen = [block.Name];
+            BlockNode current = block;
+            while (true)
+            {
+                IReadOnlyList<PortSpec> inputs = Ports(current).Inputs;
+                FromLine? input = current.Froms.Where(f => !f.Disabled)
+                    .FirstOrDefault(f => PortNames.Resolve(inputs, f.Input, false) is "in" or "render_in" or "notes");
+                BlockNode? parent = input is not null && byName.TryGetValue(input.Block, out BlockNode? up) ? up : null;
+                if (parent is null || parent.Type is "mixer" or "bus" or "master" || !seen.Add(parent.Name)) return null;
+                if (parent.Parts.Count > 0) return parent.Parts.All(p => !p.Auto) ? parent : null;
+                current = parent;
             }
         }
 

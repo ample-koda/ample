@@ -374,7 +374,10 @@ public sealed partial class FuseChainHost
             OutFrames(rate, device),
             hotOnly ? [.. hotOrder] : null,
             pulse,
-            FuseWorkers.ForStudio is not null);   // Z84: the tree renders its heavy branches on the workers
+            FuseWorkers.ForStudio is not null)   // Z84: the tree renders its heavy branches on the workers
+        {
+            Imports = pulse ? ImportsOf(current) : null,   // P8: Pulse plays an imported song live through its own plan
+        };
         FuseSettings settingsNow = FuseSettings.Current;
         if (await Task.Run(() => PlayedPlan(parsed, current.Spec, block, asked, settingsNow)) is not { } fit)
         {
@@ -725,7 +728,7 @@ public sealed partial class FuseChainHost
     {
         ArgumentNullException.ThrowIfNull(settings);
         FusePolicy policy = how.Hot is null ? settings.Policy : settings.Policy with { Hot = how.Hot };
-        if (how.Pulse) policy = policy with { Pulse = true };   // Pulse: the windowed approximations too
+        if (how.Pulse) policy = policy with { Pulse = true, Imports = how.Imports };   // Pulse: the windowed approximations too, and imported songs live (P8)
         if (FusePlan.For(parsed, spec, block, rate: how.Rate, policy: policy) is not { } made) return null;
         (long limit, string? deviceOver) = FuseBudget.Limit(settings.MaxLatencyMs, how.DeviceMs, how.Rate);
         limit = Math.Max(0, limit - how.OutFrames);   // W62: the resampler before the output reads ahead too
@@ -772,7 +775,18 @@ public sealed partial class FuseChainHost
     /// <param name="Workers">Whether the tree renders its heavy branches on the workers: their look-ahead is then off the limit (Z84).</param>
     internal readonly record struct Played(
         int Rate, double DeviceMs, (int Count, string Reason)? Cut = null, int OutFrames = 0, IReadOnlyCollection<string>? Hot = null, bool Pulse = false,
-        bool Workers = false);
+        bool Workers = false)
+    {
+        /// <summary>Gets how an import-amplet block finds the song it plays live (P8, Pulse); null: its take plays.</summary>
+        public FusePolicy.ImportResolver? Imports { get; init; }
+    }
+
+    /// <summary>How an import-amplet block of a song finds the song it plays live (P8): read and parsed for play as the build reads it, no build.</summary>
+    /// <param name="current">The project.</param>
+    /// <returns>The resolver.</returns>
+    internal static FusePolicy.ImportResolver ImportsOf(IFuseProject current) =>
+        (BlockNode node, AmpleDocument importing, out string why) => Ample.Engine.Engine.ImportAmpletRecipes.ForPlay(
+            current.ProjectRoot, current.Spec, node, importing.Project?.Tempo, current.ParseForPlay, out why);
 
     /// <summary>
     /// The input of a chain with the tail of its target (Z99): the take as it is when the target's take is not longer, else the take with silence after it
@@ -1614,6 +1628,25 @@ public sealed partial class FuseChainHost
         IFuseProject current, string path, string text, AmpleDocument parsed, FusePlan plan, int rate, int channels, List<Stream> opened,
         IDictionary<string, string>? toTake)
     {
+        // P8: an import-amplet plays its song live: the song's own tree from the bar the block starts at, for the block's bars (as its take)
+        if (plan.Imported is { } imported && parsed.Blocks.FirstOrDefault(b => b.Name == plan.Source) is { Parts.Count: <= 1 } importer)
+        {
+            Ample.Engine.Engine.ImportedSong song = imported.Song;
+            long outerBar = FusePlan.TimingOf(parsed, rate).SamplesPerBar;
+            long skip = (long)(song.FirstBar - 1) * FusePlan.TimingOf(song.Doc, rate).SamplesPerBar;
+            long length = importer.Parts is [var part] ? part.Length * outerBar : long.MaxValue;
+            if (song.EndBar is int end) length = Math.Min(length, (long)(end - song.FirstBar) * FusePlan.TimingOf(song.Doc, rate).SamplesPerBar);   // bars or section: no further
+            long offset = (importer.Parts is [var at] ? (at.At - 1) * outerBar : 0) - skip;   // a frame of this song minus that frame of the imported song
+            // Pulse: the imported song's takes and background builds live in a child of its own (the takes are keyed by block name, per song)
+            IFuseProject inner = current is PulseProject pulse ? pulse.ChildFor(song.Path, offset) : current;
+            if (await SubVoiceAsync(inner, song.Path, song.Text, song.Doc, imported.Plan, rate, channels, opened, toTake, unplaced: true) is { } branch)
+            {
+                return (new ImportedInput(branch, length, skip), branch.MonoOut, string.Empty);
+            }
+
+            toTake?.TryAdd(plan.Source, $"The song {plan.Source} imports could not be played live: it plays from its take.");
+        }
+
         if (plan.Inputs is { Count: > 0 } sendInputs && parsed.Blocks.FirstOrDefault(b => b.Name == plan.Source) is { Type: "send" } sendBlock)
         {
             // the inputs are made side by side (a song of 300 blocks waited for each in turn)

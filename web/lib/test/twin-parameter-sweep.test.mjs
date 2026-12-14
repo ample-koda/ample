@@ -60,7 +60,7 @@ async function sweep() {
   let swept = 0;
   for (const block of Object.keys(References).sort()) {
     let template;
-    try { template = JSON.parse(readFileSync(root + 'spec/templates/' + block + '.json', 'utf8')); } catch { continue; }
+    try { template = JSON.parse(readFileSync(root + 'spec/templates/' + block + '.json', 'utf8')); } catch { found.set(block + '\t*', 'no template'); continue; }   // a missing template fails, it does not shrink the sweep
     if (NoAudioInput.has(template.category)) continue;
     const render = async (params) => hash(await References[block](probe(), params, CONFORMANCE_TEMPO, 1, { specs: sectionSpecs(block), seed: 1 }));
     let plain;

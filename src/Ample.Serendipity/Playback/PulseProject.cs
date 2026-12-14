@@ -70,6 +70,37 @@ public sealed class PulseProject : IFuseProject
     /// <summary>Gets the project behind it.</summary>
     public IFuseProject Inner => inner;
 
+    private readonly Dictionary<string, PulseProject> children = new(OperatingSystem.IsWindows() ? StringComparer.OrdinalIgnoreCase : StringComparer.Ordinal);
+
+    /// <summary>
+    /// The Pulse of a song an import-amplet block plays live (P8, plan/amplet-render-block/pulse-live.md): its own takes and background builds (a song
+    /// has its own block names and its own text), over the same project, on this one's clock, cancelled with it.
+    /// </summary>
+    /// <param name="songPath">The full path of the imported song.</param>
+    /// <param name="offset">A frame of this song minus the same moment as a frame of the imported song: each place of a song has its own child.</param>
+    /// <returns>The child.</returns>
+    public PulseProject ChildFor(string songPath, long offset)
+    {
+        PulseProject child;
+        lock (gate)
+        {
+            string key = songPath + "@" + offset.ToString(System.Globalization.CultureInfo.InvariantCulture);   // #2654: per song and place
+            if (!children.TryGetValue(key, out child!))
+            {
+                child = new PulseProject(inner) { OpenRun = OpenRun };
+                child.CameIn += b => CameIn?.Invoke(b);
+                children[key] = child;
+            }
+        }
+
+        child.SilentRate = SilentRate;
+        child.SilentFrames = SilentFrames;
+        child.Playhead = () => Math.Max(0, Playhead() - offset);
+        child.NextLine = () => Math.Max(0, NextLine() - offset);
+        child.BranchLine = BranchLine is { } line ? frame => line(frame + offset) - offset : null;
+        return child;
+    }
+
     /// <summary>Gets or sets the take frame that is heard now (from bar 1 at the song's rate), for the order of the background builds.</summary>
     public Func<long> Playhead { get; set; } = () => 0;
 
@@ -852,14 +883,18 @@ public sealed class PulseProject : IFuseProject
     public void Cancel()
     {
         List<Stream>[] open;
+        PulseProject[] kids;
         lock (gate)
         {
+            kids = [.. children.Values];
             open = [.. streams];
             streams.Clear();
             laters.Clear();
             cancelled.Cancel();   // E2: the remakes it started stop (RemakeAsync)
             cancelled = new CancellationTokenSource();
         }
+
+        foreach (PulseProject kid in kids) kid.Cancel();   // P8: the imported songs end with it
 
         RunAside(
             async () =>

@@ -46,6 +46,12 @@ public sealed record FusePlan(
     /// <returns>Its sections and template sections, or null.</returns>
     public EffectSections? SectionsOf(string block) => Sections?.GetValueOrDefault(block);
 
+    /// <summary>
+    /// Gets the song an import-amplet source plays live (plan/amplet-render-block/pulse-live.md): its own plan to the output the block plays, made from the
+    /// song's own text; null when the source plays its take.
+    /// </summary>
+    public ImportedPlan? Imported { get; init; }
+
     /// <summary>The sections of a block and of its template, or null when it has none.</summary>
     /// <param name="spec">The templates.</param>
     /// <param name="node">The block.</param>
@@ -89,12 +95,20 @@ public sealed record FusePlan(
         (string Block, string Output)? notesFrom = null;
         (string Block, string Output)? keyFrom = null;
         bool playsOwn = false;
+        ImportedPlan? imported = null;
         while (seen.Add(at) && doc.Blocks.FirstOrDefault(b => b.Name == at && !b.Skipped) is { } node)
         {
             if (policy.Hot is { } hot && !FusePolicy.HotUnder(doc, at, hot))
             {
                 // W63: nothing under this block changed while Fuse plays the song: it plays from its take (Build's sound), so only the changed path costs CPU
                 if (at == target) why = $"Nothing under {target} has changed: it plays from its take (Fuse runs live only the path to what you change).";
+                break;
+            }
+
+            if (node.Type == "import-amplet")
+            {
+                // P8: the imported song plays live through its own plan (Pulse gives the resolver); else, or when it cannot, the take of the whole song plays
+                imported = ImportedOf(doc, spec, node, rate, policy, out why);
                 break;
             }
 
@@ -235,7 +249,46 @@ public sealed record FusePlan(
             [.. approximate.Where(live.Contains)], Reads: reads.Count > 0 ? reads : null, KeyFrom: keyFrom)
         {
             Sections = sections.Where(s => live.Contains(s.Key)).ToDictionary(s => s.Key, s => s.Value, StringComparer.Ordinal) is { Count: > 0 } kept ? kept : null,
+            Imported = imported,
         };
+    }
+
+    /// <summary>The most songs deep an import plays live (as the build: ImportAmplet.MaxDepth).</summary>
+    public const int MaxImportDepth = 4;
+
+    // P8: the live plan of the song an import-amplet block plays, or null with the reason (its take plays)
+    private static ImportedPlan? ImportedOf(AmpleDocument doc, SpecData spec, BlockNode node, int rate, FusePolicy policy, out string why)
+    {
+        why = string.Empty;
+        if (policy.Imports is not { } imports) return null;
+        if (node.Flags.Contains("bake"))
+        {
+            why = $"{node.Name} is baked: its take plays.";   // the owner chose the take; a resolver never makes it live
+            return null;
+        }
+
+        if (policy.Depth >= MaxImportDepth)
+        {
+            why = $"{node.Name} imports songs more than {MaxImportDepth} deep: it plays from its take.";
+            return null;
+        }
+
+        if (imports(node, doc, out why) is not { } song) return null;   // the importing song gives its own tempo (A -> B -> C: C reads B's)
+        // v1 (owner 2026-12-14): live only when both songs are the same ample N; another version plays the take the build makes as that version
+        if (AmpleVersions.Of(song.Doc) is int inner && AmpleVersions.Of(doc) is int outer && inner != outer)
+        {
+            why = $"{node.Name} imports an ample {inner} song into an ample {outer} song: it plays from its take.";
+            return null;
+        }
+
+        // the inner song is its own song: no hot set and no draft of this one; one level deeper for its own imports
+        if (For(song.Doc, spec, song.Output, null, rate, policy with { Hot = null, Depth = policy.Depth + 1 }) is not { } plan)
+        {
+            why = $"{node.Name}: {song.Output} is not in the song it imports: it plays from its take.";
+            return null;
+        }
+
+        return new ImportedPlan(song, plan);
     }
 
     /// <summary>Every block of the tree that runs as an approximation (W11), in this plan and in its keys and inputs.</summary>
@@ -405,6 +458,19 @@ public sealed record FusePlan(
 public sealed record FusePolicy(
     bool Approximations = true, IReadOnlyCollection<string>? ExactBlocks = null, IReadOnlyCollection<string>? Hot = null, bool Pulse = false)
 {
+    /// <summary>The song an import-amplet block plays live, or null with the reason (P8, Pulse); null: every import-amplet plays its take.</summary>
+    /// <param name="block">The import-amplet block.</param>
+    /// <param name="importing">The song the block is in (its tempo is the one <c>tempo song</c> gives).</param>
+    /// <param name="why">Why it plays its take.</param>
+    /// <returns>The song, or null.</returns>
+    public delegate Ample.Engine.Engine.ImportedSong? ImportResolver(BlockNode block, AmpleDocument importing, out string why);
+
+    /// <summary>Gets how an import-amplet block finds the song it plays live (P8); null: it plays its take.</summary>
+    public ImportResolver? Imports { get; init; }
+
+    /// <summary>Gets how many imported songs deep this plan is (0: the song itself).</summary>
+    public int Depth { get; init; }
+
     /// <summary>Whether a block has a block of the hot set under it (itself included), following the links of the song.</summary>
     /// <param name="doc">The song.</param>
     /// <param name="block">The block.</param>
@@ -458,3 +524,8 @@ public sealed record FusePolicy(
     /// <returns>True when allowed.</returns>
     public bool Allows(string block) => Approximations && !(ExactBlocks?.Contains(block) ?? false);
 }
+
+/// <summary>A song an import-amplet source plays live, with its own plan (P8).</summary>
+/// <param name="Song">The song.</param>
+/// <param name="Plan">Its plan to the output the block plays.</param>
+public sealed record ImportedPlan(Ample.Engine.Engine.ImportedSong Song, FusePlan Plan);

@@ -34,7 +34,8 @@ internal static class ImportAmplet
     public const string RecipeVersion = "import-amplet-recipe/1";
 
     /// <summary>
-    /// The recipe of an import-amplet block, worked out without rendering (plan 4.7 point 2): a sha256 over the recipe version, the output, and per song
+    /// The recipe of an import-amplet block, worked out without rendering (plan 4.7 point 2): a sha256 over the recipe version, the output, the tempo, the part
+    /// that plays (left, right, bars, section, each when set), and per song
     /// (this one and every song it imports, depth first) its path and its text with modules and components expanded, line ends made LF. It cannot see a
     /// sample file inside the song; that needs a build.
     /// </summary>
@@ -47,6 +48,12 @@ internal static class ImportAmplet
         // tempo song plays at this song's tempo: a new tempo here makes a bake stale
         if (Value(block, "tempo") == "song" && songTempo is { } bpm) text.Append(' ').Append(bpm.ToString("R", System.Globalization.CultureInfo.InvariantCulture));
         text.Append('\n');
+        // the part of the song that plays (review of ample#704): written only when set, so the recipe of a block without them stays what it was
+        foreach (string name in (string[])["left", "right", "bars", "section"])
+        {
+            if (Value(block, name) is { Length: > 0 } part) text.Append(name).Append(':').Append(part).Append('\n');
+        }
+
         int count = 0;
         Visit(projectRoot, spec, block, [], text, ref count);
         return "sha256:" + Convert.ToHexStringLower(System.Security.Cryptography.SHA256.HashData(System.Text.Encoding.UTF8.GetBytes(text.ToString())));
@@ -308,6 +315,58 @@ internal static class ImportAmplet
     }
 
     /// <summary>
+    /// The song a block imports, read and parsed for a live play (plan/amplet-render-block/pulse-live.md): the same file, the same tempo rule and the same
+    /// output as <see cref="BuildAsync"/>, with no build. Null with the reason when it cannot play live (a pair, an error in the song).
+    /// </summary>
+    /// <param name="projectRoot">The project folder.</param>
+    /// <param name="spec">The spec.</param>
+    /// <param name="block">The import-amplet block.</param>
+    /// <param name="songTempo">The tempo of this song (for <c>tempo song</c>), or null.</param>
+    /// <param name="parse">How the host parses a song for play.</param>
+    /// <param name="why">Why it cannot play live; empty when it can.</param>
+    /// <returns>The path, text, parsed song, the output block and port it plays, and the first bar of the inner song that plays.</returns>
+    public static ImportedSong? ForPlay(string projectRoot, SpecData spec, BlockNode block, double? songTempo, Func<string, AmpleDocument> parse, out string why)
+    {
+        ArgumentNullException.ThrowIfNull(parse);
+        try
+        {
+            if (Value(block, "left").Length > 0 || Value(block, "right").Length > 0)
+            {
+                why = $"{block.Name} plays a pair (left and right): it plays from its take.";
+                return null;
+            }
+
+            string file = FileOf(block);
+            string full = EngineFiles.Resolve(projectRoot, file);
+            string text = ProjectPath.ReadImportText(full) ?? throw new AmpleException("AMP5400", $"The song '{file}' that '{block.Name}' imports is missing or unreadable.");
+            AmpleDocument doc = parse(text);
+            if (doc.Diagnostics.FirstOrDefault(d => d.Severity == Severity.Error || d.Code is "AMP1118" or "AMP1119") is { } error)
+            {
+                why = $"{block.Name}: the song '{file}' has an error ({error.Code}): it plays from its take.";
+                return null;
+            }
+
+            if (Value(block, "tempo") == "song" && songTempo is { } t && doc.Project is { } line && line.Tempo != t)
+            {
+                // v1: Pulse builds a late source of the song from its text, at the song's own tempo; another tempo plays the take the build makes
+                why = $"{block.Name} plays '{file}' at this song's tempo ({t.ToString(System.Globalization.CultureInfo.InvariantCulture)}): it plays from its take.";
+                return null;
+            }
+
+            (BlockNode source, string role) = OutputOf(doc, spec, block, file);
+            (int First, int End)? part = PartOf(block, text, file);
+            why = string.Empty;
+            return new ImportedSong(Path.GetFullPath(full), text, doc, source.Name, role, part?.First ?? 1) { EndBar = part?.End };
+        }
+        catch (AmpleException e)
+        {
+            why = $"{block.Name}: {e.Message} It plays from its take.";
+            return null;
+        }
+    }
+
+
+    /// <summary>
     /// The bars of the inner song that play (plan 4.5, decision 4): <c>bars a..b</c> (half-open, as the bars operator: 9..17 is bars 9 to 16) or
     /// <c>section "Name"</c> of the song's view, or null for the whole song. A part is cut from the full build, never built as a shorter song.
     /// </summary>
@@ -402,4 +461,28 @@ public static class ImportAmpletRecipes
     /// <param name="spec">The spec.</param>
     /// <returns>The text with the recipes, or the same text.</returns>
     public static string Stamp(string text, string projectRoot, SpecData spec) => ImportAmplet.StampRecipes(text, projectRoot, spec);
+
+    /// <summary>The song an import-amplet block plays, for a live play (see ImportAmplet.ForPlay); null with the reason when it plays from its take.</summary>
+    /// <param name="projectRoot">The project folder.</param>
+    /// <param name="spec">The spec.</param>
+    /// <param name="block">The block.</param>
+    /// <param name="songTempo">The tempo of this song, or null.</param>
+    /// <param name="parse">How the host parses a song for play.</param>
+    /// <param name="why">Why not; empty when it plays live.</param>
+    /// <returns>The song, or null.</returns>
+    public static ImportedSong? ForPlay(string projectRoot, SpecData spec, BlockNode block, double? songTempo, Func<string, AmpleDocument> parse, out string why) =>
+        ImportAmplet.ForPlay(projectRoot, spec, block, songTempo, parse, out why);
+}
+
+/// <summary>A song an import-amplet block plays live.</summary>
+/// <param name="Path">The full path of the song.</param>
+/// <param name="Text">The text that was read.</param>
+/// <param name="Doc">The song parsed for play (with the tempo the block gives it).</param>
+/// <param name="Output">The block whose sound plays.</param>
+/// <param name="Port">Its output.</param>
+/// <param name="FirstBar">The first bar of the song that plays (1: from the start).</param>
+public sealed record ImportedSong(string Path, string Text, AmpleDocument Doc, string Output, string Port, int FirstBar)
+{
+    /// <summary>Gets the bar after the last one that plays (bars or section: half-open), or null for the rest of the song.</summary>
+    public int? EndBar { get; init; }
 }

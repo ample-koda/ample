@@ -142,7 +142,9 @@ public sealed class ParameterSweepTests
                     }
                     catch (Ample.Core.Abstractions.AmpleException e) when (e.DiagnosticCode == "AMP5350" && e.Message.Contains("is not installed", StringComparison.Ordinal))
                     {
-                        // a ready-made impulse response comes from a pack that a fresh checkout (CI) has not made: the machine, not the parameter
+                        // a ready-made impulse response comes from a pack that a fresh checkout (CI) has not made: the machine, not the parameter.
+                        // Not swept then (review of ample#704): the minimum count must not include it
+                        swept--;
                     }
                     catch (Exception e) when (e is not OutOfMemoryException)
                     {
@@ -184,6 +186,7 @@ public sealed class ParameterSweepTests
         {
             if (!listed.TryGetValue(key, out (string Finding, string Reason) row)) wrong.Add("new: " + key.Replace('\t', '.') + ": " + finding);
             else if (row.Finding != finding) wrong.Add("changed: " + key.Replace('\t', '.') + ": " + finding + " (listed: " + row.Finding + ")");
+            else if (string.IsNullOrWhiteSpace(row.Reason) || row.Reason.Trim() == Unchecked) wrong.Add("no reason: " + key.Replace('\t', '.'));   // review of ample#704
         }
 
         wrong.AddRange(listed.Keys.Where(k => !found.ContainsKey(k)).Select(k => "fixed, remove the row: " + k.Replace('\t', '.')));

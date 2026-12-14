@@ -52,6 +52,22 @@ public sealed class ImportAmpletBakeTests : IDisposable
         Assert.NotEqual(mid, Recipe("  file songs/mid"));
     }
 
+    // review of ample#704: each parameter that picks the part that plays makes a baked block stale when it changes
+    [Theory]
+    [InlineData("left", "pad.audio", "output.audio")]
+    [InlineData("right", "pad.audio", "output.audio")]
+    [InlineData("bars", "1..2", "2..3")]
+    [InlineData("section", "\"A\"", "\"B\"")]
+    public void The_recipe_follows_the_part_that_plays(string name, string first, string second)
+    {
+        string plain = Recipe();
+        string one = Recipe($"  file songs/inner\n  {name} {first}");
+        string other = Recipe($"  file songs/inner\n  {name} {second}");
+        Assert.NotEqual(plain, one);
+        Assert.NotEqual(one, other);
+        Assert.Equal(one, Recipe($"  file songs/inner\n  {name} {first}"));
+    }
+
     [Theory]
     [InlineData("  file ../outside", "AMP5201")]
     [InlineData("  file songs/nothing", "AMP5400")]

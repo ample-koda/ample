@@ -12,7 +12,7 @@
     "note": "plays the take of the imported song; live, the song is built first"
   },
   "plugin": null,
-  "description": "Builds another song of the project as that song builds alone (its own ample version, tempo, meter and seeds) and plays one of its outputs: its master, or the output of a block. A change in that song (its text, its modules, a file it reads) gives a new take.",
+  "description": "Builds another song of the project as that song builds alone (its own ample version, tempo, meter and seeds) and plays one of its outputs: its master, or the output of a block. A change in that song (its text, its modules, a file it reads) gives a new take. A baked block (bake) does not see a change of a sample or audio file that the song reads: its recipe holds the song texts, so build it again to bake that change.",
   "inputs": [],
   "outputs": [
     {

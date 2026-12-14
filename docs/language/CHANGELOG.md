@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+### Changed
+- AMP2264 also warns for a curve point beyond a block that has no placement of its own and follows a placed one (an effect after an `import-audio ... at 3 for 1`): such a block is made on the bars of that block and counts from 1 where it starts (#2597). The build is as before; the language page now says so.
+
 ### Added
 - The `import-amplet` block builds another song of the project as that song builds alone (its own `ample N`, tempo, meter and seeds) and plays its master or the output a block of it gives (`output pads.audio`). A change in that song gives a new take. Loops (`AMP5403`), more than 4 levels or 32 imports (`AMP5404`), a missing song (`AMP5400`), a song that cannot be built (`AMP5401`) and an output it does not have (`AMP5402`) are errors. See language page 07.
 - `import-amplet` with `tempo song` builds the song at this song's tempo.

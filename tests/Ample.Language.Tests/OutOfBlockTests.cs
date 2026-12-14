@@ -32,6 +32,25 @@ public sealed class OutOfBlockTests
     }
 
     [Fact]
+    public void A_curve_of_an_effect_that_follows_a_placed_block_counts_from_where_that_block_starts()
+    {
+        // #2597: the effect has no placement of its own and is made on the bars of the synth, so its bar 1 is bar 5 of the song
+        string blocks = "synth s at 5 for 2 {\n  wave saw\n}\n\nvolume v {\n  gain auto(5:0, 5.1:-30)\n  from s.audio -> audio\n}\n";
+        Diagnostic d = Assert.Single(Check(blocks), x => x.Code == "AMP2264");
+        Assert.Contains("bar 5", d.Message, StringComparison.Ordinal);
+        Assert.Contains("follows s", d.Message, StringComparison.Ordinal);
+        Assert.Contains("2 bars from bar 5", d.Message, StringComparison.Ordinal);
+        Assert.DoesNotContain(Check(blocks.Replace("auto(5:0, 5.1:-30)", "auto(1:0, 1.1:-30)", StringComparison.Ordinal)), x => x.Code == "AMP2264");
+    }
+
+    [Fact]
+    public void A_curve_of_an_effect_after_a_mixer_is_on_the_songs_time_and_quiet()
+    {
+        string blocks = "synth s at 5 for 2 {\n  wave saw\n}\n\nmixer m {\n  from s.audio -> audio1\n}\n\nvolume v {\n  gain auto(5:0, 9:-30)\n  from m.audio -> audio\n}\n";
+        Assert.DoesNotContain(Check(blocks), x => x.Code == "AMP2264");
+    }
+
+    [Fact]
     public void Notes_in_bars_5_to_8_that_feed_a_block_at_bar_5_for_4_bars_are_reported()
     {
         string clip = "midi-clip line {\n  notes 5:0:1:36:100 6:0:1:38:100 8:0:1:36:100\n}\n\n";

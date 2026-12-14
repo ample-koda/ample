@@ -9,6 +9,13 @@ on:
   #   tags:
   #     - 'ample-v*'
   workflow_dispatch:
+    inputs:
+      red_retest:
+        description: >-
+          Only when "Build and test" is not green on this commit: what was tested again locally, the result, and who gave the ok
+          (for example "Test (server) red on QuantityRequest; re-run locally 5/5 green; ok by the owner"). Recorded in the run summary.
+        required: false
+        default: ''
 
 permissions:
   contents: read
@@ -45,6 +52,46 @@ jobs:
           dotnet list Ample.sln package --vulnerable --include-transitive | tee audit-dotnet.txt
           if grep -q 'has the following vulnerable packages' audit-dotnet.txt; then echo 'vulnerable .NET packages'; exit 1; fi
           npm audit --omit=dev
+
+  ci-state:
+    # The release looks at "Build and test" (ci.yml) of the same commit (#2549). Green: noted in the summary. Not green (red, cancelled, still running or
+    # missing): the release may go on (owner, 2026-12-14), but only with red_retest filled in, and that note goes into the run summary next to the
+    # run's result, so the draft always says what was tested again and who gave the ok. Without a note the draft is not made.
+    name: Build and test of this commit
+    runs-on: ubuntu-24.04
+    permissions:
+      actions: read
+    steps:
+      - name: Read the result and record it
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          SHA: ${{ github.sha }}
+          RETEST: ${{ inputs.red_retest }}
+        run: |
+          set -euo pipefail
+          # the newest run of ci.yml for this commit from a push or by hand (a pull request run tests a merge commit, not this one)
+          last='[.workflow_runs[] | select(.event == "push" or .event == "workflow_dispatch")] | sort_by(.created_at) | last'
+          api="repos/$REPO/actions/workflows/ci.yml/runs?head_sha=$SHA&per_page=20"
+          state=$(gh api "$api" --jq "$last | if . == null then \"missing\" elif .status == \"completed\" then .conclusion else .status end")
+          url=$(gh api "$api" --jq "$last | if . == null then \"none\" else .html_url end")
+          {
+            echo "## Build and test of $SHA"
+            echo ""
+            echo "- result: **$state** ($url)"
+          } >> "$GITHUB_STEP_SUMMARY"
+          if [ "$state" = "success" ]; then exit 0; fi
+          if [ -z "${RETEST// }" ]; then
+            echo "- no red_retest note: the draft is not made" >> "$GITHUB_STEP_SUMMARY"
+            echo "::error::Build and test is '$state' on this commit. Test the red parts again locally and start the release with red_retest saying what ran, the result and who gave the ok."
+            exit 1
+          fi
+          {
+            echo "- released while not green. Local retest and ok:"
+            echo ""
+            printf '> %s\n' "$RETEST"
+          } >> "$GITHUB_STEP_SUMMARY"
+          echo "::warning::Build and test is '$state' on this commit; released with the local retest note in the summary."
 
   build:
     name: Build and package (Windows builds both zips)
@@ -276,9 +323,9 @@ jobs:
 
   draft:
     name: Draft the release
-    needs: [build, msi, manifest, linux-test]
+    needs: [ci-state, build, msi, manifest, linux-test]
     # the draft is made when everything that is BUILT and INSTALLED is fine; the test run of the sources (check) is reported but does not hold the draft back (owner, 2026-11-06: it is a beta, and the draft is only read by the owner and signed by hand before anything is public)
-    if: ${{ !cancelled() && needs.build.result == 'success' && needs.msi.result == 'success' && needs.manifest.result == 'success' && needs.linux-test.result == 'success' }}
+    if: ${{ !cancelled() && needs.ci-state.result == 'success' && needs.build.result == 'success' && needs.msi.result == 'success' && needs.manifest.result == 'success' && needs.linux-test.result == 'success' }}
     runs-on: ubuntu-24.04
     permissions:
       contents: write
