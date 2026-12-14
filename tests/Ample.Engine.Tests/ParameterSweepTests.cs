@@ -140,6 +140,10 @@ public sealed class ParameterSweepTests
                     {
                         if (await HashAsync(renderer, "  " + p.Name + " " + Written(other) + "\n") == plain) broken.Add("value " + other + " changes nothing");
                     }
+                    catch (Ample.Core.Abstractions.AmpleException e) when (e.DiagnosticCode == "AMP5350" && e.Message.Contains("is not installed", StringComparison.Ordinal))
+                    {
+                        // a ready-made impulse response comes from a pack that a fresh checkout (CI) has not made: the machine, not the parameter
+                    }
                     catch (Exception e) when (e is not OutOfMemoryException)
                     {
                         broken.Add("value " + other + " does not render");

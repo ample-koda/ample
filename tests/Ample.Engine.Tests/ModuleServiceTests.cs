@@ -9,7 +9,8 @@ namespace Ample.Core.Tests;
 [Trait("Category", "Modules")]
 public sealed class ModuleServiceTests : IDisposable
 {
-    private const string Groove = "module groove version 1.2\nparam kit kit/tape\ninput chords\noutput audio mix.mix\n\nbass bass {\n  from in.chords -> notes\n}\ndrums drums {\n  kit $kit\n}\nmixer mix {\n  from drums.audio -> audio1\n  from bass.audio -> audio2\n}\n";
+    private const string Groove = "module groove version 1.2\nample 1\nparam kit kit/tape\ninput chords\noutput audio mix.mix\n\nbass bass {\n  from in.chords -> notes\n}\n"
+        + "drums drums {\n  kit $kit\n}\nmixer mix {\n  from drums.audio -> audio1\n  from bass.audio -> audio2\n}\n";
     private const string Song = "composition \"demo\" { ample 1  tempo 120  master-seed 7 }\nmidi-clip chords at 1 for 4 {\n  chords Am F C G\n}\nuse groove@1.0 as intro {\n  from chords.notes -> chords\n}\nuse groove as outro {\n  kit kit/808\n  from chords.notes -> chords\n}\nmixer final {\n  from intro.audio -> audio1\n  from outro.audio -> audio2\n}\nmaster master {\n  from final.audio -> audio\n}\n";
 
     private readonly string folder = Directory.CreateTempSubdirectory("ample-modules-").FullName;
@@ -79,7 +80,10 @@ public sealed class ModuleServiceTests : IDisposable
         using EngineRig rig = await EngineRig.CreateAsync();
         Directory.CreateDirectory(Path.Combine(rig.ProjectRoot, "modules"));
         File.WriteAllBytes(Path.Combine(rig.ProjectRoot, "event-test.sf2"), Sf2Fixture.Tiny());
-        string module = "module playback version 1.0\noutput audio mix.mix\n# midi-source version=1 format=0 ppq=480\nmidi-clip track-001 at 1 for 1 {\n  ppq 480\n  notes 1:0:480:60:96:0:0:5:0\n}\ngm instrument-001-gm-00000-005-ch00 at 1 for 1 {\n  file event-test.sf2\n  bank 0\n  program 5\n  channel 0\n  from track-001.notes -> notes\n}\nmixer mix {\n  from instrument-001-gm-00000-005-ch00.audio -> audio1\n}\n# source-event track=0 tick=0 kind=ControlChange channel=0 data1=7 data2=127 meta=none payload=\n";
+        string module = "module playback version 1.0\nample 1\noutput audio mix.mix\n# midi-source version=1 format=0 ppq=480\nmidi-clip track-001 at 1 for 1 {\n"
+            + "  ppq 480\n  notes 1:0:480:60:96:0:0:5:0\n}\ngm instrument-001-gm-00000-005-ch00 at 1 for 1 {\n  file event-test.sf2\n  bank 0\n"
+            + "  program 5\n  channel 0\n  from track-001.notes -> notes\n}\nmixer mix {\n  from instrument-001-gm-00000-005-ch00.audio -> audio1\n}\n"
+            + "# source-event track=0 tick=0 kind=ControlChange channel=0 data1=7 data2=127 meta=none payload=\n";
         await File.WriteAllTextAsync(Path.Combine(rig.ProjectRoot, "modules", "playback.module"), module);
         using ModuleService service = new(rig.ProjectRoot, (Ample.Storage.Library.Library?)null);
         AmpleDocument doc = service.ParseExpanded("composition \"demo\" { ample 1  tempo 100  master-seed 7 }\nuse playback@1.0 as imported {\n}\nmaster master {\n  from imported.audio -> audio\n}\n", EngineRig.Spec);
@@ -102,7 +106,10 @@ public sealed class ModuleServiceTests : IDisposable
         using EngineRig rig = await EngineRig.CreateAsync();
         Directory.CreateDirectory(Path.Combine(rig.ProjectRoot, "modules"));
         File.WriteAllBytes(Path.Combine(rig.ProjectRoot, "event-test.sf2"), Sf2Fixture.Tiny());
-        string module = "module playback version 1.0\noutput audio mix.mix\n# midi-source version=1 format=0 ppq=480\nmidi-clip track-001 at 1 for 1 {\n  ppq 480\n  notes 1:0:480:60:96:0:0:5:0\n}\ngm instrument-001-gm-00000-005-ch00 at 1 for 1 {\n  file event-test.sf2\n  bank 0\n  program 5\n  channel 0\n  from track-001.notes -> notes\n}\nmixer mix {\n  from instrument-001-gm-00000-005-ch00.audio -> audio1\n}\n# source-event track=0 tick=0 kind=ControlChange channel=0 data1=7 data2=127 meta=none payload=\n";
+        string module = "module playback version 1.0\nample 1\noutput audio mix.mix\n# midi-source version=1 format=0 ppq=480\nmidi-clip track-001 at 1 for 1 {\n"
+            + "  ppq 480\n  notes 1:0:480:60:96:0:0:5:0\n}\ngm instrument-001-gm-00000-005-ch00 at 1 for 1 {\n  file event-test.sf2\n  bank 0\n"
+            + "  program 5\n  channel 0\n  from track-001.notes -> notes\n}\nmixer mix {\n  from instrument-001-gm-00000-005-ch00.audio -> audio1\n}\n"
+            + "# source-event track=0 tick=0 kind=ControlChange channel=0 data1=7 data2=127 meta=none payload=\n";
         await File.WriteAllTextAsync(Path.Combine(rig.ProjectRoot, "modules", "playback.module"), module);
         using ModuleService service = new(rig.ProjectRoot, (Ample.Storage.Library.Library?)null);
         AmpleDocument doc = service.ParseExpanded("composition \"demo\" { ample 1  tempo 100  master-seed 7 }\nuse playback@1.0 as imported {\n}\nmaster master {\n  from imported.audio -> audio\n}\n", EngineRig.Spec);

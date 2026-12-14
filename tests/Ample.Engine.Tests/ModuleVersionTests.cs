@@ -37,8 +37,8 @@ public sealed class ModuleVersionTests
     public async Task A_module_plays_by_its_own_version_in_a_host_of_either_version()
     {
         using EngineRig rig = await EngineRig.CreateAsync();
-        (AmpleDocument oldInOld, string oldSha) = await Build(rig, Host(1), null);
-        (AmpleDocument oldInNew, string oldInNewSha) = await Build(rig, Host(2), null);
+        (AmpleDocument oldInOld, string oldSha) = await Build(rig, Host(1), 1);
+        (AmpleDocument oldInNew, string oldInNewSha) = await Build(rig, Host(2), 1);
         (AmpleDocument newInOld, string newInOldSha) = await Build(rig, Host(1), 2);
         (AmpleDocument newInNew, string newSha) = await Build(rig, Host(2), 2);
 
@@ -55,12 +55,12 @@ public sealed class ModuleVersionTests
     public async Task Migrating_the_host_keeps_the_sound_of_its_module_and_leaves_the_module_file()
     {
         using EngineRig rig = await EngineRig.CreateAsync();
-        (_, string before) = await Build(rig, Host(1), null);
+        (_, string before) = await Build(rig, Host(1), 1);
         string migrated = AmpleMigration.Plan(Host(1), EngineRig.Spec, to: 2).Text;
         Assert.Contains("ample 2", migrated, StringComparison.Ordinal);
-        (_, string after) = await Build(rig, migrated, null);
+        (_, string after) = await Build(rig, migrated, 1);
         Assert.Equal(before, after);
-        Assert.Equal(Module(null), await File.ReadAllTextAsync(Path.Combine(rig.ProjectRoot, "modules", "beat.module")));
+        Assert.Equal(Module(1), await File.ReadAllTextAsync(Path.Combine(rig.ProjectRoot, "modules", "beat.module")));
     }
 
     [Fact]
