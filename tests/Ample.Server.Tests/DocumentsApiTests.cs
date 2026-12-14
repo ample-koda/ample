@@ -1,7 +1,7 @@
 namespace Ample.Server.Tests;
 
 /// <summary>
-/// #2544, step 1: the handlers of the document routes live in DocumentsApi and Routes.Declare only registers them (one line each), so the handlers can
+/// #2544, steps 1 and 2: the handlers of the document routes live in DocumentsApi and Routes.Declare only registers them (one line each), so the handlers can
 /// be read, reviewed and tested on their own. What they answer is tested through HTTP in ProjectRoutesTests, RouteContractTests and ServerTests; that
 /// no route changed is Committed_openapi_matches_the_routes.
 /// </summary>
@@ -15,6 +15,13 @@ public sealed class DocumentsApiTests
         ("GET", "/api/doc/disk", "Disk"),
         ("POST", "/api/doc/resolve", "Resolve"),
         ("GET", "/api/doc/expanded", "Expanded"),
+        ("PUT", "/api/doc", "Change"),
+        ("POST", "/api/doc/edit", "Edit"),
+        ("POST", "/api/doc/edits", "EditAll"),
+        ("POST", "/api/doc/layouts", "Layouts"),
+        ("POST", "/api/doc/save", "Save"),
+        ("POST", "/api/doc/revert", "Revert"),
+        ("POST", "/api/doc/save-as", "SaveAs"),
     ];
 
     [Fact]

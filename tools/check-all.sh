@@ -74,6 +74,20 @@ if [[ -f "$repository_root/tools/check-sample-asserts.mjs" ]]; then
   node --test ${node_isolation[@]+"${node_isolation[@]}"} "$repository_root/tools/check-sample-asserts.test.mjs"
   node "$repository_root/tools/check-sample-asserts.mjs"
 fi
+# #2515: a lesson in CLAUDE.md names its guard; a named guard that is gone, or a new lesson without a Guard: sentence, fails
+if [[ -f "$repository_root/tools/check-lesson-guards.mjs" ]]; then
+  node --test ${node_isolation[@]+"${node_isolation[@]}"} "$repository_root/tools/check-lesson-guards.test.mjs"
+  node "$repository_root/tools/check-lesson-guards.mjs"
+fi
+# #2515: no new platform Math.Pow/Sin/Cos/Exp/Log in the engine (CLAUDE.md, lesson of 2026-11-21); the baseline only shrinks
+if [[ -f "$repository_root/tools/check-sample-math.mjs" ]]; then
+  node --test ${node_isolation[@]+"${node_isolation[@]}"} "$repository_root/tools/check-sample-math.test.mjs"
+  node "$repository_root/tools/check-sample-math.mjs"
+fi
+# #2515: the rules of the public scan (tools/publish/scan.mjs) are tested here too, not only when promote.mjs runs; the tool stays private
+if [[ -f "$repository_root/tools/publish/scan.test.mjs" ]]; then
+  node --test ${node_isolation[@]+"${node_isolation[@]}"} "$repository_root/tools/publish/scan.test.mjs"
+fi
 # every generator that has a --check (spec-marker above, gen-editor-assets and the guide below): a merge that takes one side of a generated
 # file does not make it again (7851ebaf0, #2485), so check-all is where a stale one shows. tools/check-all.test.mjs keeps this list complete.
 for generator in gen-prng-vectors gen-drum-kits gen-effect-sections gen-synth-sections gen-block-units gen-builtin-components \

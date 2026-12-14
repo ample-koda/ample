@@ -1,8 +1,11 @@
-name: Flite on x64 and arm64
+name: Flite and engine on x64 and arm64
 
 # Run by hand (Actions, "Flite on x64 and arm64", Run workflow). The Flite voice must give the same waveform on every processor: the sound path is integer arithmetic and the
 # durations and pitch targets are float steps that are cast like the C program does. This workflow builds on an x64 and an arm64 runner, runs the Flite tests on both, writes the SHA-256 of
 # thirty fixed renderings on each and compares the two lists line by line.
+# The engine job (#2519) runs the same way on both processors: the renderer pins (RendererVersionPinTests, renderer-pins.tsv), the Audio tests
+# (the ports checked against the compiled originals: mda, Airwindows, STK) and the old-song corpus (tools/old-songs.mjs --check), whose PCM
+# hashes were made by a release on win-x64. Each compares with checked-in values, so a failure on one processor names what differs.
 
 on:
   workflow_dispatch:
@@ -43,6 +46,42 @@ jobs:
         with:
           name: flite-hashes-${{ matrix.arch }}
           path: flite-hashes-${{ matrix.arch }}.txt
+
+  engine:
+    name: Engine (${{ matrix.arch }})
+    runs-on: ${{ matrix.runner }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - arch: x64
+            runner: ubuntu-24.04
+          - arch: arm64
+            runner: ubuntu-24.04-arm
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          global-json-file: global.json
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Show the processor
+        run: uname -m
+      - name: Build the CLI and the engine tests
+        run: |
+          dotnet build src/Ample.Cli --configuration Release --nologo
+          dotnet build tests/Ample.Engine.Tests --configuration Release --nologo
+          dotnet build tests/Ample.Audio.Tests --configuration Release --nologo
+      - name: Renderer pins
+        if: ${{ !cancelled() }}
+        run: dotnet test tests/Ample.Engine.Tests --configuration Release --no-build --nologo --filter "FullyQualifiedName~RendererVersionPinTests"
+      - name: Audio tests (ports against the compiled originals)
+        if: ${{ !cancelled() }}
+        run: dotnet test tests/Ample.Audio.Tests --configuration Release --no-build --nologo
+      - name: Old songs against the release's PCM
+        if: ${{ !cancelled() }}
+        run: node tools/old-songs.mjs --check
 
   compare:
     name: Compare x64 and arm64

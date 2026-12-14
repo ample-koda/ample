@@ -41,11 +41,11 @@ public static class Routes
     private static readonly string[] UploadExtensions = [".wav", ".mp3", ".flac", ".ogg", ".m4a", ".mid", ".midi", ".lyr", ".lrc", ".srt", ".txt", ".json", ".amplet", ".module", ".amplec", ".sf2", ".sf3", ".sfz", ".pdf", ".png", ".jpg", ".jpeg", ".webp"];
     /// <summary>The value of a file parameter as it is written in the song: a path with a space or another character that cannot stand bare is put in double quotes (with \" and \ escaped), so it stays one value.</summary>
     // a baked import-amplet block gets its recipe, an unbaked one loses it (plan 4.7): only after an edit that can change the bake flag
-    private static string AfterBake(ProjectSession s, JsonElement op, string text) =>
+    internal static string AfterBake(ProjectSession s, JsonElement op, string text) =>
         Str(op, "type") is "addFlag" or "removeFlag" or "setFreeze" ? ImportAmpletRecipes.Stamp(text, s.Root, s.Spec) : text;
 
     /// <summary>One graph edit of the document route, as an edit of the text. Shared by the single edit and by the atomic list of edits.</summary>
-    private static EditResult RunDocEdit(ProjectSession s, AmpleDocument parsed, JsonElement b, JsonElement op)
+    internal static EditResult RunDocEdit(ProjectSession s, AmpleDocument parsed, JsonElement b, JsonElement op)
     {
         if (s.PreviewBuilds.TryGetValue(Str(b, "path"), out bool previewBuild) && previewBuild && (Str(op, "type") == "setFreeze" || (Str(op, "type") == "addFlag" && Str(op, "flag") == "lock") || Str(op, "type") == "bakeCallSite" || Str(op, "type") == "bakeDynamicHelpers"))
         {
@@ -230,7 +230,7 @@ public static class Routes
         return $"http://{host}:{port}";
     }
 
-    private static JsonElement Obj(JsonElement? e) => e ?? JsonDocument.Parse("{}").RootElement;
+    internal static JsonElement Obj(JsonElement? e) => e ?? JsonDocument.Parse("{}").RootElement;
 
     private static string? Fail(string message, out string? failure)
     {
@@ -2706,97 +2706,17 @@ public static class Routes
             state.Document.Saved = state.Document.Text;
             return Ok(ModuleDocView(state, s));
         });
-        add("PUT", "/api/doc", "documents", "Applies new text to the working copy (not saved) with optimistic concurrency by version.", true, s is null ? null : async (HttpContext c) =>
-        {
-            JsonElement b = await Body(c);
-            DocSession d = await s.DocAsync(Str(b, "path"), c.RequestAborted);
-            string text = Str(b, "text");
-            ChangeDoc(d, b, versionRequired: true, basis: null, _ => text, events);
-            return Ok(DocView(d, s.Parse(d), s));
-        });
-        add("POST", "/api/doc/edit", "documents", "Applies a graph edit (set parameter, add or remove block, connect, disconnect, rename, flag) as a text edit.", true, s is null ? null : async (HttpContext c) =>
-        {
-            JsonElement b = await Body(c);
-            DocSession d = await s.DocAsync(Str(b, "path"), c.RequestAborted);
-            Check(d, b);
-            AmpleDocument parsed = s.Parse(d);
-            JsonElement op = b.GetProperty("op");
-            EditResult result = RunDocEdit(s, parsed, b, op);
-            if (!result.Ok)
-            {
-                throw new AmpleException("AMP5286", result.Error!);
-            }
-
-            ChangeDoc(d, b, versionRequired: true, basis: parsed.Text, text => AfterBake(s, op, Edits.Apply(text, result.Edits)), events);
-            return Ok(DocView(d, s.Parse(d), s));
-        });
-        add("POST", "/api/doc/edits", "documents", "Applies a list of graph edits to one version of the text, all of them or none: when one is refused nothing changes. One version step.", true, s is null ? null : async (HttpContext c) =>
-        {
-            JsonElement b = await Body(c);
-            DocSession d = await s.DocAsync(Str(b, "path"), c.RequestAborted);
-            Check(d, b);
-            string text = d.Text;
-            int index = 0;
-            foreach (JsonElement op in b.GetProperty("ops").EnumerateArray())
-            {
-                index++;
-                AmpleDocument step = Parser.Parse(text, s.Spec);
-                EditResult result = RunDocEdit(s, step, b, op);
-                if (!result.Ok)
-                {
-                    throw new AmpleException("AMP5286", $"Edit {index} of the list was refused, so nothing changed: {result.Error}");
-                }
-
-                text = AfterBake(s, op, Edits.Apply(text, result.Edits));
-            }
-
-            lock (d)
-            {
-                Check(d, b);
-                if (!string.Equals(d.Text, text, StringComparison.Ordinal))
-                {
-                    d.Text = text;
-                    d.Version++;
-                }
-            }
-
-            events!.Publish("doc.changed", new { d.Path, d.Version });
-            return Ok(DocView(d, s.Parse(d), s));
-        });
-        add("POST", "/api/doc/layouts", "documents", "Sets the place of many blocks in one request (Auto format, align, distribute): items is a list of block, x, y.", true, s is null ? null : async (HttpContext c) =>
-        {
-            JsonElement b = await Body(c);
-            DocSession d = await s.DocAsync(Str(b, "path"), c.RequestAborted);
-            Check(d, b);
-            AmpleDocument parsed = s.Parse(d);
-            List<(string, int, int)> places = [.. b.GetProperty("items").EnumerateArray().Select(i => (Str(i, "block"), i.GetProperty("x").GetInt32(), i.GetProperty("y").GetInt32()))];
-            EditResult result = Edits.SetLayouts(parsed, places);
-            if (!result.Ok)
-            {
-                throw new AmpleException("AMP5286", result.Error!);
-            }
-
-            ChangeDoc(d, b, versionRequired: true, basis: parsed.Text, text => Edits.Apply(text, result.Edits), events);
-            return Ok(DocView(d, s.Parse(d), s));
-        });
-        add("POST", "/api/doc/save", "documents", "Writes the working copy to the file through the command bus (AMPLE Redux keeps the old text).", true, s is null ? null : async (HttpContext c) =>
-        {
-            JsonElement b = Obj(await Body(c));
-            DocSession d = await s.DocAsync(Str(b, "path"), c.RequestAborted);
-            ProjectSession.DiskSync sync = await s.SyncDiskAsync(d, c.RequestAborted);
-            if (sync.State == "conflict")
-            {
-                throw new AmpleException("AMP5307", "The file changed on disk and your working copy changed the same place: nothing was saved. Choose per difference (GET /api/doc/disk, then POST /api/doc/resolve), then save again.");
-            }
-
-            if (sync.State is "reloaded" or "merged")
-            {
-                events!.Publish("doc.changed", new { d.Path, d.Version });
-            }
-
-            await s.AutoCheckpoint!.SaveAsync(d, "Saved", b.TryGetProperty("suppressCheckpoint", out JsonElement suppress) && suppress.ValueKind == JsonValueKind.True, c.RequestAborted);
-            return Ok(DocView(d, s.Parse(d), s));
-        });
+        add("PUT", "/api/doc", "documents", "Applies new text to the working copy (not saved) with optimistic concurrency by version.", true,
+            s is null ? null : async (HttpContext c) => await DocumentsApi.Change(s, events, c));
+        add("POST", "/api/doc/edit", "documents", "Applies a graph edit (set parameter, add or remove block, connect, disconnect, rename, flag) as a text edit.", true,
+            s is null ? null : async (HttpContext c) => await DocumentsApi.Edit(s, events, c));
+        add("POST", "/api/doc/edits", "documents", "Applies a list of graph edits to one version of the text, all of them or none: when one is refused nothing "
+            + "changes. One version step.", true,
+            s is null ? null : async (HttpContext c) => await DocumentsApi.EditAll(s, events, c));
+        add("POST", "/api/doc/layouts", "documents", "Sets the place of many blocks in one request (Auto format, align, distribute): items is a list of block, x, y.", true,
+            s is null ? null : async (HttpContext c) => await DocumentsApi.Layouts(s, events, c));
+        add("POST", "/api/doc/save", "documents", "Writes the working copy to the file through the command bus (AMPLE Redux keeps the old text).", true,
+            s is null ? null : async (HttpContext c) => await DocumentsApi.Save(s, events, c));
         add("GET", "/api/project/ui-state", "project", "Per-project Studio state that travels with the project (MIDI-learn bindings, parameter snapshots): a JSON object kept in .ample/ui-state.json, {} when none.", false, s is null ? null : async (HttpContext c) =>
         {
             string file = Path.Combine(s.Root, ProjectLayout.AmpleFolder, "ui-state.json");
@@ -3209,31 +3129,11 @@ public static class Routes
             ChangeDoc(d, b, versionRequired: true, basis: null, text => TxMarks.With(text, block, kind), events);
             return Ok(DocView(d, s.Parse(d), s));
         });
-        add("POST", "/api/doc/revert", "documents", "Throws the changes of the working copy away: the song goes back to the text of the saved file.", true, s is null ? null : async (HttpContext c) =>
-        {
-            JsonElement b = await Body(c);
-            DocSession d = await s.DocAsync(Str(b, "path"), c.RequestAborted);
-            // a new version, so a tab that still holds the thrown-away text cannot write it back (#2533)
-            ChangeDoc(d, b, versionRequired: false, basis: null, _ => d.Saved, events);
-            return Ok(DocView(d, s.Parse(d), s));
-        });
-        add("POST", "/api/doc/save-as", "documents", "Writes the working copy of a song to a new song file of the project (an existing name is refused); the open song stays as it is.", true, s is null ? null : async (HttpContext c) =>
-        {
-            JsonElement b = await Body(c);
-            DocSession d = await s.DocAsync(Str(b, "path"), c.RequestAborted);
-            string name = Str(b, "name").Trim();
-            if (name.Length == 0 || name.Any(ch => !(char.IsAsciiLetterOrDigit(ch) || ch is '_' or '-')))
-            {
-                throw new AmpleException("AMP5285", "A song name is letters, digits, _ and - only.");
-            }
-
-            string folder = Opt(b, "folder") is { Length: > 0 } chosen ? WorkingPath(chosen) : System.IO.Path.GetDirectoryName(d.Path)?.Replace('\\', '/') ?? string.Empty;   // a folder the person chose (the first save of a new song), or the folder of the song
-            string rel = (folder.Length == 0 ? name : folder + "/" + name) + ".amplet";
-            if (File.Exists(ProjectPath.Resolve(s.Fs, s.Root, rel))) throw new AmpleException("AMP5285", $"There is already a song called {rel}.");
-            await s.Bus.ExecuteAsync(new WriteFileCommand(rel, d.Text), c.RequestAborted);
-            events!.Publish("files.changed", new { paths = new[] { rel } });
-            return Ok(new { path = rel });
-        });
+        add("POST", "/api/doc/revert", "documents", "Throws the changes of the working copy away: the song goes back to the text of the saved file.", true,
+            s is null ? null : async (HttpContext c) => await DocumentsApi.Revert(s, events, c));
+        add("POST", "/api/doc/save-as", "documents", "Writes the working copy of a song to a new song file of the project (an existing name is refused); the open "
+            + "song stays as it is.", true,
+            s is null ? null : async (HttpContext c) => await DocumentsApi.SaveAs(s, events, c));
         add("POST", "/api/doc/bake-clock-as", "documents", "Bakes the clock values of the last build of a song (or of one block: block) into a NEW song file of the project and leaves the open song as it is: the open song stays dynamic and can be the seed of several baked songs. An existing name is refused.", true, s is null ? null : async (HttpContext c) =>
         {
             JsonElement b = await Body(c);
