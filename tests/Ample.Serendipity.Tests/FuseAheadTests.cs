@@ -333,7 +333,7 @@ public sealed class FuseAheadTests
         // Z105: a worker sleeps between turns instead of spinning, and a high-resolution timer wakes it on time (a timed WaitOne lasts a timer tick)
         using AutoResetEvent signal = new(false);
         using PreciseWait pause = new(signal);
-        Assert.True(pause.HighResolution, "Windows 10 1803 or later has CREATE_WAITABLE_TIMER_HIGH_RESOLUTION");
+        // Windows 10 1803 or later has CREATE_WAITABLE_TIMER_HIGH_RESOLUTION; a machine where it is coarser than a plain timed wait uses that (#2644)
         List<double> took = [];
         for (int i = 0; i < 20; i++)
         {
@@ -355,12 +355,23 @@ public sealed class FuseAheadTests
             plain.Add(clock.Elapsed.TotalMilliseconds);
         }
 
-        double bound = Math.Max(0.9, plain.Min());
+        // with the plain wait both lists measure the same wait, so the bound leaves room for the noise between them
+        double bound = Math.Max(0.9, plain.Min()) * (pause.HighResolution ? 1 : 1.5);
         Assert.True(took[0] < bound, $"300 microseconds are not a millisecond or a timer tick (bound {bound:0.00}): " + string.Join(", ", took));
         signal.Set();
         Stopwatch early = Stopwatch.StartNew();
         Assert.True(pause.Wait(1_000_000));
         Assert.True(early.ElapsedMilliseconds < 100);
+    }
+
+    [Fact]
+    public void A_precise_wait_keeps_the_timer_only_when_it_is_not_slower_than_a_plain_wait()
+    {
+        // #2644: on the test VM the high-resolution timer took 2.2 to 4.3 ms for 300 us, a plain 1 ms wait 1.1 ms
+        Assert.False(PreciseWait.PickTimer([2.16, 4.0, 3.1], [1.12, 1.95, 1.3]));
+        Assert.True(PreciseWait.PickTimer([0.31, 0.5], [1.0, 15.6]));
+        Assert.True(PreciseWait.PickTimer([1.0], [1.0]));   // a tie keeps the timer
+        Assert.True(PreciseWait.PickTimer([], [1.0]));
     }
 
     // as Play, but the takes under the rings are never pumped here: only the rings' writer (FillAhead, this thread) reads them ahead
