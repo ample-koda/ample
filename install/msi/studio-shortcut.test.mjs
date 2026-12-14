@@ -48,7 +48,7 @@ test('with the tray hub installed the same entry starts the hub, decided after c
 test('the web entry removes the entries of older versions that a major upgrade may have left (the names of before)', () => {
   const web = featureText('Web');
   for (const name of ['AMPLE studio.lnk', 'AMPLE Web (without tray).lnk', 'AMPLE.lnk']) {
-    assert.match(web, new RegExp(`<RemoveFile [^>]*Name="${name.replace(/[().]/g, '\\$&')}" On="install"`), name);
+    assert.match(web, new RegExp(`<RemoveFile [^>]*Name="${name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}" On="install"`), name);
   }
   assert.match(web, /<RemoveRegistryValue Root="HKCU" Key="Software\\AMPLE\\msi" Name="menu-studio-cli"/);
   assert.doesNotMatch(web, /<RemoveFile [^>]*Name="AMPLE Web\.lnk"/);

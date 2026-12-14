@@ -106,11 +106,11 @@ test('every browser twin parameter changes the sound, or its table row says why'
   }
   const wrong = [];
   for (const [k, finding] of found) {
-    const row = listed.get(k), name = k.replace('\t', '.');
+    const row = listed.get(k), name = k.replaceAll('\t', '.');
     if (!row) wrong.push(`new: ${name}: ${finding}`);
     else if (row.finding !== finding) wrong.push(`changed: ${name}: ${finding} (listed: ${row.finding})`);
     else if (!row.reason || row.reason === Unchecked) wrong.push(`no reason: ${name}`);
   }
-  for (const k of listed.keys()) if (!found.has(k)) wrong.push(`fixed, remove the row: ${k.replace('\t', '.')}`);
+  for (const k of listed.keys()) if (!found.has(k)) wrong.push(`fixed, remove the row: ${k.replaceAll('\t', '.')}`);
   assert.deepEqual(wrong, []);
 });

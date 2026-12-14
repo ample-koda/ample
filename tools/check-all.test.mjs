@@ -49,7 +49,7 @@ test('check-all runs every generator that has a --check, in both scripts (a merg
     // the scripts name it as tools/<name>.mjs ... --check, or in their generator list
     const named = (text, list) => new RegExp(`${name.replace('/', '[\\\\/]+')}\\.mjs['"]?\\)? --check`).test(text) || list.includes(name);
     const shList = (sh.match(/for generator in ([^;]*);/) ?? ['', ''])[1].replace(/\\\n/g, ' ').split(/\s+/);
-    const psList = [...((ps.match(/\$generators = @\(([^)]*)\)/) ?? ['', ''])[1]).matchAll(/'([^']+)'/g)].map((m) => m[1].replace('\\', '/'));
+    const psList = [...((ps.match(/\$generators = @\(([^)]*)\)/) ?? ['', ''])[1]).matchAll(/'([^']+)'/g)].map((m) => m[1].replaceAll('\\', '/'));
     assert.ok(named(sh, shList), `check-all.sh runs ${f} --check`);
     assert.ok(named(ps, psList), `check-all.ps1 runs ${f} --check`);
   }
