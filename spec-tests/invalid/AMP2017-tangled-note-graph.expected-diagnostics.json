@@ -1,0 +1,314 @@
+[
+  {
+    "code": "AMP2010",
+    "severity": "error",
+    "line": 9,
+    "col": 1,
+    "endCol": 15,
+    "message": "Cycle: a0 → a16 → a15 → a14 → a13 → a12 → a11 → a10 → a9 → a8 → a7 → a6 → a5 → a4 → a3 → a2 → a1 → a0"
+  },
+  {
+    "code": "AMP2010",
+    "severity": "error",
+    "line": 9,
+    "col": 1,
+    "endCol": 15,
+    "message": "Cycle: a0 → a16 → a15 → a14 → a13 → a12 → a11 → a10 → a9 → a8 → a7 → a6 → a5 → a4 → a3 → a2 → b1 → a0"
+  },
+  {
+    "code": "AMP2008",
+    "severity": "error",
+    "line": 11,
+    "col": 12,
+    "endCol": 17,
+    "message": "Input \"notes\" of \"a0\" already has a source."
+  },
+  {
+    "code": "AMP2008",
+    "severity": "error",
+    "line": 20,
+    "col": 11,
+    "endCol": 16,
+    "message": "Input \"notes\" of \"a1\" already has a source."
+  },
+  {
+    "code": "AMP2008",
+    "severity": "error",
+    "line": 25,
+    "col": 11,
+    "endCol": 16,
+    "message": "Input \"notes\" of \"b1\" already has a source."
+  },
+  {
+    "code": "AMP2008",
+    "severity": "error",
+    "line": 30,
+    "col": 11,
+    "endCol": 16,
+    "message": "Input \"notes\" of \"a2\" already has a source."
+  },
+  {
+    "code": "AMP2008",
+    "severity": "error",
+    "line": 35,
+    "col": 11,
+    "endCol": 16,
+    "message": "Input \"notes\" of \"b2\" already has a source."
+  },
+  {
+    "code": "AMP2008",
+    "severity": "error",
+    "line": 40,
+    "col": 11,
+    "endCol": 16,
+    "message": "Input \"notes\" of \"a3\" already has a source."
+  },
+  {
+    "code": "AMP2008",
+    "severity": "error",
+    "line": 45,
+    "col": 11,
+    "endCol": 16,
+    "message": "Input \"notes\" of \"b3\" already has a source."
+  },
+  {
+    "code": "AMP2008",
+    "severity": "error",
+    "line": 50,
+    "col": 11,
+    "endCol": 16,
+    "message": "Input \"notes\" of \"a4\" already has a source."
+  },
+  {
+    "code": "AMP2008",
+    "severity": "error",
+    "line": 55,
+    "col": 11,
+    "endCol": 16,
+    "message": "Input \"notes\" of \"b4\" already has a source."
+  },
+  {
+    "code": "AMP2008",
+    "severity": "error",
+    "line": 60,
+    "col": 11,
+    "endCol": 16,
+    "message": "Input \"notes\" of \"a5\" already has a source."
+  },
+  {
+    "code": "AMP2008",
+    "severity": "error",
+    "line": 65,
+    "col": 11,
+    "endCol": 16,
+    "message": "Input \"notes\" of \"b5\" already has a source."
+  },
+  {
+    "code": "AMP2017",
+    "severity": "warning",
+    "line": 68,
+    "col": 1,
+    "endCol": 15,
+    "message": "The blocks that feed notes to \"a6\" make a graph too tangled to follow (more than 1,000,000 steps): the lengths of this block and the blocks after it are not taken from their notes."
+  },
+  {
+    "code": "AMP2008",
+    "severity": "error",
+    "line": 70,
+    "col": 11,
+    "endCol": 16,
+    "message": "Input \"notes\" of \"a6\" already has a source."
+  },
+  {
+    "code": "AMP2008",
+    "severity": "error",
+    "line": 75,
+    "col": 11,
+    "endCol": 16,
+    "message": "Input \"notes\" of \"b6\" already has a source."
+  },
+  {
+    "code": "AMP2008",
+    "severity": "error",
+    "line": 80,
+    "col": 11,
+    "endCol": 16,
+    "message": "Input \"notes\" of \"a7\" already has a source."
+  },
+  {
+    "code": "AMP2008",
+    "severity": "error",
+    "line": 85,
+    "col": 11,
+    "endCol": 16,
+    "message": "Input \"notes\" of \"b7\" already has a source."
+  },
+  {
+    "code": "AMP2008",
+    "severity": "error",
+    "line": 90,
+    "col": 11,
+    "endCol": 16,
+    "message": "Input \"notes\" of \"a8\" already has a source."
+  },
+  {
+    "code": "AMP2008",
+    "severity": "error",
+    "line": 95,
+    "col": 11,
+    "endCol": 16,
+    "message": "Input \"notes\" of \"b8\" already has a source."
+  },
+  {
+    "code": "AMP2008",
+    "severity": "error",
+    "line": 100,
+    "col": 11,
+    "endCol": 16,
+    "message": "Input \"notes\" of \"a9\" already has a source."
+  },
+  {
+    "code": "AMP2008",
+    "severity": "error",
+    "line": 105,
+    "col": 11,
+    "endCol": 16,
+    "message": "Input \"notes\" of \"b9\" already has a source."
+  },
+  {
+    "code": "AMP2008",
+    "severity": "error",
+    "line": 110,
+    "col": 11,
+    "endCol": 16,
+    "message": "Input \"notes\" of \"a10\" already has a source."
+  },
+  {
+    "code": "AMP2008",
+    "severity": "error",
+    "line": 115,
+    "col": 11,
+    "endCol": 16,
+    "message": "Input \"notes\" of \"b10\" already has a source."
+  },
+  {
+    "code": "AMP2008",
+    "severity": "error",
+    "line": 120,
+    "col": 12,
+    "endCol": 17,
+    "message": "Input \"notes\" of \"a11\" already has a source."
+  },
+  {
+    "code": "AMP2008",
+    "severity": "error",
+    "line": 125,
+    "col": 12,
+    "endCol": 17,
+    "message": "Input \"notes\" of \"b11\" already has a source."
+  },
+  {
+    "code": "AMP2008",
+    "severity": "error",
+    "line": 130,
+    "col": 12,
+    "endCol": 17,
+    "message": "Input \"notes\" of \"a12\" already has a source."
+  },
+  {
+    "code": "AMP2008",
+    "severity": "error",
+    "line": 135,
+    "col": 12,
+    "endCol": 17,
+    "message": "Input \"notes\" of \"b12\" already has a source."
+  },
+  {
+    "code": "AMP2008",
+    "severity": "error",
+    "line": 140,
+    "col": 12,
+    "endCol": 17,
+    "message": "Input \"notes\" of \"a13\" already has a source."
+  },
+  {
+    "code": "AMP2008",
+    "severity": "error",
+    "line": 145,
+    "col": 12,
+    "endCol": 17,
+    "message": "Input \"notes\" of \"b13\" already has a source."
+  },
+  {
+    "code": "AMP2008",
+    "severity": "error",
+    "line": 150,
+    "col": 12,
+    "endCol": 17,
+    "message": "Input \"notes\" of \"a14\" already has a source."
+  },
+  {
+    "code": "AMP2008",
+    "severity": "error",
+    "line": 155,
+    "col": 12,
+    "endCol": 17,
+    "message": "Input \"notes\" of \"b14\" already has a source."
+  },
+  {
+    "code": "AMP2008",
+    "severity": "error",
+    "line": 160,
+    "col": 12,
+    "endCol": 17,
+    "message": "Input \"notes\" of \"a15\" already has a source."
+  },
+  {
+    "code": "AMP2008",
+    "severity": "error",
+    "line": 165,
+    "col": 12,
+    "endCol": 17,
+    "message": "Input \"notes\" of \"b15\" already has a source."
+  },
+  {
+    "code": "AMP2008",
+    "severity": "error",
+    "line": 170,
+    "col": 12,
+    "endCol": 17,
+    "message": "Input \"notes\" of \"a16\" already has a source."
+  },
+  {
+    "code": "L001",
+    "severity": "info",
+    "line": 173,
+    "col": 11,
+    "endCol": 14,
+    "message": "The output of \"b16\" is not used by any block.  [unused-output]"
+  },
+  {
+    "code": "AMP2008",
+    "severity": "error",
+    "line": 175,
+    "col": 12,
+    "endCol": 17,
+    "message": "Input \"notes\" of \"b16\" already has a source."
+  },
+  {
+    "code": "L001",
+    "severity": "info",
+    "line": 178,
+    "col": 4,
+    "endCol": 8,
+    "message": "The output of \"play\" is not used by any block.  [unused-output]"
+  },
+  {
+    "code": "AMP2036",
+    "severity": "warning",
+    "line": 178,
+    "col": 18,
+    "endCol": 22,
+    "message": "For auto needs notes that feed this block (a midi-clip connected with from ... -> notes): the length is taken as 1 bar until there are."
+  }
+]

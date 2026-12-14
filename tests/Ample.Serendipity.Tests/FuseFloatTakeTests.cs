@@ -270,10 +270,16 @@ public sealed class FuseFloatTakeTests : IAsyncLifetime
         try
         {
             Assert.Contains("bass", pulled.LiveInstruments());
-            InstrumentInput lead = pulled.Tree().Select(v => v.Input is PlacedInput p ? p.Inner : v.Input).OfType<InstrumentInput>()
-                .Single(i => i.Instrument is Ample.Audio.Streaming.IFloatInstrument { GivesFloat: true });
-            if (follow) Assert.Equal(FollowedBlocks, lead.KeyReads!.Order(StringComparer.Ordinal).ToArray());
-            else Assert.Null(lead.KeyReads);
+            // the lead by its block (every place it plays in the tree): with takes float the bass gives float as well, so "the one float instrument" is not one
+            List<InstrumentInput> leads = [.. pulled.Tree().Where(v => v.SourceBlock == "lead").Select(v => v.Input is PlacedInput p ? p.Inner : v.Input)
+                .OfType<InstrumentInput>()];
+            Assert.NotEmpty(leads);
+            foreach (InstrumentInput lead in leads)
+            {
+                Assert.True(lead.Instrument is Ample.Audio.Streaming.IFloatInstrument { GivesFloat: true });
+                if (follow) Assert.Equal(FollowedBlocks, lead.KeyReads!.Order(StringComparer.Ordinal).ToArray());
+                else Assert.Null(lead.KeyReads);
+            }
             BlockNode bass = parsed.Blocks.Single(b => b.Name == "bass");
             Ample.Audio.Streaming.IStreamingInstrument? Bass(InstrumentInput place) =>
                 FuseInstruments.Create(session.Spec, session.ProjectRoot, parsed, bass, place.Notes, rate, session.Measures, place.Key);

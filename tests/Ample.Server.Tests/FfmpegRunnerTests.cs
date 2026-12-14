@@ -70,13 +70,14 @@ public sealed class FfmpegRunnerTests : IDisposable
     public async Task A_run_past_its_limit_is_killed_and_refused()
     {
         (string program, string[] arguments, _) = Sleeper();
-        Process? started = null;
+        // the id is read when the run starts: RunAsync disposes its Process, and the Id of a disposed one throws "No process is associated"
+        int? started = null;
         AmpleException late = await Assert.ThrowsAsync<AmpleException>(() =>
-            Ffmpeg.RunAsync(program, arguments, TimeSpan.FromMilliseconds(300), "AMP5461", "x", p => started = p, CancellationToken.None));
+            Ffmpeg.RunAsync(program, arguments, TimeSpan.FromMilliseconds(300), "AMP5461", "x", p => started = p.Id, CancellationToken.None));
         Assert.Equal("AMP5461", late.DiagnosticCode);   // the code of the caller, not a fixed one
         Assert.Contains("did not finish", late.Message, StringComparison.Ordinal);
         Assert.NotNull(started);
-        Assert.False(Running(started.Id));
+        Assert.False(Running(started.Value));
     }
 
     /// <summary>A stand-in that runs a minute. On Unix a shell script that starts a child and writes its id into a pipe the test reads, so the

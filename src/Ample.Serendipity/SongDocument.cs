@@ -1475,6 +1475,14 @@ public sealed partial class SongDocument : UserControl, IStudioDocument
         {
             TextChanged?.Invoke();
         }
+        catch (Exception ex) when (ex is not OutOfMemoryException)
+        {
+            // AvalonEdit raises this inside TextDocument.EndUpdate and puts its update count down only after the handlers: a throw that left here kept the
+            // document in an update for good, so it raised no change again and typing reached neither undo nor Redux (D5, issue 2524). The failure goes on
+            // after the editor's change has ended: to the Studio's own write that caused it (Replace), else to the dispatcher, as before.
+            subscriberFailure = System.Runtime.ExceptionServices.ExceptionDispatchInfo.Capture(ex);
+            if (!restoring) Dispatcher.BeginInvoke(RethrowSubscriberFailure);
+        }
         finally
         {
             // also when a subscriber threw (D5, issue 2524): the new text is checked, so the problems, the model and undo follow it
@@ -2208,6 +2216,18 @@ public sealed partial class SongDocument : UserControl, IStudioDocument
         {
             restoring = false;
         }
+
+        RethrowSubscriberFailure();
+    }
+
+    // a TextChanged subscriber that threw during a change of the editor (EditorTextChanged), thrown again once the editor's change has ended
+    private System.Runtime.ExceptionServices.ExceptionDispatchInfo? subscriberFailure;
+
+    private void RethrowSubscriberFailure()
+    {
+        System.Runtime.ExceptionServices.ExceptionDispatchInfo? failure = subscriberFailure;
+        subscriberFailure = null;
+        failure?.Throw();
     }
 
     /// <summary>Gets or sets the clock the last build of this song read (what "bake clock values" writes), or null before a build.</summary>

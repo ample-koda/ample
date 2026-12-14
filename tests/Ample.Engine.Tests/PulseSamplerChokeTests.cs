@@ -180,7 +180,9 @@ public sealed class PulseSamplerChokeTests
         Made free = await BuildAsync(rig, Song("Dm Bb F C", Section, string.Empty, meter, at, 2), "chords", "cutter");
         Assert.Equal(meter.Length == 0 ? P.Bar : 66150, BuildEngine.Clock(made.Doc).SamplesPerBar);
         long length = made.Take[0].LongLength;
-        Assert.Equal(0, P.Differ(TwinPlays(made, 2, at), made.Take, 0, length));
+        // the twin starts at the block's own bar 1, as the planner and the Fuse chain make it (Timing(1, ...), FusePlan.TimingOf): the notes of the
+        // clip's take count from the block, and the placement on the song's time is outside the twin
+        Assert.Equal(0, P.Differ(TwinPlays(made, 2), made.Take, 0, length));
         Assert.NotEqual(0, P.Differ(made.Take, free.Take, 0, length));   // the cuts are heard in this setting too
     }
 

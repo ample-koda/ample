@@ -163,10 +163,19 @@ public sealed class GrowlybassPitchTests : IDisposable
         double[] twoExact = await RenderAsync(type, 2, SetTuning.Exact, written, place: place), two = await RenderAsync(type, 2, null, written, place: place);
         double[] twoLegacy = await RenderAsync(type, 2, SetTuning.Legacy, written, place: place), threeLegacy = await RenderAsync(type, 3, SetTuning.Legacy, written, place: place);
         Assert.Equal(three, threeExact);
-        Assert.Equal(three, twoExact);
         Assert.Equal(two, twoLegacy);
-        Assert.Equal(two, threeLegacy);
         Assert.NotEqual(two, three);
+        if (type == "bass" && beats != 4)
+        {
+            // from ample 3 a sample-set bass counts its notes in the song's meter (#2583), so outside 4/4 an ample 2 and an ample 3 take differ whatever the
+            // tuning word says: the word is shown to overrule the version within each version
+            Assert.NotEqual(three, threeLegacy);
+            Assert.NotEqual(two, twoExact);
+            return;
+        }
+
+        Assert.Equal(three, twoExact);
+        Assert.Equal(two, threeLegacy);
     }
 
     [Fact]

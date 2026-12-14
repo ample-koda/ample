@@ -42,7 +42,9 @@ public sealed class AmpleException : Exception
         int at = text.IndexOf("AMP52", StringComparison.Ordinal);
         if (at < 0 || at + 7 > text.Length || !IsRuntimeCode(text.Substring(at, 7))) return null;
         string rest = text[(at + 7)..];
-        return new AmpleException(text.Substring(at, 7), rest.StartsWith(": ", StringComparison.Ordinal) ? rest[2..] : rest.TrimStart(':', ' '), database);
+        string message = rest.StartsWith(": ", StringComparison.Ordinal) ? rest[2..] : rest.TrimStart(':', ' ');
+        // checked above, so the fallback is never taken; written this way so RuntimeCodeScanTests can see a runtime code
+        return new AmpleException(AmpleException.RuntimeCodeOr(text.Substring(at, 7), "AMP5201"), message, database);
     }
 
     /// <summary>

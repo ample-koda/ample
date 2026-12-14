@@ -44,6 +44,17 @@ public sealed class MidiMeterRenderTests : IDisposable
 
     private static int Onset(short[] samples, int channels) => Array.FindIndex(samples, s => s != 0) / channels;
 
+    // the frames before a note at the very start of the take is heard: the voice's own delay (the SoundFont's delay generators, -12000 timecents,
+    // about 1 ms), which is not the meter's business; a place in the bar is measured from it
+    private async Task<int> VoiceDelay(double beatsPerBar, int ample, int bars = 1)
+    {
+        const string first = "{\"notes\":[{\"bar\":1,\"pitch\":60,\"beat\":0,\"beats\":0.5,\"velocity\":100}]}";
+        short[] audio = await Audio(Gm(string.Empty, first, beatsPerBar, ample, bars));
+        int delay = Onset(audio, audio.Length / (bars * SamplesPerBar(beatsPerBar)));
+        Assert.InRange(delay, 0, Rate / 100);   // a few milliseconds at most: a wrong place in the bar is thousands of frames
+        return delay;
+    }
+
     private const string BeatTwo = "{\"notes\":[{\"bar\":1,\"pitch\":60,\"beat\":2,\"beats\":0.5,\"velocity\":100}]}";
 
     [Theory]
@@ -56,7 +67,7 @@ public sealed class MidiMeterRenderTests : IDisposable
     public async Task A_gm_plays_beat_2_on_beat_2_of_the_song_from_ample_3_on(double beatsPerBar, int ample, int frame)
     {
         short[] audio = await Audio(Gm(string.Empty, BeatTwo, beatsPerBar, ample, 1));
-        Assert.Equal(frame, Onset(audio, audio.Length / SamplesPerBar(beatsPerBar)));
+        Assert.Equal(frame, Onset(audio, audio.Length / SamplesPerBar(beatsPerBar)) - await VoiceDelay(beatsPerBar, ample));
     }
 
     [Theory]
@@ -85,7 +96,7 @@ public sealed class MidiMeterRenderTests : IDisposable
     {
         const string notes = "{\"notes\":[{\"bar\":1,\"pitch\":60,\"tick\":1920,\"ticks\":240,\"ppq\":480,\"velocity\":100}]}";
         short[] audio = await Audio(Gm(string.Empty, notes, 5, 3, 1));
-        Assert.Equal(4 * Quarter, Onset(audio, audio.Length / SamplesPerBar(5)));
+        Assert.Equal(4 * Quarter, Onset(audio, audio.Length / SamplesPerBar(5)) - await VoiceDelay(5, 3));
         AmpleException refused = await Assert.ThrowsAsync<AmpleException>(() => Audio(Gm(string.Empty, notes, 5, 2, 1)));
         Assert.Equal("AMP5502", refused.DiagnosticCode);
     }
@@ -97,7 +108,7 @@ public sealed class MidiMeterRenderTests : IDisposable
         const string notes = "{\"notes\":[{\"bar\":2,\"pitch\":60,\"tick\":145,\"ticks\":194,\"ppq\":97,\"velocity\":100}]}";
         short[] audio = await Audio(Gm(string.Empty, notes, 3.5, 3));
         int spb = SamplesPerBar(3.5);
-        Assert.Equal(spb + (int)(145L * 2 * spb / 679), Onset(audio, audio.Length / (2 * spb)));
+        Assert.Equal(spb + (int)(145L * 2 * spb / 679), Onset(audio, audio.Length / (2 * spb)) - await VoiceDelay(3.5, 3, 2));
     }
 
     private static (int Start, int End, int Pitch)[] FileNotes(int ppq) => [(0, ppq, 60), (4 * ppq, 5 * ppq, 62), (5 * ppq, 6 * ppq, 64), (3 * ppq, 6 * ppq, 48)];
