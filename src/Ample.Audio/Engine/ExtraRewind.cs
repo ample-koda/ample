@@ -120,7 +120,8 @@ internal sealed class RewindRenderer : ExtraEffect
             Smear: (int)(Math.Clamp(Num(r, "smear", 0), 0, 2000) * rate / 1000),
             Brake: (int)(Math.Clamp(Num(r, "brake", 0), 0, 2000) * rate / 1000),
             Motor: Text(r, "curve") != "linear",
-            Loop: Text(r, "end") == "loop");
+            Loop: Text(r, "end") == "loop",
+            Maths: SampleMath.Of(r));
         short[]? fxLeft = null, fxRight = null;
         if (r.Inputs.TryGetValue("fx", out byte[]? fx))
         {
@@ -140,13 +141,13 @@ internal sealed class RewindRenderer : ExtraEffect
         return [new RenderOutput("out", audio), new RenderOutput("audio", audio), new RenderOutput("region", Encode(regionLeft, regionRight, rate, stereo))];
     }
 
-    private sealed record Settings(string Sound, int Fade, double Hardness, double Blend, int Smear, int Brake, bool Motor, bool Loop);
+    private sealed record Settings(string Sound, int Fade, double Hardness, double Blend, int Smear, int Brake, bool Motor, bool Loop, SampleMath Maths);
 
     // how far the record has turned after u (0..1) of a start-up of n samples, in samples; the motor gets going fast and then settles, the straight one rises evenly
-    private static double Up(double u, int n, bool motor) => n * (motor ? (u + ((Math.Exp(-5 * u) - 1) / 5)) / (1 - Math.Exp(-5)) : u * u / 2);
+    private static double Up(double u, int n, bool motor, SampleMath m) => n * (motor ? (u + ((m.Exp(-5 * u) - 1) / 5)) / (1 - m.Exp(-5)) : u * u / 2);
 
     // and for a brake: the motor slows down roughly quadratically
-    private static double Down(double u, int n, bool motor) => n * (motor ? (1 - Math.Pow(1 - u, 3)) / 3 : u - (u * u / 2));
+    private static double Down(double u, int n, bool motor, SampleMath m) => n * (motor ? (1 - m.Pow(1 - u, 3)) / 3 : u - (u * u / 2));
 
     private static (short[] Out, short[] Region) Perform(short[] src, short[]? fx, IReadOnlyList<RewindEvent> events, Settings s, int rate, CancellationToken ct)
     {
@@ -180,7 +181,7 @@ internal sealed class RewindRenderer : ExtraEffect
         }
 
         // how far the music has gone after i samples of a layer that starts with a start-up of `up` samples
-        double Advance(long i, int up) => i < up ? Up((double)i / up, up, s.Motor) : (up > 0 ? Up(1, up, s.Motor) : 0) + (i - up);
+        double Advance(long i, int up) => i < up ? Up((double)i / up, up, s.Motor, s.Maths) : (up > 0 ? Up(1, up, s.Motor, s.Maths) : 0) + (i - up);
 
         void Music(long start, long count, double from, int up, int brake, int fadeIn, int fadeOut)
         {
@@ -196,7 +197,7 @@ internal sealed class RewindRenderer : ExtraEffect
                 long brakeStart = count - brake;
                 if (brake > 0 && i >= brakeStart)
                 {
-                    advance = Advance(brakeStart, up) + Down((double)(i - brakeStart) / brake, brake, s.Motor);
+                    advance = Advance(brakeStart, up) + Down((double)(i - brakeStart) / brake, brake, s.Motor, s.Maths);
                 }
 
                 double gain = (fadeIn > 0 && i < fadeIn ? (double)i / fadeIn : 1) * (fadeOut > 0 && count - 1 - i < fadeOut ? (double)(count - 1 - i) / fadeOut : 1);

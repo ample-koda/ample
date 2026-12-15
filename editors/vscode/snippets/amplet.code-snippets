@@ -14,6 +14,7 @@
       "  lm_seed ${7:derived}",
       "  seed ${8:derived}",
       "  channels ${9:auto}",
+      "  math ${10:exact}",
       "}",
       "$0"
     ]
@@ -34,6 +35,7 @@
       "  lm_seed ${8:derived}",
       "  seed ${9:derived}",
       "  channels ${10:auto}",
+      "  math ${11:exact}",
       "}",
       "$0"
     ]
@@ -50,6 +52,7 @@
       "  crossfade ${4:3}",
       "  variation ${5:40}",
       "  channels ${6:auto}",
+      "  math ${7:exact}",
       "}",
       "$0"
     ]
@@ -87,6 +90,7 @@
       "  method ${8:spectral}",
       "  channels ${9:auto}",
       "  crop ${10:own}",
+      "  math ${11:exact}",
       "}",
       "$0"
     ]
@@ -105,6 +109,7 @@
       "  ties ${6:join}",
       "  channels ${7:auto}",
       "  tuning ${8:exact}",
+      "  math ${9:exact}",
       "}",
       "$0"
     ]
@@ -282,6 +287,7 @@
       "  normalize ${8:on}",
       "  channels ${9:auto}",
       "  crop ${10:own}",
+      "  math ${11:exact}",
       "}",
       "$0"
     ]
@@ -414,6 +420,7 @@
       "  channels ${8:auto}",
       "  optimize ${9:auto}",
       "  crop ${10:own}",
+      "  math ${11:exact}",
       "}",
       "$0"
     ]
@@ -452,6 +459,7 @@
       "  humanize ${6:0}",
       "  nudge ${7:10 %}",
       "  channels ${8:auto}",
+      "  math ${9:exact}",
       "}",
       "$0"
     ]
@@ -472,6 +480,7 @@
       "  nudge ${8:10 %}",
       "  feel ${9:all}",
       "  channels ${10:auto}",
+      "  math ${11:exact}",
       "}",
       "$0"
     ]
@@ -670,6 +679,7 @@
       "  ties ${10:join}",
       "  channels ${11:auto}",
       "  meter ${12:song}",
+      "  math ${13:exact}",
       "}",
       "$0"
     ]
@@ -688,6 +698,7 @@
       "  pitch ${6:0}",
       "  channels ${7:auto}",
       "  crop ${8:own}",
+      "  math ${9:exact}",
       "}",
       "$0"
     ]
@@ -718,6 +729,7 @@
       "  humanize ${7:0}",
       "  channels ${8:auto}",
       "  tuning ${9:exact}",
+      "  math ${10:exact}",
       "}",
       "$0"
     ]
@@ -745,6 +757,7 @@
       "  crossfade_curve ${3:equal-power}",
       "  fingerprint ${4:content}",
       "  channels ${5:auto}",
+      "  math ${6:exact}",
       "}",
       "$0"
     ]
@@ -820,6 +833,7 @@
       "  tune ${17:0 cents}",
       "  octave ${18:0}",
       "  gain ${19:0 dB}",
+      "  math ${20:exact}",
       "}",
       "$0"
     ]
@@ -913,6 +927,7 @@
       "  mod-thru ${18:0 %}",
       "  lfo-rate ${19:41.4 %}",
       "  gain ${20:0 dB}",
+      "  math ${21:exact}",
       "}",
       "$0"
     ]
@@ -940,6 +955,7 @@
       "  overdrive ${15:0 %}",
       "  rounding ${16:truncate}",
       "  gain ${17:0 dB}",
+      "  math ${18:exact}",
       "}",
       "$0"
     ]
@@ -1004,6 +1020,7 @@
       "  stretch ${14:50 %}",
       "  rounding ${15:truncate}",
       "  gain ${16:0 dB}",
+      "  math ${17:exact}",
       "}",
       "$0"
     ]
@@ -1064,6 +1081,7 @@
       "  poly ${15:on}",
       "  glide ${16:0.08}",
       "  gain ${17:0.7}",
+      "  math ${18:exact}",
       "}",
       "$0"
     ]
@@ -1133,6 +1151,7 @@
       "  ties ${9:join}",
       "  channels ${10:auto}",
       "  meter ${11:song}",
+      "  math ${12:exact}",
       "}",
       "$0"
     ]
@@ -1187,6 +1206,7 @@
       "  serial ${23:0}",
       "  low-cut ${24:0 Hz}",
       "  gain ${25:0 dB}",
+      "  math ${26:exact}",
       "}",
       "$0"
     ]
@@ -1217,6 +1237,7 @@
       "  max_gain ${7:48}",
       "  channels ${8:auto}",
       "  crop ${9:own}",
+      "  math ${10:exact}",
       "}",
       "$0"
     ]
@@ -1236,6 +1257,7 @@
       "  threshold ${7:50 %}",
       "  mix ${8:100 %}",
       "  crop ${9:own}",
+      "  math ${10:exact}",
       "}",
       "$0"
     ]
@@ -1380,6 +1402,7 @@
       "  resonance ${53:auto}",
       "  gain ${54:0 dB}",
       "  tuning ${55:exact}",
+      "  math ${56:exact}",
       "}",
       "$0"
     ]
@@ -1398,6 +1421,7 @@
       "  ties ${6:join}",
       "  channels ${7:auto}",
       "  tuning ${8:exact}",
+      "  math ${9:exact}",
       "}",
       "$0"
     ]
@@ -1419,6 +1443,33 @@
       "  quality ${9:high}",
       "  channels ${10:auto}",
       "  crop ${11:own}",
+      "  math ${12:exact}",
+      "}",
+      "$0"
+    ]
+  },
+  "Plugin effect": {
+    "prefix": [
+      "plugin-effect"
+    ],
+    "description": "Runs the sound of its input through an effect plugin (a CLAP, VST3 or legacy 2.x file found in the scan folders of this computer, or a plugin of the Standard). It works in the native Studio only: the web version, a server and the command line play a stored take of the block and say so when there is none. A song names the plugin and the version it needs, never a program.",
+    "body": [
+      "plugin-effect ${1:plugin-effect} {",
+      "  tail ${2:0}",
+      "  gain ${3:0 dB}",
+      "}",
+      "$0"
+    ]
+  },
+  "Plugin instrument": {
+    "prefix": [
+      "plugin-instrument"
+    ],
+    "description": "Plays the notes it receives with an instrument plugin that is installed on this computer (the Standard, a protocol for plugins that run as their own program). It works in the native Studio only: the web version and the command line cannot run plugins and say so. A song names the plugin and the version it needs, never a program.",
+    "body": [
+      "plugin-instrument ${1:plugin-instrument} {",
+      "  tail ${2:0}",
+      "  gain ${3:0 dB}",
       "}",
       "$0"
     ]
@@ -1500,6 +1551,7 @@
       "  end ${10:stop}",
       "  channels ${11:auto}",
       "  crop ${12:own}",
+      "  math ${13:exact}",
       "}",
       "$0"
     ]
@@ -1521,6 +1573,7 @@
       "  wobble_rate ${9:0 Hz}",
       "  wobble_depth ${10:0 %}",
       "  crop ${11:own}",
+      "  math ${12:exact}",
       "}",
       "$0"
     ]
@@ -1539,6 +1592,7 @@
       "  release ${6:30 ms}",
       "  gain ${7:0 dB}",
       "  channels ${8:auto}",
+      "  math ${9:exact}",
       "}",
       "$0"
     ]
@@ -1594,6 +1648,7 @@
       "sequencer ${1:sequencer} {",
       "  gain ${2:0 dB}",
       "  channels ${3:auto}",
+      "  math ${4:exact}",
       "}",
       "$0"
     ]
@@ -1650,6 +1705,7 @@
       "  gain ${16:0}",
       "  reference_midi ${17:60}",
       "  reference_hz ${18:105}",
+      "  math ${19:exact}",
       "}",
       "$0"
     ]
@@ -1715,6 +1771,7 @@
       "  gain ${10:-6 dB}",
       "  ties ${11:join}",
       "  channels ${12:auto}",
+      "  math ${13:exact}",
       "}",
       "$0"
     ]
@@ -1736,6 +1793,7 @@
       "  ceiling ${9:9 dB}",
       "  enabled ${10:on}",
       "  crop ${11:own}",
+      "  math ${12:exact}",
       "}",
       "$0"
     ]
@@ -1814,6 +1872,7 @@
       "  fadein ${7:0 ms}",
       "  fadeout ${8:0 ms}",
       "  crop ${9:own}",
+      "  math ${10:exact}",
       "}",
       "$0"
     ]
@@ -1849,6 +1908,7 @@
       "  shift ${9:0 st}",
       "  mix ${10:100 %}",
       "  gain ${11:0 dB}",
+      "  math ${12:exact}",
       "}",
       "$0"
     ]

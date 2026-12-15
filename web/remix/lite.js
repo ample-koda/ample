@@ -1323,14 +1323,19 @@ async function start() {
   const shared = sharedDemoId(location.hash);
   if (last) await openProject(last); else showEmptyFile();
   const emptyWorkspace = !last;
-  document.documentElement.dataset.liteReady = 'true';
   const shareLink = /^\/(?:mix|m|s)\/([0-9A-HJKMNP-TV-Z]{8})\/?$/.exec(location.pathname);
   const manageCode = /^#manage=([0-9A-Z]{26})$/.exec(location.hash)?.[1];
   if (shareLink && manageCode) openManage({ id: shareLink[1], code: manageCode, token: getToken });   // the management link of the maker
   else if (shareLink) runShareLink(shareLink[1]);   // a link to a shared song
   else if (shared) runShared(shared);   // a shared demo: the window with the steps, then Play
   else if (/[#&]song=/.test(location.hash)) importSongFromHash().catch((error) => toast(errorText(error), 'error'));   // layered sounds from the docs
-  else if (emptyWorkspace) await openShared(DEFAULT_DEMO);   // nothing is kept yet (a first visit, or after Reset workspace): the AMPLE demo song is there to look at, not built and not played
+  else if (emptyWorkspace) {
+    // nothing is kept yet (a first visit, or after Reset workspace): the AMPLE demo song is there to look at, not built and not played. Ready only once it is
+    // in the editor: a text typed after "ready" was overwritten when the demo came in late (#2796)
+    try { await openShared(DEFAULT_DEMO); } finally { document.documentElement.dataset.liteReady = 'true'; }
+    return;
+  }
+  document.documentElement.dataset.liteReady = 'true';
 }
 
 /** #song=<base64url of UTF-8 text>&title=<encoded title> (the docs site sends layered previews this way): a NEW local project with that song.amplet, opened, not built. */

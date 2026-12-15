@@ -7,19 +7,19 @@ public static class HumanicoKlattFrameRenderer
     private const double OutputScale = 1_700;
     private const double VoicedSourceMultiplier = 2;
 
-    public static short[] Render(IReadOnlyList<SpeechFrame> frames, CancellationToken cancellationToken = default)
-        => Render(frames, checked(frames.Count * SamplesPerFrame), 0, cancellationToken);
+    public static short[] Render(IReadOnlyList<SpeechFrame> frames, ISpeechMath maths, CancellationToken cancellationToken = default)
+        => Render(frames, checked(frames.Count * SamplesPerFrame), 0, maths, cancellationToken);
 
-    public static short[] Render(IReadOnlyList<SpeechFrame> frames, int targetSamples, CancellationToken cancellationToken = default)
-        => Render(frames, targetSamples, 0, cancellationToken);
+    public static short[] Render(IReadOnlyList<SpeechFrame> frames, int targetSamples, ISpeechMath maths, CancellationToken cancellationToken = default)
+        => Render(frames, targetSamples, 0, maths, cancellationToken);
 
-    public static short[] Render(IReadOnlyList<SpeechFrame> frames, int targetSamples, ulong seed, CancellationToken cancellationToken)
+    public static short[] Render(IReadOnlyList<SpeechFrame> frames, int targetSamples, ulong seed, ISpeechMath maths, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(frames);
         ArgumentOutOfRangeException.ThrowIfNegative(targetSamples);
         if (frames.Count > int.MaxValue / SamplesPerFrame) throw new SpeechResourceLimitException("The frame plan is too large.");
         short[] output = new short[checked(targetSamples)];
-        HumanicoKlattSource source = new();
+        HumanicoKlattSource source = new(maths);
         HumanicoKlattCascade cascade = new();
         SplitMix64 random = new(seed);
         for (int frameIndex = 0; frameIndex < frames.Count; frameIndex++)
@@ -29,7 +29,7 @@ public static class HumanicoKlattFrameRenderer
             for (int sampleIndex = 0; sampleIndex < SamplesPerFrame && frameIndex * SamplesPerFrame + sampleIndex < output.Length; sampleIndex++)
             {
                 double value = frame.Parameters.Voiced
-                    ? cascade.Process(source.Process(frame.FundamentalHz, frame.Parameters.SourceGain * VoicedSourceMultiplier), frame.Parameters)
+                    ? cascade.Process(source.Process(frame.FundamentalHz, frame.Parameters.SourceGain * VoicedSourceMultiplier), frame.Parameters, maths)
                     : (random.NextUnit() * 2 - 1) * frame.Parameters.NoiseGain * 0.025;
                 output[frameIndex * SamplesPerFrame + sampleIndex] = (short)Math.Clamp(
                     Math.Round(value * OutputScale, MidpointRounding.ToEven), short.MinValue, short.MaxValue);

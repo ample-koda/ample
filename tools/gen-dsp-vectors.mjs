@@ -12,7 +12,7 @@ import { fileURLToPath } from 'node:url';
 import { cliBuild, describeBuild } from './cli-build.mjs';
 import { readVectors, writeVectors } from '../web/lib/dsp-vectors-store.mjs';
 import { testSignal, impulseFixture, IMPULSE_FILE, SEEDED_OFFLINE, CONFORMANCE_PARAMS, ENGINE_ONLY_PARAMS, ENGINE_ONLY_SOURCES, CONFORMANCE_SECONDS, CONFORMANCE_TEMPO, CASE_INPUTS,
-  ODD_CONTEXTS, ODD_CASES, ODD_SECONDS, oddRate } from '../web/lib/dsp-references.mjs';
+  ODD_CONTEXTS, ODD_CASES, ODD_SECONDS, oddRate, AMPLE_TWO_CASES } from '../web/lib/dsp-references.mjs';
 import { roundSample } from '../web/lib/float-take.mjs';
 import { CURRENT_AMPLE } from '../web/lib/drum-kit-names.mjs';
 
@@ -183,7 +183,7 @@ export async function roomForAnother(free = () => freemem() / 2 ** 30, busy = ()
   while (busy() && free() < RESERVE_GB + GB_PER_WORKER) await pause(250);
 }
 
-async function render(cli, type, params, signal, work, context = null) {
+async function render(cli, type, params, signal, work, context = null, ample = CURRENT_AMPLE) {
   // '$sections' is the text of the sections of a 2.0 block, written as it stands (see ENGINE_ONLY_PARAMS in dsp-references.mjs)
   const lines = Object.entries(params).map(([k, v]) => (k === '$sections' ? v : `  ${k} ${v}`)).join(String.fromCharCode(10));
   mkdirSync(join(work, 'recordings'), { recursive: true });
@@ -193,7 +193,7 @@ async function render(cli, type, params, signal, work, context = null) {
   // an odd context (#2517): its tempo, meter and start bar in the song, and the preview rate for the build
   const head = context ? `tempo ${context.tempo}  meter ${context.meter.join('/')}` : `tempo ${CONFORMANCE_TEMPO}`;
   const at = context?.firstBar ?? 1;
-  writeFileSync(join(work, 'vec.amplet'), `composition "vec" { ample ${CURRENT_AMPLE}  ${head}  master-seed 17 }\n\nimport-audio src at ${at} for 1 {\n  file recordings/in.wav\n}\n\n`
+  writeFileSync(join(work, 'vec.amplet'), `composition "vec" { ample ${ample}  ${head}  master-seed 17 }\n\nimport-audio src at ${at} for 1 {\n  file recordings/in.wav\n}\n\n`
     + `${type} fx {\n${lines}\n  from src.audio -> ${CASE_INPUTS[type] ?? 'audio'}\n}\n\nmaster master {\n  from fx.audio -> audio\n}\n`);
   const out = join(work, 'out.wav');
   await cli(['build', 'vec.amplet', '--block', 'fx', ...(context?.preview ? ['--preview', 'all'] : []), '--out', out, '--spec', join(root, 'spec'), '--docs', join(root, 'docs')], work);
@@ -224,7 +224,9 @@ function jobs(only) {
     list.push({
       key: type, store: type in ENGINE_ONLY_PARAMS ? 'engineOnly' : 'cases', picked: !only.length || only.includes(type),
       async make({ cli, seedOf }, work) {
-        const out = await render(cli, type.split('~')[0], params, signal, work);
+        // an ample 2 case (#2517): the song writes what an ample 2 song writes; the vector keeps what the twin reads (params, after stepParams)
+        const two = AMPLE_TWO_CASES[type];
+        const out = two ? await render(cli, type.split('~')[0], two, signal, work, null, 2) : await render(cli, type.split('~')[0], params, signal, work);
         const entry = { params, tempo: CONFORMANCE_TEMPO, sampleRate: out.sampleRate, frames: out.channels[0].length, channels: out.channels.map(base64) };
         // a block that draws from its seed (granular): the seed the build gave it, for the twin
         if (SEEDED_OFFLINE.has(type.split('~')[0])) entry.seed = await seedOf('vec.amplet', work);

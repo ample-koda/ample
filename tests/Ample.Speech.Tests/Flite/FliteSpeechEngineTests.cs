@@ -6,7 +6,7 @@ namespace Ample.Speech.Tests.Flite;
 public sealed class FliteSpeechEngineTests
 {
     private static SpeechRequest Request(string text = "one two", int sampleRate = 32_000, double rate = 1, double pitch = 95) =>
-        new(text, sampleRate, rate, pitch) { Engine = "flite" };
+        new(text, sampleRate, rate, pitch) { Maths = Ample.Speech.SpeechMath.Legacy, Engine = "flite" };
 
     [Fact]
     public void The_request_becomes_the_settings_of_flite()
@@ -110,7 +110,7 @@ public sealed class FliteSpeechEngineTests
     public void Phonemes_are_spoken_as_one_word_over_the_whole_waveform()
     {
         const string phonemes = "HH AH0 L OW1 W ER1 L D";
-        SpeechRequest request = new(string.Empty, 16_000, 1, 95) { Engine = "flite", Phonemes = phonemes };
+        SpeechRequest request = new(string.Empty, 16_000, 1, 95) { Maths = Ample.Speech.SpeechMath.Legacy, Engine = "flite", Phonemes = phonemes };
 
         SpeechResult first = FliteSpeechEngine.Render(request);
         SpeechResult second = FliteSpeechEngine.Render(request);
@@ -128,7 +128,7 @@ public sealed class FliteSpeechEngineTests
     [Fact]
     public void Phonemes_and_text_together_are_refused()
     {
-        SpeechRequest request = new("hello", 16_000) { Engine = "flite", Phonemes = "HH AH0 L OW1" };
+        SpeechRequest request = new("hello", 16_000) { Maths = Ample.Speech.SpeechMath.Legacy, Engine = "flite", Phonemes = "HH AH0 L OW1" };
 
         Assert.ThrowsAny<ArgumentException>(() => FliteSpeechEngine.Render(request, new FakePipeline(1_600), useCache: false, CancellationToken.None));
     }
@@ -136,7 +136,7 @@ public sealed class FliteSpeechEngineTests
     [Fact]
     public void A_phoneme_that_is_not_in_the_voice_is_refused_with_the_list()
     {
-        SpeechRequest request = new(string.Empty, 16_000) { Engine = "flite", Phonemes = "HH QQ L OW1" };
+        SpeechRequest request = new(string.Empty, 16_000) { Maths = Ample.Speech.SpeechMath.Legacy, Engine = "flite", Phonemes = "HH QQ L OW1" };
 
         ArgumentException error = Assert.ThrowsAny<ArgumentException>(() => FliteSpeechEngine.Render(request));
         Assert.Contains("'QQ'", error.Message, StringComparison.Ordinal);
@@ -146,8 +146,8 @@ public sealed class FliteSpeechEngineTests
     [Fact]
     public void Phones_run_in_the_cache_under_their_own_key()
     {
-        SpeechRequest phones = new(string.Empty, 16_000) { Engine = "flite", Phonemes = "HH AH0 L OW1" };
-        SpeechRequest text = new("hello", 16_000) { Engine = "flite" };
+        SpeechRequest phones = new(string.Empty, 16_000) { Maths = Ample.Speech.SpeechMath.Legacy, Engine = "flite", Phonemes = "HH AH0 L OW1" };
+        SpeechRequest text = new("hello", 16_000) { Maths = Ample.Speech.SpeechMath.Legacy, Engine = "flite" };
 
         SpeechResult a = FliteSpeechEngine.Render(phones);
         SpeechResult b = FliteSpeechEngine.Render(text);

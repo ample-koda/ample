@@ -470,7 +470,8 @@ internal static partial class SampledInstruments
             if (level is not ("auto" or "raw")) throw new AmpleException("AMP5351", "The gm level must be 'auto' or 'raw'.");
             bool levelAuto = level != "raw";
             return new Sf2Plan(
-                bank, regions, samples, smoothed, notes, checked(r.BarCount * r.SamplesPerBar), stereo, gainQ15, limiter == "soft", levelAuto, r.SampleRate, warnings);
+                bank, regions, samples, smoothed, notes, checked(r.BarCount * r.SamplesPerBar), stereo, gainQ15, limiter == "soft", levelAuto, r.SampleRate, warnings,
+                SampleMath.Of(r));
         }
 
         private static long Microbeats(JsonElement value)

@@ -10,6 +10,7 @@ namespace Ample.Serendipity.Tests;
 /// Time budgets for the paths that make the Studio feel slow when they get slow (the performance goal). The limits are many times what was
 /// measured on this machine in a Debug build (see plan/native-studio-next.md), so only a real slowdown fails them.
 /// </summary>
+[Collection(MeasuredAlone.Name)]
 public sealed class PerformanceBudgetTests
 {
     private static SpecData Spec()

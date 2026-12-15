@@ -97,7 +97,8 @@ public sealed class GrowlybassPitchTests : IDisposable
         BlockNode block = document.Blocks.Single(b => b.Name == "b");
         string notes = "{\"notes\":[" + string.Join(",", pitches.Select((p, i) => $"{{\"bar\":{at.FirstBar + i},\"pitch\":{p},\"beat\":0,\"beats\":{at.Beats},\"velocity\":100}}")) + "]}";
         RenderRequest request = new(block, EngineRig.Spec.Templates[type], at.Rate, bar, at.FirstBar, pitches.Length, Enumerable.Range(at.FirstBar, pitches.Length).ToHashSet(),
-            new Dictionary<string, byte[]> { ["notes"] = Encoding.UTF8.GetBytes(notes) }, 7, project) { AmpleVersion = version, BeatsPerBar = at.Beats };
+            new Dictionary<string, byte[]> { ["notes"] = Encoding.UTF8.GetBytes(notes) }, 7, project)
+        { AmpleVersion = version, BeatsPerBar = at.Beats };
         IReadOnlyList<RenderOutput> outputs = await BuiltInRenderers.All.First(r => r.BlockType == type).RenderAsync(request, CancellationToken.None);
         return [.. ChannelAudio.Decode(outputs.First(o => o.Role == "audio").Data).Buffer.Left.Select(s => (double)s)];
     }

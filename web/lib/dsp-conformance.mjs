@@ -129,10 +129,13 @@ export const OFFLINE_LIMITS_DB = {
   // the mda-dx10 twin too
   'mda-dx10': -150, 'mda-dx10~organ-vibrato': -150, 'mda-dx10~knobs': -150, 'mda-dx10~off': -150,
   'piano~gain': -9, 'piano~gain-flat': -9, 'piano~gain-curve': -9, 'sequencer~gain': -200, 'sequencer~gain-flat': -200, 'sequencer~gain-curve': -200,
+  // a bend with the notes (#2789): the bend step of the song twins (pitch-bend.mjs) against PitchBend of the build, measured + 3 dB
+  'bass~bend': -236.7, 'bass~bend-notes': -235.6, 'macro~bend': -226.9, 'macro~bend-notes': -228.6, 'modal~bend': -211.8, 'mda-epiano~bend': -228.3,
+  'mda-dx10~bend-notes': -227.6, 'physical~bend': -238.1, 'sampler~bend': -212.7, 'sequencer~bend': -236.5,
   'delay~decimals': -82, 'distortion~decimals': -71, 'distortion~density3': -92, 'distortion~purestdrive': -87,
   'distortion~desk4': -86,
   // the 4x oversampled distortion of ample 3 and its legacy word (#2486 added the cases without limits; measured -85.9, -84.9, -80.1 dB)
-  'distortion~4x-hard': -85, 'distortion~4x-soft-mix': -84, 'distortion~legacy': -79,
+  'distortion~4x-hard': -85, 'distortion~4x-soft-mix': -84, 'distortion~legacy': -79, 'distortion~ample2': -79,
   'distortion~mackity': -95, 'distortion~tube2': -90, 'distortion~peaksonly': -84, 'bitcrusher~bitglitter': -90, 'bitcrusher~derez5': -83, 'bitcrusher~pockey2': -86, 'chorus~decimals': -73,
   'flanger~decimals': -71, 'phaser~decimals': -67, 'pan~decimals': -78, 'width~decimals': -79, 'volume~decimals': -76,
   'pan~decimalcurve': -78, 'volume~decimalcurve': -74, 'width~curve': -80, 'volume~lrcurve': -72, 'distortion~curves': -40, 'tremolo~curves': -80,

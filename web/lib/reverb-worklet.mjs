@@ -24,8 +24,9 @@ class ReverbProcessor extends AudioWorkletProcessor {
     if (this.suspended) return true;   // bypassed for CPU relief: silence out, no per-sample work
     const input = inputs[0] || [], out = outputs[0], left = input[0], right = input[1] || input[0];
     for (let i = 0; i < out[0].length; i++) {
-      out[0][i] = this.left.process(left ? left[i] : 0);
-      if (out[1]) out[1][i] = this.right.process(right ? right[i] : 0);
+      // run() with in and out: no number passed or returned per sample (#2744)
+      this.left.in = left ? left[i] : 0; this.left.run(); out[0][i] = this.left.out;
+      if (out[1]) { this.right.in = right ? right[i] : 0; this.right.run(); out[1][i] = this.right.out; }
     }
     return true;
   }

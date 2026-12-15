@@ -202,7 +202,7 @@ public static class ComponentCatalog
         ComponentRegistryResult registry = service.Components(songText, spec);
         List<ComponentDefinition> all = [.. own.Components, .. imported];
         AudioGraph? Graph(ComponentDefinition d) => d.IsAudio ? AudioGraphBuilder.Build(d, spec, new Dictionary<string, string>(StringComparer.Ordinal), 120, all) : null;
-        IReadOnlyList<string> Deps(ComponentDefinition d)
+        Func<IReadOnlyList<string>> Deps(ComponentDefinition d)
         {
             string origin = own.Components.Contains(d) ? "song" : registry.Sources.FirstOrDefault(s => s.Definitions.Contains(d))?.Origin ?? "song";
             if (!documents.TryGetValue(origin, out AmpleDocument? doc))
@@ -211,7 +211,7 @@ public static class ComponentCatalog
                 documents[origin] = doc = source is null ? own : Parser.Parse(source.Text, spec, new ParseOptions { RequireProjectLine = false });
             }
 
-            return ComponentHashing.DependenciesOf(d, spec, () => doc.HelperTable.ClosureHashes(string.Join('\n', d.ProcessBody)), all);
+            return () => ComponentHashing.DependenciesOf(d, spec, () => doc.HelperTable.ClosureHashes(string.Join('\n', d.ProcessBody)), all);
         }
 
         List<ComponentListing> listings = [];

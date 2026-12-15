@@ -17,6 +17,7 @@ import { valueAudition } from './value-audition.js';
 import { placePopup } from './value-details.js';
 import { evaluate, seedSites, stableNameOf } from '../lib/note-pipeline.mjs';
 import { api } from './api.js';
+import { putWorkingCopy as putWorkingCopyOf } from '../lib/working-copy.mjs';
 import { FORMAT_STALE_MESSAGE, formatStillApplies } from '../lib/source-guards.mjs';
 import { $, ask, el, showMenu, toast } from './ui.js';
 import { S, applyText, edit, flat, forgetWork, notify, notifySelection, readOnly, refreshActiveModule, refreshInputs, select, setBeforeSave, subscribe } from './store.js';
@@ -471,7 +472,7 @@ async function loadFileNow(file, stillWanted) {
     const errorCount = (S.doc.diagnostics || []).filter((diagnostic) => diagnostic.severity === 'error').length;
     if (errorCount) S.sourceEditMessage = `Properties are hidden while the source has ${errorCount} error${errorCount === 1 ? '' : 's'}. Fix the code to sync the block view.`;
   } else if (!module && drafted !== saved) {
-    api.put('/api/wc', { path: file, text: drafted }).catch(() => {});
+    putWorkingCopyOf(api, file, drafted).catch(() => {});   // the version it read goes with the text (#2729)
   }
   SE.textFile = file;
   rememberRecentFile(file);

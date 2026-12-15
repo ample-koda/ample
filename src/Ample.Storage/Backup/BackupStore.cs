@@ -41,6 +41,10 @@ public sealed class BackupStore
     /// <summary>Gets the folder of the store.</summary>
     public string Target => target;
 
+    /// <summary>Whether a project-relative path is a stored permission of the assistant. Those never travel with a project: not in a backup, not out of an archive.</summary>
+    public static bool IsPermissionFile(string rel) =>
+        string.Equals(rel, ".ample/ai/grants.json", StringComparison.OrdinalIgnoreCase) || string.Equals(rel, ".ample/ai/browser-access.json", StringComparison.OrdinalIgnoreCase);
+
     /// <summary>The files of a project that go into a backup or an export (relative path with <c>/</c>, full path).</summary>
     public static IEnumerable<(string Rel, string Full)> ProjectFiles(string projectRoot, bool includeTakes)
     {
@@ -53,6 +57,11 @@ public sealed class BackupStore
             bool inAmple = rel.StartsWith(".ample/", StringComparison.Ordinal);
             // security-ok: a relative path that comes from listing a folder or a package, already canonical (no text from a caller)
             if (inAmple && (rel.StartsWith(".ample/locks/", StringComparison.Ordinal) || rel.StartsWith(".ample/tmp/", StringComparison.Ordinal) || rel.StartsWith(".ample/backups/", StringComparison.Ordinal) || rel.StartsWith(".ample/vault", StringComparison.Ordinal)))
+            {
+                continue;
+            }
+
+            if (IsPermissionFile(rel))
             {
                 continue;
             }

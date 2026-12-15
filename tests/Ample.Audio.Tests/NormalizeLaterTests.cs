@@ -69,8 +69,8 @@ public sealed class NormalizeLaterTests
         string Values(string name) => name == "peak" ? "-6" : string.Empty;
         IStreamingEffect early = StreamingEffects.Normalize(Values, provisional, 2);
         short[] loud = [.. Enumerable.Repeat((short)8000, 1000)];
-        later.Land(StreamingEffects.Analyse([loud, loud], Rate));
-        later.Land(StreamingEffects.Analyse([new short[1000], new short[1000]], Rate));   // a second one is ignored
+        later.Land(StreamingEffects.Analyse([loud, loud], Rate, Ample.Audio.Engine.SampleMath.Legacy));
+        later.Land(StreamingEffects.Analyse([new short[1000], new short[1000]], Rate, Ample.Audio.Engine.SampleMath.Legacy));   // a second one is ignored
         IStreamingEffect late = StreamingEffects.Normalize(Values, provisional, 2);
         foreach (IStreamingEffect effect in new[] { early, late })
         {

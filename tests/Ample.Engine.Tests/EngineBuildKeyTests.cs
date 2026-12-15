@@ -90,4 +90,15 @@ public sealed class EngineBuildKeyTests
         Assert.Equal(20, id.Length);
         Assert.Equal(id, EngineBuild.For(reverb));
     }
+
+    // the maths left Ample.Audio and Ample.Speech for Ample.Math (#2717): a change there changes no MVID of the audio library, so the plan id names it itself
+    [Fact]
+    public void The_plan_id_covers_the_deterministic_maths()
+    {
+        IBlockRenderer reverb = BuiltInRenderers.All.Concat(AudioEffects.All).First(x => x.BlockType == "reverb");
+        string[] names = [.. EngineBuild.PlanAssemblies(reverb.GetType().Assembly).Select(a => a.GetName().Name!)];
+        Assert.Equal(["Ample.Engine", "Ample.Audio", "Ample.Language", "Ample.Math"], names);
+        Assert.Equal("Ample.Math", typeof(Ample.Speech.DeterministicMath).Assembly.GetName().Name);
+        Assert.Equal("Ample.Math", typeof(EngineMath).Assembly.GetName().Name);
+    }
 }

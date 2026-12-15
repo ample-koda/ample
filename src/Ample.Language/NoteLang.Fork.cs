@@ -107,7 +107,7 @@ public static partial class NotePipeline
             }
         }
 
-        internal AssertionCondition CheckAssertionCondition(Node condition) => CheckAssertionCondition(condition, new Env(null));
+        internal AssertionCondition CheckAssertionCondition(Node condition) => EvaluationStack.Run(() => CheckAssertionCondition(condition, new Env(null)));
 
         private AssertionCondition CheckAssertionCondition(Node condition, Env environment)
         {

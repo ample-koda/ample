@@ -16,7 +16,13 @@ public static class FadeModel
     /// <summary>The parameters a fade belongs on: the gain of a volume block and the mix of the effects that have one.</summary>
     public static IReadOnlyDictionary<string, string> Fadeable { get; } = new Dictionary<string, string>(StringComparer.Ordinal)
     {
-        ["volume"] = "gain", ["delay"] = "mix", ["reverb"] = "mix", ["chorus"] = "mix", ["flanger"] = "mix", ["phaser"] = "mix", ["bitcrusher"] = "mix",
+        ["volume"] = "gain",
+        ["delay"] = "mix",
+        ["reverb"] = "mix",
+        ["chorus"] = "mix",
+        ["flanger"] = "mix",
+        ["phaser"] = "mix",
+        ["bitcrusher"] = "mix",
     };
 
     /// <summary>The parameter of a block type that takes a fade, or null.</summary>

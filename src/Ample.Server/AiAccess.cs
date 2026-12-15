@@ -27,26 +27,25 @@ internal sealed partial class AiService
     /// <param name="Expires">When it ends (null: it does not, a project grant).</param>
     internal sealed record AccessGrant(string Path, string Kind, DateTimeOffset? Expires);
 
-    private string GrantsFile => Path.Combine(s.Root, ProjectLayout.AmpleFolder, "ai", "grants.json");
-
-    /// <summary>Gets the grants that last for the project.</summary>
+    /// <summary>Gets the grants that last for the project: the ones in this user's own store, that still pass <see cref="CheckOutside"/>.</summary>
     internal List<AccessGrant> ProjectGrants()
     {
         lock (GrantsGate)
         {
-            try
+            List<AccessGrant> list = [];
+            foreach ((string path, string kind) in ProjectAccessStore.Read(s.Root).Grants)
             {
-                if (File.Exists(GrantsFile) && JsonNode.Parse(File.ReadAllText(GrantsFile)) is JsonArray array)
+                try
                 {
-                    return [.. array.OfType<JsonObject>().Where(o => (string?)o["path"] is { Length: > 0 }).Select(o => new AccessGrant((string)o["path"]!, (string?)o["kind"] ?? "write", null))];
+                    list.Add(new AccessGrant(CheckOutside(path), kind, null));
+                }
+                catch (AmpleException)
+                {
+                    // no longer allowed (a link, a settings folder): it does not count
                 }
             }
-            catch (Exception ex) when (ex is IOException or JsonException)
-            {
-                // damaged: no grants
-            }
 
-            return [];
+            return list;
         }
     }
 
@@ -55,28 +54,16 @@ internal sealed partial class AiService
     {
         lock (GrantsGate)
         {
-            List<AccessGrant> keep = [.. ProjectGrants().Where(g => !string.Equals(g.Path, path, StringComparison.OrdinalIgnoreCase))];
-            SaveGrants(keep);
+            ProjectAccessStore.Update(s.Root, r => r with { Grants = [.. r.Grants.Where(g => !string.Equals(g.Path, path, StringComparison.OrdinalIgnoreCase))] });
         }
-    }
-
-    private void SaveGrants(List<AccessGrant> grants)
-    {
-        Directory.CreateDirectory(Path.GetDirectoryName(GrantsFile)!);
-        JsonArray array = [.. grants.Select(g => (JsonNode)new JsonObject { ["path"] = g.Path, ["kind"] = g.Kind })];
-        File.WriteAllText(GrantsFile, array.ToJsonString() + "\n");
     }
 
     private void AddProjectGrant(string path, string kind)
     {
         lock (GrantsGate)
         {
-            List<AccessGrant> grants = ProjectGrants();
-            if (!grants.Any(g => string.Equals(g.Path, path, StringComparison.OrdinalIgnoreCase) && g.Kind == kind))
-            {
-                grants.Add(new AccessGrant(path, kind, null));
-                SaveGrants(grants);
-            }
+            ProjectAccessStore.Update(s.Root, r =>
+                r.Grants.Any(g => string.Equals(g.Path, path, StringComparison.OrdinalIgnoreCase) && g.Kind == kind) ? r : r with { Grants = [.. r.Grants, (path, kind)] });
         }
     }
 
@@ -98,6 +85,36 @@ internal sealed partial class AiService
         if (Under(Path.Combine(s.Root, ProjectLayout.AmpleFolder), full) || ProtectedFolders.Any(f => f.Length > 0 && Under(f, full)))
         {
             throw new AmpleException("AMP5610", "That place is never open for writing (the project's own .ample folder and the system folders).");
+        }
+
+        string profile = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
+        string inProfile = profile.Length > 0 && Under(profile, full) ? Path.GetRelativePath(profile, full) : string.Empty;
+        string firstPart = inProfile.Split(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar)[0];
+        if (firstPart.Length > 1 && firstPart[0] == '.')
+        {
+            throw new AmpleException("AMP5610", "That place is never open for writing (the settings of programs in the profile: dotfiles and folders such as .ssh and .config).");
+        }
+
+        Environment.SpecialFolder[] settings =
+        [
+            Environment.SpecialFolder.ApplicationData, Environment.SpecialFolder.LocalApplicationData,
+            Environment.SpecialFolder.Startup, Environment.SpecialFolder.CommonStartup,
+        ];
+        foreach (Environment.SpecialFolder special in settings)
+        {
+            string folder = Environment.GetFolderPath(special);
+            if (folder.Length > 0 && Under(folder, full))
+            {
+                throw new AmpleException("AMP5610", "That place is never open for writing (the settings of programs: AppData and Startup).");
+            }
+        }
+
+        for (DirectoryInfo? at = new(full); at is not null; at = at.Parent)
+        {
+            if ((at.Exists || File.Exists(at.FullName)) && (File.GetAttributes(at.FullName) & FileAttributes.ReparsePoint) != 0)
+            {
+                throw new AmpleException("AMP5610", "That place is or lies behind a link (a symbolic link or junction), so it is never open for writing.");
+            }
         }
 
         return full;

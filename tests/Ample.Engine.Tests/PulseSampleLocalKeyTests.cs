@@ -1,5 +1,4 @@
 using Ample.Audio.Engine;
-using Ample.Audio.IO;
 using Ample.Engine.Engine;
 using Ample.Language;
 using Xunit.Abstractions;
@@ -290,17 +289,9 @@ public sealed class PulseSampleLocalKeyTests(ITestOutputHelper output)
         Assert.Contains("a kit made of voices", e.Message, StringComparison.Ordinal);
     }
 
-    private static bool Installed(string relative) => Directory.Exists(Path.Combine(AmpleHome.DefaultPath(), "audio-packs", "free", relative));
-
-    [Fact]
+    [PackFact("free/the-hat-with-the-phat/hihat", "free/vsco-2-ce/violin-pizzicato")]
     public async Task The_installed_hat_kit_with_its_choke_and_the_pizzicato_set_are_Builds_take()
     {
-        if (!Installed("the-hat-with-the-phat/hihat") || !Installed("vsco-2-ce/violin-pizzicato"))
-        {
-            output.WriteLine("the packs are not installed here (AMPLE_HOME/audio-packs/free): this case did not run");
-            return;
-        }
-
         using EngineRig rig = await EngineRig.CreateAsync();
         Made hats = await Build(rig, Header() + $"drums hats at 1 for {Bars} {{\n  kit pack:free/the-hat-with-the-phat/hihat\n  choke open:hat\n"
             + "  pattern \"hat:.373.373.373.373 open:..6...6...6...6.\"\n  humanize 30 %\n}\n", "hats");

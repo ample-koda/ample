@@ -12,6 +12,7 @@ public sealed class DenoiseInput
     private readonly short[][] take;
     private readonly int rate;
     private readonly DenoiseProfile?[] whole;
+    private readonly Lazy<DenoiseProfile?[]> wholeLegacy;   // math ample-legacy-v0.2.2: learnt with the platform's window, only when a block asks for it (#2515)
 
     /// <summary>Initializes a new instance of the <see cref="DenoiseInput"/> class and learns the floor of the whole input (a full pass: call it off the UI thread).</summary>
     /// <param name="take">The channels of the input take (one for a mono take).</param>
@@ -23,6 +24,7 @@ public sealed class DenoiseInput
         this.rate = rate;
         DenoiseSettings auto = DenoiseRenderer.SettingsOf(_ => string.Empty, rate) with { Optimize = "memory" };
         whole = [.. take.Select(c => DenoiseRenderer.ProfileOf(c, auto, CancellationToken.None))];
+        wholeLegacy = new(() => [.. take.Select(c => DenoiseRenderer.ProfileOf(c, auto with { Exact = false }, CancellationToken.None))]);
     }
 
     /// <summary>Gets the rate of the take.</summary>
@@ -39,7 +41,7 @@ public sealed class DenoiseInput
             "memory" => true,
             _ => (long)frames * DenoiseRenderer.Bins * 16 > DenoiseRenderer.AutoSpectrumCacheBytes,
         };
-        return [.. whole.Select(p => p is null ? null : p with { FloatMagnitudes = floats })];
+        return [.. (s.Exact ? whole : wholeLegacy.Value).Select(p => p is null ? null : p with { FloatMagnitudes = floats })];
     }
 }
 
@@ -66,7 +68,7 @@ public static partial class StreamingEffects
         DenoiseSettings s = DenoiseRenderer.SettingsOf(text, input.Rate);
         DenoiseProfile?[] profiles = input.Profiles(s);
         if (profiles.Length == 0 || profiles.Any(p => p is null)) return new PassStream("denoise");   // shorter than a frame: the build passes it on
-        IStreamingEffect made = new DenoiseStream(profiles!, Dsp.DbToLinear(-s.Reduction), s.Alpha, Math.Clamp(channels, 1, 2));
+        IStreamingEffect made = new DenoiseStream(profiles!, Dsp.DbToLinear(-s.Reduction, s.Maths), s.Alpha, Math.Clamp(channels, 1, 2), s.Exact);
         return timing is not null && timing.DeviceRate != timing.SongRate ? new OffRateStream(made) : made;
     }
 
@@ -280,6 +282,7 @@ public static partial class StreamingEffects
         private readonly DenoiseProfile[] profiles;
         private readonly double floor;
         private readonly double alpha;
+        private readonly bool exact;
         private readonly int channels;
         private readonly int[] input;
         private readonly long[] frameOf = new long[N];
@@ -289,8 +292,9 @@ public static partial class StreamingEffects
         private long n;
         private long take;
 
-        public DenoiseStream(DenoiseProfile[] profiles, double floor, double alpha, int channels)
+        public DenoiseStream(DenoiseProfile[] profiles, double floor, double alpha, int channels, bool exact)
         {
+            this.exact = exact;
             this.profiles = profiles;
             this.floor = floor;
             this.alpha = alpha;
@@ -315,7 +319,7 @@ public static partial class StreamingEffects
 
         public void Process(Span<int> interleaved, int frames)
         {
-            double[] window = DenoiseRenderer.Window;
+            double[] window = DenoiseRenderer.WindowOf(exact);
             for (int f = 0; f < frames; f++, n++, take++)
             {
                 int slot = (int)(n % N);
@@ -333,9 +337,9 @@ public static partial class StreamingEffects
                             buffer[i] = p >= 0 && frameOf[s] == p ? input[(s * channels) + ch] * window[i] : 0;
                         }
 
-                        Dsp.Fft(buffer, false);
+                        Dsp.Fft(buffer, false, new SampleMath(exact));   // the block's maths, as the build (#2707)
                         DenoiseRenderer.CleanFrame(buffer, profiles[Math.Min(ch, profiles.Length - 1)], floor, alpha, previous[ch]);
-                        Dsp.Fft(buffer, true);
+                        Dsp.Fft(buffer, true, new SampleMath(exact));
                         for (int i = 0; i < N; i++) sums[((int)((n + 1 + i) % N) * channels) + ch] += buffer[i].Real * window[i];
                     }
                 }

@@ -390,7 +390,7 @@ public sealed class FuseTimeTwinTests(ITestOutputHelper output) : IAsyncLifetime
 
     private BlockNode Block(string name) => Parse().Blocks.Single(b => b.Name == name);
 
-    private Func<string, string> Reader(string name) => FuseParameters.Of(Block(name), session!.Spec);
+    private Func<string, string> Reader(string name) => FuseParameters.Of(Block(name), session!.Spec, Ample.Language.AmpleVersions.Of(Parse()));
 
     private static double Rms(short[] x) => Math.Sqrt(x.Sum(v => (double)v * v) / Math.Max(1, x.Length));
 

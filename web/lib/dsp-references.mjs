@@ -2,6 +2,8 @@
 // the conformance vectors of the server (tools/gen-dsp-vectors.mjs) and their tests all use it. @ample:dsp-references
 import { saturationAudio } from './clientside-saturation.mjs';
 import { CURRENT_AMPLE } from './drum-kit-names.mjs';
+import { mathIsExact, stepParams } from './ample-steps.mjs';
+import { sampleMath } from './sample-math.mjs';
 import { lofiAudio } from './clientside-lofi.mjs';
 import { processReverbBuffer } from './clientside-reverb.mjs';
 import { gateAudio } from './clientside-gate.mjs';
@@ -50,6 +52,7 @@ import { renderSongDX10 } from './mda-dx10-song.mjs';
 import { renderSongClick, renderSongImportAudio, renderSongAmbience } from './dsp-song-sources.mjs';
 import { duckAudio } from './clientside-duck.mjs';
 import { trimAudio } from './clientside-trim.mjs';
+import { bendSongTake } from './song-bend.mjs';
 import { processGranularBuffer } from './clientside-granular.mjs';
 
 /** The input padded with silence to one bar, as the server sees the vector's input (an import-audio `for 1`); fn makes channels, cut back to the input length. */
@@ -104,7 +107,7 @@ export const OFFLINE_REFERENCES = {
   // curves step 4d: the live graph needs the impulse as an audio buffer, so the conformance check is the offline render (the live one: dsp-conformance.spec.ts)
   convolution: (audio, params, tempo, firstBar, extra) => inBar(audio, tempo, (channels) => {
     const impulse = mapConvolutionImpulse([Float32Array.from(impulseFixture(audio.sampleRate), (v) => v / 32768)], audio.sampleRate, audio.sampleRate, params);
-    return processConvolutionBuffer(channels, impulse, params, audio.sampleRate, undefined, { tempo, firstBar: firstBar || 1 });
+    return processConvolutionBuffer(channels, impulse, params, audio.sampleRate, sampleMath(mathIsExact(params)), undefined, { tempo, firstBar: firstBar || 1 });
   }, beatsOf(extra)),
   // the 1.x twins that had no vector (plan/findings.md, 2026-12-07 audit): the bitcrusher, and the browser bass (an approximation of the set's samples)
   // sections with a lo-fi model (bitcrusher 2.0) run the twin of the models; without them the plain bitcrusher
@@ -212,6 +215,14 @@ export function testSignal(seconds = 2, rate = RATE) {
 
 
 /** The parameters each block is checked with (text values as in the song). A block that is not listed has no conformance vector. */
+/**
+ * The cases that are built from an ample 2 song (#2517): what the song writes. The build reads them as AmpleVersions.ForBuild does (the 2 -> 3 steps
+ * write their legacy words), and the vector keeps the params the twin reads after stepParams, so the case checks the two step rules against each other.
+ */
+export const AMPLE_TWO_CASES = {
+  'distortion~ample2': { drive: '13 dB', mode: 'hard', tone: '16000', level: '-2', mix: '100' },
+};
+
 export const CONFORMANCE_PARAMS = {
   reverb: { size: '50', decay: '60', mix: '40' }, gate: { threshold: '-30 dB' }, limiter: { ceiling: '-6 dB' }, deesser: { threshold: '-40 dB' }, eq: { low: '4 dB', high: '-3 dB' },
   peq: { band2_gain: '4 dB' }, filter: { cutoff: '800 Hz' }, compressor: { threshold: '-18 dB', ratio: '4' }, delay: { time: '250 ms', feedback: '35', mix: '30' }, distortion: { drive: '12 dB', mix: '100' },
@@ -311,6 +322,8 @@ export const CONFORMANCE_PARAMS = {
   'distortion~4x-hard': { drive: '13 dB', mode: 'hard', tone: '16000', level: '-2', mix: '100', oversample: '4x' },
   'distortion~4x-soft-mix': { drive: '24 dB', tone: '9000', mix: '60', oversample: '4x' },
   'distortion~legacy': { drive: '13 dB', mode: 'hard', tone: '16000', level: '-2', mix: '100', oversample: 'ample-legacy-v0.2.2' },
+  // an ample 2 song (#2517): the song writes AMPLE_TWO_CASES; the vector keeps what the twin reads after the 2 -> 3 steps (stepParams)
+  ...Object.fromEntries(Object.entries(AMPLE_TWO_CASES).map(([key, written]) => [key, stepParams(key.split('~')[0], written, { version: 2 })])),
   'chorus~decimals': { depth: '5.5', period: '1500.5 ms', mix: '40.5' },
   'flanger~decimals': { depth: '2.5 ms', period: '2000.5 ms', feedback: '50.5', mix: '40.5' },
   'phaser~decimals': { period: '2500.5 ms', mix: '40.5' },
@@ -844,3 +857,28 @@ export const ODD_CASES = Object.fromEntries([
  * The references get this bar, so the vectors check the engine as it is; when #2597 is decided this is the one place to change.
  */
 export const ODD_EFFECT_FIRST_BAR = 1;
+
+// a bend that comes with the notes (#2789): the build bends the take of every block that plays them (PitchBend.Apply), the sequencer its own notes
+// (PitchBend.Notes). A curve of the clip in percent of bend_range, and the ;bend= of single notes (a glide to that many cents at the note's end).
+const BEND_CURVE = '  bend auto(1:0, 1.5:-60, 2:100)' + NL + '  bend_range 3' + NL;
+const BEND_NOTES = '  notes "1:0:1:60:100 1:1:1.5:64:100;bend=-300 1:2.5:1:67:90;bend=150 1:3.5:0.5:72:100"' + NL;
+const withNoteBends = (song) => song.replace(/(midi-clip m at 1 for 1 \{\n)[^}]*?(  bars 1\n)/, (_, head, bars) => head + BEND_NOTES + bars);
+Object.assign(CONFORMANCE_SONGS, {
+  'bass~bend': { song: BASS_SONG('').replace(/(  bars 1\n)/, '$1' + BEND_CURVE) }, 'bass~bend-notes': { song: withNoteBends(BASS_SONG('')) },
+  'macro~bend': { song: MACRO_SONG('').replace(/(  bars 1\n)/, '$1' + BEND_CURVE) }, 'macro~bend-notes': { song: withNoteBends(MACRO_SONG('')) },
+  'modal~bend': { song: MODAL_SONG('').replace(/(  bars 1\n)/, '$1' + BEND_CURVE) },
+  'mda-epiano~bend': { song: EPIANO_SONG('').replace(/(  bars 1\n)/, '$1' + BEND_CURVE) }, 'mda-dx10~bend-notes': { song: withNoteBends(DX10_SONG('')) },
+  'physical~bend': { song: PHYSICAL_SONG('').replace(/(  bars 1\n)/, '$1' + BEND_CURVE) },
+  'sampler~bend': { ...SAMPLER('  gain -5 dB' + NL + SAMPLER_AMP), song: SAMPLER('  gain -5 dB' + NL + SAMPLER_AMP).song.replace(/(  bars 1\n)/, '$1' + BEND_CURVE) },
+  'sequencer~bend': { song: SEQUENCER_SONG('  gain -5 dB' + NL).replace('1:1:1:64:100 1:2:1:67:100', '1:1:1:64:100;bend=-200 1:2:1:67:100;bend=300') },
+});
+Object.assign(CONFORMANCE_PARAMS, CONFORMANCE_SONGS);
+
+/** The song twins of the blocks that play notes, each followed by the bend step of the build (PitchBend.Apply runs after every renderer with a midi input, #2789). */
+export const BENT_SONG_KINDS = ['synth', 'sampler', 'piano', 'bass', 'guitar', 'vocoder', 'talkbox', 'macro', 'modal', 'physical', 'mda-epiano', 'mda-dx10'];
+for (const kind of BENT_SONG_KINDS) {
+  for (const table of [OFFLINE_REFERENCES, PARITY_REFERENCES]) {
+    const render = table[kind];
+    if (render) table[kind] = async (audio, params, ...rest) => (params?.song === undefined ? render(audio, params, ...rest) : bendSongTake(params.song, kind, await render(audio, params, ...rest)));
+  }
+}

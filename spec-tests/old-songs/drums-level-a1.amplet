@@ -1,0 +1,13 @@
+composition "Old song drums-level a1" { ample 1  tempo 104  master-seed 2515 }
+
+# drums with a sample kit of the CC0 pack big-rusty-drums (pack:free/big-rusty-drums/kit): the level of a hit follows the velocity law (10^(level/2000)).
+
+drums groove at 1 for 2 {
+  kit pack:free/big-rusty-drums/kit
+  pattern beat-B
+  humanize 0
+}
+
+master master {
+  from groove.audio -> audio
+}

@@ -155,6 +155,7 @@ public partial class MainWindow
         KodaHelper.Backend = null;
         AssistantView.ProjectRoot = null;
         KodaHelper.ProjectRoot = null;
+        EditorButtons.ApplyApp(Ample.Storage.Projects.ProjectLooks.Default);
         closing.RecordProject("Closed the project");
         closing.Dispose();
         session = null;

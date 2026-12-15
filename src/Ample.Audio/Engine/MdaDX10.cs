@@ -211,6 +211,7 @@ internal sealed class MdaDX10Renderer : IBlockRenderer
             Notes = notes;
             // update()
             float ifs = 1.0f / rate;
+            // sample-math-ok: ScaleB(1, n) is the exact power of two 2^n, as 2^n by multiplication would be
             tune = (float)(8.175798915644 * ifs * Math.ScaleB(1.0, (int)Math.Floor(param[11] * 6.9) - 2));
             float rati = (float)Math.Floor(40.1f * param[3] * param[3]);
             float ratf;

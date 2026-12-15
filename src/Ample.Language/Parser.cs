@@ -145,6 +145,7 @@ public static partial class Parser
         SpecData effective = available.Count == 0 ? spec : spec.WithTemplates(available.GroupBy(c => c.Name, StringComparer.Ordinal).Select(g => ComponentChecker.TemplateOf(ComponentVersions.Default(g)!)));
         Run run = new(songLines, effective, options) { Docs = docs, Original = original, Components = components };
         run.Execute();
+        run.AttachBlobsToBlocks();
         run.AddExternal(Run.ProjectObservations(run.ObservationEvents));
         if (options.ExtraDiagnostics.Count > 0) run.AddExternal(options.ExtraDiagnostics);
         foreach (string name in unknownExperimental)
@@ -173,7 +174,7 @@ public static partial class Parser
             run.AddExternal(VersionOffer(original, song, read, effective, options.SetShift));
         }
 
-        if (options.ComponentFile && run.Project is null) run.AddExternal(FileVersion(original));
+        if (options.ComponentFile && run.Project is null) run.AddExternal(FileVersion(original, effective));
 
         // the song's strict, else the strict line of a module or component file, else the project's
         bool strict = run.Project?.Strict ?? run.FileStrict ?? options.ProjectStrict;
@@ -192,6 +193,8 @@ public static partial class Parser
             Features = run.Features,
             Assist = run.Assist,
             Lint = run.LintOverrides,
+            ParameterUi = run.ParameterUi,
+            Blobs = run.Blobs,
             Blocks = run.Blocks,
             Uses = run.Uses,
             Layout = run.Layout,
@@ -223,19 +226,24 @@ public static partial class Parser
     // a song without `ample N` (AMP1118) and a song written for ample 1 (AMP1133): a warning, most likely a mistake.
     // The migration is its quick fix; another fix writes the ample-ignore comment.
     /// <summary>
-    /// A component or module file without its own <c>ample N</c> line: the error AMP1118 (the version is required, owner 2026-12-14). As for a song (#2591)
-    /// the first fix writes the current version; the second writes <c>ample 1</c>, the version such a file was read as until now, so an old file keeps its sound.
+    /// A component file without its own <c>ample N</c> line: the error AMP1118 (the version is required, owner 2026-12-14). As for a song (owner,
+    /// 2026-12-15) the first fix is the migration, which keeps the sound (<see cref="ComponentFileMigration"/>); the second writes the current version, with "sound
+    /// may change" in its title. A file whose migration cannot be written with the same sound (`ample migrate` says why) gets <c>ample 1</c>, the version it was
+    /// read as until now, as its first fix instead.
     /// </summary>
-    internal static List<Diagnostic> FileVersion(string[] lines)
+    internal static List<Diagnostic> FileVersion(string[] lines, SpecData spec)
     {
         if (lines.Any(l => l.Length > 0 && l[0] == 'a' && AmpleVersions.FileLine(l.Trim()) is not null)) return [];
         string unstated = AmpleVersions.Unstated.ToString(CultureInfo.InvariantCulture), current = AmpleVersions.Current.ToString(CultureInfo.InvariantCulture);
-        Fix keep = new($"Add ample {unstated} (as it was read until now)", "replace", $"ample {unstated}\n", 1, 1, 1, false);
-        Fix now = new($"Add ample {current}", "replace", $"ample {current}\n", 1, 1, 1, false);
+        Fix now = new($"Add ample {current} (sound may change)", "replace", $"ample {current}\n", 1, 1, 1, false);
+        Fix? migrate = ComponentFileMigration.MigrateFix(lines, spec);
+        Fix keep = migrate ?? new($"Add ample {unstated} (sound stays)", "replace", $"ample {unstated}\n", 1, 1, 1, false);
         int width = Math.Max(1, lines.Length == 0 ? 1 : lines[0].Length);
         return [new Diagnostic("AMP1118", Severity.Error, 1, 1, width + 1,
             $"No ample version: write it on a line of its own (ample {current}).",
-            $"Add ample {current}. An older file, written before files stated a version, keeps its sound with ample {unstated}.", now, null, unstated == current ? [] : [keep])];
+            $"Migrate to ample {current}: an older file, written before files stated a version, keeps its sound (`ample migrate`). "
+            + $"Adding ample {current} alone may change the sound.",
+            keep, null, unstated == current ? [] : [now])];
     }
 
     private static List<Diagnostic> VersionOffer(string[] lines, ProjectInfo song, AmpleDocument read, SpecData spec, Func<string, int>? setShift)
@@ -256,20 +264,25 @@ public static partial class Parser
             string word = line.StartsWith("project", StringComparison.Ordinal) ? "project" : "composition";
             int at = Math.Max(0, line.IndexOf(word, StringComparison.Ordinal));
             int brace = line.IndexOf('{', StringComparison.Ordinal);
-            // the version is required (owner, 2026-12-14): an error. The first fix writes the current version (owner: "huidige");
-            // the message tells to write ample 1 for a very old file, and the migration (which keeps the old sound) is the second fix
+            // the version is required (owner, 2026-12-14): an error. The first fix is the migration, which keeps the
+            // old sound (owner, 2026-12-15, after #2591); writing the current version alone ("sound may change") is the second
             int spaces = 0;
             while (brace >= 0 && brace + 1 + spaces < line.Length && line[brace + 1 + spaces] == ' ') spaces++;
             string unstated = AmpleVersions.Unstated.ToString(CultureInfo.InvariantCulture);
             bool empty = brace >= 0 && line.IndexOf('}', brace) is int close && close > brace && line[(brace + 1)..close].Trim().Length == 0;
+            string addLabel = $"Add ample {current} (sound may change)";
             Fix? write = brace < 0 ? null : empty
-                ? new Fix($"Add ample {current}", "replace", $"{{ ample {current} ", song.Line + 1, brace + 1, brace + 2 + spaces, false)
-                : new Fix($"Add ample {current}", "replace", $"{{ ample {current}  ", song.Line + 1, brace + 1, brace + 2 + spaces, false);
-            Fix? first = write ?? migrate;
+                ? new Fix(addLabel, "replace", $"{{ ample {current} ", song.Line + 1, brace + 1, brace + 2 + spaces, false)
+                : new Fix(addLabel, "replace", $"{{ ample {current}  ", song.Line + 1, brace + 1, brace + 2 + spaces, false);
+            // the first fix keeps the sound (owner, 2026-12-15): writing the current version of a song that was read as ample 1 can change it (a measured song
+            // went from PCM 58ef6947bfc5575f to 16d6467d262f59ba, the peak from -9.6 to -1.0 dBFS)
+            if (migrate is not null) migrate = migrate with { Label = $"Migrate to ample {current} (sound stays)" };
+            Fix? first = migrate ?? write;
             List<Fix> others = [.. new[] { write, migrate }.OfType<Fix>().Where(f => !ReferenceEquals(f, first))];
             return [new Diagnostic("AMP1118", Severity.Error, song.Line + 1, at + 1, at + word.Length + 1,
                 $"No ample version: write it in the composition line (ample {current}).",
-                $"Add ample {current}. A very old .amplet file, written before songs stated a version, keeps its sound with ample {unstated}.",
+                $"Migrate to ample {current}: a very old .amplet file, written before songs stated a version, keeps its sound with ample {unstated}. "
+                + $"Adding ample {current} alone may change the sound.",
                 first, null, others)];
         }
 
@@ -434,7 +447,10 @@ public static partial class Parser
         private readonly List<Diagnostic> diagnostics = [];
         private readonly Dictionary<int, List<string>> ignoreFor = [];
         private readonly Dictionary<string, bool> features = [];
+        private int statedAmple = AmpleVersions.Unstated;   // the version of the composition line (what a later features line is judged by)
         private readonly Dictionary<string, string> lintOverrides = [];
+        private readonly Dictionary<string, IReadOnlyDictionary<string, string>> parameterUi = [];
+        private readonly Dictionary<string, string> blobs = [];
 
         /// <summary>Block headers written in the pre-release form (<c>stable@1.1</c>, <c>live@0.4</c>): line and the word, for lint L011.</summary>
         private readonly Dictionary<int, string> preReleaseHeaders = [];
@@ -504,6 +520,11 @@ public static partial class Parser
         public IReadOnlyDictionary<string, bool> Features => features;
 
         public IReadOnlyDictionary<string, string> LintOverrides => lintOverrides;
+
+        /// <summary>Gets the display lines of the song: per block type, per parameter, what its line says.</summary>
+        public IReadOnlyDictionary<string, IReadOnlyDictionary<string, string>> ParameterUi => parameterUi;
+
+        public IReadOnlyDictionary<string, string> Blobs => blobs;
 
         public IReadOnlyDictionary<string, (int, int)> Layout => layout;
 
@@ -885,6 +906,10 @@ public static partial class Parser
                         }
                     }
 
+                    // the feature switches may also stand in the braces of the composition line: features { plugins on }
+                    statedAmple = ample ?? AmpleVersions.Unstated;
+                    if (composition.Features is { } inlineFeatures) FeaturesLine(i, inlineFeatures);
+
                     // strict on: every warning counts as an error (CheckDirectives); strict off goes before a project that says strict
                     bool? strict = null;
                     if (composition.Strict is { } strictText)
@@ -904,7 +929,7 @@ public static partial class Parser
                     Project = new ProjectInfo(Unquote(composition.Name), tempo, seed, i, ample, meterNumerator, meterDenominator, floatTakes) { Strict = strict };
                     if (line.StartsWith("project", StringComparison.Ordinal))
                     {
-                        // the old word still works (the song builds as it is); the warning offers the new one
+                        // the old word still works (the song builds as it is); the error offers the new one
                         Add(i, "AMP1117", Severity.Error, "\"project\" is the old word for the first line of a song: write \"composition\".", new Opts { Needle = "project", FixLabel = "Use composition", FixNeedle = "project", FixText = "composition", Hint = "Both words are read the same way. \"project\" also names the folder of songs, so the song line is called composition now." });
                     }
 
@@ -993,11 +1018,19 @@ public static partial class Parser
                     continue;
                 }
 
+                bool spans = false;
+                ExtraBody(ref i, line, ref spans);
+                if (spans) continue;
+
                 if (line.EndsWith('{'))
                 {
                     cur = Header(i, line);
                     continue;
                 }
+
+                bool extra = false;
+                ExtraLine(i, line, ref extra);
+                if (extra) continue;
 
                 Add(i, "AMP1100", Severity.Error, "Unexpected text.", new Opts { Hint = "Expected a composition, features, lint or layout line, a comment, or a block header ending with \"{\"." });
             }
@@ -1384,7 +1417,16 @@ public static partial class Parser
                 else if (!spec.Modules.Contains(key))
                 {
                     string? near = Nearest(key, spec.Modules);
-                    Add(i, "AMP1004", Severity.Error, $"Unknown module \"{key}\".", new Opts { Needle = key, Hint = DidYou(near) + "  Modules: " + string.Join(", ", spec.Modules), FixLabel = near is null ? null : $"Replace with \"{near}\"", FixText = near });
+                    // from ample 3 an unknown feature switch is a warning (for now): it may come from a newer AMPLE and the song still builds
+                    Severity unknownSeverity = statedAmple >= 3 ? Severity.Warning : Severity.Error;
+                    Opts unknownOpts = new()
+                    {
+                        Needle = key,
+                        Hint = DidYou(near) + "  Modules: " + string.Join(", ", spec.Modules),
+                        FixLabel = near is null ? null : $"Replace with \"{near}\"",
+                        FixText = near,
+                    };
+                    Add(i, "AMP1004", unknownSeverity, $"Unknown module \"{key}\".", unknownOpts);
                 }
                 else if (val is not ("on" or "off"))
                 {
@@ -1651,6 +1693,7 @@ public static partial class Parser
                 }
             }
             if (owner is null) return (end, section);   // an unknown block type is reported elsewhere
+            ExtendSections(block, ref owner);
             if (owner.Sections.Count == 0 || !Sections.VersionTakes(block.Version, owner.SectionsSince))
             {
                 string why = owner.Sections.Count == 0
@@ -2314,7 +2357,8 @@ public static partial class Parser
                 (long Span, bool Static, bool Single)? up = Upstream(b);
                 if (spent && !wasSpent)
                 {
-                    Add(b.Line, "AMP2017", Severity.Warning, $"The blocks that feed notes to \"{b.Name}\" make a graph too tangled to follow (more than {MaxGraphWalkSteps:N0} steps): "
+                    string limit = MaxGraphWalkSteps.ToString("N0", System.Globalization.CultureInfo.InvariantCulture);
+                    Add(b.Line, "AMP2017", Severity.Warning, $"The blocks that feed notes to \"{b.Name}\" make a graph too tangled to follow (more than {limit} steps): "
                         + "the lengths of this block and the blocks after it are not taken from their notes.", new Opts { Hint = "Untangle the from lines, or give the blocks a length (for 8)." });
                 }
 
@@ -3114,6 +3158,18 @@ public static partial class Parser
                         continue;
                     }
 
+                    if (b.Type is "master" or "delay-llama" && p.Name == "math" && !t.Parameters.ContainsKey(p.Name))
+                    {
+                        // #2790: nothing in a master or Delay Llama block reads the word (constants; EngineMath always);
+                        // songs migrated before still carry the line
+                        AddIgnored(
+                            p.Line,
+                            "AMP2106",
+                            "math does nothing in a " + b.Type + " block: its samples do not depend on the maths, so the line is ignored.",
+                            new Opts { Needle = p.Name, Hint = "Remove the line." });
+                        continue;
+                    }
+
                     if (b.Type == "drums" && !t.Parameters.ContainsKey(p.Name) && DrumHelpers.IsVoiceLine(p.Value))
                     {
                         continue;   // NT12: a voice line (hat = every(1/8) | chance(85%)) is evaluated with the pattern below (AMP2102)
@@ -3856,6 +3912,22 @@ public static partial class Parser
 
         /// <summary>Lets a block type this build extends read the block: another template, or unknown lines left alone. Nothing in a build without one.</summary>
         partial void ExtendBlock(BlockNode b, ref TemplateSpec t, ref bool looseParameters);
+
+        /// <summary>Gives a template the sections of this block (the settings of its plugin).</summary>
+        /// <param name="b">The block.</param>
+        /// <param name="t">The template.</param>
+        partial void ExtendSections(BlockNode b, ref TemplateSpec t);
+
+        /// <summary>Lets a build read a top-level line of its own. Nothing in a build without one.</summary>
+        partial void ExtraLine(int i, string line, ref bool handled);
+
+        // a statement that spans lines (a blob block): the hook reads its lines and moves i to the last one
+        partial void ExtraBody(ref int i, string line, ref bool handled);
+
+        // after the parse: what the blocks name in the song (their state) is put on them
+        partial void AttachBlobs();
+
+        public void AttachBlobsToBlocks() => AttachBlobs();
 
         /// <summary>Lets a block type this build extends check the block once its lines are read. Nothing in a build without one.</summary>
         partial void CheckExtended(BlockNode b);

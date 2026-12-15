@@ -8,6 +8,7 @@ import { fileURLToPath } from 'node:url';
 import { OrbitKickCore, OrbitKickStage, orbitkickSettings } from '../orbitkick-core.mjs';
 import { orbitkickAudio } from '../clientside-orbitkick.mjs';
 import { sameSamples } from './sample-compare.mjs';
+import { EXACT } from '../sample-math.mjs';
 
 const reference = JSON.parse(readFileSync(fileURLToPath(new URL('../../../spec-tests/airwindows/orbitkick-reference.json', import.meta.url)), 'utf8'));
 
@@ -79,5 +80,5 @@ test('a retune keeps the state; the settings read the units of the song', () => 
   const b = new OrbitKickStage(44100, { drop: '60 %' }), plain = [new Float32Array(8000), new Float32Array(8000)];
   b.process(audio.channels, plain, 0, 8000);
   sameSamples(out[0], plain[0], 'a retune to the same values');
-  assert.deepEqual(orbitkickSettings({ drop: '100 %', shape: '0 %', mix: '20 %' }), { drop: 1, shape: 0, start: 0.5, finish: 0.5, threshold: 0.5, mix: Math.fround(0.2) });
+  assert.deepEqual(orbitkickSettings({ drop: '100 %', shape: '0 %', mix: '20 %' }), { drop: 1, shape: 0, start: 0.5, finish: 0.5, threshold: 0.5, mix: Math.fround(0.2), math: EXACT });
 });

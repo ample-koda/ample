@@ -9,7 +9,7 @@ public class FliteMarkupMeasuredTests
     private const int Rate = 16_000;
 
     private static SpeechRequest Request(string text, double pitch = 95, double range = 0) =>
-        new(text, Rate, 1, pitch) { Engine = "flite", PitchRangeHz = range };
+        new(text, Rate, 1, pitch) { Maths = Ample.Speech.SpeechMath.Legacy, Engine = "flite", PitchRangeHz = range };
 
     /// <summary>The median pitch in Hz of the voiced frames of a waveform: normalised autocorrelation over 40 ms frames, lags for 60 to 480 Hz.</summary>
     private static double MedianPitch(short[] samples)

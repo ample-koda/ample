@@ -1,4 +1,3 @@
-using System.Drawing;
 using System.IO;
 using FlaUI.Core.AutomationElements;
 using FlaUI.Core.Definitions;
@@ -44,7 +43,7 @@ public sealed class DrumVoiceEditorUiTests
                 entry.Patterns.SelectionItem.Pattern.Select();
                 if (combo.Patterns.ExpandCollapse.IsSupported) combo.Collapse();
             }
-            catch (Exception e) when (e is COMException or FlaUI.Core.Exceptions.FlaUIException or InvalidOperationException)
+            catch (Exception e) when (e is System.Runtime.InteropServices.COMException or FlaUI.Core.Exceptions.FlaUIException or InvalidOperationException)
             {
                 return false;   // the box was rebuilt under the try
             }

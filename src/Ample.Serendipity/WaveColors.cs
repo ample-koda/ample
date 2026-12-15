@@ -39,7 +39,8 @@ public static class WaveColors
             int hue = Hue(name);
             Color edge = FromHsl(hue, 0.85, 0.78), middle = FromHsl(hue, 0.70, 0.45);
             LinearGradientBrush fill = new(
-                new GradientStopCollection { new(edge, 0), new(middle, 0.5), new(edge, 1) }, new Point(0, 0), new Point(0, 1)) { Opacity = 0.9 };
+                new GradientStopCollection { new(edge, 0), new(middle, 0.5), new(edge, 1) }, new Point(0, 0), new Point(0, 1))
+            { Opacity = 0.9 };
             fill.Freeze();
             Pen pen = new(new SolidColorBrush(FromHsl(hue, 0.9, 0.85)), 0.75);
             pen.Freeze();

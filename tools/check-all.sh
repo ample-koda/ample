@@ -39,6 +39,9 @@ else
   echo 'Slow performance and chaos suites skipped (rerun with --full when needed).'
 fi
 dotnet format "$solution" --no-restore --verify-no-changes
+# #2832: the WPF projects are checked for whitespace only (style needs the XAML-generated code that Linux lacks).
+EnableWindowsTargeting=true dotnet format whitespace "$repository_root/src/Ample.Serendipity/Ample.Serendipity.csproj" --no-restore --verify-no-changes
+EnableWindowsTargeting=true dotnet format whitespace "$repository_root/tests/Ample.Serendipity.Tests/Ample.Serendipity.Tests.csproj" --no-restore --verify-no-changes
 # The parity matrix and its sketch are internal documents: the public tree has neither the tool nor the matrix, so this check runs only where they are.
 if [[ -f "$repository_root/tools/parity-report.mjs" && -f "$repository_root/docs/parity-matrix.md" ]]; then
   node --test ${node_isolation[@]+"${node_isolation[@]}"} "$repository_root/tools/parity-report.test.mjs"
@@ -84,9 +87,18 @@ if [[ -f "$repository_root/tools/check-sample-math.mjs" ]]; then
   node --test ${node_isolation[@]+"${node_isolation[@]}"} "$repository_root/tools/check-sample-math.test.mjs"
   node "$repository_root/tools/check-sample-math.mjs"
 fi
+# #2515: the same for the browser twins (web/lib, the preview of the studio, the workers): a twin under math exact uses the block's maths
+if [[ -f "$repository_root/tools/check-sample-math-js.mjs" ]]; then
+  node --test ${node_isolation[@]+"${node_isolation[@]}"} "$repository_root/tools/check-sample-math-js.test.mjs"
+  node "$repository_root/tools/check-sample-math-js.mjs"
+fi
 # #2515: the rules of the public scan (tools/publish/scan.mjs) are tested here too, not only when promote.mjs runs; the tool stays private
 if [[ -f "$repository_root/tools/publish/scan.test.mjs" ]]; then
   node --test ${node_isolation[@]+"${node_isolation[@]}"} "$repository_root/tools/publish/scan.test.mjs"
+fi
+# #2515: the file-list rule and the scan of `promote.mjs verify-tree <dir>` (the check of a checked-out public tree)
+if [[ -f "$repository_root/tools/publish/verify-tree.test.mjs" ]]; then
+  node --test ${node_isolation[@]+"${node_isolation[@]}"} "$repository_root/tools/publish/verify-tree.test.mjs"
 fi
 # every generator that has a --check (spec-marker above, gen-editor-assets and the guide below): a merge that takes one side of a generated
 # file does not make it again (7851ebaf0, #2485), so check-all is where a stale one shows. tools/check-all.test.mjs keeps this list complete.
@@ -95,8 +107,24 @@ for generator in gen-prng-vectors gen-drum-kits gen-effect-sections gen-synth-se
   if [[ -f "$repository_root/tools/$generator.mjs" ]]; then node "$repository_root/tools/$generator.mjs" --check; fi
 done
 node --test ${node_isolation[@]+"${node_isolation[@]}"} "$repository_root/web/lib/test/stable-rng.test.mjs" "$repository_root/web/lib/test/geometry.test.mjs" "$repository_root/web/lib/test/history.test.mjs" "$repository_root/web/lib/test/lyrics.test.mjs" "$repository_root/web/lib/test/pluginui.test.mjs" "$repository_root/web/lib/test/stepseq.test.mjs" "$repository_root/web/lib/test/numfield.test.mjs"
+# #2709: the guard of the Lite allowlist (a module the Lite page imports must be on it) ran only in `npm run test:web-lib`
+if [[ -f "$repository_root/web/lib/test/lite-allowlist.test.mjs" ]]; then
+  node --test ${node_isolation[@]+"${node_isolation[@]}"} "$repository_root/web/lib/test/lite-allowlist.test.mjs"
+fi
 
 node "$repository_root/tools/gen-editor-assets.mjs" --check
+# #2799: the committed CodeMirror bundle is the build of its source (pinned to package-lock.json); it needs the packages of npm ci
+if [[ -f "$repository_root/tools/build-codemirror.test.mjs" ]]; then
+  node --test ${node_isolation[@]+"${node_isolation[@]}"} "$repository_root/tools/build-codemirror.test.mjs"
+fi
+if [[ -d "$repository_root/node_modules/esbuild" ]]; then
+  node "$repository_root/tools/build-codemirror.mjs" --check
+elif [[ "$full" -eq 1 ]]; then
+  echo 'Full check requires npm ci in the repository for the CodeMirror bundle check.' >&2
+  exit 1
+else
+  echo 'CodeMirror bundle check skipped (run npm ci in the repository to enable it).'
+fi
 if [ -f "$repository_root/tools/guide/build.mjs" ]; then node "$repository_root/tools/guide/build.mjs" --check; fi
 if [[ -d "$repository_root/node_modules/vscode-textmate" ]]; then
   node --test ${node_isolation[@]+"${node_isolation[@]}"} "$repository_root/editors/vscode/test/grammar.test.mjs"
@@ -122,6 +150,13 @@ if [[ "$skip_tests" -eq 1 ]]; then
   echo 'Old-song corpus skipped (--skip-tests).'
 else
   node "$repository_root/tools/old-songs.mjs" --check
+fi
+# the exact-song corpus (#2519): every `math exact` song gives the one recorded PCM, on every platform (about 20 s: 36 renders, four at a time)
+node --test ${node_isolation[@]+"${node_isolation[@]}"} "$repository_root/tools/exact-songs.test.mjs"
+if [[ "$skip_tests" -eq 1 ]]; then
+  echo 'Exact-song corpus skipped (--skip-tests).'
+else
+  node "$repository_root/tools/exact-songs.mjs" --check
 fi
 
 if [[ -f "$repository_root/spec/.docs-check-enabled" ]]; then

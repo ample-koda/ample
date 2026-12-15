@@ -1,0 +1,30 @@
+composition "Old song autotune a1" { ample 1  tempo 84  master-seed 2515 }
+
+# autotune: the voice of delay-llama pulled to A minor with the spectral method (the phase vocoder of the pitch bends too).
+
+midi-clip chant at 1 for 2 {
+  bars 2
+  notes 1:0:2:57:92 1:2:2:60:96 2:0:3:64:104
+}
+
+delay-llama llama at 1 for 2 {
+  vowel auto(1:100, 2:30, 3:0)
+  mouth auto(1:15, 2:85, 3:40)
+  voice 40
+  glide 120 ms
+  echo 0%
+  gain -4 dB
+  from chant.notes -> notes
+}
+
+autotune tuned {
+  key "A minor"
+  method spectral
+  speed 20 ms
+  amount 100%
+  from llama.audio -> audio
+}
+
+master master {
+  from tuned.audio -> audio
+}

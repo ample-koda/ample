@@ -46,7 +46,7 @@ class MdaPianoProcessor extends AudioWorkletProcessor {
       }
       const next = this.events.length ? Math.min(n, this.events[0].frame - currentFrame) : n;
       const count = Math.max(1, next - done);
-      this.stream.render(left.subarray(done, done + count), right.subarray(done, done + count), count);
+      this.stream.render(left, right, count, done);
       done += count;
     }
     return true;

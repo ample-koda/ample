@@ -343,7 +343,8 @@ public static class FliteSpeechEngine
         string phones = request.Phonemes is { Length: > 0 } ? FlitePhoneTable.Translate(request.Phonemes) : string.Empty;
         string key = string.Join('\u0001', request.Voice, phones.Length > 0 ? "phones:" + phones : request.Text, settings.User?.Canonical ?? string.Empty,
             settings.DurationStretch.ToString("R", System.Globalization.CultureInfo.InvariantCulture),
-            settings.F0Mean.ToString("R", System.Globalization.CultureInfo.InvariantCulture), settings.F0Stddev.ToString("R", System.Globalization.CultureInfo.InvariantCulture));
+            settings.F0Mean.ToString("R", System.Globalization.CultureInfo.InvariantCulture), settings.F0Stddev.ToString("R", System.Globalization.CultureInfo.InvariantCulture),
+            request.Maths.Exact ? "exact" : "legacy");   // the markup's pitch factors are made with the block's maths
         if (!useCache || !Cache.TryGet(key, settings.MaxSamples, out render))
         {
             render = phones.Length > 0 ? pipeline.RunPhones(phones, request.Phonemes!.Length, settings, cancellationToken) : pipeline.Run(request.Text, settings, cancellationToken);
@@ -386,7 +387,7 @@ public static class FliteSpeechEngine
         }
 
         Flite.Lexicon.FliteUserLexicon user = Flite.Lexicon.FliteUserLexicon.Parse(request.Lexicon, request.Spell);
-        FliteMarkup markup = request.Phonemes is { Length: > 0 } ? FliteMarkup.Parse(string.Empty, request.PitchHz) : FliteMarkup.Parse(request.Text, request.PitchHz);
+        FliteMarkup markup = FliteMarkup.Parse(request.Phonemes is { Length: > 0 } ? string.Empty : request.Text, request.PitchHz, request.Maths);
         return new(stretch, request.PitchHz, request.PitchRangeHz, max, user.IsEmpty ? null : user, markup.HasMarkup ? markup : null);
     }
 

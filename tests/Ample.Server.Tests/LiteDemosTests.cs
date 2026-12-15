@@ -37,6 +37,15 @@ public sealed class LiteDemosTests : IDisposable
 
     public static IEnumerable<object[]> DemoIds() => Catalog().EnumerateArray().Select(d => new object[] { d.GetProperty("id").GetString()! });
 
+    /// <summary>The packs a demo names in its files, for <see cref="PackTheoryAttribute.RowPacks"/>: the row is Skipped with the reason when one is not in the library.</summary>
+    /// <param name="row">The data row: the id of the demo.</param>
+    /// <returns>The pack references.</returns>
+    public static string[] PacksOfRow(object[] row) => [.. PacksOf(Demo((string)row[0]))];
+
+    private static IEnumerable<string> PacksOf(JsonElement demo) => FilesOf(demo)
+        .Where(f => f.Path.EndsWith(".ampleseq", StringComparison.Ordinal) || f.Path.EndsWith(".amplet", StringComparison.Ordinal) || f.Path.EndsWith(".amplec", StringComparison.Ordinal))
+        .SelectMany(f => InstalledPacks.RefsIn(System.Text.Encoding.UTF8.GetString(f.Data))).Distinct(StringComparer.Ordinal);
+
     private static List<LiteFile> FilesOf(JsonElement demo)
     {
         string id = demo.GetProperty("id").GetString()!;
@@ -65,12 +74,12 @@ public sealed class LiteDemosTests : IDisposable
         (f.Path.EndsWith(".ampleseq", StringComparison.Ordinal) || f.Path.EndsWith(".amplet", StringComparison.Ordinal) || f.Path.EndsWith(".amplec", StringComparison.Ordinal))
         && System.Text.Encoding.UTF8.GetString(f.Data).Contains(LitePolicy.SharedBank, StringComparison.Ordinal));
 
-    [Theory]
+    [PackTheory(RowPacks = nameof(PacksOfRow))]
     [MemberData(nameof(OwnSoundDemoIds))]
     public Task Every_demo_builds_with_the_limits_of_Lite(string id) => BuildsWithTheLimitsOfLite(id, home);
 
-    // #2523: was a silent return inside the theory above where the bank is not installed; now Skipped with the reason
-    [GmBankTheory]
+    // #2523: was a silent return where the bank is not installed; each row is Skipped with the reason when a pack the demo names is missing
+    [PackTheory(RowPacks = nameof(PacksOfRow))]
     [MemberData(nameof(SharedBankDemoIds))]
     public Task Every_demo_with_the_shared_bank_builds_with_the_limits_of_Lite(string id) =>
         BuildsWithTheLimitsOfLite(id, Ample.Storage.Library.Library.DefaultHome());

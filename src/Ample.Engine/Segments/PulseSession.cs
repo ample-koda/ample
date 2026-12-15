@@ -125,6 +125,7 @@ public sealed class PulseSession : IDisposable
         ArgumentNullException.ThrowIfNull(options);
         string master = doc.Blocks.FirstOrDefault(b => b.Type == "master" && !b.Skipped)?.Name ?? throw new NotSupportedException("the song has no master block");
         if (FloatRefusal(doc) is { } floats) throw new NotSupportedException(floats);
+        if (MeasuredRefusal(doc) is { } measured) throw new NotSupportedException(measured);
         string[] wanted = [.. doc.Blocks.SelectMany(b => b.Froms).Where(f => f.Input == "notes" && !f.Disabled).Select(f => f.Block)
             .Concat(doc.Blocks.Where(b => b.Type == "curve").Select(b => b.Name))
             // the notes that cut a sampler 2.0 are read like the notes it plays
@@ -211,6 +212,24 @@ public sealed class PulseSession : IDisposable
         BlockNode? floats = doc.Blocks.FirstOrDefault(b => !b.Skipped && heard.Contains(b.Name)
             && Ample.Audio.Engine.FloatTake.Makes(b.Type, b.Sections.Count > 0, floatTakes: true));
         return floats is null ? null : $"{floats.Name} keeps float (takes float), and the segment modes play 16-bit steps only";
+    }
+
+    /// <summary>
+    /// Why the segment modes cannot play a song with a normalize or denoise the master hears, or null: both need their whole input, and the planner has no
+    /// twin for them (<see cref="Ample.Audio.Streaming.StreamingEffects.Create"/> gives none), so Exact never had a
+    /// frame and Dynamic and Quick played an approximation without them. A normalize with <c>enabled off</c> passes its input on live and is played.
+    /// </summary>
+    /// <param name="doc">The song as the build reads it (<see cref="Ample.Language.AmpleVersions.ForBuild"/>).</param>
+    /// <returns>The reason, naming the first such block the master hears, or null.</returns>
+    public static string? MeasuredRefusal(AmpleDocument doc)
+    {
+        ArgumentNullException.ThrowIfNull(doc);
+        string? master = doc.Blocks.FirstOrDefault(b => b.Type == "master" && !b.Skipped)?.Name;
+        if (master is null) return null;
+        HashSet<string> heard = HeardFrom(doc, master);
+        BlockNode? measured = doc.Blocks.FirstOrDefault(b => !b.Skipped && heard.Contains(b.Name) && b.Type is "normalize" or "denoise"
+            && Ample.Audio.Streaming.StreamingEffects.Create(b.Type, name => b.Parameters.FirstOrDefault(p => p.Name == name)?.Value ?? string.Empty, 44100, 2) is null);
+        return measured is null ? null : $"no normalize or denoise in Pulse ({measured.Name})";
     }
 
     /// <summary>The name of the master whose tail the build makes (the last master that is not skipped, with <c>tail on</c>), or null.</summary>

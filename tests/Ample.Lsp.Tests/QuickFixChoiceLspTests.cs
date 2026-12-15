@@ -1,4 +1,5 @@
 using System.Text.Json.Nodes;
+using Ample.Language;
 
 namespace Ample.Lsp.Tests;
 
@@ -46,5 +47,16 @@ public sealed class QuickFixChoiceLspTests
         Assert.True((bool)fixes[0]["data"]!["autofix"]!);
         Assert.False((bool)fixes[1]["data"]!["autofix"]!);
         Assert.False((bool)fixes[1]["isPreferred"]!);
+    }
+
+    [Fact]
+    public async Task A_song_without_a_version_offers_the_migration_first_and_the_plain_version_second()
+    {
+        // owner 2026-12-15: writing the current version alone can change the sound, so the migration (sound stays) comes first
+        await using LspClient c = await LspClient.StartAsync();
+        await c.DiagnosticsAfterOpenAsync(Uri, "composition \"x\" { tempo 120  master-seed 1 }\n");
+        List<JsonNode> fixes = await FixesAt(c, 0);
+        Assert.Equal([$"Migrate to {AmpleVersions.Stated} (sound stays)", $"Add {AmpleVersions.Stated} (sound may change)"], fixes.Select(a => (string?)a["title"]));
+        Assert.Contains(AmpleVersions.Stated, NewText(fixes[1]), StringComparison.Ordinal);
     }
 }

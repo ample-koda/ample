@@ -200,11 +200,42 @@ public sealed class PulseProject : IFuseProject
         lock (gate) streams.Add(opened);
     }
 
-    /// <summary>Forgets what was said about a block's source, so a branch being made says it again.</summary>
+    /// <summary>
+    /// Forgets what was said about a block's source, so a branch being made says it again. Branches of one source are made at the same time (the inputs of a
+    /// mixer): only the first of them forgets, so a branch that has said its state and is about to ask for it (<see cref="Later"/>) never finds it
+    /// forgotten by another one (#2748: it played as a branch that was there, and was never made again).
+    /// </summary>
     /// <param name="block">The block.</param>
-    public void Unmark(string block)
+    /// <returns>Dispose it when the branch is made (or given up).</returns>
+    public IDisposable Unmark(string block)
     {
-        lock (gate) states.Remove(block);
+        lock (gate)
+        {
+            int others = making.GetValueOrDefault(block);
+            if (others == 0) states.Remove(block);
+            making[block] = others + 1;
+        }
+
+        return new MakeScope(this, block);
+    }
+
+    // the branches of a source that are being made now (under the gate)
+    private readonly Dictionary<string, int> making = new(StringComparer.Ordinal);
+
+    private sealed class MakeScope(PulseProject owner, string block) : IDisposable
+    {
+        private int done;
+
+        public void Dispose()
+        {
+            if (Interlocked.Exchange(ref done, 1) != 0) return;
+            lock (owner.gate)
+            {
+                int left = owner.making.GetValueOrDefault(block) - 1;
+                if (left <= 0) owner.making.Remove(block);
+                else owner.making[block] = left;
+            }
+        }
     }
 
     /// <summary>A branch that plays silence, as long as a silent take (a branch that is not made yet).</summary>

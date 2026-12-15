@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { talkboxAudio, talkboxSettings, talkboxProcess, matchVoice, limitVoice, TALKBOX_TARGET_RMS } from '../clientside-talkbox.mjs';
+import { PLATFORM } from '../sample-math.mjs';
 
 const RATE = 16000, N = 4000;   // window 261 samples, order 8
 const voice = Float32Array.from({ length: N }, (_, i) => 0.4 * Math.sin(2 * Math.PI * 140 * i / RATE) * (0.6 + 0.4 * Math.sin(2 * Math.PI * 3 * i / RATE)) + 0.2 * Math.sin(2 * Math.PI * 900 * i / RATE));
@@ -51,7 +52,7 @@ test('a matched voice has the target level whatever it started at, and a burst i
   }
   const steady = Float32Array.from({ length: RATE }, (_, i) => 0.1 * Math.sin(2 * Math.PI * 200 * i / RATE));
   for (let i = 4000; i < 4100; i++) steady[i] = 0.9;
-  const limited = limitVoice(matchVoice(steady, RATE), RATE, 9), ceiling = TALKBOX_TARGET_RMS * 10 ** (9 / 20);
+  const limited = limitVoice(matchVoice(steady, RATE), RATE, 9, PLATFORM), ceiling = TALKBOX_TARGET_RMS * 10 ** (9 / 20);
   assert.ok(Math.max(...limited.map(Math.abs)) <= ceiling * 1.0001);
 });
 

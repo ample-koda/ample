@@ -95,14 +95,25 @@ public sealed class ChoiceDialog : Window
         icon.SetResourceReference(Border.BackgroundProperty, brush);
         icon.Child = new TextBlock
         {
-            Text = glyph, FontSize = 18, FontWeight = FontWeights.Bold, Foreground = Brushes.White,
-            HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center,
+            Text = glyph,
+            FontSize = 18,
+            FontWeight = FontWeights.Bold,
+            Foreground = Brushes.White,
+            HorizontalAlignment = HorizontalAlignment.Center,
+            VerticalAlignment = VerticalAlignment.Center,
         };
         System.Windows.Automation.AutomationProperties.SetName(icon, kind.ToString());
         TextBox body = new()
         {
-            Text = message, IsReadOnly = true, TextWrapping = TextWrapping.Wrap, MaxWidth = 700, BorderThickness = new Thickness(0),
-            Background = Brushes.Transparent, VerticalScrollBarVisibility = ScrollBarVisibility.Auto, MaxHeight = 500, Padding = new Thickness(0, 2, 0, 2),
+            Text = message,
+            IsReadOnly = true,
+            TextWrapping = TextWrapping.Wrap,
+            MaxWidth = 700,
+            BorderThickness = new Thickness(0),
+            Background = Brushes.Transparent,
+            VerticalScrollBarVisibility = ScrollBarVisibility.Auto,
+            MaxHeight = 500,
+            Padding = new Thickness(0, 2, 0, 2),
         };
         body.SetResourceReference(Control.ForegroundProperty, "Text");
         System.Windows.Automation.AutomationProperties.SetName(body, "Message");

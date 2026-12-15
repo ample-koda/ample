@@ -182,7 +182,7 @@ internal static class BuildCommands
                 AudioFile.WriteAs(master, target);
                 string length = samples.Length.ToString(CultureInfo.InvariantCulture), hertz = rate.ToString(CultureInfo.InvariantCulture);
                 string peak = AudioMeter.Format(AudioMeter.PeakDbfs(all)), rms = AudioMeter.Format(AudioMeter.RmsDbfs(all));
-                double? lufs = Loudness.IntegratedLufs(channels, rate);
+                double? lufs = Loudness.IntegratedLufs(channels, rate, SampleMath.Legacy);   // legacy: the printed analysis of the CLI, never a sample
                 string loudness = lufs is { } l ? l.ToString("0.0", CultureInfo.InvariantCulture) + " LUFS" : "n/a";
                 output.WriteLine($"master: {length} samples at {hertz} Hz, peak {peak}, rms {rms}, loudness {loudness}; written to {target}");
             }

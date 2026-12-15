@@ -96,6 +96,14 @@ public static partial class NotePipeline
         /// <summary>Evaluates an observation statement of an audio process over the given values (see <see cref="EvaluateAudioObservation"/>).</summary>
         public AudioObservation? AudioObservation(ObserveStmt statement, IReadOnlyDictionary<string, string> scope, IReadOnlySet<string> sensitive, out string? problem)
         {
+            string? why = null;
+            AudioObservation? made = EvaluationStack.Run(() => AudioObservationHere(statement, scope, sensitive, out why));
+            problem = why;
+            return made;
+        }
+
+        private AudioObservation? AudioObservationHere(ObserveStmt statement, IReadOnlyDictionary<string, string> scope, IReadOnlySet<string> sensitive, out string? problem)
+        {
             Env env = AudioEnv(scope, sensitive);
             try
             {
@@ -121,6 +129,14 @@ public static partial class NotePipeline
         /// <summary>Evaluates a fail or require of an audio process (see <see cref="EvaluateAudioCheck"/>).</summary>
         public string? AudioCheck(ObserveStmt statement, IReadOnlyDictionary<string, string> scope, IReadOnlySet<string> sensitive, out string? problem)
         {
+            string? why = null;
+            string? made = EvaluationStack.Run(() => AudioCheckHere(statement, scope, sensitive, out why));
+            problem = why;
+            return made;
+        }
+
+        private string? AudioCheckHere(ObserveStmt statement, IReadOnlyDictionary<string, string> scope, IReadOnlySet<string> sensitive, out string? problem)
+        {
             Env env = AudioEnv(scope, sensitive);
             try
             {
@@ -140,6 +156,14 @@ public static partial class NotePipeline
 
         /// <summary>Evaluates the record value of a let of an audio process (see <see cref="EvaluateAudioRecord"/>).</summary>
         public AudioRecord? AudioRecord(Node node, IReadOnlyDictionary<string, string> scope, IReadOnlySet<string> sensitive, out string? problem)
+        {
+            string? why = null;
+            AudioRecord? made = EvaluationStack.Run(() => AudioRecordHere(node, scope, sensitive, out why));
+            problem = why;
+            return made;
+        }
+
+        private AudioRecord? AudioRecordHere(Node node, IReadOnlyDictionary<string, string> scope, IReadOnlySet<string> sensitive, out string? problem)
         {
             try
             {

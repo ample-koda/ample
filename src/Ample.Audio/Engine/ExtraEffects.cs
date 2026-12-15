@@ -47,6 +47,12 @@ public static class ExtraEffects
 
 internal static class Dsp
 {
+    /// <summary>
+    /// Gets a test hook (#2707): when set in the current flow, it hears the maths of every <see cref="Fft"/> and <see cref="DbToLinear"/>, so a test can show
+    /// that a block hands its own maths to each of them. An AsyncLocal: it follows the flow into Task.Run and Parallel, and a test beside it never hears it.
+    /// </summary>
+    internal static AsyncLocal<Action<string, SampleMath>?> Heard { get; } = new();
+
     internal static int NextPow2(int n)
     {
         int p = 1;
@@ -59,8 +65,11 @@ internal static class Dsp
     }
 
     /// <summary>In-place radix-2 FFT (the inverse one is scaled by 1/n).</summary>
-    internal static void Fft(Complex[] a, bool inverse)
+    // the maths of the twiddles is the block's (#2515: SampleMath.Of); every caller chooses, there is no default (#2707)
+    internal static void Fft(Complex[] a, bool inverse, SampleMath math)
     {
+        Heard.Value?.Invoke("fft", math);
+        SampleMath m = math;
         int n = a.Length;
         for (int i = 1, j = 0; i < n; i++)
         {
@@ -80,7 +89,7 @@ internal static class Dsp
         for (int len = 2; len <= n; len <<= 1)
         {
             double angle = 2 * Math.PI / len * (inverse ? 1 : -1);
-            Complex step = new(Math.Cos(angle), Math.Sin(angle));
+            Complex step = new(m.Cos(angle), m.Sin(angle));
             for (int i = 0; i < n; i += len)
             {
                 Complex w = Complex.One;
@@ -125,7 +134,31 @@ internal static class Dsp
         return s;
     }
 
-    internal static double DbToLinear(double db) => Math.Pow(10, db / 20);
+    // the maths is the block's (#2515: SampleMath.Of); every caller chooses, there is no default (#2707)
+    internal static double DbToLinear(double db, SampleMath math)
+    {
+        Heard.Value?.Invoke("db", math);
+        return math.Pow(10, db / 20);
+    }
+
+    /// <summary>
+    /// The point at <paramref name="magnitude"/> and <paramref name="phase"/> (#2707): exact turns with EngineMath's cosine and sine; legacy is
+    /// <see cref="Complex.FromPolarCoordinates"/> itself, so an ample 2 song keeps its bits whatever that call does inside.
+    /// </summary>
+    internal static Complex Polar(double magnitude, double phase, SampleMath math)
+    {
+        Heard.Value?.Invoke("polar", math);
+        return math.Exact
+            ? new Complex(magnitude * EngineMath.Cos(phase), magnitude * EngineMath.Sin(phase))
+            : Complex.FromPolarCoordinates(magnitude, phase);   // sample-math-ok: legacy reading (the platform's cosine and sine)
+    }
+
+    /// <summary>The angle of <paramref name="z"/> (#2707): exact with EngineMath's Atan2; legacy is <see cref="Complex.Phase"/> itself.</summary>
+    internal static double Phase(Complex z, SampleMath math)
+    {
+        Heard.Value?.Invoke("phase", math);
+        return math.Exact ? EngineMath.Atan2(z.Imaginary, z.Real) : z.Phase;   // sample-math-ok: legacy reading (Complex.Phase is the platform's Atan2)
+    }
 }
 
 internal abstract class ExtraEffect : IBlockRenderer

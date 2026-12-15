@@ -21,9 +21,10 @@ public sealed class EffectWindowLanguageTests
             Assert.Equal(EffectWindow.Own, template.Parameters["crop"]);
         }
 
+        // plugin-effect has no window yet (its render covers latency and tail itself)
         // the vocoder reads a modulator and a carrier, not "in": the arranged rule does not follow them, so it has no window and no crop line
         Assert.False(Corpus.Spec.Templates["vocoder"].Parameters.ContainsKey("crop"));
-        foreach (TemplateSpec template in Corpus.Spec.Templates.Values.Where(t => t.Category == "Effects" && t.Id != "vocoder" && t.Inputs.Any(i => i.Type == "audio")))
+        foreach (TemplateSpec template in Corpus.Spec.Templates.Values.Where(t => t.Category == "Effects" && t.Id is not ("vocoder" or "plugin-effect") && t.Inputs.Any(i => i.Type == "audio")))
         {
             Assert.Contains(template.Id, EffectWindow.Types);
         }

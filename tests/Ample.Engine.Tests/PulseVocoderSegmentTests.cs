@@ -89,6 +89,8 @@ public sealed class PulseVocoderSegmentTests(ITestOutputHelper output)
             if (parts[0] == name) return parts[1].Trim();
         }
 
+        // the song is ample 1 (P.Header): its maths are the legacy ones, as the build and the planner read them (#2515)
+        if (name == "math") return MathReading.Legacy;
         return EngineRig.Spec.Templates["vocoder"].Parameters.GetValueOrDefault(name) ?? string.Empty;
     }
 

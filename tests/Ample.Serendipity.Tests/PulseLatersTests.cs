@@ -54,6 +54,46 @@ public sealed class PulseLatersTests
     }
 
     [Fact]
+    public async Task A_branch_waits_even_when_another_branch_of_its_source_starts_between_its_state_and_its_wait()
+    {
+        // #2748: the inputs of a mixer are made at the same time; the second branch of "lead" forgot what the first had said before the first asked for it, so the
+        // first played as a branch that was there and was never made again (the coldstart test counted 3 waiting branches, not 4)
+        PulseProject pulse = PulseProject.ForClips(new NoProject(), 44100, 44100 * 10);
+        pulse.Turns = new SemaphoreSlim(4);
+        TaskCompletionSource release = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        using IDisposable first = pulse.Unmark("lead");
+        pulse.MarkRendering("lead");   // the first branch says its source is being built
+        using IDisposable second = pulse.Unmark("lead");   // the second starts: it must not take back what the first said
+        pulse.Later("lead", Constant(1), async () =>
+        {
+            await release.Task;
+            return null;
+        });
+        Assert.Equal(1, pulse.Late);
+        pulse.MarkRendering("lead");   // the second says it too, and waits as well
+        pulse.Later("lead", Constant(1), async () =>
+        {
+            await release.Task;
+            return null;
+        });
+        Assert.Equal(2, pulse.Late);
+        release.SetResult();
+        await pulse.RemakesDone().WaitAsync(Limit);
+    }
+
+    [Fact]
+    public void A_source_is_forgotten_again_once_its_branches_are_made()
+    {
+        PulseProject pulse = PulseProject.ForClips(new NoProject(), 44100, 44100 * 10);
+        pulse.MarkRendering("lead");
+        using (pulse.Unmark("lead")) pulse.MarkRendering("lead");
+        pulse.Unmark("lead").Dispose();   // nothing is being made now: what was said before is forgotten
+        FuseChainVoice branch = Constant(1);
+        Assert.Same(branch, pulse.Later("lead", branch, () => Task.FromResult<FuseChainVoice?>(null)));   // no state: the branch is there, not waiting
+        Assert.Equal(0, pulse.Late);
+    }
+
+    [Fact]
     public void A_branch_that_waited_to_come_in_and_is_handed_over_again_is_retired()
     {
         // the second of two hand-overs on one swap used to overwrite the first: that branch was never heard and never retired (its takes stayed open)
@@ -191,6 +231,35 @@ public sealed class PulseLatersTests
         Assert.False(fresh.Retired);
         Assert.Equal(1, got[999 * 2]);
         Assert.Equal(2, got[1000 * 2]);
+    }
+
+    [Fact]
+    public async Task A_hand_over_that_waits_for_its_line_stops_waiting_when_the_tree_goes()
+    {
+        // the wait ends on what it waits for (the line, or the tree going: Stop, another song), not on a clock: after RetireAll no further step of it is taken
+        PulseProject pulse = PulseProject.ForClips(new NoProject(), 44100, 44100 * 10, nextLine: () => 1000);
+        TaskCompletionSource first = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        TaskCompletionSource step = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        TaskCompletionSource again = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        int ticks = 0;
+        pulse.HandOverTick = () =>
+        {
+            if (Interlocked.Increment(ref ticks) == 1)
+            {
+                first.TrySetResult();
+                return step.Task;
+            }
+
+            again.TrySetResult();   // a second step is a wait that did not end with the tree
+            return Task.Delay(Timeout.Infinite);
+        };
+        SwapInput swap = new(new FuseChainVoice(new Level(1), []));
+        pulse.HandOver("b", swap, new FuseChainVoice(new Level(2), []));
+        await first.Task.WaitAsync(Limit);
+        swap.RetireAll();
+        step.SetResult();
+        await Assert.ThrowsAsync<TimeoutException>(() => again.Task.WaitAsync(TimeSpan.FromMilliseconds(400)));
+        Assert.Equal(1, Volatile.Read(ref ticks));
     }
 
     [Fact]

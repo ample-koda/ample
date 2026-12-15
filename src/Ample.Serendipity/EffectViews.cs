@@ -24,6 +24,7 @@ public sealed class Knob : FrameworkElement
     public const double DrawnHeight = 18 + Dial + 8 + 17 + 3;
     private static readonly Typeface Face = new("Segoe UI");
     private readonly DispatcherTimer wheelCommit;
+    private Color? tint;
     private double value;
     private double committed;
     private Point dragStart;
@@ -157,6 +158,17 @@ public sealed class Knob : FrameworkElement
     /// <inheritdoc/>
     protected override AutomationPeer OnCreateAutomationPeer() => new KnobPeer(this);
 
+    /// <summary>Gets or sets the colour of the lit parts; null follows the theme.</summary>
+    public Color? Tint
+    {
+        get => tint;
+        set
+        {
+            tint = value;
+            InvalidateVisual();
+        }
+    }
+
     /// <inheritdoc/>
     protected override void OnRender(DrawingContext dc)
     {
@@ -168,7 +180,7 @@ public sealed class Knob : FrameworkElement
         dc.DrawText(name, new Point(Math.Max(0, (ActualWidth - name.Width) / 2), 0));
         Point centre = new(ActualWidth / 2, 18 + (Dial / 2));
         double n = EffectMath.Normalize(value, Min, Max, Log);
-        Color glow = TryFindResource("Accent") is SolidColorBrush themed ? themed.Color : Color.FromRgb(0x00, 0x7A, 0xCC);
+        Color glow = tint ?? (TryFindResource("Accent") is SolidColorBrush themed ? themed.Color : Color.FromRgb(0x00, 0x7A, 0xCC));
         KnobControl.DrawKnob(dc, centre, (Dial / 2) - 2, IsEnabled ? n : 0, glow, ShotFocus.Shows(this));
         double lcdWidth = Math.Min(ActualWidth - 2, 62), lcdTop = 18 + Dial + 8;
         Rect lcd = new((ActualWidth - lcdWidth) / 2, lcdTop, lcdWidth, 17);

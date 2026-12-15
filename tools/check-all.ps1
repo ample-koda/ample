@@ -40,6 +40,10 @@ try {
     dotnet test (Join-Path $repositoryRoot 'tests/Ample.Serendipity.Tests') --filter 'FullyQualifiedName!~Twenty_minutes'
     if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
+    # the UI tests of the Studio are only built here, never run (they need a desktop): a compile break in them must not go unseen (#2805)
+    dotnet build (Join-Path $repositoryRoot 'tests/Ample.Serendipity.UiTests/Ample.Serendipity.UiTests.csproj') -warnaserror -nologo -v q
+    if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
     # the release build leaves Perform out: it must compile on its own and must not hold it
     $plain = Join-Path ([IO.Path]::GetTempPath()) ('ample-serendipity-plain-' + [Guid]::NewGuid().ToString('N'))
     try {
@@ -53,11 +57,14 @@ try {
   dotnet format $solution --no-restore --verify-no-changes
   if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
-  node --test @nodeIsolation (Join-Path $repositoryRoot 'tools\parity-report.test.mjs')
-  if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+  # The parity matrix and its sketch are internal documents: the public tree has neither the tool nor the matrix, so this check runs only where they are.
+  if ((Test-Path -LiteralPath (Join-Path $repositoryRoot 'tools\parity-report.mjs')) -and (Test-Path -LiteralPath (Join-Path $repositoryRoot 'docs\parity-matrix.md'))) {
+    node --test @nodeIsolation (Join-Path $repositoryRoot 'tools\parity-report.test.mjs')
+    if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
-  node (Join-Path $repositoryRoot 'tools\parity-report.mjs') --check --require-complete
-  if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+    node (Join-Path $repositoryRoot 'tools\parity-report.mjs') --check --require-complete
+    if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+  }
 
   node --test @nodeIsolation (Join-Path $repositoryRoot 'tools\validate-spec.test.mjs')
   node --test @nodeIsolation (Join-Path $repositoryRoot 'tools\check-all.test.mjs')
@@ -93,11 +100,53 @@ try {
     if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
   }
 
+  # #2523: the skip report of the CI test runs
+  if (Test-Path (Join-Path $repositoryRoot 'tools\test-skips.test.mjs')) {
+    node --test @nodeIsolation (Join-Path $repositoryRoot 'tools\test-skips.test.mjs')
+    if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+  }
+
   # a deepEqual of two takes prints a diff of the whole array when it fails (one run grew to 9 GB): web tests use sameSamples
   if (Test-Path (Join-Path $repositoryRoot 'tools\check-sample-asserts.mjs')) {
     node --test @nodeIsolation (Join-Path $repositoryRoot 'tools\check-sample-asserts.test.mjs')
     if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
     node (Join-Path $repositoryRoot 'tools\check-sample-asserts.mjs')
+    if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+  }
+
+  # #2515: a lesson in CLAUDE.md names its guard; a named guard that is gone, or a new lesson without a Guard: sentence, fails
+  if (Test-Path (Join-Path $repositoryRoot 'tools\check-lesson-guards.mjs')) {
+    node --test @nodeIsolation (Join-Path $repositoryRoot 'tools\check-lesson-guards.test.mjs')
+    if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+    node (Join-Path $repositoryRoot 'tools\check-lesson-guards.mjs')
+    if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+  }
+
+  # #2515: no new platform Math.Pow/Sin/Cos/Exp/Log in the engine (CLAUDE.md, lesson of 2026-11-21); the baseline only shrinks
+  if (Test-Path (Join-Path $repositoryRoot 'tools\check-sample-math.mjs')) {
+    node --test @nodeIsolation (Join-Path $repositoryRoot 'tools\check-sample-math.test.mjs')
+    if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+    node (Join-Path $repositoryRoot 'tools\check-sample-math.mjs')
+    if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+  }
+
+  # #2515: the same for the browser twins (web/lib, the preview of the studio, the workers): a twin under math exact uses the block's maths
+  if (Test-Path (Join-Path $repositoryRoot 'tools\check-sample-math-js.mjs')) {
+    node --test @nodeIsolation (Join-Path $repositoryRoot 'tools\check-sample-math-js.test.mjs')
+    if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+    node (Join-Path $repositoryRoot 'tools\check-sample-math-js.mjs')
+    if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+  }
+
+  # #2515: the rules of the public scan (tools/publish/scan.mjs) are tested here too, not only when promote.mjs runs; the tool stays private
+  if (Test-Path (Join-Path $repositoryRoot 'tools\publish\scan.test.mjs')) {
+    node --test @nodeIsolation (Join-Path $repositoryRoot 'tools\publish\scan.test.mjs')
+    if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+  }
+
+  # #2515: the file-list rule and the scan of `promote.mjs verify-tree <dir>` (the check of a checked-out public tree)
+  if (Test-Path (Join-Path $repositoryRoot 'tools\publish\verify-tree.test.mjs')) {
+    node --test @nodeIsolation (Join-Path $repositoryRoot 'tools\publish\verify-tree.test.mjs')
     if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
   }
 
@@ -116,8 +165,28 @@ try {
   node --test @nodeIsolation (Join-Path $repositoryRoot 'web\lib\test\stable-rng.test.mjs') (Join-Path $repositoryRoot 'web\lib\test\geometry.test.mjs') (Join-Path $repositoryRoot 'web\lib\test\history.test.mjs') (Join-Path $repositoryRoot 'web\lib\test\lyrics.test.mjs') (Join-Path $repositoryRoot 'web\lib\test\pluginui.test.mjs') (Join-Path $repositoryRoot 'web\lib\test\stepseq.test.mjs') (Join-Path $repositoryRoot 'web\lib\test\numfield.test.mjs')
   if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
+  # #2709: the guard of the Lite allowlist (a module the Lite page imports must be on it) ran only in `npm run test:web-lib`
+  if (Test-Path (Join-Path $repositoryRoot 'web\lib\test\lite-allowlist.test.mjs')) {
+    node --test @nodeIsolation (Join-Path $repositoryRoot 'web\lib\test\lite-allowlist.test.mjs')
+    if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+  }
+
   node (Join-Path $repositoryRoot 'tools\gen-editor-assets.mjs') --check
   if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+  # #2799: the committed CodeMirror bundle is the build of its source (pinned to package-lock.json); it needs the packages of npm ci
+  if (Test-Path (Join-Path $repositoryRoot 'tools\build-codemirror.test.mjs')) {
+    node --test @nodeIsolation (Join-Path $repositoryRoot 'tools\build-codemirror.test.mjs')
+    if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+  }
+  if (Test-Path -LiteralPath (Join-Path $repositoryRoot 'node_modules\esbuild')) {
+    node (Join-Path $repositoryRoot 'tools\build-codemirror.mjs') --check
+    if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+  } elseif ($Full) {
+    throw 'Full check requires npm ci in ample/ for the CodeMirror bundle check.'
+  } else {
+    Write-Host 'CodeMirror bundle check skipped (run npm ci in the repository to enable it).'
+  }
 
   $textMate = Join-Path $repositoryRoot 'node_modules\vscode-textmate'
   if (Test-Path -LiteralPath $textMate) {
@@ -142,6 +211,17 @@ try {
   } else {
     Write-Host 'Playwright parity tests skipped (run npm install in ample/ to enable them).'
   }
+
+  # the old-song corpus (#2518): every song renders as the release that read it (the solution was built above). check-all.sh skips it under --skip-tests;
+  # this script has no such switch and always runs the tests, so it always runs this too.
+  node (Join-Path $repositoryRoot 'tools\old-songs.mjs') --check
+  if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+  # the exact-song corpus (#2519): every `math exact` song gives the one recorded PCM, on every platform (about 20 s: 36 renders, four at a time)
+  node --test @nodeIsolation (Join-Path $repositoryRoot 'tools\exact-songs.test.mjs')
+  if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+  node (Join-Path $repositoryRoot 'tools\exact-songs.mjs') --check
+  if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
   if (Test-Path -LiteralPath (Join-Path $repositoryRoot 'spec\.docs-check-enabled')) {
     dotnet run --project (Join-Path $repositoryRoot 'src\Ample.Cli\Ample.Cli.csproj') --no-build -- docs check --app $repositoryRoot

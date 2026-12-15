@@ -2,10 +2,11 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { nectarFastCoefficients, nectarFastMomentum } from '../voice-filters.mjs';
 import { peqLinearCost } from '../clientside-peq-two.mjs';
+import { PLATFORM } from '../sample-math.mjs';
 
 // the peak of the response (Hz, dB) of y = g x + a1 y1 + a2 y2 at a rate
 function peak(rate, fc, res) {
-  const { g, a1, a2 } = nectarFastCoefficients(fc, res, rate);
+  const { g, a1, a2 } = nectarFastCoefficients(fc, res, rate, PLATFORM);
   let best = { hz: 0, db: -Infinity };
   for (let hz = 200; hz < 9000; hz += 50) {
     const w = 2 * Math.PI * hz / rate, re = 1 - a1 * Math.cos(w) - a2 * Math.cos(2 * w), im = a1 * Math.sin(w) + a2 * Math.sin(2 * w);
@@ -17,7 +18,7 @@ function peak(rate, fc, res) {
 
 test('nectar fast at 44100 Hz keeps the measured coefficients', () => {
   for (const res of [0, 0.2, 0.5, 0.6, 1]) {
-    const g = 1 - Math.exp(-2 * Math.PI * 1500 / 44100), m = nectarFastMomentum(res), c = nectarFastCoefficients(1500, res, 44100);
+    const g = 1 - Math.exp(-2 * Math.PI * 1500 / 44100), m = nectarFastMomentum(res, PLATFORM), c = nectarFastCoefficients(1500, res, 44100, PLATFORM);
     assert.deepEqual(c, { g, a1: 1 - g + m, a2: -m });
   }
 });

@@ -156,6 +156,25 @@ public sealed class EffectWindowTests
         }
     }
 
+    // the window is what the build keys the effect's take by (effect-window:<at>+<bars>) and what the planner asks about: its start and length are worked out here in frames
+    // (tempo 120 in 4/4 at 44.1 kHz is 88,200 frames a bar), for an effect placed after bar 1, with an odd length and with two parts (#2747)
+    private const long FramesPerBar = 88200;
+
+    [Theory]
+    [InlineData("at 5 for 3", 5, 3)]
+    [InlineData("at 4 for 7", 4, 7)]
+    [InlineData("at 3 for 1, 7 for 2", 3, 6)]
+    public void The_window_of_an_effect_after_a_mixer_starts_at_its_first_bar_and_ends_with_its_last_part_in_frames(string places, int firstBar, int bars)
+    {
+        AmpleDocument doc = EngineRig.Parse(Song(3, places: places));
+        BlockNode fx = doc.Blocks.Single(b => b.Name == "fx");
+        (int At, int Bars)? window = EffectWindow.Of(fx, doc.Blocks, 3);
+        Assert.NotNull(window);
+        Assert.Equal((firstBar - 1) * FramesPerBar, (window.Value.At - 1) * FramesPerBar);
+        Assert.Equal(bars * FramesPerBar, window.Value.Bars * FramesPerBar);
+        Assert.Equal((firstBar, bars), window.Value);
+    }
+
     [Fact]
     public void The_types_the_guard_leaves_out_are_the_only_ones_and_are_effect_types()
     {

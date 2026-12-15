@@ -26,7 +26,7 @@ public sealed class SynthNectarModeTests
         }
 
         Assert.Empty(problems);
-        return SynthPatchReader.Read("synth", sections, EngineRig.Spec.Templates["synth"].Sections, Rate, 0, out _, true);
+        return SynthPatchReader.Read("synth", sections, EngineRig.Spec.Templates["synth"].Sections, Rate, 0, out _, SampleMath.Legacy, true);
     }
 
     private static (double[] Left, double[] Right) One(OscillatorSpec o, double pitch = 57, int frames = 2000, ulong seed = 7) =>
@@ -403,7 +403,7 @@ public sealed class SynthNectarModeTests
     {
         foreach (double res in new[] { 0.0, 0.2, 0.5, 0.6, 1.0 })
         {
-            (double g, double a1, double a2) = Filters.NectarFastCoefficients(1500, res, 44100);
+            (double g, double a1, double a2) = Filters.NectarFastCoefficients(1500, res, 44100, SampleMath.Legacy);
             double g0 = Filters.NectarFastCoefficient(1500, 44100), m = Filters.NectarFastMomentum(res);
             Assert.Equal(g0, g);
             Assert.Equal(1 - g0 + m, a1);

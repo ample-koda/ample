@@ -17,7 +17,7 @@ public class FliteMarkupParityTests
         List<string> failures = [];
         foreach (string[] line in Lines.Value)
         {
-            FliteMarkup markup = FliteMarkup.Parse(line[0], 95);
+            FliteMarkup markup = FliteMarkup.Parse(line[0], 95, Ample.Speech.SpeechMath.Legacy);
             FliteRenderResult made = FliteEngine.Default.Render(markup.Plain, new FliteOptions { Markup = markup });
             bool same = line[2] == "OK"
                 ? made.Samples.Length.ToString(System.Globalization.CultureInfo.InvariantCulture) == line[3] && EndToEndFixtures.Sha256(made.Samples) == line[4]
@@ -32,8 +32,8 @@ public class FliteMarkupParityTests
     public void A_text_without_tags_is_the_exact_render_and_a_tag_that_asks_for_nothing_changes_nothing()
     {
         const string plain = "This is music today again.";
-        FliteMarkup none = FliteMarkup.Parse(plain, 95);
-        FliteMarkup tagged = FliteMarkup.Parse("This is <pitch 95>music</pitch> today again.", 95);
+        FliteMarkup none = FliteMarkup.Parse(plain, 95, Ample.Speech.SpeechMath.Legacy);
+        FliteMarkup tagged = FliteMarkup.Parse("This is <pitch 95>music</pitch> today again.", 95, Ample.Speech.SpeechMath.Legacy);
 
         Assert.False(none.HasMarkup);
         Assert.Equal(plain, tagged.Plain);

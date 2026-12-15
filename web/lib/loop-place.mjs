@@ -4,6 +4,7 @@
 // a blend here is rounded the same way to the 16-bit grid, so a file of 16-bit samples gives the server's samples (the import-audio~stereo-loop vector).
 
 import { roundEven } from './fixed-math.mjs';
+import { sampleMath } from './sample-math.mjs';
 
 const clamp = (value, min, max) => Math.min(max, Math.max(min, value));
 
@@ -25,12 +26,14 @@ export const curveOf = (text) => {
 };
 
 /** The weight of the incoming side at fraction t (0..1) of the overlap and of the outgoing side. Equal-power keeps the level of unrelated material, linear that of related material. */
-export function fadeWeights(curve, t) {
+/** exact: the engine's maths (math exact, ample 3); else the platform's, as ample 1 and 2 (#2515). */
+export function fadeWeights(curve, t, exact = false) {
+  const M = sampleMath(exact);
   switch (curve) {
     case 'linear': return { in: t, out: 1 - t };
-    case 'cosine': return { in: (1 - Math.cos(Math.PI * t)) / 2, out: (1 + Math.cos(Math.PI * t)) / 2 };
-    case 'log': return { in: Math.log10(1 + 9 * t), out: Math.log10(1 + 9 * (1 - t)) };
-    default: return { in: Math.sin(t * Math.PI / 2), out: Math.cos(t * Math.PI / 2) };
+    case 'cosine': return { in: (1 - M.cos(Math.PI * t)) / 2, out: (1 + M.cos(Math.PI * t)) / 2 };
+    case 'log': return { in: M.log10(1 + 9 * t), out: M.log10(1 + 9 * (1 - t)) };
+    default: return { in: M.sin(t * Math.PI / 2), out: M.cos(t * Math.PI / 2) };
   }
 }
 
@@ -52,7 +55,7 @@ const blend = (outgoing, incoming, w) => clamp(roundEven(outgoing * 32768 * w.ou
  * Samples at the places offset, offset + 1 and so on (relative to the start of the stretch): silence beyond its end, or repeating it when `loop` is set. `seam`, when given (a Uint8Array as long as `length`),
  * gets a 1 at every sample that was blended. loopFrom and loopTo (in the stretch) cut the intro and the outro.
  */
-export function placeLoop(stretch, { offset = 0, length, loop = false, crossfade = 0, curve = 'equal-power', loopFrom = 0, loopTo = -1, seam = null }) {
+export function placeLoop(stretch, { offset = 0, length, loop = false, crossfade = 0, curve = 'equal-power', loopFrom = 0, loopTo = -1, seam = null, exact = false }) {
   const result = new Float32Array(length);
   if (stretch.length === 0) return result;
   if (!loop) {
@@ -69,7 +72,7 @@ export function placeLoop(stretch, { offset = 0, length, loop = false, crossfade
   const intro = stretch.subarray(0, from), body = stretch.subarray(from, to), outro = stretch.subarray(to);
   const fade = clamp(Math.trunc(crossfade), 0, Math.floor(body.length / 2));
   const period = body.length - fade;
-  const weights = Array.from({ length: fade }, (_, j) => fadeWeights(curve, (j + 0.5) / fade));
+  const weights = Array.from({ length: fade }, (_, j) => fadeWeights(curve, (j + 0.5) / fade, exact));
   const join = Math.min(fade, intro.length);
   const start = intro.length - join;   // where the first pass of the loop begins: it overlaps the end of the intro
   for (let i = 0; i < length; i++) {

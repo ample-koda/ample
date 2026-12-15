@@ -4,6 +4,7 @@ using System.IO;
 namespace Ample.Serendipity.Tests;
 
 /// <summary>The kinds of Auto format: no overlaps, the same result for the same board, Fit to screen in the shape of the view on a big song.</summary>
+[Collection(MeasuredAlone.Name)]
 public sealed class AutoFormatTests
 {
     private static ArrangeNode Node(string id, double x = 0, double y = 0, double h = 90, bool placed = true) => new(id, x, y, 220, h, id == "master", placed);

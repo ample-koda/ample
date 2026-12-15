@@ -1,5 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { EXACT, PLATFORM } from '../sample-math.mjs';
 import { convolutionImpulse, distortionCurve, duckAutomationEvents, effectGraph, fetchTakeAudio, liveEffectGraph } from '../../app/studio/preview/audio.js';
 
 function fakeContext() {
@@ -72,6 +73,23 @@ test('convolution panel keeps impulse loading and convolution local with server-
   assert.equal(predelay.delayTime.value, .12);
   assert.ok(Math.abs(level.gain.value - 10 ** (6 / 20)) < 1e-10);
   graph.dispose();
+});
+
+test('the level of the preview convolution is made in the block\'s maths, as Dsp.DbToLinear of the build (#2515)', () => {
+  const impulse = { sampleRate: 8000, length: 4, numberOfChannels: 1, getChannelData: () => Float32Array.from([1, 0, 0, 0]) };
+  const levelOf = (params, version) => {
+    const context = fakeContext(), source = context.createGain(), output = context.createGain();
+    const graph = liveEffectGraph(context, source, output, 'convolution', { enabled: 'on', length: 3, normalize: 'off', mix: 30, level: -23.93, ...params }, 120, impulse,
+      null, version);
+    const values = context.nodes.filter((node) => node.kind === 'gain').map((node) => node.gain.value);
+    graph.dispose();
+    return values;
+  };
+  assert.notEqual(EXACT.exp10(-23.93 / 20), PLATFORM.exp10(-23.93 / 20));   // a level where the two maths give other bits
+  assert.ok(levelOf({}, 3).includes(EXACT.exp10(-23.93 / 20)));
+  assert.ok(!levelOf({}, 3).includes(PLATFORM.exp10(-23.93 / 20)));
+  assert.ok(levelOf({}, 2).includes(PLATFORM.exp10(-23.93 / 20)));
+  assert.ok(levelOf({ math: 'exact' }, 2).includes(EXACT.exp10(-23.93 / 20)));
 });
 
 test('local effect input reads the selected immutable take without calling the effect renderer', async () => {

@@ -71,7 +71,8 @@ public sealed class KnobLatencyTests(Xunit.Abstractions.ITestOutputHelper output
                 int[][] run = await Play(session, song, parsed, plan, rate, buffer, voice =>
                 {
                     long start = Stopwatch.GetTimestamp();
-                    Assert.True(voice.Turn(node, FuseParameters.Of(node, session.Spec, turned), Ample.Audio.Engine.ChannelMode.Of(node, parsed)), "the block did not take the knob live");
+                    Func<string, string> read = FuseParameters.Of(node, session.Spec, turned, Ample.Language.AmpleVersions.Of(parsed));
+                    Assert.True(voice.Turn(node, read, Ample.Audio.Engine.ChannelMode.Of(node, parsed)), "the block did not take the knob live");
                     call = (Stopwatch.GetTimestamp() - start) * 1e6 / Stopwatch.Frequency;
                 });
                 callMicro.Add(call);

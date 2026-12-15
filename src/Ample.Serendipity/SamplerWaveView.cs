@@ -57,18 +57,20 @@ public sealed class SamplerWaveView : FrameworkElement
     /// <inheritdoc />
     protected override void OnRender(DrawingContext dc)
     {
-        Brush text = (Brush)(TryFindResource("Text") ?? Brushes.White), line = (Brush)(TryFindResource("Muted") ?? Brushes.Gray);
-        dc.DrawRectangle(Brushes.Transparent, new Pen(line, 1), new Rect(0, 0, ActualWidth, ActualHeight));
+        Brush text = (Brush)(TryFindResource("Muted") ?? Brushes.Gray);
+        ScreenPaint.Screen(dc, RenderSize, 8, 4);   // popped at the end
+        dc.DrawLine(ScreenPaint.Major, new Point(0, Math.Round(ActualHeight / 2) + 0.5), new Point(ActualWidth, Math.Round(ActualHeight / 2) + 0.5));
         if (peaks is not { Columns: > 0 })
         {
             FormattedText none = new(message, CultureInfo.CurrentUICulture, FlowDirection.LeftToRight, Face, 12, text, VisualTreeHelper.GetDpi(this).PixelsPerDip);
-            dc.DrawText(none, new Point(8, (ActualHeight - none.Height) / 2));
+            dc.DrawText(none, new Point((ActualWidth - none.Width) / 2, (ActualHeight - none.Height) / 2));
+            dc.Pop();
             return;
         }
 
         if (wave is null || Math.Abs(waveWidth - ActualWidth) > 0.5) wave = BuildWave(peaks, ActualWidth, ActualHeight);
         waveWidth = ActualWidth;
-        dc.DrawGeometry(null, new Pen(text, 1), wave);
+        dc.DrawGeometry(null, ScreenPaint.Trace, wave);
         double fileMs = peaks.Seconds * 1000;
         foreach (SamplerMarker m in markers)
         {
@@ -79,6 +81,8 @@ public sealed class SamplerWaveView : FrameworkElement
             FormattedText label = new(m.Label, CultureInfo.CurrentUICulture, FlowDirection.LeftToRight, Face, 11, color, VisualTreeHelper.GetDpi(this).PixelsPerDip);
             dc.DrawText(label, new Point(Math.Min(x + 3, Math.Max(0, ActualWidth - label.Width - 2)), 2));
         }
+
+        dc.Pop();
     }
 
     /// <inheritdoc />

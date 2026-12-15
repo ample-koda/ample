@@ -50,6 +50,7 @@ public static class FuseCapabilities
 
         if (type == "synth") return ("live instrument", "plays its notes live, exact; live notes, 32 voices" + SynthKnob);
         if (type == "modal") return ("live instrument", ModalNote + ModalKnob);
+        if (StreamingInstruments.ExtendedLabels.TryGetValue(type, out string? extended)) return ("live plugin", extended);
         if (StreamingInstruments.Types.Contains(type)) return ("live instrument", "plays its notes live, exact; live notes, 32 voices" + HitKnob);
         if (type is "mixer" or "bus" or "send") return ("live sum", "its inputs are live chains at the same take frames");
         // W11, W29, W30: the twins that depend on their values or on an analysis (plan/pulse/fuse-dsp-types.md)

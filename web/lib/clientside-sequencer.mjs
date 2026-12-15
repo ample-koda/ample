@@ -3,6 +3,7 @@ import { pause } from './yield-slice.mjs';
 import { gainCurvePlan } from './gain-curve.mjs';
 import { hundredths } from './drum-kit-play.mjs';
 import { gainFromCentiDb, phaseIncrement } from './fixed-math.mjs';
+import { bendNotes } from './pitch-bend.mjs';
 
 const MAX_NOTES = 20000;
 const MAX_FRAMES = 16 * 1024 * 1024;
@@ -60,13 +61,14 @@ export function sequencePreviewPlan(text, laneText, firstBar, bars) {
         const patternBar = (songBar - clip.at) % pattern.bars;
         const row = rows.get(pattern.name)?.[channel.name] || '';
         for (const token of row.trim().split(/\s+/).filter(Boolean)) {
-          const match = /^(\d+):(\d+(?:\.\d{1,6})?):(\d+(?:\.\d{1,6})?):(\d+):(\d+)$/.exec(token);
+          // a note may carry a bend (;bend=cents): the channel is bent after its notes play (PitchBend.Notes); any other mark is built by the server
+          const match = /^(\d+):(\d+(?:\.\d{1,6})?):(\d+(?:\.\d{1,6})?):(\d+):(\d+)(?:;bend=([+-]?\d{1,6}))?$/.exec(token);
           if (!match) return null;
-          const [, noteBar, beat, beats, pitch, velocity] = match;
+          const [, noteBar, beat, beats, pitch, velocity, bend] = match;
           if (Number(noteBar) !== patternBar + 1) continue;
           notes.push({
             bar, beat: Number(beat), beats: Number(beats), pitch: Number(pitch) + shift, velocity: Number(velocity), pan: Math.round(Math.max(-32, Math.min(32, pan)) * 100 / 32),
-            beatMicro: micro(beat), lengthMicro: micro(beats),
+            beatMicro: micro(beat), lengthMicro: micro(beats), ...(bend ? { bend: Number(bend) } : {}),
           });
           if (notes.length > MAX_NOTES) return null;
         }
@@ -86,7 +88,7 @@ export function sequencerWorkingSetBytes(frames, laneCount) {
  * every channel is a 16-bit mono buffer of integer waves, panned and scaled by its vol in Q15, summed, then scaled by the block gain and clipped to 16 bits.
  * Outputs are { mix, lane1.. }, each { sampleRate, channels } with the 16-bit values / 32768.
  */
-export async function renderSequenceChannels(plan, params, sampleRate, firstBar, bars, samplesPerBar, signal) {
+export async function renderSequenceChannels(plan, params, sampleRate, firstBar, bars, samplesPerBar, signal, M = null) {
   const frames = bars * samplesPerBar;
   if (frames > MAX_FRAMES || sequencerWorkingSetBytes(frames, plan.lanes.length) > 128 * 1024 * 1024) throw new Error('The local sequencer preview exceeds its memory budget.');
   // a curve on the gain: the channels play at the default gain and the curve scales every output (GainCurve.cs); a flat curve is its value
@@ -98,13 +100,17 @@ export async function renderSequenceChannels(plan, params, sampleRate, firstBar,
     signal.throwIfAborted();
     if (!notes.length) continue;
     const wave = channel.settings.wave || (channel.type === 'bass' ? 'saw' : channel.type === 'piano' ? 'triangle' : 'square');
-    const mono = new Int16Array(frames);
+    let mono = new Int16Array(frames);
+    const bends = [];
     for (const note of notes) {
       // a note planned before the range (sequencePlanFirst) starts before 0: playTone runs its phase from the note start and writes only the range
       const { start, length } = toneFrames(note, firstBar, samplesPerBar, sampleRate);
       playTone(mono, wave, Math.max(0, Math.min(127, note.pitch)), note.velocity, start, length, sampleRate);
+      if (note.bend) bends.push({ start, length, bend: note.bend });
       await pause();
     }
+    // M: the maths of the block (its math line, else its song version), needed only when a note bends
+    mono = bendNotes(mono, sampleRate, bends, M);
     const gain = gainFromCentiDb(Math.max(-6000, Math.min(1200, hundredths(channel.settings.vol, 0))));
     const pan = Math.max(-3200, Math.min(3200, hundredths(channel.settings.pan, 0)));
     const left = Math.floor(gain * panGain(PAN_TABLE.left, pan) / 32768), right = Math.floor(gain * panGain(PAN_TABLE.right, pan) / 32768);
@@ -136,6 +142,7 @@ const clip16 = (v) => (v > 32767 ? 32767 : v < -32768 ? -32768 : v);
 const roundAway = (x) => Math.sign(x) * Math.floor(Math.abs(x) + 0.5);
 const STEP = 1.1220184543019634355910389464;
 // BuildGains: the build sums these in decimal; the doubles give the same whole numbers (every entry checked against the build)
+// sample-math-ok: whole numbers; each value is at least 0.0054 from a rounding edge against the exact decimal powers (#2515), so any pow gives them
 const GAINS = Array.from({ length: 109 }, (_, i) => roundAway(32768 * STEP ** (i - 60)));
 const PAN_TABLE = (() => {
   const isqrt = (value) => { let x = 0n; for (let bit = 1n << 30n; bit > 0n; bit >>= 1n) if ((x + bit) * (x + bit) <= value) x += bit; return Number(x); };

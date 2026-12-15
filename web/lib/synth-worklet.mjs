@@ -27,12 +27,17 @@ class SynthProcessor extends AudioWorkletProcessor {
     const out = outputs[0], left = out[0], right = out[1] || out[0], n = left.length, end = currentFrame + n;
     if (this.sumL.length < n) { this.sumL = new Float64Array(n); this.sumR = new Float64Array(n); }
     this.sumL.fill(0, 0, n); this.sumR.fill(0, 0, n);
-    for (const slot of this.voices) {
+    const voices = this.voices;
+    for (let v = 0; v < voices.length; v++) {
+      const slot = voices[v];
       if (slot.start >= end) continue;
       slot.voice.process(this.sumL, this.sumR, Math.max(0, slot.start - currentFrame), n, this.stereo);
     }
     this.output.finish(this.sumL, this.sumR, left, right, n);
-    this.voices = this.voices.filter((slot) => !slot.voice.done);
+    // the voices that are done leave in place, in order (a filter made a new array every block, #2744)
+    let kept = 0;
+    for (let v = 0; v < voices.length; v++) if (!voices[v].voice.done) voices[kept++] = voices[v];
+    voices.length = kept;
     return true;
   }
 }

@@ -14,7 +14,7 @@ public sealed class AmpleVersionTests
         b.Parameters.Any(p => p.Name == "kit") ? b : AmpleVersions.WithParameters(b, [.. b.Parameters, new Parameter("kit", kit, b.Line)]);
 
     [Fact]
-    public void A_song_without_a_version_is_an_error_whose_first_fix_writes_the_current_version()
+    public void A_song_without_a_version_is_an_error_whose_first_fix_migrates_and_keeps_the_sound()
     {
         AmpleDocument doc = Parse("composition \"x\" { tempo 100  master-seed 1 }\n");
         Assert.Null(doc.Project!.Ample);
@@ -25,9 +25,10 @@ public sealed class AmpleVersionTests
         Assert.Equal($"No ample version: write it in the composition line ({AmpleVersions.Stated}).", hint.Message);
         Assert.Contains("very old .amplet file", hint.Hint, StringComparison.Ordinal);
         Assert.Contains("ample 1.", hint.Hint, StringComparison.Ordinal);
-        Assert.Equal($"Add {AmpleVersions.Stated}", hint.Fix!.Label);
-        Assert.Equal($"composition \"x\" {{ {AmpleVersions.Stated}  tempo 100  master-seed 1 }}", Apply("composition \"x\" { tempo 100  master-seed 1 }", hint.Fix));
-        Assert.Equal([$"Migrate to {AmpleVersions.Stated}"], hint.Alternatives!.Select(f => f.Label));
+        Assert.Equal($"Migrate to {AmpleVersions.Stated} (sound stays)", hint.Fix!.Label);
+        Fix add = Assert.Single(hint.Alternatives!);
+        Assert.Equal($"Add {AmpleVersions.Stated} (sound may change)", add.Label);
+        Assert.Equal($"composition \"x\" {{ {AmpleVersions.Stated}  tempo 100  master-seed 1 }}", Apply("composition \"x\" { tempo 100  master-seed 1 }", add));
         Assert.DoesNotContain(hint.Alternatives!, f => f.Text.Contains("ample-ignore", StringComparison.Ordinal));
         Assert.Equal(["AMP1118"], doc.Diagnostics.Where(d => d.Severity == Severity.Error).Select(d => d.Code));
         Assert.Equal($"composition \"x\" {{ {AmpleVersions.Stated} }}", Apply("composition \"x\" { }", Assert.Single(Parse("composition \"x\" { }\n").Diagnostics, d => d.Code == "AMP1118").Fix!));
@@ -75,13 +76,13 @@ public sealed class AmpleVersionTests
     }
 
     [Fact]
-    public void The_old_word_project_still_reads_the_same_with_a_warning_and_a_quick_fix()
+    public void The_old_word_project_still_reads_the_same_with_an_error_and_a_quick_fix()
     {
         AmpleDocument doc = Parse("project \"x\" { ample 1  tempo 100  master-seed 1 }\n");
         Assert.Equal("x", doc.Project!.Name);
-        Diagnostic warning = Assert.Single(doc.Diagnostics, d => d.Code == "AMP1117");
-        Assert.Equal(Severity.Error, warning.Severity);   // an error since v1; the quick fix writes the new word
-        Assert.Equal("composition", warning.Fix!.Text);
+        Diagnostic error = Assert.Single(doc.Diagnostics, d => d.Code == "AMP1117");
+        Assert.Equal(Severity.Error, error.Severity);   // an error since v1; the quick fix writes the new word
+        Assert.Equal("composition", error.Fix!.Text);
     }
 
     [Fact]

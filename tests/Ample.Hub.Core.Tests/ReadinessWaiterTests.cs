@@ -79,6 +79,7 @@ public sealed class ReadinessWaiterTests
             TimeSpan.FromMilliseconds(200), TimeSpan.FromSeconds(30), Pause, CancellationToken.None);
 
         Assert.Null(found);
+        // test-pattern-ok: a liveness bound: a 200 ms deadline must beat a 30 s look limit; 5 s only shows the look limit did not win
         Assert.True(watch.Elapsed < TimeSpan.FromSeconds(5), "the 30 s look limit must not outlast the 200 ms deadline");
     }
 

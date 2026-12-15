@@ -125,7 +125,7 @@ public static partial class StreamingEffects
             maxLag = Math.Max(minLag + 2, small / Low);
             low = new double[window + maxLag + 1];
             diff = new double[maxLag + 1];
-            follow = speedMs <= 0 ? 1 : 1 - Math.Exp(-10.0 / speedMs);   // per 10 ms step
+            follow = speedMs <= 0 ? 1 : 1 - EngineMath.Exp(-10.0 / speedMs);   // per 10 ms step
             shiftWindow = Math.Max(64, rate * 40 / 1000);
             size = shiftWindow + 4;
             ring = [new int[size], new int[size]];
@@ -156,7 +156,7 @@ public static partial class StreamingEffects
                 }
 
                 written++;
-                delay += 1 - Math.Pow(2, correction / 12);   // a higher pitch reads faster, so the delay shrinks
+                delay += 1 - EngineMath.Exp2(correction / 12);   // a higher pitch reads faster, so the delay shrinks
                 if (delay < 0) delay += shiftWindow;
                 else if (delay >= shiftWindow) delay -= shiftWindow;
             }
@@ -235,7 +235,7 @@ public static partial class StreamingEffects
             double s0 = diff[best - 1], s1 = diff[best], s2 = diff[Math.Min(maxLag, best + 1)];
             double bend = s0 - (2 * s1) + s2;
             double lag = best + (bend != 0 ? 0.5 * (s0 - s2) / bend : 0);
-            return lag <= 0 ? double.NaN : 69 + (12 * Math.Log2(small / lag / 440.0));
+            return lag <= 0 ? double.NaN : 69 + (12 * EngineMath.Log2(small / lag / 440.0));
         }
 
         // key auto: the notes heard so far choose the key with the profiles Build uses, once 50 voiced steps were heard (chromatic before)
@@ -333,7 +333,7 @@ public static partial class StreamingEffects
             ahead = Math.Min(grain / 2, rate / 20);
             span = (rate * 4) + (grain * 2) + 4;
             hann = new float[grain];
-            for (int i = 0; i < grain; i++) hann[i] = (float)(0.5 - (0.5 * Math.Cos(2 * Math.PI * i / grain)));
+            for (int i = 0; i < grain; i++) hann[i] = (float)(0.5 - (0.5 * EngineMath.Cos(2 * Math.PI * i / grain)));
             ring = [new int[span], new int[span]];
         }
 
@@ -390,7 +390,7 @@ public static partial class StreamingEffects
         {
             int g = Array.IndexOf(on, false);
             if (g < 0) return;   // more grains at once than the most: the gain of the others keeps the level
-            double s = pitch == 0 ? 1 : Math.Pow(2, ((Next() * 2) - 1) * pitch / 12);
+            double s = pitch == 0 ? 1 : EngineMath.Exp2(((Next() * 2) - 1) * pitch / 12);
             double window = Math.Min(written, span - (grain * 2) - 4);
             double back = Next() * scatter * window;
             double first = written - 1 - (grain * s) - back;

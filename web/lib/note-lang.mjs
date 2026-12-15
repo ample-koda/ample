@@ -1448,7 +1448,10 @@ export function runLang(ast, kit) {
     if (v.k !== 'notes') throw new Failure('type-mismatch', `The notes of a clip must be Notes, this expression is ${typeName(v)}`, ast);
     result.value = v.v;
     result.tainted = deepTainted(v);
-  } catch (e) {
+  } catch (raw) {
+    // the real stack can run out (nested expressions inside a recursing helper) before limits.stack-depth does: the same stack-depth error as the C# layer
+    const tooDeep = `The nesting of the expressions and the recursion of the helpers together are too deep (at most ${depthLimit} helper calls; shorten the nesting)`;
+    const e = raw instanceof RangeError ? new Failure('stack-depth', tooDeep, ast) : raw;
     if (!(e instanceof Failure)) throw e;
     if (e.id !== 'reported') errors.push({ id: e.id, message: e.message, start: e.node?.start ?? 0, end: e.node?.end ?? text.length, ...(e.suggestion ? { suggestion: e.suggestion } : {}) });
   }

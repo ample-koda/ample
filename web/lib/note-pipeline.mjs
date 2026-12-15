@@ -45,6 +45,7 @@ export let BAR = 4 * BEAT;
 
 /** The most repeats one note can be split into by ratchet (twin of NotePipeline.MaxRatchet). */
 export const MAX_RATCHET = 32;
+const MAX_NESTING = 64;
 /**
  * The one rule of a ratchet (twin of NotePipeline.Ratchet): a note is split into count even repeats inside its length; piece i starts at
  * at + floor(len*i/count), has velocity vel + i*velocityStep (1..127) and no tie. A note shorter than count micro-beats stays as it is.
@@ -422,7 +423,13 @@ export function parseExpression(source, options = {}) {
     return { kind: 'record', fields, start: open.start, end: close.end };
   };
 
+  // text from outside must not make the parser recurse until the stack is gone (the same limit as the C# parser: 64 levels inside each other)
+  let nesting = 0;
   const atom = () => {
+    if (++nesting > MAX_NESTING) fail(`This is nested too deeply (at most ${MAX_NESTING} levels inside each other)`);
+    try { return atomCore(); } finally { nesting--; }
+  };
+  const atomCore = () => {
     const k = peek();
     if (!k) fail('An expression is empty');
     if (k.t === 'entry') {
@@ -805,6 +812,8 @@ export function parseExpression(source, options = {}) {
     return { ast: typed(ast, options.isHelper), errors };
   } catch (e) {
     if (e === errors) return { ast: null, errors };
+    // a long chain can still run the native stack out before the nesting limit: the same refusal as the C# tree-depth check
+    if (e instanceof RangeError) return { ast: null, errors: [...errors, { id: 'syntax', message: 'This is chained or nested too deeply (more than 200 levels)', start: 0, end: text.length }] };
     throw e;
   }
 }

@@ -180,7 +180,7 @@ public sealed class GalacticTwinTests : IAsyncLifetime
     {
         AmpleDocument doc = session!.Parse(Song);
         BlockNode node = doc.Blocks.Single(b => b.Name == block);
-        return StreamingEffects.Create(node.Type, FuseParameters.Of(node, session.Spec), rate, 2, false, FusePlan.TimingOf(doc, rate))
+        return StreamingEffects.Create(node.Type, FuseParameters.Of(node, session.Spec, Ample.Language.AmpleVersions.Of(doc)), rate, 2, false, FusePlan.TimingOf(doc, rate))
             ?? throw new InvalidOperationException("no twin for " + node.Type);
     }
 

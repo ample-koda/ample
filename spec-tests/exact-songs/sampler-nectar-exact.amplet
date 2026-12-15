@@ -1,0 +1,31 @@
+composition "Old song sampler-nectar a2" { ample 3  tempo 100  master-seed 2515 }
+
+# exact-songs (#2519): sampler-nectar-a2.amplet of spec-tests/old-songs, moved to the current version by ample migrate, every math word set to exact (2). Frozen: never edit; a new reading gets a new file.
+
+# sampler 2.0 with the nectar Fast low-pass (filter model nectar-fast, cutoff 2400 Hz, resonance 40). At the song rate of 44.1 kHz the response is the measured one; the maths of the block reaches the angle only away from 44.1 kHz.
+# Sound file: files/hits.wav, a copy of tools/dsp-fixtures/hits.wav (2 s, 44.1 kHz, mono; made by tools/dsp-fixtures/make-hits.cjs of this repository, no third-party audio).
+
+midi-clip phrase at 1 for 2 {
+  bars 2
+  notes 1:0:1:60:100 1:2:1:64:90 2:0:1:67:100 2:2:2:72:96
+}
+
+sampler hits at 1 for 2 {
+  math exact
+  file files/hits.wav
+  root 60
+  mode hold
+  gain -6 dB
+  filter 1 {
+    type lowpass
+    model nectar-fast
+    cutoff 2400 Hz
+    resonance 40
+  }
+  from phrase.notes -> notes
+}
+
+master master {
+  tail off
+  from hits.audio -> audio
+}

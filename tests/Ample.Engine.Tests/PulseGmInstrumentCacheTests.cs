@@ -69,8 +69,10 @@ public sealed class PulseGmInstrumentCacheTests(ITestOutputHelper output)
         output.WriteLine($"{differ} samples differ; {planner.TwinMeasured} dry passes for 2 takes");
         Assert.Equal(0, differ);
         Assert.Equal(2, planner.TwinMeasured);
-        _ = planner.Make(m.Block("a"));
-        _ = planner.Make(m.Block("a"));
+        // the block as the planner holds it: the planner plays the song stepped to the current version (an ample 1 gm block gets math ample-legacy-v0.2.2,
+        // #2515), and the key of a measure is everything the plan is made from, so the raw block of the unstepped song is another take
+        _ = planner.Make(planner.Block("a"));
+        _ = planner.Make(planner.Block("a"));
         Assert.Equal(2, planner.TwinMeasured);   // another twin of a measured take measures nothing
     }
 

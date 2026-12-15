@@ -210,6 +210,7 @@ public sealed partial class SongDocument : UserControl, IStudioDocument
             (_, t) => (ViewSizes.Set(t, ViewSizes.LlamaKey(block), scale), null),
             $"The llama of {block} is {scale.ToString("0.00", System.Globalization.CultureInfo.InvariantCulture)}× as big.");
         Checked += _ => llamaLayer.Refresh(Parsed, checkedText ?? editor.Text);
+        WirePluginRescan();
         views.Items.Add(new TabItem { Header = "Blocks", Content = boardHost });
         DockPanel sourcePage = new() { LastChildFill = true };   // J1: the listening bar above the source
         DockPanel.SetDock(listenBar, Dock.Top);
@@ -449,6 +450,21 @@ public sealed partial class SongDocument : UserControl, IStudioDocument
     public event Action? AskKodaRequested;
 
     /// <summary>The files of the project a file parameter can point to (relative paths, filtered by the extensions it accepts).</summary>
+    /// <summary>Gets how the project shows the parameters of a block type (<c>blockType/parameter</c> to the words of its line); empty when it says nothing.</summary>
+    /// <returns>The lines.</returns>
+    public IReadOnlyDictionary<string, string> ProjectParameterUi()
+    {
+        string file = System.IO.Path.Combine(session.ProjectRoot, Ample.Storage.Projects.ProjectLayout.AmpleFolder, Ample.Storage.Projects.ProjectLayout.ProjectFile);
+        try
+        {
+            return System.IO.File.Exists(file) ? Ample.Storage.Projects.ProjectFile.Parse(System.IO.File.ReadAllText(file)).Settings.ParameterUi : new Dictionary<string, string>();
+        }
+        catch (Exception e) when (e is System.IO.IOException or UnauthorizedAccessException or Ample.Core.Abstractions.AmpleException)
+        {
+            return new Dictionary<string, string>();
+        }
+    }
+
     public IReadOnlyList<string> ProjectFiles(IReadOnlyList<string>? accept) => ProjectFileList.For(session.ProjectRoot, accept);
 
     /// <summary>Gets the text that is selected in the source editor (empty when none).</summary>
@@ -1436,6 +1452,7 @@ public sealed partial class SongDocument : UserControl, IStudioDocument
     {
         FlushRedux();
         closed = true;
+        UnwirePluginRescan();
         rollWindow?.Close();
         checks.Next();
         checkTimer.Stop();
@@ -2261,6 +2278,10 @@ public sealed partial class SongDocument : UserControl, IStudioDocument
     }
 
     partial void AddPluginItems(GraphNode node, List<(string Header, string Gesture, Action Run)> items);
+
+    partial void WirePluginRescan();
+
+    partial void UnwirePluginRescan();
 
     // plan S1: the Delay Llama window of a delay-llama block, from the menu of its card
     private IEnumerable<(string Header, string Gesture, Action Run)> LlamaItems(GraphNode node)

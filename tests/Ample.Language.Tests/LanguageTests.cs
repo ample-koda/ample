@@ -1,5 +1,3 @@
-using System.Diagnostics;
-
 namespace Ample.Language.Tests;
 
 public sealed class EditsAndQueriesTests
@@ -308,28 +306,19 @@ public sealed class RobustnessTests
         }
     }
 
-    // an ample 1 song is parsed twice: the quick fix "Migrate to ample 2" parses the migrated song to check that it reads as the old one
+    // the parse time of this song is a real-time budget: ParseBudgetTests measures it alone (issue 2661); this test only checks what the parse reads
     [Theory]
-    [InlineData(2, 1000)]
-    [InlineData(1, 2000)]
-    public void A_five_thousand_line_song_parses_quickly(int ample, int limitMs)
+    [InlineData(2)]
+    [InlineData(1)]
+    public void A_five_thousand_line_song_parses_into_all_its_blocks(int ample)
     {
-        string unit = File.ReadAllText(Path.Combine(Corpus.Root, "spec-tests", "valid", "15-full-song.amplet"));
-        List<string> parts = [unit.Split('\n', 2)[0], "composition \"big\" { ample " + ample + "  tempo 100  master-seed 1 }"];
-        for (int i = 0; i < 400; i++)
-        {
-            parts.Add($"drums d{i} at 1 for 16 {{\n  kit kit/tape\n  pattern beat-A\n  bars 16\n  from p{i}.audio -> trigger\n}}\npiano p{i} pinned@2.0 {{\n  set felt-piano\n  velocity natural\n}}\nmidi-clip c{i} {{\n  chords Am F C G\n}}\nbass b{i} {{\n  from c{i}.notes -> notes\n}}\n");
-        }
-
-        string text = string.Join('\n', parts.Skip(1));
+        string text = ParseBudgetTests.FiveThousandLineSong(ample);
         Assert.True(text.Count(c => c == '\n') > 5000);
-        Parser.Parse(text, Corpus.Spec);
-        Stopwatch sw = Stopwatch.StartNew();
         AmpleDocument doc = Parser.Parse(text, Corpus.Spec);
-        sw.Stop();
-        Assert.NotEmpty(doc.Blocks);
-        Assert.True(sw.ElapsedMilliseconds < limitMs, $"parse took {sw.ElapsedMilliseconds} ms");
-        Console.WriteLine($"parse+analyse of {doc.Lines.Count} lines / {doc.Blocks.Count} blocks: {sw.ElapsedMilliseconds} ms");
+        Assert.Equal(1600, doc.Blocks.Count);
+        Assert.Equal(400, doc.Blocks.Count(b => b.Type == "midi-clip"));
+        // every drums block takes its trigger from a piano's audio: the analysis reached all 400 of them, and found nothing else wrong
+        Assert.Equal(Enumerable.Repeat("AMP2007", 400), doc.Diagnostics.Where(d => d.Severity == Severity.Error).Select(d => d.Code));
     }
 
     [Fact]

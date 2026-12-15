@@ -1,0 +1,256 @@
+using System.Collections.Concurrent;
+using System.Globalization;
+using System.Text.Json;
+using System.Text.Json.Nodes;
+
+namespace Ample.Plugins.Glue;
+
+/// <summary>
+/// The glue. <c>--scan file</c> prints what a file holds as one line of JSON. <c>--run format file [index]</c> speaks the Standard (0.2) on its pipes.
+/// It takes a file path from the machine's own catalogue (the Studio), never from a project, and never writes anywhere.
+/// </summary>
+internal static class Program
+{
+    private static Wire? wire;
+    private static BlockingCollection<(byte Kind, byte[] Payload)?>? queue;
+    private static IBackend? backend;
+    private static bool windowOpen;
+    private static bool dirty;
+
+    /// <summary>Called by a backend when the plugin says its state changed.</summary>
+    internal static void StateDirty() => dirty = true;
+
+    private static int Main(string[] args)
+    {
+        Native.BeDpiAware();
+        try
+        {
+            if (args.Length == 2 && args[0] == "--scan") return Scan(args[1]);
+            if (args.Length is 3 or 4 && args[0] == "--run")
+            {
+                int index = args.Length == 4 && int.TryParse(args[3], NumberStyles.None, CultureInfo.InvariantCulture, out int i) ? i : 0;
+                return Run(args[1], args[2], index);
+            }
+
+            Console.Error.WriteLine("usage: ample-plugin-glue --scan <file> | --run <clap|legacy|vst3> <file> [index]");
+            return 2;
+        }
+        catch (Exception ex)
+        {
+            Console.Error.WriteLine(ex.Message);
+            return 1;
+        }
+    }
+
+    private static string FormatOf(string path) => Path.GetExtension(path).ToLowerInvariant() switch
+    {
+        ".clap" => "clap",
+        ".vst3" => "vst3",
+        ".dll" => "legacy",
+        _ => string.Empty,
+    };
+
+    private static int Scan(string path)
+    {
+        string format = FormatOf(path);
+        List<ScanInfo> found = format switch
+        {
+            "clap" => ClapBackend.ScanFile(path),
+            "vst3" => Vst3Backend.ScanFile(path),
+            "legacy" => OneOf(LegacyBackend.Open(path)),
+            _ => throw new InvalidOperationException("The file is not a plugin file."),
+        };
+        Console.Out.WriteLine(JsonSerializer.Serialize(found));
+        return 0;
+    }
+
+    private static List<ScanInfo> OneOf(IBackend one)
+    {
+        using (one) return [one.Info];
+    }
+
+    private static IBackend Open(string format, string path, int index) => format switch
+    {
+        "clap" => ClapBackend.Open(path, index),
+        "vst3" => Vst3Backend.Open(path, index),
+        "legacy" => LegacyBackend.Open(path),
+        _ => throw new InvalidOperationException("Unknown format."),
+    };
+
+    private static int Run(string format, string path, int index)
+    {
+        Stream input = Console.OpenStandardInput(), output = Console.OpenStandardOutput();
+        wire = new Wire(input, output);
+        queue = [];
+        Thread reader = new(() =>
+        {
+            while (true)
+            {
+                (byte, byte[])? frame = wire.Read();
+                queue.Add(frame);
+                if (frame is null) return;
+            }
+        }) { IsBackground = true, Name = "pipe" };
+        reader.Start();
+        int sampleRate = 44100, maxFrames = 2048;
+        double tempo = 120;
+        try
+        {
+            while (true)
+            {
+                (byte Kind, byte[] Payload)? frame = Next();
+                if (frame is null) return 0;
+                if (frame.Value.Kind != 1) continue;
+                JsonObject message = JsonNode.Parse(frame.Value.Payload) as JsonObject ?? [];
+                switch (Text(message, "type"))
+                {
+                    case "hello":
+                        wire.Send(new JsonObject { ["type"] = "hello", ["standard"] = "0.2", ["glue"] = format });
+                        break;
+                    case "setup":
+                        sampleRate = (int)Num(message, "sampleRate", 44100);
+                        maxFrames = (int)Math.Clamp(Num(message, "maxFrames", 2048), 64, 8192);
+                        tempo = Num(message, "tempo", 120);
+                        backend = Open(format, path, index);
+                        backend.Setup(sampleRate, maxFrames, tempo);
+                        if (message["state"] is JsonValue sv && sv.TryGetValue(out string? state) && !string.IsNullOrEmpty(state)) backend.SetState(Convert.FromBase64String(state));
+                        if (message["params"] is JsonObject values)
+                        {
+                            foreach ((string key, JsonNode? v) in values) if (v is JsonValue n && n.TryGetValue(out double d)) backend.SetParam(key, d);
+                        }
+
+                        wire.Send(new JsonObject
+                        {
+                            ["type"] = "ready", ["latency"] = backend.Latency, ["tail"] = backend.Tail,
+                            ["buses"] = new JsonArray([.. backend.Info.Buses.Select(b => (JsonNode)new JsonObject { ["name"] = b.Name, ["direction"] = b.Direction, ["channels"] = b.Channels })]),
+                        });
+                        break;
+                    case "process":
+                        DoProcess(message);
+                        break;
+                    case "param":
+                        backend?.SetParam(Text(message, "id"), Num(message, "value", 0));
+                        break;
+                    case "state.get":
+                        wire.Send(new JsonObject { ["type"] = "state", ["data"] = backend?.GetState() is { } bytes ? Convert.ToBase64String(bytes) : null });
+                        break;
+                    case "gui.open":
+                        OpenWindow(message);
+                        break;
+                    case "gui.close":
+                        backend?.CloseWindow();
+                        windowOpen = false;
+                        break;
+                    case "end":
+                        return 0;
+                }
+            }
+        }
+        catch (Exception ex)
+        {
+            wire.Send(new JsonObject { ["type"] = "error", ["message"] = ex.Message });
+            return 1;
+        }
+        finally
+        {
+            backend?.Dispose();
+        }
+    }
+
+    private static void OpenWindow(JsonObject message)
+    {
+        if (backend is null) return;
+        nint owner = (nint)(long)Num(message, "owner", 0);
+        windowOpen = backend.OpenWindow(
+            Text(message, "title"),
+            owner,
+            Num(message, "embed", 0) != 0,
+            (id, value, gesture) => wire!.Send(new JsonObject { ["type"] = "edited", ["id"] = id, ["value"] = value, ["gesture"] = gesture }),
+            () =>
+            {
+                windowOpen = false;
+                wire!.Send(new JsonObject { ["type"] = "gui.closed" });
+            });
+        if (!windowOpen) wire!.Send(new JsonObject { ["type"] = "gui.closed" });
+        else TellSize();
+    }
+
+    private static void DoProcess(JsonObject message)
+    {
+        if (backend is null) throw new InvalidOperationException("process before setup");
+        int frames = (int)Num(message, "frames", 0);
+        float[]? input = null, key = null;
+        if (message["input"] is JsonValue iv && iv.TryGetValue(out bool hasInput) && hasInput) input = Wire.Floats(NextAudio());
+        if (message["key"] is JsonValue kv && kv.TryGetValue(out bool hasKey) && hasKey) key = Wire.Floats(NextAudio());
+        List<Ev> events = [];
+        if (message["events"] is JsonArray list)
+        {
+            foreach (JsonNode? node in list)
+            {
+                if (node is not JsonObject e) continue;
+                string type = Text(e, "type");
+                events.Add(new Ev((int)Num(e, "at", 0), type, (int)Num(e, "note", 0), (int)Num(e, "velocity", 100), Text(e, "id"), Num(e, "value", 0)));
+            }
+        }
+
+        events.Sort((a, b) => a.At.CompareTo(b.At));
+        float[] output = new float[frames * 2];
+        backend.Process(frames, events, input, key, output);
+        wire!.SendAudio(output, frames);
+        foreach (float[] extra in backend.Aux) wire.SendAudio(extra, frames);
+        if (dirty)
+        {
+            dirty = false;
+            wire.Send(new JsonObject { ["type"] = "stateDirty" });
+        }
+    }
+
+    private static byte[] NextAudio()
+    {
+        (byte Kind, byte[] Payload)? frame = Next();
+        return frame is { Kind: 2 } audio ? audio.Payload : throw new InvalidOperationException("audio was expected");
+    }
+
+    // waits for the next frame; while a plugin window is open the thread also serves the window and its idle work
+    private static (byte Kind, byte[] Payload)? Next()
+    {
+        while (true)
+        {
+            if (queue!.TryTake(out (byte, byte[])? frame, windowOpen ? 15 : 200)) return frame;
+            if (windowOpen)
+            {
+                Pump();
+                backend?.Idle();
+                TellSize();
+            }
+        }
+    }
+
+    // a plugin can change the size of its window after it is shown: the host follows
+    private static void TellSize()
+    {
+        if (backend is null || !windowOpen) return;
+        (int width, int height) = backend.WindowSize;
+        if (width <= 0 || height <= 0 || (width, height) == lastSize) return;
+        lastSize = (width, height);
+        wire!.Send(new JsonObject { ["type"] = "gui.size", ["width"] = width, ["height"] = height });
+    }
+
+    private static (int, int) lastSize;
+
+    private static void Pump()
+    {
+        if (!OperatingSystem.IsWindows()) return;
+        while (Native.PeekMessage(out Native.Msg msg, 0, 0, 0, Native.PmRemove))
+        {
+            Native.TranslateMessage(ref msg);
+            Native.DispatchMessage(ref msg);
+        }
+    }
+
+    private static string Text(JsonObject o, string name) => o[name] is JsonValue v && v.TryGetValue(out string? s) ? s ?? string.Empty : string.Empty;
+
+    // a number a host sent as an integer (a window handle) or as a fraction
+    private static double Num(JsonObject o, string name, double fallback) =>
+        o[name] is not JsonValue v ? fallback : v.TryGetValue(out double d) ? d : v.TryGetValue(out long l) ? l : v.TryGetValue(out int i) ? i : fallback;
+}

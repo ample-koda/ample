@@ -40,6 +40,7 @@ const NOT_MEASURED = {
   gm: 'needs a SoundFont file of the project', sampler: 'needs a WAV file of the project', 'midi-render': 'plays a MIDI file through a SoundFont of the project',
   macro: 'a user-made block', drums: 'unpitched', 'drum-voice': 'unpitched',
   'mda-piano': 'no song renderer in the twin (mda-piano-core.mjs is checked by the conformance vectors)', miauw: 'no twin (made on the server)',
+  'plugin-instrument': 'a plugin of the machine, not a model of AMPLE',
 };
 
 /** Models that are off by design or wait for a decision (key block/option), with the reason (PitchedTuningTests.KnownOff). Each fails the limit; the test fails when one no longer does. */

@@ -2,8 +2,9 @@
 // Only the opcodes the sampler 2.0 plays are read: keys, velocities, root, tune, volume, pan, group, off_by, loops, one_shot, round robin, random ranges and trigger. @ample:sfz-twin
 import { AmpleError } from './voice-synth-patch.mjs';
 import { roundHalfEven } from './effect-sections.mjs';
-import { readWav, nativeRateOf, gainOfCentiDb } from './voice-sampler.mjs';
+import { readWav, nativeRateOf, gainOfCentiDb, centiDbGain } from './voice-sampler.mjs';
 import { sfzVoice } from './sfz-voice.mjs';
+import { PLATFORM, requireMath } from './sample-math.mjs';
 
 const MAX_INCLUDE_DEPTH = 32, MAX_INCLUDES = 256, MAX_EXPANDED = 4 * 1024 * 1024, MAX_DEFINES = 2000;
 const WHITE = /\s/;
@@ -164,8 +165,9 @@ export function under(dir, relative) {
 const fileOf = (files, path) => { const b = files?.[path]; if (!b) throw new MissingFile(path); return b; };
 
 /** The zones an SFZ file gives (twin of the regions ZonesOf reads): o.files has the text of the SFZ file (as bytes), its includes and its samples. A stereo sample sets
- * probe.seen (ample 2: the sampler then plays once per side). */
+ * probe.seen (ample 2: the sampler then plays once per side). o.maths: the block's maths (renderSampler's, #2515), required (#2707) but for a dry read, which only checks the files. */
 export function sfzZones(o, sfzPath, sampleChannel, probe = null) {
+  const M = o.dry && o.maths === undefined ? PLATFORM : requireMath(o.maths);
   const dir = sfzPath.includes('/') ? sfzPath.slice(0, sfzPath.lastIndexOf('/')) : '', rate = o.rate, decoder = new TextDecoder();
   const text = decoder.decode(fileOf(o.files, sfzPath));
   const regions = parseSfz(text, (p) => decoder.decode(fileOf(o.files, under(dir, p))));
@@ -181,7 +183,7 @@ export function sfzZones(o, sfzPath, sampleChannel, probe = null) {
     const velLoQ = Math.floor(Math.max(0, Math.min(127, int(r, 'lovel') ?? 0)) * 32768 / 127), velHiQ = Math.floor(Math.max(0, Math.min(127, int(r, 'hivel') ?? 127)) * 32768 / 127);
     const velLo = Math.max(1, roundHalfEven(velLoQ * 127 / 32768)), velHi = Math.max(velLo, Math.min(127, roundHalfEven(velHiQ * 127 / 32768)));
     const tune = Math.max(-2400, Math.min(2400, Math.trunc(hundredths(r.get('tune'), 0) / 100) + hundredths(r.get('transpose'), 0)));
-    const gain = gainOfCentiDb(hundredths(r.get('volume') ?? r.get('gain') ?? '0', 0));
+    const gain = centiDbGain(hundredths(r.get('volume') ?? r.get('gain') ?? '0', 0), M);
     // the loop, in frames of the project rate
     let loop = null;
     const loopMode = r.get('loop_mode') ?? 'no_loop';
@@ -193,7 +195,7 @@ export function sfzZones(o, sfzPath, sampleChannel, probe = null) {
       if (end > start) loop = { mode: 'forward', startMs: ms(start), endMs: ms(end), crossfadeMs: ms(crossfade), release: loopMode === 'loop_continuous' ? 'loop' : 'play-on' };
     }
     const triggerValue = r.get('trigger') ?? 'attack';
-    const voiceOf = sfzVoice(r, undefined, regions.curves);
+    const voiceOf = sfzVoice(r, undefined, regions.curves, M);
     zones.push({
       sample: samples, root, keyLo: lokey, keyHi: hikey, velLo, velHi, tune,
       gain: voiceOf?.voice?.volumeBaseDb != null && triggerValue !== 'release' ? 32768 : gain, group: int(r, 'group') ?? 0, cuts: 0, cutBy: int(r, 'off_by') ?? 0, loop,

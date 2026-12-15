@@ -42,7 +42,10 @@ public static partial class SpeechModel
     /// <summary>The range in Hz flite sings words in, per voice.</summary>
     public static readonly IReadOnlyDictionary<string, (int Low, int High)> FliteWordsRange = new Dictionary<string, (int, int)>(StringComparer.Ordinal)
     {
-        ["kal16"] = (50, 480), ["slt"] = (74, 650), ["rms"] = (55, 450), ["awb"] = (114, 486),
+        ["kal16"] = (50, 480),
+        ["slt"] = (74, 650),
+        ["rms"] = (55, 450),
+        ["awb"] = (114, 486),
     };
 
     /// <summary>True when a value is one string in double quotes (whose last quote is not escaped).</summary>

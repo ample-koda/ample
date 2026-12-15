@@ -42,7 +42,7 @@ public sealed class AutotuneTests : IDisposable
     // the median pitch of the middle of a sound, as a MIDI number
     private static double Pitch(short[] sound)
     {
-        double[] voiced = [.. Autotune.Detect(sound, Rate).Midi.Skip(50).SkipLast(50).Where(m => !double.IsNaN(m)).Order()];
+        double[] voiced = [.. Autotune.Detect(sound, Rate, SampleMath.Legacy).Midi.Skip(50).SkipLast(50).Where(m => !double.IsNaN(m)).Order()];
         Assert.NotEmpty(voiced);
         return voiced[voiced.Length / 2];
     }
@@ -119,7 +119,7 @@ public sealed class AutotuneTests : IDisposable
         // a G major scale (G A B C D E F#), each note half a second
         int[] notes = [67, 69, 71, 72, 74, 76, 78, 79, 67, 71, 74, 79];
         short[] song = [.. notes.SelectMany(n => Tone(440 * Math.Pow(2, (n - 69) / 12.0), 0.5))];
-        Assert.Equal("G major", Autotune.Scale("auto", Autotune.Detect(song, Rate)).Name);
+        Assert.Equal("G major", Autotune.Scale("auto", Autotune.Detect(song, Rate, SampleMath.Legacy)).Name);
     }
 
     [Fact]

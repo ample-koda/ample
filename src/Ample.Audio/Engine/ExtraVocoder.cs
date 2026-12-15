@@ -20,9 +20,10 @@ public static class Vocoder
     /// <param name="Mix">0 is the carrier as it is, 1 is the vocoded sound (0 to 1).</param>
     /// <param name="GainDb">The level relative to the carrier.</param>
     /// <param name="Curves">The parameters that follow curves (curves step 7), or null.</param>
+    /// <param name="Exact">Whether the block's maths are the engine's own (math exact, #2515); false is the platform's (ample-legacy-v0.2.2).</param>
     public sealed record Settings(
         int Bands = 20, double LowHz = 120, double HighHz = 7500, double AttackMs = 4, double ReleaseMs = 70, double Width = 1.4, double Sibilance = 0.35,
-        double ShiftSemitones = 0, double Mix = 1, double GainDb = 0, VocoderCurves? Curves = null)
+        double ShiftSemitones = 0, double Mix = 1, double GainDb = 0, VocoderCurves? Curves = null, bool Exact = false)
     {
         /// <summary>The settings of a vocoder block from its parameters as the engine reads them (the block's value, else the template default).</summary>
         /// <param name="text">The parameters.</param>
@@ -34,7 +35,8 @@ public static class Vocoder
             int Number(string name, int fallback) => (int)Math.Round(Num(name, fallback));
             return new(
                 Bands: Number("bands", 20), LowHz: Num("low", 120), HighHz: Num("high", 7500), AttackMs: Num("attack", 4), ReleaseMs: Num("release", 70), Width: Num("width", 140) / 100,
-                Sibilance: Num("sibilance", 35) / 100, ShiftSemitones: Num("shift", 0), Mix: Num("mix", 100) / 100, GainDb: Num("gain", 0));
+                Sibilance: Num("sibilance", 35) / 100, ShiftSemitones: Num("shift", 0), Mix: Num("mix", 100) / 100, GainDb: Num("gain", 0),
+                Exact: Ample.Language.MathReading.IsExactWord(text("math")));
         }
     }
 
@@ -50,6 +52,9 @@ public static class Vocoder
 
     /// <summary>How many samples share one tuning of the bands when low, high, width or shift follow curves.</summary>
     public const int CurveBlock = 32;
+
+    // the maths of the settings' block (#2515)
+    private static SampleMath MathOf(Settings s) => s.Exact ? SampleMath.Precise : SampleMath.Legacy;
 
     private static double At(double[]? curve, int i, double fixedValue) => curve is null ? fixedValue : curve[Math.Min(i, curve.Length - 1)];
 
@@ -106,7 +111,7 @@ public static class Vocoder
                 double unit = ScaleOf(energyOut[c], energyCarrier[c], s with { GainDb = 0 });
                 for (int i = 0; i < length; i++)
                 {
-                    double mix = Math.Clamp(At(curves.Mix, i, s.Mix * 100) / 100, 0, 1), gain = Math.Pow(10, Math.Clamp(At(curves.Gain, i, s.GainDb), -36, 12) / 20);
+                    double mix = Math.Clamp(At(curves.Mix, i, s.Mix * 100) / 100, 0, 1), gain = MathOf(s).Pow(10, Math.Clamp(At(curves.Gain, i, s.GainDb), -36, 12) / 20);
                     double dry = i < carrier[c].Length ? carrier[c][i] : 0;
                     double scaled = unit * gain;   // the same product as ScaleOf, so a constant curve gives the fixed sound to the bit
                     result[c][i] = (dry * (1 - mix)) + (result[c][i] * scaled * mix);
@@ -202,14 +207,14 @@ public static class Vocoder
 
     internal static double ScaleOf(double energyOut, double energyCarrier, Settings s)
     {
-        double gain = Math.Pow(10, Math.Clamp(s.GainDb, -36, 12) / 20);
+        double gain = MathOf(s).Pow(10, Math.Clamp(s.GainDb, -36, 12) / 20);
         return energyOut > 1e-12 ? Math.Sqrt(energyCarrier / energyOut) * gain : 0;
     }
 
-    private static (double B0, double A1, double A2) Coefficients(double centre, double q, double rate)
+    private static (double B0, double A1, double A2) Coefficients(double centre, double q, double rate, SampleMath m)
     {
-        double w = 2 * Math.PI * Math.Min(centre, rate * 0.45) / rate, alpha = Math.Sin(w) / (2 * q), a0 = 1 + alpha;
-        return (alpha / a0, -2 * Math.Cos(w) / a0, (1 - alpha) / a0);
+        double w = 2 * Math.PI * Math.Min(centre, rate * 0.45) / rate, alpha = m.Sin(w) / (2 * q), a0 = 1 + alpha;
+        return (alpha / a0, -2 * m.Cos(w) / a0, (1 - alpha) / a0);
     }
 
     // stage one of a band: the state is kept in the coefficient array (indexes 3 to 6: x1, x2, y1, y2)
@@ -261,6 +266,7 @@ public static class Vocoder
         private readonly double[][] fresh;
         private readonly uint firstRng;
         private readonly double smooth;
+        private readonly SampleMath m;
         private double highPower1;
         private double highPower;
         private double fullPower1;
@@ -275,33 +281,34 @@ public static class Vocoder
         public Bank(int rate, Settings s, ulong seed, int channels)
         {
             ArgumentNullException.ThrowIfNull(s);
+            m = MathOf(s);
             bands = Math.Clamp(s.Bands, 4, 40);
-            double low = Math.Clamp(s.LowHz, 40, rate * 0.2), high = Math.Clamp(s.HighHz, low * 1.5, rate * 0.45), spacing = Math.Log2(high / low) / Math.Max(1, bands - 1);
-            double octaves = Math.Max(0.1, spacing * Math.Clamp(s.Width, 0.5, 3)), q = 1 / (Math.Pow(2, octaves / 2) - Math.Pow(2, -octaves / 2));
+            double low = Math.Clamp(s.LowHz, 40, rate * 0.2), high = Math.Clamp(s.HighHz, low * 1.5, rate * 0.45), spacing = m.Log2(high / low) / Math.Max(1, bands - 1);
+            double octaves = Math.Max(0.1, spacing * Math.Clamp(s.Width, 0.5, 3)), q = 1 / (m.Pow(2, octaves / 2) - m.Pow(2, -octaves / 2));
             double[] centre = new double[bands];
             for (int b = 0; b < bands; b++)
             {
-                centre[b] = low * Math.Pow(2, spacing * b);
+                centre[b] = low * m.Pow(2, spacing * b);
             }
 
-            attack = 1 - Math.Exp(-1 / (rate * Math.Max(0.1, s.AttackMs) / 1000));
-            release = 1 - Math.Exp(-1 / (rate * Math.Max(1, s.ReleaseMs) / 1000));
-            smooth = 1 - Math.Exp(-1 / (rate * UnvoicedMs / 1000));
-            double shift = Math.Pow(2, Math.Clamp(s.ShiftSemitones, -24, 24) / 12);
+            attack = 1 - m.Exp(-1 / (rate * Math.Max(0.1, s.AttackMs) / 1000));
+            release = 1 - m.Exp(-1 / (rate * Math.Max(1, s.ReleaseMs) / 1000));
+            smooth = 1 - m.Exp(-1 / (rate * UnvoicedMs / 1000));
+            double shift = m.Pow(2, Math.Clamp(s.ShiftSemitones, -24, 24) / 12);
             Sibilance = Math.Clamp(s.Sibilance, 0, 1);
             envelope = new double[bands];
             carrierLevel = new double[channels];
             // the filter banks: two cascaded band-passes per band (steeper), one set for the voice and one for every carrier channel (its bands moved by the shift)
-            voiceBank = [.. Enumerable.Range(0, bands).Select(b => Coefficients(centre[b], q, rate)).Select(k => new double[] { k.B0, k.A1, k.A2, 0, 0, 0, 0, 0, 0, 0, 0 })];
+            voiceBank = [.. Enumerable.Range(0, bands).Select(b => Coefficients(centre[b], q, rate, m)).Select(k => new double[] { k.B0, k.A1, k.A2, 0, 0, 0, 0, 0, 0, 0, 0 })];
             double[][] CarrierBands() =>
-                [.. Enumerable.Range(0, bands).Select(b => Coefficients(centre[b] * shift, q, rate)).Select(k => new double[] { k.B0, k.A1, k.A2, 0, 0, 0, 0, 0, 0, 0, 0 })];
+                [.. Enumerable.Range(0, bands).Select(b => Coefficients(centre[b] * shift, q, rate, m)).Select(k => new double[] { k.B0, k.A1, k.A2, 0, 0, 0, 0, 0, 0, 0, 0 })];
             carrierBank = [.. Enumerable.Range(0, channels).Select(_ => CarrierBands())];
             voiceSecond = [.. Enumerable.Range(0, bands).Select(_ => new double[4])];
             carrierSecond = [.. Enumerable.Range(0, channels).Select(_ => Enumerable.Range(0, bands).Select(_ => new double[4]).ToArray())];
             fresh = [.. voiceBank.Select(k => (double[])k.Clone())];
             firstRng = (uint)(seed ^ (seed >> 32)) | 1;
             rng = firstRng;
-            highPass = HighPass(Math.Min(5000, rate * 0.45), rate);
+            highPass = HighPass(Math.Min(5000, rate * 0.45), rate, m);
         }
 
         /// <summary>Gets the carrier channels.</summary>
@@ -321,15 +328,15 @@ public static class Vocoder
         /// <param name="shiftSemitones">The shift of the carrier bands.</param>
         public void Tune(int rate, double lowHz, double highHz, double width, double shiftSemitones)
         {
-            double low = Math.Clamp(lowHz, 40, rate * 0.2), high = Math.Clamp(highHz, low * 1.5, rate * 0.45), spacing = Math.Log2(high / low) / Math.Max(1, bands - 1);
-            double octaves = Math.Max(0.1, spacing * Math.Clamp(width, 0.5, 3)), q = 1 / (Math.Pow(2, octaves / 2) - Math.Pow(2, -octaves / 2));
-            double shift = Math.Pow(2, Math.Clamp(shiftSemitones, -24, 24) / 12);
+            double low = Math.Clamp(lowHz, 40, rate * 0.2), high = Math.Clamp(highHz, low * 1.5, rate * 0.45), spacing = m.Log2(high / low) / Math.Max(1, bands - 1);
+            double octaves = Math.Max(0.1, spacing * Math.Clamp(width, 0.5, 3)), q = 1 / (m.Pow(2, octaves / 2) - m.Pow(2, -octaves / 2));
+            double shift = m.Pow(2, Math.Clamp(shiftSemitones, -24, 24) / 12);
             for (int b = 0; b < bands; b++)
             {
-                double centre = low * Math.Pow(2, spacing * b);
-                (double b0, double a1, double a2) = Coefficients(centre, q, rate);
+                double centre = low * m.Pow(2, spacing * b);
+                (double b0, double a1, double a2) = Coefficients(centre, q, rate, m);
                 voiceBank[b][0] = b0; voiceBank[b][1] = a1; voiceBank[b][2] = a2;
-                (double c0, double c1, double c2) = Coefficients(centre * shift, q, rate);
+                (double c0, double c1, double c2) = Coefficients(centre * shift, q, rate, m);
                 foreach (double[][] channel in carrierBank)
                 {
                     channel[b][0] = c0; channel[b][1] = c1; channel[b][2] = c2;
@@ -482,9 +489,9 @@ public static class Vocoder
         }
 
         // a high-pass of two RBJ stages (q 0.7071): b0, b1, a1, a2 (b2 is b0)
-        private static double[] HighPass(double hz, int rate)
+        private static double[] HighPass(double hz, int rate, SampleMath m)
         {
-            double w = 2 * Math.PI * hz / rate, alpha = Math.Sin(w) / (2 * 0.7071067811865476), cos = Math.Cos(w), a0 = 1 + alpha;
+            double w = 2 * Math.PI * hz / rate, alpha = m.Sin(w) / (2 * 0.7071067811865476), cos = m.Cos(w), a0 = 1 + alpha;
             return [(1 + cos) / 2 / a0, -(1 + cos) / a0, -2 * cos / a0, (1 - alpha) / a0];
         }
 
@@ -553,7 +560,7 @@ internal sealed class VocoderRenderer : ExtraEffect
         Vocoder.VocoderCurves curves = new(Curve("low", 40, 2000), Curve("high", 1000, 16000), Curve("width", 50, 300), Curve("sibilance", 0, 100), Curve("shift", -24, 24),
             Curve("mix", 0, 100), Curve("gain", -36, 12));
         bool curved = curves.Retunes || curves.Sibilance is not null || curves.Mix is not null || curves.Gain is not null;
-        Vocoder.Settings settings = Vocoder.Settings.Of(name => Text(r, name)) with { Curves = curved ? curves : null };
+        Vocoder.Settings settings = Vocoder.Settings.Of(name => Text(r, name)) with { Curves = curved ? curves : null, Exact = SampleMath.Of(r).Exact };
         double[][] made = Vocoder.Process(mono, channels, rate, settings, r.Seed, cancellationToken);
         short[][] clipped = [.. made.Select(c => c.Select(Vocoder.Limited).ToArray())];
         return Out(Encode(clipped[0], stereo ? clipped[1] : clipped[0], rate, stereo));

@@ -94,7 +94,12 @@ public sealed class ExportSettings
         LastFormat = ExportOptions.Extension(format)[1..];
         ExportFormatOptions copy = new()
         {
-            BitDepth = options.BitDepth, SampleRate = options.SampleRate, Kbps = options.Kbps, Engine = options.Engine, Mode = options.Mode, VbrQuality = options.VbrQuality,
+            BitDepth = options.BitDepth,
+            SampleRate = options.SampleRate,
+            Kbps = options.Kbps,
+            Engine = options.Engine,
+            Mode = options.Mode,
+            VbrQuality = options.VbrQuality,
         };
         switch (format)
         {

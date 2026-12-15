@@ -2,9 +2,10 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { CURRENT_AMPLE } from '../drum-kit-names.mjs';
 import { CURRENT_VERSION, blockVersion } from '../drum-grid.mjs';
-import { playedParams, stepParams } from '../ample-steps.mjs';
+import { MATH_LEGACY, MATH_TYPES, mathIsExact, playedParams, stepParams } from '../ample-steps.mjs';
 import { CEILING, KNEE_START, LIMIT_LEGACY, llamaKnee, llamaSettings, llamaVersion, outputStage, renderLlama } from '../clientside-delay-llama.mjs';
 import { LlamaStream } from '../llama-stream.mjs';
+import { PLATFORM } from '../sample-math.mjs';
 import { LITE_AMPLE, songTemplate } from '../../remix/lite-templates.mjs';
 
 // AMPLE 3 in the browser (twin of AmpleVersions, LlamaLimit and DelayLlama.OutputStage; tests/Ample.Language.Tests/AmpleThreeTests.cs)
@@ -59,12 +60,12 @@ test('a llama from an ample 2 component or module file plays the knee in an ampl
 });
 
 test('the clean limit stops at -0.5 dBFS, holds its gain and lets go; the knee bends from 0.8', () => {
-  const clean = outputStage(false, 22050);
+  const clean = outputStage(false, 22050, PLATFORM);
   assert.deepEqual(clean.next(0.5, -0.5), [0.5, -0.5]);
   assert.ok(Math.abs(clean.next(2, 0)[0] - CEILING) < 1e-12);
   for (let i = 0; i < 1100; i++) clean.next(0.1, 0.1);
   assert.ok(Math.abs(clean.next(0.1, 0.1)[0] - 0.1 * CEILING / 2) < 1e-12);
-  const knee = outputStage(true, 22050);
+  const knee = outputStage(true, 22050, PLATFORM);
   assert.equal(knee.next(0.5, 0)[0], 0.5);
   assert.ok(knee.next(1.5, 0)[0] < 1);
   assert.equal(knee.kneePeak, 1.5);
@@ -115,4 +116,13 @@ test('drums: humanize on the built-in beats keeps its ample 2 reading through th
   assert.equal(builtinDrumSongSupported(legacy), false);
   assert.equal(builtinDrumSongSupported({ ...legacy, feel: 'ample-legacy-v0.2.2' }), true);
   assert.equal(builtinDrumSongSupported({ kit: 'ample-legacy-v0.1.32', swing: '50' }), true);
+});
+
+test('2 -> 3: a block of the maths types keeps the platform maths of ample 2 through the step; ample 3 and a written word stay (MathReading, #2515)', () => {
+  for (const type of MATH_TYPES) assert.equal(stepParams(type, {}, { version: 2, sections: true }).math, MATH_LEGACY, type);
+  assert.equal(stepParams('normalize', {}, { version: 3 }).math, undefined);
+  assert.equal(stepParams('normalize', { math: 'exact' }, { version: 2, sections: true }).math, 'exact');
+  assert.equal(stepParams('volume', {}, { version: 2, sections: true }).math, undefined);
+  assert.equal(mathIsExact({}), true);
+  assert.equal(mathIsExact({ math: MATH_LEGACY }), false);
 });

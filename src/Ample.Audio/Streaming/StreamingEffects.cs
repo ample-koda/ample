@@ -924,6 +924,16 @@ public static partial class StreamingEffects
         t("mode") == "nectar" || t("reduction") == "db" || Ample.Language.Decibels.Hundredths(t("knee"), 0) > 0;
 
     /// <summary>
+    /// How many echoes of a feedback loop are heard until they fall below <paramref name="floor"/> (counting the first), from the feedback in percent (at most 90):
+    /// a planning length (the warm-up of a delay, where a quick start begins), counted in the engine's own maths so it is the same on every machine (#2515).
+    /// </summary>
+    /// <param name="feedback">The feedback in percent.</param>
+    /// <param name="floor">The level the echoes fall below (0.001 is -60 dB).</param>
+    /// <returns>The echoes, at least 1.</returns>
+    internal static int EchoesFor(int feedback, double floor) =>
+        feedback <= 0 ? 1 : (int)Math.Ceiling(EngineMath.Log(floor) / EngineMath.Log(Math.Min(90, feedback) / 100.0)) + 1;
+
+    /// <summary>
     /// How long a block of this type remembers its input, in frames: the pre-roll that warms its state up after a seek (W66), at most two seconds.
     /// 0 for a block whose sound at a frame needs only that frame (a gain, a pan, a fade).
     /// </summary>
@@ -937,7 +947,8 @@ public static partial class StreamingEffects
         string T(string name) => (text(name) ?? string.Empty).Trim().Trim('"');
         int Ms(int ms) => (int)Math.Min(2L * sampleRate, (long)ms * sampleRate / 1000);
         int Read(string name, int fallback) => AudioEffects.Read(T(name), fallback);
-        static int Echoes(int feedback) => feedback <= 0 ? 1 : (int)Math.Ceiling(Math.Log(0.001) / Math.Log(Math.Min(90, feedback) / 100.0)) + 1;
+        // a planning length, the same on every machine (#2515): EchoesFor
+        static int Echoes(int feedback) => EchoesFor(feedback, 0.001);
         return blockType switch
         {
             "delay" => T("sync").Length > 0 && T("sync") != "off" ? Ms(2000) : Ms(Math.Clamp(Read("time", 250), 1, 2000) * Echoes(Math.Clamp(Read("feedback", 35), 0, 90))),
@@ -966,13 +977,14 @@ public static partial class StreamingEffects
     /// <summary>The analysis a normalize needs, measured once on the take of its input (W30): the peak and the integrated loudness.</summary>
     /// <param name="input">The channels of the input take (one for a mono take).</param>
     /// <param name="rate">The rate of the take.</param>
+    /// <param name="math">The maths of the normalize block.</param>
     /// <returns>The analysis.</returns>
-    public static NormalizeAnalysis Analyse(short[][] input, int rate)
+    public static NormalizeAnalysis Analyse(short[][] input, int rate, SampleMath math)
     {
         ArgumentNullException.ThrowIfNull(input);
         bool stereo = input.Length > 1;
         double peak = NormalizeRenderer.PeakOf(input[0], input[^1], stereo);
-        return new NormalizeAnalysis(peak, Loudness.IntegratedLufs(stereo ? [input[0], input[1]] : [input[0]], rate));
+        return new NormalizeAnalysis(peak, Loudness.IntegratedLufs(stereo ? [input[0], input[1]] : [input[0]], rate, math));
     }
 
     /// <summary>
@@ -992,7 +1004,8 @@ public static partial class StreamingEffects
         if (T("enabled") == "off") return new PassStream("normalize");
         string mode = T("mode");
         double peak = ExtraEffect.NumberOf(T("peak"), -1), loudness = ExtraEffect.NumberOf(T("loudness"), -18), most = ExtraEffect.NumberOf(T("max_gain"), 48);
-        double GainOf(NormalizeAnalysis a) => NormalizeRenderer.GainOf(a.Peak, () => a.Lufs, mode, peak, loudness, most);
+        SampleMath math = SampleMath.Of(text);
+        double GainOf(NormalizeAnalysis a) => NormalizeRenderer.GainOf(a.Peak, () => a.Lufs, mode, peak, loudness, most, math);
         NormalizeStream stream = new(analysis.Later is null ? GainOf(analysis) : 1, Math.Clamp(channels, 1, 2), timing, analysis.Later is not null);
         analysis.Later?.When(measured => stream.Retarget(GainOf(measured)));   // off the audio thread: the gain moves on the next bar line
         IStreamingEffect made = stream;
@@ -1972,7 +1985,8 @@ public static partial class StreamingEffects
         {
             window = Math.Max(64, rate * 40 / 1000);
             size = window + 4;
-            step = 1 - Math.Pow(2, cents / 1200.0);   // how much the delay changes per sample: a higher pitch reads faster, so the delay shrinks
+            // an approximation, never a take: the engine's own maths (#2515)
+            step = 1 - EngineMath.Exp2(cents / 1200.0);   // how much the delay changes per sample: a higher pitch reads faster, so the delay shrinks
             this.channels = channels;
             ring = [new int[size], new int[size]];
             delay = window / 2.0;
@@ -2024,7 +2038,7 @@ public static partial class StreamingEffects
             if (cents != lastCents)
             {
                 lastCents = cents;
-                lastStep = 1 - Math.Pow(2, cents / 1200.0);
+                lastStep = 1 - EngineMath.Exp2(cents / 1200.0);
             }
 
             return lastStep;

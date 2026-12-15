@@ -6,6 +6,7 @@
 const PAIR_LOW = 1.554, PAIR_HIGH = 0.644, PAIR_Q = 0.5;
 const PASSES = { 24: 2, 36: 3, 48: 4 };
 import { unitNumber } from './unit-values.mjs';
+import { log10, pow } from './engine-math.mjs';   // EngineMath of the build (ResonantFilter.QOf) in every song version
 const number = (value, fallback) => { const n = Number.parseFloat(String(value ?? '').replace('%', '')); return Number.isFinite(n) ? n : fallback; };
 
 /** The cutoff of a filter block in Hz, read like the render (clientside-filter.mjs): "800", "800 Hz", "1.2 kHz"; 20..20000; 1000 when it is not a number (an expression). */
@@ -18,8 +19,8 @@ export function filterLaw(params) {
   const kind = ['highpass', 'bandpass', 'notch'].includes(params.type) ? params.type : 'lowpass';
   const passes = PASSES[String(params.slope ?? '12').trim()] || 1;
   const resonance = Math.max(0, Math.min(100, number(params.resonance, 0)));
-  const linearQ = 10 ** (resonance * 0.18 / 20);
+  const linearQ = pow(10, resonance * 0.18 / 20);
   const svf = resonance > 0 || kind === 'bandpass' || kind === 'notch' || passes > 1;
-  if (!svf) return { kind, passes: 1, scale: kind === 'highpass' ? PAIR_HIGH : PAIR_LOW, q: 20 * Math.log10(PAIR_Q), pair: true };
-  return { kind, passes, scale: 1, pair: false, q: kind === 'lowpass' || kind === 'highpass' ? 20 * Math.log10(linearQ) : linearQ };
+  if (!svf) return { kind, passes: 1, scale: kind === 'highpass' ? PAIR_HIGH : PAIR_LOW, q: 20 * log10(PAIR_Q), pair: true };
+  return { kind, passes, scale: 1, pair: false, q: kind === 'lowpass' || kind === 'highpass' ? 20 * log10(linearQ) : linearQ };
 }

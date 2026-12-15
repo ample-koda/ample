@@ -131,16 +131,9 @@ public sealed class PulseFollowConvolutionBusTests(ITestOutputHelper output)
         Assert.NotEqual(other.SegKey("verb", Bar * 3, Bar * 4), moved.SegKey("verb", Bar * 3, Bar * 4));
     }
 
-    [Fact]
+    [PackFact("free/impulse-responses/plate.wav")]
     public async Task A_convolution_reads_its_response_from_the_installed_pack_when_it_names_one()
     {
-        string packFile = Path.Combine(Environment.GetEnvironmentVariable("AMPLE_HOME") ?? string.Empty, "audio-packs", "free", "impulse-responses", "plate.wav");
-        if (!File.Exists(packFile))
-        {
-            output.WriteLine("skipped: the impulse-responses pack is not installed (set AMPLE_HOME)");
-            return;
-        }
-
         const int Bars = 4;
         using EngineRig rig = await EngineRig.CreateAsync();
         string song = ConvolutionSong(Bars, "  ir plate\n  mix 100\n  length 1.6 s\n").Replace("  file \"ir.wav\"\n", string.Empty, StringComparison.Ordinal);

@@ -5,17 +5,18 @@ public sealed record SpeechPlan(IReadOnlyList<string> Words, IReadOnlyList<IRead
 
 public static class SpeechPlanner
 {
-    public static IReadOnlyList<SpeechFrame> PlanWord(string word, double pitchHz, double rate) =>
-        PlanPhones(HumanicoFrontEnd.WordToPhones(word), pitchHz, rate);
+    public static IReadOnlyList<SpeechFrame> PlanWord(string word, double pitchHz, double rate, ISpeechMath maths) =>
+        PlanPhones(HumanicoFrontEnd.WordToPhones(word), pitchHz, rate, maths);
 
-    public static IReadOnlyList<SpeechFrame> PlanWord(string word, double pitchHz, double rate, CancellationToken cancellationToken) =>
-        PlanPhones(HumanicoFrontEnd.WordToPhones(word), pitchHz, rate, cancellationToken);
+    public static IReadOnlyList<SpeechFrame> PlanWord(string word, double pitchHz, double rate, ISpeechMath maths, CancellationToken cancellationToken) =>
+        PlanPhones(HumanicoFrontEnd.WordToPhones(word), pitchHz, rate, maths, cancellationToken);
 
-    public static IReadOnlyList<SpeechFrame> PlanPhones(IReadOnlyList<SpeechPhone> phones, double pitchHz, double rate) =>
-        HumanicoFramePlanner.Plan(HumanicoSegmentPlanner.PlanPhones(phones), pitchHz, rate);
+    public static IReadOnlyList<SpeechFrame> PlanPhones(IReadOnlyList<SpeechPhone> phones, double pitchHz, double rate, ISpeechMath maths) =>
+        HumanicoFramePlanner.Plan(HumanicoSegmentPlanner.PlanPhones(phones), pitchHz, rate, maths);
 
-    public static IReadOnlyList<SpeechFrame> PlanPhones(IReadOnlyList<SpeechPhone> phones, double pitchHz, double rate, CancellationToken cancellationToken) =>
-        HumanicoFramePlanner.Plan(HumanicoSegmentPlanner.PlanPhones(phones, cancellationToken), pitchHz, rate, cancellationToken);
+    public static IReadOnlyList<SpeechFrame> PlanPhones(IReadOnlyList<SpeechPhone> phones, double pitchHz, double rate, ISpeechMath maths,
+        CancellationToken cancellationToken) =>
+        HumanicoFramePlanner.Plan(HumanicoSegmentPlanner.PlanPhones(phones, cancellationToken), pitchHz, rate, maths, cancellationToken);
 
     public static SpeechPlan Plan(SpeechRequest request, CancellationToken cancellationToken = default)
     {
@@ -40,7 +41,7 @@ public static class SpeechPlanner
                 throw new SpeechResourceLimitException($"Speech work needs more than {request.MaxWorkingSamples} internal samples, exceeding the configured limit.");
             int frames = request.Engine == "humanico"
                 ? HumanicoCalibratedVoice.PlanPhones(phones, request.Rate, (int)Math.Min(int.MaxValue, framesLeft), cancellationToken).Count
-                : PlanPhones(phones, request.PitchHz, request.Rate, cancellationToken).Count;
+                : PlanPhones(phones, request.PitchHz, request.Rate, request.Maths, cancellationToken).Count;
             plannedFrames = checked(plannedFrames + frames);
             if (request.MaxWorkingSamples > 0 && plannedFrames * samplesPerFrame > request.MaxWorkingSamples)
                 throw new SpeechResourceLimitException($"Speech work needs {plannedFrames * samplesPerFrame} internal samples, exceeding the configured limit.");

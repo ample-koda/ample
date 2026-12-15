@@ -23,7 +23,7 @@ public sealed class AutotuneCurveTests
     {
         Autotune.Track track = FlatTrack();
         double[] curve = [.. Enumerable.Repeat(0.35, track.Midi.Length)];
-        Assert.Equal(Autotune.Corrections(track, Settings(0.35), [], []), Autotune.Corrections(track, Settings(1, curve), [], []));
+        Assert.Equal(Autotune.Corrections(track, Settings(0.35), [], [], SampleMath.Legacy), Autotune.Corrections(track, Settings(1, curve), [], [], SampleMath.Legacy));
     }
 
     [Fact]
@@ -32,7 +32,7 @@ public sealed class AutotuneCurveTests
         Autotune.Track track = FlatTrack();
         // natural for a second, then a jump to fully tuned, as an lfo square or two auto points close together would write it
         double[] curve = [.. Enumerable.Range(0, track.Midi.Length).Select(f => f < 100 ? 0.0 : 1.0)];
-        double[] c = Autotune.Corrections(track, Settings(1, curve), [], []);
+        double[] c = Autotune.Corrections(track, Settings(1, curve), [], [], SampleMath.Legacy);
         Assert.Equal(0, c[50], 6);
         Assert.Equal(0.4, c[300], 3);
         // the jump is spread over several steps: no step of 10 ms moves the correction by more than a quarter of the way (the amount glides over 50 ms)
@@ -54,7 +54,7 @@ public sealed class AutotuneCurveTests
         RenderRequest request = new(block, EngineRig.Spec.Templates["autotune"], Rate, Rate, 1, 2, new HashSet<int> { 1, 2 },
             new Dictionary<string, byte[]> { ["in"] = Wav.Encode(tone, Rate) }, 0, Path.GetTempPath());
         short[] y = Wav.Decode((await ExtraEffects.All.Single(r => r.BlockType == "autotune").RenderAsync(request, CancellationToken.None)).Single(o => o.Role == "out").Data).Samples;
-        Autotune.Track after = Autotune.Detect(y, Rate);
+        Autotune.Track after = Autotune.Detect(y, Rate, SampleMath.Legacy);
         double Cents(int fromStep, int toStep) => 100 * (after.Midi.Skip(fromStep).Take(toStep - fromStep).Where(m => !double.IsNaN(m)).Average() - 69);
         double first = Cents(20, 90), second = Cents(140, 190);
         string numbers = string.Create(CultureInfo.InvariantCulture, $"cents from A4: bar 1 {first:F1}, bar 2 {second:F1}");
@@ -68,7 +68,7 @@ public sealed class AutotuneCurveTests
         // the browser twin (web/lib/test/autotune-curves.test.mjs) computes the same corrections from the same track and curve
         Autotune.Track track = FlatTrack();
         double[] curve = [.. Enumerable.Range(0, track.Midi.Length).Select(f => f < 100 ? 0.0 : f < 250 ? 0.6 : 0.2 + (0.8 * (f - 250) / 150.0))];
-        double[] c = Autotune.Corrections(track, new Autotune.Settings(CMajor, 20, 1, 0.3, 1) { AmountCurve = curve }, [], []);
+        double[] c = Autotune.Corrections(track, new Autotune.Settings(CMajor, 20, 1, 0.3, 1) { AmountCurve = curve }, [], [], SampleMath.Legacy);
         string? root = global::Ample.Testing.RepoRoot.FolderOrNull;
         string file = Path.Combine(root ?? throw new DirectoryNotFoundException("spec-tests"), "spec-tests", "curves", "autotune.json");
         if (Environment.GetEnvironmentVariable("AMPLE_WRITE_CORPUS") == "1")

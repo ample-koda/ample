@@ -645,9 +645,9 @@ public sealed class StreamingTwinTests : IAsyncLifetime
         AmpleDocument other = session!.Parse(MoreSong.Replace("cutoff 900", "cutoff 900" + Environment.NewLine + lines, StringComparison.Ordinal));
         BlockNode dark = other.Blocks.Single(b => b.Name == "dark");
         bool wobble = extra.StartsWith("lfo", StringComparison.Ordinal);
-        IStreamingEffect? alone = StreamingEffects.Create(dark.Type, FuseParameters.Of(dark, session.Spec), 48000, 2);
+        IStreamingEffect? alone = StreamingEffects.Create(dark.Type, FuseParameters.Of(dark, session.Spec, Ample.Language.AmpleVersions.Of(other)), 48000, 2);
         Assert.True(wobble ? alone is null : alone is not null, extra);   // W50: only the wobble needs to know where the take sits
-        Assert.NotNull(StreamingEffects.Create(dark.Type, FuseParameters.Of(dark, session.Spec), 48000, 2, timing: FusePlan.TimingOf(other, 48000)));
+        Assert.NotNull(StreamingEffects.Create(dark.Type, FuseParameters.Of(dark, session.Spec, Ample.Language.AmpleVersions.Of(other)), 48000, 2, timing: FusePlan.TimingOf(other, 48000)));
     }
 
     // every value that keeps its decimals sounds the same live as in the build (the live mix curve once did not: #1480)
@@ -739,8 +739,8 @@ public sealed class StreamingTwinTests : IAsyncLifetime
         AmpleDocument automated = session!.Parse(Song.Replace("gain 9", "gain auto(1:0, 2:9)", StringComparison.Ordinal)
             .Replace("time 130", "sync 1/8", StringComparison.Ordinal));
         BlockNode loud = automated.Blocks.Single(b => b.Name == "loud"), echo = automated.Blocks.Single(b => b.Name == "echo");
-        Assert.Null(StreamingEffects.Create(loud.Type, FuseParameters.Of(loud, session.Spec), 48000, 2));
-        Assert.Null(StreamingEffects.Create(echo.Type, FuseParameters.Of(echo, session.Spec), 48000, 2));
+        Assert.Null(StreamingEffects.Create(loud.Type, FuseParameters.Of(loud, session.Spec, Ample.Language.AmpleVersions.Of(automated)), 48000, 2));
+        Assert.Null(StreamingEffects.Create(echo.Type, FuseParameters.Of(echo, session.Spec, Ample.Language.AmpleVersions.Of(automated)), 48000, 2));
     }
 
     [Fact]
@@ -772,7 +772,7 @@ public sealed class StreamingTwinTests : IAsyncLifetime
         foreach (string live in LiveBlocks)
         {
             BlockNode node = doc!.Blocks.Single(b => b.Name == live);
-            stages.Add((live, StreamingEffects.Create(node.Type, FuseParameters.Of(node, session.Spec), rate, 2)!, new BlockMeter()));
+            stages.Add((live, StreamingEffects.Create(node.Type, FuseParameters.Of(node, session.Spec, Ample.Language.AmpleVersions.Of(doc!)), rate, 2)!, new BlockMeter()));
         }
 
         FuseChainVoice voice = new(source, stages);
@@ -799,7 +799,9 @@ public sealed class StreamingTwinTests : IAsyncLifetime
         Stream wav = session.OpenBlockSound(lead!, CancellationToken.None);
         using TakeStream source = new(new WaveFileReader(wav), rate, 2, "lead");
         BlockNode node = session.Parse(MoreSong).Blocks.Single(b => b.Name == "swell");
-        IStreamingEffect twin = StreamingEffects.Create(node.Type, FuseParameters.Of(node, session.Spec), rate, 2, true, FusePlan.TimingOf(session.Parse(MoreSong), rate))!;
+        AmpleDocument more = session.Parse(MoreSong);
+        Func<string, string> read = FuseParameters.Of(node, session.Spec, Ample.Language.AmpleVersions.Of(more));
+        IStreamingEffect twin = StreamingEffects.Create(node.Type, read, rate, 2, true, FusePlan.TimingOf(more, rate))!;
         FuseChainVoice voice = new(source, [("swell", twin, new BlockMeter())]);
         float[] scratch = new float[960];
         for (int i = 0; i < 20; i++)
@@ -832,7 +834,7 @@ public sealed class StreamingTwinTests : IAsyncLifetime
         Stream wav = session.OpenBlockSound(squash!, CancellationToken.None);
         using TakeStream source = new(new WaveFileReader(wav), rate, 2, "squash");
         BlockNode node = session.Parse(MoreSong).Blocks.Single(b => b.Name == "wall");
-        IStreamingEffect twin = StreamingEffects.Create(node.Type, FuseParameters.Of(node, session.Spec), rate, 2)!;
+        IStreamingEffect twin = StreamingEffects.Create(node.Type, FuseParameters.Of(node, session.Spec, Ample.Language.AmpleVersions.Of(session.Parse(MoreSong))), rate, 2)!;
         FuseChainVoice voice = new(source, [("wall", twin, new BlockMeter())]);
         Assert.Equal(4 * rate / 1000, voice.LatencyFrames);
         int frames = expected[0].Length - voice.LatencyFrames;   // the last look-ahead frames need what comes after the take
@@ -890,7 +892,8 @@ public sealed class StreamingTwinTests : IAsyncLifetime
         async Task<byte[]> Build(BlockNode b)
         {
             Ample.Audio.Engine.RenderRequest request = new(b, session!.Spec.Templates["distortion"], 44100, 44100, 1, 1, new HashSet<int> { 1 },
-                new Dictionary<string, byte[]> { ["in"] = Ample.Audio.Engine.Wav.Encode(input, 44100) }, 1, Path.GetTempPath()) { AmpleVersion = 2 };
+                new Dictionary<string, byte[]> { ["in"] = Ample.Audio.Engine.Wav.Encode(input, 44100) }, 1, Path.GetTempPath())
+            { AmpleVersion = 2 };
             IReadOnlyList<Ample.Audio.Engine.RenderOutput> outputs =
                 await Ample.Audio.Engine.BuiltInRenderers.All.Single(r => r.BlockType == "distortion").RenderAsync(request, CancellationToken.None);
             return outputs.First(o => o.Role == "out").Data;

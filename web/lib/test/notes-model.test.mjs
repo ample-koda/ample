@@ -176,6 +176,7 @@ test('a hundred thousand notes read, change and write quickly, and one change to
   const moved = moveNotes(model, [0, 50_000, 99_999], 250_000, 1);
   const out = format(moved);
   const elapsed = performance.now() - t0;
+  // test-pattern-ok: about 270 ms alone, the quadratic reading it guards takes minutes: 4 s is a 15x margin (load of 13 slowed other tests 5x)
   assert.ok(elapsed < 4000, `took ${Math.round(elapsed)} ms`);
   const before = text.split(' '), after = out.split(' ');
   assert.equal(after.length, before.length);

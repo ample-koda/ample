@@ -156,7 +156,7 @@ internal sealed partial class SegmentPlanner : IApproximatePlanner
         if (block.Type == "reverb") return 4L * Rate;
         if (block.Type != "delay") return 0;
         int feedback = Math.Clamp(Ample.Audio.Engine.AudioEffects.Read(T("feedback"), 35), 0, 90);
-        double echoes = feedback <= 0 ? 1 : Math.Ceiling(Math.Log(0.01) / Math.Log(feedback / 100.0)) + 1;
+        double echoes = Ample.Audio.Streaming.StreamingEffects.EchoesFor(feedback, 0.01);   // the engine's own maths: the same place on every machine (#2515)
         bool synced = T("sync").Length > 0 && T("sync") != "off";   // a synced echo: taken as a beat long
         double one = synced ? Bar / 4.0 : Math.Clamp(Ample.Audio.Engine.AudioEffects.Read(T("time"), 250), 1, 2000) * (double)Rate / 1000;
         return (long)(one * echoes);

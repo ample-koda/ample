@@ -18,6 +18,7 @@ public sealed class BlockCopyTests
             Class = "pinned",
             Version = "1.0",
             Freeze = "f",
+            Blob = "AAAA",
             Line = 4,
             CloseLine = 9,
             Skipped = true,

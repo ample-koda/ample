@@ -142,8 +142,9 @@ public sealed class FuseKnobDemoTests(ITestOutputHelper output)
                         {
                             step = now;
                             string draft = song.Replace(knob.Was, knob.At(now / (Glide * 20.0)), StringComparison.Ordinal);
-                            BlockNode node = session.ParseForPlay(draft).Blocks.First(b => b.Name == knob.Block);
-                            Assert.True(voice.Turn(node, FuseParameters.Of(node, session.Spec), "auto"), "the turn did not reach " + knob.Block);
+                            AmpleDocument played = session.ParseForPlay(draft);
+                            BlockNode node = played.Blocks.First(b => b.Name == knob.Block);
+                            Assert.True(voice.Turn(node, FuseParameters.Of(node, session.Spec, Ample.Language.AmpleVersions.Of(played)), "auto"), "the turn did not reach " + knob.Block);
                         }
                     }
 

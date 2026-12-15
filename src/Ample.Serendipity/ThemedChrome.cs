@@ -33,6 +33,20 @@ public static class ThemedChrome
         }));
     }
 
+    /// <summary>A short label shown at the right of the title bar, next to the caption buttons (empty for none).</summary>
+    public static readonly DependencyProperty BadgeProperty = DependencyProperty.RegisterAttached(
+        "Badge", typeof(string), typeof(ThemedChrome), new PropertyMetadata(string.Empty));
+
+    /// <summary>Gets the badge text of a window.</summary>
+    /// <param name="window">The window.</param>
+    /// <returns>The text.</returns>
+    public static string GetBadge(DependencyObject window) => (string)window.GetValue(BadgeProperty);
+
+    /// <summary>Sets the badge text of a window; set it before the window is shown.</summary>
+    /// <param name="window">The window.</param>
+    /// <param name="value">The text.</param>
+    public static void SetBadge(DependencyObject window, string value) => window.SetValue(BadgeProperty, value);
+
     /// <summary>Whether a window gets the themed title bar.</summary>
     public static bool Wants(Window window)
     {
@@ -82,6 +96,33 @@ public static class ThemedChrome
         buttons.Children.Add(close);
         bar.Children.Add(buttons);
 
+        Border? badgeBox = null;
+        if (GetBadge(window) is { Length: > 0 } badgeText)
+        {
+            // small, straight capitals (Bahnschrift is on every Windows 10 and 11); capitals have no descenders, so nothing can be clipped
+            TextBlock label = new()
+            {
+                Text = badgeText.ToUpperInvariant(),
+                FontFamily = new FontFamily("Bahnschrift SemiBold SemiCondensed, Segoe UI Semibold"),
+                FontSize = 10,
+                VerticalAlignment = VerticalAlignment.Center,
+                Padding = new Thickness(0, 1, 0, 1),
+            };
+            label.SetResourceReference(TextBlock.ForegroundProperty, "Accent");
+            Border badge = new()
+            {
+                BorderThickness = new Thickness(1),
+                CornerRadius = new CornerRadius(2),
+                Padding = new Thickness(6, 1, 6, 1),
+                Margin = new Thickness(8, 0, 10, 0),
+                VerticalAlignment = VerticalAlignment.Center,
+                Child = label,
+                IsHitTestVisible = false,
+            };
+            badge.SetResourceReference(Border.BorderBrushProperty, "Accent");
+            badgeBox = badge;
+        }
+
         Image icon = new() { Width = 16, Height = 16, Margin = new Thickness(10, 0, 8, 0), VerticalAlignment = VerticalAlignment.Center };
         RenderOptions.SetBitmapScalingMode(icon, BitmapScalingMode.HighQuality);
         icon.Source = window.Icon ?? AppIcon();
@@ -90,7 +131,22 @@ public static class ThemedChrome
         TextBlock title = new() { VerticalAlignment = VerticalAlignment.Center, TextTrimming = TextTrimming.CharacterEllipsis, FontSize = 12 };
         title.SetResourceReference(TextBlock.ForegroundProperty, "Text");
         title.SetBinding(TextBlock.TextProperty, new Binding(nameof(Window.Title)) { Source = window });
-        bar.Children.Add(title);
+        // a window with a badge never gets wider for its title: the title ends in an ellipsis when there is too little room
+        // (the badge is cut off at the right edge when even the title has no room left)
+        if (badgeBox is not null)
+        {
+            Grid cell = new();
+            cell.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+            cell.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+            Grid.SetColumn(badgeBox, 1);
+            cell.Children.Add(title);
+            cell.Children.Add(badgeBox);
+            bar.Children.Add(new ShrinkCell { Child = cell, ClipToBounds = true });
+        }
+        else
+        {
+            bar.Children.Add(title);
+        }
 
         Border line = new() { Height = StudioTheme.TitleLineHeight, Effect = StudioTheme.TitleGlow(), IsHitTestVisible = false };
         line.SetResourceReference(Border.BackgroundProperty, "TitleLine");

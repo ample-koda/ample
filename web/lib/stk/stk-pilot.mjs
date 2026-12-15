@@ -2,11 +2,12 @@
 // clarinet, the plucked stiff string and the shakers of STK, step for step as the C# port. @ample:physical
 // Ported from the Synthesis ToolKit in C++ (STK) by Perry R. Cook and Gary P. Scavone (MIT-style licence, see stk-core.mjs and THIRD-PARTY-NOTICES.md).
 import {
-  M, TWO_PI, ONE_OVER_128, RAND_MAX, DelayL, DelayA, OneZero, Envelope, SineWave, BiQuad, frequencyOf, numberOf, percentOf, phaseDelay, exactOf,
+  M, TWO_PI, ONE_OVER_128, RAND_MAX, DelayL, DelayA, OneZero, Envelope, SineWave, BiQuad, frequencyOf, numberOf, percentOf, phaseDelay, exactOf, VOICE_OUT,
 } from './stk-core.mjs';
 
 export class Clarinet {
   constructor(rate, random, lowest = 8.0) {
+    this.in = 0; this.out = 0;   // the fields of run() (#2744), set first so every instance has one shape
     this.sampleRate = rate; this.random = random;
     this.delayLine = new DelayL(); this.filter = new OneZero(); this.envelope = new Envelope(); this.vibrato = new SineWave(rate);
     this.delayLine.setMaximumDelay(Math.trunc(0.5 * rate / lowest) + 1);
@@ -15,7 +16,7 @@ export class Clarinet {
     this.outputGain = 1.0; this.noiseGain = 0.2; this.vibratoGain = 0.1;
     this.setFrequency(220.0);
     this.delayLine.clear();
-    this.filter.tick(0.0);
+    this.filter.in = 0.0; this.filter.run();
   }
   setFrequency(f) { this.delayLine.setDelay((this.sampleRate / f * 0.5) - this.filter.phaseDelay(f, this.sampleRate) - 1.0); }
   startBlowing(amplitude, rate) { if (amplitude <= 0.0 || rate <= 0.0) return; this.envelope.rate = rate; this.envelope.setTarget(amplitude); }
@@ -34,21 +35,23 @@ export class Clarinet {
   }
   setVibratoFrequency(hz) { this.vibrato.setFrequency(hz); }
   setPressure(v) { this.envelope.setValue(v); }
-  tick() {
-    let breath = this.envelope.tick();
-    breath += breath * this.noiseGain * this.random.noise();
-    breath += breath * this.vibratoGain * this.vibrato.tick();
-    let pressureDiff = -0.95 * this.filter.tick(this.delayLine.last);
+  tick() { this.run(); return this.out; }
+  run() {
+    let breath = (this.envelope.run(), this.envelope.out);
+    breath += breath * this.noiseGain * (this.random.noiseRun(), this.random.out);
+    breath += breath * this.vibratoGain * (this.vibrato.run(), this.vibrato.out);
+    let pressureDiff = -0.95 * (this.filter.in = this.delayLine.last, this.filter.run(), this.filter.out);
     pressureDiff -= breath;
     let reed = this.reedOffset + (this.reedSlope * pressureDiff);
     if (reed > 1.0) reed = 1.0;
     if (reed < -1.0) reed = -1.0;
-    return this.delayLine.tick(breath + (pressureDiff * reed)) * this.outputGain;
+    this.out = VOICE_OUT[0] = (this.delayLine.in = breath + (pressureDiff * reed), this.delayLine.run(), this.delayLine.out) * this.outputGain;
   }
 }
 
 export class StifKarp {
   constructor(rate, random, lowest = 10.0) {
+    this.in = 0; this.out = 0;   // the fields of run() (#2744), set first so every instance has one shape
     this.sampleRate = rate; this.random = random;
     this.delayLine = new DelayA(); this.combDelay = new DelayL(); this.filter = new OneZero();
     this.biquads = [new BiQuad(), new BiQuad(), new BiQuad(), new BiQuad()];
@@ -95,7 +98,10 @@ export class StifKarp {
   pluck(amplitude) {
     if (amplitude < 0.0 || amplitude > 1.0) return;
     this.pluckAmplitude = amplitude;
-    for (let i = 0; i < this.lastLength; i++) this.delayLine.tick((this.delayLine.last * 0.6) + (0.4 * this.random.noise() * this.pluckAmplitude));
+    for (let i = 0; i < this.lastLength; i++) {
+      this.random.noiseRun();
+      this.delayLine.in = (this.delayLine.last * 0.6) + (0.4 * this.random.out * this.pluckAmplitude); this.delayLine.run();
+    }
   }
   noteOn(f, amplitude) { this.setFrequency(f); this.pluck(amplitude); }
   noteOff(amplitude) { if (amplitude < 0.0 || amplitude > 1.0) return; this.loopGain = (1.0 - amplitude) * 0.5; }
@@ -107,12 +113,13 @@ export class StifKarp {
       case 1: this.setStretch(0.9 + (0.1 * (1.0 - n))); break;
     }
   }
-  tick() {
+  tick() { this.run(); return this.out; }
+  run() {
     let temp = this.delayLine.last * this.loopGain;
-    for (let i = 0; i < 4; i++) temp = this.biquads[i].tick(temp);
-    temp = this.filter.tick(temp);
-    const y = this.delayLine.tick(temp);
-    return y - this.combDelay.tick(y);
+    for (let i = 0; i < 4; i++) temp = (this.biquads[i].in = temp, this.biquads[i].run(), this.biquads[i].out);
+    temp = (this.filter.in = temp, this.filter.run(), this.filter.out);
+    const y = (this.delayLine.in = temp, this.delayLine.run(), this.delayLine.out);
+    this.out = VOICE_OUT[0] = y - (this.combDelay.in = y, this.combDelay.run(), this.combDelay.out);
   }
 }
 
@@ -158,6 +165,7 @@ export const typeNote = (type) => 64 + type;
 const resonance = () => ({ gain: 0, a1: 0, a2: 0, y1: 0, y2: 0 });
 export class Shakers {
   constructor(rate, random, type = 0) {
+    this.in = 0; this.out = 0;   // the fields of run() (#2744), set first so every instance has one shape
     this.sampleRate = rate; this.random = random;
     this.filters = Array.from({ length: MAX_RES }, resonance);
     this.baseFrequencies = new Float64Array(MAX_RES); this.baseRadii = new Float64Array(MAX_RES);
@@ -199,16 +207,17 @@ export class Shakers {
     }
   }
   setObjects(objects) { this.nObjects = objects; this.currentGain = M.log(this.nObjects) * this.baseGain / this.nObjects; }
-  tick() {
+  tick() { this.run(); return this.out; }
+  run() {
     let iTube = 0, input = 0.0;
     if (this.type === 19 || this.type === 20) {
-      if (this.ratchetCount <= 0) return this.last = 0.0;
+      if (this.ratchetCount <= 0) { this.out = VOICE_OUT[0] = this.last = 0.0; return; }
       this.shakeEnergy -= this.ratchetDelta + (0.002 * this.shakeEnergy);
       if (this.shakeEnergy < 0.0) { this.shakeEnergy = 1.0; this.ratchetCount--; }
       if (this.randomFloat(1024) < this.nObjects) this.sndLevel += this.shakeEnergy * this.shakeEnergy;
       input = this.sndLevel * this.noise() * this.shakeEnergy;
     } else {
-      if (this.shakeEnergy < MIN_ENERGY) return this.last = 0.0;
+      if (this.shakeEnergy < MIN_ENERGY) { this.out = VOICE_OUT[0] = this.last = 0.0; return; }
       this.shakeEnergy *= this.systemDecay;
       if (this.type === 21) {
         this.waterDrop();
@@ -236,7 +245,7 @@ export class Shakers {
     }
     const eq = (this.eqB0 * y) + (this.eqB1 * this.eqX1) + (this.eqB2 * this.eqX2);
     this.eqX2 = this.eqX1; this.eqX1 = y;
-    return this.last = eq;
+    this.out = VOICE_OUT[0] = this.last = eq;
   }
   setResonance(f, frequency, radius) { f.a1 = -2.0 * radius * M.cos(TWO_PI * frequency / this.sampleRate); f.a2 = radius * radius; }
   // (int)((float)max * rand() / (RAND_MAX + 1.0)): the product is a float in the source

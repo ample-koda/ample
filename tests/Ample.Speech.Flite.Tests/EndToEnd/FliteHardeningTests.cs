@@ -10,6 +10,7 @@ namespace Ample.Speech.Flite.Tests.EndToEnd;
 /// Checks that the corpus of the C program cannot see: the float arithmetic of the durations and the pitch must give the same bits on every processor (the JIT of .NET never
 /// fuses a multiply and an add, and every float step is cast as in C), and a huge text must be refused or finished in bounded time.
 /// </summary>
+[Collection("Wall-clock limits (measured alone)")]
 public class FliteHardeningTests(ITestOutputHelper output)
 {
     private static FliteEngine Engine => FliteEngine.Default;
@@ -46,7 +47,7 @@ public class FliteHardeningTests(ITestOutputHelper output)
     {
         string huge = string.Concat(Enumerable.Repeat("word, ", FliteOptions.DefaultMaxTextBytes / 6));
         Stopwatch clock = Stopwatch.StartNew();
-        Assert.Throws<SpeechResourceLimitException>(() => FliteSpeechEngine.Render(new SpeechRequest(huge, 16_000, 1, 95) { Engine = "flite" }));
+        Assert.Throws<SpeechResourceLimitException>(() => FliteSpeechEngine.Render(new SpeechRequest(huge, 16_000, 1, 95) { Maths = Ample.Speech.SpeechMath.Legacy, Engine = "flite" }));
         output.WriteLine($"refused after {clock.Elapsed.TotalSeconds:F2} s");
         Assert.True(clock.Elapsed < TimeSpan.FromSeconds(2), $"took {clock.Elapsed.TotalSeconds:F1} s");
 

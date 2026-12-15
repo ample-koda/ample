@@ -19,6 +19,7 @@ public sealed class BoundedProcessTests
         Stopwatch watch = Stopwatch.StartNew();
         BoundedProcess.Result result = BoundedProcess.Run(Pwsh("Write-Output 'started'; Start-Sleep -Seconds 120"), 3000);
         Assert.True(result.TimedOut);
+        // test-pattern-ok: a liveness bound: a 3 s limit on a 120 s script must not wait for the script; 60 s is not a budget
         Assert.True(watch.Elapsed < TimeSpan.FromSeconds(60), "the limit applied, the call did not wait for the program: " + watch.Elapsed);
     }
 

@@ -2,13 +2,16 @@
 # Builds the Debian package `ample-sample-packs`: every sample pack of the catalog, installed machine-wide in /usr/share/ample/packs/<tier>/<id>/
 # (the folder AMPLE searches after the packs of the user). It is the same content as `ample packs install all`, for people who prefer apt.
 #
-#   sh tools/build-sample-packs-deb.sh --zips <folder with the pack zips and packs-index.json> --out <folder> [--version 1.0]
+#   sh tools/build-sample-packs-deb.sh --zips <folder with the pack zips and packs-index.json> --out <folder> [--version 2.1]
 #
 # Every zip is checked against the SHA-256 in packs-index.json first; one that does not match, an unsafe path in a zip, or a link stops the build.
 # Nothing here starts AMPLE, registers a service or opens a port; there are no maintainer scripts at all.
 set -eu
 
-ZIPS=""; OUT=""; VERSION="1.0"
+# 2.0 was built with other bytes for every release; 2.1 is the first reproducible one (#2472). Raise it whenever the packs change:
+# tools/apt-server-update.sh refuses a pool file whose name exists with other bytes.
+ZIPS=""; OUT=""; VERSION="2.1"
+. "$(dirname "$0")/deb-reproducible.sh"
 die() { printf 'build-sample-packs-deb: %s\n' "$*" >&2; exit 1; }
 need() { command -v "$1" >/dev/null 2>&1 || die "'$1' is required but was not found."; }
 
@@ -21,7 +24,7 @@ while [ $# -gt 0 ]; do
     *) die "Unknown option: $1" ;;
   esac
 done
-for tool in dpkg-deb unzip sha256sum awk find mktemp du cut grep sed cp mkdir chmod rm; do need "$tool"; done
+for tool in dpkg-deb unzip sha256sum awk find mktemp touch cut grep sed cp mkdir chmod rm; do need "$tool"; done
 case "$VERSION" in [0-9]*) case "$VERSION" in *[!0-9A-Za-z.+~]*|*..*) die "'$VERSION' is not a version." ;; esac ;; *) die "--version must start with a digit." ;; esac
 [ -n "$ZIPS" ] && [ -d "$ZIPS" ] || die "--zips must be an existing folder."
 [ -n "$OUT" ] || die "--out is required."
@@ -65,7 +68,7 @@ find "$ROOT/usr" -type f -exec chmod 644 {} +
   printf 'free/ is CC0 (public domain); licensed/ asks for a credit (CC BY).\n\n'
   printf '%s\n' "$LIST" | while read -r id tier asset sha; do printf '%s/%s\n' "$tier" "$id"; done
 } > "$ROOT/usr/share/doc/ample-sample-packs/copyright"
-SIZE="$(du -sk "$ROOT/usr" | cut -f1)"
+SIZE="$(deb_installed_size "$ROOT/usr")"
 cat > "$ROOT/DEBIAN/control" <<EOF
 Package: ample-sample-packs
 Version: $VERSION
@@ -81,5 +84,5 @@ Description: Sample packs for AMPLE (drums, basses, guitars, pianos)
  checked against the SHA-256 of the catalog when this package was built.
  The same packs can be fetched for one person: ample packs install all
 EOF
-dpkg-deb --root-owner-group -Zxz --build "$ROOT" "$OUT/ample-sample-packs_${VERSION}_all.deb" >/dev/null
+deb_build "$ROOT" "$OUT/ample-sample-packs_${VERSION}_all.deb" -Zxz
 printf 'built %s\n' "$OUT/ample-sample-packs_${VERSION}_all.deb"

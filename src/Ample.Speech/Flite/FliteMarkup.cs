@@ -37,8 +37,11 @@ public sealed class FliteMarkup
     private readonly int[] sourceFrom;
     private readonly int[] sourceTo;
 
-    private FliteMarkup(string source, string plain, List<Span> spans, List<MarkupBreak> breaks, int[] sourceFrom, int[] sourceTo)
+    private readonly ISpeechMath maths;
+
+    private FliteMarkup(string source, string plain, List<Span> spans, List<MarkupBreak> breaks, int[] sourceFrom, int[] sourceTo, ISpeechMath maths)
     {
+        this.maths = maths;
         Source = source;
         Plain = plain;
         this.spans = spans;
@@ -73,14 +76,16 @@ public sealed class FliteMarkup
     /// <summary>Reads a text with tags.</summary>
     /// <param name="text">The text of a block.</param>
     /// <param name="pitchHz">The pitch of the block in Hz: a semitone shift and an absolute pitch are made into a factor of it.</param>
+    /// <param name="maths">The maths of the block (#2519): the factor of a semitone shift and of an emphasis is a power of 2.</param>
     /// <returns>The plain text with the tags apart.</returns>
     /// <exception cref="ArgumentException">A tag is unknown, not closed, wrongly nested or has a wrong value; the message names the tag and says what is allowed.</exception>
-    public static FliteMarkup Parse(string text, double pitchHz)
+    public static FliteMarkup Parse(string text, double pitchHz, ISpeechMath maths)
     {
         ArgumentNullException.ThrowIfNull(text);
+        ArgumentNullException.ThrowIfNull(maths);
         if (!text.Contains('<', StringComparison.Ordinal) && !text.Contains('&', StringComparison.Ordinal))
         {
-            return new(text, text, [], [], Identity(text.Length, 0), Identity(text.Length, 1));
+            return new(text, text, [], [], Identity(text.Length, 0), Identity(text.Length, 1), maths);
         }
 
         StringBuilder plain = new(text.Length);
@@ -96,7 +101,7 @@ public sealed class FliteMarkup
             {
                 int end = text.IndexOf('>', i + 1);
                 if (end < 0) throw new ArgumentException($"The tag at position {i + 1} of the text is not closed with '>'.");
-                ReadTag(text[(i + 1)..end].Trim(), i, plain.Length, pitchHz, spans, breaks, open);
+                ReadTag(text[(i + 1)..end].Trim(), i, plain.Length, pitchHz, maths, spans, breaks, open);
                 i = end + 1;
                 continue;
             }
@@ -117,7 +122,7 @@ public sealed class FliteMarkup
         }
 
         if (open.Count > 0) throw new ArgumentException($"The tag <{open.Peek().Name}> is not closed: write </{open.Peek().Name}> after the words it covers.");
-        return new(text, plain.ToString(), spans, breaks, [.. from], [.. to]);
+        return new(text, plain.ToString(), spans, breaks, [.. from], [.. to], maths);
     }
 
     /// <summary>Gives the position in the source of a position in the plain text: the first character of the plain character, or the end of the source for the end of the text.</summary>
@@ -155,7 +160,7 @@ public sealed class FliteMarkup
                 case Kind.Pitch: pitchFactor = span.Value; break;   // the innermost tag wins
                 case Kind.Rate: lengthFactor *= 1 / span.Value; break;   // speeds multiply
                 case Kind.Range: rangeHz = span.Value; break;
-                case Kind.Emph: emphasis *= Math.Pow(2, EmphasisSemitones / 12); lengthFactor *= EmphasisLength; break;
+                case Kind.Emph: emphasis *= maths.Pow(2, EmphasisSemitones / 12); lengthFactor *= EmphasisLength; break;
             }
         }
 
@@ -200,7 +205,7 @@ public sealed class FliteMarkup
         return false;
     }
 
-    private static void ReadTag(string inner, int at, int plainAt, double pitchHz, List<Span> spans, List<MarkupBreak> breaks, Stack<(string Name, int SpanIndex)> open)
+    private static void ReadTag(string inner, int at, int plainAt, double pitchHz, ISpeechMath maths, List<Span> spans, List<MarkupBreak> breaks, Stack<(string Name, int SpanIndex)> open)
     {
         string position = $"at position {at + 1}";
         bool closing = inner.StartsWith('/');
@@ -248,7 +253,7 @@ public sealed class FliteMarkup
             if (parts.Length != 2) throw new ArgumentException($"<{name}> {position} needs one value: {Example(kind)}.");
             value = kind switch
             {
-                Kind.Pitch => ReadPitch(parts[1], pitchHz, position),
+                Kind.Pitch => ReadPitch(parts[1], pitchHz, position, maths),
                 Kind.Rate => ReadRate(parts[1], position),
                 _ => ReadRange(parts[1], position),
             };
@@ -273,13 +278,13 @@ public sealed class FliteMarkup
         return value;
     }
 
-    private static double ReadPitch(string text, double pitchHz, string position)
+    private static double ReadPitch(string text, double pitchHz, string position, ISpeechMath maths)
     {
         if (text.EndsWith("st", StringComparison.OrdinalIgnoreCase))
         {
             double semitones = Number(text[..^2], "the pitch", position);
             if (semitones is < -24 or > 24) throw new ArgumentException($"The pitch '{text}' {position} must be from -24st to +24st.");
-            return (float)Math.Pow(2, semitones / 12);
+            return (float)maths.Pow(2, semitones / 12);
         }
 
         double hz = Number(text.EndsWith("hz", StringComparison.OrdinalIgnoreCase) ? text[..^2] : text, "the pitch", position);

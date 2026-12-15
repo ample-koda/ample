@@ -8,6 +8,7 @@ using Ample.Storage.Projects;
 namespace Ample.Serendipity.Tests;
 
 /// <summary>AMPLE Redux in the native Studio: the policy per level, the patch, the queue and its writer, and the real journal with the project slot.</summary>
+[Collection(MeasuredAlone.Name)]
 public sealed class ReduxTests
 {
     private sealed class FakeSink : IReduxSink

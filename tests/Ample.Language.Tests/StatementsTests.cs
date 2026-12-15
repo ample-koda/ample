@@ -163,11 +163,12 @@ public sealed class StatementsTests
         string[] lines = plan.Text.Split('\n');
         Assert.Equal("  direction \"Warm; felt piano\"", lines[2]);
         Assert.Equal("  direction \"\\\"as \\\\\\\"written\\\\\\\"\\\"\"", lines[5]);
-        Assert.Equal("  osc 1 { wave saw }  # osc 2 { wave sine }", lines[8]);
-        Assert.Equal("  }  # gain -3 dB", lines[11]);
+        Assert.Equal("  math " + MathReading.Legacy, lines[8]);   // #2515: the synth keeps the maths of ample 1 and 2
+        Assert.Equal("  osc 1 { wave saw }  # osc 2 { wave sine }", lines[9]);
+        Assert.Equal("  }  # gain -3 dB", lines[12]);
         AmpleDocument after = Parse(plan.Text);
         Assert.Equal(AmpleVersions.Current, AmpleVersions.Of(after));
-        Assert.Equal(before.Blocks.Select(Values), after.Blocks.Select(Values));
+        Assert.Equal(before.Blocks.Select(Values), after.Blocks.Select(b => Values(AmpleVersions.WithParameters(b, [.. b.Parameters.Where(p => p.Name != "math")]))));
         Assert.Equal(before.Blocks[2].Sections.Select(x => x.Path), after.Blocks[2].Sections.Select(x => x.Path));
         Assert.Equal(string.Empty, Errors(after));
         Diagnostic offer = Assert.Single(before.Diagnostics, d => d.Code == "AMP1133");

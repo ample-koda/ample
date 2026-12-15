@@ -7,6 +7,7 @@ namespace Ample.Serendipity.Tests;
 /// The groups of the board as the web has them (web/app/graph.js containerView): at the song level a group is one card with ports for the links that cross its edge,
 /// inside it its blocks show with an inputs card and an outputs card, and the groups are read from and written into the song's view block.
 /// </summary>
+[Collection(MeasuredAlone.Name)]
 public sealed class GroupCardTests
 {
     private const string Song =

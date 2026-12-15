@@ -29,7 +29,7 @@ function ratio(semitone) {
   let octave = Math.trunc(semitone / 12), rest = semitone % 12;
   if (rest < 0) { rest += 12; octave--; }
   const base = semitones[rest];
-  return octave >= 0 ? base * (2 ** octave) : Math.floor(base / (2 ** -octave));
+  return octave >= 0 ? base * (2 ** octave) : Math.floor(base / (2 ** -octave));   // sample-math-ok: a whole power of two is exact
 }
 function grainWindow(size) { return Int32Array.from({ length: size }, (_, i) => Math.trunc(32768 * Math.min(i, size - i) * 2 / size)); }
 function granular(input, outputLength, speedQ16, rate) {

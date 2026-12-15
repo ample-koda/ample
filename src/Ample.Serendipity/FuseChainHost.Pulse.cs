@@ -433,7 +433,7 @@ public sealed partial class FuseChainHost
         foreach (string live in plan.Live)
         {
             if (parsed.Blocks.FirstOrDefault(b => b.Name == live) is not { } node) continue;
-            mono = StreamingEffects.MonoAfter(node.Type, FuseParameters.Of(node, spec), plan.OutputOf(live), mono, Modes.Of(node, parsed), plan.SectionsOf(live));
+            mono = StreamingEffects.MonoAfter(node.Type, FuseParameters.Of(node, spec, AmpleVersions.Of(parsed)), plan.OutputOf(live), mono, Modes.Of(node, parsed), plan.SectionsOf(live));
         }
 
         return mono;

@@ -1,0 +1,26 @@
+composition "Old song speech a2" { ample 3  tempo 96  master-seed 2515 }
+
+# exact-songs (#2519): speech-a2.amplet of spec-tests/old-songs, moved to the current version by ample migrate, every math word set to exact (3). Frozen: never edit; a new reading gets a new file.
+
+# speech: the default engine (humanico) with level matched and with level peak (the peak of the speech decides the gain).
+
+speech matched at 1 for 1 {
+  math exact
+  text "Hello, I am a robot."
+}
+
+speech peaked at 2 for 1 {
+  math exact
+  text "Hello, I am a robot."
+  level peak
+}
+
+mixer mix {
+  from matched.audio -> audio1
+  from peaked.audio -> audio2
+}
+
+master master {
+  tail off
+  from mix.audio -> audio
+}

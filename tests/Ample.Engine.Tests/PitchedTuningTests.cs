@@ -35,7 +35,7 @@ public sealed partial class PitchedTuningTests : IDisposable
     };
 
     /// <summary>Instrument blocks with no tuning case, and why.</summary>
-    /// <remarks>A block of the private plugin system gets its reason in PitchedTuningTests.Plugins.cs, which does not go public.</remarks>
+    /// <remarks>A plugin block gets its reason in PitchedTuningTests.Plugins.cs.</remarks>
     private static readonly Dictionary<string, string> NotMeasured = WithPrivateBlocks(new(StringComparer.Ordinal)
     {
         ["bass"] = "plays the notes of a sample set of the project; its pitch is the recording's",
@@ -55,7 +55,7 @@ public sealed partial class PitchedTuningTests : IDisposable
         return notMeasured;
     }
 
-    /// <summary>Adds the reasons for the blocks of the private plugin system (only in the private tree).</summary>
+    /// <summary>Adds the reasons for the plugin blocks.</summary>
     static partial void AddPrivateBlocks(Dictionary<string, string> notMeasured);
 
     /// <summary>Models that are off by design or wait for a decision (key block/option), with the reason; each fails the limit, and the test fails when one no longer does.</summary>

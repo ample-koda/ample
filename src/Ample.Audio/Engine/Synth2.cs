@@ -28,7 +28,8 @@ internal sealed partial class SynthRenderer
     internal static Setup Prepare(RenderRequest r, Func<string, string> text, int rate, int length)
     {
         double gainDb = Decibels.Hundredths(text("gain"), -600) / 100.0;
-        SynthPatch patch = SynthPatchReader.Read(r.Block.Name, r.Block.Sections, r.Template.Sections, rate, gainDb, out SynthPatchReader.Files files, allowFollow: r.Inputs.ContainsKey("key"));
+        SynthPatch patch = SynthPatchReader.Read(r.Block.Name, r.Block.Sections, r.Template.Sections, rate, gainDb, out SynthPatchReader.Files files, SampleMath.Of(r),
+            allowFollow: r.Inputs.ContainsKey("key"));
         (List<SynthNote> voices, Dictionary<int, List<(int Start, int End, int Pitch)>> slidePaths) = VoicesOf(
             r.Inputs.GetValueOrDefault("notes"), r.FirstBar, r.BarCount, r.SamplesPerBar, r.BeatsPerBarDecimal, rate, TieJoin.FramesOf(r), patch.StartNearest, patch.StartOffset,
             r.ExactSamplesPerBar);

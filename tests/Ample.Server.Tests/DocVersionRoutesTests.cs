@@ -146,6 +146,44 @@ public sealed class DocVersionRoutesTests : IAsyncLifetime, IDisposable
         Assert.False(reader.TryRead(out _));   // the refused change told nobody
     }
 
+    private static readonly string[] Writers = ["A", "B"];
+
+    [Fact]
+    public async Task Two_writers_that_both_passed_the_first_check_on_one_version_one_wins_and_the_other_is_refused_under_the_lock()
+    {
+        DocSession d = new("race.amplet", "a\n");
+        using JsonDocument body = JsonDocument.Parse("{\"baseVersion\":1}");
+        using Barrier bothChecked = new(2);
+        bool allMet = true;
+        // each writer waits here after the check before the lock: only when both are here do they go on to the lock (#2725)
+        Routes.AfterPreLockCheck = doc =>
+        {
+            if (ReferenceEquals(doc, d)) allMet &= bothChecked.SignalAndWait(TimeSpan.FromSeconds(30));
+        };
+        try
+        {
+            Task<string?>[] writers = [.. Writers.Select(name => Task.Run(() =>
+            {
+                try
+                {
+                    Routes.ChangeDoc(d, body.RootElement, versionRequired: true, basis: null, text => text + name + "\n", events: null);
+                    return (string?)null;
+                }
+                catch (AmpleException e)
+                {
+                    return e.DiagnosticCode;
+                }
+            }))];
+            string?[] results = await Task.WhenAll(writers).WaitAsync(TimeSpan.FromSeconds(60));
+            Assert.True(allMet, "both writers passed the first check before either took the lock");
+            Assert.Single(results, r => r is null);
+            Assert.Single(results, r => r == "AMP5280");
+            Assert.Equal(2, d.Version);
+            Assert.True(d.Text is "a\nA\n" or "a\nB\n", d.Text);
+        }
+        finally { Routes.AfterPreLockCheck = null; }
+    }
+
     [Fact]
     public void A_change_prepared_from_a_text_that_is_no_longer_the_working_copy_is_refused()
     {

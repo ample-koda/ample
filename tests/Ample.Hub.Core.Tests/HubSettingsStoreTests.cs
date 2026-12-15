@@ -129,6 +129,7 @@ public sealed class HubSettingsStoreTests : IDisposable
         }
 
         Assert.True(watch.Elapsed >= TimeSpan.FromMilliseconds(100), "it waited for the mutex first");
+        // test-pattern-ok: a liveness bound: the update gives up at 150 ms, 10 s only shows it did not hang
         Assert.True(watch.Elapsed < TimeSpan.FromSeconds(10));
         Assert.Equal(4242, HubSettings.Load(home).MainPort);
     }

@@ -2,6 +2,7 @@
 // the default gain of its template and the curve scales its audio afterwards, per sample, in dB relative to that default, on the 16-bit samples. A curve
 // that holds one value over the range is that value, so it gives exactly the samples of the fixed gain. Pure. @ample:gain-curve
 import { roundEven } from './fixed-math.mjs';
+import { exp10 } from './deterministic-math.mjs';
 import { curvePerSample } from './curve-reader.mjs';
 import { gainQ15Wide } from './volume-auto.mjs';
 import { serverDb } from './server-int.mjs';
@@ -23,13 +24,16 @@ export function gainCurvePlan(type, params, { samplesPerBar, rate, firstBar = 1,
   return { params: rest, curve: db, apply: (channels) => channels.map((channel) => scaleByCurve(channel, db, spec.defaultDb)) };
 }
 
-/** One channel (16-bit values / 32768) scaled by the curve as the build does: the factor is 10^((dB - default)/20), the sample rounded half to even. */
+/**
+ * One channel (16-bit values / 32768) scaled by the curve as the build does: the factor is 10^((dB - default)/20), the sample rounded half to even.
+ * The factor is DeterministicMath.Exp10, as GainCurve has made it in every song version (#2515), never the platform's power.
+ */
 export function scaleByCurve(channel, db, defaultDb = 0) {
   const out = new Float32Array(channel.length);
   let last = Number.NaN, factor = 1;
   for (let i = 0; i < channel.length; i++) {
     const now = db[Math.min(i, db.length - 1)];
-    if (now !== last) { last = now; factor = Math.abs(now - defaultDb) < 1e-12 ? 1 : 10 ** ((now - defaultDb) / 20); }
+    if (now !== last) { last = now; factor = Math.abs(now - defaultDb) < 1e-12 ? 1 : exp10((now - defaultDb) / 20); }
     const sample = Math.round(channel[i] * 32768);
     out[i] = Math.max(-32768, Math.min(32767, roundEven(sample * factor))) / 32768;
   }

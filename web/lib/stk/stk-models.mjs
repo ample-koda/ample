@@ -68,6 +68,7 @@ export class PhysicalPlayer {
     this.liveTags = new Array(128).fill(-1);
     this.live = [];
     this.position = 0;
+    this.out = 0;
     this.nextEvent = 0;
     const events = [];
     for (let n = 0; n < notes.length; n++) {
@@ -82,7 +83,10 @@ export class PhysicalPlayer {
   }
 
   /** Plays the next sample, as a double (the gain applied). */
-  next() {
+  next() { this.run(); return this.out; }
+
+  /** Plays the next sample into this.out (the sample path: no number returned, so none is boxed per sample, #2744). */
+  run() {
     const i = this.position++, v = this.voicer;
     while (this.nextEvent < this.eventAt.length && this.eventAt[this.nextEvent] === i) {
       const id = this.eventNote[this.nextEvent++];
@@ -96,11 +100,12 @@ export class PhysicalPlayer {
         if (voice && voice.breath) voice.setPressure(this.pressure[i] / 100.0);
       }
     }
-    return v.tick() * this.gain;
+    v.run();
+    this.out = v.out * this.gain;
   }
 
   /** The next sample as the engine's integer, as the take writes it. */
-  nextSample() { return roundClip(this.next()); }
+  nextSample() { this.run(); return roundClip(this.out); }
 
   /** Plays a live note now (taken at the next takeLive); fine is in cents (the browser only, the C# twin has no fine for a live note). */
   liveNoteOn(pitch, velocity, fine = 0) { this.live.push([Math.min(127, Math.max(0, Math.round(pitch))), Math.min(127, Math.max(1, velocity)), fine]); }

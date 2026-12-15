@@ -3,6 +3,7 @@ import { unitNumber } from './unit-values.mjs';
 // The chop block in the browser: the same steps as Chop in the engine (ExtraChop.cs): cut a recording into slices (found by the level or given as start times) and put them on the beat in the order of a
 // pattern. Float math, so an approximation of the engine. @ample:chop
 import { pause } from './yield-slice.mjs';
+import { exp, pow } from './engine-math.mjs';   // EngineMath of the build (ExtraChop.cs) in every song version (no math word)
 
 const number = (value, fallback, min, max, unit = '') => { const parsed = unitNumber(String(value ?? '').replace(/[a-z %]/gi, (c) => (unit && /[a-z]/i.test(c) ? c : '')).trim(), unit, Number.NaN); return Number.isFinite(parsed) ? Math.min(max, Math.max(min, parsed)) : fallback; };
 const clean = (value) => String(value ?? '').replace(/^"|"$/g, '').trim();
@@ -34,8 +35,8 @@ export function autoSlices(mono, rate, sensitivity = 50, gapMs = 150) {
   if (!mono.length) return [0];
   let peak = 1e-9;
   for (let i = 0; i < mono.length; i++) peak = Math.max(peak, Math.abs(mono[i]));
-  const threshold = peak * 0.30 * Math.pow(0.01 / 0.30, Math.min(100, Math.max(0, sensitivity)) / 100);
-  const smooth = 1 - Math.exp(-1 / (rate * 0.008)), gap = Math.max(1, Math.floor(gapMs * rate / 1000)), lead = Math.floor(0.006 * rate) + Math.floor(0.012 * rate);
+  const threshold = peak * (0.30 * pow(0.01 / 0.30, Math.min(100, Math.max(0, sensitivity)) / 100));
+  const smooth = 1 - exp(-1 / (rate * 0.008)), gap = Math.max(1, Math.floor(gapMs * rate / 1000)), lead = Math.floor(0.006 * rate) + Math.floor(0.012 * rate);
   const starts = [];
   let level = 0, quiet = gap + 1;
   for (let i = 0; i < mono.length; i++) {
@@ -75,7 +76,7 @@ export function chopChannel(source, starts, pattern, rate, samplesPerBeat, s) {
       const from = starts[Math.min(slice, starts.length - 1)], to = slice + 1 < starts.length ? starts[slice + 1] : source.length, natural = Math.max(1, to - from);
       const part = Math.floor(stepLength / times), sounding = Math.max(fade * 2, Math.floor(part * Math.min(1, Math.max(0.05, s.gate))));
       for (let k = 0; k < times; k++) {
-        const begin = (round * pattern.length + step) * stepLength + k * part, speed = Math.pow(Math.min(2, Math.max(0.5, natural / part)), Math.min(1, Math.max(0, s.fit)));
+        const begin = (round * pattern.length + step) * stepLength + k * part, speed = pow(Math.min(2, Math.max(0.5, natural / part)), Math.min(1, Math.max(0, s.fit)));
         for (let i = 0; i < sounding && begin + i < result.length; i++) {
           const position = from + i * speed, index = Math.floor(position);
           if (position >= to - 1 || index + 1 >= source.length) break;

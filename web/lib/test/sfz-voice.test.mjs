@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { sfzVoice } from '../sfz-voice.mjs';
 import { parseSfz } from '../sfz-twin.mjs';
+import { EXACT } from '../sample-math.mjs';
 
 // The table of spec-tests/sfz-voice/cases.json: the C# test SfzVoiceTests reads the same one
 const table = JSON.parse(readFileSync(new URL('../../../spec-tests/sfz-voice/cases.json', import.meta.url), 'utf8'));
@@ -43,7 +44,7 @@ function flat(v) {
 for (const c of table.cases) {
   test(`sfz voice: ${c.name}`, () => {
     const curves = c.curveText ? parseSfz(`${c.curveText} <region> sample=a.wav`, () => '').curves : null, warnings = [];
-    const got = sfzVoice(new Map(Object.entries(c.opcodes).map(([k, v]) => [k, String(v)])), warnings, curves);
+    const got = sfzVoice(new Map(Object.entries(c.opcodes).map(([k, v]) => [k, String(v)])), warnings, curves, EXACT);   // the engine's maths (SfzVoice.cs)
     if (c.warnings !== undefined) assert.equal(warnings.length, c.warnings, `${c.name}: ${warnings.join(' | ')}`);
     if (c.expect === null) { assert.equal(got?.voice ?? null, null); assert.equal(got?.amp ?? null, null); return; }
     const out = flat(got);

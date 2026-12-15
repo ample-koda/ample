@@ -346,9 +346,11 @@ public static partial class SynthPatchReader
     /// <param name="gainDb">The level of the block (its <c>gain</c> option).</param>
     /// <param name="files">The wavetables and samples the patch names, for the caller to load.</param>
     /// <param name="allowFollow">Whether the source <c>follow</c> may be used (only when a sound is connected to the key input).</param>
+    /// <param name="math">The maths of the block (#2515): the block's own (SampleMath.Of); there is no default (#2707).</param>
     /// <returns>The patch.</returns>
     /// <exception cref="AmpleException">AMP5351 when a section or an option is not usable.</exception>
-    public static SynthPatch Read(string block, IReadOnlyList<SectionNode> sections, IReadOnlyList<SectionSpec> specs, int rate, double gainDb, out Files files, bool allowFollow = false)
+    public static SynthPatch Read(string block, IReadOnlyList<SectionNode> sections, IReadOnlyList<SectionSpec> specs, int rate, double gainDb, out Files files, Ample.Audio.Engine.SampleMath math,
+        bool allowFollow = false)
     {
         ArgumentNullException.ThrowIfNull(sections);
         ArgumentNullException.ThrowIfNull(specs);
@@ -448,7 +450,8 @@ public static partial class SynthPatchReader
                 new FilterSpec(
                     type, model, int.Parse(r.Choice("slope"), CultureInfo.InvariantCulture), cutoffCurve is null ? r.Num("cutoff") : 1000,
                     resonanceCurve is null ? r.Num("resonance") : 0, r.Num("drive"), r.Num("gain"), r.Num("key-tracking"),
-                    r.Num("velocity"), r.Num("env-amount"), r.Num("vowel"), r.Choice("env-law")), env, cutoffCurve, resonanceCurve));
+                    r.Num("velocity"), r.Num("env-amount"), r.Num("vowel"), r.Choice("env-law"))
+                { Maths = math }, env, cutoffCurve, resonanceCurve));
         }
 
         // envelopes and LFOs

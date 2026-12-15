@@ -109,6 +109,10 @@ public sealed class TieSlideTests : IDisposable
         Assert.Equal(2, Hits("restrike", 2));
     }
 
+    // the step to ample 3 writes math ample-legacy-v0.2.2 into the block (the old song keeps the platform maths, #2515); an added line goes right after the header,
+    // so the line of the later step comes first
+    private static readonly string LegacyMath = "  math " + MathReading.Legacy + "\n";
+
     private static string Song(int version, string type, string notes, string extra = "") =>
         $"composition \"t\" {{ ample {version}  tempo 120  master-seed 1 }}\n\nmidi-clip c {{\n  notes {notes}\n}}\n\n"
         + $"{type} x {{\n{extra}  from c.notes -> notes\n}}\n";
@@ -132,8 +136,8 @@ public sealed class TieSlideTests : IDisposable
     {
         const string fromBeatOne = "\"1:0:6:60:100\"";
         Assert.Equal(Song(2, type, fromBeatOne, "  ties restrike\n"), AmpleMigration.Plan(Song(1, type, fromBeatOne), EngineRig.Spec, to: 2).Text);
-        // straight to ample 3: the ties step still runs on the way
-        Assert.Equal(Song(3, type, fromBeatOne, "  ties restrike\n"), AmpleMigration.Plan(Song(1, type, fromBeatOne), EngineRig.Spec, to: 3).Text);
+        // straight to ample 3: the ties step still runs on the way, and the math step of ample 3 writes its line above it
+        Assert.Equal(Song(3, type, fromBeatOne, LegacyMath + "  ties restrike\n"), AmpleMigration.Plan(Song(1, type, fromBeatOne), EngineRig.Spec, to: 3).Text);
     }
 
     [Fact]

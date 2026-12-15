@@ -241,6 +241,17 @@
       "step": 1,
       "unit": "Hz",
       "doc": "Voice frequency at reference_midi in words mode. When it is not written, pitch_hz is used (the flite engine: 95 Hz)."
+    },
+    {
+      "name": "math",
+      "type": "text",
+      "default": "exact",
+      "kind": "choice",
+      "options": [
+        "exact",
+        "ample-legacy-v0.2.2"
+      ],
+      "doc": "Which maths the samples are made with. exact: the engine's own functions, the same bits on every machine (the default from ample 3). ample-legacy-v0.2.2: the functions of the platform's C library, as ample 1 and 2 played them (they may differ in the last bit between machines)."
     }
   ],
   "innerGraph": null,

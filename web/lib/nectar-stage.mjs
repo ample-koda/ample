@@ -1,6 +1,7 @@
 // The measured reverb (room { model nectar }) live: the rooms of clientside-reverb-nectar.mjs (twin of ReverbNectar.Room) one sample at a time with their state, then the dry and wet
 // levels, with the sound on the 16-bit grid of the build at both ends (twin of NectarTwoStream in StreamingNectar.cs). nectar-worklet.mjs runs it in the audio thread. @ample:nectar
-import { nectarRoom } from './clientside-reverb-nectar.mjs';
+import { nectarRun } from './clientside-reverb-nectar.mjs';
+import { GridScratch, gridRound, to16Block } from './sample-grid.mjs';
 
 /** The 16-bit grid of the build: the sample as the engine reads it in. */
 export const grid16 = (value) => Math.round(value * 32768) / 32768;
@@ -20,17 +21,24 @@ export class NectarStage {
   configure(knobs) {
     if (this.knobs !== null && JSON.stringify(knobs) === JSON.stringify(this.knobs)) return;
     this.knobs = knobs;
-    this.left = nectarRoom(knobs, this.rate, false, this.origin);
-    this.right = nectarRoom(knobs, this.rate, true, this.origin);
+    this.left = nectarRun(knobs, this.rate, false, this.origin);   // { io, run }: no number passed or returned per sample (#2744)
+    this.right = nectarRun(knobs, this.rate, true, this.origin);
   }
 
   /** One block: `ins` has one or two channels (a mono source feeds both sides), `outs` two channels. */
   process(ins, outs, start, end) {
     const l = ins[0], r = ins[ins.length - 1], k = this.knobs, tank = k.shape === 'tank', dry = k.dry, wet = k.wet;
+    const left = this.left, right = this.right, ioL = left.io, ioR = right.io, two = outs.length > 1;
+    // the grid at both ends over the whole block (sample-grid.mjs): no number into or out of a call per sample (#2744)
+    const s = (this.scratch ??= new GridScratch()).of(end), inL = s.inL, inR = s.inR, outL = s.outL, outR = s.outR;
+    gridRound(l, inL, start, end); gridRound(r, inR, start, end);
     for (let i = start; i < end; i++) {
-      const a = grid16(l[i]), b = grid16(r[i]), intoL = tank ? (a + b) / 2 : a, intoR = tank ? intoL : b;
-      outs[0][i] = to16(a * dry + this.left(intoL) * wet);
-      if (outs.length > 1) outs[1][i] = to16(b * dry + this.right(intoR) * wet);
+      const a = inL[i], b = inR[i], intoL = tank ? (a + b) / 2 : a, intoR = tank ? intoL : b;
+      ioL[0] = intoL; left.run();
+      outL[i] = a * dry + ioL[1] * wet;
+      if (two) { ioR[0] = intoR; right.run(); outR[i] = b * dry + ioR[1] * wet; }
     }
+    to16Block(outL, outs[0], start, end);
+    if (two) to16Block(outR, outs[1], start, end);
   }
 }

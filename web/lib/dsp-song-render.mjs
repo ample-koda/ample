@@ -9,7 +9,10 @@ import { parseCc } from './cc-lanes.mjs';
 import { renderSampler2Channels, blockParameters } from './clientside-sampler-two.mjs';
 import { renderPianoNotes } from './piano-core.mjs';
 import { pianoWithGain } from './gain-curve.mjs';
+import { mathOf } from './sample-math.mjs';
+import { songVersionOf } from './statements.mjs';
 import { sequencePreviewPlan, renderSequenceChannels } from './clientside-sequencer.mjs';
+import { settingsOf } from './song-bend.mjs';
 import { renderBassFrames } from './bass-core.mjs';
 import { renderGuitarFrames } from './guitar-core.mjs';
 import { guitarJob, guitarSampleNotes } from './clientside-guitar.mjs';
@@ -103,7 +106,7 @@ export function renderSongPiano(song, specs = null, files = null, rate = 44100, 
   if (header < 0) throw new Error('the song has no piano block fx');
   const samplesPerBar = Math.floor(4 * 60 * rate * 1000 / Math.round(bpm * 1000));
   const params = blockParameters(lines, header);
-  const channel = pianoWithGain(renderPianoNotes(songNotes(song), rate, 1, bars, samplesPerBar), params, { samplesPerBar, rate, firstBar: 1 });
+  const channel = pianoWithGain(renderPianoNotes(songNotes(song), rate, 1, bars, samplesPerBar, mathOf(params, songVersionOf(lines))), params, { samplesPerBar, rate, firstBar: 1 });
   return { sampleRate: rate, channels: [channel] };
 }
 
@@ -116,7 +119,9 @@ export async function renderSongSequencer(song, specs = null, files = null, rate
   const samplesPerBar = Math.floor(4 * 60 * rate * 1000 / Math.round(bpm * 1000));
   const plan = sequencePreviewPlan(sequence, '', 1, bars);
   if (!plan) throw new Error('the browser cannot play this sequence');
-  const out = await renderSequenceChannels(plan, blockParameters(lines, header), rate, 1, bars, samplesPerBar, new AbortController().signal);
+  // the maths of the block (its math line, else the song version) bends its notes, as SampleMath.Of in Sequencer.cs
+  const math = mathOf(settingsOf(lines, header), songVersionOf(lines));
+  const out = await renderSequenceChannels(plan, blockParameters(lines, header), rate, 1, bars, samplesPerBar, new AbortController().signal, math);
   return out.mix;
 }
 

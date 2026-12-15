@@ -1,0 +1,25 @@
+composition "Client synth preview" { ample 3  tempo 96  master-seed 20261017 }
+
+# exact-songs (#2519): synth-a1.amplet of spec-tests/old-songs, moved to the current version by ample migrate, every math word set to exact (2). Frozen: never edit; a new reading gets a new file.
+
+midi-clip phrase {
+  chords C Am F G
+  bars 4
+}
+
+synth local_synth {
+  math exact
+  wave triangle
+  attack 20 ms
+  decay 180 ms
+  sustain 55
+  release 300 ms
+  gain -12 dB
+  from phrase.notes -> notes
+}
+
+master output {
+  tail off
+  limiter -1 dB
+  from local_synth.audio -> audio
+}

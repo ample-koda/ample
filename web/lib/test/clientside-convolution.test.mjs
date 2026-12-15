@@ -1,17 +1,18 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { convolutionWorkingSetBytes, mapConvolutionImpulse, processConvolutionBuffer } from '../clientside-convolution.mjs';
+import { PLATFORM } from '../sample-math.mjs';
 
 test('single-sample impulse preserves the input after 16-bit PCM conversion', () => {
   const input = new Float32Array(9000); input[0] = .5; input[4500] = -.25;
-  const output = processConvolutionBuffer([input], Float32Array.of(1), { mix: '100', predelay: '0', level: '0' }, 48000)[0];
+  const output = processConvolutionBuffer([input], Float32Array.of(1), { mix: '100', predelay: '0', level: '0' }, 48000, PLATFORM)[0];
   assert.ok(Math.abs(output[0] - .5) <= 1 / 32768);
   assert.ok(Math.abs(output[4500] + .25) <= 1 / 32768);
 });
 
 test('convolution applies predelay to the wet signal', () => {
   const input = new Float32Array(9000); input[0] = .5;
-  const output = processConvolutionBuffer([input], Float32Array.of(1), { mix: '100', predelay: '1', level: '0' }, 1000)[0];
+  const output = processConvolutionBuffer([input], Float32Array.of(1), { mix: '100', predelay: '1', level: '0' }, 1000, PLATFORM)[0];
   assert.equal(output[0], 0);
   assert.ok(Math.abs(output[1] - .5) <= 1 / 32768);
 });

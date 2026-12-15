@@ -94,9 +94,9 @@ export function avatarValues(state, seconds) {
     level,
     mouth: singing ? clamp((Number(state.mouth) || 0) * (0.4 + level), 0, 1) : 0,
     pitch: singing && state.pitch != null ? clamp((state.pitch - 36) / 60, 0, 1) : 0,
-    vibrato: singing ? Math.sin(seconds * 2 * Math.PI * 4) * (Number(state.vibrato) || 0) : 0,
+    vibrato: singing ? Math.sin(seconds * 2 * Math.PI * 4) * (Number(state.vibrato) || 0) : 0,   // sample-math-ok: the face of the cat, no sample
     blink: !singing && seconds % 4.2 < 0.16 ? 1 : 0,
-    beat: singing ? Math.sin(seconds * 2 * Math.PI * 1.6) : 0,
+    beat: singing ? Math.sin(seconds * 2 * Math.PI * 1.6) : 0,   // sample-math-ok: the face of the cat, no sample
   };
 }
 

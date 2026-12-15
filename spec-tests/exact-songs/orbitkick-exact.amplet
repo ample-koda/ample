@@ -1,0 +1,29 @@
+composition "Old song orbitkick a2" { ample 3  tempo 100  master-seed 2515 }
+
+# exact-songs (#2519): orbitkick-a2.amplet of spec-tests/old-songs, moved to the current version by ample migrate, every math word set to exact (3). Frozen: never edit; a new reading gets a new file.
+
+# orbitkick on a click track: kicks made from the peaks of a square click.
+
+midi-clip beat at 1 for 2 {
+  notes 1:0:0.25:60:127 1:2:0.25:60:127 2:0:0.25:60:127 2:2:0.25:60:127
+  bars 2
+}
+
+synth click at 1 for 2 {
+  math exact
+  wave square
+  gain -6 dB
+  from beat.notes -> notes
+}
+
+orbitkick thump {
+  math exact
+  drop 40 %
+  mix 70 %
+  from click.audio -> audio
+}
+
+master master {
+  tail off
+  from thump.audio -> audio
+}

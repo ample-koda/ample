@@ -2,6 +2,10 @@
 // spec-tests/voice-oscillators/cases.json (samples within 1e-9). @ample:voice-oscillators
 import { StableRng } from './stable-rng.mjs';
 import { ringGain } from './clientside-ringmod.mjs';
+import { requireMath } from './sample-math.mjs';
+
+// M, the last argument of every function here that makes a sample, a table or a frequency: the block's maths (sample-math.mjs, #2515), required (#2707);
+// a table made with it is kept per maths
 
 export const TABLE_SIZE = 2048;
 export const WAVES = ['sine', 'triangle', 'saw', 'saw-down', 'square', 'pulse', 'white', 'pink', 'brown', 'wavetable', 'sample'];
@@ -18,7 +22,8 @@ export const unit = (rng) => Number(rng.next() >> 11n) / 2 ** 53;
 export const LEVELS = 11;
 
 /** A radix-2 FFT in place on re and im (Float64Array); the inverse is scaled by 1/n (twin of Ample.Audio.Voice.Fft). */
-export function fft(re, im, inverse) {
+export function fft(re, im, inverse, M) {
+  requireMath(M);
   const n = re.length;
   for (let i = 1, j = 0; i < n; i++) {
     let bit = n >> 1;
@@ -29,7 +34,7 @@ export function fft(re, im, inverse) {
   for (let len = 2; len <= n; len <<= 1) {
     const half = len / 2;
     for (let k = 0; k < half; k++) {
-      const angle = 2 * Math.PI * k / len * (inverse ? 1 : -1), s = Math.sin(angle), c = Math.cos(angle);
+      const angle = 2 * Math.PI * k / len * (inverse ? 1 : -1), s = M.sin(angle), c = M.cos(angle);
       for (let i = 0; i < n; i += len) {
         const p = i + k, q = p + half, tr = re[q] * c - im[q] * s, ti = re[q] * s + im[q] * c;
         re[q] = re[p] - tr; im[q] = im[p] - ti; re[p] += tr; im[p] += ti;
@@ -40,14 +45,14 @@ export function fft(re, im, inverse) {
 }
 
 /** A band-limited wavetable from the harmonics of its frames [{ sine, cosine }] (twin of Wavetable.FromHarmonics): { frames, level(l, f) }. */
-export function wavetableFromHarmonics(spectra) {
+export function wavetableFromHarmonics(spectra, M) {
   const n = TABLE_SIZE, levels = Array.from({ length: LEVELS }, () => []);
   spectra.forEach(({ sine, cosine }, frame) => {
     let peak = 0;
     for (let l = LEVELS - 1; l >= 0; l--) {
       const cap = Math.min(1 << l, n / 2 - 1), re = new Float64Array(n), im = new Float64Array(n);
       for (let h = 1; h <= cap && h < sine.length; h++) { re[h] = cosine[h] * n / 2; im[h] = -sine[h] * n / 2; re[n - h] = re[h]; im[n - h] = -im[h]; }
-      fft(re, im, true);
+      fft(re, im, true, M);
       if (l === LEVELS - 1) for (let i = 0; i < n; i++) peak = Math.max(peak, Math.abs(re[i]));
       const scale = peak > 0 ? 1 / peak : 1;
       for (let i = 0; i < n; i++) re[i] *= scale;
@@ -58,7 +63,7 @@ export function wavetableFromHarmonics(spectra) {
 }
 
 /** A wavetable from the samples of a project WAV (twin of Wavetable.FromSamples): frames of 2048 samples, or one cycle of another length. */
-export function wavetableFromSamples(samples) {
+export function wavetableFromSamples(samples, M) {
   const n = TABLE_SIZE, frames = [];
   if (samples.length >= n && samples.length % n === 0) for (let at = 0; at < samples.length && frames.length < 256; at += n) frames.push(Float64Array.from(samples.slice(at, at + n)));
   else {
@@ -71,23 +76,25 @@ export function wavetableFromSamples(samples) {
   }
   return wavetableFromHarmonics(frames.map((frame) => {
     const re = Float64Array.from(frame), im = new Float64Array(n);
-    fft(re, im, false);
+    fft(re, im, false, M);
     const sine = new Float64Array(n / 2), cosine = new Float64Array(n / 2);
     for (let h = 1; h < n / 2; h++) { cosine[h] = re[h] * 2 / n; sine[h] = -im[h] * 2 / n; }
     return { sine, cosine };
-  }));
+  }), M);
 }
 
 const builtIns = new Map();
 /** A built-in table of AMPLE: basic (sine, triangle, saw, square) or pwm (twin of Wavetable.Named). */
-export function namedWavetable(name) {
-  if (builtIns.has(name)) return builtIns.get(name);
+export function namedWavetable(name, M) {
+  requireMath(M);
+  const key = `${name} ${M.exact ? 'exact' : 'platform'}`;
+  if (builtIns.has(key)) return builtIns.get(key);
   const n = TABLE_SIZE / 2;
   const of = (amplitude) => { const sine = new Float64Array(n), cosine = new Float64Array(n); for (let h = 1; h < n; h++) sine[h] = amplitude(h); return { sine, cosine }; };
   const spectra = name === 'pwm'
     ? Array.from({ length: 8 }, (_, k) => {
       const width = 0.5 - k * 0.45 / 7, sine = new Float64Array(n), cosine = new Float64Array(n);
-      for (let h = 1; h < n; h++) { const angle = 2 * Math.PI * h * width; sine[h] = 2 / (h * Math.PI) * (1 - Math.cos(angle)); cosine[h] = 2 / (h * Math.PI) * Math.sin(angle); }
+      for (let h = 1; h < n; h++) { const angle = 2 * Math.PI * h * width; sine[h] = 2 / (h * Math.PI) * (1 - M.cos(angle)); cosine[h] = 2 / (h * Math.PI) * M.sin(angle); }
       return { sine, cosine };
     })
     : [
@@ -96,8 +103,8 @@ export function namedWavetable(name) {
       of((h) => 2 / (Math.PI * h)),
       of((h) => (h % 2 === 1 ? 4 / (Math.PI * h) : 0)),
     ];
-  const table = wavetableFromHarmonics(spectra);
-  builtIns.set(name, table);
+  const table = wavetableFromHarmonics(spectra, M);
+  builtIns.set(key, table);
   return table;
 }
 
@@ -138,21 +145,27 @@ const polyBlamp = (t, dt) => {
 // the decimation filter of the high quality (twin of Oscillators.Decimation): a Blackman-windowed sinc of 127 taps cut at 90 % of half the output rate,
 // with a delay of 15 frames that the render makes up by running 15 frames further
 export const DECIMATION_PAD = 15;
-export const DECIMATION = (() => {
+const decimations = new Map();
+/** The taps of the decimation filter in a maths (made once per maths). */
+export function decimation(M) {
+  requireMath(M);
+  if (decimations.has(M)) return decimations.get(M);
   const middle = 4 * DECIMATION_PAD + 3, length = 2 * middle + 1, cut = 0.9 * 0.5 / 4, h = new Float64Array(length);
   let sum = 0;
   for (let n = 0; n < length; n++) {
-    const x = n - middle, sinc = x === 0 ? 2 * cut : Math.sin(2 * Math.PI * cut * x) / (Math.PI * x), t = 2 * Math.PI * n / (length - 1);
-    h[n] = sinc * (0.42 - 0.5 * Math.cos(t) + 0.08 * Math.cos(2 * t));
+    const x = n - middle, sinc = x === 0 ? 2 * cut : M.sin(2 * Math.PI * cut * x) / (Math.PI * x), t = 2 * Math.PI * n / (length - 1);
+    h[n] = sinc * (0.42 - 0.5 * M.cos(t) + 0.08 * M.cos(2 * t));
     sum += h[n];
   }
-  return h.map((v) => v / sum);
-})();
+  const taps = h.map((v) => v / sum);
+  decimations.set(M, taps);
+  return taps;
+}
 const read = (frame, phase) => { const at = phase * frame.length, i = Math.floor(at) % frame.length, frac = at - Math.floor(at); return frame[i] + (frame[(i + 1) % frame.length] - frame[i]) * frac; };
 
-export function wave(o, phase, dt, table, bandLimit, pulseWidth, tablePosition) {
+export function wave(o, phase, dt, table, bandLimit, pulseWidth, tablePosition, M) {
   switch (o.wave) {
-    case 'sine': return Math.sin(2 * Math.PI * phase);
+    case 'sine': return M.sin(2 * Math.PI * phase);
     case 'triangle': {
       const v = phase < 0.5 ? 4 * phase - 1 : 3 - 4 * phase, half = phase + 0.5;
       return bandLimit ? v + 4 * dt * (polyBlamp(phase, dt) - polyBlamp(half - Math.floor(half), dt)) : v;
@@ -197,17 +210,18 @@ export function nectarShape(type, phase, dt, points, first = false) {
 }
 
 /** The frequency of an oscillator for a pitch and a unison offset in semitones (twin of Oscillators.Frequency). */
-export function frequency(o, pitch, offset = 0) {
+export function frequency(o, pitch, offset, M) {
+  requireMath(M);
   o = { ...DEFAULT_OSCILLATOR, ...o };
-  return frequencyOf(o, o.semitones, o.cents, pitch, offset);
+  return frequencyOf(o, o.semitones, o.cents, pitch, offset ?? 0, M);
 }
 
 // frequency of an oscillator merged with the defaults, with its semitones and cents given (a lane of the matrix moves them)
-function frequencyOf(o, semitones, cents, pitch, offset) {
-  if (o.fixedHz > 0) return o.fixedHz * o.ratio * 2 ** (offset / 12);
+function frequencyOf(o, semitones, cents, pitch, offset, M) {
+  if (o.fixedHz > 0) return o.fixedHz * o.ratio * M.exp2(offset / 12);
   const tracked = 60 + (pitch - 60) * clamp(o.keyTracking, 0, 100) / 100;
   const semis = tracked + 12 * o.octave + semitones + cents / 100 + offset;
-  return 440 * 2 ** ((semis - 69) / 12) * o.ratio;
+  return 440 * M.exp2((semis - 69) / 12) * o.ratio;
 }
 
 /**
@@ -219,14 +233,16 @@ function frequencyOf(o, semitones, cents, pitch, offset) {
 /** How many frames of a recording ({ frames, rate }) one frame at the given rate moves on: exactly 1 at the same rate or without a rate (twin of SampleRecording.Speed, #1839). */
 export const sampleSpeed = (file, rate) => (!file || !(file.rate > 0) || file.rate === rate ? 1 : file.rate / rate);
 
-export function renderOscillators(oscillators, pitch, frames, rate, seed, startFrame = 0, tables = null, samples = null, lanes = null, groups = null) {
+export function renderOscillators(oscillators, pitch, frames, rate, seed, startFrame, tables, samples, lanes, groups, M) {
+  requireMath(M);
+  const DECIMATION = decimation(M);
   const left = new Float64Array(frames), right = new Float64Array(frames), mono = [], wraps = [];
   const left2 = groups ? new Float64Array(frames) : null, right2 = groups ? new Float64Array(frames) : null;
   oscillators.forEach((spec, i) => {
     const o = { ...DEFAULT_OSCILLATOR, ...spec }, u = { ...DEFAULT_UNISON, ...(o.unison || {}) };
     if (o.syncTo >= i || o.ringWith >= i || o.amWith >= i) throw new Error(`Oscillator ${i + 1} can only use an earlier oscillator for sync, ring or AM.`);
     const offsets = unisonOffsets(u.voices, u.curve), voices = offsets.length, factor = o.quality === 'high' ? 4 : 1, bandLimit = o.quality !== 'draft';
-    const table = o.wave === 'wavetable' ? (tables?.[o.table] ?? namedWavetable(o.table)) : null;
+    const table = o.wave === 'wavetable' ? (tables?.[o.table] ?? namedWavetable(o.table, M)) : null;
     const l = new Float64Array(frames), r = new Float64Array(frames), centre = new Float64Array(frames), wrap = new Uint8Array(frames), norm = 1 / Math.sqrt(voices);
     const lane = (name) => lanes?.[name]?.[i] ?? null;
     const laneSemis = lane('pitch'), laneCents = lane('fine'), laneDetune = lane('detune'), lanePitchSpread = lane('pitchSpread'), lanePan = lane('pan');
@@ -235,11 +251,11 @@ export function renderOscillators(oscillators, pitch, frames, rate, seed, startF
     for (let v = 0; v < voices; v++) {
       const x = offsets[v], offset = x * u.detune / 100 + x * u.pitchSpread * 12;
       const place = clamp(o.pan / 100 + x * u.spread / 100, -1, 1), side = v === Math.trunc(voices / 2) || voices === 1 ? 1 : clamp(u.blend, 0, 100) / 100;
-      const gl = Math.cos((place + 1) * Math.PI / 4) * Math.sqrt(2), gr = Math.sin((place + 1) * Math.PI / 4) * Math.sqrt(2);
+      const gl = M.cos((place + 1) * Math.PI / 4) * Math.sqrt(2), gr = M.sin((place + 1) * Math.PI / 4) * Math.sqrt(2);
       const rng = new StableRng(BigInt.asUintN(64, BigInt(seed) ^ ((BigInt(i + 1) * 0x9E3779B97F4A7C15n) & MASK) ^ ((BigInt(v + 1) * 0xC2B2AE3D27D4EB4Fn) & MASK)));
       let phase = o.phase / 360;
       if (o.phaseMode === 'random' || (voices > 1 && u.phase === 'random' && v !== Math.trunc(voices / 2))) phase = unit(rng);
-      if (o.phaseMode === 'free') phase += startFrame * frequency(o, pitch(0), offset) / rate;
+      if (o.phaseMode === 'free') phase += (startFrame ?? 0) * frequency(o, pitch(0), offset, M) / rate;
       phase -= Math.floor(phase);
       // the right channel's own phase (right-phase, right-random) and pitch (right-detune): a second phase that runs beside the first
       const split = o.rightPhase !== 0 || o.rightDetune !== 0 || o.rightRandom > 0;
@@ -249,7 +265,7 @@ export function renderOscillators(oscillators, pitch, frames, rate, seed, startF
         phaseR += unit(rightRng) * clamp(o.rightRandom, 0, 100) / 100;
       }
       phaseR -= Math.floor(phaseR);
-      const rightRatio = o.rightDetune === 0 ? 1 : 2 ** (o.rightDetune / 1200), nectar = o.quality === 'nectar' && (o.wave === 'saw' || o.wave === 'square' || o.wave === 'triangle');
+      const rightRatio = o.rightDetune === 0 ? 1 : M.exp2(o.rightDetune / 1200), nectar = o.quality === 'nectar' && (o.wave === 'saw' || o.wave === 'square' || o.wave === 'triangle');
       let p0 = 0, p1 = 0, p2 = 0, p3 = 0, p4 = 0, p5 = 0, p6 = 0, brown = 0, samplePos = 0;
       const pad = factor > 1 ? DECIMATION_PAD : 0, history = factor > 1 ? new Float64Array(DECIMATION.length) : null;
       const historyR = split && factor > 1 ? new Float64Array(DECIMATION.length) : null;
@@ -264,7 +280,7 @@ export function renderOscillators(oscillators, pitch, frames, rate, seed, startF
         if (laneSemis || laneCents || pNow !== lastPitch || frameOffset !== lastOffset) {
           lastPitch = pNow;
           lastOffset = frameOffset;
-          lastHz = frequencyOf(o, laneSemis?.[at0] ?? o.semitones, laneCents?.[at0] ?? o.cents, pNow, frameOffset);
+          lastHz = frequencyOf(o, laneSemis?.[at0] ?? o.semitones, laneCents?.[at0] ?? o.cents, pNow, frameOffset, M);
         }
         const hz = lastHz;
         const dt = hz / rate / factor;
@@ -285,14 +301,14 @@ export function renderOscillators(oscillators, pitch, frames, rate, seed, startF
           else if (sampled) {
             const file = samples?.[i] ?? null, data = file?.frames ?? null, at = Math.floor(samplePos);
             s = !data || at + 1 >= data.length ? 0 : data[at] + (data[at + 1] - data[at]) * (samplePos - at);
-            samplePos += hz / (440 * 2 ** ((o.rootNote - 69) / 12) * factor) * sampleSpeed(file, rate);
+            samplePos += hz / (440 * M.exp2((o.rootNote - 69) / 12) * factor) * sampleSpeed(file, rate);
           } else {
             const shifted = phase + phaseShift;
             const here = phaseShift === 0 ? phase : shifted - Math.floor(shifted);
-            s = nectar ? nectarShape(o.wave, here, dt, points, f === 0 && o.phase === 0) : wave(o, here, dt, table, bandLimit, widthNow, positionNow);
+            s = nectar ? nectarShape(o.wave, here, dt, points, f === 0 && o.phase === 0) : wave(o, here, dt, table, bandLimit, widthNow, positionNow, M);
             if (split) {
               const shiftedR = phaseR + phaseShift, hereR = shiftedR - Math.floor(shiftedR), dtR = dt * rightRatio;
-              sR = nectar ? nectarShape(o.wave, hereR, dtR, points, f === 0 && o.rightPhase === 0 && o.phase === 0) : wave(o, hereR, dtR, table, bandLimit, widthNow, positionNow);
+              sR = nectar ? nectarShape(o.wave, hereR, dtR, points, f === 0 && o.rightPhase === 0 && o.phase === 0) : wave(o, hereR, dtR, table, bandLimit, widthNow, positionNow, M);
             }
           }
           if (copiesLeft) sR = s;
@@ -312,18 +328,18 @@ export function renderOscillators(oscillators, pitch, frames, rate, seed, startF
         let gainL = gl, gainR = gr;
         if (placeMoves) {
           const placeNow = clamp((lanePan?.[outAt] ?? o.pan) / 100 + x * (laneSpread?.[outAt] ?? u.spread) / 100, -1, 1);
-          gainL = Math.cos((placeNow + 1) * Math.PI / 4) * Math.sqrt(2);
-          gainR = Math.sin((placeNow + 1) * Math.PI / 4) * Math.sqrt(2);
+          gainL = M.cos((placeNow + 1) * Math.PI / 4) * Math.sqrt(2);
+          gainR = M.sin((placeNow + 1) * Math.PI / 4) * Math.sqrt(2);
         }
         l[outAt] += value * norm * sideNow * gainL;
         r[outAt] += valueR * norm * sideNow * gainR;
         if (centreVoice) centre[outAt] += value;
       }
     }
-    const level = 10 ** (o.levelDb / 20) * (o.invert ? -1 : 1);
+    const level = M.exp10(o.levelDb / 20) * (o.invert ? -1 : 1);
     const laneLevel = lane('levelDb'), laneRing = lane('ring'), laneAm = lane('am');
     for (let f = 0; f < frames; f++) {
-      let gain = laneLevel ? 10 ** (laneLevel[f] / 20) * (o.invert ? -1 : 1) : level;
+      let gain = laneLevel ? M.exp10(laneLevel[f] / 20) * (o.invert ? -1 : 1) : level;
       if (o.ringWith >= 0) gain *= ringGain(mono[o.ringWith][f], clamp(laneRing?.[f] ?? o.ringMix, 0, 100) / 100);
       if (o.amWith >= 0 && o.amMode === 'bipolar') gain *= 1 + clamp(laneAm?.[f] ?? o.amDepth, 0, 100) / 100 * mono[o.amWith][f] * (oscillators[o.amWith].invert ? -1 : 1);
       else if (o.amWith >= 0) gain *= ringGain((mono[o.amWith][f] + 1) / 2, clamp(laneAm?.[f] ?? o.amDepth, 0, 100) / 100);

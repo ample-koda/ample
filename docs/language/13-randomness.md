@@ -31,7 +31,7 @@ Rules that follow:
 | the purpose (`humanize.timing`, `thin`, `random`...) | the order in which things are worked out |
 | the address (round, or note identity, or bar) | other random calls, other notes |
 
-So: **renaming a block, moving it, or adding a random call elsewhere never changes the music.** Renaming or re-labelling a stable name does (that is the point of a name), and the editor warns when a name is used only once and looks like a typo of another.
+So: for the note language (helpers and note expressions), **renaming a block, moving it, or adding a random call elsewhere never changes the music.** A renderer block (drums humanize, synths and the like) takes its seed from the block's name unless the block sets `seed`, so renaming such a block can change its sound; set `seed` to keep it. Renaming or re-labelling a stable name does (that is the point of a name), and the editor warns when a name is used only once and looks like a typo of another.
 
 Per-note identity is `start:pitch:duplicate` in the notes the operator receives (clip-relative micro-beats). Adding or removing *other* notes does not move a note's draw; moving the note itself does, because it is a different note.
 

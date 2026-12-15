@@ -10,6 +10,7 @@ namespace Ample.Serendipity.Tests;
 /// window, the waves of a build only reload the board when a take is new, and the queue of the background builds parses the song once per text and
 /// never while it holds the lock the UI thread reads the states under.
 /// </summary>
+[Collection(MeasuredAlone.Name)]
 public sealed class UiLagTests : IAsyncLifetime
 {
     private readonly string folder = Path.Combine(Path.GetTempPath(), "ample-uilag-" + Guid.NewGuid().ToString("N"));

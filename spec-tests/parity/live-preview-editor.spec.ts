@@ -34,6 +34,9 @@ async function openSource(page: Page) {
 }
 
 async function caretIn(page: Page, needle: string, plus = 2) {
+  // the source view shows its buttons before the song is in the editor: the caret goes in once the text is there (#2796, the race behind "Selection points
+  // outside of document": an offset of -1 + plus in an empty editor)
+  await expect.poll(() => page.locator('#se-ta').evaluate((ta: HTMLTextAreaElement, n) => ta.value.includes(n as string), needle), { timeout: 10000 }).toBe(true);
   await page.locator('#se-ta').evaluate((ta: HTMLTextAreaElement, [n, p]) => {
     const i = ta.value.indexOf(n as string) + (p as number);
     ta.focus();

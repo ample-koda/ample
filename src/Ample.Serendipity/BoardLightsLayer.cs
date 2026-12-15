@@ -450,10 +450,10 @@ public sealed class BoardLightsLayer : FrameworkElement
                     return Flicker[(int)(t / (beat * 2) % 1 * 8) % 8];
 
                 case "squash":
-                {
-                    double p = t / beat % 1;
-                    return p < 0.3 ? Lerp(1, 0.4, p / 0.3) : Lerp(0.4, 1, (p - 0.3) / 0.7);
-                }
+                    {
+                        double p = t / beat % 1;
+                        return p < 0.3 ? Lerp(1, 0.4, p / 0.3) : Lerp(0.4, 1, (p - 0.3) / 0.7);
+                    }
 
                 default: return Breathe(4);
             }

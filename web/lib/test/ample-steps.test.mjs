@@ -51,7 +51,7 @@ test('the live chain reads every block of an ample 1 song through the steps', ()
   assert.equal(playedParams(node('cut', { enabled: '"off"' }), {}, 1).enabled, 'on');   // quoted
   assert.equal(playedParams(node('map', { enabled: 'off' }), {}, 1).enabled, 'on');   // not read by 0.1.32
   assert.deepEqual(playedParams(node('compressor', { ratio: '40' }), {}, 2), { ratio: '40' });   // ample 2: as written
-  assert.deepEqual(playedParams(node('sampler', {}, true), {}, 1), {});   // sections: newer than 0.1.32
+  assert.deepEqual(playedParams(node('sampler', {}, true), {}, 1), { math: 'ample-legacy-v0.2.2' });   // sections: newer than 0.1.32; read as ample 2, it keeps the maths of 2 (#2515)
   assert.deepEqual(playedParams(undefined, { gain: '1' }, 1), { gain: '1' });
 });
 

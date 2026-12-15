@@ -36,6 +36,7 @@ public sealed class NodeRunTests : IDisposable
         Stopwatch clock = Stopwatch.StartNew();
         TimeoutException ex = Assert.Throws<TimeoutException>(() => NodeRun.Output(file, TimeSpan.FromSeconds(2)));
         Assert.Contains("did not finish", ex.Message, StringComparison.Ordinal);
+        // test-pattern-ok: a liveness bound: a 2 s limit on an endless script; 20 s only shows the script was stopped
         Assert.True(clock.Elapsed < TimeSpan.FromSeconds(20), "the limit was not kept: " + clock.Elapsed);
     }
 

@@ -1,5 +1,6 @@
 // The rewind block in the browser, the same arithmetic as src/Ample.Audio/Engine/ExtraRewind.cs (S09): the music stops, only a scratch is heard, the music goes on from an earlier
 // (or later) place of the same sound. Times are those of the block. Pure, no DOM. @ample:rewind
+import { mathOf } from './sample-math.mjs';
 
 const clamp = (value, low, high) => Math.min(high, Math.max(low, value));
 const read = (text, fallback) => { const n = Number.parseFloat(String(text ?? '').trim()); return Number.isFinite(n) ? n : fallback; };
@@ -41,16 +42,16 @@ export function keptEvent(event) {
 }
 
 // how far the record has turned after u (0..1) of a start-up of n samples; the motor gets going fast and then settles, the straight one rises evenly
-const up = (u, n, motor) => n * (motor ? (u + (Math.exp(-5 * u) - 1) / 5) / (1 - Math.exp(-5)) : u * u / 2);
+const up = (u, n, motor, m) => n * (motor ? (u + (m.exp(-5 * u) - 1) / 5) / (1 - m.exp(-5)) : u * u / 2);
 // and for a brake: the motor slows down roughly quadratically
-const down = (u, n, motor) => n * (motor ? (1 - (1 - u) ** 3) / 3 : u - u * u / 2);
+const down = (u, n, motor, m) => n * (motor ? (1 - m.pow(1 - u, 3)) / 3 : u - u * u / 2);
 
 /** Rewinds one channel. `fx` is the channel of a real scratch sample or null. Returns { out, region } (region: the scratches alone). */
 export function rewindChannel(src, fx, events, params, rate, signal) {
   const length = src.length, mix = new Float64Array(length), region = new Float64Array(length);
   const sound = params.sound || 'auto', fadeMs = clamp(read(params.fade, 5), 0, 50), hardness = clamp(read(params.hardness, 100), 0, 100), blend = clamp(read(params.blend, 120), 0, 500);
   const smearLength = Math.trunc(clamp(read(params.smear, 0), 0, 2000) * rate / 1000), brakeLength = Math.trunc(clamp(read(params.brake, 0), 0, 2000) * rate / 1000);
-  const motor = params.curve !== 'linear', loop = params.end === 'loop', fade = Math.trunc(fadeMs * rate / 1000);
+  const motor = params.curve !== 'linear', loop = params.end === 'loop', fade = Math.trunc(fadeMs * rate / 1000), m = mathOf(params);   // the block's maths (#2515)
   const half = Math.trunc(blend * (100 - hardness) / 100 * rate / 1000 / 2), overlap = half * 2, fadeLength = overlap > 0 ? overlap : fade;
   const readAt = (position) => {
     if (position < 0) position = 0;
@@ -61,14 +62,14 @@ export function rewindChannel(src, fx, events, params, rate, signal) {
     const index = Math.trunc(position), fraction = position - index;
     return src[index] * (1 - fraction) + src[Math.min(length - 1, index + 1)] * fraction;
   };
-  const advance = (i, upLength) => (i < upLength ? up(i / upLength, upLength, motor) : (upLength > 0 ? up(1, upLength, motor) : 0) + (i - upLength));
+  const advance = (i, upLength) => (i < upLength ? up(i / upLength, upLength, motor, m) : (upLength > 0 ? up(1, upLength, motor, m) : 0) + (i - upLength));
   const music = (start, count, from, upLength, brake, fadeIn, fadeOut) => {
     count = Math.min(count, length - start);
     for (let i = 0; i < count; i++) {
       if ((i & 0xFFFF) === 0) signal?.throwIfAborted();
       let moved = advance(i, upLength);
       const brakeStart = count - brake;
-      if (brake > 0 && i >= brakeStart) moved = advance(brakeStart, upLength) + down((i - brakeStart) / brake, brake, motor);
+      if (brake > 0 && i >= brakeStart) moved = advance(brakeStart, upLength) + down((i - brakeStart) / brake, brake, motor, m);
       const gain = (fadeIn > 0 && i < fadeIn ? i / fadeIn : 1) * (fadeOut > 0 && count - 1 - i < fadeOut ? (count - 1 - i) / fadeOut : 1);
       mix[start + i] += readAt(from + moved) * gain;
     }

@@ -81,6 +81,11 @@ public sealed partial class FuseChainHost
                     {
                         Log("warning", $"Pulse {options.Mode.ToString().ToLowerInvariant()}: {floats}; the live tree plays.", null);
                     }
+                    else if (PulseSession.MeasuredRefusal(parsed) is { } measured)
+                    {
+                        // normalize and denoise need their whole input: the live tree plays them from their take, as Build does
+                        Log("warning", $"Pulse {options.Mode.ToString().ToLowerInvariant()}: {measured}; the live tree plays.", null);
+                    }
                     else
                     {
                         long asked = version;

@@ -1,0 +1,15 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!--
+    The maths whose bits are the same on every machine (#2717): DeterministicMath (correctly rounded) and EngineMath (fast, a few ulp). No project or
+    package references, so the audio engine no longer depends on the speech layer for its maths. The types keep their namespaces (Ample.Speech,
+    Ample.Audio.Engine) so no caller changes; there is deliberately no namespace Ample.Math, which would hide System.Math inside every Ample.* namespace.
+  -->
+  <ItemGroup>
+    <InternalsVisibleTo Include="Ample.Audio" />
+    <InternalsVisibleTo Include="Ample.Speech" />
+    <InternalsVisibleTo Include="Ample.Math.Tests" />
+    <InternalsVisibleTo Include="Ample.Audio.Tests" />
+    <InternalsVisibleTo Include="Ample.Core.Tests" />
+    <InternalsVisibleTo Include="Ample.Engine.Tests" />
+  </ItemGroup>
+</Project>

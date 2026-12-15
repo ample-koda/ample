@@ -79,7 +79,11 @@ test('text outside a block is not mistaken for a parameter', { skip: !textmate &
 
 test('every block type of the spec is recognised at the start of a line', { skip: !textmate && 'vscode-textmate is not installed' }, async () => {
   const spec = path.join(here, '..', '..', '..', 'spec', 'templates');
-  for (const f of fs.readdirSync(spec).filter((x) => x.endsWith('.json'))) {
+  // a template the tree does not ship ('!' line of release-paths.txt) is left out of the grammar on purpose (tools/gen-editor-assets.mjs), so it is left out here
+  const paths = path.join(here, '..', '..', '..', 'release-paths.txt');
+  const lines = fs.existsSync(paths) ? fs.readFileSync(paths, 'utf8').split(/\r?\n/).map((l) => l.trim()) : [];
+  const notShipped = new Set(lines.filter((l) => l.startsWith('!spec/templates/')).map((l) => l.slice('!spec/templates/'.length)));
+  for (const f of fs.readdirSync(spec).filter((x) => x.endsWith('.json') && !notShipped.has(x))) {
     const id = JSON.parse(fs.readFileSync(path.join(spec, f), 'utf8')).id;
     const t = await tokenize([`${id} name stable@1.0 {`, '}']);
     assert.ok(has(t[0], id, 'entity.name.type.block'), id);

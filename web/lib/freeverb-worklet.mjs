@@ -34,7 +34,9 @@ class FreeverbProcessor extends AudioWorkletProcessor {
     if (this.suspended) return true;
     const input = inputs[0] || [], out = outputs[0], left = input[0], right = input[1] || input[0];
     for (let i = 0; i < out[0].length; i++) {
-      const [l, r] = this.model.next(left ? left[i] : 0, right ? right[i] : 0, this.frozen);
+      const model = this.model, inputs = model.inputs;   // run() with the frame in inputs: no number passed or array made per frame (#2744)
+      inputs[0] = left ? left[i] : 0; inputs[1] = right ? right[i] : 0;
+      const frame = model.run(this.frozen), l = frame[0], r = frame[1];
       out[0][i] = Math.max(-1, Math.min(1, l));
       if (out[1]) out[1][i] = Math.max(-1, Math.min(1, r));
     }

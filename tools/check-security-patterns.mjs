@@ -96,6 +96,13 @@ export const RULES = [
     use: 'EngineFiles.Resolve(folder, path) (resolves, stays inside, no link out)',
   },
   {
+    id: 'asset-path-combined',
+    // the file of a library asset joined onto its linked folder: a link in the folder leads anywhere (finding 127)
+    pattern: /Path\.Combine\([^;]*\.RelPath\s*\)/,
+    only: /(^|\/)src\//,
+    use: 'Library.FileInMount(mount, relPath) (the physical path, inside the linked folder)',
+  },
+  {
     id: 'private-folder-text-copy',
     // a copy of the private-folder rule on the text drifts (backslashes, '.ample.', AMPLE~1 got through; finding 119)
     pattern: /\.Any\(\s*\w+\s*=>[^;]*\.Equals\("\.ample"/,

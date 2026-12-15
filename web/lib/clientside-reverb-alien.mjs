@@ -23,6 +23,10 @@ export class AlienSpaceshipModel {
 
   /** One frame in (full scale 1.0), [left, right] out (the same array each time). */
   next(left, right) { return this.plugin.frame(left, right); }
+
+  /** next() with the frame in this.inputs (the worklet: no number passed per frame, #2744); [left, right] out, the same array each time. */
+  run() { return this.plugin.step(); }
+  get inputs() { return this.plugin.inputs; }
 }
 
 /** A whole take, as AlienSpaceshipCore.Process: the 16-bit grid in, the model's doubles out (full scale 1.0). */

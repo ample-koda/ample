@@ -1,6 +1,7 @@
 // The compressor 1.x with the options mode nectar, reduction db and knee in the browser (twin of Effects.CompressLaw): a one-pole follower of the peak,
 // the reduction in amplitude or in dB with a soft knee. Mode nectar is the measured law of nectarGains (twin of CompressorNectar). Deterministic. @ample:compressor-law
 import { pause } from './yield-slice.mjs';
+import { exp, exp10, log } from './engine-math.mjs';   // EngineMath of the build in every song version (no math word)
 import { serverDb } from './server-int.mjs';
 import { compressorCurve } from './clientside-compressor-two.mjs';
 import { roundHalfEven } from './effect-sections.mjs';
@@ -22,7 +23,7 @@ export function kneeRises(kneeCurve) {
 }
 
 /** The step of a one-pole follower with a time constant in ms (twin of AudioEffects.FollowCoefficient). */
-export const followCoefficient = (ms, rate) => 1 - Math.exp(-1000 / (ms * rate));
+export const followCoefficient = (ms, rate) => 1 - exp(-1000 / (ms * rate));
 
 /**
  * The reduction in dB for a level over the threshold, a ratio and a soft knee: the compressor 2.0 curve (twin of AudioEffects.ReductionDb).
@@ -74,13 +75,13 @@ export async function compressorLawAudio(audio, params, keyAudio, signal, limits
   const thresholdDb = hundredth(params.threshold, -1800, -6000, 0) / 100;
   const ratio = hundredth(params.ratio, 400, 100, 2000) / 100;
   const attackMs = hundredth(params.attack, 1000, 100, 50000) / 100, releaseMs = hundredth(params.release, 12000, 500, 200000) / 100;
-  const makeup = 10 ** (hundredth(params.makeup, 0, 0, 1200) / 2000);
+  const makeup = exp10(hundredth(params.makeup, 0, 0, 1200) / 2000);
   // curves on ratio, attack and release (ms) and makeup (dB): per sample, in the hundredths and clamps of the plain compressor (twin of Effects.CompressLaw)
   const at = (curve, i, lo, hi) => clamp(Math.round(curve[Math.min(i, curve.length - 1)] * 100), lo, hi);
   const ratioAt = curves?.ratio ? (i) => at(curves.ratio, i, 100, 2000) / 100 : () => ratio;
   const attackAt = curves?.attack ? (i) => at(curves.attack, i, 100, 50000) / 100 : () => attackMs;
   const releaseAt = curves?.release ? (i) => at(curves.release, i, 500, 200000) / 100 : () => releaseMs;
-  const makeupAt = curves?.makeup ? (i) => 10 ** (at(curves.makeup, i, 0, 1200) / 2000) : () => makeup;
+  const makeupAt = curves?.makeup ? (i) => exp10(at(curves.makeup, i, 0, 1200) / 2000) : () => makeup;
   const output = channels.map(() => new Float32Array(length));
   if (nectar) {
     // the law of kit 38 (nectarGains); the knee is 5.5 dB unless the block writes one
@@ -90,7 +91,7 @@ export async function compressorLawAudio(audio, params, keyAudio, signal, limits
     const detect = key
       ? [(i) => key[i]]
       : channels.map((channel) => (i) => whole(channel[i]));
-    const limitDb = (i) => 20 * Math.log(Math.max(1, limits[i]) / 32768) / Math.log(10);
+    const limitDb = (i) => 20 * log(Math.max(1, limits[i]) / 32768) / log(10);
     const kneeDb = kneeCurve ? kneeAt : word(params.knee) === '' ? NECTAR.kneeDb : knee;
     const gains = nectarGains(detect, length, limits ? limitDb : () => thresholdDb, ratioAt, attackAt, releaseAt, kneeDb, rate);
     for (let i = 0; i < length; i++) {
@@ -118,13 +119,13 @@ export async function compressorLawAudio(audio, params, keyAudio, signal, limits
     }
     follow += (level - follow) * (level > follow ? up : down);
     let gain = 1;
-    const limitDb = limits ? 20 * Math.log(Math.max(1, limits[i]) / 32768) / Math.log(10) : thresholdDb;
+    const limitDb = limits ? 20 * log(Math.max(1, limits[i]) / 32768) / log(10) : thresholdDb;
     if (follow > 1e-12) {
-      const levelDb = 20 * Math.log(follow) / Math.log(10);
+      const levelDb = 20 * log(follow) / log(10);
       const ratioNow = ratioAt(i);
-      if (db) gain = 10 ** (-reductionDb(levelDb - limitDb, ratioNow, kneeAt(i)) / 20);
+      if (db) gain = exp10(-reductionDb(levelDb - limitDb, ratioNow, kneeAt(i)) / 20);
       else if (levelDb > limitDb) {
-        const env = follow, limit = 10 ** (limitDb / 20);
+        const env = follow, limit = exp10(limitDb / 20);
         gain = (limit + (env - limit) / ratioNow) / env;
       }
     }

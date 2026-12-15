@@ -177,7 +177,9 @@ public static partial class EffectPanels
             WrapPanel bar = new() { Margin = new Thickness(6, 4, 6, 0) };
             Button playButton = new()
             {
-                Content = "▶ Play the block", Padding = new Thickness(6, 1, 6, 1), Margin = new Thickness(0, 0, 6, 0),
+                Content = "▶ Play the block",
+                Padding = new Thickness(6, 1, 6, 1),
+                Margin = new Thickness(0, 0, 6, 0),
                 ToolTip = "Play the block alone; again: stop",
             };
             AutomationProperties.SetName(playButton, "Play the block");
@@ -252,7 +254,11 @@ public static partial class EffectPanels
 
     private static TextBlock Note(string text) => new()
     {
-        Text = text, Foreground = EffectPlot.Paint(0x9D, 0x9D, 0x9D), TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 2, 0, 0), FontSize = 11,
+        Text = text,
+        Foreground = EffectPlot.Paint(0x9D, 0x9D, 0x9D),
+        TextWrapping = TextWrapping.Wrap,
+        Margin = new Thickness(0, 2, 0, 0),
+        FontSize = 11,
     };
 
     private static double Default(EffectPanelContext c, string name, double fallback) =>

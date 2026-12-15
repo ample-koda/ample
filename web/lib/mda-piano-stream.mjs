@@ -33,9 +33,9 @@ export class MdaPianoStream {
   allOff() { for (const pitch of [...this.held]) this.noteOff(pitch); }
 
   /** The next `frames` samples into `outL` and `outR` (-1..1, each the take's 16-bit value / 32768). */
-  render(outL, outR, frames) {
+  render(outL, outR, frames, at = 0) {   // at: the first index of outL and outR written (the worklet's place in its block, no subarray, #2744)
     const e = this.engine, lr = this.lr;
-    for (let f = 0; f < frames; f++) {
+    for (let f = at; f < at + frames; f++) {
       if (e.position >= this.length) { outL[f] = 0; outR[f] = 0; continue; }
       e.next(lr);
       outL[f] = toSample(lr[0], this.gain) / 32768;

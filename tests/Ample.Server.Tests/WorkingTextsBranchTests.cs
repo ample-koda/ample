@@ -29,7 +29,7 @@ public sealed class WorkingTextsBranchTests
 
             (string opened, _, _, _) = session.Texts.Get("a.txt");
             Assert.Equal("branch A", opened);
-            session.Texts.Set("b.txt", "my draft");
+            session.Texts.Set("b.txt", "my draft", session.Texts.Get("b.txt").Version);
 
             // the working files change to another line
             await File.WriteAllTextAsync(Path.Combine(folder, "a.txt"), "branch B");
@@ -77,13 +77,13 @@ public sealed class WorkingTextsBranchTests
 
             // a draft in another place than the change on disk: both survive
             session.Texts.Get("b.txt");
-            session.Texts.Set("b.txt", "ONE\ntwo\nthree\n");
+            session.Texts.Set("b.txt", "ONE\ntwo\nthree\n", session.Texts.Get("b.txt").Version);
             await File.WriteAllTextAsync(Path.Combine(folder, "b.txt"), "one\ntwo\nthree\nTHREE\n");
             await session.Texts.SaveAsync("b.txt", CancellationToken.None);
             Assert.Equal("ONE\ntwo\nthree\nTHREE\n", await File.ReadAllTextAsync(Path.Combine(folder, "b.txt")));
 
             // a draft in the same place: refused, the file on disk is untouched
-            session.Texts.Set("b.txt", "mine\ntwo\nthree\nTHREE\n");
+            session.Texts.Set("b.txt", "mine\ntwo\nthree\nTHREE\n", session.Texts.Get("b.txt").Version);
             await File.WriteAllTextAsync(Path.Combine(folder, "b.txt"), "theirs\ntwo\nthree\nTHREE\n");
             await Assert.ThrowsAsync<AmpleException>(() => session.Texts.SaveAsync("b.txt", CancellationToken.None));
             Assert.Equal("theirs\ntwo\nthree\nTHREE\n", await File.ReadAllTextAsync(Path.Combine(folder, "b.txt")));

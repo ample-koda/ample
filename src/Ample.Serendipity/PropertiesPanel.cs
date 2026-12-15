@@ -790,7 +790,7 @@ public sealed partial class PropertiesPanel : UserControl
     }
 
     // the ratio of a compressor with a curve section sits in that section's group
-    private bool RatioWithCurve(TemplateParameterSpec p) => p.Name == "ratio" && template?.Id == "compressor" 
+    private bool RatioWithCurve(TemplateParameterSpec p) => p.Name == "ratio" && template?.Id == "compressor"
         && (SectionsOverride ?? owner?.Parsed?.Blocks.FirstOrDefault(b => b.Name == block)) is { Sections.Count: > 0 };
 
     // the settings of a compressor with sections for its panel (the transfer curve), or null: no sections, another block, or sections the reader refuses

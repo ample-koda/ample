@@ -23,6 +23,7 @@ test('an expensive synth 2.0 patch falls back before a file is loaded or a note 
   await assert.rejects(previewSynth2({ ...synthArgs(pad, chords(64), 1, 64), load: async () => { loads++; return new Uint8Array(); },
     costLimit: PREVIEW_COST_LIMIT_S }), /built take \(about \d+ s to render in the browser\)/);
   // a render of 64 bars of this pad takes minutes; the refusal comes from the estimate alone
+  // test-pattern-ok: the refusal takes about 9 ms alone, a render of this pad takes minutes: 1 s is a 100x margin, a bound on a hang
   assert.ok(performance.now() - started < 1000, `refused after ${performance.now() - started} ms`);
   assert.equal(loads, 0);
 });
@@ -38,6 +39,7 @@ test('a cheap synth 2.0 range still renders in the browser', async () => {
 test('the estimate is made from the notes and the patch, never from a render', () => {
   // 2,000 bars of a seven-voice unison pad would render for hours: the estimate takes milliseconds; a range of one bar costs what sounds in it
   const started = performance.now(), whole = synth2Cost(synthArgs(pad, chords(2000), 1, 2000));
+  // test-pattern-ok: the estimate takes about 40 ms alone, a render of 2,000 bars takes hours: 500 ms is a 13x margin, a bound on a hang
   assert.ok(performance.now() - started < 500, `estimate took ${performance.now() - started} ms`);
   assert.ok(whole > 1000);
   const one = synth2Cost(synthArgs(lead, chords(2000), 1000, 1)), none = synth2Cost(synthArgs(pad, [], 1, 1));

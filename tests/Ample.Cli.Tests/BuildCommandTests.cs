@@ -71,7 +71,7 @@ public sealed class BuildCommandTests : IDisposable
         (int code, string text) = Run("build", song);
         Assert.Equal(0, code);
         (StereoBuffer sound, int rate) = StereoWav.Decode(await File.ReadAllBytesAsync(Path.Combine(project, "out", "song.wav")));
-        double lufs = Loudness.IntegratedLufs([sound.Left, sound.Right], rate)!.Value;
+        double lufs = Loudness.IntegratedLufs([sound.Left, sound.Right], rate, SampleMath.Legacy)!.Value;
         double peak = Math.Max(AudioMeter.PeakDbfs(sound.Left), AudioMeter.PeakDbfs(sound.Right));
         Assert.Contains("loudness " + lufs.ToString("0.0", CultureInfo.InvariantCulture) + " LUFS", text, StringComparison.Ordinal);
         Assert.Contains("peak " + AudioMeter.Format(peak), text, StringComparison.Ordinal);

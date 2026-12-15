@@ -29,7 +29,11 @@ public static partial class EffectPanels
 
         TextBox area = new()
         {
-            Text = usePhonemes ? phonemes : text, AcceptsReturn = true, TextWrapping = TextWrapping.Wrap, MinHeight = 70, Margin = new Thickness(0, 2, 0, 2),
+            Text = usePhonemes ? phonemes : text,
+            AcceptsReturn = true,
+            TextWrapping = TextWrapping.Wrap,
+            MinHeight = 70,
+            Margin = new Thickness(0, 2, 0, 2),
             ToolTip = usePhonemes ? "CMU phonemes with stress digits, separated by spaces (HH AH0 L OW1)" : "Plain English text: what the voice says",
         };
         AutomationProperties.SetName(area, usePhonemes ? "Phonemes to speak" : "Text to speak");

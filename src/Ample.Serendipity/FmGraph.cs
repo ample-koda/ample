@@ -39,7 +39,7 @@ public sealed record FmGraph(IReadOnlyList<int> Operators, IReadOnlyList<int> Ca
         FmSpec? fm;
         try
         {
-            fm = SynthPatchReader.Read(block.Name, block.Sections, specs, 44100, 0, out _).Fm;
+            fm = SynthPatchReader.Read(block.Name, block.Sections, specs, 44100, 0, out _, Ample.Audio.Engine.SampleMath.Legacy).Fm;   // legacy: the window draws the FM routing, never a sample
         }
         catch (Ample.Core.Abstractions.AmpleException)
         {

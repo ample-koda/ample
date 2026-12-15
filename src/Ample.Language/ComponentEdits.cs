@@ -55,8 +55,13 @@ public static partial class ComponentEdits
         (ComponentDefinition? d, AmpleDocument doc, string? problem) = Find(text, name, version, spec);
         if (d is null) return No(text, problem!);
         if (!d.IdWritten) return No(text, $"Write an id first (id \"com.you.{d.DeclaredName.ToLowerInvariant().Replace('_', '-')}\"): a sealed component is identified by it, and it must not change.");
-        IReadOnlyList<string> deps = ComponentHashing.DependenciesOf(d, doc.Spec ?? spec, () => doc.HelperTable.ClosureHashes(string.Join('\n', d.ProcessBody)), [.. doc.Components, .. doc.ImportedComponents]);
-        SealCheck check = ComponentHashing.Check(d, deps);
+        SealCheck check = ComponentHashing.Hashes(
+            d,
+            () => ComponentHashing.DependenciesOf(
+                d,
+                doc.Spec ?? spec,
+                () => doc.HelperTable.ClosureHashes(string.Join('\n', d.ProcessBody)),
+                [.. doc.Components, .. doc.ImportedComponents]));
         ComponentSignature? signature = sign?.Invoke(check.Payload);
         List<string> lines = Lines(text);
         int close = d.EndLine;

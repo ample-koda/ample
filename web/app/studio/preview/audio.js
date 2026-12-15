@@ -1,5 +1,6 @@
 import { getToken } from '../../api.js';
 import { filterLaw, cutoffHz } from '../../../lib/live-filter-law.mjs';
+import { exp10, log10 } from '../../../lib/engine-math.mjs';   // the maths of the build in every song version (these blocks have no math word)
 import { serverDb } from '../../../lib/server-int.mjs';
 import { faderGain, gainQ15Wide, volumeCurve } from '../../../lib/volume-auto.mjs';
 import { panPoints, panCurve } from '../../../lib/live-pan-auto.mjs';
@@ -16,6 +17,7 @@ import { syncedPeriod } from '../../../lib/clientside-tremolo.mjs';
 import { curvePerSample } from '../../../lib/curve-reader.mjs';
 import { BUILD_RATE, buildImpulseScale } from '../../../lib/clientside-convolution.mjs';
 import { LEGACY_OVERSAMPLE, OVERSAMPLE_LATENCY, legacyOversample } from '../../../lib/distortion-core.mjs';
+import { mathOf } from '../../../lib/sample-math.mjs';
 
 const effectTypes = new Set(['eq', 'peq', 'filter', 'compressor', 'duck', 'distortion', 'delay', 'reverb', 'volume', 'chorus', 'tremolo']);   // the offline approximate render (effectGraph); the live graph below knows more types
 const FILTER_CYCLES = { '1/1': 1, '1/2': 2, '1/4': 4, '1/8': 8, '1/16': 16, '1/32': 32, '1/4t': 6, '1/8t': 12, '1/16t': 24 };   // oscillator cycles per bar of the filter LFO (as clientside-filter.mjs)
@@ -37,7 +39,7 @@ const peqBand = (params, n) => {
   const hz = clamp(number(params, `band${n}_hz`, [80, 250, 800, 2500, 6000, 12000][n - 1]), 20, 20000), q = clamp(number(params, `band${n}_q`, 1), 0.1, 18);
   if (String(params[`band${n}_enabled`] ?? 'on').trim() === 'off') return { type: 'allpass', hz, q, gain: 0 };
   // Web Audio takes the Q of a low-pass or high-pass in dB, not as a plain factor: convert so Q means the same as on the server
-  if (type === 'lowcut' || type === 'highcut') return { type: type === 'lowcut' ? 'highpass' : 'lowpass', hz, q: 20 * Math.log10(q), gain: 0 };
+  if (type === 'lowcut' || type === 'highcut') return { type: type === 'lowcut' ? 'highpass' : 'lowpass', hz, q: 20 * log10(q), gain: 0 };
   if (type !== 'notch' && gain === 0) return { type: 'allpass', hz, q, gain: 0 };
   return { type: type === 'peak' ? 'peaking' : type, hz, q, gain: type === 'notch' ? 0 : gain };
 };
@@ -142,7 +144,7 @@ export function liveEffectGraph(context, source, output, type, initial, tempo, i
       else { if (automated) { curve.clear(); automated = false; } set(stage.gain, 1); }
       // the gain in whole dB from the table of the server (-12.041 is -12); the written value of an automation is not a number: the curve above carries it
       // gain_precise (set by the preview of a curve being drawn, automation-preview.js) reads the decimal dB, the server's whole dB would step
-      const level0 = params.gain_precise === 'on' ? 10 ** (clamp(number(params, 'gain', 0), -60, 48) / 20) : gainQ15Wide(clamp(serverDb(params.gain, 0), -60, 48)) / 32768;
+      const level0 = params.gain_precise === 'on' ? exp10(clamp(number(params, 'gain', 0), -60, 48) / 20) : gainQ15Wide(clamp(serverDb(params.gain, 0), -60, 48)) / 32768;
       const gain = automation ? 1 : level0 * (automated ? 1 : still / 32768), mono = params.mono === 'on';
       paths.forEach((path, index) => { const sourceChannel = Math.floor(index / 2), outputChannel = index % 2, channel = outputChannel ? 'right' : 'left';
         set(path.gain, params[channel] === 'off' ? 0 : gain * gainQ15Wide(clamp(serverDb(params[`${channel}_gain`], 0), -60,
@@ -220,7 +222,7 @@ export function liveEffectGraph(context, source, output, type, initial, tempo, i
     const compressor = node(context.createDynamicsCompressor()), makeup = node(context.createGain()); input.connect(compressor).connect(makeup).connect(wet);
     updateEffect = (params) => {
       set(compressor.threshold, dbOf(params, 'threshold', -18)); set(compressor.ratio, clamp(number(params, 'ratio', 4), 1, 20));
-      set(compressor.attack, number(params, 'attack', 10) / 1000); set(compressor.release, number(params, 'release', 120) / 1000); set(makeup.gain, 10 ** (dbOf(params, 'makeup', 0) / 20));
+      set(compressor.attack, number(params, 'attack', 10) / 1000); set(compressor.release, number(params, 'release', 120) / 1000); set(makeup.gain, exp10(dbOf(params, 'makeup', 0) / 20));
     };
   } else if (type === 'duck') {
     // the dips are queued on the audio clock a few hundred ms ahead (live-clock-gate.mjs), so the pumping does not jitter when the page is busy
@@ -421,7 +423,7 @@ export function liveEffectGraph(context, source, output, type, initial, tempo, i
     updateEffect = (params) => {
       const key = `${params.drive}:${params.mode}`;
       if (key !== shapeKey) { shaper.curve = distortionCurve(number(params, 'drive', 12), params.mode, 2049); shapeKey = key; }
-      set(tone.frequency, number(params, 'tone', 8000)); set(level.gain, 10 ** (number(params, 'level', 0) / 20));
+      set(tone.frequency, number(params, 'tone', 8000)); set(level.gain, exp10(number(params, 'level', 0) / 20));
     };
     updateMix = (params) => { const gains = linearMix(number(params, 'mix', 100)); set(dry.gain, gains.dry); set(wet.gain, gains.wet); };   // the server blends dry*(1-m) + wet*m
   } else if (type === 'delay') {
@@ -585,9 +587,10 @@ export function liveEffectGraph(context, source, output, type, initial, tempo, i
         else swapImpulse(params);
       }
       set(predelay.delayTime, clamp(number(params, 'predelay', 0) / 1000, 0, .5));
-      const levelCurve = curveOf(params.level, -24, 12);
-      if (levelCurve) { set(level.gain, 0); curves.level.set({ key: 'level:' + levelCurve.key, wave: () => (i) => 10 ** (levelCurve.at(i) / 20) }); }
-      else { curves?.level.clear(); set(level.gain, 10 ** (number(params, 'level', 0) / 20)); }
+      // the level in the block's maths, as Dsp.DbToLinear of the build (#2515); the version is the one the block is read as, as for the distortion
+      const levelCurve = curveOf(params.level, -24, 12), M = mathOf(params, version), levelKey = `level:${M.exact ? 'exact' : 'platform'}:`;
+      if (levelCurve) { set(level.gain, 0); curves.level.set({ key: levelKey + levelCurve.key, wave: () => (i) => M.exp10(levelCurve.at(i) / 20) }); }
+      else { curves?.level.clear(); set(level.gain, M.exp10(number(params, 'level', 0) / 20)); }
     };
     replaceImpulse = (next, params) => { currentImpulse = next; impulseKey = ''; updateEffect(params); };
     updateMix = (params) => {
@@ -665,7 +668,7 @@ export function convolutionImpulse(context, input, params) {
 }
 
 export function distortionCurve(driveDb, mode, length) {
-  const curve = new Float32Array(length), drive = 10 ** (clamp(driveDb, 0, 36) / 20);
+  const curve = new Float32Array(length), drive = exp10(clamp(driveDb, 0, 36) / 20);
   for (let index = 0; index < length; index++) {
     const input = (index * 2) / (length - 1) - 1, driven = input * drive;
     curve[index] = mode === 'hard' ? clamp(driven, -1, 1) : softShape(driven);
@@ -674,7 +677,7 @@ export function distortionCurve(driveDb, mode, length) {
 }
 
 export function duckAutomationEvents(pattern, depthDb, releaseMs, duration, tempo) {
-  const stepDuration = 60 / Math.max(1, tempo) / 4, floor = 10 ** (-clamp(depthDb, 0, 40) / 20), events = [];
+  const stepDuration = 60 / Math.max(1, tempo) / 4, floor = exp10(-clamp(depthDb, 0, 40) / 20), events = [];
   const steps = String(pattern || 'x...x...x...x...').padEnd(16, '.').slice(0, 16);
   for (let start = 0; start < duration; start += stepDuration) {
     if (steps[Math.floor(start / stepDuration) % 16] !== 'x') continue;
@@ -768,7 +771,7 @@ export function effectGraph(context, source, output, type, params, tempo, durati
     const compressor = context.createDynamicsCompressor(), makeup = context.createGain();
     compressor.threshold.value = dbOf(params, 'threshold', -18); compressor.ratio.value = clamp(number(params, 'ratio', 4), 1, 20);
     compressor.attack.value = number(params, 'attack', 10) / 1000; compressor.release.value = number(params, 'release', 120) / 1000;
-    makeup.gain.value = 10 ** (dbOf(params, 'makeup', 0) / 20); source.connect(compressor).connect(makeup).connect(output); return;
+    makeup.gain.value = exp10(dbOf(params, 'makeup', 0) / 20); source.connect(compressor).connect(makeup).connect(output); return;
   }
   if (type === 'duck') {
     const gain = context.createGain(); source.connect(gain).connect(output);
@@ -788,7 +791,7 @@ export function effectGraph(context, source, output, type, params, tempo, durati
   if (type === 'distortion') {
     const shaper = context.createWaveShaper(), tone = context.createBiquadFilter(), level = context.createGain();
     shaper.curve = distortionCurve(number(params, 'drive', 12), params.mode, 2049); shaper.oversample = '4x';
-    tone.type = 'lowpass'; tone.frequency.value = number(params, 'tone', 8000); level.gain.value = 10 ** (number(params, 'level', 0) / 20);
+    tone.type = 'lowpass'; tone.frequency.value = number(params, 'tone', 8000); level.gain.value = exp10(number(params, 'level', 0) / 20);
     const effect = context.createGain(); source.connect(shaper).connect(tone).connect(level).connect(effect);
     wetDry(context, source, effect, output, number(params, 'mix', 100)); return;
   }

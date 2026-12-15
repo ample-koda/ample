@@ -693,7 +693,8 @@ public static class AudioEffects
                     Automation.ParseSamples(Text("semitones"), r.SamplesPerBar, bendRate, 100), r.FirstBar, r.SamplesPerBar, bendChannels.Left.Length,
                     value => range > 0 ? (int)((long)Math.Clamp(value, -10000, 10000) * range / 10000) : Math.Clamp(value, -4800, 4800));
                 short[][] source = stereo ? [bendChannels.Left, bendChannels.Right] : [bendChannels.Left];
-                double[][] bent = Autotune.Spectral(source, bendRate, position => cents[(int)Math.Clamp(position, 0, cents.Length - 1)] / 100.0, Text("method") == "voice", cancellationToken);
+                double[][] bent = Autotune.Spectral(source, bendRate, position => cents[(int)Math.Clamp(position, 0, cents.Length - 1)] / 100.0, Text("method") == "voice", SampleMath.Of(r),
+                    cancellationToken);
                 short[][] clipped = [.. bent.Select(channel => channel.Select(v => (short)Math.Clamp(Math.Round(v), short.MinValue, short.MaxValue)).ToArray())];
                 return ValueTask.FromResult<IReadOnlyList<RenderOutput>>([new RenderOutput("out", stereo ? StereoWav.Encode(new StereoBuffer(clipped[0], clipped[1]), bendRate) : Wav.Encode(clipped[0], bendRate, cancellationToken))]);
             }

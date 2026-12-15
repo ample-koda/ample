@@ -4,6 +4,7 @@
 // a biquad all-pass is not the server's first-order stages and a Web Audio shelf is not the server's one-pole bands. The sweep of the flanger and phaser comes in as a second signal
 // (the LFO wave of live-lfo.mjs, -1..1, so the sweep has the phase it has in the render); the dry/wet mix stays in the graph (these cores give the wet sound only). @ample:fx
 import { cutoffAlpha } from './one-pole.mjs';
+import { exp10 } from './engine-math.mjs';   // EngineMath of the build in every song version (the eq has no math word)
 import { peqBandList } from './clientside-peq.mjs';
 
 const number = (value, fallback) => {
@@ -84,7 +85,8 @@ export class EqCore {
   }
 
   configure(params = {}) {
-    this.lowGain = 10 ** (dbNumber(params.low, 0, -12, 12) / 20); this.midGain = 10 ** (dbNumber(params.mid, 0, -12, 12) / 20); this.highGain = 10 ** (dbNumber(params.high, 0, -12, 12) / 20);
+    this.lowGain = exp10(dbNumber(params.low, 0, -12, 12) / 20); this.midGain = exp10(dbNumber(params.mid, 0, -12, 12) / 20);
+    this.highGain = exp10(dbNumber(params.high, 0, -12, 12) / 20);
     this.lowAlpha = cutoffAlpha(dbNumber(params.low_hz, 250, 40, 2000), this.rate); this.highAlpha = cutoffAlpha(dbNumber(params.high_hz, 3000, 1000, 12000), this.rate);
   }
 

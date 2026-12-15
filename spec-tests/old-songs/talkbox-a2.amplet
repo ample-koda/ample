@@ -1,0 +1,30 @@
+composition "Old song talkbox a2" { ample 2  tempo 90  master-seed 2515 }
+
+# talkbox: a synth riff played through the speech of a robot voice.
+
+midi-clip riff at 1 for 2 {
+  bars 2
+  notes 1:0:1:57:100 1:2:1:60:100 2:0:2:64:100
+}
+
+synth lead at 1 for 2 {
+  wave saw
+  cutoff 8000 Hz
+  from riff.notes -> notes
+}
+
+speech voice at 1 for 2 {
+  text "Hello, I am a synth."
+}
+
+talkbox talk {
+  quality 60 %
+  limit on
+  from lead.audio -> audio
+  from voice.audio -> modulator
+}
+
+master master {
+  tail off
+  from talk.audio -> audio
+}

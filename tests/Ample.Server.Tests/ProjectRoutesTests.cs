@@ -1148,7 +1148,9 @@ public sealed class ProjectRoutesTests : IAsyncLifetime, IDisposable
 
         async Task Unsaved(string text)
         {
-            using HttpResponseMessage put = await Put("/api/wc", new { path = "notes.txt", text });
+            using HttpResponseMessage read = await http.GetAsync("/api/wc?path=notes.txt", CancellationToken.None);
+            long version = JsonDocument.Parse(await read.Content.ReadAsStringAsync(CancellationToken.None)).RootElement.GetProperty("version").GetInt64();
+            using HttpResponseMessage put = await Put("/api/wc", new { path = "notes.txt", text, baseVersion = version });
             Assert.Equal(HttpStatusCode.OK, put.StatusCode);
         }
 

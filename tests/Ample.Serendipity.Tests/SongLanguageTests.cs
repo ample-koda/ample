@@ -211,4 +211,12 @@ public sealed class SongLanguageTests
         Assert.Contains("synth s at 1 for auto {", auto.NewText, StringComparison.Ordinal);
         Assert.Equal("Auto fixes available (2)", QuickItem.GroupTitle(2));
     }
+
+    [Fact]
+    public void A_song_without_a_version_lists_the_migration_first_and_the_plain_version_second()
+    {
+        // owner 2026-12-15: writing the current version alone can change the sound, so the migration (sound stays) comes first in the Studio
+        IReadOnlyList<CodeAction> actions = Make().Actions("composition \"x\" { tempo 120  master-seed 1 }\n", 1, 1);
+        Assert.Equal([$"Migrate to {AmpleVersions.Stated} (sound stays)", $"Add {AmpleVersions.Stated} (sound may change)"], actions.Select(a => a.Title).Take(2));
+    }
 }

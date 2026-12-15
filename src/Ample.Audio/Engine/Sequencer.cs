@@ -355,7 +355,7 @@ internal sealed class SequencerRenderer : IBlockRenderer
             return SingLlama(r, channel, llamaNotes, bends, length, cancellationToken);
         }
 
-        return PitchBend.Notes(buf, r.SampleRate, bends, cancellationToken);
+        return PitchBend.Notes(buf, r.SampleRate, bends, SampleMath.Of(r), cancellationToken);
     }
 
     // a Delay Llama channel: its settings are the words of the channel (vowel=30 voice=60 glide=120 unison=3 echo=20 ...); the bend of its notes is sung natively

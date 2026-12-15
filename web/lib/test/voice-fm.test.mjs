@@ -7,12 +7,13 @@ import { renderSynth } from '../voice-synth.mjs';
 import { keyGain } from '../voice-fm.mjs';
 import { DX_ALGORITHMS } from '../voice-dx-algorithms.mjs';
 import { sameSamples } from './sample-compare.mjs';
+import { EXACT } from '../sample-math.mjs';   // the engine's maths, as the C# twins play
 
 const template = JSON.parse(readFileSync(new URL('../../../spec/templates/synth.json', import.meta.url), 'utf8'));
 const read = (text) => {
   const { sections, problems } = readSectionText(text, readSection, sectionStart);
   assert.deepEqual(problems, []);
-  return readSynthPatch('synth', sections, template.sections, 44100, -6, true).patch;
+  return readSynthPatch('synth', sections, template.sections, 44100, -6, true, EXACT).patch;
 };
 const RATE = 44100, notes = [{ start: 0, held: 22050, pitch: 69, velocity: 100 }];
 const render = (text, frames = 8000) => renderSynth(read(text), notes, frames, RATE, 7n).left;
@@ -60,12 +61,12 @@ test('a ring link with depth 100 % silences the operator when the carrier is 0, 
 
 test('keyboard scaling is 1 at the break note, in dB per octave or as a linear step', () => {
   const op = { keyBreak: 60, keyLow: 6, keyHigh: -6, keyLowCurve: 'exponential', keyHighCurve: 'exponential' };
-  assert.equal(keyGain(op, 60), 1);
-  assert.ok(Math.abs(keyGain(op, 72) - 10 ** (-6 / 20)) < 1e-12);
-  assert.ok(Math.abs(keyGain(op, 48) - 10 ** (6 / 20)) < 1e-12);
+  assert.equal(keyGain(op, 60, EXACT), 1);
+  assert.ok(Math.abs(keyGain(op, 72, EXACT) - 10 ** (-6 / 20)) < 1e-12);
+  assert.ok(Math.abs(keyGain(op, 48, EXACT) - 10 ** (6 / 20)) < 1e-12);
   const linear = { ...op, keyHighCurve: 'linear', keyHigh: -6 };
-  assert.ok(Math.abs(keyGain(linear, 72) - (1 + (10 ** (-6 / 20) - 1))) < 1e-12);
-  assert.ok(Math.abs(keyGain({ ...op, keyLow: 100 }, 0) - 16) < 1e-12);
+  assert.ok(Math.abs(keyGain(linear, 72, EXACT) - (1 + (10 ** (-6 / 20) - 1))) < 1e-12);
+  assert.ok(Math.abs(keyGain({ ...op, keyLow: 100 }, 0, EXACT) - 16) < 1e-12);
 });
 
 test('quality high and the same text give the same samples twice, and a modulation matrix can reach an operator', () => {

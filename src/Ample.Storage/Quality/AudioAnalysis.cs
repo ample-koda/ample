@@ -161,7 +161,7 @@ public static class AudioAnalysis
     {
         ArgumentNullException.ThrowIfNull(channels);
         if (channels.Count == 0) throw new ArgumentException("There is no channel to measure.", nameof(channels));
-        double[][] weighted = [.. channels.Select(c => Loudness.KWeight([.. c.Select(v => (double)v)], sampleRate))];   // one K-weighting with the master readout (Z26)
+        double[][] weighted = [.. channels.Select(c => Loudness.KWeight([.. c.Select(v => (double)v)], sampleRate, Legacy))];   // one K-weighting with the master readout (Z26)
         double[] momentary = BlockLoudness(weighted, (int)(0.4 * sampleRate), (int)(0.1 * sampleRate));
         double[] shortTerm = BlockLoudness(weighted, 3 * sampleRate, sampleRate);   // the loudness range steps a second; the highest short-term value steps 100 ms below
         double? range = null;
@@ -180,7 +180,7 @@ public static class AudioAnalysis
         }
 
         return new LoudnessProfile(
-            Loudness.IntegratedLufsOfWeighted(weighted, sampleRate), momentary.Length == 0 ? null : momentary.Max(), Loudness.ShortTermMaxLufsOfWeighted(weighted, sampleRate), range,
+            Loudness.IntegratedLufsOfWeighted(weighted, sampleRate, Legacy), momentary.Length == 0 ? null : momentary.Max(), Loudness.ShortTermMaxLufsOfWeighted(weighted, sampleRate), range,
             Db(channels.Max(TruePeak)));
     }
 
@@ -219,16 +219,19 @@ public static class AudioAnalysis
     // one rule, one function (Z23): the true peak of the master readout (BS.1770 Annex 2, plan/agent-findings/native-remarks.md Z13)
     private static double TruePeak(float[] x) => Ample.Audio.Engine.Loudness.TruePeak(x);
 
+    // legacy (#2707): the quality check measures a take and never makes a sample, so it keeps the platform's maths it always had
+    private static SampleMath Legacy => SampleMath.Legacy;
+
     /// <summary>Integrated loudness after ITU-R BS.1770-4 for one channel: K-weighting, 400 ms blocks every 100 ms, absolute gate -70 LUFS, relative gate -10 LU.</summary>
-    /// <remarks>One function with the master readout and the normalize block (<see cref="Loudness.IntegratedLufs(float[], int)"/>, Z26).</remarks>
-    public static double? Lufs(float[] x, int rate) => Loudness.IntegratedLufs(x, rate);
+    /// <remarks>One function with the master readout and the normalize block (<see cref="Loudness.IntegratedLufs(float[], int, SampleMath)"/>, Z26).</remarks>
+    public static double? Lufs(float[] x, int rate) => Loudness.IntegratedLufs(x, rate, Legacy);
 
     /// <summary>Integrated loudness of the channels of a take (BS.1770-4: the energies of the channels are summed after K-weighting).</summary>
     public static double? Lufs(IReadOnlyList<float[]> channels, int rate)
     {
         ArgumentNullException.ThrowIfNull(channels);
-        return channels.Count == 1 ? Loudness.IntegratedLufs(channels[0], rate)
-            : Loudness.IntegratedLufsOfWeighted([.. channels.Select(c => Loudness.KWeight([.. c.Select(v => (double)v)], rate))], rate);
+        return channels.Count == 1 ? Loudness.IntegratedLufs(channels[0], rate, Legacy)
+            : Loudness.IntegratedLufsOfWeighted([.. channels.Select(c => Loudness.KWeight([.. c.Select(v => (double)v)], rate, Legacy))], rate, Legacy);
     }
 
     private static double LongestSilence(IReadOnlyList<float[]> channels, int rate)

@@ -8,6 +8,7 @@ import { nectarWet } from './clientside-reverb-nectar.mjs';
 import { freeverbProcess } from './clientside-reverb-freeverb.mjs';
 import { KCyberCityModel } from './clientside-reverb-kcybercity.mjs';
 import { alienProcess } from './clientside-reverb-alien.mjs';
+import { exp, exp10, sin } from './engine-math.mjs';   // EngineMath of the build in every song version (no math word)
 
 const COMBS = [1116, 1188, 1277, 1356, 1422, 1491, 1557, 1617], ALL_PASSES = [556, 441, 341, 225], SPRING_PASSES = [37, 53, 71, 97, 131, 173];
 const SPREAD = 23, COLOUR_HZ = 2000, RIGHT_TAP_MS = 1.3;
@@ -29,7 +30,7 @@ function allPass(wet, ring, spread) {
 /** The room's answer to one channel, without the dry sound. */
 export function reverbWet(s, x, rate, size, right, freeze) {
   const length = x.length, pre = roundHalfEven(s.preDelayMs * rate / 1000), [lengthScale, dampAdd, diffusionScale, spring] = shape(s.type);
-  const cutOf = (hz) => (hz > 0 ? 1 - Math.exp(-2 * Math.PI * Math.min(hz, rate * 0.49) / rate) : 0);
+  const cutOf = (hz) => (hz > 0 ? 1 - exp(-2 * Math.PI * Math.min(hz, rate * 0.49) / rate) : 0);
   const lowCut = cutOf(s.lowCutHz), highCut = cutOf(s.highCutHz), feed = new Float64Array(length), wet = new Float64Array(length);
   let low = 0, high = 0;
   for (let i = pre; i < length; i++) {
@@ -41,11 +42,11 @@ export function reverbWet(s, x, rate, size, right, freeze) {
   const damping = 0.9 * clamp(s.damping + dampAdd, 0, 1), depth = s.modDepthMs > 0 && s.modRateHz > 0 ? s.modDepthMs * rate / 1000 : 0;
   for (let c = 0; c < COMBS.length; c++) {
     const ringLength = combLength(c, rate, size, right, lengthScale), ring = new Float64Array(ringLength + (depth > 0 ? Math.ceil(depth) + 2 : 0));
-    const feedback = Math.pow(10, -3 * ringLength / (s.seconds * rate)), gain = Math.sqrt(0.5 * (1 - feedback * feedback) / COMBS.length);
+    const feedback = exp10(-3 * ringLength / (s.seconds * rate)), gain = Math.sqrt(0.5 * (1 - feedback * feedback) / COMBS.length);
     let store = 0;
     if (depth > 0) {
       for (let i = 0; i < length; i++) {
-        const move = depth * (1 + Math.sin(2 * Math.PI * s.modRateHz * i / rate + c * 0.9)) / 2, at = i - (ringLength + move);
+        const move = depth * (1 + sin(2 * Math.PI * s.modRateHz * i / rate + c * 0.9)) / 2, at = i - (ringLength + move);
         let delayed = 0;
         if (at >= 0) {
           const whole = Math.floor(at), part = at - whole, a = ring[whole % ring.length];
@@ -71,7 +72,7 @@ export function reverbWet(s, x, rate, size, right, freeze) {
   if (spring) for (let a = 0; a < SPRING_PASSES.length; a++) allPass(wet, new Float64Array(Math.max(1, Math.trunc((SPRING_PASSES[a] + (right ? 3 : 0)) * rate / 44100))), 0.6);
   if (s.colour !== 0) {
     let lp = 0;
-    const coefficient = 1 - Math.exp(-2 * Math.PI * COLOUR_HZ / rate);
+    const coefficient = 1 - exp(-2 * Math.PI * COLOUR_HZ / rate);
     for (let i = 0; i < length; i++) { lp += coefficient * (wet[i] - lp); wet[i] += s.colour * (wet[i] - lp); }
   }
   if (s.early === 0 && s.late === 1) return wet;

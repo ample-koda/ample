@@ -108,6 +108,10 @@ public sealed class PianoTieTests
         Assert.Single(BuiltInRenderers.ToneHitsOf(Request(built, Pieces(2), 1))!);
     }
 
+    // the step to ample 3 writes math ample-legacy-v0.2.2 into the block (the old song keeps the platform maths, #2515); an added line goes right after the header,
+    // so the line of the later step comes first
+    private static readonly string LegacyMath = "  math " + MathReading.Legacy + "\n";
+
     private static string Song(int version, string notes, string extra = "") =>
         $"composition \"t\" {{ ample {version}  tempo 120  master-seed 1 }}\n\nmidi-clip c {{\n  notes {notes}\n}}\n\n"
         + $"piano keys {{\n{extra}  from c.notes -> notes\n}}\n";
@@ -117,7 +121,7 @@ public sealed class PianoTieTests
     {
         const string crossing = "1:2:4:60:100", inside = "1:0:2:60:100";
         string migrated = AmpleMigration.Plan(Song(1, crossing), EngineRig.Spec).Text;
-        Assert.Equal(Song(AmpleVersions.Current, crossing, "  ties restrike\n"), migrated);
+        Assert.Equal(Song(AmpleVersions.Current, crossing, LegacyMath + "  ties restrike\n"), migrated);
         Assert.Equal(Song(2, inside), AmpleMigration.Plan(Song(1, inside), EngineRig.Spec, to: 2).Text);   // no tie can reach it: no word
         const string marked = "\"1:0:4:60:100;tie=1 2:0:4:60:100;tie=1\"";   // pieces saved with their tie id
         Assert.Equal(Song(2, marked, "  ties restrike\n"), AmpleMigration.Plan(Song(1, marked), EngineRig.Spec, to: 2).Text);

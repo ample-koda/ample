@@ -49,6 +49,23 @@ public sealed class KnobControl : FrameworkElement
     /// <summary>Gets or sets the accent colour of the value arc.</summary>
     public Color Accent { get; set; } = Colors.DeepSkyBlue;
 
+    /// <summary>Gets or sets how far a modulation route moves the value, as a part of the range from -1 to 1; 0 draws no modulation arc.</summary>
+    public double ModDepth { get; set; }
+
+    /// <summary>Gets or sets the colour of the modulation arc (the colour of the route's source).</summary>
+    public Color ModColor { get; set; } = Colors.CornflowerBlue;
+
+    // the two pens of the modulation arc, made once per colour (not per frame while a knob is dragged)
+    private (Color Color, Pen Glow, Pen Line)? modPens;
+
+    private static readonly DashStyle ModDash = Freeze(new DashStyle([1.2, 0.8], 0));
+
+    private static T Freeze<T>(T f) where T : Freezable
+    {
+        f.Freeze();
+        return f;
+    }
+
     /// <summary>Gets or sets the position from 0 to 1.</summary>
     public double Position
     {
@@ -73,6 +90,22 @@ public sealed class KnobControl : FrameworkElement
     {
         double half = ActualWidth / 2;
         DrawKnob(dc, new Point(half, half), half - 8, position, Accent, ShotFocus.Shows(this));
+        if (Math.Abs(ModDepth) < 0.001) return;
+        // the modulation: a thin arc in the source's colour from the value as far as the route moves it, just inside the value arc
+        double end = Math.Clamp(position + ModDepth, 0, 1);
+        if (Math.Abs(end - position) < 0.001) return;
+        Geometry modArc = Arc(new Point(half, half), half - 8, Math.Min(position, end), Math.Max(position, end));
+        if (modPens is not { } pens || pens.Color != ModColor)
+        {
+            Color c = ModColor;
+            Pen glowPen = Freeze(new Pen(new SolidColorBrush(Color.FromArgb(0x60, c.R, c.G, c.B)), 9) { StartLineCap = PenLineCap.Round, EndLineCap = PenLineCap.Round });
+            Pen linePen = Freeze(new Pen(new SolidColorBrush(c), 3.5) { StartLineCap = PenLineCap.Round, EndLineCap = PenLineCap.Round, DashStyle = ModDash });
+            modPens = pens = (c, glowPen, linePen);
+        }
+
+        Pen glow = pens.Glow, pen = pens.Line;
+        dc.DrawGeometry(null, glow, modArc);
+        dc.DrawGeometry(null, pen, modArc);
     }
 
     /// <summary>Draws a knob: tick marks, the value arc with a glow, the body with a highlight and the pointer.</summary>

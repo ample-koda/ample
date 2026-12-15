@@ -20,6 +20,10 @@ public sealed class SamplerTieTests
 
     // issue 1837 step: an ample 1 song struck every piece of a tied note again, as 0.1.32 did. The renderer reads that from the song's version; the migration
     // writes ties restrike only into a sampler that a note over a bar line can reach (owner, 2026-12-07)
+    // the step to ample 3 writes math ample-legacy-v0.2.2 into the block (the old song keeps the platform maths, #2515); an added line goes right after the header,
+    // so the line of the later step comes first
+    private static readonly string LegacyMath = "  math " + MathReading.Legacy + "\n";
+
     private static string Song(int version, string mode, string notes, string extra = "") =>
         $"composition \"t\" {{ ample {version}  tempo 120  master-seed 1 }}\n\nmidi-clip c {{\n  notes {notes}\n}}\n\n"
         + $"sampler voice {{\n{extra}  file hit.wav\n  root 60\n  mode {mode}\n  release 20\n  from c.notes -> notes\n}}\n";
@@ -35,7 +39,7 @@ public sealed class SamplerTieTests
         short[] played = await Render(Built(Song(1, mode, Crossing)), Tied, version: 1);
         Assert.Equal(await Render(mode, Struck), played);   // the 0.1.32 sound: the tie is ignored
         string migrated = AmpleMigration.Plan(Song(1, mode, Crossing), EngineRig.Spec).Text;
-        Assert.Equal(Song(AmpleVersions.Current, mode, Crossing, "  ties restrike\n"), migrated);
+        Assert.Equal(Song(AmpleVersions.Current, mode, Crossing, LegacyMath + "  ties restrike\n"), migrated);
         Assert.Equal(played, await Render(Built(migrated), Tied));
         Assert.Equal(await Render(mode, Whole), await Render(Built(Song(2, mode, Crossing)), Tied));   // ample 2: one strike
     }
@@ -59,7 +63,7 @@ public sealed class SamplerTieTests
         const string sections = "  amp { release 20 ms }\n";
         using (SyntaxGate.Use(SyntaxGate.Implemented))
         {
-            Assert.Equal(Song(AmpleVersions.Current, "hold", Crossing, sections), AmpleMigration.Plan(Song(1, "hold", Crossing, sections), EngineRig.Spec).Text);
+            Assert.Equal(Song(AmpleVersions.Current, "hold", Crossing, LegacyMath + sections), AmpleMigration.Plan(Song(1, "hold", Crossing, sections), EngineRig.Spec).Text);
             BlockNode built = AmpleVersions.ForBuild(EngineRig.Parse(Song(1, "hold", Crossing, sections))).Blocks.Single(b => b.Name == "voice");
             Assert.NotEmpty(built.Sections);
             Assert.DoesNotContain(built.Parameters, p => p.Name == "ties");

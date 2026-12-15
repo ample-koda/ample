@@ -18,7 +18,7 @@ filter	gain	value 12 dB changes nothing	as the C# sweep: filter 2.0 only, and on
 filter	lfo_depth	value 2 oct changes nothing	as the C# sweep: acts only while lfo_rate runs; lfo_rate is off by default (template: "Off keeps the cutoff still")
 filter	lfo_rate	value 1/1 changes nothing	as the C# sweep: lfo_depth is 0 oct by default (no swing), so a rate alone changes nothing
 filter	lfo_shape	value triangle changes nothing	as the C# sweep: acts only while lfo_rate runs; lfo_rate is off by default
-filter	rounding	value legacy changes nothing	real twin gap: clientside-filter.mjs does not read rounding, so a pinned legacy filter plays precise in the browser (filter is marked differs in coverage.md)
+filter	rounding	value legacy changes nothing	the twin counts in floats and is precise only; the preview sends a legacy filter (written, or pinned at 1.0) to the build (roundingOf, #2625)
 filter	slope	value 6 changes nothing	as the C# sweep: 6 dB is a slope of filter 2.0 (a model) only; the 1.x filter does not take it
 filter	vowel	value 1 changes nothing	as the C# sweep: filter 2.0 type formant only; the sweep renders the 1.x low-pass
 gate	hold	value 1080 ms does not render	as the C# sweep: the template range is the one with sections; a block without sections keeps 0 to 1000 ms and refuses 1080 ms on purpose
@@ -91,3 +91,11 @@ trim	threshold	value -24 dB changes nothing	as the C# sweep: the probe has sound
 vocoder	*	does not render: Cannot read properties of undefined (reading 'split')	needs a carrier and a song; the reference renders a vector song, not an audio input
 volume	fader-curve	value nectar changes nothing	as the C# sweep: fader is 100 % by default, 0 dB under both curves
 volume	linked	value off changes nothing	as the C# sweep: moves the channel faders together in the editors; it does not change audio by itself (template)
+autotune	math	value ample-legacy-v0.2.2 changes nothing	the platform's maths and the engine's differ in the last bit at most, below what the sweep can see (#2515); the vectors and SampleMath tests hold the choice
+convolution	math	value ample-legacy-v0.2.2 changes nothing	the platform's maths and the engine's differ in the last bit at most, below what the sweep can see (#2515); the vectors and SampleMath tests hold the choice
+granular	math	value ample-legacy-v0.2.2 changes nothing	the platform's maths and the engine's differ in the last bit at most, below what the sweep can see (#2515); the vectors and SampleMath tests hold the choice
+normalize	math	value ample-legacy-v0.2.2 changes nothing	the platform's maths and the engine's differ in the last bit at most, below what the sweep can see (#2515); the vectors and SampleMath tests hold the choice
+orbitkick	math	value ample-legacy-v0.2.2 changes nothing	the platform's maths and the engine's differ in the last bit at most, below what the sweep can see (#2515); the vectors and SampleMath tests hold the choice
+pitch	math	value ample-legacy-v0.2.2 changes nothing	the platform's maths and the engine's differ in the last bit at most, below what the sweep can see (#2515); the vectors and SampleMath tests hold the choice
+rewind	math	value ample-legacy-v0.2.2 changes nothing	the platform's maths and the engine's differ in the last bit at most, below what the sweep can see (#2515); the vectors and SampleMath tests hold the choice
+trim	math	value ample-legacy-v0.2.2 changes nothing	the platform's maths and the engine's differ in the last bit at most, below what the sweep can see (#2515); the vectors and SampleMath tests hold the choice

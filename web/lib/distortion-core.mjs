@@ -5,6 +5,8 @@
 // ample 3 (oversample 4x): the shaping runs at four times the rate between two 97-tap low passes (DistortionOversampler.cs, the same taps), and the output and
 // the dry sound are OVERSAMPLE_LATENCY frames late; the offline render feeds that many zeros after the end and drops as many at the start.
 import { cutoffAlpha } from './one-pole.mjs';
+// EngineMath of the build in every song version (the distortion has no math word), through the register in the worklet's paths (#2744)
+import { REGISTER, exp10Core } from './engine-math.mjs';
 
 /** The oversample word of the shaping of AMPLE 0.2.2 (four points on a line, no filters): ample 1 and 2 songs (DistortionVersions.LegacyOversample). */
 export const LEGACY_OVERSAMPLE = 'ample-legacy-v0.2.2';
@@ -64,10 +66,10 @@ export class DistortionCore {
   configure(params, blockVersion) {
     const drive = read(params.drive, 12, 0, 36);
     let gain = 1;
-    for (let left = drive; left > 0; left -= 12) gain *= 10 ** (Math.min(left, 12) / 20);
+    for (let left = drive; left > 0; left -= 12) { REGISTER[0] = Math.min(left, 12) / 20; exp10Core(); gain *= REGISTER[0]; }
     this.gain = gain; this.hard = params.mode === 'hard';
     this.alpha = cutoffAlpha(read(params.tone, 8000, 500, 16000), this.rate);
-    this.level = 10 ** (read(params.level, 0, -24, 12) / 20);
+    REGISTER[0] = read(params.level, 0, -24, 12) / 20; exp10Core(); this.level = REGISTER[0];
     this.mix = read(params.mix, 100, 0, 100) / 100;
     this.bypass = params.enabled === 'off';
     const oversample = !legacyOversample(params.oversample, blockVersion);
@@ -88,9 +90,9 @@ export class DistortionCore {
       for (let i = from; i < to; i++) {
         if (curves?.drive) {
           const centi = clamp(Math.round(curves.drive[i] * 100), 0, 3600);
-          if (centi !== lastDrive) { lastDrive = centi; gain = 1; for (let left = centi / 100; left > 0; left -= 12) gain *= 10 ** (Math.min(left, 12) / 20); }
+          if (centi !== lastDrive) { lastDrive = centi; gain = 1; for (let left = centi / 100; left > 0; left -= 12) { REGISTER[0] = Math.min(left, 12) / 20; exp10Core(); gain *= REGISTER[0]; } }
         }
-        if (curves?.level) level = 10 ** (clamp(Math.round(curves.level[i] * 100), -2400, 1200) / 100 / 20);
+        if (curves?.level) { REGISTER[0] = clamp(Math.round(curves.level[i] * 100), -2400, 1200) / 100 / 20; exp10Core(); level = REGISTER[0]; }
         if (curves?.mix) mix = curves.mix[i] / 100;
         if (curves?.tone) {
           const centi = clamp(Math.round(curves.tone[i] * 100), 50000, 1600000);
@@ -125,7 +127,7 @@ export class DistortionCore {
     for (let i = from; i < to; i++, n++) {
       if (curves?.drive) {
         const centi = clamp(Math.round(at(curves.drive, n - OVERSAMPLE_LATENCY / 2) * 100), 0, 3600);
-        if (centi !== lastDrive) { lastDrive = centi; gain = 1; for (let left = centi / 100; left > 0; left -= 12) gain *= 10 ** (Math.min(left, 12) / 20); }
+        if (centi !== lastDrive) { lastDrive = centi; gain = 1; for (let left = centi / 100; left > 0; left -= 12) { REGISTER[0] = Math.min(left, 12) / 20; exp10Core(); gain *= REGISTER[0]; } }
       }
       inputs[inputAt] = x[i]; inputs[inputAt + UP_LENGTH] = x[i];
       const newest = inputAt + UP_LENGTH, dry = inputs[newest - OVERSAMPLE_LATENCY];
@@ -143,7 +145,7 @@ export class DistortionCore {
       pointAt = pointAt === RING - 4 ? 0 : pointAt + 4;
       if (n < OVERSAMPLE_LATENCY) { y[i] = 0; continue; }
       const o = n - OVERSAMPLE_LATENCY;
-      if (curves?.level) level = 10 ** (clamp(Math.round(at(curves.level, o) * 100), -2400, 1200) / 100 / 20);
+      if (curves?.level) { REGISTER[0] = clamp(Math.round(at(curves.level, o) * 100), -2400, 1200) / 100 / 20; exp10Core(); level = REGISTER[0]; }
       if (curves?.mix) mix = at(curves.mix, o) / 100;
       if (curves?.tone) {
         const centi = clamp(Math.round(at(curves.tone, o) * 100), 50000, 1600000);

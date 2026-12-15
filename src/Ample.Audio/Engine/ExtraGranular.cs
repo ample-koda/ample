@@ -10,6 +10,7 @@ internal sealed class GranularRenderer : ExtraEffect
     protected override IReadOnlyList<RenderOutput> Process(RenderRequest r, CancellationToken cancellationToken)
     {
         (short[] left, short[] right, int rate, bool stereo) = Input(r);
+        SampleMath m = SampleMath.Of(r);
         int n = left.Length;
         int grain = Math.Max(64, (int)(Math.Clamp(Num(r, "grain", 120), 10, 1000) * rate / 1000));
         double density = Math.Clamp(Num(r, "density", 40), 1, 400);
@@ -53,11 +54,11 @@ internal sealed class GranularRenderer : ExtraEffect
                 }
 
                 double centre = at + ((Next() - 0.5) * 2 * scatter * n);
-                double speed = pitch == 0 ? 1 : Math.Pow(2, ((Next() * 2) - 1) * pitch / 12);
+                double speed = pitch == 0 ? 1 : m.Pow(2, ((Next() * 2) - 1) * pitch / 12);
                 double from = Math.Clamp(centre - (grain * speed / 2), 0, n - 1 - (grain * speed));
                 for (int i = 0; i < grain && at + i < n; i++)
                 {
-                    double w = 0.5 - (0.5 * Math.Cos(2 * Math.PI * i / grain));
+                    double w = 0.5 - (0.5 * m.Cos(2 * Math.PI * i / grain));
                     double p = from + (i * speed);
                     int p0 = (int)p;
                     if (p0 < 0 || p0 + 1 >= n)

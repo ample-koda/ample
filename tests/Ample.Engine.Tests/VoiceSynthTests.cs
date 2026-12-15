@@ -36,7 +36,7 @@ public sealed class VoiceSynthTests
         }
 
         Assert.Empty(problems);
-        return SynthPatchReader.Read("synth", sections, EngineRig.Spec.Templates["synth"].Sections, rate, gainDb, out files, true);
+        return SynthPatchReader.Read("synth", sections, EngineRig.Spec.Templates["synth"].Sections, rate, gainDb, out files, SampleMath.Legacy, true);
     }
 
     private static ExpressionCurves? Curves(JsonElement n)

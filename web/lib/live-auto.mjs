@@ -1,6 +1,7 @@
 // The value of a volume gain that is written as an expression (auto(...), fadein(...), fadeout(...)) at a time in the song, for the Fuse chain.
 // Same reading as the server (src/Ample.Audio/Engine/Automation.cs, Fades.cs): a point or a fade position is a bar (5, 5.5; 1 = the first bar) or seconds (12s).
 // Returns dB (or null when the text is not one of these, or is not understood), so the caller can keep the written value.
+import { exp10, log10 } from './engine-math.mjs';   // EngineMath of the build in every song version (no math word)
 const AUTO = /^\s*(auto|fadein|fadeout)\((.*)\)\s*$/s;
 const position = (text, barSeconds) => {
   const m = /^(\d+(?:\.\d+)?)\s*(s?)$/i.exec(String(text).trim());
@@ -12,7 +13,7 @@ const length = (text, barSeconds) => {
   const m = /^(\d+(?:\.\d+)?)\s*(s?)$/i.exec(String(text).trim());
   return m ? Number(m[1]) * (m[2] ? 1 : barSeconds) : null;
 };
-const toDb = (amount) => (amount <= 0 ? -120 : 20 * Math.log10(amount));
+const toDb = (amount) => (amount <= 0 ? -120 : 20 * log10(amount));
 
 /** The gain in dB of `text` at `seconds` from the start of the song; barSeconds = length of one bar. */
 export function gainAtSeconds(text, seconds, barSeconds) {
@@ -37,7 +38,7 @@ export function gainAtSeconds(text, seconds, barSeconds) {
     while (points[i + 1].at <= seconds) i++;
     const a = points[i], b = points[i + 1];
     // the server joins the points by straight lines in the gain (Automation.CurveAt over the linear gain of each point, points clamped to -60 dB), not in dB: halfway between 0 and -18 dB is -5.0 dB, not -9
-    const gainOf = (v) => 10 ** (Math.max(-60, v) / 20), t = (seconds - a.at) / Math.max(1e-9, b.at - a.at);
+    const gainOf = (v) => exp10(Math.max(-60, v) / 20), t = (seconds - a.at) / Math.max(1e-9, b.at - a.at);
     return toDb(gainOf(a.value) + (gainOf(b.value) - gainOf(a.value)) * t);
   }
   if (parts.length < 2 || parts.length > 3) return null;

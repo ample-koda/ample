@@ -1,6 +1,4 @@
-using System.Drawing;
 using System.IO;
-using FlaUI.Core.AutomationElements;
 using FlaUI.Core.Tools;
 
 namespace Ample.Serendipity.UiTests;

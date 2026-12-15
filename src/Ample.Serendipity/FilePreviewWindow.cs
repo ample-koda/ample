@@ -69,7 +69,10 @@ public sealed class FilePreviewWindow : Window
 
         Button pathButton = new()
         {
-            Content = source.ShownPath, Padding = new Thickness(6, 1, 6, 1), Margin = new Thickness(8, 0, 0, 0), ToolTip = "Click to copy the path in the project",
+            Content = source.ShownPath,
+            Padding = new Thickness(6, 1, 6, 1),
+            Margin = new Thickness(8, 0, 0, 0),
+            ToolTip = "Click to copy the path in the project",
             HorizontalContentAlignment = HorizontalAlignment.Left,
         };
         pathButton.SetResourceReference(ForegroundProperty, "Muted");
@@ -88,8 +91,11 @@ public sealed class FilePreviewWindow : Window
         System.Windows.Automation.AutomationProperties.SetName(pathButton, "Copy the path " + source.ShownPath);
         Border chip = new()
         {
-            Child = new TextBlock { Text = "⠿ " + name, Margin = new Thickness(8, 2, 8, 2) }, CornerRadius = new CornerRadius(3), BorderThickness = new Thickness(1),
-            Cursor = Cursors.SizeAll, ToolTip = "Drag this onto the board or a file field, like a file of the project tree",
+            Child = new TextBlock { Text = "⠿ " + name, Margin = new Thickness(8, 2, 8, 2) },
+            CornerRadius = new CornerRadius(3),
+            BorderThickness = new Thickness(1),
+            Cursor = Cursors.SizeAll,
+            ToolTip = "Drag this onto the board or a file field, like a file of the project tree",
         };
         chip.SetResourceReference(Border.BorderBrushProperty, "Line");
         chip.MouseMove += (_, e) =>

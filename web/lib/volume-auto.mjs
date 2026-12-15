@@ -4,10 +4,11 @@
 //  - auto/lfo/env: the gains of the points joined by straight lines in the gain (not in dB), the time counted from the start of the song, the take from bar `firstBar`;
 //  - fadein/fadeout(start, length[, lin|equal|exp]): the amount in Q15 per sample, equal power with an integer square root.
 import { panPoints } from './live-pan-auto.mjs';
+import { gainFromCentiDb } from './fixed-math.mjs';
+import { exp, log } from './engine-math.mjs';   // EngineMath of the build (Envelope.NectarVolume) in every song version
 
-const STEP = 1.1220184543019634355910389464;
-/** The Q15 gain of a level in dB, -60..+48 (GainFromCentiDb). */
-export const gainQ15Wide = (db) => Math.round(32768 * STEP ** Math.max(-60, Math.min(48, db)));
+/** The Q15 gain of a level in dB, -60..+48 (GainFromCentiDb of the build, its table in whole numbers: the same in every song version). */
+export const gainQ15Wide = (db) => gainFromCentiDb(Math.round(Math.max(-60, Math.min(48, db)) * 100));
 
 const FADE = /^(fadein|fadeout)\((.*)\)$/s, POSITION = /^(\d{1,6})(?:\.(\d{1,6}))?\s*(?:(s)|bars?)?$/;
 const micro = (text) => { const m = POSITION.exec(text.trim()); return m ? { value: BigInt(m[1]) * 1000000n + BigInt((m[2] || '').padEnd(6, '0')), seconds: Boolean(m[3]) } : null; };
@@ -71,8 +72,8 @@ export function faderQ15(knob, nectar) {
   if (!nectar) return Math.floor((k * 32768 + FULL / 2) / FULL);
   if (!nectarTable) {
     nectarTable = new Int32Array(FULL + 1);
-    const ln11 = Math.log(11);
-    for (let i = 0; i <= FULL; i++) { const v = 32768 * (Math.exp(ln11 * i / FULL) - 1) / 10; nectarTable[i] = Math.sign(v) * Math.round(Math.abs(v)); }
+    const ln11 = log(11);
+    for (let i = 0; i <= FULL; i++) { const v = 32768 * (exp(ln11 * i / FULL) - 1) / 10; nectarTable[i] = Math.sign(v) * Math.round(Math.abs(v)); }
   }
   return nectarTable[k];
 }

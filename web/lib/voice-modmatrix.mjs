@@ -1,6 +1,7 @@
 // The modulation matrix of the voice engine (plan instrument-depth ID05): the JavaScript twin of Ample.Audio.Voice.ModMatrix.
 // Shared corpus: spec-tests/voice-modmatrix/cases.json (values within 1e-9). @ample:voice-modmatrix
 import { explicitKey, seededStep } from './note-random.mjs';
+import { requireMath } from './sample-math.mjs';
 
 export const MOD_SLOT_CEILING = 256;
 export const MOD_CURVES = ['linear', 'exponential', 'logarithmic', 's-curve'];
@@ -62,8 +63,9 @@ export function findModDestination(path, counts) {
 }
 
 /** Applies an offset (1 is the full span) to a base value (twin of ModDestinations.Apply). */
-export function applyModDestination(d, base, offset) {
-  const v = d.mode === 'add' ? base + offset * d.span : base * Math.exp(offset * d.span * Math.LN2);
+// M: the block's maths (sample-math.mjs, #2515), required (#2707); exp(x ln 2) is EngineMath.Exp2 under exact, the legacy reading's own form else
+export function applyModDestination(d, base, offset, M) {
+  const v = d.mode === 'add' ? base + offset * d.span : base * M.exp(offset * d.span * Math.LN2);
   return Math.max(d.min, Math.min(d.max, v));
 }
 
@@ -113,7 +115,8 @@ export function shaped(s, v) {
 }
 
 /** A matrix of slots { source, destination, amount, curve, via, smoothMs, table, stepCc } (twin of ModMatrix); evaluate(values) fills offsets. */
-export function createModMatrix(slots, rate) {
+export function createModMatrix(slots, rate, M) {
+  requireMath(M);
   if (slots.length > MOD_SLOT_CEILING) throw new Error(`A matrix has at most ${MOD_SLOT_CEILING} slots.`);
   const names = [], src = [], via = [], target = [], pole = [], smoothed = slots.map(() => 0);
   for (const s of slots) {
@@ -124,7 +127,7 @@ export function createModMatrix(slots, rate) {
     if (at < 0) { names.push(s.destination); at = names.length - 1; }
     src.push(a); via.push(b); target.push(at);
     const ms = Math.max(0, s.smoothMs ?? 0);
-    pole.push(ms <= 0 ? 0 : Math.exp(-1000 / (ms * rate)));
+    pole.push(ms <= 0 ? 0 : M.exp(-1000 / (ms * rate)));
   }
   const offsets = names.map(() => 0);
   return {
@@ -147,8 +150,9 @@ export function createModMatrix(slots, rate) {
 }
 
 /** The envelope follower (twin of EnvelopeFollower): process(x) gives the level of an audio input. */
-export function createEnvelopeFollower(attackMs, releaseMs, rate) {
-  const attack = attackMs <= 0 ? 0 : Math.exp(-1000 / (attackMs * rate)), release = releaseMs <= 0 ? 0 : Math.exp(-1000 / (releaseMs * rate));
+export function createEnvelopeFollower(attackMs, releaseMs, rate, M) {
+  requireMath(M);
+  const attack = attackMs <= 0 ? 0 : M.exp(-1000 / (attackMs * rate)), release = releaseMs <= 0 ? 0 : M.exp(-1000 / (releaseMs * rate));
   let level = 0;
   return { process(x) { const a = Math.abs(x), p = a > level ? attack : release; level = p * level + (1 - p) * a; return level; } };
 }

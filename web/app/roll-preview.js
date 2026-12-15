@@ -32,6 +32,7 @@ import { withTuning } from '../lib/physical-stream.mjs';
 import { llamaSettings } from '../lib/clientside-delay-llama.mjs';
 import { absolute, parse } from '../lib/notes-model.mjs';
 import { barBeats } from '../lib/meter.mjs';
+import { mathOf } from '../lib/sample-math.mjs';
 
 /** One roll owns its bounded, cancellable voice cache. Cold voices use the audible sketch fallback. */
 /** Whether a MIDI effect of the chain needs the effective seed of its block (humanize, a random arpeggio, a loose strum). */
@@ -144,7 +145,7 @@ export function createRollPreview(clipId, ppq, onStatus) {
         llamaNumberCurves(params, 1, samplesPerBar, sampleRate, bars * samplesPerBar));
       channels = [sung.left, sung.right];
     } else if (choice.kind === 'synth') channels = await renderSynthChannels(notes, params, sampleRate, 1, bars, samplesPerBar, controller.signal);
-    else if (choice.kind === 'piano') channels = [await renderPianoChannels(notes, sampleRate, 1, bars, samplesPerBar, controller.signal)];
+    else if (choice.kind === 'piano') channels = [await renderPianoChannels(notes, sampleRate, 1, bars, samplesPerBar, controller.signal, null, mathOf(params, llamaVersion(target)))];
     else if (choice.kind === 'bass') channels = [await renderBassChannels(notes, sampleRate, 1, bars, samplesPerBar, controller.signal, params)];
     else if (choice.kind === 'sampler') {
       const response = await fetch(`/api/project/audio?path=${encodeURIComponent(String(params.file || ''))}`, { headers: { 'X-Ample-Token': getToken() }, signal: controller.signal });
@@ -251,7 +252,8 @@ export function createRollPreview(clipId, ppq, onStatus) {
       // the felt piano plays the note live with the voice of the render (piano-core.mjs in a worklet)
       lastChoice = { kind: 'piano', local: true };
       event.tail = .5;
-      pianoLive(ctx).then((voice) => { voice.connect(output); voice.noteOn({ pitch: event.pitch, duration: event.duration }, at); }).catch(() => {});
+      pianoLive(ctx).then((voice) => { voice.connect(output); voice.noteOn({ pitch: event.pitch, duration: event.duration,
+        exact: mathOf(route.node.params, llamaVersion(route.node)).exact }, at); }).catch(() => {});
       announce(true);
       return true;
     }

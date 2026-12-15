@@ -25,7 +25,11 @@ public sealed class HumWindow : Window
     private readonly TextBlock status = new() { Margin = new Thickness(0, 8, 0, 0), TextWrapping = TextWrapping.Wrap, MaxWidth = 460 };
     private readonly TextBox notes = new()
     {
-        Height = 90, Width = 460, IsReadOnly = true, TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 6, 0, 0),
+        Height = 90,
+        Width = 460,
+        IsReadOnly = true,
+        TextWrapping = TextWrapping.Wrap,
+        Margin = new Thickness(0, 6, 0, 0),
         FontFamily = new System.Windows.Media.FontFamily("Consolas"),
     };
     private readonly DispatcherTimer tick;

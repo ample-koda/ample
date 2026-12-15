@@ -1,6 +1,7 @@
 // The AudioWorklet of the live mda Leslie: the same engine as the build (mda-leslie-core.mjs), 128 frames at a time; a knob that turns keeps the rotors
 // where they are (set). Always stereo out; a mono input feeds both sides, as the build's mono take does. @ample:mda-leslie
-import { LeslieEngine, knobsOfText, toSample } from './mda-leslie-core.mjs';
+import { LeslieEngine, knobsOfText } from './mda-leslie-core.mjs';
+import { gridClippedFloat, toSampleBlock } from './sample-grid.mjs';
 
 class LeslieProcessor extends AudioWorkletProcessor {
   constructor(options) {
@@ -24,12 +25,12 @@ class LeslieProcessor extends AudioWorkletProcessor {
       for (let c = 0; c < out.length; c++) { if (input[c] ?? l) out[c].set(input[c] ?? l); else out[c].fill(0); }
       return true;
     }
-    for (let i = 0; i < n; i++) { this.a[i] = l ? grid(l[i]) : 0; this.b[i] = r ? grid(r[i]) : 0; }
-    this.engine.process(this.a, this.b, out[0], out[1] ?? new Float32Array(n), n);
-    for (let c = 0; c < out.length; c++) for (let i = 0; i < n; i++) out[c][i] = toSample(out[c][i]) / 32768;
+    // the grid at both ends over the whole block (sample-grid.mjs): no number into or out of a call per sample (#2744)
+    gridClippedFloat(l, this.a, 0, n); gridClippedFloat(r, this.b, 0, n);
+    this.engine.process(this.a, this.b, out[0], out[1] ?? (this.spare ??= new Float32Array(n)), n);
+    for (let c = 0; c < out.length; c++) toSampleBlock(out[c], 0, n);
     return true;
   }
 }
 
-const grid = (x) => Math.fround(Math.max(-32768, Math.min(32767, Math.round(x * 32768))) / 32768);
 registerProcessor('ample-mda-leslie', LeslieProcessor);

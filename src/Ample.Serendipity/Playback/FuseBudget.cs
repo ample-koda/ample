@@ -76,7 +76,7 @@ public static class FuseBudget
         ArgumentNullException.ThrowIfNull(plan);
         policy ??= FusePolicy.Default;
         if (doc.Blocks.FirstOrDefault(b => b.Name == block) is not { } node) return [FuseStrategy.Take];
-        Func<string, string> values = FusePlan.Reader(node, spec, null);
+        Func<string, string> values = FusePlan.Reader(node, spec, null, AmpleVersions.Of(doc));
         StreamTiming timing = FusePlan.TimingOf(doc, rate);
         if (StreamingEffects.Measured(node.Type))
         {

@@ -41,8 +41,9 @@ public static class TrimBlock
                 (left, right, rate) = (samples, samples, monoRate);
             }
 
+            SampleMath m = SampleMath.Of(r);
             double thresholdDb = ControlBlocks.Fixed(ControlBlocks.Text(r, "threshold"), -45000) / 1000.0;
-            int amplitude = (int)Math.Clamp(32768 * Math.Pow(10, thresholdDb / 20), 1, 32767);
+            int amplitude = (int)Math.Clamp(32768 * m.Pow(10, thresholdDb / 20), 1, 32767);
             int gapMs = Math.Max(1, ControlBlocks.Milliseconds(ControlBlocks.Text(r, "gap"), 400));
             int paddingMs = Math.Max(0, ControlBlocks.Milliseconds(ControlBlocks.Text(r, "padding"), 50));
             string mode = ControlBlocks.Text(r, "sections");
@@ -62,7 +63,7 @@ public static class TrimBlock
                     if (centi != lastCenti)
                     {
                         lastCenti = centi;
-                        amplitude = (int)Math.Clamp(32768 * Math.Pow(10, centi / 2000.0), 1, 32767);
+                        amplitude = (int)Math.Clamp(32768 * m.Pow(10, centi / 2000.0), 1, 32767);
                     }
                 }
 

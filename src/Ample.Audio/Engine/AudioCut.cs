@@ -38,13 +38,14 @@ internal static class AudioCut
         _ => FadeCurve.EqualPower,
     };
 
-    /// <summary>The weight of the incoming side at fraction t (0..1) of the overlap; the outgoing side is the matching mirror (equal-power: sin and cos, the others: one minus).</summary>
-    private static (double In, double Out) Weights(FadeCurve curve, double t) => curve switch
+    /// <summary>The weight of the incoming side at fraction t (0..1) of the overlap; the outgoing side is the matching mirror (equal-power: sin and cos, the others: one minus).
+    /// The maths follow the block's math word (#2515).</summary>
+    private static (double In, double Out) Weights(FadeCurve curve, double t, SampleMath m) => curve switch
     {
         FadeCurve.Linear => (t, 1 - t),
-        FadeCurve.Cosine => ((1 - Math.Cos(Math.PI * t)) / 2, (1 + Math.Cos(Math.PI * t)) / 2),
-        FadeCurve.Log => (Math.Log10(1 + 9 * t), Math.Log10(1 + 9 * (1 - t))),
-        _ => (Math.Sin(t * Math.PI / 2), Math.Cos(t * Math.PI / 2)),
+        FadeCurve.Cosine => ((1 - m.Cos(Math.PI * t)) / 2, (1 + m.Cos(Math.PI * t)) / 2),
+        FadeCurve.Log => (m.Log10(1 + 9 * t), m.Log10(1 + 9 * (1 - t))),
+        _ => (m.Sin(t * Math.PI / 2), m.Cos(t * Math.PI / 2)),
     };
 
     /// <summary>A length as a count of samples: seconds (<c>3</c>, <c>3s</c>), beats (<c>2 beats</c>) or bars (<c>1 bar</c>); empty or not a length gives null.</summary>
@@ -71,10 +72,12 @@ internal static class AudioCut
     /// from the second pass on the start of a pass is blended with the tail of the previous one over the crossfade. loopFrom and loopTo (in the stretch) cut an intro that plays once before the loop, and an outro
     /// that plays once at the end of the block; both join the loop with the same crossfade.
     /// </summary>
-    internal static short[] Place(short[] stretch, long offset, int length, bool loop, int crossfade = 0, FadeCurve curve = FadeCurve.EqualPower, int loopFrom = 0, int loopTo = -1, bool[]? seam = null)
+    internal static short[] Place(
+        short[] stretch, long offset, int length, bool loop, SampleMath math, int crossfade = 0, FadeCurve curve = FadeCurve.EqualPower, int loopFrom = 0,
+        int loopTo = -1, bool[]? seam = null)
     {
         short[] result = new short[length];
-        Placement placed = new(stretch, offset, length, loop, crossfade, curve, loopFrom, loopTo);
+        Placement placed = new(stretch, offset, length, loop, crossfade, curve, loopFrom, loopTo, math);
         for (int i = 0; i < length; i++)
         {
             result[i] = placed.At(i, out bool join);
@@ -105,7 +108,7 @@ internal static class AudioCut
         private readonly long outroFrom;
 
         /// <summary>Initializes a new instance of the <see cref="Placement"/> class (the parameters of <see cref="Place"/>).</summary>
-        public Placement(short[] stretch, long offset, int length, bool loop, int crossfade = 0, FadeCurve curve = FadeCurve.EqualPower, int loopFrom = 0, int loopTo = -1)
+        public Placement(short[] stretch, long offset, int length, bool loop, int crossfade, FadeCurve curve, int loopFrom, int loopTo, SampleMath math)
         {
             this.stretch = stretch;
             this.offset = offset;
@@ -117,7 +120,7 @@ internal static class AudioCut
             to = loopTo < 0 ? stretch.Length : Math.Clamp(loopTo, from + 1, stretch.Length);
             fade = Math.Clamp(crossfade, 0, (to - from) / 2);
             period = (to - from) - fade;
-            weights = [.. Enumerable.Range(0, fade).Select(j => Weights(curve, (j + 0.5) / fade))];
+            weights = [.. Enumerable.Range(0, fade).Select(j => Weights(curve, (j + 0.5) / fade, math))];
             join = Math.Min(fade, from);
             start = from - join;   // where the first pass of the loop begins: it overlaps the end of the intro
             int outro = stretch.Length - to;
@@ -188,7 +191,10 @@ internal sealed class CutRenderer : IBlockRenderer
         if (Value("enabled") == "off") return ValueTask.FromResult<IReadOnlyList<RenderOutput>>([new RenderOutput("audio", input), new RenderOutput("out", input)]);
         (int Start, int End) range = AudioCut.Range(channels.Length, rate, Value("start"), Value("end"), Value("first"), Value("last"));
         bool loop = Value("loop") == "on";
-        StereoBuffer cut = new(AudioCut.Place(AudioCut.Take(channels.Left, range), 0, channels.Length, loop), AudioCut.Place(AudioCut.Take(channels.Right, range), 0, channels.Length, loop));
+        // legacy (#2707): the cut block has no math word and no crossfade, so no weight is made with the maths
+        StereoBuffer cut = new(
+            AudioCut.Place(AudioCut.Take(channels.Left, range), 0, channels.Length, loop, SampleMath.Legacy),
+            AudioCut.Place(AudioCut.Take(channels.Right, range), 0, channels.Length, loop, SampleMath.Legacy));
         byte[] output = StereoWav.Encode(cut, rate);
         return ValueTask.FromResult<IReadOnlyList<RenderOutput>>([new RenderOutput("audio", output), new RenderOutput("out", output)]);
     }

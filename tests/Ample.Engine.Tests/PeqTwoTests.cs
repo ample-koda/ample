@@ -355,6 +355,7 @@ public sealed class PeqTwoTests
         source.CancelAfter(100);
         System.Diagnostics.Stopwatch clock = System.Diagnostics.Stopwatch.StartNew();
         await Assert.ThrowsAnyAsync<OperationCanceledException>(() => RenderLong(moving, 60 * Rate, source.Token));
+        // test-pattern-ok: a liveness bound: a cancelled render of 60 s of audio must stop, 3 s against minutes; not a budget
         Assert.True(clock.Elapsed < TimeSpan.FromSeconds(3), clock.Elapsed.ToString());
     }
 }

@@ -39,6 +39,7 @@ public static class SoundAnalysis
         if (loudest < SoftenedFrom || loudest >= short.MaxValue) return null;   // full scale itself is a clip (sound.clips)
         const double range = short.MaxValue - SoftKnee.Knee;
         double above = loudest - SoftKnee.Knee, excess = range * above / (range - above);
+        // sample-math-ok: the sound check reports a finding, never in a sample
         return 20 * Math.Log10((SoftKnee.Knee + excess) / short.MaxValue);
     }
 
@@ -134,7 +135,7 @@ public static class SoundAnalysis
 
             if (isMaster)
             {
-                double? lufs = Loudness.IntegratedLufs(ReferenceEquals(left, right) ? [left] : [left, right], rate);
+                double? lufs = Loudness.IntegratedLufs(ReferenceEquals(left, right) ? [left] : [left, right], rate, SampleMath.Legacy);   // legacy: an analysis finding, never a sample
                 masterLevels = new MasterLevels(peak, rms, lufs);
                 if (lufs is not null && lufs > -9) findings.Add(new SoundFinding("warning", "sound.master-loud", block.Name, $"the master is very loud ({lufs.Value.ToString("F1", CultureInfo.InvariantCulture)} LUFS)", null));
                 if (lufs is not null && lufs < -30) findings.Add(new SoundFinding("warning", "sound.master-quiet", block.Name, $"the master is very quiet ({lufs.Value.ToString("F1", CultureInfo.InvariantCulture)} LUFS)", null));

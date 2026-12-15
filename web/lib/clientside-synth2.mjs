@@ -4,6 +4,9 @@
 import { checkPreviewCost, synth2Cost } from './preview-cost.mjs';
 import { blockSectionsAsRead as blockSections } from './synth-editing.mjs';
 import { readSynthPatch } from './voice-synth-patch.mjs';
+import { mathOf } from './sample-math.mjs';
+import { songVersionOf } from './statements.mjs';
+import { blockParameters } from './clientside-sampler-two.mjs';
 import { renderSynth, mixSynthChains } from './voice-synth.mjs';
 import { curvePerSample } from './curve-reader.mjs';
 import { CURVE_LANES, parseCurve } from './note-curves.mjs';
@@ -108,9 +111,11 @@ function renderRange({ lines, header, block, specs, notes, rate, firstBar, bars,
   const frames = bars * samplesPerBar;
   if (!Number.isSafeInteger(frames) || frames < 1 || synth2WorkingSetBytes(frames) > 256 * 1024 * 1024) throw new Error('Synth preview exceeds its working-set limit.');
   const sections = blockSections(lines, header);
-  const { patch, files } = readSynthPatch(block, sections, specs, rate, gainDb, false);
+  // the block's maths (#2515): the voice, its filters and its wavetables
+  const maths = mathOf(blockParameters(lines, header), songVersionOf(lines));
+  const { patch, files } = readSynthPatch(block, sections, specs, rate, gainDb, false, maths);
   // the wavetables and samples the patch names come from the caller (previewSynth2 loads them); without them the caller keeps the built take
-  const loaded = synthFileNames(files).length ? loadedSynthFiles(files, given, block) : { tables: null, samples: null, operatorSamples: null };
+  const loaded = synthFileNames(files).length ? loadedSynthFiles(files, given, block, maths) : { tables: null, samples: null, operatorSamples: null };
   // a curve on the cutoff or the resonance of a filter is read over the song (twin of CurveReader.PerSample)
   const filterCurves = patch.filters.map((f) => [
     f.cutoffCurve ? curvePerSample(f.cutoffCurve, samplesPerBar, rate, firstBar, frames, 20, 20000) : null,

@@ -1,6 +1,7 @@
 // Twin of BassKitCore (src/Ample.Audio/Engine/ExtraBassKit.cs), bit for bit: the Airwindows BassKit bass enhancer (MIT, Chris Johnson), the plugin's 64 bit path.
 // The two channels are summed and run through a 22-stage subtracting low pass; the rest becomes a head bump (a soft-saturating integrator that rotates through three
 // states) and a sub-octave bump (rectified, its sign turned at every second zero crossing). Both are added back to both channels. @ample:basskit
+import { GridScratch, gridRound, to16Block } from './sample-grid.mjs';
 const SEED_LEFT = 0x9E3779B9, SEED_RIGHT = 0x85EBCA6B, FUZZ = 0.111, UINT_MAX = 4294967295;
 
 /** A percent text as the engine reads it: the leading number, clamped, as the plugin's float 0..1 value (BassKitRenderer.Unit / Signed). */
@@ -21,6 +22,7 @@ export class BassKitCore {
   constructor(sampleRate, settings) {
     this.stage = new Float64Array(22); this.drive = new Float64Array(6); this.head = new Float64Array(3); this.sub = new Float64Array(3);
     this.outLeft = 0; this.outRight = 0;
+    this.inputs = new Float64Array(2);   // the frame in for run(): the live block passes no number per frame (#2744: a double passed to a call that is not inlined is boxed)
     this.retune(sampleRate, settings);
     this.reset();
   }
@@ -42,10 +44,12 @@ export class BassKitCore {
     this.fpdL = SEED_LEFT; this.fpdR = SEED_RIGHT;
   }
 
-  // the three-state integrator of the head bump and of the sub bump (see BassKitCore.Rotate)
-  rotate(v, input, freq, invrandy, randy, clamp, idle) {
-    const i = this.bflip - 1;
-    if (i < 0 || i > 2) return idle;
+  // the three-state integrator of the head bump and of the sub bump (see BassKitCore.Rotate), its numbers in ROTATE: [input, freq, invrandy,
+  // randy, clamp] in, the result in ROTATE[0]; out of its three states it gives 0 (idleZero) or the input (#2744: a number passed to or from a
+  // call that V8 does not inline is a box)
+  rotateIn(v, idleZero) {
+    const i = this.bflip - 1, input = ROTATE[0], freq = ROTATE[1], invrandy = ROTATE[2], randy = ROTATE[3], clamp = ROTATE[4];
+    if (i < 0 || i > 2) { if (idleZero) ROTATE[0] = 0; return; }
     v[i] += input;
     v[i] -= v[i] * v[i] * v[i] * freq;
     v[i] = i === 0 ? (invrandy * v[0]) + (randy * v[1]) + (randy * v[2])
@@ -53,11 +57,15 @@ export class BassKitCore {
         : (randy * v[0]) + (randy * v[1]) + (invrandy * v[2]);
     if (v[i] > 0) v[i] -= clamp;
     if (v[i] < 0) v[i] += clamp;
-    return v[i];
+    ROTATE[0] = v[i];
   }
 
   /** One frame in (full scale 1.0); the output is in outLeft and outRight. */
-  next(left, right) {
+  next(left, right) { this.inputs[0] = left; this.inputs[1] = right; this.run(); }
+
+  /** next() with the frame in this.inputs. */
+  run() {
+    const left = this.inputs[0], right = this.inputs[1];
     const freq = this.headBumpFreq, amount = this.iirAmount, drive = this.drive, stage = this.stage;
     let inL = left, inR = right;
     if (Math.abs(inL) < 1.18e-23) inL = this.fpdL * 1.18e-17;
@@ -87,7 +95,9 @@ export class BassKitCore {
       ata -= stage[i];
     }
 
-    let headBump = this.rotate(this.head, ata * this.bassGain, freq, invrandy, randy, clamp, 0);
+    ROTATE[0] = ata * this.bassGain; ROTATE[1] = freq; ROTATE[2] = invrandy; ROTATE[3] = randy; ROTATE[4] = clamp;
+    this.rotateIn(this.head, true);
+    let headBump = ROTATE[0];
     this.sampleW = (this.sampleW * (1 - amount)) + (headBump * amount); headBump -= this.sampleW;
     this.sampleX = (this.sampleX * (1 - amount)) + (headBump * amount); headBump -= this.sampleX;
 
@@ -98,7 +108,9 @@ export class BassKitCore {
 
     subBump = Math.abs(subBump);
     if (!this.subOctave) subBump = -subBump;
-    subBump = this.rotate(this.sub, subBump, freq, invrandy, randy, clamp, subBump);
+    ROTATE[0] = subBump; ROTATE[1] = freq; ROTATE[2] = invrandy; ROTATE[3] = randy; ROTATE[4] = clamp;
+    this.rotateIn(this.sub, false);
+    subBump = ROTATE[0];
 
     this.sampleZ = (this.sampleZ * (1 - freq)) + (subBump * freq); subBump = this.sampleZ;
     drive[4] = (drive[4] * (1 - amount)) + (subBump * amount); subBump = drive[4];
@@ -116,6 +128,8 @@ export class BassKitCore {
 }
 
 /** The 16-bit grid of the build: the sample as the engine reads it in. */
+const ROTATE = new Float64Array(5);   // the register of rotateIn
+
 export const grid16 = (value) => Math.round(value * 32768) / 32768;
 
 /** Math.Round of .NET (half to even) on the 16-bit grid, clipped as FixedAudio.Clip: what the build writes for one output sample. */
@@ -134,11 +148,16 @@ export class BassKitStage {
 
   /** One block: `ins` has one or two channels (a mono source stays mono: the left output is the output), `outs` one or two. */
   process(ins, outs, start, end) {
-    const left = ins[0], right = ins[ins.length - 1], core = this.core;
+    // the grid at both ends over the whole block (sample-grid.mjs): no number into or out of a call per sample (#2744)
+    const core = this.core, inputs = core.inputs, mono = ins.length === 1, s = (this.scratch ??= new GridScratch()).of(end);
+    const inL = s.inL, inR = s.inR, outL = s.outL, outR = s.outR;
+    gridRound(ins[0], inL, start, end); gridRound(ins[ins.length - 1], inR, start, end);
     for (let i = start; i < end; i++) {
-      core.next(grid16(left[i]), grid16(right[i]));
-      outs[0][i] = to16(core.outLeft);
-      if (outs.length > 1) outs[1][i] = to16(ins.length > 1 ? core.outRight : core.outLeft);
+      inputs[0] = inL[i]; inputs[1] = inR[i];
+      core.run();
+      outL[i] = core.outLeft; outR[i] = mono ? core.outLeft : core.outRight;
     }
+    to16Block(outL, outs[0], start, end);
+    if (outs.length > 1) to16Block(outR, outs[1], start, end);
   }
 }

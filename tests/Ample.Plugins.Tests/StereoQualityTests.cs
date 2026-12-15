@@ -23,7 +23,7 @@ public sealed class StereoQualityTests
         short[] tone = Tone(0.5, 3), silent = new short[tone.Length];
         (float[][] channels, int rate) = AudioAnalysis.ReadChannels(TwoChannels(tone, silent));
         AudioMetrics m = AudioAnalysis.Measure(channels, rate);
-        double? master = Loudness.IntegratedLufs([tone, silent], Rate);
+        double? master = Loudness.IntegratedLufs([tone, silent], Rate, SampleMath.Legacy);
         Assert.NotNull(m.Lufs);
         Assert.NotNull(master);
         Assert.InRange(m.Lufs!.Value - master!.Value, -0.05, 0.05);

@@ -2,6 +2,7 @@
 // clean, smooth, vintage and soft, a peak or rms detector with stereo link or mid-side, attack, hold and release (or an automatic release), look-ahead, key filters,
 // listen, auto gain and a parallel mix. Deterministic. @ample:compressor-two
 import { pause } from './yield-slice.mjs';
+import { exp, exp10, log } from './engine-math.mjs';   // EngineMath of the build in every song version (no math word)
 import { serverDb } from './server-int.mjs';
 import { curvePerSample } from './curve-reader.mjs';
 import { readCompressor, sectionsOfText, refuseRange, roundHalfEven } from './effect-sections.mjs';
@@ -17,7 +18,7 @@ export const NECTAR_WORKS = 'threshold, ratio, attack, release, makeup, knee (or
 const VINTAGE_LIMIT_DB = 24;
 const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
 const hundredths = (text, fallback) => Math.round(serverDb(text, fallback / 100) * 100);
-const dbOf = (level) => (level <= 1e-6 ? -120 : 8.685889638065036 * Math.log(level));
+const dbOf = (level) => (level <= 1e-6 ? -120 : 8.685889638065036 * log(level));
 
 /** The change of level in dB that the curve gives a level (twin of CompressorTwo.Curve). */
 export function compressorCurve(levelDb, thresholdDb, ratio, kneeDb, vintage, rangeDb) {
@@ -26,7 +27,7 @@ export function compressorCurve(levelDb, thresholdDb, ratio, kneeDb, vintage, ra
   if (2 * over < -kneeDb) gain = 0;
   else if (kneeDb > 0 && 2 * Math.abs(over) <= kneeDb) { const inside = over + kneeDb / 2; gain = slope * inside * inside / (2 * kneeDb); }
   else gain = slope * over;
-  if (vintage && gain < 0) gain = -VINTAGE_LIMIT_DB * (1 - Math.exp(gain / VINTAGE_LIMIT_DB));
+  if (vintage && gain < 0) gain = -VINTAGE_LIMIT_DB * (1 - exp(gain / VINTAGE_LIMIT_DB));
   if (rangeDb > 0) gain = clamp(gain, -rangeDb, rangeDb);
   return clamp(gain, -120, 60);
 }
@@ -37,7 +38,7 @@ const leftRight = (x) => [x[0].map((v, i) => v + x[1][i]), x[0].map((v, i) => v 
 class Smoothing {
   constructor(rate) { this.rate = rate; this.last = NaN; this.coefficient = 1; }
   at(ms) {
-    if (ms !== this.last) { this.last = ms; this.coefficient = ms <= 0 ? 1 : 1 - Math.exp(-1000 / (ms * this.rate)); }
+    if (ms !== this.last) { this.last = ms; this.coefficient = ms <= 0 ? 1 : 1 - exp(-1000 / (ms * this.rate)); }
     return this.coefficient;
   }
 }
@@ -63,14 +64,14 @@ function reductions(s, source, n, length, lanes, rate) {
     const kneeDb = s.kneeWritten ? s.kneeDb : NECTAR.kneeDb;
     const gains = nectarGains(source.map((x) => (i) => x[i] * 32768), length, lanes.threshold, lanes.ratio, lanes.attack, lanes.release, kneeDb, rate);
     const db = new Float64Array(length);
-    for (let i = 0; i < length; i++) db[i] = gains[i] >= 1 ? 0 : -20 * Math.log(gains[i]) / Math.log(10);
+    for (let i = 0; i < length; i++) db[i] = gains[i] >= 1 ? 0 : -20 * log(gains[i]) / log(10);
     return result.map(() => db);
   }
   const level = new Float64Array(n), power = new Float64Array(n), state = new Float64Array(n), slow = new Float64Array(n), hold = new Int32Array(n);
   const smoothings = () => Array.from({ length: n }, () => new Smoothing(rate));
   const attackTime = smoothings(), releaseTime = smoothings(), slowTime = smoothings();
   const rms = s.mode === 'rms', vintage = s.type === 'vintage', auto = s.autoRelease, knee = s.kneeDb;
-  const window = Math.exp(-1000 / (Math.max(1, s.windowMs) * rate)), holdFrames = Math.round(s.holdMs * rate / 1000);
+  const window = exp(-1000 / (Math.max(1, s.windowMs) * rate)), holdFrames = Math.round(s.holdMs * rate / 1000);
   for (let i = 0; i < length; i++) {
     let maxDb = -120;
     for (let c = 0; c < n; c++) {
@@ -134,7 +135,7 @@ export async function compressorWithSections(audio, params, keyAudio, signal, te
   // the detector runs on past the end by the look-ahead over silence, as the live twin does (CompressorTwo.Process)
   const ahead = s.listen ? 0 : Math.round(s.lookaheadMs * rate / 1000), total = length + ahead;
   const source = detector(keyAudio ? keyAudio.channels : input, n, total, ms);
-  const cut = (hz) => (hz > 0 ? 1 - Math.exp(-2 * Math.PI * Math.min(hz, rate * 0.49) / rate) : 0), lowA = cut(lowCut), highA = cut(s.keyHighCutHz);
+  const cut = (hz) => (hz > 0 ? 1 - exp(-2 * Math.PI * Math.min(hz, rate * 0.49) / rate) : 0), lowA = cut(lowCut), highA = cut(s.keyHighCutHz);
   if (lowA > 0 || highA > 0) {
     for (let c = 0; c < n; c++) {
       let hp1 = 0, hp2 = 0, lp1 = 0, lp2 = 0;
@@ -158,11 +159,11 @@ export async function compressorWithSections(audio, params, keyAudio, signal, te
     for (let i = start; i < end; i++) {
       let makeup = lanes.makeup(i);
       if (s.autoGain) makeup += -lanes.threshold(i) * (1 - 1 / lanes.ratio(i));
-      const makeupGain = Math.pow(10, makeup / 20), at = i + ahead;
+      const makeupGain = exp10(makeup / 20), at = i + ahead;
       let applied = reduction[0][at];
       for (let c = 1; c < n; c++) applied = Math.max(applied, reduction[c][at]);
       meter[i] = applied;
-      for (let c = 0; c < n; c++) out[c][i] = worked[c][i] * Math.pow(10, -reduction[c][at] / 20) * makeupGain;
+      for (let c = 0; c < n; c++) out[c][i] = worked[c][i] * exp10(-reduction[c][at] / 20) * makeupGain;
     }
     await pause();
   }

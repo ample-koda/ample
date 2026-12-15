@@ -45,6 +45,11 @@ public sealed partial class ModuleService(string projectRoot, Func<Ample.Storage
     /// <param name="projectRoot">The project folder.</param>
     public static bool ProjectStrictAt(string projectRoot) => ProjectSettingsAt(projectRoot)?.Strict ?? false;
 
+    /// <summary>The look of the editors' buttons of the project in a folder (<c>settings.look</c>); the default when there is no project file.</summary>
+    /// <param name="projectRoot">The project folder.</param>
+    /// <returns>A name of <see cref="ProjectLooks.All"/>.</returns>
+    public static string ProjectLookAt(string projectRoot) => ProjectSettingsAt(projectRoot)?.Look ?? ProjectLooks.Default;
+
     /// <summary>The settings of the project file in a folder, or null when there is none or it cannot be read (then no project layer applies, as before).</summary>
     private static ProjectSettings? ProjectSettingsAt(string projectRoot)
     {
@@ -342,6 +347,11 @@ public sealed partial class ModuleService(string projectRoot, Func<Ample.Storage
             if (u.Signature is not null && u.PublicKey is not null && u.Seal == SealState.Valid && !Ample.Storage.Security.SigningKeys.Verify(u.PublicKey, Encoding.UTF8.GetBytes(u.Payload), u.Signature))
                 notes.Add(new Diagnostic("AMP2210", Severity.Warning, line, 1, 2, $"The signature of {u.Name} {u.Version} does not match its content: it was not made by the key it names, or the content was changed.", "Do not trust it; ask the author for a fresh version.", null, null));
             if (u.Seal == SealState.Invalid) notes.Add(new Diagnostic("AMP2210", Severity.Warning, line, 1, 2, $"The seal of {u.Name} {u.Version} does not match: {u.SealReason}", "It counts as unsealed until it is sealed again.", null, null));
+            else if (u.Seal == SealState.Valid && u.SealReason.Length > 0)
+            {
+                string legacy = $"The component {u.Name} {u.Version} is {u.SealReason}";
+                notes.Add(new Diagnostic("AMP2210", Severity.Info, line, 1, 2, legacy, "The seal still holds for everything else it covers.", null, null));
+            }
             else if (u.Seal == SealState.Unsealed && !u.Id.StartsWith(BuiltInComponents.IdPrefix, StringComparison.Ordinal)) notes.Add(new Diagnostic("AMP2211", Severity.Info, line, 1, 2, $"The component {u.Name} {u.Version} is not sealed: it builds, but it is a development version and nothing about it is trusted.", "Seal a version to make it immutable.", null, null));
             if (u.Deprecated is not null) notes.Add(new Diagnostic("AMP2220", Severity.Warning, line, 1, 2, $"The component {u.Name} {u.Version} is deprecated" + (u.Deprecated.Length > 0 ? ": " + u.Deprecated : "."), string.Empty, null, null));
         }

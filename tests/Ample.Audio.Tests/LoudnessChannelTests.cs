@@ -8,9 +8,9 @@ public sealed class LoudnessChannelTests
     [Fact]
     public void No_channel_or_channels_of_different_lengths_are_refused()
     {
-        Assert.Throws<ArgumentException>(() => Loudness.IntegratedLufs(Array.Empty<short[]>(), 48000));
-        Assert.Throws<ArgumentException>(() => Loudness.IntegratedLufsOfWeighted([new double[48000], new double[100]], 48000));
+        Assert.Throws<ArgumentException>(() => Loudness.IntegratedLufs(Array.Empty<short[]>(), 48000, SampleMath.Legacy));
+        Assert.Throws<ArgumentException>(() => Loudness.IntegratedLufsOfWeighted([new double[48000], new double[100]], 48000, SampleMath.Legacy));
         Assert.Throws<ArgumentException>(() => Loudness.ShortTermMaxLufsOfWeighted([new double[200000], new double[10]], 48000));
-        Assert.Null(Loudness.IntegratedLufs([new short[48000], new short[48000]], 48000));   // silence, equally long: measured (nothing to report)
+        Assert.Null(Loudness.IntegratedLufs([new short[48000], new short[48000]], 48000, SampleMath.Legacy));   // silence, equally long: measured (nothing to report)
     }
 }

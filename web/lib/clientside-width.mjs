@@ -2,6 +2,7 @@ import { pause } from './yield-slice.mjs';
 import { barBeats } from './meter.mjs';
 import { curvePerSample } from './curve-reader.mjs';
 import { readWidth, sectionsOfText } from './effect-sections.mjs';
+import { exp } from './engine-math.mjs';   // EngineMath of the build (WidthTwo.cs) in every song version (no math word)
 
 /** Applies AMPLE's mid/side width matrix to stereo input; mono remains unchanged. */
 export async function widthAudio(audio, params, signal, tempo = 120, firstBar = 1, options = {}) {
@@ -38,7 +39,7 @@ async function widthWithSections(audio, params, signal, tempo, firstBar, options
     fixed = /^[+-]?(\d+(\.\d*)?|\.\d+)([eE][+-]?\d+)?$/.test(number) ? Number(number) : NaN;
     if (!(fixed >= 0 && fixed <= 1000)) throw new Error(`width: image: width ${text} is a number from 0 to 1000 or a curve`);
   }
-  const cut = patch.monoBelowHz > 0 ? 1 - Math.exp(-2 * Math.PI * Math.min(patch.monoBelowHz, rate * 0.49) / rate) : 0;
+  const cut = patch.monoBelowHz > 0 ? 1 - exp(-2 * Math.PI * Math.min(patch.monoBelowHz, rate * 0.49) / rate) : 0;
   let low1 = 0, low2 = 0;
   const left = new Float32Array(frames), right = new Float32Array(frames), [a, b] = audio.channels;
   for (let start = 0; start < frames; start += 65536) {

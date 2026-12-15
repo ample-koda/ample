@@ -69,12 +69,15 @@ public static class HumanicoFramePlanner
 {
     private const int FrameMilliseconds = 5;
 
-    public static IReadOnlyList<SpeechFrame> Plan(IReadOnlyList<SpeechSegment> segments, double pitchHz, double rate)
-        => Plan(segments, pitchHz, rate, CancellationToken.None);
+    public static IReadOnlyList<SpeechFrame> Plan(IReadOnlyList<SpeechSegment> segments, double pitchHz, double rate, ISpeechMath maths)
+        => Plan(segments, pitchHz, rate, maths, CancellationToken.None);
 
-    public static IReadOnlyList<SpeechFrame> Plan(IReadOnlyList<SpeechSegment> segments, double pitchHz, double rate, CancellationToken cancellationToken)
+    /// <summary>The frames of the segments; <paramref name="maths"/> is the block's (#2519): the pitch contour of a stressed vowel is a sine.</summary>
+    public static IReadOnlyList<SpeechFrame> Plan(IReadOnlyList<SpeechSegment> segments, double pitchHz, double rate, ISpeechMath maths,
+        CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(segments);
+        ArgumentNullException.ThrowIfNull(maths);
         cancellationToken.ThrowIfCancellationRequested();
         if (!double.IsFinite(pitchHz) || pitchHz is < 45 or > 700) throw new ArgumentOutOfRangeException(nameof(pitchHz));
         if (!double.IsFinite(rate) || rate is < 0.1 or > 2) throw new ArgumentOutOfRangeException(nameof(rate));
@@ -91,7 +94,7 @@ public static class HumanicoFramePlanner
                 double progress = totalFrames <= 1 ? 0 : (double)frames.Count / (totalFrames - 1);
                 double contour = 1.12 - 0.32 * progress;
                 if (segment.Stress == 1 && segment.Kind == "vowel")
-                    contour *= 1 + 0.14 * Math.Sin(Math.PI * Math.Min(1, (double)i / Math.Max(1, count - 1)));
+                    contour *= 1 + 0.14 * maths.Sin(Math.PI * Math.Min(1, (double)i / Math.Max(1, count - 1)));
                 frames.Add(new(segment.Symbol, segment.Kind, pitchHz * contour, frames.Count, transition,
                     HumanicoFrameParameters.For(segment.Symbol, segment.Kind), segmentIndex, i, count));
             }

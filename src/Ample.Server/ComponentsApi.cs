@@ -4,6 +4,8 @@ using Ample.Core.Abstractions;
 using Ample.Engine.Modules;
 using Ample.Language;
 using Ample.Storage.BlackBox;
+using Microsoft.AspNetCore.Http;
+using static Ample.Server.Routes;
 
 namespace Ample.Server;
 
@@ -376,4 +378,172 @@ internal static class ComponentsApi
     private static IEnumerable<string> Strings(JsonElement body, string name) => body.TryGetProperty(name, out JsonElement v) && v.ValueKind == JsonValueKind.Array ? v.EnumerateArray().Where(e => e.ValueKind == JsonValueKind.String).Select(e => e.GetString()!.Trim()) : [];
 
     private static string Read(JsonElement body, string name) => body.TryGetProperty(name, out JsonElement v) && v.ValueKind == JsonValueKind.String ? v.GetString()!.Trim() : string.Empty;
+
+    /// <summary>The route /api/components. (GET /api/components)</summary>
+    /// <param name="s">The project.</param>
+    /// <param name="c">The request.</param>
+    /// <returns>The answer.</returns>
+    internal static async Task<IResult> GetComponents(ProjectSession s, HttpContext c)
+    {
+        return Ok(await ComponentsApi.ListAsync(s, c.Request.Query["path"].ToString(), c.RequestAborted));
+    }
+
+    /// <summary>The route /api/components/graph. (GET /api/components/graph)</summary>
+    /// <param name="s">The project.</param>
+    /// <param name="c">The request.</param>
+    /// <returns>The answer.</returns>
+    internal static async Task<IResult> GetGraph(ProjectSession s, HttpContext c)
+    {
+        return Ok(await ComponentsApi.GraphAsync(s, c.Request.Query["path"].ToString(), c.Request.Query["block"].ToString(), c.RequestAborted));
+    }
+
+    /// <summary>The route /api/components/graph-values. (POST /api/components/graph-values)</summary>
+    /// <param name="s">The project.</param>
+    /// <param name="c">The request.</param>
+    /// <returns>The answer.</returns>
+    internal static async Task<IResult> PostGraphValues(ProjectSession s, HttpContext c)
+    {
+        JsonElement b = await Body(c);
+        Dictionary<string, string> values = b.TryGetProperty("values", out JsonElement v) && v.ValueKind == JsonValueKind.Object
+            ? v.EnumerateObject().ToDictionary(x => x.Name, x => x.Value.GetString() ?? string.Empty, StringComparer.Ordinal)
+            : [];
+        return Ok(await ComponentsApi.GraphAsync(s, Str(b, "path"), Str(b, "block"), c.RequestAborted, values));
+    }
+
+    /// <summary>The route /api/components/files. (GET /api/components/files)</summary>
+    /// <param name="s">The project.</param>
+    /// <returns>The answer.</returns>
+    internal static IResult GetFiles(ProjectSession s)
+    {
+        return Ok(ComponentsApi.Files(s));
+    }
+
+    /// <summary>The route /api/components/library. (GET /api/components/library)</summary>
+    /// <param name="s">The project.</param>
+    /// <param name="c">The request.</param>
+    /// <returns>The answer.</returns>
+    internal static async Task<IResult> GetLibrary(ProjectSession s, HttpContext c)
+    {
+        return Ok(await ComponentsApi.LibraryAsync(s, c.Request.Query["path"].ToString(), c.Request.Query["refresh"].ToString() == "true", c.RequestAborted));
+    }
+
+    /// <summary>The route /api/components/import. (POST /api/components/import)</summary>
+    /// <param name="s">The project.</param>
+    /// <param name="c">The request.</param>
+    /// <returns>The answer.</returns>
+    internal static async Task<IResult> PostImport(ProjectSession s, HttpContext c)
+    {
+        return Ok(await ComponentsApi.ImportAsync(s, await Body(c), c.RequestAborted));
+    }
+
+    /// <summary>The route /api/components/complete. (POST /api/components/complete)</summary>
+    /// <param name="s">The project.</param>
+    /// <param name="c">The request.</param>
+    /// <returns>The answer.</returns>
+    internal static async Task<IResult> PostComplete(ProjectSession s, HttpContext c)
+    {
+        JsonElement b = await Body(c);
+        int line = b.TryGetProperty("line", out JsonElement l) ? l.GetInt32() : 0;
+        int character = b.TryGetProperty("character", out JsonElement ch) ? ch.GetInt32() : 0;
+        return Ok(ComponentsApi.Complete(s, Str(b, "text"), line, character));
+    }
+
+    /// <summary>The route /api/components/check-text. (POST /api/components/check-text)</summary>
+    /// <param name="s">The project.</param>
+    /// <param name="c">The request.</param>
+    /// <returns>The answer.</returns>
+    internal static async Task<IResult> PostCheckText(ProjectSession s, HttpContext c)
+    {
+        return Ok(ComponentsApi.CheckText(s, Str(await Body(c), "text")));
+    }
+
+    /// <summary>The route /api/components/seal. (POST /api/components/seal)</summary>
+    /// <param name="s">The project.</param>
+    /// <param name="c">The request.</param>
+    /// <returns>The answer.</returns>
+    internal static async Task<IResult> Seal(ProjectSession s, HttpContext c)
+    {
+        return Ok(await ComponentsApi.EditAsync(s, "seal", await Body(c), c.RequestAborted));
+    }
+
+    /// <summary>The route /api/components/unseal. (POST /api/components/unseal)</summary>
+    /// <param name="s">The project.</param>
+    /// <param name="c">The request.</param>
+    /// <returns>The answer.</returns>
+    internal static async Task<IResult> Unseal(ProjectSession s, HttpContext c)
+    {
+        return Ok(await ComponentsApi.EditAsync(s, "unseal", await Body(c), c.RequestAborted));
+    }
+
+    /// <summary>The route /api/components/new-version. (POST /api/components/new-version)</summary>
+    /// <param name="s">The project.</param>
+    /// <param name="c">The request.</param>
+    /// <returns>The answer.</returns>
+    internal static async Task<IResult> NewVersion(ProjectSession s, HttpContext c)
+    {
+        return Ok(await ComponentsApi.EditAsync(s, "new-version", await Body(c), c.RequestAborted));
+    }
+
+    /// <summary>The route /api/components/embed-preview. (POST /api/components/embed-preview)</summary>
+    /// <param name="s">The project.</param>
+    /// <param name="c">The request.</param>
+    /// <returns>The answer.</returns>
+    internal static async Task<IResult> EmbedPreview(ProjectSession s, HttpContext c)
+    {
+        return Ok(await ComponentsApi.SourceAsync(s, "embed-preview", await Body(c), c.RequestAborted));
+    }
+
+    /// <summary>The route /api/components/embed. (POST /api/components/embed)</summary>
+    /// <param name="s">The project.</param>
+    /// <param name="c">The request.</param>
+    /// <returns>The answer.</returns>
+    internal static async Task<IResult> Embed(ProjectSession s, HttpContext c)
+    {
+        return Ok(await ComponentsApi.SourceAsync(s, "embed", await Body(c), c.RequestAborted));
+    }
+
+    /// <summary>The route /api/components/use-template. (POST /api/components/use-template)</summary>
+    /// <param name="s">The project.</param>
+    /// <param name="c">The request.</param>
+    /// <returns>The answer.</returns>
+    internal static async Task<IResult> UseTemplate(ProjectSession s, HttpContext c)
+    {
+        return Ok(await ComponentsApi.SourceAsync(s, "use-template", await Body(c), c.RequestAborted));
+    }
+
+    /// <summary>The route /api/components/extract. (POST /api/components/extract)</summary>
+    /// <param name="s">The project.</param>
+    /// <param name="c">The request.</param>
+    /// <returns>The answer.</returns>
+    internal static async Task<IResult> Extract(ProjectSession s, HttpContext c)
+    {
+        return Ok(await ComponentsApi.SourceAsync(s, "extract", await Body(c), c.RequestAborted));
+    }
+
+    /// <summary>The route /api/components/detach. (POST /api/components/detach)</summary>
+    /// <param name="s">The project.</param>
+    /// <param name="c">The request.</param>
+    /// <returns>The answer.</returns>
+    internal static async Task<IResult> Detach(ProjectSession s, HttpContext c)
+    {
+        return Ok(await ComponentsApi.SourceAsync(s, "detach", await Body(c), c.RequestAborted));
+    }
+
+    /// <summary>The route /api/components/migrate-preview. (POST /api/components/migrate-preview)</summary>
+    /// <param name="s">The project.</param>
+    /// <param name="c">The request.</param>
+    /// <returns>The answer.</returns>
+    internal static async Task<IResult> MigratePreview(ProjectSession s, HttpContext c)
+    {
+        return Ok(await ComponentsApi.SourceAsync(s, "migrate-preview", await Body(c), c.RequestAborted));
+    }
+
+    /// <summary>The route /api/components/migrate. (POST /api/components/migrate)</summary>
+    /// <param name="s">The project.</param>
+    /// <param name="c">The request.</param>
+    /// <returns>The answer.</returns>
+    internal static async Task<IResult> Migrate(ProjectSession s, HttpContext c)
+    {
+        return Ok(await ComponentsApi.SourceAsync(s, "migrate", await Body(c), c.RequestAborted));
+    }
 }

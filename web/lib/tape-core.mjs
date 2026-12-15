@@ -1,7 +1,8 @@
 // Twin of ToTape9Core and TapeDustCore (src/Ample.Audio/Engine/ExtraTape.cs), sample for sample: the Airwindows ToTape9 and TapeDust (MIT, Chris Johnson).
 // Input gain, Dubly encode, flutter, bias, hysteresis, TapeHack2, head bump, Dubly decode, output gain and ClipOnly3; pow, sin, tan and log from
 // engine-math.mjs as the engine takes them from EngineMath, so the doubles are the build's. @ample:tape
-import { log, pow, sin, tan } from './engine-math.mjs';
+import { REGISTER, logCore, pow, sinCosCore, tan } from './engine-math.mjs';
+import { GridScratch, gridClipped } from './sample-grid.mjs';
 
 const PHI = 1.618033988749894848204586, TWO_PI = Math.PI * 2, UINT32_MAX = 4294967295;
 const f32 = Math.fround;
@@ -16,6 +17,13 @@ export function xorshift(v) {
   v = (v ^ (v << 13)) >>> 0;
   v = (v ^ (v >>> 17)) >>> 0;
   return (v ^ (v << 5)) >>> 0;
+}
+
+// xorshift on state[i] in place: a uint32 above 2^30 is a boxed number when a call returns it, a Uint32Array holds it as it is (#2744)
+function xorshiftAt(state, i) {
+  let v = state[i];
+  v ^= v << 13; v ^= v >>> 17; v ^= v << 5;
+  state[i] = v;
 }
 
 /** A percent text as the engine reads it: the leading number, clamped to 0..100, as 0..1 (Unit in TapeRenderer). */
@@ -68,13 +76,15 @@ export class ToTape9Core {
     this.outputGain = i * 2.0;
     this.iirEnc = [0, 0]; this.iirDec = [0, 0]; this.compEnc = [1, 1]; this.compDec = [1, 1]; this.avgEnc = [0, 0]; this.avgDec = [0, 0];
     this.d = [new Float64Array(1002), new Float64Array(1002)];
-    this.sweep = [Math.PI, Math.PI]; this.nextmax = [0.5, 0.5]; this.fpd = [SEED_LEFT, SEED_RIGHT]; this.gcount = 0;
+    this.sweep = [Math.PI, Math.PI]; this.nextmax = [0.5, 0.5]; this.fpd = Uint32Array.of(SEED_LEFT, SEED_RIGHT); this.gcount = 0;
     this.hysteresis = [0, 0]; this.headBump = [0, 0]; this.lastDark = [0, 0];
     this.stateA = [[0, 0], [0, 0]]; this.stateB = [[0, 0], [0, 0]];
     this.avg = [ring(), ring()]; this.post = [ring(), ring()]; this.avgPos = 0;
     this.lastSample = [0, 0]; this.wasPos = [false, false]; this.wasNeg = [false, false];
     this.intermediate = [new Float64Array(17), new Float64Array(17)]; this.slew = [new Float64Array(33), new Float64Array(33)];
     this.out = [0, 0]; this.slewNow = [0, 0]; this.bumpNow = [0, 0];
+    this.inputs = new Float64Array(2);   // the frame in for run(): the worklet passes no number per frame (#2744)
+    this.darkNow = new Float64Array(1);
   }
 
   /** New knobs at the same rate, every state kept (ToTape9Core.Retune of the engine's twin). */
@@ -85,11 +95,14 @@ export class ToTape9Core {
   }
 
   /** One frame in (full scale 1.0), one frame out; the array is reused by the next call. */
-  next(inLeft, inRight) {
+  next(inLeft, inRight) { this.inputs[0] = inLeft; this.inputs[1] = inRight; return this.run(); }
+
+  /** next() with the frame in this.inputs. The stages write into x and return nothing: a double returned or passed is boxed (#2744). */
+  run() {
     const x = this.out;
-    x[0] = inLeft; x[1] = inRight;
+    x[0] = this.inputs[0]; x[1] = this.inputs[1];
     if (this.inputGain !== 1.0) { x[0] *= this.inputGain; x[1] *= this.inputGain; }
-    for (let c = 0; c < 2; c++) x[c] = dubly(this, x[c], c, true);
+    for (let c = 0; c < 2; c++) dubly(this, x, c, true);
     if (this.flutDepth > 0.0) this.flutter(x);
     if (Math.abs(this.bias) > 0.001) this.biasStage(x);
     for (let c = 0; c < 2; c++) {
@@ -100,16 +113,20 @@ export class ToTape9Core {
     if (this.avgPos > 31) this.avgPos = 0;
     const avgSlew = this.slewNow;
     for (let c = 0; c < 2; c++) {
-      const dark = this.average(this.avg[c], x[c]);
+      this.average(this.avg[c], x, c);
+      const dark = this.darkNow[0];
       let s = Math.min(Math.abs(this.lastDark[c] - x[c]) * 0.12 * this.overallscale, 1.0);
       s = 1.0 - (1.0 - (s * 1.0) - s);
       avgSlew[c] = s;
       x[c] = (x[c] * (1.0 - s)) + (dark * s);
       this.lastDark[c] = dark;
     }
-    for (let c = 0; c < 2; c++) x[c] = tapeHack(x[c]);
+    for (let c = 0; c < 2; c++) tapeHack(x, c);
     if (this.avgPos > 31) this.avgPos = 0;
-    const darkL = this.average(this.post[0], x[0]), darkR = this.average(this.post[1], x[1]);
+    this.average(this.post[0], x, 0);
+    const darkL = this.darkNow[0];
+    this.average(this.post[1], x, 1);
+    const darkR = this.darkNow[0];
     this.avgPos++;
     x[0] = (x[0] * (1.0 - avgSlew[0])) + (darkL * avgSlew[0]);
     x[1] = (x[1] * (1.0 - avgSlew[1])) + (darkR * avgSlew[1]);
@@ -131,11 +148,11 @@ export class ToTape9Core {
       }
     }
     for (let c = 0; c < 2; c++) x[c] += bump[c] * this.headBumpMix;
-    for (let c = 0; c < 2; c++) x[c] = dubly(this, x[c], c, false);
+    for (let c = 0; c < 2; c++) dubly(this, x, c, false);
     if (this.outputGain !== 1.0) { x[0] *= this.outputGain; x[1] *= this.outputGain; }
-    for (let c = 0; c < 2; c++) x[c] = this.clipOnly3(c, x[c]);
+    for (let c = 0; c < 2; c++) this.clipOnly3(c, x);
     // the plugin moves both generators on at the end of every frame (its dither, which is off in the double path)
-    this.fpd[0] = xorshift(this.fpd[0]); this.fpd[1] = xorshift(this.fpd[1]);
+    xorshiftAt(this.fpd, 0); xorshiftAt(this.fpd, 1);
     return x;
   }
 
@@ -145,14 +162,16 @@ export class ToTape9Core {
       const other = 1 - c, line = this.d[c];
       line[this.gcount] = x[c];
       let count = this.gcount;
-      const offset = this.flutDepth + (this.flutDepth * sin(this.sweep[c]));
+      REGISTER[0] = this.sweep[c]; sinCosCore();   // sin through the core: no number passed or returned (#2744)
+      const offset = this.flutDepth + (this.flutDepth * REGISTER[0]);
       this.sweep[c] += this.nextmax[c] * this.flutFrequency;
       if (this.sweep[c] > TWO_PI) {
         this.sweep[c] -= TWO_PI;
         const flutA = 0.24 + (this.fpd[c] / UINT32_MAX * 0.74);
-        this.fpd[c] = xorshift(this.fpd[c]);
+        xorshiftAt(this.fpd, c);
         const flutB = 0.24 + (this.fpd[c] / UINT32_MAX * 0.74);
-        const target = sin(this.sweep[other] + this.nextmax[other]);
+        REGISTER[0] = this.sweep[other] + this.nextmax[other]; sinCosCore();
+        const target = REGISTER[0];
         this.nextmax[c] = Math.abs(flutA - target) < Math.abs(flutB - target) ? flutA : flutB;
       }
       count += Math.floor(offset);
@@ -180,8 +199,8 @@ export class ToTape9Core {
     }
   }
 
-  average(rings, x) {
-    let dark = x;
+  average(rings, frame, c) {   // the average of frame[c] lands in this.darkNow[0]
+    let dark = frame[c];
     for (let s = 0; s < 5; s++) {
       const size = SIZES[s];
       if (this.slewsing <= size - 1) continue;
@@ -190,10 +209,11 @@ export class ToTape9Core {
       for (let k = 0; k < size; k++) dark += rings[s][k];
       dark /= size;
     }
-    return dark;
+    this.darkNow[0] = dark;
   }
 
-  clipOnly3(c, x) {
+  clipOnly3(c, frame) {   // frame[c] in and out
+    let x = frame[c];
     const noise = 1.0 - (this.fpd[c] / UINT32_MAX * 0.076), spacing = this.spacing;
     if (this.wasPos[c]) this.lastSample[c] = x < this.lastSample[c] ? (0.9085097 * noise) + (x * (1.0 - noise)) : 0.94;
     this.wasPos[c] = false;
@@ -217,7 +237,7 @@ export class ToTape9Core {
     const postclip = 0.94 / (1.0 + (finalSlew * 1.3986013));
     if (x > postclip) x = postclip;
     if (x < -postclip) x = -postclip;
-    return x;
+    frame[c] = x;
   }
 }
 
@@ -227,8 +247,9 @@ function bandpass(freq) {
   return { a0, a1: 0.0, a2: -a0, b1: 2.0 * ((k * k) - 1.0) * norm, b2: (1.0 - (k / reso) + (k * k)) * norm };
 }
 
-// Dubly encode (2.848, 1.152, the tilt) and decode (2.628, 1.372, the outly amount)
-function dubly(core, x, c, encode) {
+// Dubly encode (2.848, 1.152, the tilt) and decode (2.628, 1.372, the outly amount); frame[c] in and out
+function dubly(core, frame, c, encode) {
+  let x = frame[c];
   const freq = encode ? core.iirEncFreq : core.iirDecFreq, iir = encode ? core.iirEnc : core.iirDec, avg = encode ? core.avgEnc : core.avgDec;
   const comp = encode ? core.compEnc : core.compDec, amount = encode ? core.dublyAmount : core.outlyAmount;
   iir[c] = (iir[c] * (1.0 - freq)) + (x * freq);
@@ -239,17 +260,19 @@ function dubly(core, x, c, encode) {
   if (highPart < -1.0) highPart = -1.0;
   let d = Math.abs(highPart);
   if (d > 0.0) {
-    const adjust = log(1.0 + (255.0 * d)) / 2.40823996531;
+    REGISTER[0] = 1.0 + (255.0 * d); logCore();   // log through the core: no number passed or returned (#2744)
+    const adjust = REGISTER[0] / 2.40823996531;
     if (adjust > 0.0) d /= adjust;
     comp[c] = (comp[c] * (1.0 - freq)) + (d * freq);
     x += highPart * comp[c] * amount;
   }
-  return x;
+  frame[c] = x;
 }
 
-// TapeHack: a degenerate Taylor series of sin() on the clamped sample
-function tapeHack(x) {
-  x = Math.max(Math.min(x, 2.305929007734908), -2.305929007734908);
+// TapeHack: a degenerate Taylor series of sin() on the clamped sample, frame[c] in place (#2744: a number passed to or from a call that V8 does
+// not inline is a box)
+function tapeHack(frame, c) {
+  let x = Math.max(Math.min(frame[c], 2.305929007734908), -2.305929007734908);
   const addtwo = x * x;
   let empower = x * addtwo;
   x -= empower / 6.0;
@@ -261,7 +284,7 @@ function tapeHack(x) {
   x += empower / 224985.6;
   empower *= addtwo;
   x -= empower / 9979200.0;
-  return x;
+  frame[c] = x;
 }
 
 /** TapeDust (twin of TapeDustCore): a random gain per sample and a little noise, from a fixed xorshift instead of rand(). */
@@ -272,8 +295,8 @@ export class TapeDustCore {
     this.xfuzz = this.rRange * 0.002;
     this.rOffset = (this.rRange * 0.4) + 1.0;
     this.flip = true;
-    this.random = DUST_SEED;
-    this.out = [0, 0];
+    this.state = Uint32Array.of(DUST_SEED);   // the generator (xorshiftAt)
+    this.out = [0, 0]; this.inputs = new Float64Array(2);
   }
 
   /** A new dust, the place of the grain kept. */
@@ -283,22 +306,33 @@ export class TapeDustCore {
     return this;
   }
 
-  rand() { this.random = xorshift(this.random); return this.random / 4294967295.0; }
+  rand() { xorshiftAt(this.state, 0); return this.state[0] / 4294967295.0; }
 
-  next(inLeft, inRight) {
-    let left = this.rand(), right = this.rand();
+  next(inLeft, inRight) { this.inputs[0] = inLeft; this.inputs[1] = inRight; return this.run(); }
+
+  /** next() with the frame in this.inputs. */
+  run() {
+    const inLeft = this.inputs[0], inRight = this.inputs[1];
+    const state = this.state;   // rand() twice, here so no number is returned
+    xorshiftAt(state, 0);
+    let left = state[0] / 4294967295.0;
+    xorshiftAt(state, 0);
+    let right = state[0] / 4294967295.0;
     const depthL = (left * this.rRange) + this.rOffset, depthR = (right * this.rRange) + this.rOffset;
     left *= (1.0 - Math.abs(inLeft - 0.0)) * this.xfuzz;
     right *= (1.0 - Math.abs(inRight - 0.0)) * this.xfuzz;
     if (this.flip) { left = -left; right = -right; }
     this.flip = !this.flip;
-    this.out[0] = spread(left, inLeft, depthL);
-    this.out[1] = spread(right, inRight, depthR);
+    SPREAD[0] = left; SPREAD[1] = inLeft; SPREAD[2] = depthL; spread(); this.out[0] = SPREAD[0];
+    SPREAD[0] = right; SPREAD[1] = inRight; SPREAD[2] = depthR; spread(); this.out[1] = SPREAD[0];
     return this.out;
   }
 }
 
-function spread(noise, input, depth) {
+// spread of [noise, input, depth] in SPREAD, the result in SPREAD[0] (#2744: no number into or out of the call)
+const SPREAD = new Float64Array(3);
+function spread() {
+  const noise = SPREAD[0], input = SPREAD[1], depth = SPREAD[2];
   let gain = depth;
   const f0 = gain > 1.0 ? 1.0 : gain;
   let y = noise + (input * (f0 / depth));
@@ -308,7 +342,7 @@ function spread(noise, input, depth) {
     gain = gain > 1.0 ? gain - 1.0 : 0.0;
     y += 0.0 * (f / depth);
   }
-  return y;
+  SPREAD[0] = y;
 }
 
 // Math.Round of .NET (half to even) on the 16-bit grid, clipped as FixedAudio.Clip; and a float sample put on the grid of a 16-bit take
@@ -316,6 +350,12 @@ export function to16(value) {
   const scaled = value * 32768, floor = Math.floor(scaled), diff = scaled - floor;
   const rounded = diff < 0.5 ? floor : diff > 0.5 ? floor + 1 : (floor % 2 === 0 ? floor : floor + 1);
   return Math.max(-32768, Math.min(32767, rounded)) / 32768;
+}
+// to16 in place (frame[c] in and out): the live path returns no number (#2744)
+function toGrid(frame, c) {
+  const scaled = frame[c] * 32768, floor = Math.floor(scaled), diff = scaled - floor;
+  const rounded = diff < 0.5 ? floor : diff > 0.5 ? floor + 1 : (floor % 2 === 0 ? floor : floor + 1);
+  frame[c] = Math.max(-32768, Math.min(32767, rounded)) / 32768;
 }
 export const grid16 = (value) => Math.max(-32768, Math.min(32767, Math.round(value * 32768))) / 32768;
 
@@ -335,19 +375,28 @@ export class TapeStage {
   }
 
   /** One frame on the 16-bit grid in, one out (reused array). */
-  next(left, right) {
-    const [a, b] = this.dust.next(left, right);
-    const out = this.tape.next(a, b);
-    out[0] = to16(out[0]);
-    out[1] = to16(out[1]);
+  next(left, right) { this.dust.inputs[0] = left; this.dust.inputs[1] = right; return this.run(); }
+
+  /** next() with the frame in this.dust.inputs: no number is passed per frame (#2744). */
+  run() {
+    const dust = this.dust, tape = this.tape;
+    const grain = dust.run();
+    tape.inputs[0] = grain[0]; tape.inputs[1] = grain[1];
+    const out = tape.run();
+    toGrid(out, 0);
+    toGrid(out, 1);
     return out;
   }
 
   /** One block: `ins` has one or two channels (a mono source is heard on both sides, as the build's mono input), `outs` two. */
   process(ins, outs, start, end) {
-    const left = ins[0], right = ins[ins.length - 1], outLeft = outs[0], outRight = outs[1];
+    const outLeft = outs[0], outRight = outs[1], inputs = this.dust.inputs;
+    // the input grid over the whole block (sample-grid.mjs): no number into or out of a call per sample (#2744)
+    const s = (this.scratch ??= new GridScratch()).of(end), inL = s.inL, inR = s.inR;
+    gridClipped(ins[0], inL, start, end); gridClipped(ins[ins.length - 1], inR, start, end);
     for (let i = start; i < end; i++) {
-      const out = this.next(grid16(left[i]), grid16(right[i]));
+      inputs[0] = inL[i]; inputs[1] = inR[i];
+      const out = this.run();
       outLeft[i] = out[0];
       outRight[i] = out[1];
     }

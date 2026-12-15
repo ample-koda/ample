@@ -23,13 +23,17 @@ public sealed class OldChoicesRenderTests
         Assert.NotEqual(sha, rig.MasterSha(await rig.Engine.BuildAsync(EngineRig.Parse(Song(2, "  direction in\n  shape lin\n")))));   // the test can tell
     }
 
-    // master: what the migration writes in the master (tail off: an ample 1 song ends at its last bar, #2282)
-    private static string CutSong(int version, string enabled, string master = "") =>
-        $"composition \"c\" {{ ample {version}  tempo 120  master-seed 7 }}\nmidi-clip chords at 1 for 2 {{\n  chords Am F\n}}\nbass bass at 1 for 2 {{\n  from chords.notes -> notes\n}}\n"
+    // master: what the migration writes in the master (tail off: an ample 1 song ends at its last bar, #2282); bass: what it writes in the bass
+    private static string CutSong(int version, string enabled, string master = "", string bass = "") =>
+        $"composition \"c\" {{ ample {version}  tempo 120  master-seed 7 }}\nmidi-clip chords at 1 for 2 {{\n  chords Am F\n}}\nbass bass at 1 for 2 {{\n{bass}  from chords.notes -> notes\n}}\n"
         + $"cut c {{\n  enabled {enabled}\n  start 0.5\n  end 1.5\n  from bass.audio -> audio\n}}\n"
         + $"master master {{\n{master}  from c.audio -> audio\n}}\n";
 
     private const string TailOff = "  tail off\n";
+
+    // the step to ample 3 writes math ample-legacy-v0.2.2 into the block (the old song keeps the platform maths, #2515); an added line goes right after the header,
+    // so the line of the later step comes first (the master has none, #2790)
+    private static readonly string LegacyMath = "  math " + MathReading.Legacy + "\n";
 
     // review of #2021 (Q1): 0.1.32 compared enabled with its quotes, so a cut with enabled "off" played on; the migration writes enabled on
     [Fact]
@@ -42,7 +46,7 @@ public sealed class OldChoicesRenderTests
         string sha = rig.MasterSha(played);
         Assert.Equal(sha, rig.MasterSha(await rig.Engine.BuildAsync(EngineRig.Parse(CutSong(2, "on", TailOff)))));
         string migrated = AmpleMigration.Plan(old, EngineRig.Spec).Text;
-        Assert.Equal(CutSong(AmpleVersions.Current, "on", TailOff), migrated);
+        Assert.Equal(CutSong(AmpleVersions.Current, "on", TailOff, LegacyMath), migrated);
         Assert.NotEqual(sha, rig.MasterSha(await rig.Engine.BuildAsync(EngineRig.Parse(CutSong(2, "off")))));   // the test can tell
         // a plain off was off in 0.1.32 too
         Assert.Equal(CutSong(2, "off", TailOff), AmpleMigration.Plan(CutSong(1, "off"), EngineRig.Spec, to: 2).Text);

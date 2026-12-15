@@ -140,7 +140,7 @@ public static class PlaybackCapabilities
         Add(5, "normalize", Stream(true, "Exact with one gain measured on its input's take; a live change below it keeps that gain."));
         Add(1, "meter", Stream(true, "Passes its input on, exact."));
         Add(7, "scorer", new PlaybackStrategy(StrategyKind.CachedAnalysis, StrategyAccuracy.Approximate, 0, false, "The whole signal is needed: a cached analysis."));
-        Add(5, "speech choir ai-voice voice-clone ace-music miauw", []);
+        Add(5, "speech choir ai-voice voice-clone ace-music miauw plugin-instrument plugin-effect", []);
         Add(5, "import-amplet", []);   // another song built offline: its baked take plays
         Add(1, "variants group mood-scene lyrics", new PlaybackStrategy(StrategyKind.CompiledData, StrategyAccuracy.Exact, 0, true, "Structure or data only."));
         return t;

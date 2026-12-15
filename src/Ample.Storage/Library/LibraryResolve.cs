@@ -49,10 +49,13 @@ public sealed partial class Library
                     continue;
                 }
 
-                string full = Path.Combine(m.Path, asset.RelPath);
-                if (asset.Missing || !File.Exists(full))
+                string? full = FileInMount(m, asset.RelPath);
+                if (asset.Missing || full is null)
                 {
-                    return new Resolution("missing", $"mount:{m.Id}", full, asset, "AMP5291", $"'{reference.Name}' is in the linked folder '{m.Name}' but the file is gone. Relocate the folder or restore the file.");
+                    // security-ok: only the name the message shows; nothing is read from it
+                    string named = Path.Combine(m.Path, asset.RelPath);
+                    return new Resolution("missing", $"mount:{m.Id}", named, asset, "AMP5291",
+                        $"'{reference.Name}' is in the linked folder '{m.Name}' but the file is gone. Relocate the folder or restore the file.");
                 }
 
                 return Check(reference, $"mount:{m.Id}", full, asset);
@@ -61,7 +64,10 @@ public sealed partial class Library
             AssetRecord? pack = AssetsInternal("SELECT * FROM assets WHERE kind = 'pack' AND missing = 0 AND (name = $n OR name LIKE $p)", ("$n", reference.Name), ("$p", reference.Name + "@%")).FirstOrDefault();
             if (pack is not null && all.FirstOrDefault(x => x.Id == pack.MountId) is { State: "online" } pm)
             {
-                return Check(reference, "pack", Path.Combine(pm.Path, pack.RelPath), pack);
+                if (FileInMount(pm, pack.RelPath) is { } packFile)
+                {
+                    return Check(reference, "pack", packFile, pack);
+                }
             }
 
             return sawOffline
@@ -80,8 +86,8 @@ public sealed partial class Library
         List<(AssetRecord, string)> result = [];
         foreach (AssetRecord a in Assets(mountId))
         {
-            string full = Path.Combine(m.Path, a.RelPath);
-            result.Add((a, m.State != "online" ? "offline" : a.Missing || !File.Exists(full) ? "missing" : a.Hash is not null && HashFile(full) != a.Hash ? "changed" : "ok"));
+            string? full = m.State == "online" ? FileInMount(m, a.RelPath) : null;
+            result.Add((a, m.State != "online" ? "offline" : a.Missing || full is null ? "missing" : a.Hash is not null && HashFile(full) != a.Hash ? "changed" : "ok"));
         }
 
         return result;
@@ -231,8 +237,8 @@ public sealed partial class Library
             throw new AmpleException("AMP5290", $"The linked folder '{mount.Name}' is not reachable.");
         }
 
-        string source = Path.Combine(mount.Path, asset.RelPath);
-        if (!File.Exists(source))
+        string? source = FileInMount(mount, asset.RelPath);
+        if (source is null)
         {
             throw new AmpleException("AMP5291", $"'{asset.Name}' is gone from '{mount.Name}'.");
         }

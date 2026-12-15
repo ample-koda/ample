@@ -11,7 +11,7 @@ public sealed class LoopOptionsTests
     public void The_first_pass_plays_the_stretch_from_its_start_and_only_later_passes_are_blended()
     {
         short[] stretch = Ramp(1000);
-        short[] placed = AudioCut.Place(stretch, 0, 3000, loop: true, crossfade: 200, AudioCut.FadeCurve.Linear);
+        short[] placed = AudioCut.Place(stretch, 0, 3000, loop: true, SampleMath.Legacy, crossfade: 200, AudioCut.FadeCurve.Linear);
         Assert.Equal(stretch[..800], placed[..800]);   // period = 1000 - 200: the first pass is plain up to the first join
         Assert.NotEqual(stretch[0], placed[800]);   // the join starts there: the start of the stretch is blended in
     }
@@ -23,7 +23,7 @@ public sealed class LoopOptionsTests
         short[] noise = [.. Enumerable.Range(0, 20000).Select(_ => (short)random.Next(-8000, 8001))];
         double RmsAtJoin(AudioCut.FadeCurve curve)
         {
-            short[] placed = AudioCut.Place(noise, 0, 60000, loop: true, crossfade: 4000, curve);
+            short[] placed = AudioCut.Place(noise, 0, 60000, loop: true, SampleMath.Legacy, crossfade: 4000, curve);
             int middle = 16000 + 2000;   // the middle of the first join (period 16000)
             return Math.Sqrt(Enumerable.Range(middle - 500, 1000).Sum(i => (double)placed[i] * placed[i]) / 1000);
         }
@@ -50,7 +50,7 @@ public sealed class LoopOptionsTests
     public void An_intro_plays_once_before_the_repeating_part_and_an_outro_once_at_the_end()
     {
         short[] stretch = [.. Enumerable.Repeat((short)100, 300), .. Enumerable.Repeat((short)5000, 1000), .. Enumerable.Repeat((short)-200, 400)];
-        short[] placed = AudioCut.Place(stretch, 0, 4000, loop: true, crossfade: 0, AudioCut.FadeCurve.Linear, loopFrom: 300, loopTo: 1300);
+        short[] placed = AudioCut.Place(stretch, 0, 4000, loop: true, SampleMath.Legacy, crossfade: 0, AudioCut.FadeCurve.Linear, loopFrom: 300, loopTo: 1300);
         Assert.All(placed[..300], v => Assert.Equal(100, v));   // intro once
         Assert.All(placed[300..3500], v => Assert.Equal(5000, v));   // the repeating part
         Assert.All(placed[3600..], v => Assert.Equal(-200, v));   // outro at the end of the block
@@ -62,7 +62,7 @@ public sealed class LoopOptionsTests
     {
         short[] stretch = Ramp(1000);
         bool[] seam = new bool[3000];
-        short[] whole = AudioCut.Place(stretch, 0, 3000, loop: true, crossfade: 200, AudioCut.FadeCurve.EqualPower, seam: seam);
+        short[] whole = AudioCut.Place(stretch, 0, 3000, loop: true, SampleMath.Legacy, crossfade: 200, AudioCut.FadeCurve.EqualPower, seam: seam);
         Assert.False(seam[799]);
         Assert.True(seam[800]);   // the first join starts at the period (1000 - 200)
         Assert.True(seam[999]);

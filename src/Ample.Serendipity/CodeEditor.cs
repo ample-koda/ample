@@ -683,8 +683,17 @@ public sealed partial class CodeEditor : ContentControl
             var open = new Stack<int>();
             var tokens = new List<AmpleToken>();
             bool inComment = false;
+            int blobEnd = 0;
             foreach (DocumentLine line in document.Lines)
             {
+                if (line.LineNumber <= blobEnd) continue;
+                if (!inComment && BlobFold(document, line) is { } blob)
+                {
+                    result.Add(blob.Fold);
+                    blobEnd = blob.LastLine;
+                    continue;
+                }
+
                 inComment = AmpleSyntax.TokenizeLine(document.GetText(line), inComment, tokens);
                 foreach (AmpleToken token in tokens)
                 {
@@ -708,6 +717,34 @@ public sealed partial class CodeEditor : ContentControl
             result.Sort((a, b) => a.StartOffset.CompareTo(b.StartOffset));
             return result;
         }
+    }
+
+    /// <summary>Gets the fold of a <c>blob "id" { ... }</c> block that starts on a line (bytes a song carries, closed by default), or null; its lines are not tokenized.</summary>
+    /// <param name="document">The text.</param>
+    /// <param name="line">The line that may be the header.</param>
+    /// <returns>The fold and the number of the closing line.</returns>
+    internal static (NewFolding Fold, int LastLine)? BlobFold(TextDocument document, DocumentLine line)
+    {
+        string head = document.GetText(line.Offset, line.Length).Trim();
+        if (!head.StartsWith("blob \"", StringComparison.Ordinal) || !head.EndsWith('{')) return null;
+        long characters = 0;
+        for (DocumentLine next = line.NextLine; next is not null; next = next.NextLine)
+        {
+            string text = document.GetText(next.Offset, next.Length).Trim();
+            if (text != "}")
+            {
+                characters += text.Length;
+                continue;
+            }
+
+            int open = line.Offset + document.GetText(line.Offset, line.Length).LastIndexOf('{');
+            long bytes = characters * 3 / 4;
+            string size = bytes >= 1024 ? (bytes / 1024) + " KB" : bytes + " bytes";
+            int close = next.Offset + document.GetText(next.Offset, next.Length).IndexOf('}');
+            return (new NewFolding(open, close + 1) { Name = "{ metadata blob: content hidden, " + size + " }", DefaultClosed = true }, next.LineNumber);
+        }
+
+        return null;
     }
 
     /// <summary>A text range with a diagnostic; it moves with edits until the next <see cref="ShowDiagnostics"/>.</summary>

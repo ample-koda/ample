@@ -32,7 +32,8 @@ internal static partial class SampledInstruments
     /// </summary>
     internal sealed record Sf2Plan(
         Sf2Bank Bank, IReadOnlyList<Sf2PlayableRegion> Regions, Dictionary<int, int[]> Samples, Dictionary<(int Sample, int Alpha), int[]> Smoothed,
-        IReadOnlyList<Sf2Note> Notes, int Length, bool Stereo, int GainQ15, bool SoftLimit, bool LevelAuto, int Rate, List<string> Warnings);
+        IReadOnlyList<Sf2Note> Notes, int Length, bool Stereo, int GainQ15, bool SoftLimit, bool LevelAuto, int Rate, List<string> Warnings,
+        SampleMath Math);
 
     /// <summary>
     /// One voice of a SoundFont zone, a frame at a time (W19): the sample read at the note's pitch (anti-aliased when it reads faster than the output), the SF2
@@ -45,6 +46,7 @@ internal static partial class SampledInstruments
         private readonly Sf2PlayableRegion region;
         private readonly Sf2Sample header;
         private readonly int[] read;
+        private readonly SampleMath math;   // the block's maths for the filter (#2515)
         private readonly int extraBits, sampleStart, sampleEnd, loopStart, loopEnd, length, gainQ15, outputRate, notePan, noteCut, noteFine, chokeAt;
         private readonly int basePitch, baseVelocity, start, heldFor, noteRel;
         private readonly MidiControlLane? lane;
@@ -88,6 +90,7 @@ internal static partial class SampledInstruments
             this.length = length;
             gainQ15 = plan.GainQ15;
             outputRate = plan.Rate;
+            math = plan.Math;
             stereo = plan.Stereo;
 
             // a zone with a fixed key (generator 46) or velocity (47) plays every note at that key or velocity (SF2 8.1.2)
@@ -286,7 +289,7 @@ internal static partial class SampledInstruments
             filterOn = false;
             filterCentsNow = int.MinValue;
             {
-                double q = Math.Pow(10, ((note.FilterQCb / 10.0) - 3.01) / 20);
+                double q = math.Pow(10, ((note.FilterQCb / 10.0) - 3.01) / 20);
                 svfK = 1 / q;
                 svfGain = q > 1 ? 1 / Math.Sqrt(q) : 1;
             }
@@ -484,7 +487,7 @@ internal static partial class SampledInstruments
                 lfoPitch = note.Lfos.ModToPitch != 0 || note.Lfos.VibToPitch != 0 || note.ModEnvToPitchCents != 0;
                 if (!lfoPitch) lfoCents = 0;
                 if (note.Lfos.ModToVolume == 0) lfoVolumeQ15 = 32768;
-                double liveQ = Math.Pow(10, ((note.FilterQCb / 10.0) - 3.01) / 20);
+                double liveQ = math.Pow(10, ((note.FilterQCb / 10.0) - 3.01) / 20);
                 svfK = 1 / liveQ;
                 svfGain = liveQ > 1 ? 1 / Math.Sqrt(liveQ) : 1;
                 filterCentsNow = int.MinValue;
@@ -511,9 +514,9 @@ internal static partial class SampledInstruments
 
         private void SetFilter(int cents)
         {
-            double hz = 8.176 * Math.Pow(2, cents / 1200.0);
+            double hz = 8.176 * math.Pow(2, cents / 1200.0);
             if (cents >= 13500 || hz >= outputRate * 0.45) { filterOn = false; return; }
-            double g = Math.Tan(Math.PI * hz / outputRate);
+            double g = math.Tan(Math.PI * hz / outputRate);
             svfA1 = 1 / (1 + (g * (g + svfK)));
             svfA2 = g * svfA1;
             svfA3 = g * svfA2;

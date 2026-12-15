@@ -6,8 +6,45 @@
 import { centsToRatioQ16, PAN_LEFT, PAN_RIGHT } from './synth-one.mjs';
 import { glideCents } from './fixed-math.mjs';
 import { sampleFrames } from './sf2-twin-font.mjs';
+import { sampleMath } from './sample-math.mjs';
+const PLATFORM_MATH = sampleMath(false);
 
 const clamp = (v, lo, hi) => (v < lo ? lo : v > hi ? hi : v);
+
+// The filter of a voice in the block's maths, worked out once per value and kept (#2744). The engine's maths (EXACT) are plain functions that V8 does not
+// always inline, and a number such a call returns is then a new object on the heap: a live voice that asked them at every change of its filter (a filter
+// envelope changes it often) made garbage in the AudioWorklet. A table is filled whole when a voice first needs it (a value made later would allocate
+// again), with the same bits as the direct call.
+const Q_TABLES = new Map(), G_TABLES = new Map();
+const LOWEST_CENTS = -24000, OFF_CENTS = 13500;
+const qFormula = (math, cb) => math.pow(10, ((cb / 10.0) - 3.01) / 20);
+/** The Q of the filter for its centibels (0..960). */
+export function filterQ(math, cb) {
+  if (!Number.isInteger(cb) || cb < 0 || cb > 960) return qFormula(math, cb);
+  let table = Q_TABLES.get(math);
+  if (!table) { table = Float64Array.from({ length: 961 }, (_, c) => qFormula(math, c)); Q_TABLES.set(math, table); }
+  return table[cb];
+}
+// the g of the state-variable filter at a cutoff in cents, or -1 when the filter is off (at 13500 cents or at 45 % of the rate and above)
+function gFormula(math, rate, cents) {
+  const hz = 8.176 * math.pow(2, cents / 1200.0);
+  return cents >= OFF_CENTS || hz >= rate * 0.45 ? -1 : math.tan(Math.PI * hz / rate);
+}
+/** Fills the filter tables of a maths and a rate now (prepareLive), so the first note of a live voice does not wait for them. */
+export function prepareFilters(math, rate) { filterQ(math ?? PLATFORM_MATH, 0); filterG(math ?? PLATFORM_MATH, rate, 0); }
+/** The g of the filter at a cutoff in cents for a rate (twin of the filter set-up of Sf2Voice), or -1 when the filter is off. */
+export function filterG(math, rate, cents) {
+  if (!Number.isInteger(cents) || cents < LOWEST_CENTS) return gFormula(math, rate, cents);
+  if (cents >= OFF_CENTS) return -1;
+  let rates = G_TABLES.get(math);
+  if (!rates) { rates = new Map(); G_TABLES.set(math, rates); }
+  let table = rates.get(rate);
+  if (!table) {
+    table = Float64Array.from({ length: OFF_CENTS - LOWEST_CENTS }, (_, i) => gFormula(math, rate, i + LOWEST_CENTS));
+    rates.set(rate, table);
+  }
+  return table[cents - LOWEST_CENTS];
+}
 const shr15 = (x) => Math.floor(x / 32768);
 const INT_MAX = 2147483647;
 // "not set yet" of the applied values: a small integer of V8, so storing it never makes a heap number (no real value comes near it)
@@ -19,7 +56,7 @@ export function timecentsToMicroseconds(timecents) {
   let oct = Math.trunc(tc / 1200), rem = tc % 1200;
   if (rem < 0) { rem += 1200; oct--; }
   const v = centsToRatioQ16(rem) * 1_000_000;
-  return oct >= 0 ? Math.floor(v * 2 ** oct / 65536) : Math.floor((v + 2 ** (15 - oct)) / 2 ** (16 - oct));
+  return oct >= 0 ? Math.floor(v * 2 ** oct / 65536) : Math.floor((v + 2 ** (15 - oct)) / 2 ** (16 - oct));   // sample-math-ok: a whole power of two is exact
 }
 
 /** Sf2Program.Frames: timecents to frames at a rate. */
@@ -318,7 +355,7 @@ export function cutoffCoefficient(hz, rate) {
 
 // Sf2Voice.AntiAlias: four one-pole low passes in a row over a whole sample
 function antiAlias(source, alpha, extraBits) {
-  const y = new Int32Array(source.length), top = 32767 * 2 ** extraBits, bottom = -32768 * 2 ** extraBits;
+  const y = new Int32Array(source.length), top = 32767 * 2 ** extraBits, bottom = -32768 * 2 ** extraBits;   // sample-math-ok: a whole power of two is exact
   let a = 0, b = 0, c = 0, d = 0;
   for (let i = 0; i < source.length; i++) {
     a += shr15(alpha * (source[i] - a)); b += shr15(alpha * (a - b)); c += shr15(alpha * (b - c)); d += shr15(alpha * (c - d));
@@ -375,6 +412,7 @@ export class Sf2Voice {
     const region = n.region, font = plan.font;
     this.region = region; this.font = font; this.poolIndex = -1;   // the region's place in a live stream's pool
     this.gainQ15 = plan.gainQ15; this.outputRate = plan.rate; this.stereo = plan.stereo;
+    this.math = plan.math ?? PLATFORM_MATH;   // the block's maths (#2515)
     this.channel = new Sf2Controllers();
     this.note = blankSettings(); this.previous = blankSettings(); this.scratch = settingsScratch(region);
     this.modEnvelope = new Sf2ModEnvelope(); this.nextModEnvelope = new Sf2ModEnvelope();
@@ -516,7 +554,7 @@ export class Sf2Voice {
   }
 
   setQ() {
-    const q = Math.pow(10, ((this.note.filterQCb / 10.0) - 3.01) / 20);
+    const q = filterQ(this.math, this.note.filterQCb);
     this.svf[5] = 1 / q;
     this.svf[6] = q > 1 ? 1 / Math.sqrt(q) : 1;
   }
@@ -570,7 +608,7 @@ export class Sf2Voice {
       this.svf[3] = 0;
       this.svf[4] = interpolated;
     }
-    const eb = 2 ** this.extraBits, lfoVol = this.lfoVolumeQ15;
+    const eb = 2 ** this.extraBits, lfoVol = this.lfoVolumeQ15;   // sample-math-ok: a whole power of two is exact
     let sample = Math.floor(shr15(interpolated * this.velocityQ15) / eb);
     sample = shr15(sample * 32768);
     sample = shr15(sample * this.gainQ15);
@@ -652,9 +690,8 @@ export class Sf2Voice {
   }
 
   setFilter(cents) {
-    const hz = 8.176 * Math.pow(2, cents / 1200.0);
-    if (cents >= 13500 || hz >= this.outputRate * 0.45) { this.filterOn = false; return; }
-    const g = Math.tan(Math.PI * hz / this.outputRate);
+    const g = filterG(this.math, this.outputRate, cents);
+    if (g < 0) { this.filterOn = false; return; }
     const svf = this.svf, a1 = 1 / (1 + (g * (g + svf[5]))), a2 = g * a1;
     svf[0] = a1; svf[1] = a2; svf[2] = g * a2;
     this.filterOn = true;

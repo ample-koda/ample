@@ -41,7 +41,7 @@ public sealed class LoudnessMeter
         channels = new Channel[channelCount];
         for (int c = 0; c < channelCount; c++)
         {
-            (Loudness.Filter shelf, Loudness.Filter high) = Loudness.KFilters(sampleRate);
+            (Loudness.Filter shelf, Loudness.Filter high) = Loudness.KFilters(sampleRate, SampleMath.Legacy);   // legacy: a live readout, never a sample
             channels[c] = new Channel { Shelf = shelf, High = high };
         }
     }
@@ -125,9 +125,10 @@ public sealed class LoudnessMeter
     }
 
     /// <summary>The integrated loudness in LUFS, or null when the sound is too short or below the gate.</summary>
-    public double? IntegratedLufs => length < block || block <= 0 || hop <= 0 ? null : Loudness.Gated(energies);
+    public double? IntegratedLufs => length < block || block <= 0 || hop <= 0 ? null : Loudness.Gated(energies, SampleMath.Legacy);   // legacy: a readout
 
     /// <summary>The highest short-term loudness, or null when the sound is shorter than 3 s or silent.</summary>
+    // sample-math-ok: a meter reading for the Studio, never in a sample
     public double? ShortTermMaxLufs => length < window || shortHop <= 0 || best <= 0 ? null : -0.691 + (10 * Math.Log10(best));
 
     /// <summary>The highest sample, as 0..32768.</summary>
@@ -149,6 +150,7 @@ public sealed class LoudnessMeter
                 }
             }
 
+            // sample-math-ok: a meter reading for the Studio, never in a sample
             return peak > 0 ? 20 * Math.Log10(peak) : double.NegativeInfinity;
         }
     }

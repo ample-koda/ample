@@ -19,7 +19,7 @@ internal sealed class MeterRenderer : ExtraEffect
         short[] all = stereo ? [.. left, .. right] : left;
         double peak = AudioMeter.PeakDbfs(all);
         double rms = AudioMeter.RmsDbfs(all);
-        double? lufs = Loudness.IntegratedLufs(stereo ? [left, right] : [left], rate);
+        double? lufs = Loudness.IntegratedLufs(stereo ? [left, right] : [left], rate, SampleMath.Legacy);   // legacy: the meter's text readout, never a sample
         int clipped = all.Count(v => v is short.MaxValue or short.MinValue);
         string crest = double.IsNegativeInfinity(peak) || double.IsNegativeInfinity(rms) ? "n/a" : (peak - rms).ToString("F1", CultureInfo.InvariantCulture) + " dB";
         string text = $"peak {AudioMeter.Format(peak)} | rms {AudioMeter.Format(rms)} | loudness {(lufs is null ? "silence" : lufs.Value.ToString("F1", CultureInfo.InvariantCulture) + " LUFS")} | crest {crest} | clipped {clipped.ToString(CultureInfo.InvariantCulture)} | {(all.Length / (double)rate / (stereo ? 2 : 1)).ToString("F1", CultureInfo.InvariantCulture)} s{Channels(left, right, stereo)}";

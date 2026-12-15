@@ -3,6 +3,7 @@
 import { guitarVoice } from './clientside-guitar.mjs';
 import { cutRange } from './pre-roll.mjs';
 import { splitAtBars } from './note-frames.mjs';
+import { mathOf } from './sample-math.mjs';
 
 const STROKES = { D: [true, 32768], d: [true, 20000], U: [false, 26000], u: [false, 16000] };
 const clip = (value) => Math.max(-1, Math.min(1, value));
@@ -21,7 +22,8 @@ export function renderGuitarFrames(data) {
   };
   // the stagger in whole frames, as the engine counts it (Fine.Samples: hundredths of a millisecond times the rate, truncated); a fractional frame index wrote nothing
   const stepLength = Math.floor(samplesPerBar / stepsPerBar), stagger = Math.floor(Math.round(Math.max(0, Math.min(80, Number(params.stagger) || 0) * 100)) * sampleRate / 100000);
-  const gain = 10 ** (Math.max(-24, Math.min(48, Number(params.gain) || 0)) / 20);
+  // the block's maths (#2515): under exact the engine's pow and exp2, the same on every browser (the build's guitar is fixed point)
+  const M = mathOf(params), gain = M.pow(10, Math.max(-24, Math.min(48, Number(params.gain) || 0)) / 20);
   const nearest = (pitch) => samples.reduce((best, sample) => Math.abs(sample.pitch - pitch) < Math.abs(best.pitch - pitch) ? sample : best);
   // the strokes of the bars, at their frame from bar 1
   const strokesOf = (bars) => {
@@ -44,7 +46,7 @@ export function renderGuitarFrames(data) {
   // the length of a string of a stroke: until the next stroke and an eighth of a second more (whole frames, as the build counts); it plays at most its sample
   const noteFrames = (start, until) => Math.max(1, until - start + Math.floor(sampleRate / 8));
   const playedFrames = (pitch, start, until) => {
-    const sample = nearest(pitch), step = sample.rate * 2 ** ((pitch - sample.pitch) / 12);
+    const sample = nearest(pitch), step = sample.rate * M.exp2((pitch - sample.pitch) / 12);
     return Math.min(Math.ceil(sample.data.length / step), noteFrames(start, until));
   };
   // a range starts at the bar of the earliest stroke whose strings still sound at its start (pre-roll.mjs, #1813); a strummed bar is not a played stroke (an empty
@@ -66,7 +68,7 @@ export function renderGuitarFrames(data) {
   const output = new Float32Array(bars * samplesPerBar), shift = (firstBar - 1) * samplesPerBar, end = shift + output.length;
   // a string is played over its whole length on the song's frames (its fade where the take fades it) and only the part inside this render is written
   const renderNote = (pitch, velocity, start, until) => {
-    const sample = nearest(pitch), step = sample.rate * 2 ** ((pitch - sample.pitch) / 12), amplitude = 0.44 * gain * velocity / 32768;
+    const sample = nearest(pitch), step = sample.rate * M.exp2((pitch - sample.pitch) / 12), amplitude = 0.44 * gain * velocity / 32768;
     const count = playedFrames(pitch, start, until), fade = Math.min(Math.floor(sampleRate * 12 / 100), noteFrames(start, until));   // MixHit: the fade of the note length
     for (let index = Math.max(0, shift - start); index < count && start + index < end; index++) {
       const sourceAt = index * step, low = Math.floor(sourceAt), high = Math.min(sample.data.length - 1, low + 1), fraction = sourceAt - low;

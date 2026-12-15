@@ -160,6 +160,17 @@
         "ample-legacy-v0.2.2"
       ],
       "doc": "The bar the beats of the notes count in. song (ample 3): bars of the song's meter, so beat 2 of a 3/4 bar sounds on beat 2. ample-legacy-v0.2.2: bars of four quarters in every meter, as ample 1 and 2 did (a 3/4 bar held four quarters of notes; migrating writes it where the song is not in 4/4). The same in 4/4."
+    },
+    {
+      "name": "math",
+      "type": "text",
+      "default": "exact",
+      "kind": "choice",
+      "options": [
+        "exact",
+        "ample-legacy-v0.2.2"
+      ],
+      "doc": "Which maths the samples are made with. exact: the engine's own functions, the same bits on every machine (the default from ample 3). ample-legacy-v0.2.2: the functions of the platform's C library, as ample 1 and 2 played them (they may differ in the last bit between machines)."
     }
   ],
   "innerGraph": null,

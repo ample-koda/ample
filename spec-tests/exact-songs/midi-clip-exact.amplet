@@ -1,0 +1,20 @@
+composition "MIDI clip preview" { ample 3  tempo 110  master-seed 20261017 }
+
+# exact-songs (#2519): midi-clip-a1.amplet of spec-tests/old-songs, moved to the current version by ample migrate, every math word set to exact (2). Frozen: never edit; a new reading gets a new file.
+
+midi-clip melody {
+  melody c4:1:96 d4:1:80 e4:2:100 g4:2 a4:2
+  bars 2
+}
+
+synth audition {
+  math exact
+  wave sine
+  gain -12 dB
+  from melody.notes -> notes
+}
+
+master output {
+  tail off
+  from audition.audio -> audio
+}

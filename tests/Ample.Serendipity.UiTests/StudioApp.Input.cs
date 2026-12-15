@@ -2,6 +2,7 @@ using System.Drawing;
 using System.IO;
 using System.Runtime.InteropServices;
 using FlaUI.Core.AutomationElements;
+using FlaUI.Core.Tools;
 using FlaUI.Core.WindowsAPI;
 
 namespace Ample.Serendipity.UiTests;
@@ -152,7 +153,183 @@ internal sealed partial class StudioApp
         }
     }
 
-    private static void WindowPicture(IntPtr handle, Rectangle bounds, string folder, string name)
+    /// <summary>Lists the top-level windows of the desktop (title, class, process, place) for a failure message.</summary>
+    /// <returns>One line per window.</returns>
+    public static string DesktopWindows() => string.Join("; ", TopLevelWindows(string.Empty, 0).Select(w => $"'{w.Title}' {w.Bounds}"));
+
+    /// <summary>
+    /// Saves a picture of each top-level window whose title starts with the given text (the window of a plugin itself) as name-0.png and so on, through PrintWindow;
+    /// nothing when the run asks for no pictures. Gives how many windows there were.
+    /// </summary>
+    /// <param name="name">The first part of the file names.</param>
+    /// <param name="title">The start of the window title.</param>
+    /// <returns>The number of windows.</returns>
+    public int GluePictures(string name, string title)
+    {
+        // the window of a plugin is made by its glue program and owned by the Studio window: found by its title among all windows
+        int n = 0;
+        foreach ((IntPtr handle, Rectangle bounds, _) in TopLevelWindows(title, ProcessId))
+        {
+            if (bounds.Width < 40 || bounds.Height < 40) continue;
+            if (Environment.GetEnvironmentVariable("AMPLE_STUDIO_UITEST_SHOTS") is { Length: > 0 } folder)
+            {
+                WindowPicture(handle, bounds, folder, $"{name}-{n}", withChildren: true);
+            }
+
+            n++;
+        }
+
+        return n;
+    }
+
+    [DllImport("user32.dll")]
+    private static extern bool PostMessage(IntPtr window, uint message, IntPtr wParam, IntPtr lParam);
+
+    /// <summary>Asks the windows of this process whose title starts so to close (a close message, no input).</summary>
+    /// <param name="title">The start of the window title.</param>
+    public void CloseWindows(string title)
+    {
+        foreach ((IntPtr handle, _, _) in TopLevelWindows(title, ProcessId)) PostMessage(handle, 0x0010, IntPtr.Zero, IntPtr.Zero);   // WM_CLOSE
+    }
+
+    /// <summary>Waits until the window with this title has another size than when it was first seen (the plugin made its window and the frame follows).</summary>
+    /// <param name="title">The start of the window title.</param>
+    /// <param name="limit">How long to wait.</param>
+    public void WaitForSizeChange(string title, TimeSpan limit)
+    {
+        Rectangle? first = null;
+        System.Drawing.Size last = default;
+        DateTime steady = DateTime.UtcNow;
+        Retry.WhileFalse(
+            () =>
+            {
+                foreach ((_, Rectangle bounds, _) in TopLevelWindows(title, ProcessId))
+                {
+                    first ??= bounds;
+                    if (bounds.Size == first.Value.Size) continue;
+                    // changed: now wait until it keeps its size for two seconds
+                    if (bounds.Size != last) { last = bounds.Size; steady = DateTime.UtcNow; }
+                    else if (DateTime.UtcNow - steady > TimeSpan.FromSeconds(2)) return true;
+                }
+
+                return false;
+            },
+            limit,
+            TimeSpan.FromMilliseconds(300));
+    }
+
+    /// <summary>Tells whether a window of the Studio's process has a title that starts so (the window of a plugin).</summary>
+    /// <param name="title">The start of the window title.</param>
+    /// <returns>True when there is one.</returns>
+    public bool HasWindow(string title) => TopLevelWindows(title, ProcessId).Count > 0;
+
+    private delegate bool EnumWindowsProc(IntPtr window, IntPtr state);
+
+    [DllImport("user32.dll")]
+    private static extern bool EnumWindows(EnumWindowsProc callback, IntPtr state);
+
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)]
+    private static extern int GetWindowText(IntPtr window, char[] text, int max);
+
+    [DllImport("user32.dll")]
+    private static extern bool IsWindowVisible(IntPtr window);
+
+    [DllImport("user32.dll")]
+    private static extern bool GetWindowRect(IntPtr window, out Native.Rect rect);
+
+    [DllImport("user32.dll")]
+    private static extern IntPtr SetThreadDpiAwarenessContext(IntPtr context);
+
+    private static List<(IntPtr Handle, Rectangle Bounds, string Title)> TopLevelWindows(string titleStart, int processId)
+    {
+        List<(IntPtr, Rectangle, string)> found = [];
+        // this process may be DPI unaware: its window rectangles are then smaller than the pixels PrintWindow draws, so ask in physical pixels
+        IntPtr before = SetThreadDpiAwarenessContext(-4);
+        try
+        {
+            Enumerate(titleStart, processId, found);
+        }
+        finally
+        {
+            if (before != IntPtr.Zero) SetThreadDpiAwarenessContext(before);
+        }
+
+        return found;
+    }
+
+    private static void Enumerate(string titleStart, int processId, List<(IntPtr, Rectangle, string)> found)
+    {
+        EnumWindows((window, _) =>
+        {
+            char[] text = new char[256];
+            int length = GetWindowText(window, text, text.Length);
+            bool mine = processId == 0 || OwnerOf(window) == processId;
+            if (IsWindowVisible(window) && mine && new string(text, 0, length).StartsWith(titleStart, StringComparison.Ordinal)
+                && GetWindowRect(window, out Native.Rect r))
+            {
+                found.Add((window, Rectangle.FromLTRB(r.Left, r.Top, r.Right, r.Bottom), new string(text, 0, length)));
+            }
+
+            return true;
+        }, IntPtr.Zero);
+    }
+
+    private static int OwnerOf(IntPtr window)
+    {
+        _ = GetWindowThreadProcessId(window, out uint id);
+        return (int)id;
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct Native
+    {
+        public struct Rect
+        {
+            public int Left, Top, Right, Bottom;
+        }
+    }
+
+    [DllImport("user32.dll")]
+    private static extern bool EnumChildWindows(IntPtr parent, EnumWindowsProc callback, IntPtr state);
+
+    // a window of another process inside the frame is not always drawn by a PrintWindow of the frame: each child is asked for its own pixels
+    private static void DrawChildren(IntPtr handle, Rectangle bounds, Bitmap bitmap)
+    {
+        IntPtr before = SetThreadDpiAwarenessContext(-4);
+        try
+        {
+            List<IntPtr> children = [];
+            EnumChildWindows(handle, (child, _) => { children.Add(child); return true; }, IntPtr.Zero);
+            foreach (IntPtr child in children)
+            {
+                if (!IsWindowVisible(child) || !GetWindowRect(child, out Native.Rect r)) continue;
+                Rectangle place = Rectangle.FromLTRB(r.Left, r.Top, r.Right, r.Bottom);
+                if (place.Width < 2 || place.Height < 2) continue;
+                using Bitmap part = new(place.Width, place.Height);
+                using (Graphics partGraphics = Graphics.FromImage(part))
+                {
+                    IntPtr device = partGraphics.GetHdc();
+                    try
+                    {
+                        _ = PrintWindow(child, device, 2);
+                    }
+                    finally
+                    {
+                        partGraphics.ReleaseHdc(device);
+                    }
+                }
+
+                using Graphics target = Graphics.FromImage(bitmap);
+                target.DrawImageUnscaled(part, place.X - bounds.X, place.Y - bounds.Y);
+            }
+        }
+        finally
+        {
+            if (before != IntPtr.Zero) SetThreadDpiAwarenessContext(before);
+        }
+    }
+
+    private static void WindowPicture(IntPtr handle, Rectangle bounds, string folder, string name, bool withChildren = false)
     {
         Directory.CreateDirectory(folder);
         using Bitmap bitmap = new(Math.Max(1, bounds.Width), Math.Max(1, bounds.Height));
@@ -169,6 +346,7 @@ internal sealed partial class StudioApp
             }
         }
 
+        if (withChildren) DrawChildren(handle, bounds, bitmap);
         bitmap.Save(Path.Combine(folder, name + ".png"), System.Drawing.Imaging.ImageFormat.Png);
     }
 }

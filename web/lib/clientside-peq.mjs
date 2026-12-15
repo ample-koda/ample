@@ -1,6 +1,7 @@
 import { pause } from './yield-slice.mjs';
 import { curvePerSample } from './curve-reader.mjs';
 import { peqWithSections } from './clientside-peq-two.mjs';
+import { cos, pow, sin } from './engine-math.mjs';   // EngineMath of the build (ExtraPeq.cs) in every song version (no math word)
 const number = (value, fallback, min, max) => {
   const parsed = Number.parseFloat(String(value ?? '').replace(/dBFS|dB|Hz/gi, '').trim());
   return Math.max(min, Math.min(max, Number.isFinite(parsed) ? parsed : fallback));
@@ -8,7 +9,7 @@ const number = (value, fallback, min, max) => {
 
 /** The normalised biquad of one band (RBJ cookbook), the twin of PeqRenderer.Coefficients in Ample.Core. */
 export function peqCoefficients(type, hz, gainDb, q, rate) {
-  const w0 = 2 * Math.PI * Math.max(20, Math.min(rate * 0.45, hz)) / rate, cw = Math.cos(w0), sw = Math.sin(w0), alpha = sw / (2 * Math.max(0.1, q)), a = 10 ** (gainDb / 40);
+  const w0 = 2 * Math.PI * Math.max(20, Math.min(rate * 0.45, hz)) / rate, cw = cos(w0), sw = sin(w0), alpha = sw / (2 * Math.max(0.1, q)), a = pow(10, gainDb / 40);
   let b0, b1, b2, a0, a1, a2;
   if (type === 'lowcut') { b0 = (1 + cw) / 2; b1 = -(1 + cw); b2 = b0; a0 = 1 + alpha; a1 = -2 * cw; a2 = 1 - alpha; }
   else if (type === 'highcut') { b0 = (1 - cw) / 2; b1 = 1 - cw; b2 = b0; a0 = 1 + alpha; a1 = -2 * cw; a2 = 1 - alpha; }

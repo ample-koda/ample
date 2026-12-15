@@ -169,6 +169,12 @@ public static class AmpleVersions
             + "whole input: the step writes crop " + EffectWindow.Legacy + " into every such effect that says nothing",
             EffectWindow.Types,
             EffectWindow.KeepNoWindow) { Song = EffectWindow.KeepNoWindow },
+        new UpgradeStep(
+            2,
+            "A block makes its samples with the engine's own maths in ample 3 (math exact: the same bits on every machine); ample 2 used the platform's C library: the step "
+            + "writes math " + MathReading.Legacy + " into every block of those types that says nothing (#2515)",
+            MathReading.Types,
+            MathReading.KeepLegacy),
     ];
 
     // spec/templates drums.json, guitar.json: steps defaulted to 16 whatever the meter in ample 1; ample 2 uses four per beat (12 in 3/4, as the docs say)
@@ -299,6 +305,17 @@ public static class AmpleVersions
             ? b
             : WithParameters(b, [.. b.Parameters, new Parameter("kit", DrumKitCatalog.Legacy, b.Line)]);
 
+    /// <summary>The first version where plugins are on unless the song says otherwise (owner, 2026-12-15: off by default in ample 3).</summary>
+    public const int PluginsOnByDefaultFrom = 4;
+
+    /// <summary>Whether a song has plugins switched on: <c>features { plugins on|off }</c>, else by its version.</summary>
+    /// <param name="doc">The song.</param>
+    public static bool PluginsOn(AmpleDocument doc)
+    {
+        ArgumentNullException.ThrowIfNull(doc);
+        return doc.Features.TryGetValue("plugins", out bool on) ? on : (doc.Project?.Ample ?? Unstated) >= PluginsOnByDefaultFrom;
+    }
+
     /// <summary>Whether <paramref name="version"/> is one this AMPLE knows.</summary>
     public static bool IsKnown(int version) => version >= Oldest && version <= Current;
 
@@ -378,6 +395,23 @@ public static class AmpleVersions
         ArgumentNullException.ThrowIfNull(text);
         foreach (string line in text.Split('\n'))
             if (line.Length > 0 && line[0] == 'a' && FileLine(line.Trim()) is { } n) return n;
+        return Unstated;
+    }
+
+    /// <summary>The version the lines of a component file or song state: the <c>ample N</c> line of a file, else the composition line of a song, else <see cref="Unstated"/>.</summary>
+    /// <param name="lines">The lines of the text.</param>
+    public static int OfLines(IReadOnlyList<string> lines)
+    {
+        ArgumentNullException.ThrowIfNull(lines);
+        foreach (string line in lines)
+            if (line.Length > 0 && line[0] == 'a' && FileLine(line.Trim()) is { } n) return n;
+        foreach (string raw in lines)
+        {
+            string line = raw.Trim();
+            if (line.Length == 0 || line[0] == '#') continue;
+            return CompositionLine.Read(line)?.Ample is { } stated && int.TryParse(stated, NumberStyles.None, CultureInfo.InvariantCulture, out int n) ? n : Unstated;
+        }
+
         return Unstated;
     }
 

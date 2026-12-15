@@ -330,7 +330,10 @@ public sealed class UiNamesTests
                 foreach (double width in PaneWidths) narrow[width] = NamesOf(session, synth, "lead", width, 500);
                 // on this thread: the windows share the resources of one App. A UI test file with a Song constant is listed here with its block, the editor
                 // window it opens and the names that exist only after an action of the test (a preset is used, a chooser opens).
-                CheckNames(session, "SynthEditorUiTests.cs", "lead", d => new SynthWindow(d, "lead"), "Section env1");
+                // the synth editor's names after an action: the preset Slow pad adds amp and env1 (and its stage faders), the show keys of a
+                // folded section, the + Section menu and the remove key of the added envelope
+                CheckNames(session, "SynthEditorUiTests.cs", "lead", d => new SynthWindow(d, "lead"), "Section env1", "Section amp", "attack fader of env1",
+                    "Show filter1", "Show modulation", "Add section env", "Remove env1");
                 CheckNames(session, "DrumVoiceEditorUiTests.cs", "kit", d => new DrumVoiceWindow(d, "kit"),
                     "mode 1 of kick", "metal of kick", "Choose kit", "ample-circuit");   // the cards after the Add buttons; the kit button and its menu belong to a drums block
                 CheckNames(session, "ControlSteeringUiTests.cs", "lp", null, "Steer");
@@ -344,6 +347,11 @@ public sealed class UiNamesTests
                 CheckNames(session, "RollAuditionUiTests.cs", "keys", null, "Piano roll");
                 // Find and replace is a bar of the editor, opened by the test through the Edit menu: its names come after that action
                 CheckNames(session, "SegmentEditUiTests.cs", "echo", null, "Find", "Replace with", "Replace all");
+                // the sampler editor opens from the block's card; its window and title exist only after that action
+                CheckNames(session, "EditorLookUiTests.cs", "eq3", null, "Sampler s", "Sampler editor");
+                // every name of this file belongs to a plugin's own window or its control dialog, opened by the test (it needs the test plugins)
+                CheckNames(session, "PluginWindowUiTests.cs", "notes-a", null, "Plugin editor…", "Plugin editor · surge", "Plugin editor · lama", "Search",
+                    "Search parameters");
                 // these play their song through the menus and read the status line and the board: they look up no name of a panel (said, and checked)
                 NoPanelNames("CardMeterUiTests.cs");
                 NoPanelNames("PulseQuickPlayUiTests.cs");

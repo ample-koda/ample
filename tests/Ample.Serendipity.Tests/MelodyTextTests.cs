@@ -1,6 +1,7 @@
 namespace Ample.Serendipity.Tests;
 
 /// <summary>The melody and chords model of the melody editor (plan I3), twin of web/lib/melody-model.mjs: read, change, write back without losing words.</summary>
+[Collection(MeasuredAlone.Name)]
 public sealed class MelodyTextTests
 {
     [Fact]

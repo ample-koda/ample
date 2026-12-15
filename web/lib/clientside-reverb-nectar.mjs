@@ -172,31 +172,40 @@ const TANK_OUT = [
 // the lengths against the size: through the measured loops at 0.2, 0.402 and 0.8
 const sizeLaw = (size) => 0.27976646 + 1.773438 * size + 0.04524307 * size * size;
 
-function tankLine(length) {
-  const ring = new Float64Array(length + 1);
-  let at = 0;
-  return {
-    length,
-    write(v) { ring[at] = v; at = at + 1 === ring.length ? 0 : at + 1; },
-    ago(d) {
-      let pos = at - d;
-      while (pos < 0) pos += ring.length;
-      const i0 = Math.trunc(pos), frac = pos - i0, a = ring[i0];
-      if (frac === 0) return a;
-      const b = ring[i0 + 1 === ring.length ? 0 : i0 + 1];
-      return a + (b - a) * frac;
-    },
-  };
+// The numbers of the tank's steps go in and out through T (#2744): a double passed to or returned from a call that is not inlined is boxed, and a
+// closure variable that holds a double is boxed on every write, so the live room passes none. T: [0] the delay d, [1] the value v, [2] the gain g,
+// [3] what the step gives.
+const T = new Float64Array(4);
+
+function tankLine(length) { return { length, ring: new Float64Array(length + 1), at: 0 }; }
+
+// the value v (T[1]) goes into the line
+function tankWrite(line) { line.ring[line.at] = T[1]; line.at = line.at + 1 === line.ring.length ? 0 : line.at + 1; }
+
+// the sample written d (T[0]) steps ago, read between two samples (linear), into T[3]
+function tankAgo(line) {
+  const ring = line.ring;
+  let pos = line.at - T[0];
+  while (pos < 0) pos += ring.length;
+  const i0 = Math.trunc(pos), frac = pos - i0, a = ring[i0];
+  if (frac === 0) { T[3] = a; return; }
+  const b = ring[i0 + 1 === ring.length ? 0 : i0 + 1];
+  T[3] = a + (b - a) * frac;
 }
 
-function tankAllPass(line, v, g, d) {
-  const delayed = line.ago(d), w = v + g * delayed;
-  line.write(w);
-  return delayed - g * w;
+// an all-pass of v (T[1]), gain g (T[2]), delay d (T[0]); its output into T[3]
+function tankAllPass(line) {
+  const v = T[1], g = T[2];
+  tankAgo(line);
+  const delayed = T[3], w = v + g * delayed;
+  T[1] = w;
+  tankWrite(line);
+  T[3] = delayed - g * w;
 }
 
-function tankPass(y0, line, st) {
-  let y = y0 * line.gain;
+// the loss of a loop on y (T[1]), into T[3]
+function tankPass(line, st) {
+  let y = T[1] * line.gain;
   if (line.low !== null) {
     const q = line.low, next = q[0] * y + q[1] * st[0] + q[2] * st[1] - q[3] * st[2] - q[4] * st[3];
     st[1] = st[0]; st[0] = y; st[3] = st[2]; st[2] = next; y = next;
@@ -205,11 +214,20 @@ function tankPass(y0, line, st) {
     const sh = line.shelves[j], next = sh[0] * y + sh[1] * st[4 + 2 * j] - sh[2] * st[5 + 2 * j];
     st[4 + 2 * j] = y; st[5 + 2 * j] = next; y = next;
   }
-  return y;
+  T[3] = y;
 }
 
 /** The tank room one sample at a time with its state (twin of ReverbNectar.TankRoom): returns next(x) for one side; x is the mono sum of the input. */
-export function nectarRoomTank(k, rate, right, origin = 0) {
+export function nectarRoomTank(k, rate, right, origin = 0) { return nextOf(nectarRunTank(k, rate, right, origin)); }
+
+// a live room ({ io, run }) as next(x)
+function nextOf(room) {
+  const io = room.io, run = room.run;
+  return (x) => { io[0] = x; run(); return io[1]; };
+}
+
+/** The tank room as { io, run }: run() takes x from io[0] and leaves the sample in io[1]; no number is passed, returned or boxed (#2744). */
+export function nectarRunTank(k, rate, right, origin = 0) {
   const z = nectarDesign(k, rate, right), side = right ? 1 : 0;
   const d = clamp(k.diffusion, 0, 1), scale = TANK_SCALE * sizeLaw(k.size) / sizeLaw(0.402) * rate / 44100;
   const len = (v) => Math.max(1, roundEven(v * scale));
@@ -239,29 +257,45 @@ export function nectarRoomTank(k, rate, right, origin = 0) {
     }
   }
   const startA = z.startPole, cs = z.colourStart, hc = z.highCut, lc = z.lowCut, lcGain = (1 + lc) / 2;
-  let lp = 0, cx = 0, cy = 0, hcy = 0, lcx = 0, lcy = 0, preAt = 0;
-  const halfOut = [0, 0], into = [0, 0], preRing = pre > 0 ? new Float64Array(pre) : null;
-  return (x) => {
+  // the filter states (lp, cx, cy, hcy, lcx, lcy) in a typed array: a closure variable that holds a double is boxed on every write
+  const f = new Float64Array(6), io = new Float64Array(2);
+  let preAt = 0;
+  const halfOut = new Float64Array(2), into = new Float64Array(2), preRing = pre > 0 ? new Float64Array(pre) : null;
+  const run = () => {
+    const x = io[0];
     let u = x;
     if (preRing !== null) { u = preRing[preAt]; preRing[preAt] = x; preAt = preAt + 1 === pre ? 0 : preAt + 1; }
-    if (startA > 0) { lp += (1 - startA) * (u - lp); u = lp; }
-    if (cs !== null) { const y = cs[0] * u + cs[1] * cx - cs[2] * cy; cx = u; cy = y; u = y; }
-    for (let j = 0; j < 4; j++) u = tankAllPass(inAp[j], u, TANK_IN_GAINS[j] * d, inAp[j].length);
+    if (startA > 0) { f[0] += (1 - startA) * (u - f[0]); u = f[0]; }
+    if (cs !== null) { const y = cs[0] * u + cs[1] * f[1] - cs[2] * f[2]; f[1] = u; f[2] = y; u = y; }
+    for (let j = 0; j < 4; j++) { T[1] = u; T[2] = TANK_IN_GAINS[j] * d; T[0] = inAp[j].length; tankAllPass(inAp[j]); u = T[3]; }
     let s = 0;
     for (let t = 0; t < taps.length; t++) {
       const tap = taps[t], half = tap[0], part = tap[1], line = part === 1 ? dl1[half] : part === 2 ? ap2[half] : dl2[half];
-      s += tap[3] * line.ago(Math.min(line.length, Math.max(1, roundEven(tap[2] * scale))));
+      T[0] = Math.min(line.length, Math.max(1, roundEven(tap[2] * scale)));
+      tankAgo(line);
+      s += tap[3] * T[3];
     }
     into[0] = u + halfOut[1]; into[1] = u + halfOut[0];
     for (let h = 0; h < 2; h++) {
       const move = moving ? depth * (1 - mc[h]) / 2 : 0;
-      const v = tankAllPass(ap1[h], into[h], -g1, ap1[h].length - extra + move);
-      let a = dl1[h].ago(dl1[h].length);
-      dl1[h].write(v);
-      a = tankPass(a, loss[h], st[h]);
-      const b = tankAllPass(ap2[h], a, g2, ap2[h].length);
-      halfOut[h] = dl2[h].ago(dl2[h].length);
-      dl2[h].write(b);
+      T[1] = into[h]; T[2] = -g1; T[0] = ap1[h].length - extra + move;
+      tankAllPass(ap1[h]);
+      const v = T[3];
+      T[0] = dl1[h].length;
+      tankAgo(dl1[h]);
+      const a = T[3];
+      T[1] = v;
+      tankWrite(dl1[h]);
+      T[1] = a;
+      tankPass(loss[h], st[h]);
+      T[1] = T[3]; T[2] = g2; T[0] = ap2[h].length;
+      tankAllPass(ap2[h]);
+      const b = T[3];
+      T[0] = dl2[h].length;
+      tankAgo(dl2[h]);
+      halfOut[h] = T[3];
+      T[1] = b;
+      tankWrite(dl2[h]);
     }
     if (moving) {
       for (let i = 0; i < 2; i++) {
@@ -271,11 +305,12 @@ export function nectarRoomTank(k, rate, right, origin = 0) {
       }
     }
     s = s * tapGain - z.early * u;
-    if (hc > 0) { hcy += (1 - hc) * (s - hcy); s = hcy; }
-    const y = lcGain * (s - lcx) + lc * lcy;
-    lcx = s; lcy = y;
-    return y;
+    if (hc > 0) { f[3] += (1 - hc) * (s - f[3]); s = f[3]; }
+    const y = lcGain * (s - f[4]) + lc * f[5];
+    f[4] = s; f[5] = y;
+    io[1] = y;
   };
+  return { io, run };
 }
 
 /** The room's answer with the tank shape (wet only, before the wet level); x is the mono sum of the input (twin of ReverbNectar.WetTank). */
@@ -293,8 +328,11 @@ export function nectarWet(k, x, rate, right, origin = 0) {
 }
 
 /** The room of one side one sample at a time with its state, any shape (twin of ReverbNectar.Room.Create): returns next(x); the lines move on the song clock from `origin`. */
-export function nectarRoom(k, rate, right, origin = 0) {
-  if (k.shape === 'tank') return nectarRoomTank(k, rate, right, origin);
+export function nectarRoom(k, rate, right, origin = 0) { return nextOf(nectarRun(k, rate, right, origin)); }
+
+/** nectarRoom as { io, run } (x in io[0], the sample out in io[1]): the live room passes, returns and boxes no number (#2744). */
+export function nectarRun(k, rate, right, origin = 0) {
+  if (k.shape === 'tank') return nectarRunTank(k, rate, right, origin);
   const z = nectarDesign(k, rate, right);
   const depth = clamp(k.modulationDepth ?? 0, 0, 5) * rate / 1000, modRate = clamp(k.modulationRate ?? 0, 0, 10), moving = depth > 0 && modRate > 0;
   // each line's delay moves between its length and its length + depth: d = length + depth (1 - cos) / 2, the cosine turned one step per sample
@@ -315,13 +353,16 @@ export function nectarRoom(k, rate, right, origin = 0) {
   const fillRing = z.fill.length > 0 ? new Float64Array(z.loops[0].length) : null;
   let fillAt = 0;
   const startA = z.startPole, cs = z.colourStart, hc = z.highCut, lc = z.lowCut, lcGain = (1 + lc) / 2;
-  let lp = 0, cx = 0, cy = 0, hcy = 0, lcx = 0, lcy = 0, preAt = 0;
+  // the filter states (lp, cx, cy, hcy, lcx, lcy) in a typed array: a closure variable that holds a double is boxed on every write
+  const f = new Float64Array(6), io = new Float64Array(2);
+  let preAt = 0;
   const preRing = z.pre > 0 ? new Float64Array(z.pre) : null;
-  return (x) => {
+  const run = () => {
+    const x = io[0];
     let u = x;
     if (preRing !== null) { u = preRing[preAt]; preRing[preAt] = x; preAt = preAt + 1 === z.pre ? 0 : preAt + 1; }
-    if (startA > 0) { lp += (1 - startA) * (u - lp); u = lp; }
-    if (cs !== null) { const y = cs[0] * u + cs[1] * cx - cs[2] * cy; cx = u; cy = y; u = y; }
+    if (startA > 0) { f[0] += (1 - startA) * (u - f[0]); u = f[0]; }
+    if (cs !== null) { const y = cs[0] * u + cs[1] * f[1] - cs[2] * f[2]; f[1] = u; f[2] = y; u = y; }
     for (let a = 0; a < aps.length; a++) {
       const ap = aps[a], delayed = ap.ring[ap.at], w = u + ap.g * delayed;
       u = delayed - ap.g * w;
@@ -376,9 +417,10 @@ export function nectarRoom(k, rate, right, origin = 0) {
       for (let t = 0; t < z.fill.length; t++) s += z.fill[t][1] * fillRing[(fillAt - z.fill[t][0] + fillRing.length) % fillRing.length];
       fillAt = fillAt + 1 === fillRing.length ? 0 : fillAt + 1;
     }
-    if (hc > 0) { hcy += (1 - hc) * (s - hcy); s = hcy; }
-    const y = lcGain * (s - lcx) + lc * lcy;
-    lcx = s; lcy = y;
-    return y;
+    if (hc > 0) { f[3] += (1 - hc) * (s - f[3]); s = f[3]; }
+    const y = lcGain * (s - f[4]) + lc * f[5];
+    f[4] = s; f[5] = y;
+    io[1] = y;
   };
+  return { io, run };
 }

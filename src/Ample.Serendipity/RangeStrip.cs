@@ -84,36 +84,45 @@ public sealed class RangeStrip : FrameworkElement
     /// <returns>The value.</returns>
     public int ValueAt(double x, double width) => width <= 0 ? min : (int)Math.Round(min + (Math.Clamp(x / width, 0, 1) * (max - min)));
 
+    private static readonly Brush WhiteKey = ScreenPaint.Solid(0xFF, 0x4A, 0x40, 0x5C);
+    private static readonly Brush BlackKey = ScreenPaint.Solid(0xFF, 0x14, 0x10, 0x1B);
+    private static readonly Brush Groove = ScreenPaint.Solid(0xFF, 0x3A, 0x30, 0x48);
+
     private double X(int value) => (value - min) / (double)(max - min) * ActualWidth;
 
     /// <inheritdoc />
     protected override void OnRender(DrawingContext dc)
     {
         double w = ActualWidth, h = ActualHeight;
-        Brush muted = TryFindResource("Muted") as Brush ?? Brushes.Gray;
         Color accent = TryFindResource("Accent") is SolidColorBrush a ? a.Color : Colors.DeepSkyBlue;
-        dc.DrawRectangle(new SolidColorBrush(Color.FromRgb(24, 18, 40)), null, new Rect(0, 0, w, h));
+        ScreenPaint.Well(dc, RenderSize);   // popped at the end
         if (keyboard)
         {
+            // the white keys as one face, black keys on top in the upper part, a line at each C (2-3 px a key leaves no room for seams)
             double step = w / (max - min + 1);
+            dc.DrawRectangle(WhiteKey, null, new Rect(0, 0, w, h));
             for (int n = min; n <= max; n++)
             {
-                bool black = Black[n % 12];
-                Brush fill = black ? new SolidColorBrush(Color.FromRgb(58, 48, 84)) : new SolidColorBrush(Color.FromRgb(96, 86, 128));
-                dc.DrawRectangle(fill, null, new Rect((n - min) * step, black ? 0 : h * 0.45, Math.Max(step - 0.4, 0.6), black ? h * 0.55 : h * 0.55));
+                double x = (n - min) * step;
+                if (n % 12 == 0 && n > min) dc.DrawLine(ScreenPaint.Major, new Point(Math.Round(x) + 0.5, 0), new Point(Math.Round(x) + 0.5, h));   // each C
+                if (Black[n % 12]) dc.DrawRectangle(BlackKey, null, new Rect(x, 0, Math.Max(step, 0.6), h * 0.58));
             }
         }
         else
         {
-            dc.DrawRectangle(new SolidColorBrush(Color.FromRgb(58, 48, 84)), null, new Rect(0, h * 0.4, w, h * 0.2));
+            dc.DrawRoundedRectangle(Groove, null, new Rect(3, h * 0.42, Math.Max(w - 6, 0), h * 0.16), 1.5, 1.5);
         }
 
         double x1 = X(low), x2 = Math.Max(X(high), x1 + 1);
         dc.DrawRectangle(new SolidColorBrush(Color.FromArgb(70, accent.R, accent.G, accent.B)), null, new Rect(x1, 0, x2 - x1, h));
-        Pen handle = new(new SolidColorBrush(accent), 3);
-        dc.DrawLine(handle, new Point(Math.Max(x1, 1.5), 0), new Point(Math.Max(x1, 1.5), h));
-        dc.DrawLine(handle, new Point(Math.Min(x2, w - 1.5), 0), new Point(Math.Min(x2, w - 1.5), h));
-        dc.DrawRectangle(null, new Pen(muted, 1), new Rect(0.5, 0.5, Math.Max(w - 1, 0), Math.Max(h - 1, 0)));
+        Pen handle = new(new SolidColorBrush(accent), 2.5), glow = new(new SolidColorBrush(Color.FromArgb(0x50, accent.R, accent.G, accent.B)), 7);
+        foreach (double x in new[] { Math.Max(x1, 2), Math.Min(x2, w - 2) })
+        {
+            dc.DrawLine(glow, new Point(x, 0), new Point(x, h));   // a soft glow under the grip
+            dc.DrawLine(handle, new Point(x, 0), new Point(x, h));
+        }
+
+        dc.Pop();
     }
 
     /// <inheritdoc />

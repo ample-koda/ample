@@ -1,7 +1,10 @@
 using System.Runtime.CompilerServices;
+using System.Text.Json;
 using Ample.Audio.Engine;
 using Ample.Core.Abstractions;
 using Ample.Storage.Takes;
+using Microsoft.AspNetCore.Http;
+using static Ample.Server.Routes;
 
 namespace Ample.Server;
 
@@ -405,6 +408,97 @@ internal static class StorageApi
 
         return StorageTemp.List(s.Root, DateTime.UtcNow, name => unknown || open.Any(id => name.StartsWith(id, StringComparison.OrdinalIgnoreCase)));
     }
+
+    /// <summary>What the takebank and the working folders use and the state of a clean-up. (GET /api/storage)</summary>
+    /// <param name="s">The project.</param>
+    /// <returns>The answer.</returns>
+    internal static IResult GetOverview(ProjectSession s)
+    {
+        return Ok(StorageApi.Overview(s));
+    }
+
+    /// <summary>The dry run of a clean-up. (POST /api/storage/plan)</summary>
+    /// <param name="s">The project.</param>
+    /// <param name="c">The request.</param>
+    /// <returns>The answer.</returns>
+    internal static async Task<IResult> PlanClean(ProjectSession s, HttpContext c)
+    {
+        JsonElement b = await Body(c);
+        return Ok(StorageApi.Plan(s, StorageReasons(b), !(b.TryGetProperty("includeTemp", out JsonElement t) && t.ValueKind == JsonValueKind.False)));
+    }
+
+    /// <summary>Starts the clean-up of a dry run in the background. (POST /api/storage/clean)</summary>
+    /// <param name="s">The project.</param>
+    /// <param name="c">The request.</param>
+    /// <param name="events">The event bus.</param>
+    /// <returns>The answer.</returns>
+    internal static async Task<IResult> StartClean(ProjectSession s, HttpContext c, EventBus events)
+    {
+        JsonElement b = await Body(c);
+        bool includeTemp = !(b.TryGetProperty("includeTemp", out JsonElement t) && t.ValueKind == JsonValueKind.False);
+        return Ok(StorageApi.Start(s, StorageReasons(b), includeTemp, Str(b, "fingerprint"), (name, data) => events.Publish(name, data)));
+    }
+
+    /// <summary>Compresses the plain WAV takes of the project in place, in the background. (POST /api/storage/compress)</summary>
+    /// <param name="s">The project.</param>
+    /// <param name="events">The event bus.</param>
+    /// <returns>The answer.</returns>
+    internal static IResult Compress(ProjectSession s, EventBus events)
+    {
+        return Ok(StorageApi.StartCompress(s, (name, data) => events.Publish(name, data)));
+    }
+
+    /// <summary>Moves the take data to another folder or drive in the background. (POST /api/storage/move)</summary>
+    /// <param name="s">The project.</param>
+    /// <param name="c">The request.</param>
+    /// <param name="events">The event bus.</param>
+    /// <returns>The answer.</returns>
+    internal static async Task<IResult> Move(ProjectSession s, HttpContext c, EventBus events)
+    {
+        JsonElement b = await Body(c);
+        return Ok(StorageApi.StartMove(s, Opt(b, "path"), (name, data) => events.Publish(name, data)));
+    }
+
+    /// <summary>The state and progress of the clean-up. (GET /api/storage/status)</summary>
+    /// <param name="s">The project.</param>
+    /// <returns>The answer.</returns>
+    internal static IResult GetStatus(ProjectSession s)
+    {
+        return Ok(StorageApi.Status(s));
+    }
+
+    /// <summary>Stops a running clean-up between items. (POST /api/storage/cancel)</summary>
+    /// <param name="s">The project.</param>
+    /// <returns>The answer.</returns>
+    internal static IResult CancelClean(ProjectSession s)
+    {
+        return Ok(StorageApi.Cancel(s));
+    }
+
+    /// <summary>Changes the storage options of the project. (POST /api/storage/settings)</summary>
+    /// <param name="s">The project.</param>
+    /// <param name="c">The request.</param>
+    /// <returns>The answer.</returns>
+    internal static async Task<IResult> SaveSettings(ProjectSession s, HttpContext c)
+    {
+        JsonElement b = await Body(c);
+        StorageSettings now = StorageSettings.Load(s.Root);
+        double Num(string n, double d) => b.TryGetProperty(n, out JsonElement v) && v.ValueKind == JsonValueKind.Number ? v.GetDouble() : d;
+        string? Txt(string n, string? d) => b.TryGetProperty(n, out JsonElement v) ? (v.ValueKind == JsonValueKind.String && v.GetString() is { Length: > 0 } x ? x : null) : d;
+        StorageSettings next = new(
+            Math.Clamp(Num("softLimitGb", now.SoftLimitGb), 0, 100_000), (int)Math.Clamp(Num("keepSuperseded", now.KeepSuperseded), 0, 50),
+            (int)Math.Clamp(Num("keepMinutes", now.KeepMinutes), 0, 100_000),
+            Txt("dataPath", now.DataPath), Txt("archivePath", now.ArchivePath), Txt("intermediates", now.Intermediates) == "wav" ? "wav" : "compressed",
+            !(b.TryGetProperty("silenceRuns", out JsonElement sr) && sr.ValueKind == JsonValueKind.False) && now.SilenceRuns);
+        next.Save(s.Root);
+        StorageApi.ForgetOverview(s);
+        return Ok(new { settings = next });
+    }
+
+    private static HashSet<string>? StorageReasons(JsonElement body) =>
+        body.TryGetProperty("reasons", out JsonElement r) && r.ValueKind == JsonValueKind.Array
+            ? [.. r.EnumerateArray().Where(x => x.ValueKind == JsonValueKind.String).Select(x => x.GetString()!)]
+            : null;
 }
 
 /// <summary>The estimate of a build together with the room on the drive.</summary>

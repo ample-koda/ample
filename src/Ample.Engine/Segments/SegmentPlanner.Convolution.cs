@@ -44,7 +44,7 @@ internal sealed partial class SegmentPlanner
         {
             Func<string, string> text = ConvolutionText(block);
             // a bypassed block never reads its response (Build passes the sound on first): an empty one stands in
-            return text("enabled") == "off" ? ConvolutionImpulse.Of([], 0, 0, 0) : ConvolutionImpulse.Load(ImpulseRoot, block, AmpleRoot, text, Rate);
+            return text("enabled") == "off" ? ConvolutionImpulse.Of([], 0, 0, 0, SampleMath.Of(text)) : ConvolutionImpulse.Load(ImpulseRoot, block, AmpleRoot, text, Rate, SampleMath.Of(text));
         });
     }
 

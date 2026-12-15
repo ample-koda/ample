@@ -107,7 +107,7 @@ public sealed class NormalizeMeasureTests : IAsyncLifetime
         Assert.DoesNotContain("fade", counting.Built);   // a fade never gets a take request
         Assert.Equal(PulseTake.Ready, pulse.States().GetValueOrDefault("loud"));
 
-        NormalizeAnalysis build = StreamingEffects.Analyse(await TakeOf(text, "fade"), rate);   // what the build's normalize measures: the faded sound
+        NormalizeAnalysis build = StreamingEffects.Analyse(await TakeOf(text, "fade"), rate, Ample.Audio.Engine.SampleMath.Legacy);   // what the build's normalize measures: the faded sound
         Assert.Equal(build.Peak, now.Peak);
         Assert.Equal(build.Lufs!.Value, now.Lufs!.Value, 3);
     }

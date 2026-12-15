@@ -118,9 +118,32 @@ public static class StreamingInstruments
     /// <summary>Gets the mda instruments: their twin runs the build's own engine (voices with state, as the Delay Llama's; declared before Types: it reads them).</summary>
     public static IReadOnlyCollection<string> Mda { get; } = [MdaEPianoRenderer.Type, MdaDX10Renderer.Type, MdaPianoRenderer.Type];
 
-    /// <summary>Gets the block types with a streaming twin.</summary>
-    public static IReadOnlyCollection<string> Types { get; } =
+    private static readonly string[] CoreTypes =
         ["synth", "bass", "piano", "drums", "sampler", "guitar", "delay-llama", "physical", ModalRenderer.Type, "macro", .. Mda, .. SoundFonts, .. Sources];
+
+    private static string[] withExtended = CoreTypes;
+    private static IReadOnlyDictionary<string, string> extendedLabels = new Dictionary<string, string>();
+
+    /// <summary>
+    /// Gets or sets what a program that runs more instruments makes of a block of an extended type live: the block, its template, its notes, the timing, the bars, the seed
+    /// and the project folder give a twin, or null (the take plays). Only a program that sets it (with <see cref="Extend"/>) has those twins.
+    /// </summary>
+    public static Func<BlockNode, TemplateSpec, byte[]?, StreamTiming, int, ulong, string, IStreamingInstrument?>? ExtendedTwin { get; set; }
+
+    /// <summary>Gets the block types with a streaming twin.</summary>
+    public static IReadOnlyCollection<string> Types => withExtended;
+
+    /// <summary>Gets what the capabilities list says of an extended type (its label text), by block type.</summary>
+    public static IReadOnlyDictionary<string, string> ExtendedLabels => extendedLabels;
+
+    /// <summary>Adds block types whose twin <see cref="ExtendedTwin"/> makes.</summary>
+    /// <param name="labels">The block type and what the capabilities list says of it.</param>
+    public static void Extend(IReadOnlyDictionary<string, string> labels)
+    {
+        ArgumentNullException.ThrowIfNull(labels);
+        extendedLabels = labels;
+        withExtended = [.. CoreTypes, .. labels.Keys];
+    }
 
     /// <summary>Gets the block types whose twin plays from the block's own text, without notes from another block (W20: the drums; W23: the sources).</summary>
     public static IReadOnlyCollection<string> OwnText { get; } = ["drums", "midi", .. Sources];
@@ -184,6 +207,7 @@ public static class StreamingInstruments
         ArgumentNullException.ThrowIfNull(block);
         ArgumentNullException.ThrowIfNull(template);
         ArgumentNullException.ThrowIfNull(timing);
+        if (extendedLabels.ContainsKey(block.Type)) return ExtendedTwin?.Invoke(block, template, notes, timing, bars, seed, projectRoot);
         if (SamplerTwoReason(block, chokeInputs) is not null) return null;
         if (GainCurveReason(block) is not null) return null;   // gm, piano, ..., midi-render: Build applies the curve after the render
         if (block.Sections.Count > 0 && block.Type == "synth") return SynthTwoOf(block, template, notes, timing, bars, seed, projectRoot, key);

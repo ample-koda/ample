@@ -145,7 +145,7 @@ public static class Archive
         try
         {
             using ZipArchive zip = ZipFile.OpenRead(file);
-            foreach (BackupEntry e in manifest.Entries)
+            foreach (BackupEntry e in manifest.Entries.Where(x => !BackupStore.IsPermissionFile(x.Path.Replace('\\', '/'))))
             {
                 ZipArchiveEntry entry = zip.GetEntry("files/" + e.Path) ?? throw new AmpleException("AMP5302", $"The archive is missing '{e.Path}'.");
                 string dest = Ample.Audio.Engine.EngineFiles.ResolveWithPrivate(staging, e.Path);   // a backup holds files of .ample

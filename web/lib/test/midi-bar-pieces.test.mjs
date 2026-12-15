@@ -52,7 +52,8 @@ test('5/4: the 1.x sampler does not cut a note that ends on the bar line', () =>
 });
 
 test('5/4: the bass of a sample folder plays the note in its own bar only', () => {
-  pitchedWorker({ data: { samples: [{ pitch: 48, sourceRate: rate, data: sample.slice().buffer }], notes: fiveFour, mode: 'bass', gainDb: 0, ...range } });
+  pitchedWorker({ data: { exact: true, samples: [{ pitch: 48, sourceRate: rate, data: sample.slice().buffer }], notes: fiveFour, mode: 'bass', gainDb: 0, ...range } });
+  assert.equal(self.message.error, undefined);   // a refused message has no channel, and an empty one is silent
   assert.ok(silentAfter(new Float32Array(self.message.channel), samplesPerBar + rate / 4));
 });
 

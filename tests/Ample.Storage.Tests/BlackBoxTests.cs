@@ -9,6 +9,7 @@ using Ample.Testing;
 namespace Ample.Core.Tests;
 
 [Trait("Category", "Blackbox")]
+[Collection("Wall-clock limits (measured alone)")]
 public sealed class BlackBoxTests
 {
     private static readonly string Root = Path.GetFullPath("/proj");

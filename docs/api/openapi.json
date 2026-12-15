@@ -9169,7 +9169,7 @@
         "tags": [
           "documents"
         ],
-        "summary": "Sets the working copy of a text file that is not a song (path, text): it is not saved, but builds of songs that use the file read it.",
+        "summary": "Sets the working copy of a text file that is not a song (path, text, baseVersion): it is not saved, but builds of songs that use the file read it. The baseVersion is the version of the working copy that the text was made for (GET /api/wc); a write for an older one is refused with AMP5280.",
         "description": "Changes state. A change of a file goes through the command bus (AMPLE Redux); a change of the working copy of a song is not journaled until it is saved.",
         "security": [
           {

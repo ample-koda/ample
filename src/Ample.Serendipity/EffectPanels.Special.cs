@@ -28,8 +28,14 @@ public static partial class EffectPanels
     /// <summary>The scales of the autotune and their steps above the root.</summary>
     public static readonly IReadOnlyDictionary<string, int[]> Scales = new Dictionary<string, int[]>(StringComparer.Ordinal)
     {
-        ["major"] = [0, 2, 4, 5, 7, 9, 11], ["minor"] = [0, 2, 3, 5, 7, 8, 10], ["dorian"] = [0, 2, 3, 5, 7, 9, 10], ["mixolydian"] = [0, 2, 4, 5, 7, 9, 10],
-        ["harmonic-minor"] = [0, 2, 3, 5, 7, 8, 11], ["pentatonic"] = [0, 2, 4, 7, 9], ["minor-pentatonic"] = [0, 3, 5, 7, 10], ["blues"] = [0, 3, 5, 6, 7, 10],
+        ["major"] = [0, 2, 4, 5, 7, 9, 11],
+        ["minor"] = [0, 2, 3, 5, 7, 8, 10],
+        ["dorian"] = [0, 2, 3, 5, 7, 9, 10],
+        ["mixolydian"] = [0, 2, 4, 5, 7, 9, 10],
+        ["harmonic-minor"] = [0, 2, 3, 5, 7, 8, 11],
+        ["pentatonic"] = [0, 2, 4, 7, 9],
+        ["minor-pentatonic"] = [0, 3, 5, 7, 10],
+        ["blues"] = [0, 3, 5, 6, 7, 10],
     };
 
     /// <summary>The pitch classes (0 is C) a key allows: every one for auto and chromatic, else the scale on the root; null when the key cannot be read.</summary>
@@ -347,12 +353,16 @@ public static partial class EffectPanels
             bool on = allowed.Contains(pc);
             Border cell = new()
             {
-                Margin = new Thickness(1), CornerRadius = new CornerRadius(2),
+                Margin = new Thickness(1),
+                CornerRadius = new CornerRadius(2),
                 Background = on ? EffectPlot.Paint(0x00, 0x7A, 0xCC) : EffectPlot.Paint(0x2D, 0x2D, 0x30),
                 Child = new TextBlock
                 {
-                    Text = Roots[pc], FontSize = 9, Foreground = EffectPlot.Paint(0xF1, 0xF1, 0xF1),
-                    HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center,
+                    Text = Roots[pc],
+                    FontSize = 9,
+                    Foreground = EffectPlot.Paint(0xF1, 0xF1, 0xF1),
+                    HorizontalAlignment = HorizontalAlignment.Center,
+                    VerticalAlignment = VerticalAlignment.Center,
                 },
             };
             AutomationProperties.SetName(cell, Roots[pc] + (on ? " in the key" : " not in the key"));
@@ -436,7 +446,8 @@ public static partial class EffectPanels
                 return;
             }
 
-            Ample.Audio.Engine.Autotune.Track track = await Task.Run(() => Ample.Audio.Engine.Autotune.Detect(a.Mono, a.Rate)).ConfigureAwait(true);
+            // legacy (#2707): the panel draws the pitch that is sung; the build detects again with the block's own maths
+            Ample.Audio.Engine.Autotune.Track track = await Task.Run(() => Ample.Audio.Engine.Autotune.Detect(a.Mono, a.Rate, Ample.Audio.Engine.SampleMath.Legacy)).ConfigureAwait(true);
             double seconds = a.Mono.Length / (double)a.Rate;
             double hopSeconds = track.Hop / (double)a.Rate;
             double[] sung = [.. track.Midi.Where(m => m > 0 && double.IsFinite(m))];
@@ -577,7 +588,9 @@ public static partial class EffectPanels
             : $"{cuts.Count} slice{(cuts.Count == 1 ? string.Empty : "s")} · {steps.Count} steps."));
         TextBox field = new()
         {
-            Text = pattern, MinWidth = 220, Margin = new Thickness(0, 2, 6, 2),
+            Text = pattern,
+            MinWidth = 220,
+            Margin = new Thickness(0, 2, 6, 2),
             ToolTip = "Steps: slice number, - rest, 3*2 repeats a slice",
         };
         field.SetResourceReference(System.Windows.Controls.Control.BackgroundProperty, "Chrome");
@@ -616,7 +629,9 @@ public static partial class EffectPanels
             Button chip = new()
             {
                 Content = step.Slice < 0 ? "–" : (step.Slice + 1).ToString(CultureInfo.InvariantCulture) + (step.Times > 1 ? "×" + step.Times.ToString(CultureInfo.InvariantCulture) : string.Empty),
-                MinWidth = 26, Margin = new Thickness(0, 0, 3, 0), Padding = new Thickness(3, 0, 3, 0),
+                MinWidth = 26,
+                Margin = new Thickness(0, 0, 3, 0),
+                Padding = new Thickness(3, 0, 3, 0),
                 Background = step.Slice < 0 ? EffectPlot.Paint(0x2D, 0x2D, 0x30) : colours[step.Slice % colours.Length],
                 Foreground = step.Slice < 0 ? EffectPlot.Paint(0x9D, 0x9D, 0x9D) : EffectPlot.Paint(0x1E, 0x1E, 0x1E),
                 ToolTip = "Click: next slice; Shift+click: repeat 1 to 4 times",

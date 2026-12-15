@@ -118,6 +118,19 @@ public sealed partial class Library
         return noExt;
     }
 
+    // a path with no link on the way is inside by how it was found; only a link is followed to see where it ends
+    private static bool Inside(string root, string path)
+    {
+        try
+        {
+            return Ample.Audio.IO.ProjectPath.IsPhysicallyInside(root, path);
+        }
+        catch (IOException)
+        {
+            return false;   // a loop of links
+        }
+    }
+
     private static IEnumerable<string> Walk(string root)
     {
         Stack<string> dirs = new([root]);
@@ -136,12 +149,13 @@ public sealed partial class Library
                 continue;
             }
 
-            foreach (string f in files.Where(f => !Path.GetFileName(f).StartsWith('.')).Order(StringComparer.Ordinal))
+            // a link that leads out of the linked folder is not an asset, and a folder link out of it is not walked (#2681)
+            foreach (string f in files.Where(f => !Path.GetFileName(f).StartsWith('.') && Inside(root, f)).Order(StringComparer.Ordinal))
             {
                 yield return f;
             }
 
-            foreach (string d in sub.Where(d => !Path.GetFileName(d).StartsWith('.')).Order(StringComparer.Ordinal))
+            foreach (string d in sub.Where(d => !Path.GetFileName(d).StartsWith('.') && Inside(root, d)).Order(StringComparer.Ordinal))
             {
                 dirs.Push(d);
             }

@@ -117,8 +117,9 @@ public static partial class ComponentExpander
             string key = def.Id + "@" + def.Version;
             if (!used.ContainsKey(key))
             {
-                IReadOnlyList<string> deps = def.IsAudio ? ComponentHashing.DependenciesOf(def, effective, () => [], all) : Dependencies(def, source, doc, spec, all, sources, []);
-                SealCheck seal = ComponentHashing.Check(def, deps);
+                SealCheck seal = ComponentHashing.Check(
+                    def,
+                    () => def.IsAudio ? ComponentHashing.DependenciesOf(def, effective, () => [], all) : Dependencies(def, source, doc, spec, all, sources, []));
                 used[key] = new ComponentUsage(def.Name, def.Id, def.Version.ToString(), seal.Semantic, seal.Payload, def.Origin, seal.State, b.Line, seal.Reason, def.Deprecation?.Message, def.Seal?.SignedBy, def.Seal?.Key, def.Seal?.Signature);
             }
 
@@ -240,6 +241,27 @@ public static partial class ComponentExpander
     private static List<string> Dependencies(ComponentDefinition def, ComponentSource? source, AmpleDocument songDoc, SpecData spec, IReadOnlyList<ComponentDefinition> all, IReadOnlyList<ComponentSource>? sources, HashSet<ComponentDefinition> seen)
     {
         seen.Add(def);
+        try
+        {
+            return DependenciesInside(def, source, songDoc, spec, all, sources, seen);
+        }
+        finally
+        {
+            // hash format 2: the set holds the components being worked out above this one (the guard against a circle),
+            // not the ones a sibling has seen, so the hash does not depend on the order of the calls
+            if (ComponentHashing.Format >= 2) seen.Remove(def);
+        }
+    }
+
+    private static List<string> DependenciesInside(
+        ComponentDefinition def,
+        ComponentSource? source,
+        AmpleDocument songDoc,
+        SpecData spec,
+        IReadOnlyList<ComponentDefinition> all,
+        IReadOnlyList<ComponentSource>? sources,
+        HashSet<ComponentDefinition> seen)
+    {
         string process = string.Join('\n', ComponentNesting.Rewrite(def, all));
         List<string> deps = source is null ? [.. songDoc.HelperTable.ClosureHashes(process)] : [.. Parser.Parse(source.Text, spec, new ParseOptions { RequireProjectLine = false }).HelperTable.ClosureHashes(process)];
         foreach (ComponentDefinition callee in ComponentNesting.Callees(def, all).Where(c => !seen.Contains(c)))

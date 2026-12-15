@@ -790,6 +790,11 @@
                                 ContentTemplate="{TemplateBinding SelectionBoxItemTemplate}"
                                 ContentTemplateSelector="{TemplateBinding ItemTemplateSelector}"
                                 ContentStringFormat="{TemplateBinding SelectionBoxItemStringFormat}" />
+              <!-- the typed text of an editable box (IsEditable); without this part WPF shows and keeps no text there -->
+              <TextBox x:Name="PART_EditableTextBox" Visibility="Collapsed" Margin="{TemplateBinding Padding}" Padding="0"
+                       Background="Transparent" BorderThickness="0" VerticalAlignment="Center"
+                       Foreground="{TemplateBinding Foreground}" CaretBrush="{TemplateBinding Foreground}"
+                       IsReadOnly="{Binding IsReadOnly, RelativeSource={RelativeSource TemplatedParent}}" />
               <Popup x:Name="PART_Popup" Placement="Bottom" AllowsTransparency="True" Focusable="False" PopupAnimation="None"
                      IsOpen="{Binding IsDropDownOpen, RelativeSource={RelativeSource TemplatedParent}}">
                 <Border x:Name="DropDown" Background="{DynamicResource PopupBack}" BorderBrush="{DynamicResource PopupLine}" BorderThickness="1"
@@ -807,6 +812,10 @@
               </Trigger>
               <Trigger Property="IsKeyboardFocusWithin" Value="True">
                 <Setter TargetName="Toggle" Property="BorderBrush" Value="{DynamicResource Accent}" />
+              </Trigger>
+              <Trigger Property="IsEditable" Value="True">
+                <Setter TargetName="PART_EditableTextBox" Property="Visibility" Value="Visible" />
+                <Setter TargetName="Shown" Property="Visibility" Value="Collapsed" />
               </Trigger>
             </ControlTemplate.Triggers>
           </ControlTemplate>

@@ -6,7 +6,9 @@
 import { hundredths, gainFromCentiDb } from './fixed-math.mjs';
 import { barFraction } from './meter.mjs';
 import { resolvePreset, choosePreset } from './sf2-twin-font.mjs';
-import { Sf2Voice, blankFrame, controlLane } from './sf2-twin-voice.mjs';
+import { Sf2Voice, blankFrame, controlLane, prepareFilters } from './sf2-twin-voice.mjs';
+import { sampleMath } from './sample-math.mjs';
+import { mathIsExact } from './ample-steps.mjs';
 
 const INT_MAX = 2147483647;
 /** Live notes: the most voices that sound at once (a MuseScore piano note is four), the slots, and the fades of a let-go and a stolen note. */
@@ -160,7 +162,7 @@ export function planGm(font, params, input, events = [], timing = {}) {
       });
     }
   }
-  return { font, regions, notes, length: barCount * samplesPerBar, stereo, gainQ15, softLimit: limiter === 'soft', levelAuto: level !== 'raw', rate, warnings };
+  return { font, regions, notes, length: barCount * samplesPerBar, stereo, gainQ15, softLimit: limiter === 'soft', levelAuto: level !== 'raw', rate, warnings, math: sampleMath(mathIsExact(params)) };
 }
 
 // OrderBy of LINQ is a stable sort (Array.prototype.sort is stable too; the name says why it matters here)
@@ -341,6 +343,7 @@ export class Sf2TakeStream {
    */
   prepareLive(perRegion = 2, rounds = 1000) {
     const regions = this.plan.regions, n = this.liveNote, f = blankFrame();
+    prepareFilters(this.plan.math, this.plan.rate);   // the filter tables of the maths and the rate, before any note (#2744)
     for (let zi = 0; zi < regions.length; zi++) {
       const z = regions[zi], pool = this.free[zi];
       n.region = z; n.pitch = z.keyLo; n.velocity = Math.max(1, z.velLo);

@@ -77,12 +77,23 @@ public sealed record LlamaSettings
             ? fallback : vowel ? LlamaPad.VowelOf(value(name)) : Math.Clamp(LlamaPad.KnobValue(value(name), fallback * 100) / 100, 0, 1);
         return new LlamaSettings
         {
-            Vowel = Place("vowel", d.Vowel, true), Voice = Place("voice", d.Voice, false), Mouth = Place("mouth", d.Mouth, false),
-            GlideMs = Num("glide", d.GlideMs, 0, 2000), Vibrato = Num("vibrato", 30, 0, 100) / 100, VibratoHz = Num("vibrato_rate", d.VibratoHz, 0.5, 12),
-            Breath = Num("breath", 50, 0, 100) / 100, Unison = (int)Math.Round(Num("unison", 1, 1, 7)), DetuneCents = Num("detune", d.DetuneCents, 0, 100),
-            Spread = Num("spread", 60, 0, 100) / 100, AttackMs = Num("attack", d.AttackMs, 0, 5000), DecayMs = Num("decay", d.DecayMs, 0, 5000),
-            Sustain = Num("sustain", 85, 0, 100) / 100, ReleaseMs = Num("release", d.ReleaseMs, 0, 8000), GainDb = Num("gain", d.GainDb, -48, 12),
-            Echo = Num("echo", 0, 0, 100) / 100, Leveler = Num("leveler", 50, 0, 100) / 100,
+            Vowel = Place("vowel", d.Vowel, true),
+            Voice = Place("voice", d.Voice, false),
+            Mouth = Place("mouth", d.Mouth, false),
+            GlideMs = Num("glide", d.GlideMs, 0, 2000),
+            Vibrato = Num("vibrato", 30, 0, 100) / 100,
+            VibratoHz = Num("vibrato_rate", d.VibratoHz, 0.5, 12),
+            Breath = Num("breath", 50, 0, 100) / 100,
+            Unison = (int)Math.Round(Num("unison", 1, 1, 7)),
+            DetuneCents = Num("detune", d.DetuneCents, 0, 100),
+            Spread = Num("spread", 60, 0, 100) / 100,
+            AttackMs = Num("attack", d.AttackMs, 0, 5000),
+            DecayMs = Num("decay", d.DecayMs, 0, 5000),
+            Sustain = Num("sustain", 85, 0, 100) / 100,
+            ReleaseMs = Num("release", d.ReleaseMs, 0, 8000),
+            GainDb = Num("gain", d.GainDb, -48, 12),
+            Echo = Num("echo", 0, 0, 100) / 100,
+            Leveler = Num("leveler", 50, 0, 100) / 100,
             Knee = Ample.Language.LlamaLimit.IsLegacy(value("limit"), blockVersion),
         };
     }

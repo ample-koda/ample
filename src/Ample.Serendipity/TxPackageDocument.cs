@@ -163,8 +163,11 @@ public sealed class TxPackageDocument : UserControl, IStudioDocument, IBinaryVie
         {
             TextBox song = new()
             {
-                Text = text, IsReadOnly = true, FontFamily = new System.Windows.Media.FontFamily("Cascadia Mono, Consolas"),
-                VerticalScrollBarVisibility = ScrollBarVisibility.Auto, HorizontalScrollBarVisibility = ScrollBarVisibility.Auto,
+                Text = text,
+                IsReadOnly = true,
+                FontFamily = new System.Windows.Media.FontFamily("Cascadia Mono, Consolas"),
+                VerticalScrollBarVisibility = ScrollBarVisibility.Auto,
+                HorizontalScrollBarVisibility = ScrollBarVisibility.Auto,
             };
             System.Windows.Automation.AutomationProperties.SetName(song, "The song in the package");
             tabs.Items.Add(new TabItem { Header = "Song", Content = song });

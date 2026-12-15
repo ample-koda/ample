@@ -11,12 +11,14 @@ function fadeLength(text, length, rate) {
 
 import { curvePerSample } from './curve-reader.mjs';
 import { barBeats } from './meter.mjs';
+import { mathOf } from './sample-math.mjs';
 
 /** tempo and firstBar place a threshold curve (curves step 8) on the song's bars. */
 export function trimAudio(audio, params, tempo = 120, firstBar = 1) {
   const rate = audio.sampleRate, left = audio.channels[0], right = audio.channels[1] || left, stereo = audio.channels.length > 1;
   if (params.enabled === 'off') return { audio, report: '' };
-  const thresholdDb = num(params.threshold, -45), amplitude = Math.min(32767, Math.max(1, Math.trunc(32768 * 10 ** (thresholdDb / 20))));
+  const m = mathOf(params);   // the block's maths (#2515)
+  const thresholdDb = num(params.threshold, -45), amplitude = Math.min(32767, Math.max(1, Math.trunc(32768 * m.pow(10, thresholdDb / 20))));
   const gapMs = Math.max(1, ms(params.gap, 400)), paddingMs = Math.max(0, ms(params.padding, 50)), mode = String(params.sections || 'warn').replace(/^"|"$/g, '');
   const perMs = Math.max(1, Math.trunc(rate / 1000)), count = Math.ceil(left.length / perMs), active = new Uint8Array(count);
   const samplesPerBar = Math.floor(rate * (barBeats() * 60) / (Number(tempo) || 120));
@@ -25,7 +27,7 @@ export function trimAudio(audio, params, tempo = 120, firstBar = 1) {
   for (let i = 0; i < left.length; i++) {
     if (curve) {
       const centi = Math.round(curve[i] * 100);
-      if (centi !== lastCenti) { lastCenti = centi; level = Math.min(32767, Math.max(1, Math.trunc(32768 * 10 ** (centi / 2000)))); }
+      if (centi !== lastCenti) { lastCenti = centi; level = Math.min(32767, Math.max(1, Math.trunc(32768 * m.pow(10, centi / 2000)))); }
     }
     if (!active[Math.trunc(i / perMs)] && (Math.abs(Math.trunc(left[i] * 32768)) > level || Math.abs(Math.trunc(right[i] * 32768)) > level)) active[Math.trunc(i / perMs)] = 1;
   }

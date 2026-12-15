@@ -67,6 +67,7 @@ public sealed class DrumGridTimeTests
         string song = "composition \"x\" { ample 2  tempo 100  master-seed 1 }\n\ndrums beat at 1 for 4 {\n  kit builtin\n  pattern " + new string('a', 200_000) + "\n}\n";
         System.Diagnostics.Stopwatch clock = System.Diagnostics.Stopwatch.StartNew();
         _ = Parser.Parse(song, Corpus.Spec).Diagnostics;
+        // test-pattern-ok: a liveness bound: linear against quadratic time on one long word is seconds against minutes; 5 s is not a budget
         Assert.True(clock.ElapsedMilliseconds < 5_000, $"took {clock.ElapsedMilliseconds} ms");
     }
 

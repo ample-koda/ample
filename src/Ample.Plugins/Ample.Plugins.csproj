@@ -8,6 +8,7 @@
     <!-- the .ampletx export and import (Package/) are shared by the server and the native Studio -->
     <InternalsVisibleTo Include="Ample.Server" />
     <InternalsVisibleTo Include="Ample.Server.Tests" />
+    <InternalsVisibleTo Include="Ample.Plugins.Tests" />
     <InternalsVisibleTo Include="Ample.Serendipity" />
     <InternalsVisibleTo Include="Ample.Serendipity.Tests" />
   </ItemGroup>

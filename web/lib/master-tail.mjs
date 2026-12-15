@@ -48,7 +48,7 @@ export function tailEnd(channels, songEnd, sampleRate) {
   const cap = Math.min(length, songEnd + roundEven(TAIL_CAP_SECONDS * sampleRate));
   if (songEnd >= cap) return Math.min(songEnd, length);
   const window = Math.max(1, roundEven(TAIL_QUIET_SECONDS * sampleRate));
-  const full = 32768 * Math.pow(10, TAIL_QUIET_DB / 20);
+  const full = 32768 * 0.000031622776601683795;   // 10^(TAIL_QUIET_DB / 20) as 0.2.2 gave it on x64: the same cut on every machine (#2515)
   const limit = full * full * window;   // a sum of squares under this over the window: the RMS is under TAIL_QUIET_DB
   const sums = new Float64Array(channels.length);
   for (let p = songEnd; p < cap; p++) {

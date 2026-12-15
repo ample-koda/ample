@@ -168,8 +168,18 @@ public static class PlaylistModel
 
     private static readonly Dictionary<string, string> TypeGroup = new(StringComparer.Ordinal)
     {
-        ["drums"] = "Drums", ["sampler"] = "Samples", ["synth"] = "Instruments", ["bass"] = "Instruments", ["piano"] = "Instruments", ["guitar"] = "Instruments",
-        ["gm"] = "Instruments", ["midi-render"] = "Instruments", ["import-audio"] = "Audio", ["ai-voice"] = "Voices", ["choir"] = "Voices", ["ace-music"] = "Voices",
+        ["drums"] = "Drums",
+        ["sampler"] = "Samples",
+        ["synth"] = "Instruments",
+        ["bass"] = "Instruments",
+        ["piano"] = "Instruments",
+        ["guitar"] = "Instruments",
+        ["gm"] = "Instruments",
+        ["midi-render"] = "Instruments",
+        ["import-audio"] = "Audio",
+        ["ai-voice"] = "Voices",
+        ["choir"] = "Voices",
+        ["ace-music"] = "Voices",
     };
 
     /// <summary>Gives what a block type is for the walk.</summary>

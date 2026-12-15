@@ -60,7 +60,7 @@ public sealed class PanelHooksTests
         Ample.Language.SpecData spec = Ample.Docs.SpecRoot.At(FindRoot()).LoadSpecData();
         Ample.Language.AmpleDocument doc = Ample.Language.Parser.Parse(
             "composition \"t\" { ample 1  tempo 120  master-seed 7 }\n\neq tone {\n  low 3\n  high 2\n}\n", spec, new Ample.Language.ParseOptions { RequireProjectLine = false });
-        Func<string, string> read = FuseParameters.Of(doc.Blocks.Single(b => b.Name == "tone"), spec, [("low", "-4"), ("mid", "1")]);
+        Func<string, string> read = FuseParameters.Of(doc.Blocks.Single(b => b.Name == "tone"), spec, [("low", "-4"), ("mid", "1")], Ample.Language.AmpleVersions.Of(doc));
         Assert.Equal("-4", read("low"));   // a draft wins
         Assert.Equal("1", read("mid"));
         Assert.Equal("2", read("high"));   // the block's own value

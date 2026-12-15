@@ -25,7 +25,7 @@ public sealed class DurationPlannerHookTests
 
         public string Version => "1";
 
-        public long? PlannedSamples(BlockNode block, TemplateSpec blockTemplate, int sampleRate)
+        public long? PlannedSamples(BlockNode block, TemplateSpec blockTemplate, int sampleRate, int songVersion)
         {
             Asked++;
             AskedRate = sampleRate;
@@ -163,9 +163,9 @@ public sealed class SpeechDurationPlannerTests
         block.Parameters.Add(new Parameter("text", text, 0));
         block.Parameters.Add(new Parameter("rate", rate.ToString(System.Globalization.CultureInfo.InvariantCulture), 0));
         IBlockRenderer renderer = BuiltInRenderers.All.Single(item => item.BlockType == "speech");
-        long? planned = ((IBlockDurationPlanner)renderer).PlannedSamples(block, EngineRig.Spec.Templates["speech"], 44_100);
+        long? planned = ((IBlockDurationPlanner)renderer).PlannedSamples(block, EngineRig.Spec.Templates["speech"], 44_100, AmpleVersions.Current);
 
-        Ample.Speech.SpeechResult rendered = Ample.Speech.HumanicoSpeechEngine.Render(new(text, 44_100, rate));
+        Ample.Speech.SpeechResult rendered = Ample.Speech.HumanicoSpeechEngine.Render(new(text, 44_100, rate) { Maths = SampleMath.Precise });
         Assert.Equal(rendered.Samples.Length, planned);
     }
 
@@ -183,9 +183,15 @@ public sealed class SpeechDurationPlannerTests
         block.Parameters.Add(new Parameter("lead_trim", leadTrim ? "\"on\"" : "\"off\"", 0));
         block.Parameters.Add(new Parameter("pause_scale", pauseScale.ToString(System.Globalization.CultureInfo.InvariantCulture), 0));
         IBlockRenderer renderer = BuiltInRenderers.All.Single(item => item.BlockType == "speech");
-        long? planned = ((IBlockDurationPlanner)renderer).PlannedSamples(block, EngineRig.Spec.Templates["speech"], 44_100);
+        long? planned = ((IBlockDurationPlanner)renderer).PlannedSamples(block, EngineRig.Spec.Templates["speech"], 44_100, AmpleVersions.Current);
 
-        Ample.Speech.SpeechRequest request = new(text, 44_100, 1, Ample.Speech.FliteSpeechEngine.DefaultPitchHz) { Engine = "flite", LeadTrim = leadTrim, PauseScale = pauseScale };
+        Ample.Speech.SpeechRequest request = new(text, 44_100, 1, Ample.Speech.FliteSpeechEngine.DefaultPitchHz)
+        {
+            Maths = SampleMath.Precise,
+            Engine = "flite",
+            LeadTrim = leadTrim,
+            PauseScale = pauseScale,
+        };
         Ample.Speech.SpeechResult rendered = Ample.Speech.FliteSpeechEngine.Render(request);
         Assert.Equal(rendered.Samples.Length, planned);
     }

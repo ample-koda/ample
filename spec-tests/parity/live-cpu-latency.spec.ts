@@ -23,6 +23,9 @@ test('live blocks need a small part of real time and report their latency', asyn
     return out;
   });
   console.log('LIVE CPU/LATENCY', JSON.stringify(rows));
+  // measured on the test VM 2026-12-15: largest share 12.5, 13.3 and 2.4 % in three runs; the limit is 4.5x the worst, kept because a block over
+  // 60 % of real time leaves no room for the rest of a song (not widened)
+  // test-pattern-ok: a budget (see the two lines above)
   for (const row of rows) expect(row.cpuPercent, `${row.type} cpu`).toBeLessThan(60);
   expect(rows.find((r: any) => r.type === 'limiter').latencyMs).toBeCloseTo(5, 0);
 });

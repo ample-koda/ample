@@ -112,6 +112,7 @@ internal sealed class ImportAudioRenderer : IBlockRenderer
         bool loop = Param("loop") == "on";
         int fade = Math.Min(AudioCut.SamplesOf(Param("crossfade"), r.SampleRate, r.SamplesPerBar, r.BeatsPerBar) ?? 0, 10 * r.SampleRate);   // with loop on: the join of the repeat is crossfaded (seconds, beats or bars)
         AudioCut.FadeCurve curve = AudioCut.CurveOf(Param("crossfade_curve"));
+        SampleMath math = SampleMath.Of(r);
         // loop_start and loop_end (seconds in the file): what lies before repeats never (an intro), what lies after plays once at the end of the block
         (int From, int To) LoopOf((int Start, int End) kept)
         {
@@ -138,14 +139,14 @@ internal sealed class ImportAudioRenderer : IBlockRenderer
             {
                 StereoBuffer source = StereoWav.Decode(bytes).Buffer;
                 (int Start, int End) both = AudioCut.Range(source.Length, r.SampleRate, windowed ? null : Param("start"), windowed ? null : Param("end"), null, null);
-                AudioCut.Placement left = new(AudioCut.Take(source.Left, both), offset, length, loop, fade, curve, LoopOf(both).From, LoopOf(both).To);
-                AudioCut.Placement right = new(AudioCut.Take(source.Right, both), offset, length, loop, fade, curve, LoopOf(both).From, LoopOf(both).To);
+                AudioCut.Placement left = new(AudioCut.Take(source.Left, both), offset, length, loop, fade, curve, LoopOf(both).From, LoopOf(both).To, math);
+                AudioCut.Placement right = new(AudioCut.Take(source.Right, both), offset, length, loop, fade, curve, LoopOf(both).From, LoopOf(both).To, math);
                 return new ImportTake(left, right);
             }
 
             short[] mono = SampleSet.ReadWav(bytes, r.SampleRate);
             (int Start, int End) one = AudioCut.Range(mono.Length, r.SampleRate, windowed ? null : Param("start"), windowed ? null : Param("end"), null, null);
-            return new ImportTake(new AudioCut.Placement(AudioCut.Take(mono, one), offset, length, loop, fade, curve, LoopOf(one).From, LoopOf(one).To), null);
+            return new ImportTake(new AudioCut.Placement(AudioCut.Take(mono, one), offset, length, loop, fade, curve, LoopOf(one).From, LoopOf(one).To, math), null);
         }
         catch (InvalidDataException ex)
         {

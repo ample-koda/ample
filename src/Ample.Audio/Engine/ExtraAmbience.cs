@@ -34,11 +34,13 @@ internal sealed class AmbienceTake : IFrameSource
     private readonly int[] begin;
     private readonly int[] lengths;
     private readonly int fade;
+    private readonly SampleMath math;   // the maths of the fades: the block's math word (#2515)
     private readonly long offset;
     private readonly long need;
 
-    private AmbienceTake(short[] left, short[] right, bool stereo, long[] at, int[] begin, int[] lengths, int fade, long offset, long need, long total)
+    private AmbienceTake(short[] left, short[] right, bool stereo, long[] at, int[] begin, int[] lengths, int fade, long offset, long need, long total, SampleMath math)
     {
+        this.math = math;
         this.left = left;
         this.right = right;
         Channels = stereo ? 2 : 1;
@@ -142,7 +144,7 @@ internal sealed class AmbienceTake : IFrameSource
             written = at + length;
         }
 
-        return new AmbienceTake(sl, sr, stereo, [.. starts], [.. begins], [.. lengths], fade, offset, need, total);
+        return new AmbienceTake(sl, sr, stereo, [.. starts], [.. begins], [.. lengths], fade, offset, need, total, SampleMath.Of(r));
     }
 
     /// <inheritdoc />
@@ -169,10 +171,10 @@ internal sealed class AmbienceTake : IFrameSource
         double gain = 1;
         if (k > 0 && i < fade)
         {
-            gain = Math.Sin(Math.PI / 2 * i / fade);
+            gain = math.Sin(Math.PI / 2 * i / fade);
         }
 
-        double tail = length - i <= fade ? Math.Cos(Math.PI / 2 * (fade - (length - i)) / fade) : 1;
+        double tail = length - i <= fade ? math.Cos(Math.PI / 2 * (fade - (length - i)) / fade) : 1;
         double g2 = gain * tail;
         return sum + (source[begin[k] + i] * g2);
     }

@@ -11,7 +11,7 @@ public sealed class MigrationCheckTests
     private static bool Offered(string old) =>
         Parser.Parse(old, Corpus.Spec).Diagnostics
             .SelectMany(d => (d.Fix is null ? Array.Empty<Fix>() : [d.Fix]).Concat(d.Alternatives ?? []))
-            .Any(f => f.Label == $"Migrate to {AmpleVersions.Stated}");
+            .Any(f => f.Label == $"Migrate to {AmpleVersions.Stated} (sound stays)");
 
     [Fact]
     public void A_migration_that_would_add_a_block_is_refused()

@@ -23,6 +23,7 @@ add('offline', 'A voice that plays from a browser render; live notes are planned
 T.modal = ['live', ''];
 add('midi', 'Changes notes; you hear it through the instrument after it.', 'transpose chord quantize midi-humanize arpeggiator strum marbles midi-clip');
 add('server', 'The cat is made on the server; the browser plays the built take.', 'miauw');
+add('server', 'A plugin runs as a program of the build on a machine that has it; the browser plays the built take.', 'plugin-instrument plugin-effect');
 add('sampled', 'Needs the SoundFont render of the server; the browser plays the built take.', 'midi-render midi');
 add('offline', 'Plays from a browser render of the twin of the build\'s SoundFont player (bit for bit); send, chorus and controller lanes play the take.', 'gm');
 add('server', 'Made by a model on the server; the browser plays the built take, the generation itself is never live.', 'ace-music ai-voice voice-clone choir');

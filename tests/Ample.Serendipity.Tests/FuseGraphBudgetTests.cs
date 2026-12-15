@@ -101,7 +101,7 @@ public sealed class FuseGraphBudgetTests
         Assert.Equal(5 * Rate / 1000, fit.Frames);
         BlockNode wall = doc.Blocks.First(b => b.Name == "wall");
         IStreamingEffect effect = FuseChainHost.MakeEffect(
-            wall, FuseParameters.Of(wall, Spec), Rate, 2, false, FusePlan.TimingOf(doc, Rate), false, branch, new Dictionary<string, NormalizeAnalysis>())!;
+            wall, FuseParameters.Of(wall, Spec, Ample.Language.AmpleVersions.Of(doc)), Rate, 2, false, FusePlan.TimingOf(doc, Rate), false, branch, new Dictionary<string, NormalizeAnalysis>())!;
         Assert.Equal(Rate / 1000, effect.LatencyFrames);
     }
 

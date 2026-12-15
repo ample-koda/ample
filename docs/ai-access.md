@@ -11,7 +11,7 @@ The assistant (Codex) works in a **copy** of the project. Inside that copy and i
 - **What is missing**: when a tool answers with a `hint` (a PDF reader, the voice worker, ffmpeg), tell the person and recommend the hint. `ample_project_log` lists them with how to fix.
 
 ## For people
-- The question appears in the task window with the path, the reason and the time. *Always for this project* is kept in `.ample/ai/grants.json` and listed (with *Revoke*) under Projects, Health.
+- The question appears in the task window with the path, the reason and the time. *Always for this project* is kept in this user's own AMPLE folder (`ai-project-access/`, next to `ai-policy.json`), for that project id at that folder only, and listed (with *Revoke*) under Projects, Health. A project that is copied, shared, restored or imported brings no permissions: a `.ample/ai/grants.json` inside a project is ignored and is not part of a backup or an export. A stored folder is checked again each time it is read: links, the settings of programs in the profile (dotfiles, AppData, Startup) and system folders never count.
 - `ample doctor --env` checks what the tools need around the program (libraries, ffmpeg, Python, the sound font, free disk space) and writes what is missing, with how to fix it, to the project log (`.ample/logs/project-log.jsonl`, shown on the Health page).
 - A grant of kind *passthrough* only allows AMPLE's own `ample_write_outside`, never a direct write.
 - Never open for writing: the project's own `.ample` folder and the system folders.

@@ -14,7 +14,12 @@ internal sealed record DenoiseProfile(double[] Noise, bool FloatMagnitudes);
 /// <param name="LearnFrom">The first frame of that stretch.</param>
 /// <param name="LearnFrames">How many frames it has.</param>
 /// <param name="Optimize">The execution policy (auto, memory, speed); it never changes the sound.</param>
-internal sealed record DenoiseSettings(double Reduction, double Alpha, bool FromStart, int LearnFrom, int LearnFrames, string Optimize);
+/// <param name="Exact">Whether the window is made with EngineMath (math exact, #2515).</param>
+internal sealed record DenoiseSettings(double Reduction, double Alpha, bool FromStart, int LearnFrom, int LearnFrames, string Optimize, bool Exact = true)
+{
+    /// <summary>Gets the maths of the block for the window, the floor and the FFTs (#2707).</summary>
+    internal SampleMath Maths => new(Exact);
+}
 
 /// <summary>Spectral noise reduction: the noise floor of every frequency band is estimated (from the quietest frames, or from the start of the sound) and taken away.</summary>
 internal sealed class DenoiseRenderer : ExtraEffect
@@ -26,7 +31,15 @@ internal sealed class DenoiseRenderer : ExtraEffect
     internal const int Bins = (N / 2) + 1;
 
     /// <summary>The Hann window of a frame (analysis and synthesis).</summary>
-    internal static readonly double[] Window = MakeWindow();
+    internal static readonly double[] Window = MakeWindow(SampleMath.Legacy);
+
+    /// <summary>The same window made with EngineMath (math exact, ample 3; #2515).</summary>
+    internal static readonly double[] ExactWindow = MakeWindow(SampleMath.Precise);
+
+    /// <summary>The window for a block: exact or the platform maths of ample 1 and 2.</summary>
+    /// <param name="exact">Whether the block uses math exact.</param>
+    /// <returns>The window.</returns>
+    internal static double[] WindowOf(bool exact) => exact ? ExactWindow : Window;
 
     public override string BlockType => "denoise";
 
@@ -55,7 +68,7 @@ internal sealed class DenoiseRenderer : ExtraEffect
         string optimize = T("optimize") is "memory" or "speed" ? T("optimize") : "auto";   // only changes which pass redoes the FFT, never the sound (see Clean)
         int learnFrames = Math.Max(1, (int)(Num("learn", 0.5) * rate / Hop));
         int learnFrom = Math.Max(0, (int)(Num("learn_from", 0) * rate / Hop));   // where the stretch that holds only noise starts
-        return new DenoiseSettings(reduction, alpha, fromStart, learnFrom, learnFrames, optimize);
+        return new DenoiseSettings(reduction, alpha, fromStart, learnFrom, learnFrames, optimize, SampleMath.Of(text).Exact);
     }
 
     // Above this many cached spectrum bytes, "auto" falls back to rescanning instead of caching: a typical short preview or voice take stays well
@@ -81,7 +94,7 @@ internal sealed class DenoiseRenderer : ExtraEffect
         int frames = ((length + N - 1) / Hop) + 1;
         Complex[] buffer = new Complex[N];
         DenoiseProfile profile = Learn(x, s, keepSpectra: true, out Complex[]? spectra, token);
-        double floor = Dsp.DbToLinear(-s.Reduction);
+        double floor = Dsp.DbToLinear(-s.Reduction, s.Maths);
         double[] output = new double[length + (2 * N)];
         double[] previous = new double[Bins];
         Array.Fill(previous, 1.0);
@@ -95,19 +108,19 @@ internal sealed class DenoiseRenderer : ExtraEffect
             }
             else
             {
-                FillFrame(x, Window, buffer, f);
-                Dsp.Fft(buffer, false);
+                FillFrame(x, WindowOf(s.Exact), buffer, f);
+                Dsp.Fft(buffer, false, s.Maths);
             }
 
             CleanFrame(buffer, profile, floor, s.Alpha, previous);
-            Dsp.Fft(buffer, true);
+            Dsp.Fft(buffer, true, s.Maths);
             int at = (f * Hop) - N + Hop;
             for (int i = 0; i < N; i++)
             {
                 int p = at + i;
                 if (p >= 0 && p < length)
                 {
-                    output[p] += buffer[i].Real * Window[i];
+                    output[p] += buffer[i].Real * WindowOf(s.Exact)[i];
                 }
             }
         }
@@ -171,8 +184,8 @@ internal sealed class DenoiseRenderer : ExtraEffect
             for (int f = first; f < last; f++)
             {
                 token.ThrowIfCancellationRequested();
-                FillFrame(x, Window, buffer, f);
-                Dsp.Fft(buffer, false);
+                FillFrame(x, WindowOf(s.Exact), buffer, f);
+                Dsp.Fft(buffer, false, s.Maths);
                 for (int k = 0; k < Bins; k++) noise[k] += (float)buffer[k].Magnitude;
             }
 
@@ -191,8 +204,8 @@ internal sealed class DenoiseRenderer : ExtraEffect
         for (int f = 0; f < frames; f++)
         {
             token.ThrowIfCancellationRequested();
-            FillFrame(x, Window, buffer, f);
-            Dsp.Fft(buffer, false);
+            FillFrame(x, WindowOf(s.Exact), buffer, f);
+            Dsp.Fft(buffer, false, s.Maths);
             int offset = f * Bins;
             for (int k = 0; k < Bins; k++)
             {
@@ -213,12 +226,12 @@ internal sealed class DenoiseRenderer : ExtraEffect
         return new DenoiseProfile(noise, FloatMagnitudes: !cacheSpectrum);
     }
 
-    private static double[] MakeWindow()
+    private static double[] MakeWindow(SampleMath m)
     {
         double[] window = new double[N];
         for (int i = 0; i < N; i++)
         {
-            window[i] = 0.5 - (0.5 * Math.Cos(2 * Math.PI * i / N));
+            window[i] = 0.5 - (0.5 * m.Cos(2 * Math.PI * i / N));
         }
 
         return window;

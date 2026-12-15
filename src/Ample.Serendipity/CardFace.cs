@@ -74,7 +74,11 @@ public static class CardFace
                     double part = max > min ? (log && min > 0 && value > 0 ? Math.Log(value / min) / Math.Log(max / min) : (value - min) / (max - min)) : 0;
                     items.Add(new CardFaceItem(n.Label ?? name, Math.Clamp(part, 0, 1), Math.Round(value, decimals).ToString(CultureInfo.InvariantCulture))
                     {
-                        Property = name, Min = min, Max = max, Decimals = decimals, Log = log,
+                        Property = name,
+                        Min = min,
+                        Max = max,
+                        Decimals = decimals,
+                        Log = log,
                     });
                 }
 

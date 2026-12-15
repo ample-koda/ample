@@ -1,5 +1,6 @@
 import { splitAtBars, tieContinues, tiesRestrike } from './note-frames.mjs';
 import { preRollBar, cutRange } from './pre-roll.mjs';
+import { mathOf } from './sample-math.mjs';
 
 self.onmessage = ({ data }) => {
   try {
@@ -16,7 +17,8 @@ self.onmessage = ({ data }) => {
     function renderBars(firstBar, bars) {
     const outputFrames = bars * samplesPerBar, out = samples.map(() => new Float32Array(outputFrames));
     if (params.enabled === 'off') return out;
-    const root = Math.max(0, Math.min(127, Number(params.root) || 60)), gain = 10 ** (Math.max(-36, Math.min(48, Number.parseFloat(params.gain) || 0)) / 20), hold = params.mode === 'hold';
+    const root = Math.max(0, Math.min(127, Number(params.root) || 60)), hold = params.mode === 'hold';
+    const M = mathOf(params), gain = M.pow(10, Math.max(-36, Math.min(48, Number.parseFloat(params.gain) || 0)) / 20);   // the block's maths (#2515)
     const release = Math.max(1, Number.parseFloat(params.release) || 30) * sampleRate / 1000;
     // the notes that are struck: a piece marked tie continues the piece before it (the same pitch, ending where this one starts), so it is not struck again and
     // a held sample goes on for the length of all the pieces (the rule of OneShotSampler.HitsOf in the engine)
@@ -30,7 +32,7 @@ self.onmessage = ({ data }) => {
     }
     for (const note of struck) {
       const start = note.start, semitones = Math.max(-36, Math.min(36, note.pitch - root));
-      const step = 2 ** (semitones / 12) * sourceRate / sampleRate, noteLength = note.noteLength;
+      const step = M.exp2(semitones / 12) * sourceRate / sampleRate, noteLength = note.noteLength;
       const length = hold ? Math.min(Math.ceil(samples[0].length / step), noteLength) : Math.ceil(samples[0].length / step), velocity = note.velocity / 127;
       for (let i = 0; i < length && start + i < outputFrames; i++) {
         const sourceAt = i * step, at = start + i, fade = hold && i > length - release ? Math.max(0, (length - i) / release) : 1;

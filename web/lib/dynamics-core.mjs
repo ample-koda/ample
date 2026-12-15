@@ -4,6 +4,9 @@
 import { cutoffAlpha } from './one-pole.mjs';
 import { serverDb } from './server-int.mjs';
 import { RePsychoCore } from './mda-repsycho.mjs';
+import { gainFromCentiDb } from './fixed-math.mjs';
+// EngineMath of the build in every song version (these blocks have no math word); a per-sample one goes through the register (#2744)
+import { REGISTER, exp10, exp10Core } from './engine-math.mjs';
 import { MdaDeEss, mdaDeEssShort } from './mda-deess.mjs';
 
 const clamp = (value, min, max) => Math.max(min, Math.min(max, value));
@@ -33,7 +36,7 @@ export class GateCore {
   configure(params) {
     const rate = this.rate;
     this.legacy = isLegacy(params);
-    this.threshold = 10 ** (clamp(serverDb(params.threshold, -50), -80, 0) / 20);
+    this.threshold = exp10(clamp(serverDb(params.threshold, -50), -80, 0) / 20);
     this.attack = Math.max(1, Math.trunc(clamp(readNumber(params.attack, 5), 1, 200) * rate / 1000));
     this.hold = Math.trunc(clamp(readNumber(params.hold, 80), 0, 1000) * rate / 1000);
     this.release = Math.max(1, Math.trunc(clamp(readNumber(params.release, 150), 5, 2000) * rate / 1000));
@@ -63,7 +66,7 @@ export class GateCore {
   valuesAt(i, threshold, attack, hold, release) {
     const c = this.curves, rate = this.rate;
     return {
-      threshold: c.threshold ? 10 ** (clamp(c.threshold[i], -80, 0) / 20) : threshold,
+      threshold: c.threshold ? (REGISTER[0] = clamp(c.threshold[i], -80, 0) / 20, exp10Core(), REGISTER[0]) : threshold,
       attack: c.attack ? Math.max(1, Math.trunc(clamp(c.attack[i], 1, 200) * rate / 1000)) : attack,
       hold: c.hold ? Math.trunc(clamp(c.hold[i], 0, 1000) * rate / 1000) : hold,
       release: c.release ? Math.max(1, Math.trunc(clamp(c.release[i], 5, 2000) * rate / 1000)) : release,
@@ -112,7 +115,7 @@ export class DeesserCore {
     const hz = clamp(Number.parseFloat(String(params.frequency ?? '6000').replace('Hz', '')) || 6000, 2000, rate / 2 - 100);
     this.legacy = isLegacy(params);
     this.coefficient = cutoffAlpha(hz, rate);   // as on the server (de-esser version 2)
-    this.threshold = 10 ** (clamp(serverDb(params.threshold, -30), -60, 0) / 20);
+    this.threshold = exp10(clamp(serverDb(params.threshold, -30), -60, 0) / 20);
     this.ratio = clamp(Number.parseFloat(params.ratio) || 4, 1, 20);
     this.attack = Math.max(1, Math.floor(rate / 2000)); this.release = Math.max(1, Math.floor(rate / 50));
   }
@@ -138,7 +141,7 @@ export class DeesserCore {
     let envelope = this.envelope;
     for (let i = from; i < to; i++) {
       if (this.hzCurve && i % 32 === 0) this.coefficient = cutoffAlpha(clamp(this.hzCurve[Math.min(i, this.hzCurve.length - 1)], 2000, this.rate / 2 - 100), this.rate);
-      if (this.thresholdCurve) this.threshold = 10 ** (clamp(Math.round(this.thresholdCurve[i] * 100), -6000, 0) / 2000);
+      if (this.thresholdCurve) { REGISTER[0] = clamp(Math.round(this.thresholdCurve[i] * 100), -6000, 0) / 2000; exp10Core(); this.threshold = REGISTER[0]; }
       if (this.ratioCurve) this.ratio = clamp(Math.round(this.ratioCurve[i] * 100), 100, 2000) / 100;
       let level = 0;
       for (let c = 0; c < ins.length; c++) {
@@ -160,8 +163,8 @@ export class DeesserCore {
   }
 }
 
-/** The server's Q15 gain of a whole number of dB (FixedAudio.GainFromDb: 32768 * 1.12201845...^db, rounded, -60..+12). */
-export const gainQ15 = (db) => Math.round(32768 * 1.1220184543019634355910389464 ** Math.max(-60, Math.min(12, db)));
+/** The server's Q15 gain of a dB value (FixedAudio's table, -60..+12, in whole hundredths as GainFromCentiDb; for whole dB it is GainFromDb). */
+export const gainQ15 = (db) => gainFromCentiDb(Math.round(Math.max(-60, Math.min(12, db)) * 100));
 
 /**
  * AMPLE linked-channel look-ahead limiter, the gain path in the whole numbers of the server (Effects.cs Limit: ceiling, release and look-ahead in whole units, the wanted gain by integer
@@ -231,11 +234,11 @@ export class CompressorCore {
 
   configure(params) {
     const rate = this.rate;
-    this.threshold = 10 ** (clamp(serverDb(params.threshold, -18), -60, 0) / 20);
+    this.threshold = exp10(clamp(serverDb(params.threshold, -18), -60, 0) / 20);
     this.ratio = clamp(readNumber(params.ratio, 4, /db|ms|hz/gi), 1, 20);
     this.attack = Math.max(1, Math.trunc(clamp(readNumber(params.attack, 10, /db|ms|hz/gi), 1, 500) * rate / 1000));
     this.release = Math.max(1, Math.trunc(clamp(readNumber(params.release, 120, /db|ms|hz/gi), 5, 2000) * rate / 1000));
-    this.makeup = 10 ** (clamp(serverDb(params.makeup, 0), 0, 12) / 20);
+    this.makeup = exp10(clamp(serverDb(params.makeup, 0), 0, 12) / 20);
     this.legacy = String(params.envelope ?? '').replace(/"/g, '') === 'legacy';   // compressor 1.0 (server: Envelopes)
     this.keyHz = clamp(readNumber(params.keyFilter, 0, /db|ms|hz/gi), 0, 8000);
     this.alpha = cutoffAlpha(this.keyHz, this.keyRate);
@@ -271,7 +274,7 @@ export class CompressorCore {
       const heard = Math.floor(envelope);
       const limit = limits ? limits[i] : Math.trunc(this.threshold * 32767);
       const gain = heard > limit && heard > 0 ? Math.trunc((limit + Math.trunc((heard - limit) / (c?.ratio ? c.ratio[i] : this.ratio))) * 32768 / heard) / 32768 : 1;
-      const makeupNow = c?.makeup ? 10 ** (c.makeup[i] / 20) : this.makeup;
+      const makeupNow = c?.makeup ? (REGISTER[0] = c.makeup[i] / 20, exp10Core(), REGISTER[0]) : this.makeup;
       for (let ch = 0; ch < ins.length; ch++) outs[ch][i] = ins[ch][i] * gain * makeupNow;
     }
     this.envelope = envelope;

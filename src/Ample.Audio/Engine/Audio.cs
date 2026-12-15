@@ -259,7 +259,7 @@ public static class AudioMeter
             peak = Math.Max(peak, Math.Abs((int)s));
         }
 
-        return peak == 0 ? double.NegativeInfinity : 20 * Math.Log10(peak / 32768.0);
+        return peak == 0 ? double.NegativeInfinity : 20 * Math.Log10(peak / 32768.0);   // sample-math-ok: a meter readout, never in a sample
     }
 
     /// <summary>Gets the RMS level in dB relative to full scale.</summary>
@@ -276,7 +276,7 @@ public static class AudioMeter
             sum += (double)s * s;
         }
 
-        return sum == 0 ? double.NegativeInfinity : 10 * Math.Log10(sum / samples.Length / (32768.0 * 32768.0));
+        return sum == 0 ? double.NegativeInfinity : 10 * Math.Log10(sum / samples.Length / (32768.0 * 32768.0));   // sample-math-ok: a meter readout, never in a sample
     }
 
     /// <summary>Formats a level for display.</summary>

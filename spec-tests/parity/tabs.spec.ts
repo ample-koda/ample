@@ -1,5 +1,5 @@
 import { test, expect, type Page } from '@playwright/test';
-import { api, freshServer, openApp } from '../../web/tests/support';
+import { api, freshServer, openApp, putWorkingCopy } from '../../web/tests/support';
 
 // Open files as tabs (plan/editor-tabs.md, parts 2 and 3): the row, the marks, the overflow list, Save all.
 // A tiny real WAV (8-bit mono, 8 kHz, 80 samples): a tab is kept only when its file really opens, so the audio tabs need audio that plays. Every byte is below 0x80, so it can be written as text.
@@ -58,7 +58,7 @@ test('with many tabs the row keeps to one line and the list holds all of them, w
 test('Save all asks with a remembered checkpoint box and saves the files with unsaved changes', async ({ page }) => {
   await makeFile('draft.txt', 'on disk\n');
   await open(page, 'draft.txt');
-  await api('/api/wc', { method: 'PUT', body: { path: 'draft.txt', text: 'unsaved text\n' } });
+  await putWorkingCopy('draft.txt', 'unsaved text\n');
   await expect(page.locator('#tabbar .tab[data-path="draft.txt"].dirty')).toBeVisible({ timeout: 8000 });
   await page.locator('#tabs-saveall').click();
   await expect(page.locator('#saveall-checkpoint')).toBeChecked();   // on at the start
@@ -103,7 +103,7 @@ test('a file open in another window can be taken back: that window closes and th
 test('on a phone the row is the active tab and one list button; Save all and the recent files are in the list', async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 800 });
   await makeFile('phone.txt'); await open(page, 'phone.txt');
-  await api('/api/wc', { method: 'PUT', body: { path: 'phone.txt', text: 'unsaved\n' } });
+  await putWorkingCopy('phone.txt', 'unsaved\n');
   await expect(page.locator('#tabbar .tab[data-path="phone.txt"].dirty')).toBeVisible({ timeout: 8000 });
   await expect(page.locator('#tabbar .tab:visible')).toHaveCount(1);   // only the active tab
   await expect(page.locator('#tabs-saveall')).toBeHidden();
@@ -191,7 +191,7 @@ test('a file that Koda changed is opened as a tab with its text unsaved (a recov
 
 test('a file added as a tab (how Koda hands files over) shows its unsaved mark without opening it, and the Source view stays on the song', async ({ page }) => {
   await makeFile('notes/koda-quiet.md', 'old\n');
-  await api('/api/wc', { method: 'PUT', body: { path: 'notes/koda-quiet.md', text: 'new from Koda\n' } });
+  await putWorkingCopy('notes/koda-quiet.md', 'new from Koda\n');
   const activeBefore = await page.locator('#tabbar .tab.on').getAttribute('data-path');
   await page.evaluate(() => document.dispatchEvent(new CustomEvent('ample:add-tab', { detail: 'notes/koda-quiet.md' })));
   const tab = page.locator('#tabbar .tab[data-path="notes/koda-quiet.md"]');

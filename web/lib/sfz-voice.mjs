@@ -2,6 +2,9 @@
 // Sfz.SfzFilter (src/Ample.Audio/Engine/Sfz): filter (fil_type, cutoff, resonance, fil_keytrack, fil_keycenter, fil_veltrack, fil_gain, fileg_*), amplifier envelope
 // (ampeg_*), pitch envelope (pitcheg_*), LFOs (pitchlfo_*, amplfo_*, fillfo_*) and the velocity response (amp_veltrack, amp_velcurve_N). @ample:sfz-voice
 import { shaped } from './voice-modmatrix.mjs';
+import { requireMath } from './sample-math.mjs';
+
+// M, the last argument of every function here that works out a frequency or a resonance: the block's maths (sample-math.mjs, #2515), required (#2707)
 
 const FILTER_TYPES = {
   lpf_1p: ['lowpass', 6], hpf_1p: ['highpass', 6], bpf_1p: ['bandpass', 12], brf_1p: ['notch', 12], apf_1p: ['allpass', 6], lpf_2p: ['lowpass', 12], hpf_2p: ['highpass', 12],
@@ -25,15 +28,18 @@ const numberOf = (opcodes, name) => {
 };
 
 /** The filter of a region on a voice filter, or null (twin of SfzFilter.SpecOf). */
-export function sfzFilter(opcodes, warnings = [], which = 1) {
+export function sfzFilter(opcodes, warnings, which, M) {
+  requireMath(M);
+  warnings ??= [];
+  which ??= 1;
   const two = which === 2 ? '2' : '', fil = which === 2 ? 'fil2_' : 'fil_';
   let cutoff = numberOf(opcodes, `cutoff${two}`);
   if (cutoff === null || cutoff <= 0) return null;
   const filType = (opcodes.get(`${fil}type`) ?? 'lpf_2p').toLowerCase(), shape = FILTER_TYPES[filType];
   if (!shape) { warnings.push(`${fil}type '${filType}' has no filter of the voice engine; no filter is applied.`); return null; }
-  const resonanceDb = clamp(numberOf(opcodes, `resonance${two}`) ?? 0, 0, 40), resonance = peakResonance(resonanceDb);
+  const resonanceDb = clamp(numberOf(opcodes, `resonance${two}`) ?? 0, 0, 40), resonance = peakResonance(resonanceDb, M);
   const keytrack = clamp(numberOf(opcodes, `${fil}keytrack`) ?? 0, 0, 1200), keycenter = numberOf(opcodes, `${fil}keycenter`) ?? 60, tracking = Math.min(keytrack, 100);
-  cutoff *= 2 ** ((60 - keycenter) * tracking / 1200);
+  cutoff *= M.exp2((60 - keycenter) * tracking / 1200);
   const veltrack = numberOf(opcodes, `${fil}veltrack`) ?? 0, depth = which === 1 ? numberOf(opcodes, 'fileg_depth') ?? 0 : 0;
   return {
     type: shape[0], model: 'clean', slope: shape[1], cutoff, resonance, drive: 0, gainDb: clamp(numberOf(opcodes, `${fil}gain`) ?? 0, -24, 24), keyTracking: tracking,
@@ -42,29 +48,33 @@ export function sfzFilter(opcodes, warnings = [], which = 1) {
 }
 
 /** The resonance (percent) of a filter whose peak at the cutoff is db dB (twin of SfzFilter.PeakResonance). */
-export const peakResonance = (db) => clamp((2 - 10 ** (-clamp(db, 0, 40) / 20)) / 1.98 * 100, 0, 100);
+export const peakResonance = (db, M) => clamp((2 - requireMath(M).exp10(-clamp(db, 0, 40) / 20)) / 1.98 * 100, 0, 100);
 /** The resonance (percent) of a band that is bw octaves wide (twin of SfzFilter.BandResonance). */
-export function bandResonance(bw) {
-  const octave = 2 ** clamp(bw, 0.001, 4);
+export function bandResonance(bw, M) {
+  const octave = requireMath(M).exp2(clamp(bw, 0.001, 4));
   return clamp((2 - (octave - 1) / Math.sqrt(octave)) / 1.98 * 100, 0, 100);
 }
 
 /** The peak in dB (0 to 40) that gives a resonance of the percent: the inverse of peakResonance (twin of SfzFilter.ResonanceDb). */
-export const resonanceDb = (resonance) => clamp(-8.685889638065035 * Math.log(Math.max(1e-9, 2 - 0.0198 * clamp(resonance, 0, 100))), 0, 40);
+export const resonanceDb = (resonance, M) => clamp(-8.685889638065035 * requireMath(M).log(Math.max(1e-9, 2 - 0.0198 * clamp(resonance, 0, 100))), 0, 40);
 /** The width in octaves of the band that gives a resonance of the percent: the inverse of bandResonance (twin of SfzFilter.ResonanceBandwidth). */
-export function resonanceBandwidth(resonance) {
+// exact: the engine's 2 ln(t) / ln 2 (SfzFilter.ResonanceBandwidth); the legacy reading kept its own log2
+export function resonanceBandwidth(resonance, M) {
+  requireMath(M);
   const k = 2 - 0.0198 * clamp(resonance, 0, 100), t = (k + Math.sqrt(k * k + 4)) / 2;
-  return clamp(2 * Math.log2(t), 0.001, 4);
+  return clamp(M.exact ? 2 * M.log(t) * 1.4426950408889634 : 2 * M.log2(t), 0.001, 4);
 }
 
 /** The band eqN (N 1 to 3) on a peak or shelf filter, or null when its gain is 0 and nothing moves it (twin of SfzFilter.EqOf). */
-export function sfzEq(opcodes, n, warnings = [], modulated = false) {
+export function sfzEq(opcodes, n, warnings, modulated, M) {
+  requireMath(M);
+  warnings ??= [];
   const p = `eq${n}_`, gainDb = clamp(numberOf(opcodes, `${p}gain`) ?? 0, -24, 24);
   if (gainDb === 0 && !modulated) return null;
   const kind = (opcodes.get(`${p}type`) ?? 'peak').toLowerCase(), type = { peak: 'peak', lshelf: 'lowshelf', hshelf: 'highshelf' }[kind];
   if (!type) { warnings.push(`${p}type '${kind}' is not peak, lshelf or hshelf; the band is left out.`); return null; }
   const freq = clamp(numberOf(opcodes, `${p}freq`) ?? [50, 500, 5000][n - 1], 20, 20000), bw = clamp(numberOf(opcodes, `${p}bw`) ?? 1, 0.001, 4);
-  return { type, model: 'clean', slope: 12, cutoff: freq, resonance: bandResonance(bw), drive: 0, gainDb, keyTracking: 0, velocity: 0, envelopeAmount: 0, vowel: 0 };
+  return { type, model: 'clean', slope: 12, cutoff: freq, resonance: bandResonance(bw, M), drive: 0, gainDb, keyTracking: 0, velocity: 0, envelopeAmount: 0, vowel: 0 };
 }
 
 /** The 128 levels (Q15) of amp_velcurve_N, or null (twin of SfzReader.BuildVelCurve). */
@@ -85,7 +95,10 @@ export function sfzVelCurve(opcodes) {
 }
 
 /** The voice of a region (twin of SfzVoice.Of): { voice, amp, velGain }, or null when the region writes none of the opcodes. */
-export function sfzVoice(opcodes, warnings = [], curves = null) {
+export function sfzVoice(opcodes, warnings, curves, M) {
+  requireMath(M);
+  warnings ??= [];
+  curves ??= null;
   // the controllers a name is moved by: name_onccN (or the older name_ccN, and nameccN for the depth of an LFO)
   const ccsOf = (name) => [...new Set([...numbered(opcodes, `${name}_oncc`, ''), ...numbered(opcodes, `${name}_cc`, ''), ...numbered(opcodes, `${name}cc`, '')])].sort((a, b) => a - b);
   const cc = (name, n) => numberOf(opcodes, `${name}_oncc${n}`) ?? numberOf(opcodes, `${name}_cc${n}`) ?? numberOf(opcodes, `${name}cc${n}`) ?? 0;
@@ -101,7 +114,7 @@ export function sfzVoice(opcodes, warnings = [], curves = null) {
   };
   const amp = envelope('ampeg_'), filterEnvelope = envelope('fileg_'), pitchEnvelope = envelope('pitcheg_'), filters = [], mods = [];
   // the filters of the voice, in this order: fil, fil2, then the bands eq1 to eq3 that have a gain
-  const filterSpec = sfzFilter(opcodes, warnings), filter2 = sfzFilter(opcodes, warnings, 2);
+  const filterSpec = sfzFilter(opcodes, warnings, 1, M), filter2 = sfzFilter(opcodes, warnings, 2, M);
   if (filterSpec) filters.push({ spec: filterSpec, env: filterEnvelope ? 1 : 0 });
   const filA = filters.length;
   if (filter2) filters.push({ spec: filter2, env: 0 });
@@ -110,7 +123,7 @@ export function sfzVoice(opcodes, warnings = [], curves = null) {
   for (let band = 1; band <= 3; band++) {
     const moved = [...opcodes.keys()].some((k) => k.includes(`_eq${band}`) && (numberOf(opcodes, k) ?? 0) !== 0) || (numberOf(opcodes, `eq${band}_vel2gain`) ?? 0) !== 0
       || [...opcodes.keys()].some((k) => k.startsWith(`eq${band}`) && !k.startsWith(`eq${band}_`) && k.includes('cc') && (numberOf(opcodes, k) ?? 0) !== 0);
-    const eq = sfzEq(opcodes, band, warnings, moved);
+    const eq = sfzEq(opcodes, band, warnings, moved, M);
     if (eq) { filters.push({ spec: eq, env: 0 }); eqAt[band] = filters.length; }
   }
   const envelopes = new Array(8).fill(null), lfos = new Array(8).fill(null);

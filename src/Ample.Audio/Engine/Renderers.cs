@@ -94,6 +94,13 @@ public interface IConfigurableRenderer
 /// <param name="Overrides">Settings that win over the song's own for this block (for example the model a block asked for).</param>
 public sealed record RoutedRenderer(IBlockRenderer Renderer, IReadOnlyDictionary<string, string> Overrides);
 
+/// <summary>What a router may need to know about the build that asks it for a renderer.</summary>
+public static class RouterContext
+{
+    /// <summary>Gets the folder of the project that is being built on this thread, set by the build just before it asks a router for a renderer.</summary>
+    public static AsyncLocal<string?> ProjectRoot { get; } = new();
+}
+
 /// <summary>A renderer that chooses, per block, which renderer makes it (the <c>engine</c> parameter of the ACE blocks). The build asks before it makes the plan, so the choice is part of the plan identity.</summary>
 public interface IBlockRouter
 {
@@ -133,7 +140,8 @@ public interface IBlockDurationPlanner
     /// <param name="block">The unplaced block.</param>
     /// <param name="blockTemplate">The template of the block type.</param>
     /// <param name="sampleRate">The sample rate that the duration is counted at.</param>
-    long? PlannedSamples(BlockNode block, TemplateSpec blockTemplate, int sampleRate);
+    /// <param name="songVersion">The version of the song (<c>ample N</c>), for the maths of the block (<see cref="SampleMath.Of(BlockNode, int)"/>, #2519).</param>
+    long? PlannedSamples(BlockNode block, TemplateSpec blockTemplate, int sampleRate, int songVersion);
 }
 
 /// <summary>Makes the outputs of one block type. Built-in renderers are pure and bit-reproducible; plugin renderers arrive in chunk 60.</summary>
@@ -995,7 +1003,8 @@ public static partial class BuiltInRenderers
             int stepsInBar = SampledInstruments.DrumSteps(r);   // 16 in 4/4, 12 in 3/4, or the steps parameter
             int step = r.SamplesPerBar / stepsInBar;
             bool plainSteps = stepsInBar == Math.Max(1, (int)Math.Round(4 * r.BeatsPerBar));   // the steps of a bar are the usual ones: beat-A and beat-B keep their own sound
-            bool feel = Ample.Language.DrumFeel.Moves(r.Block, r.AmpleVersion);   // #2601: swing and humanize move beat-A and beat-B too (ample 3)
+            bool feel = Ample.Language.DrumFeel.Moves(r.Block, r.AmpleVersion);
+            SampleMath math = SampleMath.Of(r);   // #2515: the level of a hit   // #2601: swing and humanize move beat-A and beat-B too (ample 3)
             Dictionary<string, int> barsPlayed = new(StringComparer.Ordinal);
             List<GridHit> hits = [];
             // a range build goes through the bars of the block before the range as well, so that what depends on the bars before (where a long grid is, the bars of the song of
@@ -1043,7 +1052,7 @@ public static partial class BuiltInRenderers
                             }
 
                             int at = barStart + (s * step) + (int)Swing.Offset(step, s, ownSwing >= 0 ? ownSwing : swing) + DrumGrid.NudgeOffset(step, cell.Nudge, nudge);
-                            double loudness = level / 100.0 * Math.Pow(10, levelDb / 2000.0);
+                            double loudness = level / 100.0 * math.Pow(10, levelDb / 2000.0);
                             if (human > 0)
                             {
                                 loudness *= 1 + (((long)((jitter.Next() >> 40) % 2001) - 1000) * human / 500_000.0);      // up to 20 % louder or softer at humanize 100

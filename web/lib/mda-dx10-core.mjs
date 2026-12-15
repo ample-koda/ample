@@ -97,7 +97,7 @@ export class DX10Engine {
   update(param) {
     this.param = param;
     const ifs = this.ifs;
-    this.tune = f(8.175798915644 * ifs * (2 ** (Math.floor(param[11] * 6.9) - 2)));
+    this.tune = f(8.175798915644 * ifs * (2 ** (Math.floor(param[11] * 6.9) - 2)));   // sample-math-ok: a whole power of two is exact
     const rati = f(Math.floor(f(f(f(40.1) * param[3]) * param[3])));
     let ratf;
     if (param[4] < 0.5) ratf = f(f(f(0.2) * param[4]) * param[4]);

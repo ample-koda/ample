@@ -1,3 +1,4 @@
+using Ample.Audio.Engine;
 using Ample.Audio.Voice;
 using Ample.Language;
 
@@ -29,7 +30,7 @@ public sealed class SynthAllocationTests
         }
 
         Assert.Empty(problems);
-        return SynthPatchReader.Read("synth", sections, EngineRig.Spec.Templates["synth"].Sections, Rate, 0, out _, true);
+        return SynthPatchReader.Read("synth", sections, EngineRig.Spec.Templates["synth"].Sections, Rate, 0, out _, SampleMath.Legacy, true);
     }
 
     // the pool is shared with tests that run at the same time and trims itself at a GC, so the least of several runs is what the code needs

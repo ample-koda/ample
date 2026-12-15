@@ -53,7 +53,7 @@ public static class SongSections
         {
             if (string.IsNullOrWhiteSpace(s.Name)) return "A section needs a name.";
             bool oneLine = !s.Name.Contains('\n', StringComparison.Ordinal) && !s.Name.Contains('\r', StringComparison.Ordinal);
-            if (s.Name.Length > MaxName || !oneLine) return$"The name of a section is one line of at most {MaxName} characters.";
+            if (s.Name.Length > MaxName || !oneLine) return $"The name of a section is one line of at most {MaxName} characters.";
             if (s.At < 1 || s.Length < 1 || (long)s.At + s.Length - 1 > LastBar) return $"The section \"{s.Name}\" must lie inside the bars 1 to {LastBar}.";
         }
 

@@ -1,6 +1,8 @@
 // Strum (PR11): staggers the starts of a group of notes that begin together (a chord) over a short span, following a curve, with a
 // velocity fade along the strum. Pure functions, ticks in, ticks out; the caller writes the result back through the notes model.
 
+import { pow, sin } from './engine-math.mjs';   // exact maths: the same strum times on every machine (no math word)
+
 export const STRUM_CURVES = ['even', 'slow-then-fast', 'fast-then-slow', 'guitar', 'harp'];
 export const STRUM_DIRECTIONS = ['down', 'up', 'alternate'];
 
@@ -8,8 +10,8 @@ function curveT(curve, t) {
   switch (curve) {
     case 'slow-then-fast': return t * t;
     case 'fast-then-slow': return 1 - (1 - t) * (1 - t);
-    case 'guitar': return t ** 1.6;
-    case 'harp': return Math.sin((t * Math.PI) / 2);
+    case 'guitar': return pow(t, 1.6);
+    case 'harp': return sin((t * Math.PI) / 2);
     default: return t;   // even
   }
 }

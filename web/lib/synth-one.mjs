@@ -2,6 +2,7 @@
 // LowPassCurve; Automation.cs: CurveCenti, CurveAt; FixedAudio.GainFromCentiDb, Clip; PanTable; InstrumentMath.CentsToRatioQ16; NoteGlide.Cents). The offline preview
 // (synth-core.mjs renderSynthNotes), the live worklet and the drum voice at a note (synth-plain-note.mjs) all play this code. @ample:synth-one
 import { hundredths, gainFromCentiDb, glideCents } from './fixed-math.mjs';
+import { exp2 } from './engine-math.mjs';
 import { panPoints } from './live-pan-auto.mjs';
 import { tieFramesOf, TIE_JOIN_FRAMES } from './note-frames.mjs';
 import { curveAtSample } from './curve-at-note.mjs';
@@ -11,11 +12,26 @@ const SEMITONE_Q16 = [65536, 69433, 73562, 77936, 82570, 87480, 92682, 98193, 10
 export const SYNTH_ONE_DEFAULTS = { enabled: 'on', wave: 'saw', attack: '10 ms', decay: '200 ms', sustain: '70', release: '250 ms', detune: '0', cutoff: '8000 Hz', gain: '-6 dB' };
 const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
 /** An arithmetic shift right of a value that may not fit 32 bits (C# `>>` on a long). */
-export const shr = (x, bits) => Math.floor(x / 2 ** bits);
+export const shr = (x, bits) => Math.floor(x / 2 ** bits);   // sample-math-ok: a whole power of two is exact
 const CURVE = /^\s*(auto|lfo|env)\s*\(/i;
 
 /** InstrumentTables.CentsQ16: 2^(i/1200) in Q16 for i 0..1199, made as tools/gen-instrument-tables.mjs makes it. */
-export const CENTS_Q16 = Int32Array.from({ length: 1200 }, (_, i) => Math.round(Math.pow(2, i / 1200) * 65536));
+// the engine's exp2 (#2515: the same numbers on every browser; equal to Math.pow here for every entry, and the hash test pins the table)
+export const CENTS_Q16 = Int32Array.from({ length: 1200 }, (_, i) => Math.round(exp2(i / 1200) * 65536));
+
+/**
+ * An increment times a Q16 ratio, shifted right by 16, at least 1, in 32 bits: (base * ratio) >> 16 of the engine. In whole numbers of a double, without
+ * BigInt (a voice in a glide does it per sample, and a BigInt is garbage on the audio thread, #2744): the ratio in two halves of 16 bits, each product
+ * below 2^53 and so exact (base below 2^32, ratio at most 2^26).
+ */
+export function scaledIncrement(base, ratio) {
+  if (!(base >= 0 && base < 4294967296 && ratio >= 0 && ratio <= 67108864 && Number.isInteger(base) && Number.isInteger(ratio))) {
+    const product = (BigInt(base) * BigInt(ratio)) >> 16n;
+    return Number(BigInt.asUintN(32, product < 1n ? 1n : product));
+  }
+  const high = Math.floor(ratio / 65536), product = base * high + Math.floor(base * (ratio - high * 65536) / 65536);
+  return product < 1 ? 1 : product % 4294967296;
+}
 
 /** InstrumentMath.CentsToRatioQ16: 2^(cents/1200) in Q16, cents clamped to +-12000. */
 export function centsToRatioQ16(cents) {
@@ -23,14 +39,14 @@ export function centsToRatioQ16(cents) {
   let oct = Math.trunc(cents / 1200), rem = cents % 1200;
   if (rem < 0) { rem += 1200; oct--; }
   const v = CENTS_Q16[rem];
-  return oct >= 0 ? v * 2 ** oct : Math.floor((v + 2 ** (-oct - 1)) / 2 ** -oct);
+  return oct >= 0 ? v * 2 ** oct : Math.floor((v + 2 ** (-oct - 1)) / 2 ** -oct);   // sample-math-ok: a whole power of two is exact
 }
 
 /** SynthRenderer.Increment: the phase step (a 32 bit fraction of a turn per sample) of a MIDI pitch plus whole cents. */
 export function increment(pitch, cents, rate) {
   let octaves = Math.trunc((pitch - 21) / 12), semitone = (pitch - 21) % 12;
   if (semitone < 0) { semitone += 12; octaves--; }
-  let milliHz = octaves >= 0 ? 27500 * 2 ** octaves : Math.floor(27500 / 2 ** -octaves);
+  let milliHz = octaves >= 0 ? 27500 * 2 ** octaves : Math.floor(27500 / 2 ** -octaves);   // sample-math-ok: a whole power of two is exact
   milliHz = shr(milliHz * SEMITONE_Q16[semitone], 16);
   if (cents !== 0) milliHz += Math.trunc((milliHz * cents * 578) / 1_000_000);
   return Number(BigInt.asUintN(32, (BigInt(milliHz) * 4294967296n) / BigInt(rate * 1000)));
@@ -49,9 +65,15 @@ function sine(ramp) {
 }
 
 /** SynthRenderer.Oscillator: the sample of a wave at a 32 bit phase. */
-export function oscillator(wave, phase) {
-  const ramp = (phase >>> 16) - 32768;
-  if (wave === 'square') return phase < 0x80000000 ? 20000 : -20000;
+export const oscillator = (wave, phase) => oscillatorHigh(wave, phase >>> 16);
+
+/**
+ * oscillator() of the top 16 bits of the phase (phase >>> 16): the live voice passes these, a small integer, where a 32 bit phase above 2^30 is a
+ * number V8 boxes when the call is not inlined (#2744). phase < 0x80000000 is high < 0x8000.
+ */
+export function oscillatorHigh(wave, high) {
+  const ramp = high - 32768;
+  if (wave === 'square') return high < 0x8000 ? 20000 : -20000;
   if (wave === 'triangle') return Math.abs(ramp) * 2 - 32768;
   if (wave === 'sine') return sine(ramp);
   return ramp;
@@ -59,9 +81,12 @@ export function oscillator(wave, phase) {
 
 /** SynthRenderer.Envelope: the ADSR level (Q15) at sample i of a note held for `held` samples. */
 export function envelope(i, held, attack, decay, sustain, release) {
-  const at = (n) => (n < attack ? Math.trunc((32768 * n) / attack) : n < attack + decay ? 32768 - Math.trunc(((32768 - sustain) * (n - attack)) / decay) : sustain);
-  return i < held ? at(i) : Math.trunc((at(held) * (release - (i - held))) / release);
+  return i < held ? levelAt(i, attack, decay, sustain) : Math.trunc((levelAt(held, attack, decay, sustain) * (release - (i - held))) / release);
 }
+// the attack, decay and sustain of envelope() at sample n: a function of the module, not a closure made per call (#2744: the closure was an object
+// per sample whenever V8 did not inline it)
+const levelAt = (n, attack, decay, sustain) =>
+  (n < attack ? Math.trunc((32768 * n) / attack) : n < attack + decay ? 32768 - Math.trunc(((32768 - sustain) * (n - attack)) / decay) : sustain);
 
 /** AudioEffects.CoefficientCenti: the Q15 coefficient x/(1+x) of the one-pole low pass at a cutoff in hundredths of a hertz. */
 export function coefficient(centiHz, rate) {
@@ -188,8 +213,8 @@ export class SynthOneVoice {
       }
     }
     if (cents !== this.applied) {
-      const ratio = BigInt(centsToRatioQ16(cents)), step = (base) => { const product = (BigInt(base) * ratio) >> 16n; return Number(BigInt.asUintN(32, product < 1n ? 1n : product)); };
-      this.inc = step(this.base); this.inc2 = this.base2 === 0 ? 0 : step(this.base2);
+      const ratio = centsToRatioQ16(cents);
+      this.inc = scaledIncrement(this.base, ratio); this.inc2 = this.base2 === 0 ? 0 : scaledIncrement(this.base2, ratio);
       this.applied = cents;
     }
     let voiced = 0;
@@ -199,8 +224,8 @@ export class SynthOneVoice {
         if (this.phase < this.previous) this.lfsr = (this.lfsr >>> 1) | (((this.lfsr ^ (this.lfsr >>> 1)) & 1) << 14);
         this.previous = this.phase;
         sample = (this.lfsr & 1) !== 0 ? 20000 : -20000;
-      } else sample = oscillator(this.wave, this.phase);
-      if (this.inc2 !== 0 && !this.noise) sample = Math.trunc((sample + oscillator(this.wave, this.phase2)) / 2);
+      } else sample = oscillatorHigh(this.wave, this.phase >>> 16);
+      if (this.inc2 !== 0 && !this.noise) sample = Math.trunc((sample + oscillatorHigh(this.wave, this.phase2 >>> 16)) / 2);
       if (this.cut < 100) { this.state += shr((sample - this.state) * this.alpha, 15); sample = this.state; }
       voiced = shr(shr(sample * envelope(this.i, this.held, this.attack, this.decay, this.sustain, this.release), 15) * this.level, 15);
     }

@@ -1,0 +1,27 @@
+composition "Delay preview" { ample 3  tempo 96  master-seed 17 }
+
+# exact-songs (#2519): delay-a1.amplet of spec-tests/old-songs, moved to the current version by ample migrate, every math word set to exact (2). Frozen: never edit; a new reading gets a new file.
+
+midi-clip phrase {
+  melody C4:1/4 D4:1/4 E4:1/4 G4:1/4
+  bars 1
+}
+
+synth source {
+  math exact
+  wave triangle
+  gain -9 dB
+  from phrase.notes -> notes
+}
+
+delay echo {
+  time 250 ms
+  feedback 45 %
+  mix 35 %
+  from source.audio -> audio
+}
+
+master master {
+  tail off
+  from echo.audio -> audio
+}

@@ -46,7 +46,8 @@ import { drumHits, hitAudio, noiseStream, renderHit } from '../lib/drum-core.mjs
 import { kitHits } from '../lib/drum-kits.mjs';
 import { resolveDrums } from './drum-folders.js';
 import { blockVersion, playParams, songVersion } from '../lib/drum-grid.mjs';
-import { playedParams, restrikesTies, stepParams } from '../lib/ample-steps.mjs';
+import { mathIsExact, playedParams, restrikesTies, stepParams } from '../lib/ample-steps.mjs';
+import { sampleMath } from '../lib/sample-math.mjs';
 import { drumSong, onlyVoiceSections } from './drum-song.js';
 
 const RATE = 44100;
@@ -253,17 +254,20 @@ export async function renderLocal(item, { paramsOf, inputs, context, signal }) {
     const { localSf2 } = await import('../lib/sf2-local.js');
     const first = liveFirstBar(), part = windowNotes(notes, first, liveBars(), 60 / bpm * barBeats());   // a window of a long song: those seconds of the file
     const sf = await localSf2(RATE, getToken()), length = first > 1 ? liveBars() * samplesPerBar(RATE) / RATE : part.reduce((m, n) => Math.max(m, n.end), 0);
-    const [l, r] = sf.renderNotes(part, length, { tail: 1.5 });
+    const maths = sampleMath(mathIsExact(playedParams({ ...flat().nodes.find((n) => n.id === item.id), params }, {}, songVersion(S.doc?.project))));   // the block's maths (#2515)
+    const [l, r] = sf.renderNotes(part, length, { tail: 1.5, maths });
     return { sampleRate: RATE, channels: [l, r] };
   }
   if (item.tpl === 'sequencer') {
     // the lanes of an inline sequence, played by the tone renderer of the build preview; every output (mix, lane1..8) comes from one render, kept while the sequence and the song do not change
-    const bars = liveBars(), first = liveFirstBar(), per = samplesPerBar(RATE), key = JSON.stringify([item.base, params.sequence, params.lanes, params.gain, params.channels, bars, first, per]);
+    const bars = liveBars(), first = liveFirstBar(), per = samplesPerBar(RATE);
+    const key = JSON.stringify([item.base, params.sequence, params.lanes, params.gain, params.channels, params.math, bars, first, per]);
     if (!cache.sequences.has(key)) {
       cache.sequences.clear();
       const plan = sequencePreviewPlan(params.sequence, params.lanes, first, bars);
       if (!plan) throw new Error('The browser cannot play this sequence; it is built by the server.');
-      cache.sequences.set(key, renderSequenceChannels(plan, params, RATE, first, bars, per, signal || new AbortController().signal));
+      const maths = sampleMath(mathIsExact(playedParams({ ...flat().nodes.find((n) => n.id === item.id), params }, {}, songVersion(S.doc?.project))));   // bends its notes (#2789)
+      cache.sequences.set(key, renderSequenceChannels(plan, params, RATE, first, bars, per, signal || new AbortController().signal, maths));
     }
     const all = await cache.sequences.get(key);
     return all[item.port] || { sampleRate: RATE, channels: [new Float32Array(bars * per)] };
@@ -285,7 +289,7 @@ export async function renderLocal(item, { paramsOf, inputs, context, signal }) {
       channels = await renderSynthChannels(notes, { ...params, ties }, RATE, first, bars, per, signal, barBeats());
     } else if (item.voice === 'piano') {
       const pieces = restrikesTies(played, version) ? notes : joinTiedNotes(notes, per, barBeats());
-      channels = [await renderPianoChannels(pieces, RATE, first, bars, per, signal, params)];
+      channels = [await renderPianoChannels(pieces, RATE, first, bars, per, signal, params, sampleMath(mathIsExact(playedParams(played, {}, version))))];
     } else if (item.voice === 'bass') channels = [await renderBassChannels(notes, RATE, first, bars, per, signal, params)];
     else {
       const render = item.tpl === 'guitar' ? previewGuitar : previewPitchedSampleSet;
@@ -352,19 +356,26 @@ export async function renderLocal(item, { paramsOf, inputs, context, signal }) {
       const seed = await effectiveSeed(item.id), timing = { tempo: bpm, firstBar: liveFirstBar() };
       return { sampleRate: input.sampleRate, channels: await processGranularChannels(input.channels, input.sampleRate, params, seed, stop, timing) };
     }
-    over(denoiseWorkingSetBytes(input.channels)); return { sampleRate: input.sampleRate, channels: await processDenoiseChannels(input.channels, input.sampleRate, params, stop) };
+    over(denoiseWorkingSetBytes(input.channels));
+    // the maths of the block as the build plays it (#2707)
+    const M = sampleMath(mathIsExact(playedParams({ ...flat().nodes.find((n) => n.id === item.id), params }, {}, songVersion(S.doc?.project))));
+    return { sampleRate: input.sampleRate, channels: await processDenoiseChannels(input.channels, input.sampleRate, params, M, stop) };
   }
   if (item.tpl === 'autotune') {
     // the same steps as the song preview (clientside-autotune.mjs); the pitch is found again when the input or a knob changes
     if (params.enabled === 'off') return input;
-    return autotuneAudio(input, params, { tempo: bpm, beatsPerBar: barBeats() });
+    // the maths of the block as the build plays it (#2707): its math line, else the word of its song's version (an ample 2 block reads legacy)
+    const math = playedParams({ ...flat().nodes.find((n) => n.id === item.id), params }, {}, songVersion(S.doc?.project)).math;
+    return autotuneAudio(input, { ...params, math }, { tempo: bpm, beatsPerBar: barBeats() });
   }
   if (item.tpl === 'trim') { const cut = trimAudio(input, params, bpm, liveFirstBar()); infos.set(item.id, cut.report.replace(/^trim: /, '').slice(0, 60)); return cut.audio; }
   if (item.tpl === 'pitch') {
     // the pitch of the build preview (granular or WSOLA in a worker), made again from its input when a knob moves; method voice and bend curves work as in the preview
     if (params.enabled === 'off') return input;
+    const pitchParams = { ...params, math: playedParams({ ...flat().nodes.find((n) => n.id === item.id), params }, {}, songVersion(S.doc?.project)).math };
     if (pitchWorkingSetBytes(input.channels[0].length, input.channels.length, String(params.method || 'wsola').toLowerCase()) > 128 * 1024 * 1024) throw new Error('The pitch block is too long for the live preview.');
-    return { sampleRate: input.sampleRate, channels: await processPitchChannels(input.channels, input.sampleRate, params, signal || new AbortController().signal, { tempo: bpm, firstBar: liveFirstBar() }) };
+    const stop = signal || new AbortController().signal;
+    return { sampleRate: input.sampleRate, channels: await processPitchChannels(input.channels, input.sampleRate, pitchParams, stop, { tempo: bpm, firstBar: liveFirstBar() }) };
   }
   if (item.tpl === 'normalize') {
     // the gain needs the whole sound, so the block is made again from its input when a knob moves (the measurement is the server's: peak, or BS.1770 loudness)

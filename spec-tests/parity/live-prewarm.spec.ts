@@ -23,6 +23,8 @@ test('@audio selecting an effect downloads its source once, and the chain then s
   const took = await page.evaluate(async () => { const t = performance.now(); const ok = await (await import('/app/live-chain.js')).startChain('tone'); return { ok, ms: performance.now() - t }; });
   expect(took.ok).toBe(true);
   expect(hits).toBe(1);   // no second download
+  console.log('PREWARM: startChain after the prewarm took', took.ms, 'ms');   // the number to read when the bound is moved
+  // test-pattern-ok: a latency claim, measured on the test VM 2026-12-15: 28, 15 and 31 ms in three runs (worst 31); the limit 250 ms is 8x the worst; the second download is excluded by `hits` above
   expect(took.ms).toBeLessThan(250);
   await page.evaluate(() => import('/app/live-chain.js').then((m) => m.stopChain()));
 });

@@ -1,9 +1,11 @@
 import { test, expect, type Page } from '@playwright/test';
 import { freshServer, launchUrl } from '../../web/tests/support';
+import fs from 'node:fs';
 
 // The tip of a block type in the Remix editor is a card: title, type and version, the category, the first sentence and the ports first;
 // kept under the pointer it grows with the parameters (the ones the block writes marked) and the rest of the description.
 freshServer();
+const MDA_PIANO_PARAMS = JSON.parse(fs.readFileSync(new URL('../../spec/templates/mda-piano.json', import.meta.url), 'utf8')).parameters.length;
 
 const SONG = [
   'composition "card" { ample 1  tempo 100  master-seed 1 }',
@@ -66,7 +68,9 @@ test('the tip of a block type in Remix is a card that grows with the parameters'
   const shown = await tip.locator('.lbt-param').count();
   await tip.locator('.lbt-more').click();
   await expect(tip.locator('.lbt-more'), 'the button goes once the rest is shown').toHaveCount(0);
-  await expect(tip.locator('.lbt-param'), 'every parameter of the type is listed').toHaveCount(shown + 3);
+  // every parameter of the template (16 since the math word of #2697: the card was right, a fixed 15 here went stale)
+  await expect(tip.locator('.lbt-param'), 'every parameter of the type is listed').toHaveCount(MDA_PIANO_PARAMS);
+  expect(shown, 'the grown card showed only part of them first').toBeLessThan(MDA_PIANO_PARAMS);
   await expect(tip, 'the card stays open after the click').toBeVisible();
   await page.screenshot({ path: test.info().outputPath('remix-block-card-grown.png') });
 });

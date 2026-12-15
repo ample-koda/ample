@@ -32,7 +32,10 @@ public static class FileKinds
 
     private static readonly Dictionary<string, string> UploadFolders = new(StringComparer.Ordinal)
     {
-        ["midi"] = "assets/midi", ["audio"] = "assets/audio", ["soundfont"] = "samples", ["lyrics"] = "lyrics",
+        ["midi"] = "assets/midi",
+        ["audio"] = "assets/audio",
+        ["soundfont"] = "samples",
+        ["lyrics"] = "lyrics",
     };
 
     /// <summary>The kind of a path, or null: a folder is the kind folder, a file goes by its extension.</summary>

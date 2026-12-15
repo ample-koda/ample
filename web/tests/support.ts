@@ -92,6 +92,10 @@ export const api = async (path: string, init?: { method?: string; body?: unknown
   return r.json();
 };
 
+// the working copy of a text file that is not a song: the write carries the version just read (#2729), as the app does (web/lib/working-copy.mjs)
+export const putWorkingCopy = async (path: string, text: string) =>
+  api('/api/wc', { method: 'PUT', body: { path, text, baseVersion: (await api(`/api/wc?path=${encodeURIComponent(path)}`)).version } });
+
 export async function addTemplateBlock(page: Page, type: string, name: string) {
   const doc = await api('/api/doc?path=song.amplet');
   await api('/api/doc/edit', { method: 'POST', body: { path: 'song.amplet', baseVersion: doc.version, op: { type: 'addBlock', blockType: type, name } } });

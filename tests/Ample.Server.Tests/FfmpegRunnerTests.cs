@@ -119,8 +119,11 @@ public sealed class FfmpegRunnerTests : IDisposable
     {
         if (OperatingSystem.IsWindows())
         {
-            string ps = Path.Combine(Environment.SystemDirectory, "WindowsPowerShell", "v1.0", "powershell.exe");
-            return (ps, ["-NoProfile", "-Command", "$args | ForEach-Object { $_ }"]);
+            // not powershell.exe: its -Command joins the arguments into one line of script text (a quote breaks it, #2819) and its -File reads -codec:a as a parameter; node gets
+            // the command line as the runtime of every program does (CommandLineToArgvW), so what it prints is what reached the program
+            string js = Path.Combine(folder, "echo.js");
+            File.WriteAllText(js, "for (const a of process.argv.slice(2)) console.log(a);\n");
+            return ("node", [js]);
         }
 
         string script = Path.Combine(folder, "echo.sh");

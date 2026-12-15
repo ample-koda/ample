@@ -6,6 +6,7 @@ import { curvePerSample } from './curve-reader.mjs';
 import { StereoEnsembleStage } from './stereo-ensemble-core.mjs';
 import { readChorus, sectionsOfText, refuseRange } from './effect-sections.mjs';
 import { mixLane } from './clientside-delay-two.mjs';
+import { cos, exp, sin } from './engine-math.mjs';   // EngineMath of the build in every song version (no math word)
 
 const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
 const hundredths = (text, fallback) => Math.round(serverDb(text, fallback / 100) * 100);
@@ -22,12 +23,12 @@ function hash(cycle, voice, channel) {
 export function chorusWave(shape, cycles, voice, channel) {
   const t = cycles - Math.floor(cycles);
   switch (shape) {
-    case 'sine': return Math.sin(2 * Math.PI * t);
+    case 'sine': return sin(2 * Math.PI * t);
     case 'saw': return 2 * t - 1;
     case 'square': return t < 0.5 ? 1 : -1;
     case 'random': {
       const k = Math.floor(cycles), a = hash(k, voice, channel), b = hash(k + 1, voice, channel);
-      return a + (b - a) * (0.5 - 0.5 * Math.cos(Math.PI * t));
+      return a + (b - a) * (0.5 - 0.5 * cos(Math.PI * t));
     }
     default: return t < 0.5 ? 4 * t - 1 : 3 - 4 * t;
   }
@@ -57,7 +58,7 @@ export async function chorusWithSections(audio, params, signal, tempo, firstBar,
     weight[0][v] = 1 - s.spread * (pos + 1) / 2; weight[1][v] = 1 - s.spread * (1 - pos) / 2;
     sum[0] += weight[0][v]; sum[1] += weight[1][v];
   }
-  const cut = (hz) => (hz > 0 ? 1 - Math.exp(-2 * Math.PI * Math.min(hz, rate * 0.49) / rate) : 0), lowCut = cut(s.lowCutHz), highCut = cut(s.highCutHz);
+  const cut = (hz) => (hz > 0 ? 1 - exp(-2 * Math.PI * Math.min(hz, rate * 0.49) / rate) : 0), lowCut = cut(s.lowCutHz), highCut = cut(s.highCutHz);
   const lowState = [0, 0], highState = [0, 0], out = [new Float32Array(length), new Float32Array(length)];
   let added = 0;
   for (let start = 0; start < length; start += 16384) {

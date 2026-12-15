@@ -520,7 +520,7 @@ public sealed partial class FuseChainHost
 
         // W66: after a seek the chain plays its state warm again from up to two seconds before the place, as long as its longest memory
         int memory = made.AllLive().Select(b => parsed.Blocks.FirstOrDefault(n => n.Name == b) is { } n
-            ? StreamingEffects.MemoryOf(n.Type, FuseParameters.Of(n, current.Spec), rate) : 0).DefaultIfEmpty(0).Max();
+            ? StreamingEffects.MemoryOf(n.Type, FuseParameters.Of(n, current.Spec, AmpleVersions.Of(parsed)), rate) : 0).DefaultIfEmpty(0).Max();
         FuseChainVoice made2 = new(bottom, stages, keys: keyVoices, workers: FuseWorkers.ForStudio) { WarmUpFrames = Math.Min(2 * rate, memory) };
         foreach ((string name, FuseChainVoice.Maker make) in makers) made2.Makers[name] = make;
         foreach (string below in made.AllLive())
@@ -1839,7 +1839,7 @@ public sealed partial class FuseChainHost
         HashSet<string>? waits = current is PulseProject ? PulseProject.BeginWaits() : null;   // PULSE2: what this branch waits for
         Action<string, BlockMeter>? meterSink = BranchMeters.Value;   // read once here: the branch made again later gets it in its closure
         List<(string Block, BlockMeter Meter)>? held = HeldMeters.Value;   // in a branch made again: its meters wait until it is heard
-        (current as PulseProject)?.Unmark(keyPlan.Source);   // Pulse: whether its source is there is asked again below
+        using IDisposable? making = (current as PulseProject)?.Unmark(keyPlan.Source);   // Pulse: whether its source is there is asked again below (until it is made)
         (IFuseInput? bottom, bool mono, _) = await BottomAsync(current, path, text, parsed, keyPlan, rate, channels, opened, toTake);
         if (bottom is null) return null;
         // Z99: a branch (a mixer or send input, a key) whose target rings on past its input keeps sounding to the length of its take
@@ -2010,11 +2010,11 @@ public sealed partial class FuseChainHost
                 if (current is not PulseProject pulse || measuredBlock.Type != "normalize") return null;
                 NormalizeLater later = new();
                 found[plan.Live[i]] = NormalizeAnalysis.Provisional(later);
-                MeasureWhenLanded(pulse, path, text, parsed, plan, below, port, through, later);
+                MeasureWhenLanded(pulse, path, text, parsed, plan, below, port, through, later, Ample.Audio.Engine.SampleMath.Of(measuredBlock, AmpleVersions.Of(parsed)));
                 continue;
             }
 
-            found[plan.Live[i]] = await Task.Run(() => Measure(current, sound, measuredBlock.Type, parsed, plan, through));
+            found[plan.Live[i]] = await Task.Run(() => Measure(current, sound, measuredBlock.Type, parsed, plan, through, Ample.Audio.Engine.SampleMath.Of(measuredBlock, AmpleVersions.Of(parsed))));
         }
 
         return found;
@@ -2046,7 +2046,8 @@ public sealed partial class FuseChainHost
 
     // UI or pool thread: once Pulse built the take under a provisional normalize, it is measured off the audio thread and the gain moves to it
     private static void MeasureWhenLanded(
-        PulseProject pulse, string path, string text, AmpleDocument parsed, FusePlan plan, string below, string? port, List<BlockNode> through, NormalizeLater later)
+        PulseProject pulse, string path, string text, AmpleDocument parsed, FusePlan plan, string below, string? port, List<BlockNode> through, NormalizeLater later,
+        Ample.Audio.Engine.SampleMath math)
     {
         // the take may land between the first ask and the subscription, so it is asked once more after subscribing (Pulse answers from what is ready)
         void Try() => pulse.RunAside(
@@ -2055,7 +2056,7 @@ public sealed partial class FuseChainHost
                 (WaveSource? sound, _) = await pulse.BuildBlockAsync(path, text, below, port, CancellationToken.None).ConfigureAwait(false);
                 if (sound is null || IsStandIn(sound) || later.Measured is not null) return;
                 pulse.Landed -= Landed;
-                later.Land(Measure(pulse, sound, "normalize", parsed, plan, through));
+                later.Land(Measure(pulse, sound, "normalize", parsed, plan, through, math));
             },
             "measure " + below);
 
@@ -2069,7 +2070,8 @@ public sealed partial class FuseChainHost
     }
 
     // the analysis of a take for a measured block; a normalize hears it through the live volumes under it first (as the build gives it the faded sound)
-    internal static NormalizeAnalysis Measure(IFuseProject current, WaveSource sound, string type, AmpleDocument parsed, FusePlan plan, IReadOnlyList<BlockNode> through)
+    internal static NormalizeAnalysis Measure(
+        IFuseProject current, WaveSource sound, string type, AmpleDocument parsed, FusePlan plan, IReadOnlyList<BlockNode> through, Ample.Audio.Engine.SampleMath math)
     {
         ArgumentNullException.ThrowIfNull(current);
         using Stream wav = current.OpenBlockSound(sound, CancellationToken.None);
@@ -2082,7 +2084,7 @@ public sealed partial class FuseChainHost
         int takeRate = reader.WaveFormat.SampleRate;
         if (type == "denoise") return new NormalizeAnalysis(0, null) { Denoise = new DenoiseInput(take, takeRate) };
         foreach (BlockNode volume in through) take = Applied(current, volume, take, takeRate, parsed, plan);
-        return StreamingEffects.Analyse(take, takeRate);
+        return StreamingEffects.Analyse(take, takeRate, math);
     }
 
     // a take through the live twin of a volume, as the chain plays it (the same gain per song sample, the same rounding)
@@ -2090,7 +2092,7 @@ public sealed partial class FuseChainHost
     {
         int ch = take.Length;
         StreamTiming timing = FusePlan.TimingOf(parsed, rate);
-        if (MakeEffect(volume, FuseParameters.Of(volume, current.Spec), rate, ch, ch == 1, timing, false, plan, new Dictionary<string, NormalizeAnalysis>()) is not { } twin)
+        if (MakeEffect(volume, FuseParameters.Of(volume, current.Spec, AmpleVersions.Of(parsed)), rate, ch, ch == 1, timing, false, plan, new Dictionary<string, NormalizeAnalysis>()) is not { } twin)
         {
             return ch == 1 ? [take[0], take[0]] : take;   // no live form: the chain plays it from its take, which is not asked for here (the gain of the take under it is close)
         }
@@ -2117,7 +2119,8 @@ public sealed partial class FuseChainHost
         try
         {
             (int songRate, _) = Ample.Engine.Engine.BuildEngine.Clock(parsed);
-            return Ample.Audio.Engine.ConvolutionImpulse.Load(current.ProjectRoot, node, null, FuseParameters.Of(node, current.Spec), songRate);
+            Func<string, string> text = FuseParameters.Of(node, current.Spec, songVersion: AmpleVersions.Of(parsed));   // the math word of an old song is its version's
+            return Ample.Audio.Engine.ConvolutionImpulse.Load(current.ProjectRoot, node, null, text, songRate, Ample.Audio.Engine.SampleMath.Of(text));
         }
         catch (Ample.Core.Abstractions.AmpleException)
         {
@@ -2133,7 +2136,8 @@ public sealed partial class FuseChainHost
         if (node.Froms.FirstOrDefault(f => !f.Disabled && f.Input == "modulator") is not { } voice) return null;
         string? voicePort = parsed.Blocks.FirstOrDefault(b => b.Name == voice.Block) is { } from
             && current.Spec.Templates.TryGetValue(from.Type, out TemplateSpec? template) && template.Outputs.Count(o => o.Type == "audio") > 1 ? voice.Output : null;
-        Func<string, string> values = FuseParameters.Of(node, current.Spec);
+        // the math word of an old song is its version: the scales are measured in the maths the twin plays (#2732)
+        Func<string, string> values = FuseParameters.Of(node, current.Spec, songVersion: AmpleVersions.Of(parsed));
         ulong seed = Ample.Engine.Engine.BuildEngine.IsSeedFree(node.Type) ? 0 : Ample.Engine.Engine.BuildEngine.SongSeed(parsed, node);   // as Build: an effect has seed 0
         (WaveSource? carrier, _) = await BuildLogged(current, path, text, below, port);
         (WaveSource? spoken, _) = carrier is null ? (null, string.Empty) : await BuildLogged(current, path, text, voice.Block, voicePort);

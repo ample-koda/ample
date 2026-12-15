@@ -1,0 +1,36 @@
+composition "Old song autotune-psola a2" { ample 3  tempo 84  master-seed 2515 }
+
+# exact-songs (#2519): autotune-psola-a2.amplet of spec-tests/old-songs, moved to the current version by ample migrate, every math word set to exact (3). Frozen: never edit; a new reading gets a new file.
+
+# autotune with the psola method.
+
+midi-clip chant at 1 for 2 {
+  bars 2
+  notes 1:0:2:57:92 1:2:2:60:96 2:0:3:64:104
+}
+
+delay-llama llama at 1 for 2 {
+  math exact
+  limit ample-legacy-v0.2.2
+  vowel auto(1:100, 2:30, 3:0)
+  mouth auto(1:15, 2:85, 3:40)
+  voice 40
+  glide 120 ms
+  echo 0%
+  gain -4 dB
+  from chant.notes -> notes
+}
+
+autotune tuned {
+  math exact
+  key chromatic
+  method psola
+  speed 40 ms
+  amount 80%
+  from llama.audio -> audio
+}
+
+master master {
+  tail off
+  from tuned.audio -> audio
+}

@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { LlamaStream } from '../llama-stream.mjs';
 import { detectPitch } from '../clientside-autotune.mjs';
+import { PLATFORM } from '../sample-math.mjs';
 import { sameSamples } from './sample-compare.mjs';
 
 const RATE = 22050;
@@ -10,7 +11,10 @@ const run = (stream, seconds, from = 0) => {
   for (let i = 0; i < left.length; i += 128) stream.render(left.subarray(i, i + 128), right.subarray(i, i + 128), Math.min(128, left.length - i), from + i / RATE);   // blocks of 128 like the worklet
   return { left, right };
 };
-const pitchClass = (x, from, to) => { const v = [...detectPitch(x.subarray(from, to), RATE).midi].filter((m) => !Number.isNaN(m)).sort((a, b) => a - b); return ((v[v.length >> 1] % 12) + 12) % 12; };
+const pitchClass = (x, from, to) => {
+  const v = [...detectPitch(x.subarray(from, to), RATE, PLATFORM).midi].filter((m) => !Number.isNaN(m)).sort((a, b) => a - b);
+  return ((v[v.length >> 1] % 12) + 12) % 12;
+};
 const off = (a, b) => Math.abs((((a - b) % 12) + 18) % 12 - 6);
 
 test('a note is sung at its pitch, silence before and after it', () => {
@@ -47,7 +51,7 @@ test('vowel and mouth can be turned while it sings, unison is stereo, and the sa
 });
 
 test('the pitch wheel bends the voice at once: +12 semitones is an octave up, and back to 0 returns it', () => {
-  const median = (x) => { const v = [...detectPitch(x, RATE).midi].filter((m) => !Number.isNaN(m)).sort((a, b) => a - b); return v[Math.floor(v.length / 2)]; };
+  const median = (x) => { const v = [...detectPitch(x, RATE, PLATFORM).midi].filter((m) => !Number.isNaN(m)).sort((a, b) => a - b); return v[Math.floor(v.length / 2)]; };
   const stream = new LlamaStream(RATE);
   stream.settings({ vibrato: 0 });
   stream.noteOn(57, 100, 0);

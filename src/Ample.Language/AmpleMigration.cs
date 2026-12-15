@@ -340,11 +340,23 @@ public static partial class AmpleMigration
             return new Fix(label, "replace", after[project.Line], project.Line + 1, 1, CodePoints(line) + 1, false);
         }
 
-        // from the composition line to the end: one replacement that the editors apply as it is
+        // from the composition line to the end: one replacement that the editors apply as it is. A migration that only adds math lines (#2515: the platform's maths
+        // and the engine's differ in the last bit, which nobody hears) is no change of sound to tell about
         int last = lines.Count - 1;
         string tail = string.Join('\n', after.Skip(project.Line));
-        return new Fix(label, "replace", tail, project.Line + 1, 1, CodePoints(lines[last]) + 1, true, last + 1);
+        bool hadMath = lines.Any(IsMathLine);
+        string[] heard = hadMath ? after : [.. after.Where(line => !IsMathLine(line))];
+        bool risky = !(heard.Length == lines.Count && Enumerable.Range(0, lines.Count).All(i => i == project.Line || heard[i] == lines[i]));
+        return new Fix(label, "replace", tail, project.Line + 1, 1, CodePoints(lines[last]) + 1, risky, last + 1);
     }
+
+    // a line "math ample-legacy-v0.2.2" (when the song had one already, every change counts: the plain comparison above decides)
+    private static bool IsMathLine(string line)
+    {
+        return line.AsSpan().Trim().SequenceEqual(MathLine);
+    }
+
+    private const string MathLine = "math " + MathReading.Legacy;
 
     [ThreadStatic]
     private static bool verifying;

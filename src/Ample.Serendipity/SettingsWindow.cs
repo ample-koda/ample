@@ -10,7 +10,7 @@ namespace Ample.Serendipity;
 /// The settings window: a search box, the categories on the left and the settings on the right. A change is applied at once (there is no OK
 /// button): <see cref="Changed"/> is raised and the caller applies and saves. It edits a <see cref="StudioSettings"/> that the caller owns.
 /// </summary>
-public sealed class SettingsWindow : Window
+public sealed partial class SettingsWindow : Window
 {
     private readonly StudioSettings settings;
     private readonly TextBox search = new();
@@ -116,6 +116,11 @@ public sealed class SettingsWindow : Window
         }
     }
 
+    /// <summary>Adds the list of plugin folders to a row, when this build has a plugin system.</summary>
+    /// <param name="row">The row.</param>
+    /// <param name="item">The setting.</param>
+    partial void PluginFolders(StackPanel row, SettingItem item);
+
     private UIElement Row(SettingItem item)
     {
         StackPanel row = new() { Margin = new Thickness(0, 0, 0, 12) };
@@ -154,6 +159,11 @@ public sealed class SettingsWindow : Window
             };
             row.Children.Add(new TextBlock { Text = item.Title });
             row.Children.Add(list);
+        }
+        else if (item.Kind == SettingKind.Folders)
+        {
+            row.Children.Add(new TextBlock { Text = item.Title });
+            PluginFolders(row, item);
         }
         else if (item.Kind == SettingKind.Action)
         {

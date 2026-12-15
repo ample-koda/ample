@@ -1,5 +1,6 @@
 using Ample.Audio.IO;
 using Ample.Audio.Random;
+using Ample.Engine.Engine;
 using Ample.Storage.Takes;
 using Ample.Testing;
 using Xunit.Abstractions;
@@ -66,7 +67,7 @@ public sealed class PulseSegmentDiskTests(ITestOutputHelper output)
         short[][] audio = Noise(Bar, 7);
         (_, TakebankSegmentDisk disk) = Tier(rig.Bank);
         disk.Store("k", 0, Bar, audio);
-        string path = BlobPath(rig, rig.Bank.FindSegment("k", 0, Bar)!.DataId);
+        string path = BlobPath(rig, rig.Bank.FindSegment(TakebankSegmentDisk.BankKey("k"), 0, Bar)!.DataId);
         using (new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.None))
         {
             Assert.False(disk.TryLoad("k", 0, Bar, out _));
@@ -78,6 +79,44 @@ public sealed class PulseSegmentDiskTests(ITestOutputHelper output)
         Assert.Equal(0, disk.Stats().Corrupt);
     }
 
+    // the key covers every Ample assembly the engine reaches, also the ones the twins call into (review of #2715)
+    [Fact]
+    public void The_segment_build_covers_the_code_the_twins_call_into()
+    {
+        string[] names = [.. EngineBuild.SegmentAssemblies.Select(a => a.GetName().Name!)];
+        foreach (string needed in (string[])["Ample.Engine", "Ample.Audio", "Ample.Language", "Ample.Math", "Ample.Speech", "Ample.Storage", "Ample.Core.Abstractions"])
+        {
+            Assert.Contains(needed, names);
+        }
+
+        Assert.All(names, n => Assert.StartsWith("Ample.", n, StringComparison.Ordinal));
+    }
+
+    // a segment kept on disk by another build of the engine is not served: the code that made it may sound different now (#2515 finding)
+    [Fact]
+    public async Task A_segment_kept_by_another_engine_build_is_not_served()
+    {
+        using EngineRig rig = await EngineRig.CreateAsync();
+        short[][] audio = Noise(Bar, 3);
+        try
+        {
+            EngineBuild.Override = "build-a";
+            (_, TakebankSegmentDisk disk) = Tier(rig.Bank);
+            disk.Store("k", 0, Bar, audio);
+            Assert.True(disk.TryLoad("k", 0, Bar, out _));
+            EngineBuild.Override = "build-b";
+            Assert.False(disk.TryLoad("k", 0, Bar, out _));
+            Assert.Empty(disk.Ranges("k", 0, Bar));
+            EngineBuild.Override = "build-a";
+            Assert.True(disk.TryLoad("k", 0, Bar, out short[][] again));
+            AssertSame(audio, again);
+        }
+        finally
+        {
+            EngineBuild.Override = null;
+        }
+    }
+
     [Fact]
     public async Task A_new_store_over_the_same_bank_finds_the_segment_on_disk_and_does_not_make_it()
     {
@@ -87,7 +126,7 @@ public sealed class PulseSegmentDiskTests(ITestOutputHelper output)
         (SegmentStore first, _) = Tier(rig.Bank);
         AssertSame(audio, first.GetOrMake("k", 0, Bar, () => { made++; return new SegmentMade(audio, Bar, true); }));
         Assert.Equal(1, made);
-        Assert.True(rig.Bank.IsPackedData(rig.Bank.FindSegment("k", 0, Bar)!.DataId), "the blob is packed by the bank");
+        Assert.True(rig.Bank.IsPackedData(rig.Bank.FindSegment(TakebankSegmentDisk.BankKey("k"), 0, Bar)!.DataId), "the blob is packed by the bank");
 
         (SegmentStore second, TakebankSegmentDisk disk) = Tier(Reopen(rig));   // a restart: nothing in memory, the index is in the bank
         short[][] got = second.GetOrMake("k", 0, Bar, () => { made++; return new SegmentMade(Noise(Bar, 99), Bar, true); });
@@ -114,7 +153,7 @@ public sealed class PulseSegmentDiskTests(ITestOutputHelper output)
         Assert.Equal(2, d.Segments);
         Assert.Equal(2, d.Writes);
         Assert.Equal(1, d.Dedups);
-        Assert.Equal(rig.Bank.FindSegment("a", 0, Bar)!.DataId, rig.Bank.FindSegment("b", Bar, 2 * Bar)!.DataId);
+        Assert.Equal(rig.Bank.FindSegment(TakebankSegmentDisk.BankKey("a"), 0, Bar)!.DataId, rig.Bank.FindSegment(TakebankSegmentDisk.BankKey("b"), Bar, 2 * Bar)!.DataId);
         Assert.Equal(d.BytesWritten, d.BytesOnDisk);
         Assert.Single(Directory.GetFiles(Path.Combine(rig.ProjectRoot, ".ample", "data"), "*", SearchOption.AllDirectories));
     }
@@ -140,7 +179,7 @@ public sealed class PulseSegmentDiskTests(ITestOutputHelper output)
         (SegmentStore first, _) = Tier(rig.Bank);
         first.GetOrMake("k", 0, Bar, () => Make(audio, ref made));
         first.GetOrMake("other", 0, Bar, () => Make(other, ref made));
-        string id = rig.Bank.FindSegment("k", 0, Bar)!.DataId;
+        string id = rig.Bank.FindSegment(TakebankSegmentDisk.BankKey("k"), 0, Bar)!.DataId;
         string path = BlobPath(rig, id);
         switch (damage)
         {
@@ -156,7 +195,7 @@ public sealed class PulseSegmentDiskTests(ITestOutputHelper output)
                 File.Delete(path);
                 break;
             case Damage.AnotherValidSegment:
-                File.Copy(BlobPath(rig, rig.Bank.FindSegment("other", 0, Bar)!.DataId), path, overwrite: true);
+                File.Copy(BlobPath(rig, rig.Bank.FindSegment(TakebankSegmentDisk.BankKey("other"), 0, Bar)!.DataId), path, overwrite: true);
                 break;
         }
 
@@ -210,9 +249,9 @@ public sealed class PulseSegmentDiskTests(ITestOutputHelper output)
         Assert.Equal(2, d.Segments);
         Assert.Equal(1, d.Evictions);
         Assert.True(d.BytesEvicted >= one * 0.9);
-        Assert.Null(rig.Bank.FindSegment("b", 0, Bar));
-        Assert.NotNull(rig.Bank.FindSegment("a", 0, Bar));
-        Assert.NotNull(rig.Bank.FindSegment("c", 0, Bar));
+        Assert.Null(rig.Bank.FindSegment(TakebankSegmentDisk.BankKey("b"), 0, Bar));
+        Assert.NotNull(rig.Bank.FindSegment(TakebankSegmentDisk.BankKey("a"), 0, Bar));
+        Assert.NotNull(rig.Bank.FindSegment(TakebankSegmentDisk.BankKey("c"), 0, Bar));
         Assert.Equal(2, Directory.GetFiles(Path.Combine(rig.ProjectRoot, ".ample", "data"), "*", SearchOption.AllDirectories).Length);
     }
 
@@ -235,7 +274,7 @@ public sealed class PulseSegmentDiskTests(ITestOutputHelper output)
         short[][] audio = Noise(Bar, 7);
         (SegmentStore store, _) = Tier(rig.Bank);
         store.GetOrMake("k", 0, Bar, () => Make(audio, ref made));
-        string id = rig.Bank.FindSegment("k", 0, Bar)!.DataId;
+        string id = rig.Bank.FindSegment(TakebankSegmentDisk.BankKey("k"), 0, Bar)!.DataId;
 
         Assert.DoesNotContain(rig.Bank.FindOrphans(), o => o.DataId == id);
         Assert.Equal(0, rig.Bank.QuarantineOrphans());
@@ -268,7 +307,7 @@ public sealed class PulseSegmentDiskTests(ITestOutputHelper output)
         store.GetOrMake("a", Bar, 2 * Bar, () => Make(Noise(Bar, 10), ref made));
         store.Invalidate("a");
         Assert.Equal(1, disk.Stats().Segments);
-        Assert.True(rig.Bank.DataExists(rig.Bank.FindSegment("b", 0, Bar)!.DataId));
+        Assert.True(rig.Bank.DataExists(rig.Bank.FindSegment(TakebankSegmentDisk.BankKey("b"), 0, Bar)!.DataId));
         Assert.Single(Directory.GetFiles(Path.Combine(rig.ProjectRoot, ".ample", "data"), "*", SearchOption.AllDirectories));
         Assert.Equal(disk.Stats().BytesOnDisk, rig.Bank.RecountSegmentBytes());
     }

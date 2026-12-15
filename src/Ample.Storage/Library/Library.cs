@@ -211,6 +211,30 @@ public sealed partial class Library : IDisposable
         }
     }
 
+    /// <summary>
+    /// The file of an asset where it really is on the disk, or null when it is gone or a link takes it out of its linked folder
+    /// (#2681): a folder someone else made (an unpacked pack) can hold <c>kick.wav</c> as a link to a private file. One rule for
+    /// every reader of an asset.
+    /// </summary>
+    /// <param name="mount">The linked folder of the asset.</param>
+    /// <param name="relPath">The path of the asset inside it.</param>
+    /// <returns>The physical path, or null.</returns>
+    public static string? FileInMount(Mount mount, string relPath)
+    {
+        ArgumentNullException.ThrowIfNull(mount);
+        ArgumentNullException.ThrowIfNull(relPath);
+        try
+        {
+            string root = Ample.Audio.IO.ProjectPath.Physical(mount.Path);
+            string full = Ample.Audio.IO.ProjectPath.Physical(Path.Combine(mount.Path, relPath));
+            return Ample.Audio.IO.ProjectPath.IsInside(root, full) && File.Exists(full) ? full : null;
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException)
+        {
+            return null;   // a loop of links or a path that cannot be read: no file
+        }
+    }
+
     /// <summary>Gets one asset by uuid, or null.</summary>
     public AssetRecord? Asset(string uuid)
     {
@@ -357,7 +381,7 @@ public sealed partial class Library : IDisposable
             return false;
         }
 
-        int there = known.Count(a => File.Exists(Path.Combine(folder, a.RelPath)) && new FileInfo(Path.Combine(folder, a.RelPath)).Length == a.Size);
+        int there = known.Count(a => FileInMount(m with { Path = folder }, a.RelPath) is { } f && new FileInfo(f).Length == a.Size);
         return there * 10 >= known.Count * 8;
     }
 

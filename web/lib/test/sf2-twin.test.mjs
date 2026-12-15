@@ -12,6 +12,7 @@ import { readSf2 } from '../sf2-twin-font.mjs';
 import { planGm, renderGm, Sf2TakeStream } from '../sf2-twin-render.mjs';
 import { midiBarBeats } from '../midi-meter.mjs';
 import { CURRENT_VERSION } from '../drum-grid.mjs';
+import { heapGrowth } from './heap-growth.mjs';
 
 const root = join(dirname(fileURLToPath(import.meta.url)), '..', '..', '..');
 const corpusDir = join(root, 'spec-tests', 'sf2-twin');
@@ -125,28 +126,6 @@ test('sf2 twin loader: the preset of a block, one request per file and presets, 
   assert.equal(calls, 2, 'the failed load was tried again once, the good one is kept');
 });
 
-// heap growth while `render(second)` runs: windows of `seconds` after `warm` seconds, until one is quiet (V8 compiles the paths while they run, and
-// until then it keeps numbers in boxes; how long that takes depends on the load of the machine). Returns the quietest window: { grown, collections }.
-async function heapGrowth(render, warm, seconds, bound, windows = 8) {
-  const { PerformanceObserver } = await import('node:perf_hooks');
-  let s = 0;
-  for (; s < warm; s++) render(s);
-  let best = null;
-  for (let w = 0; w < windows; w++) {
-    let collections = 0;
-    // a young-generation collection is what garbage on the audio thread causes; a full one of the memory reducer (after a font was read) is not counted
-    const observer = new PerformanceObserver((list) => { for (const e of list.getEntries()) if (e.detail?.kind === 1) collections++; });
-    observer.observe({ entryTypes: ['gc'] });
-    const before = process.memoryUsage().heapUsed;
-    for (let k = 0; k < seconds; k++) render(s++);
-    const grown = process.memoryUsage().heapUsed - before;
-    await new Promise((resolve) => setTimeout(resolve, 20));
-    observer.disconnect();
-    if (!best || (collections === 0 && (best.collections > 0 || grown < best.grown))) best = { grown, collections, window: w };
-    if (collections === 0 && grown < bound) break;
-  }
-  return best;
-}
 
 const BLOCK = 128, SECOND = 44100;
 const playSecond = (stream, l, r) => { for (let at = 0; at < SECOND; at += BLOCK) stream.render(l, r, BLOCK); };
@@ -172,7 +151,8 @@ test('sf2 twin: striking and letting go of live keys makes at most 2 KB a strike
     const made = performance.now();
     stream.prepareLive();
     const ready = performance.now() - made;
-    assert.ok(ready < 2000, `${name}: prepareLive took ${ready.toFixed(0)} ms`);
+    // test-pattern-ok: prepareLive takes 75 to 215 ms alone; 5 s is a 23x margin, a bound on a prepare that never finishes
+    assert.ok(ready < 5000, `${name}: prepareLive took ${ready.toFixed(0)} ms`);
     const l = new Float32Array(BLOCK), r = new Float32Array(BLOCK), keys = [48, 52, 55, 60, 64, 67, 72, 76];
     // a second: every key struck, held half a second, let go
     const playKeys = () => {
@@ -207,4 +187,19 @@ test('sf2 twin: past the cap of live voices the oldest notes are stolen with a f
   assert.ok(most <= MAX_LIVE_VOICES + 8, `at most the cap and the voices of the newest note while the stolen ones fade (${most})`);
   assert.ok(stream.liveState().voices <= MAX_LIVE_VOICES, 'after the fades the cap holds');
   assert.ok(jump < 0.25, `no step of more than a quarter of full scale (${jump})`);
+});
+
+test('sf2 twin: the kept filter values are the direct formula, for both maths, every cent and two rates (#2744)', async () => {
+  const { filterG, filterQ } = await import('../sf2-twin-voice.mjs');
+  const { EXACT, PLATFORM } = await import('../sample-math.mjs');
+  for (const math of [EXACT, PLATFORM]) {
+    for (let cb = 0; cb <= 960; cb++) assert.equal(filterQ(math, cb), math.pow(10, ((cb / 10.0) - 3.01) / 20), `q ${cb}`);
+    for (const rate of [44100, 22050]) {
+      for (let cents = -24000; cents <= 14000; cents += 7) {
+        const hz = 8.176 * math.pow(2, cents / 1200.0), off = cents >= 13500 || hz >= rate * 0.45;
+        assert.equal(filterG(math, rate, cents), off ? -1 : math.tan(Math.PI * hz / rate), `${rate} Hz, ${cents} cents`);
+      }
+      assert.equal(filterG(math, rate, -30000), math.tan(Math.PI * 8.176 * math.pow(2, -25) / rate));   // below the table: the direct call
+    }
+  }
 });

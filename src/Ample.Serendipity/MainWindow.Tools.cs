@@ -22,11 +22,12 @@ public sealed partial class MainWindow
         }
 
         string name = System.IO.Path.GetFileName(song.Path);
+        string text = song.Text;   // the editor's text is read here, on the UI thread, never on the pool (#2784)
         bool withImported = false;
         IReadOnlyList<string> imported;
         try
         {
-            imported = await Task.Run(() => current.ImportedSongPaths(song.Text));
+            imported = await Task.Run(() => current.ImportedSongPaths(text));
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidOperationException or AmpleException)
         {
@@ -124,6 +125,7 @@ public sealed partial class MainWindow
         if (session is not { } current) { Status.Text = "Open a project first."; return; }
         if (new ProjectSettingsWindow(current) { Owner = this }.ShowDialog() != true) return;
         Say("Saved the project settings.");
+        EditorButtons.ApplyApp(Ample.Engine.Modules.ModuleService.ProjectLookAt(current.ProjectRoot));
         ShowPulseModeSoon();
         SampleSettingsChanged(current);
     }
@@ -168,7 +170,8 @@ public sealed partial class MainWindow
                 ? await Task.Run(() => SongHealth.Checks(Path.GetFileName(song.Path), parsed, p => SongHealth.InProject(current.ProjectRoot, p)))
                 : [];
             return [.. machine, .. packs, .. DoctorChecks.Project(findings), .. songChecks, storage, BackupRules.Age(current.LastBackup())];
-        }) { Owner = owner };
+        })
+        { Owner = owner };
         window.Show();
         return window;
     }

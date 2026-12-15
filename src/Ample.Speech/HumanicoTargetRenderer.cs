@@ -6,7 +6,7 @@ public static class HumanicoTargetRenderer
     public const int SamplesPerFrame = 50;
 
     public static double[] Render(IReadOnlyList<IReadOnlyDictionary<string, double>> frames,
-        IReadOnlyList<double> pitches, ReadOnlySpan<double> noise, int maxSamples, CancellationToken token)
+        IReadOnlyList<double> pitches, ReadOnlySpan<double> noise, int maxSamples, ISpeechMath maths, CancellationToken token)
     {
         ArgumentNullException.ThrowIfNull(frames);
         ArgumentNullException.ThrowIfNull(pitches);
@@ -24,7 +24,7 @@ public static class HumanicoTargetRenderer
         {
             token.ThrowIfCancellationRequested();
             parameters = HumanicoTargetAdapter.Apply(parameters, frames[i], pitches[i]);
-            double[] samples = voice.RenderFrame(parameters, noise.Slice(i * SamplesPerFrame, SamplesPerFrame), token);
+            double[] samples = voice.RenderFrame(parameters, noise.Slice(i * SamplesPerFrame, SamplesPerFrame), maths, token);
             samples.CopyTo(output, i * SamplesPerFrame);
         }
         token.ThrowIfCancellationRequested();

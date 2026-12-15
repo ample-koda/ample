@@ -26,7 +26,7 @@ public sealed class MasterMeasureStreamTests
         using MemoryStream stream = new(wav);
         MasterMeasure measured = MasterMeasure.Measure(stream, CancellationToken.None);
 
-        Assert.Equal(Loudness.IntegratedLufs(channels, rate), measured.Lufs);
+        Assert.Equal(Loudness.IntegratedLufs(channels, rate, SampleMath.Legacy), measured.Lufs);
         Assert.Equal(Loudness.ShortTermMaxLufs(channels, rate), measured.ShortTermLufs);
         Assert.Equal(Loudness.TruePeakDb(channels), measured.TruePeakDb);
         int peak = channels.Max(c => c.Max(s => Math.Abs((int)s)));

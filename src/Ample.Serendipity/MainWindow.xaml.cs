@@ -71,6 +71,7 @@ public partial class MainWindow : Window
         BrandMark.Fill(TitleBrand, 14, withStage: true);   // the same name in two sizes in the title bar
         BrandMark.Fill(ProjectChipText, 13);   // until a project opens
         AddExtraMenuItems();
+        AddPluginMenuItem();
         playTimer = new PlayClock(frameLoop, Environment.GetEnvironmentVariable("AMPLE_STUDIO_UI_LEGACY") == "1" ? ShowPosition : null);   // the old timer only to measure the difference
         using IDisposable? ctorRest = StartupTrace.Phase("constructor after InitializeComponent");
         AddEditorMenuItems();   // agent FI: templates, beats, samples and the editors of the chosen block (MainWindow.Editors.cs)
@@ -954,6 +955,7 @@ public partial class MainWindow : Window
             WatchSamples(next);   // H9: a replaced sample makes only its readers out of date
             UseMidiLearn(next.ProjectRoot);   // K3: the controllers of this project
             UseAssistant(next.ProjectRoot);
+            EditorButtons.ApplyApp(Ample.Engine.Modules.ModuleService.ProjectLookAt(next.ProjectRoot));   // the project is the workspace: its look
             AskPluginApprovals(next);   // finding 81: programs a project names need a yes (MainWindow.Approvals.cs)
             ProjectChipText.Text = Path.GetFileName(next.ProjectRoot.TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar));   // the project in the title bar, as in Visual Studio
             FillToolbox();
@@ -2293,6 +2295,8 @@ public partial class MainWindow : Window
 
     // Hooks for parts of the window that are not in every build (each is filled in by a partial file; without it the call is left out).
     partial void AddExtraMenuItems();
+
+    partial void AddPluginMenuItem();
 
     partial void ExtraShots(string shotPath);
 

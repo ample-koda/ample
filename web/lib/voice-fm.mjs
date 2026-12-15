@@ -6,7 +6,8 @@ import { StableRng } from './stable-rng.mjs';
 import { envelopeLevel } from './voice-core.mjs';
 import { findModDestination, applyModDestination } from './voice-modmatrix.mjs';
 import { ringGain } from './clientside-ringmod.mjs';
-import { wave as shapeWave, unit, DECIMATION, DECIMATION_PAD, wavetableFromSamples, namedWavetable, sampleSpeed } from './voice-oscillators.mjs';
+import { wave as shapeWave, unit, decimation, DECIMATION_PAD, wavetableFromSamples, namedWavetable, sampleSpeed } from './voice-oscillators.mjs';
+import { requireMath } from './sample-math.mjs';
 
 export const MAX_OPERATORS = 8;
 /** The most the keyboard scaling multiplies a level by (about 24 dB). */
@@ -15,10 +16,12 @@ const MASK = (1n << 64n) - 1n;
 const TWO_PI = 2 * Math.PI;
 
 /** What the keyboard scaling makes of the level of an operator at a note (twin of FmOperators.KeyGain): 1 at the break note. */
-export function keyGain(op, note) {
+// M: the block's maths (sample-math.mjs, #2515), required (#2707), as for addFm
+export function keyGain(op, note, M) {
+  requireMath(M);
   const below = note < op.keyBreak, depth = below ? op.keyLow : op.keyHigh, octaves = Math.abs(note - op.keyBreak) / 12;
   if (depth === 0 || octaves === 0) return 1;
-  const gain = (below ? op.keyLowCurve : op.keyHighCurve) === 'linear' ? 1 + (10 ** (depth / 20) - 1) * octaves : 10 ** (depth * octaves / 20);
+  const gain = (below ? op.keyLowCurve : op.keyHighCurve) === 'linear' ? 1 + (M.exp10(depth / 20) - 1) * octaves : M.exp10(depth * octaves / 20);
   return Math.max(0, Math.min(MAX_KEY_GAIN, gain));
 }
 
@@ -28,16 +31,19 @@ const DESTINATIONS = (() => {
     link: { index: find('link1.index'), depth: find('link1.depth') } };
 })();
 // an option as the matrix moves it at this frame (the lane has one value per frame of the voice), or as written
-const moved = (lane, kind, option, written, frame, oversample) => (lane
-  ? applyModDestination(DESTINATIONS[kind][option], written, lane[Math.min(Math.floor(frame / oversample), lane.length - 1)]) : written);
+const moved = (lane, kind, option, written, frame, oversample, M) => (lane
+  ? applyModDestination(DESTINATIONS[kind][option], written, lane[Math.min(Math.floor(frame / oversample), lane.length - 1)], M) : written);
 
 /**
  * Adds the heard operators of one voice to the channels of where each goes (twin of FmOperators.AddInto).
  * fm: { operators, links }; at(i): { pitch, envelopeFrame, gateOff, velocity, note } of frame i of the voice; target: { left, right, left2, right2, directLeft, directRight } (Float64Arrays
- * or null); options: { tables (by name), samples (by operator index), seed (BigInt), startFrame, moves (offsets by destination path) }.
+ * or null); options: { tables (by name), samples (by operator index), seed (BigInt), startFrame, moves (offsets by destination path) }; M: the block's maths.
  */
-export function addFm(fm, at, frames, sampleRate, target, options = {}) {
-  if (!fm.operators.some((o) => o.quality === 'high')) { addCore(fm, at, frames, sampleRate, 1, target, options); return; }
+export function addFm(fm, at, frames, sampleRate, target, options, M) {
+  requireMath(M);
+  options ??= {};
+  if (!fm.operators.some((o) => o.quality === 'high')) { addCore(fm, at, frames, sampleRate, 1, target, options, M); return; }
+  const DECIMATION = decimation(M);
   // high quality: the whole stack runs at 4 times the rate, so what a modulation makes above half the rate is filtered off before it can fold back
   const factor = 4, middle = (DECIMATION.length - 1) / 2, total = factor * (frames + DECIMATION_PAD);
   const own = (t) => (t ? new Float64Array(total) : null);
@@ -49,7 +55,7 @@ export function addFm(fm, at, frames, sampleRate, target, options = {}) {
     const i = Math.min(Math.floor(j / factor), frames - 1), v = at(i);
     return { ...v, envelopeFrame: v.envelopeFrame * factor + (j - factor * i), gateOff: v.gateOff === MAX ? MAX : v.gateOff * factor };
   };
-  addCore(fm, atFast, total, sampleRate * factor, factor, fast, { ...options, startFrame: (options.startFrame ?? 0) * factor });
+  addCore(fm, atFast, total, sampleRate * factor, factor, fast, { ...options, startFrame: (options.startFrame ?? 0) * factor }, M);
   const down = (to, from) => {
     if (!to) return;
     for (let k = 0; k < frames; k++) {
@@ -64,7 +70,7 @@ export function addFm(fm, at, frames, sampleRate, target, options = {}) {
   for (const name of Object.keys(fast)) down(target[name], fast[name]);
 }
 
-function addCore(fm, at, frames, sampleRate, oversample, target, options) {
+function addCore(fm, at, frames, sampleRate, oversample, target, options, M) {
   const { left, right, left2 = null, right2 = null, directLeft = null, directRight = null } = target;
   const { tables = null, samples = null, seed = 0n, startFrame = 0, moves = null } = options;
   const n = fm.operators.length;
@@ -86,8 +92,8 @@ function addCore(fm, at, frames, sampleRate, oversample, target, options) {
     waveOf[o] = { wave: op.wave };
     phase[o] = op.phaseMode === 'random' ? unit(random[o]) : op.phase / 360;
     table[o] = null;
-    if (op.wave === 'wavetable' && op.drawn) table[o] = wavetableFromSamples(op.drawn);
-    else if (op.wave === 'wavetable') table[o] = tables?.[op.table] ?? namedWavetable(op.table);
+    if (op.wave === 'wavetable' && op.drawn) table[o] = wavetableFromSamples(op.drawn, M);
+    else if (op.wave === 'wavetable') table[o] = tables?.[op.table] ?? namedWavetable(op.table, M);
   }
   const nextNoise = (state, wave, rng) => {
     if (wave === 'white') return 2 * unit(rng) - 1;
@@ -101,12 +107,12 @@ function addCore(fm, at, frames, sampleRate, oversample, target, options) {
   };
   const sampleAt = (data, p) => { const i = Math.floor(p); return !data || i < 0 || i + 1 >= data.length ? 0 : data[i] + (data[i + 1] - data[i]) * (p - i); };
   for (let i = 0; i < frames; i++) {
-    const v = at(i), key = 440 * 2 ** ((v.pitch - 69) / 12);
+    const v = at(i), key = 440 * M.exp2((v.pitch - 69) / 12);
     let first = 0, second = 0, direct = 0;
     for (let o = 0; o < n; o++) {
-      const op = fm.operators[o], ratio = moved(ratioLane[o], 'op', 'ratio', op.ratio, i, oversample);
+      const op = fm.operators[o], ratio = moved(ratioLane[o], 'op', 'ratio', op.ratio, i, oversample, M);
       hz[o] = op.fixedHz > 0 ? op.fixedHz : key * ratio;
-      if (detuneLane[o]) hz[o] *= 2 ** (moved(detuneLane[o], 'op', 'detune', 0, i, oversample) / 1200);
+      if (detuneLane[o]) hz[o] *= M.exp2(moved(detuneLane[o], 'op', 'detune', 0, i, oversample, M) / 1200);
     }
     if (i === 0) {
       for (let o = 0; o < n; o++) {
@@ -117,30 +123,30 @@ function addCore(fm, at, frames, sampleRate, oversample, target, options) {
     }
     for (let o = n - 1; o >= 0; o--) {
       const op = fm.operators[o];
-      let modulation = moved(feedbackLane[o], 'op', 'feedback', op.feedback, i, oversample) * (last[o] + before[o]) / 2, deviation = 0, gain = 1;
+      let modulation = moved(feedbackLane[o], 'op', 'feedback', op.feedback, i, oversample, M) * (last[o] + before[o]) / 2, deviation = 0, gain = 1;
       for (let from = 0; from < n; from++) {
         const link = matrix[from * n + o];
         if (!link || from === o) continue;
         const m = from > o ? now[from] : last[from], ll = linkLane[from * n + o];
-        if (link.type === 'frequency') deviation += moved(ll, 'link', 'index', link.amount, i, oversample) * hz[from] * m;
-        else if (link.type === 'ring') gain *= ringGain(m, moved(ll, 'link', 'depth', link.amount, i, oversample));
-        else if (link.type === 'amplitude') gain *= ringGain((m + 1) / 2, moved(ll, 'link', 'depth', link.amount, i, oversample));
-        else modulation += moved(ll, 'link', 'index', link.amount, i, oversample) * m;
+        if (link.type === 'frequency') deviation += moved(ll, 'link', 'index', link.amount, i, oversample, M) * hz[from] * m;
+        else if (link.type === 'ring') gain *= ringGain(m, moved(ll, 'link', 'depth', link.amount, i, oversample, M));
+        else if (link.type === 'amplitude') gain *= ringGain((m + 1) / 2, moved(ll, 'link', 'depth', link.amount, i, oversample, M));
+        else modulation += moved(ll, 'link', 'index', link.amount, i, oversample, M) * m;
       }
-      const envelope = envelopeLevel(op.env, v.envelopeFrame, v.gateOff, sampleRate, v.velocity, v.note);
+      const envelope = envelopeLevel(op.env, v.envelopeFrame, v.gateOff, sampleRate, v.velocity, v.note, 0, M);
       let wave;
-      if (op.wave === 'sine') wave = Math.sin(TWO_PI * phase[o] + modulation);
+      if (op.wave === 'sine') wave = M.sin(TWO_PI * phase[o] + modulation);
       else if (op.wave === 'white' || op.wave === 'pink' || op.wave === 'brown') wave = nextNoise(noise[o], op.wave, random[o]);
       else if (op.wave === 'sample') {
-        const rootHz = 440 * 2 ** ((op.rootNote - 69) / 12), file = samples?.[o] ?? null, speed = sampleSpeed(file, sampleRate / oversample);
+        const rootHz = 440 * M.exp2((op.rootNote - 69) / 12), file = samples?.[o] ?? null, speed = sampleSpeed(file, sampleRate / oversample);
         wave = sampleAt(file?.frames ?? null, position[o] + modulation / TWO_PI * sampleRate / oversample / rootHz * speed);
         position[o] += (hz[o] + deviation) / rootHz / oversample * speed;
       } else {
         const read = phase[o] + modulation / TWO_PI, dt = Math.min(0.5, Math.abs(hz[o] + deviation) / sampleRate);
-        wave = shapeWave(waveOf[o], read - Math.floor(read), dt, table[o], op.quality !== 'draft', op.pulseWidth, op.tablePosition);
+        wave = shapeWave(waveOf[o], read - Math.floor(read), dt, table[o], op.quality !== 'draft', op.pulseWidth, op.tablePosition, M);
       }
-      now[o] = wave * envelope * moved(levelLane[o], 'op', 'level', op.level, i, oversample) * gain * keyGain(op, v.note);
-      const heard = moved(outputLane[o], 'op', 'output', op.output, i, oversample) * now[o];
+      now[o] = wave * envelope * moved(levelLane[o], 'op', 'level', op.level, i, oversample, M) * gain * keyGain(op, v.note, M);
+      const heard = moved(outputLane[o], 'op', 'output', op.output, i, oversample, M) * now[o];
       if (op.filter === 'off' && directLeft) direct += heard;
       else if (op.filter === '2' && left2) second += heard;
       else first += heard;

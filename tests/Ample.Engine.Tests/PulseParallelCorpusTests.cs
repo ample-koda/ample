@@ -8,6 +8,7 @@ namespace Ample.Core.Tests;
 /// What these tests establish is the reference: a serial run is equal to another serial run, to a run in the opposite order and to Build's bytes. S2 adds the
 /// parallel driver with 1, 2, 4 and 8 workers and seeded jitter and compares with the same <see cref="Corpus.Compare"/>.
 /// </summary>
+[Collection("Performance")]
 public sealed class PulseParallelCorpusTests(ITestOutputHelper output)
 {
     public static TheoryData<string> CaseNames() => [.. Corpus.Cases.Select(c => c.Name)];

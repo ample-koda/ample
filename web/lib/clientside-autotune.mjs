@@ -4,6 +4,10 @@
 
 import { roundEven } from './fixed-math.mjs';
 import { curvePerSample } from './curve-reader.mjs';
+import { requireMath, sampleMath } from './sample-math.mjs';
+import { mathIsExact } from './ample-steps.mjs';
+
+// M: the maths of the block (#2515): sampleMath(true) for math exact, sampleMath(false) for the platform's; every caller chooses, there is no default (#2707)
 
 const NAMES = ['C', 'C#', 'D', 'D#', 'E', 'F', 'F#', 'G', 'G#', 'A', 'A#', 'B'];
 const MODES = {
@@ -98,7 +102,8 @@ function fixOctaves(midi) {
 }
 
 /** Follows the pitch of a mono Float32Array (-1..1): { hop (samples), midi (NaN where not voiced) }; the period is refined at the full rate and octave errors are moved back. */
-export function detectPitch(x, rate) {
+export function detectPitch(x, rate, M) {
+  requireMath(M);
   const d = Math.max(1, Math.floor(rate / 11025)), sr = Math.floor(rate / d);
   const s = new Float64Array(Math.floor(x.length / d) + 1);
   for (let k = 0; k < s.length; k++) {
@@ -107,7 +112,7 @@ export function detectPitch(x, rate) {
     s[k] = n ? sum / n : 0;
   }
   const w = Math.floor(sr * 40 / 1000), minLag = Math.max(2, Math.floor(sr / 1000)), maxLag = Math.floor(sr / 65), hop = Math.max(1, Math.floor(sr / 100));
-  const frames = Math.floor(s.length / hop) + 1, midi = new Float64Array(frames), diff = new Float64Array(maxLag + 2), floor = 10 ** (-50 / 20);
+  const frames = Math.floor(s.length / hop) + 1, midi = new Float64Array(frames), diff = new Float64Array(maxLag + 2), floor = M.pow(10, -50 / 20);
   const at = (i) => (i >= 0 && i < s.length ? s[i] : 0);
   for (let f = 0; f < frames; f++) {
     midi[f] = NaN;
@@ -140,7 +145,7 @@ export function detectPitch(x, rate) {
     }
     let refined = best;
     if (best > 1 && best < maxLag) { const a = diff[best - 1], b = diff[best], c = diff[best + 1], bend = a - 2 * b + c; if (bend > 0) refined = best + 0.5 * (a - c) / bend; }
-    midi[f] = 69 + 12 * Math.log2(rate / refine(x, f * hop * d - Math.floor(w * d / 2), w * d, refined * d, d) / 440);
+    midi[f] = 69 + 12 * M.log2(rate / refine(x, f * hop * d - Math.floor(w * d / 2), w * d, refined * d, d) / 440);
   }
   const copy = Float64Array.from(midi);
   for (let f = 1; f + 1 < frames; f++) if (!Number.isNaN(copy[f - 1]) && !Number.isNaN(copy[f]) && !Number.isNaN(copy[f + 1])) midi[f] = [copy[f - 1], copy[f], copy[f + 1]].sort((a, b) => a - b)[1];
@@ -194,7 +199,8 @@ function nearest(m, scale, previous) {
 }
 
 /** The note every step should be (NaN: left alone) and the correction in semitones per step. settings: { scale, speedMs, amount, humanize, vibrato } (0..1), melody: [{ from, to, note }], fixes in samples. */
-export function corrections(track, settings, melody = [], fixes = []) {
+export function corrections(track, settings, melody, fixes, M) {
+  requireMath(M);
   const { midi, hop } = track, n = midi.length;
   const target = new Float64Array(n).fill(NaN), vibrato = new Float64Array(n).fill(settings.vibrato);
   for (let f = 0; f < n; f++) {
@@ -215,7 +221,7 @@ export function corrections(track, settings, melody = [], fixes = []) {
     mean[f] = sum / count;
   }
   // the amount of every step: a curve (settings.amountCurve, 0..1 per step) glides with a one-pole of 50 ms, so a jump of the curve never steps the correction
-  const amounts = new Float64Array(n), amountGlide = 1 - Math.exp(-10 / 50), curve = settings.amountCurve;
+  const amounts = new Float64Array(n), amountGlide = 1 - M.exp(-10 / 50), curve = settings.amountCurve;
   let amountState = curve && curve.length ? curve[0] : settings.amount;
   for (let f = 0; f < n; f++) {
     if (curve) amountState += amountGlide * (curve[Math.min(f, curve.length - 1)] - amountState);
@@ -231,7 +237,7 @@ export function corrections(track, settings, melody = [], fixes = []) {
     raw[f] = Math.min(12, Math.max(-12, (target[f] - from) * (1 - settings.humanize * Math.max(slide, attack)) * amounts[f]));
     run++;
   }
-  const follow = settings.speedMs <= 0 ? 1 : 1 - Math.exp(-10 / settings.speedMs), release = 1 - Math.exp(-10 / 20);
+  const follow = settings.speedMs <= 0 ? 1 : 1 - M.exp(-10 / settings.speedMs), release = 1 - M.exp(-10 / 20);
   const smooth = new Float64Array(n);
   let state = 0, before = false;
   for (let f = 0; f < n; f++) {
@@ -257,9 +263,10 @@ function wetSteps(track, correction) {
 }
 
 /** Moves the pitch of every channel (Float32Arrays) by the correction of its moment (PSOLA, or the spectral method) and blends it with the original where nothing is corrected. */
-export function applyCorrections(channels, rate, track, correction, method = 'spectral') {
+export function applyCorrections(channels, rate, track, correction, method, M) {
+  requireMath(M);
   if (correction.every((c) => Math.abs(c) < 1e-4)) return channels;
-  const tuned = method === 'spectral' ? spectral(channels, rate, (position) => correctionAt(correction, track.hop, position), true) : psola(channels, rate, track, correction);
+  const tuned = method === 'spectral' ? spectral(channels, rate, (position) => correctionAt(correction, track.hop, position), true, M) : psola(channels, rate, track, correction, M);
   const wet = wetSteps(track, correction);
   return channels.map((ch, c) => {
     const out = new Float32Array(ch.length);
@@ -268,11 +275,11 @@ export function applyCorrections(channels, rate, track, correction, method = 'sp
   });
 }
 
-function psola(channels, rate, track, correction) {
+function psola(channels, rate, track, correction, M) {
   const length = channels[0].length, fallback = Math.max(2, Math.floor(rate / 100));
   const step = (p) => Math.min(track.midi.length - 1, Math.max(0, Math.floor(p / Math.max(1, track.hop))));
   // the period with its fraction sets the distance of the windows; a rounded one would put the pitch beside the note
-  const exactPeriodAt = (p) => { const m = track.midi[step(p)]; return Number.isNaN(m) ? fallback : Math.max(2, rate / (440 * 2 ** ((m - 69) / 12))); };
+  const exactPeriodAt = (p) => { const m = track.midi[step(p)]; return Number.isNaN(m) ? fallback : Math.max(2, rate / (440 * M.pow(2, (m - 69) / 12))); };
   const periodAt = (p) => Math.max(2, Math.round(exactPeriodAt(p)));
   const sum = new Float64Array(length);
   for (const ch of channels) for (let i = 0; i < length; i++) sum[i] += ch[i];
@@ -300,13 +307,14 @@ function psola(channels, rate, track, correction) {
       for (let c = 0; c < channels.length; c++) y[c][o] += channels[c][src] * w;
       weight[o] += w;
     }
-    at += Math.max(1, exactPeriodAt(center) / 2 ** (correctionAt(correction, track.hop, place) / 12));
+    at += Math.max(1, exactPeriodAt(center) / M.pow(2, correctionAt(correction, track.hop, place) / 12));
   }
   return y.map((out, c) => { for (let i = 0; i < length; i++) out[i] = weight[i] > 1e-6 ? out[i] / Math.max(weight[i], 0.5) : channels[c][i]; return out; });
 }
 
 // an in-place radix-2 FFT on two arrays (the inverse one is scaled by 1/n)
-function fft(re, im, inverse) {
+// m: the maths of the block (sample-math.mjs, #2515); the platform's until the caller chooses
+function fft(re, im, inverse, m) {
   const n = re.length;
   for (let i = 1, j = 0; i < n; i++) {
     let bit = n >> 1;
@@ -315,7 +323,7 @@ function fft(re, im, inverse) {
     if (i < j) { [re[i], re[j]] = [re[j], re[i]]; [im[i], im[j]] = [im[j], im[i]]; }
   }
   for (let len = 2; len <= n; len <<= 1) {
-    const angle = 2 * Math.PI / len * (inverse ? 1 : -1), wr = Math.cos(angle), wi = Math.sin(angle);
+    const angle = 2 * Math.PI / len * (inverse ? 1 : -1), wr = m.cos(angle), wi = m.sin(angle);
     for (let i = 0; i < n; i += len) {
       let cr = 1, ci = 0;
       for (let k = 0; k < len / 2; k++) {
@@ -329,7 +337,9 @@ function fft(re, im, inverse) {
 }
 
 /** Moves the pitch of every channel by semitonesAt(sample) with the spectral method; keepFormants keeps the colour of a voice, without it the colour moves along like a tape. */
-export const bendChannels = (channels, rate, semitonesAt, keepFormants = false) => spectral(channels, rate, semitonesAt, keepFormants).map((c) => Float32Array.from(c));
+export const bendChannels = (channels, rate, semitonesAt, keepFormants, M) => spectral(channels, rate, semitonesAt, keepFormants, M).map((c) => Float32Array.from(c));
+/** bendChannels with the doubles of the method (Float64Array per channel), for a caller that rounds them as the build does (pitch-bend.mjs). */
+export const bendChannelsWide = (channels, rate, semitonesAt, keepFormants, M) => spectral(channels, rate, semitonesAt, keepFormants, M);
 
 // the spectral method: the fine structure of every frame is moved by the ratio, the spectral envelope (from the cepstrum) stays, the phases follow the true frequencies
 /**
@@ -341,11 +351,12 @@ export const wrapTurn = (delta) => delta - 2 * Math.PI * roundEven(delta / (2 * 
 /** The bin a bin moves to at a ratio, half to even as the build (an octave down puts every odd bin on a half). */
 export const binTarget = (k, ratio) => roundEven(k * ratio);
 
-function spectral(channels, rate, semitonesAt, keepFormants) {
+function spectral(channels, rate, semitonesAt, keepFormants, M) {
+  requireMath(M);
   let n = 1;
   while (n < Math.max(512, Math.floor(rate / 22))) n <<= 1;
   const hop = n / 4, half = n / 2, lifter = Math.max(8, Math.floor(rate * 12 / 10000));
-  const window = Float64Array.from({ length: n }, (_, j) => 0.5 - 0.5 * Math.cos(2 * Math.PI * j / n));
+  const window = Float64Array.from({ length: n }, (_, j) => 0.5 - 0.5 * M.cos(2 * Math.PI * j / n));
   const length = channels[0].length;
   return channels.map((x) => {
     const y = new Float64Array(length), norm = new Float64Array(length);
@@ -354,26 +365,26 @@ function spectral(channels, rate, semitonesAt, keepFormants) {
     const re = new Float64Array(n), im = new Float64Array(n), cr = new Float64Array(n), ci = new Float64Array(n);
     for (let start = -n + hop; start < length; start += hop) {
       for (let j = 0; j < n; j++) { const i = start + j; re[j] = i >= 0 && i < length ? x[i] * window[j] : 0; im[j] = 0; }
-      fft(re, im, false);
+      fft(re, im, false, M);
       cr.fill(0); ci.fill(0);
       for (let k = 0; k <= half; k++) {
-        magnitude[k] = Math.hypot(re[k], im[k]);
-        const phase = Math.atan2(im[k], re[k]);
+        magnitude[k] = M.hypot(re[k], im[k]);   // Complex.Magnitude under exact (#2515)
+        const phase = M.atan2(im[k], re[k]);   // the block's maths (#2707), as Dsp.Phase
         let delta = phase - lastPhase[k] - 2 * Math.PI * hop * k / n;
         delta = wrapTurn(delta);
         trueBin[k] = k + delta * n / (2 * Math.PI * hop);
         lastPhase[k] = phase;
-        const log = Math.log(magnitude[k] + 1e-3 / 32768);
+        const log = M.log(magnitude[k] + 1e-3 / 32768);
         cr[k] = log;
         if (k > 0 && k < half) cr[n - k] = log;
       }
       if (keepFormants) {
-        fft(cr, ci, true);
+        fft(cr, ci, true, M);
         for (let q = lifter + 1; q < n - lifter; q++) { cr[q] = 0; ci[q] = 0; }
-        fft(cr, ci, false);
+        fft(cr, ci, false, M);
       }
-      for (let k = 0; k <= half; k++) envelope[k] = keepFormants ? Math.exp(cr[k]) : 1;
-      const ratio = 2 ** (semitonesAt(start + half) / 12);
+      for (let k = 0; k <= half; k++) envelope[k] = keepFormants ? M.exp(cr[k]) : 1;
+      const ratio = M.pow(2, semitonesAt(start + half) / 12);
       outMagnitude.fill(0); outBin.fill(0);
       for (let k = 0; k <= half; k++) {
         const to = binTarget(k, ratio);
@@ -385,10 +396,10 @@ function spectral(channels, rate, semitonesAt, keepFormants) {
       for (let k = 0; k <= half; k++) {
         sumPhase[k] += 2 * Math.PI * hop * outBin[k] / n;
         const m = outMagnitude[k] * envelope[k];
-        re[k] = m * Math.cos(sumPhase[k]); im[k] = m * Math.sin(sumPhase[k]);
+        re[k] = m * M.cos(sumPhase[k]); im[k] = m * M.sin(sumPhase[k]);   // the block's maths (#2707), as Dsp.Polar
         if (k > 0 && k < half) { re[n - k] = re[k]; im[n - k] = -im[k]; }
       }
-      fft(re, im, true);
+      fft(re, im, true, M);
       for (let j = 0; j < n; j++) { const i = start + j; if (i >= 0 && i < length) { y[i] += re[j] * window[j]; norm[i] += window[j] * window[j]; } }
     }
     for (let i = 0; i < length; i++) y[i] = norm[i] > 1e-6 ? y[i] / norm[i] : x[i];
@@ -434,15 +445,16 @@ export function monoForTracking(channels) {
 export function autotuneAudio(audio, params, { tempo, beatsPerBar, melody = [], firstBar = 1 }) {
   const channels = audio.channels.map((c) => Float32Array.from(c));
   const mono = monoForTracking(channels);
-  const track = detectPitch(mono, audio.sampleRate);
+  const M = sampleMath(mathIsExact(params));
+  const track = detectPitch(mono, audio.sampleRate, M);
   const samplesPerBar = Math.floor((beatsPerBar * 60 * audio.sampleRate * 1000) / Math.round(tempo * 1000));
   const fixes = parseFixes(String(params.fixes ?? '').replace(/^"|"$/g, ''), audio.sampleRate, samplesPerBar);
   const settings = autotuneSettings(params, track);
   // the amount may follow a curve (auto, lfo, env), read at every step of the pitch track
   const amountCurve = curvePerSample(params.amount, samplesPerBar, audio.sampleRate, Number(firstBar) || 1, mono.length, 0, 100);
   if (amountCurve) settings.amountCurve = Array.from({ length: track.midi.length }, (_, s) => amountCurve[Math.min(s * track.hop, amountCurve.length - 1)] / 100);
-  const { correction } = corrections(track, settings, melody, fixes);
-  return { sampleRate: audio.sampleRate, channels: applyCorrections(channels, audio.sampleRate, track, correction, String(params.method ?? '').replace(/^"|"$/g, '') || 'spectral') };
+  const { correction } = corrections(track, settings, melody, fixes, M);
+  return { sampleRate: audio.sampleRate, channels: applyCorrections(channels, audio.sampleRate, track, correction, String(params.method ?? '').replace(/^"|"$/g, '') || 'spectral', M) };
 }
 
 /** The settings of a block from its parameters (the text values of the song). */

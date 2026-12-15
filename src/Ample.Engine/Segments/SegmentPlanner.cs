@@ -599,6 +599,7 @@ internal sealed partial class SegmentPlanner : ISegmentPlanner
             if (name == "rounding" && block.Type is "eq" or "filter" or "reverb") return Rounding.Of(block);
             // a distortion's oversample: the block's word, else its block's version (a component file's own), never the template's word
             if (name == "oversample" && block.Type == "distortion") return DistortionVersions.OversampleOf(block, AmpleVersions.Of(doc));
+            if (name == "math") return MathReading.WordOf(block, AmpleVersions.Of(doc));   // the block's word, else its version's: never the template's
             string? own = block.Parameters.FirstOrDefault(p => p.Name == name)?.Value.Trim().Trim('"');
             return own is { Length: > 0 } ? own : template?.Parameters.GetValueOrDefault(name) ?? string.Empty;
         };

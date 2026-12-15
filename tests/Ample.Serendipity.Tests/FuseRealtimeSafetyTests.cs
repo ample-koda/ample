@@ -234,7 +234,7 @@ public sealed class FuseRealtimeSafetyTests : IAsyncLifetime
         {
             BlockNode node = doc.Blocks.Single(b => b.Name == name);
             IStreamingEffect? twin = StreamingEffects.Create(
-                node.Type, FusePlan.Reader(node, session.Spec, null), Rate, 2, timing: FusePlan.TimingOf(doc, Rate), approximate: true,   // the pitch: W11
+                node.Type, FusePlan.Reader(node, session.Spec, null, Ample.Language.AmpleVersions.Of(doc)), Rate, 2, timing: FusePlan.TimingOf(doc, Rate), approximate: true,   // the pitch: W11
                 output: node.Type == "splitter" ? "left" : null);   // Z87: one channel of the splitter
             Assert.NotNull(twin);
             stages.Add((name, twin, new BlockMeter()));
@@ -278,7 +278,8 @@ public sealed class FuseRealtimeSafetyTests : IAsyncLifetime
         foreach (string name in Blocks)
         {
             BlockNode node = doc.Blocks.Single(b => b.Name == name);
-            IStreamingEffect twin = StreamingEffects.Create(node.Type, FusePlan.Reader(node, session.Spec, null), SongRate, 2, timing: timing, approximate: true)!;
+            Func<string, string> reader = FusePlan.Reader(node, session.Spec, null, Ample.Language.AmpleVersions.Of(doc));
+            IStreamingEffect twin = StreamingEffects.Create(node.Type, reader, SongRate, 2, timing: timing, approximate: true)!;
             Assert.True(twin.Exact || name == "up", $"{name} is exact at the song's rate");   // the pitch is an approximation (W11) for another reason
             stages.Add((name, twin, new BlockMeter()));
         }

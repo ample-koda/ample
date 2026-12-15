@@ -46,6 +46,9 @@ public sealed class SpecFolderTests : IDisposable
     public void The_marker_never_names_a_file_that_release_paths_marks_private_and_the_private_file_is_the_only_extra_that_is_excused()
     {
         string spec = CopyOfSpec();
+        // the spec has no private template at the moment: the test makes one, and the list says it stays out
+        File.WriteAllText(Path.Combine(spec, "templates", "test-private.json"), "{}");
+        File.AppendAllText(Path.Combine(folder, "release-paths.txt"), "\n!spec/templates/test-private.json\n");
         string text = File.ReadAllText(Path.Combine(spec, SpecMarker.FileName));
         string[] privateFiles = [.. SpecMarker.PrivateFiles(spec)];
         Assert.NotEmpty(privateFiles);

@@ -48,7 +48,7 @@
       "code": "AMP1004",
       "severity": "error",
       "title": "Unknown module",
-      "explanation": "features lists the opt-in modules: quality, credits, signing, secrets, lyrics, git-mirror.",
+      "explanation": "features lists the opt-in modules: quality, credits, signing, secrets, lyrics, git-mirror, plugins. The line may also stand in the braces of the composition line: features { plugins on }. From ample 3 an unknown switch is a warning (for now), before that an error.",
       "wrongExample": "features { qualty on }",
       "rightExample": "features { quality on }",
       "since": "1.0",
@@ -444,7 +444,7 @@
       "code": "AMP1118",
       "severity": "error",
       "title": "No AMPLE version stated",
-      "explanation": "The composition line must say which AMPLE version the song was written for (ample 3). A song without it does not build. The first quick fix writes the current version. A very old .amplet file, written before songs stated a version, was read as ample 1: write ample 1 to keep its sound, or take the second quick fix, which migrates it to the current version and keeps its sound (ample migrate does the same).",
+      "explanation": "The composition line must say which AMPLE version the song was written for (ample 3). A song without it does not build. The first quick fix is \"Migrate to ample 3 (sound stays)\" (ample migrate does the same). The second, \"Add ample 3 (sound may change)\", only writes the current version: a very old .amplet file, written before songs stated a version, was read as ample 1, so that fix can change its sound. In a component file the first fix is the migration (the changes of the steps written into the calls of the process, then ample 3); when the migration is refused the first fix writes ample 1 (sound stays). The second is always ample 3 (sound may change).",
       "wrongExample": "composition \"x\" { tempo 100  master-seed 1 }",
       "rightExample": "composition \"x\" { ample 3  tempo 100  master-seed 1 }",
       "since": "1.0",
@@ -2716,6 +2716,17 @@
       "stage": "runtime"
     },
     {
+      "code": "AMP5466",
+      "severity": "error",
+      "title": "Server AI policy file is unusable",
+      "explanation": "The ai-policy.json file of this server exists but cannot be read or has a value of the wrong type. Until it is fixed the assistants and modes it guards stay off, and the policy is not changed over the API. Fix or remove the file as the administrator of this machine.",
+      "wrongExample": "",
+      "rightExample": "",
+      "since": "1.0",
+      "retired": false,
+      "stage": "runtime"
+    },
+    {
       "code": "AMP5458",
       "severity": "error",
       "title": "Unknown or expired assistant task token",
@@ -4881,6 +4892,94 @@
       "since": "3.0",
       "retired": false,
       "stage": "static"
+    },
+    {
+      "code": "AMP1152",
+      "severity": "warning",
+      "title": "A plugin block in a song that does not switch plugins on",
+      "explanation": "A song that uses plugin blocks says so in its composition line: features { plugins on }. Without it the plugin blocks do nothing (a block with a stored take plays that take, any other block is silent), and under strict the build fails. The quick fix adds the switch. The machine has its own switch (Settings, Plugins): a song cannot turn plugins on when the machine has them off.",
+      "wrongExample": "composition \"x\" { ample 3  tempo 100  master-seed 1 }",
+      "rightExample": "composition \"x\" { ample 3  tempo 100  master-seed 1  features { plugins on } }",
+      "since": "3.0",
+      "retired": false,
+      "stage": "static"
+    },
+    {
+      "code": "AMP5003",
+      "severity": "warning",
+      "title": "Plugin support is off on this computer",
+      "explanation": "The block is a plugin block, but plugin support is switched off on this computer (Settings, Plugins). The block does nothing: a block with a stored take plays that take, any other block is silent, and a plugin effect passes its input through. Under strict the block fails instead.",
+      "wrongExample": "a block of a plugin",
+      "rightExample": "Switch plugin support on in Settings, Plugins.",
+      "since": "3.0",
+      "retired": false,
+      "stage": "runtime"
+    },
+    {
+      "code": "AMP5005",
+      "severity": "warning",
+      "title": "A ui line of a plugin block cannot be used",
+      "explanation": "A line in the ui section of a plugin block has a word that is not understood, a control kind that does not fit the values of the parameter, a min that is not below the max, or a parameter the plugin does not have (in a song ui line). The line is ignored and the control the plugin suggests is used.",
+      "wrongExample": "ui { decay dial }",
+      "rightExample": "ui { decay fader alt label \"Decay time\" min 0.5 max 5 }",
+      "since": "3.0",
+      "retired": false,
+      "stage": "static"
+    },
+    {
+      "code": "AMP5006",
+      "severity": "error",
+      "title": "Plugin file not approved on this computer",
+      "explanation": "A plugin is native code of another maker. It starts only after the person approved that exact file (its SHA-256 hash) on this computer. A new file, or a file whose hash changed since the approval, waits. A block with a stored take plays the take and says UNAPPROVED. Approve the file in the plugin window of the Studio.",
+      "wrongExample": "a plugin file that was replaced by another build",
+      "rightExample": "Approve the file in the Plugins window.",
+      "since": "3.0",
+      "retired": false,
+      "stage": "runtime"
+    },
+    {
+      "code": "AMP5007",
+      "severity": "warning",
+      "title": "A plugin block names a version but no valid hash",
+      "explanation": "A plugin block that names a version without a hash line gives a take that is not guaranteed to be reproducible: another build of the same version sounds different. A hash line must be sha256: and 64 hex digits; with another text no plugin file fits it and the block is not run.",
+      "wrongExample": "version \"1.2\"",
+      "rightExample": "version \"1.2\"  hash \"sha256:<64 hex digits>\"",
+      "since": "3.0",
+      "retired": false,
+      "stage": "static"
+    },
+    {
+      "code": "AMP5008",
+      "severity": "error",
+      "title": "The plugin file is not the one the block pins",
+      "explanation": "The hash line of a plugin block names the exact file the take was made with. The installed file has another hash, so it is not run: a stored take plays and is marked outdated, and without a stored take the block fails. Use the pinned file or change the hash line.",
+      "wrongExample": "hash \"sha256:0000...\" with another file installed",
+      "rightExample": "hash \"sha256:<hash of the installed file>\"",
+      "since": "3.0",
+      "retired": false,
+      "stage": "runtime"
+    },
+    {
+      "code": "AMP5009",
+      "severity": "error",
+      "title": "A blob of the song cannot be used",
+      "explanation": "A blob block at the end of a song holds bytes, such as the state of a plugin, as base64url (A-Z a-z 0-9 - _) in lines, with the SHA-256 of the bytes as its id. The block is refused when it has a character outside that alphabet, is not closed, has an id that is not sha256: and 64 hex characters, is in the song twice, or is bigger than the limit (4 MiB each, 16 MiB together).",
+      "wrongExample": "blob \"sha256:0000...\" { AAAA+BBB }",
+      "rightExample": "blob \"sha256:<hash of the bytes>\" { <base64url lines> }",
+      "since": "3.0",
+      "retired": false,
+      "stage": "static"
+    },
+    {
+      "code": "AMP5004",
+      "severity": "warning",
+      "title": "Plugin block in a song that does not switch plugins on",
+      "explanation": "At build time: the song has plugin blocks but no features { plugins on } in its composition line, so the blocks do nothing (see AMP1152). Under strict the block fails instead.",
+      "wrongExample": "a block of a plugin",
+      "rightExample": "Write features { plugins on } in the composition line.",
+      "since": "3.0",
+      "retired": false,
+      "stage": "runtime"
     },
     {
       "code": "AMP1128",

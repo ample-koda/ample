@@ -28,7 +28,7 @@ for f in "$PACKAGES" "$INDEX/dists/$SUITE/InRelease" "$INDEX/dists/$SUITE/Releas
   [ -s "$f" ] || die "missing in the index folder: $f"
 done
 [ -d "$WEBROOT" ] || die "no such web root: $WEBROOT"
-for tool in curl sha256sum awk mktemp; do command -v "$tool" >/dev/null 2>&1 || die "'$tool' is required."; done
+for tool in curl sha256sum awk mktemp cut; do command -v "$tool" >/dev/null 2>&1 || die "'$tool' is required."; done
 
 TMP=$(mktemp -d "$WEBROOT/.update.XXXXXX")
 trap 'rm -rf "$TMP"' EXIT
@@ -49,6 +49,10 @@ while read -r path size sha; do
   curl -fsSL --max-filesize 600000000 -o "$TMP/$path" "$URL/$name" || die "could not download $name from $URL"
   [ "$(wc -c < "$TMP/$path" | tr -d ' ')" = "$size" ] || die "$name has the wrong size."
   [ "$(sha256sum "$TMP/$path" | cut -d' ' -f1)" = "$sha" ] || die "$name does not match the SHA-256 of the index."
+  # a pool file is never replaced (#2472): the same name with other bytes leaves an installed copy without an update and breaks a download in flight
+  if [ -e "$WEBROOT/$path" ] && [ "$(sha256sum "$WEBROOT/$path" | cut -d' ' -f1)" != "$sha" ]; then
+    die "$path is already in the pool with other bytes; raise the package version instead of replacing it."
+  fi
   printf 'ok  %s\n' "$path"
 done < "$TMP/list"
 
@@ -56,6 +60,7 @@ done < "$TMP/list"
 mkdir -p "$WEBROOT/pool/main"
 ( cd "$TMP/pool" && find . -type f -name '*.deb' ) | while read -r rel; do
   dest="$WEBROOT/pool/$rel"
+  [ ! -e "$dest" ] || continue   # already there with the same bytes (checked in step 1): never rewritten
   mkdir -p "$(dirname "$dest")"
   cp "$TMP/pool/$rel" "$dest.new" && chmod 644 "$dest.new" && mv "$dest.new" "$dest"
 done

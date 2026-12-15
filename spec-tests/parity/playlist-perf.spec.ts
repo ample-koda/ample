@@ -36,6 +36,8 @@ test('playlist perf: a song of 100+ blocks and 200 bars draws within its budget,
   await clip.focus();
   await clip.press('ArrowRight');
   await expect.poll(async () => (await page.evaluate(() => (window as any).AMPLE_STATE.doc.text)) !== before).toBe(true);
+  console.log('PERF MOVE>>', Date.now() - started, 'ms');   // the number to read when the budget is moved
+  // test-pattern-ok: a budget, measured on the test VM 2026-12-15: 359, 411 and 558 ms in three runs (worst 558); 4000 ms (docs/perf-budgets.json) is 7.2x the worst
   expect(Date.now() - started).toBeLessThan(budget.playlistMoveAClip);
 });
 

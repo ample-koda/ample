@@ -35,6 +35,16 @@ export function drumFeelLegacy(params) {
 /** DrumFeel.Moves for the parameters as played (after the steps): the built-in beats follow swing and humanize unless the block says the legacy word. */
 export const drumFeelMoves = (params) => cleanWord(params?.feel).toLowerCase() !== DRUM_FEEL_LEGACY;
 
+/** The word that keeps the platform's maths of ample 1 and 2 (MathReading.Legacy). */
+export const MATH_LEGACY = 'ample-legacy-v0.2.2';
+/** The block types whose samples depend on the maths (MathReading.Types). */
+export const MATH_TYPES = new Set(['ace-music', 'ai-voice', 'ambience', 'autotune', 'bass', 'convolution', 'denoise', 'drum-voice',
+  'drums', 'gm', 'granular', 'guitar', 'import-audio', 'macro', 'mda-dx10', 'mda-epiano', 'mda-piano', 'miauw', 'midi-render', 'modal',
+  'normalize', 'orbitkick', 'physical', 'piano', 'pitch', 'rewind', 'ringmod', 'sampler', 'sequencer', 'speech', 'synth',
+  'talkbox', 'trim', 'vocoder']);
+/** MathReading.IsExact for the parameters as played (after the steps): the engine's own maths unless the block says the legacy word. */
+export const mathIsExact = (params) => cleanWord(params?.math).toLowerCase() !== MATH_LEGACY;
+
 export const TUNING_MODELS = new Set(['stifkarp', 'flute', 'saxofony', 'blowhole', 'bowed', 'plucked', 'sitar', 'mandolin', 'guitar', 'percflut']);
 
 /**
@@ -78,6 +88,9 @@ export function stepParams(type, params, { sections = false, version = CURRENT_V
   // 2 -> 3: ample 2 counted the notes of midi, gm and midi-render in bars of four quarters (ample 3: the song's meter): meter ample-legacy-v0.2.2
   // (MidiMeter.KeepLegacy; the build writes it only outside 4/4, where it is heard; in 4/4 the two read the same)
   if ((type === 'midi' || type === 'gm' || type === 'midi-render') && out.meter === undefined) out = { ...out, meter: 'ample-legacy-v0.2.2' };
+  // 2 -> 3: a block makes its samples with the engine's own maths in ample 3 (math exact); ample 2 used the platform's C library: math ample-legacy-v0.2.2
+  // (MathReading.KeepLegacy, for every type of MathReading.Types)
+  if (MATH_TYPES.has(type) && out.math === undefined) out = { ...out, math: MATH_LEGACY };
   return out;
 }
 

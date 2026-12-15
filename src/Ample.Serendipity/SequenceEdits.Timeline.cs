@@ -151,15 +151,15 @@ public static partial class SequenceEdits
     // a copy with the timeline lists replaced (the channels, patterns, clips and comments stay)
     private static SequenceFile Timeline(
         SequenceFile seq, IReadOnlyList<SeqSection>? sections = null, IReadOnlyList<SeqMarker>? markers = null, SeqLoop? loop = null, bool setLoop = false) => new()
-    {
-        Channels = seq.Channels,
-        Patterns = seq.Patterns,
-        Clips = seq.Clips,
-        Sections = sections ?? seq.Sections,
-        Markers = markers ?? seq.Markers,
-        Loop = setLoop ? loop : seq.Loop,
-        Intro = seq.Intro,
-        PlaylistNotes = seq.PlaylistNotes,
-        Footer = seq.Footer,
-    };
+        {
+            Channels = seq.Channels,
+            Patterns = seq.Patterns,
+            Clips = seq.Clips,
+            Sections = sections ?? seq.Sections,
+            Markers = markers ?? seq.Markers,
+            Loop = setLoop ? loop : seq.Loop,
+            Intro = seq.Intro,
+            PlaylistNotes = seq.PlaylistNotes,
+            Footer = seq.Footer,
+        };
 }

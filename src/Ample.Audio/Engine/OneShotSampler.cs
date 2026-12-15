@@ -34,7 +34,7 @@ internal sealed class OneShotSamplerRenderer : IBlockRenderer
     internal static bool Panned(RenderRequest r)
     {
         if (r.Block.Sections.Count == 0) return false;
-        SamplerPatch two = SynthPatchReader.ReadSampler(r.Block.Name, r.Block.Sections, r.Template.Sections, 120, (int)r.BeatsPerBar);
+        SamplerPatch two = SynthPatchReader.ReadSampler(r.Block.Name, r.Block.Sections, r.Template.Sections, SampleMath.Of(r), 120, (int)r.BeatsPerBar);
         if (two.Pan != 0 || (two.Zones?.Any(z => z.Pan != 0) ?? false) || (two.Voice?.Mods.Any(m => m.Destination == "amp.pan") ?? false)) return true;
         if (two.Sfz is not { } sfz) return false;
         string root = r.ProjectRoot ?? string.Empty;
@@ -82,7 +82,7 @@ internal sealed class OneShotSamplerRenderer : IBlockRenderer
         bool restrike = TieJoin.Restrikes(r);
         // sampler 2.0: the block has sections; without them nothing below differs from 1.x
         SamplerPatch? two = r.Block.Sections.Count > 0 ? SynthPatchReader.ReadSampler(
-            r.Block.Name, r.Block.Sections, r.Template.Sections, r.SampleRate * 60.0 * r.BeatsPerBar / r.SamplesPerBar, (int)r.BeatsPerBar) : null;
+            r.Block.Name, r.Block.Sections, r.Template.Sections, SampleMath.Of(r), r.SampleRate * 60.0 * r.BeatsPerBar / r.SamplesPerBar, (int)r.BeatsPerBar) : null;
         // only the 2.0 reads controllers (a source of its matrix, a move of an envelope)
         CcLanes? cc = two is not null && r.Inputs.TryGetValue("notes", out byte[]? controlBytes)
             ? CcLanes.Read(controlBytes, r.FirstBar, r.SamplesPerBar, r.SampleRate, (int)Math.Min(total, int.MaxValue))
@@ -193,13 +193,17 @@ internal sealed class OneShotSamplerRenderer : IBlockRenderer
                 SamplerVoiceSpec? SpecAt(long at) => voiceSpec is not null && envMoves is not null ? EnvMove.Adjust(voiceSpec, envMoves, (n, ms) => CcAtStart(at, n, ms)) : voiceSpec;
                 // a loop that is bent reads faster than the recorded pitch: it is made that much longer so it still loops when the note is let go
                 double BendOf(long at) => two is not null && (r.PanSide != 0 || voiceSpec is { Active: true } || noteCurves is not null) ? SamplerVoice.BendFactor(SpecAt(at), noteCurves) : 1;
+                // from ample 3 on a held note is costed and shaped only as far as its hit can hear it (SamplerVoice.Heard, #2443): the same samples, far fewer frames
                 short[] Shaped(long at, short[] from, long noteLength, int notePitch, int noteVelocity, bool held) => two is not null && (r.PanSide != 0 || voiceSpec is { Active: true } || noteCurves is not null)
-                    ? SamplerVoice.Shape(
-                        Reserved(from, SamplerVoice.WorstLength(from.Length, SamplerVoice.Bends(SpecAt(at), noteCurves))),
+                    ? ShapedHeard(at, r.AmpleVersion >= 3 ? SamplerVoice.Heard(from, held ? Math.Max(1, noteLength) : long.MaxValue, AmpAt(at), r.SampleRate) : from,
+                        noteLength, notePitch, noteVelocity, held)
+                    : from;
+                short[] ShapedHeard(long at, short[] heard, long noteLength, int notePitch, int noteVelocity, bool held) =>
+                    SamplerVoice.Shape(
+                        Reserved(heard, SamplerVoice.WorstLength(heard.Length, SamplerVoice.Bends(SpecAt(at), noteCurves))),
                         SpecAt(at) ?? SamplerVoiceSpec.Empty, r.SampleRate, notePitch, noteVelocity, held ? Math.Max(1, noteLength) : long.MaxValue, at,
                         r.SampleRate * 60.0 * r.BeatsPerBar / r.SamplesPerBar, (int)r.BeatsPerBar, r.PanSide, r.Probe?.Seen ?? false, Math.Clamp(two.Pan + zone.Pan, -1, 1),
-                        noteX / 100.0, noteY / 100.0, notePressure / 100.0, (noteTimbre - 50) / 50.0, noteCurves, cc)
-                    : from;
+                        noteX / 100.0, noteY / 100.0, notePressure / 100.0, (noteTimbre - 50) / 50.0, noteCurves, cc);
                 short[] Reserved(short[] part, long frames)
                 {
                     shapedFrames = SamplerVoice.Reserve(shapedFrames, frames);

@@ -166,3 +166,11 @@ test('an Arguments string made by joining text is caught, also with escaped quot
   assert.ok(!hit(id, 'info.ArgumentList.Add(input);'));
   assert.ok(rule(id).only.test('src/Ample.Server/Routes.cs'));
 });
+
+test('the file of a library asset joined onto its folder is caught, FileInMount is not (finding 127)', () => {
+  const id = 'asset-path-combined';
+  assert.ok(hit(id, 'string full = Path.Combine(m.Path, a.RelPath);'));
+  assert.ok(hit(id, 'string source = Path.Combine(mount.Path, asset.RelPath );'));
+  assert.ok(!hit(id, 'string? full = Library.FileInMount(m, a.RelPath);'));
+  assert.ok(!hit(id, 'string relative = "assets/" + asset.RelPath;'));
+});

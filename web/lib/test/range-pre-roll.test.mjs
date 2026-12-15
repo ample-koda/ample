@@ -60,7 +60,7 @@ test('sequencer lanes: a note held over the range start (the plan starts before 
 test('pitched sample set: a note and a bass bar over the range start', () => {
   for (const mode of ['piano', 'bass']) {
     const render = (firstBar, bars) => {
-      pitchedWorker({ data: { samples: [{ pitch: 60, sourceRate: rate, data: sample.slice().buffer }], notes: [{ bar: 1, beat: 3, beats: 1, pitch: 60, velocity: 96 }],
+      pitchedWorker({ data: { exact: true, samples: [{ pitch: 60, sourceRate: rate, data: sample.slice().buffer }], notes: [{ bar: 1, beat: 3, beats: 1, pitch: 60, velocity: 96 }],
         mode, gainDb: 0, sampleRate: rate, firstBar, bars, samplesPerBar } });
       return [new Float32Array(self.message.channel)];
     };

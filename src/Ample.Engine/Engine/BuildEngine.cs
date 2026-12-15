@@ -159,8 +159,14 @@ public sealed record BuildReport(IReadOnlyList<BlockResult> Blocks, string? Mast
 }
 
 /// <summary>Builds a song: orders the blocks by their connections, and for each block either finds the take of an identical plan (cache hit) or stores the plan first (the Always rule), renders and commits a take. The cache key is the plan id, which includes the source of the block, the takes of its inputs, its seeds, the renderer and its settings, so changing one block re-renders it and what depends on it, and nothing else.</summary>
-public sealed class BuildEngine(Takebank bank, SpecData spec, Guid projectId, string projectRoot, string? ampleRoot, Takebank? readOnlyCache)
+public sealed partial class BuildEngine(Takebank bank, SpecData spec, Guid projectId, string projectRoot, string? ampleRoot, Takebank? readOnlyCache)
 {
+    /// <summary>Tells why a block does nothing in this song and on this computer; the reason stays null when it may run.</summary>
+    /// <param name="blockType">The block type.</param>
+    /// <param name="doc">The song.</param>
+    /// <param name="reason">The reason.</param>
+    static partial void PluginsOff(string blockType, AmpleDocument doc, ref string? reason);
+
     /// <summary>Gets whether an error of this engine may name folders of this machine (AMP5350): the CLI and the Studio set it; Lite and a server others reach do not.</summary>
     public bool ShowProjectPaths { get; init; }
 
@@ -239,7 +245,7 @@ public sealed class BuildEngine(Takebank bank, SpecData spec, Guid projectId, st
             long? samples;
             try
             {
-                samples = planner.PlannedSamples(block, template, FullRate);
+                samples = planner.PlannedSamples(block, template, FullRate, AmpleVersions.Of(doc.Project));
             }
             catch (AmpleException)
             {
@@ -788,6 +794,9 @@ public sealed class BuildEngine(Takebank bank, SpecData spec, Guid projectId, st
         block = BlockTiming.Local(block);
         TemplateSpec template = spec.Templates[block.Type];
         if (block.Flags.Contains("disabled")) return new BlockResult(block.Name, "disabled", null, "AMP5254: this block is disabled.");
+        string? pluginsOff = null;
+        PluginsOff(block.Type, doc, ref pluginsOff);
+        if (pluginsOff is not null) return new BlockResult(block.Name, doc.Project?.Strict == true ? "failed" : "disabled", null, pluginsOff);
         if (!renderers.TryGetValue(block.Type, out IBlockRenderer? renderer) || (template.Dynamic && !renderers.ContainsKey(block.Type)))
         {
             string needs = template.Plugin is { Length: > 0 } plugin ? $" They need the plugin '{plugin}', which is not installed or did not start." : string.Empty;
@@ -798,6 +807,7 @@ public sealed class BuildEngine(Takebank bank, SpecData spec, Guid projectId, st
         Dictionary<string, string>? engineSettings = null;
         if (renderer is IBlockRouter router)
         {
+            RouterContext.ProjectRoot.Value = projectRoot;
             string routerPrefix = (renderer is IConfigurableRenderer routed ? routed.SettingsKey : string.Empty) + ".";
             try
             {

@@ -383,7 +383,7 @@ public static partial class StreamingEffects
             {
                 Complex[] piece = new Complex[2 * size];
                 for (int i = 0; i < size && (k * size) + i < length; i++) piece[i] = ir[(k * size) + i];
-                Dsp.Fft(piece, false);
+                Dsp.Fft(piece, false, impulse.Maths);
                 pieces[k] = piece;
             }
 
@@ -473,7 +473,7 @@ public static partial class StreamingEffects
                     before[i] = v;
                 }
 
-                Dsp.Fft(work, false);
+                Dsp.Fft(work, false, impulse.Maths);
                 Complex[][] line = spectra[ch];
                 Array.Copy(work, line[newest], work.Length);
                 Array.Clear(sum);
@@ -483,7 +483,7 @@ public static partial class StreamingEffects
                     for (int i = 0; i < sum.Length; i++) sum[i] += x[i] * h[i];
                 }
 
-                Dsp.Fft(sum, true);
+                Dsp.Fft(sum, true, impulse.Maths);
                 double[] kept = wet[ch];
                 for (int i = 0; i < fill; i++)
                 {

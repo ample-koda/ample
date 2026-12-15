@@ -24,7 +24,7 @@ public class FliteShapingEndToEndTests(ITestOutputHelper output)
         "Wait... what? Oh, I see!",
     ];
 
-    private static SpeechRequest Request(string text) => new(text, Rate, 1, FliteSpeechEngine.DefaultPitchHz) { Engine = "flite" };
+    private static SpeechRequest Request(string text) => new(text, Rate, 1, FliteSpeechEngine.DefaultPitchHz) { Maths = Ample.Speech.SpeechMath.Legacy, Engine = "flite" };
 
     private static FliteRender Exact(string text) => new FliteDefaultPipeline().Run(text, FliteSpeechEngine.SettingsOf(Request(text)), CancellationToken.None);
 

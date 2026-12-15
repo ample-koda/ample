@@ -44,7 +44,7 @@ public sealed class PronunciationDictionaryTests
     [Fact]
     public void A_word_with_an_inline_comment_speaks_through_the_default_engine()
     {
-        SpeechResult result = HumanicoSpeechEngine.Render(new("hiv", Seed: 1));
+        SpeechResult result = HumanicoSpeechEngine.Render(new("hiv", Seed: 1) { Maths = Ample.Speech.SpeechMath.Legacy });
 
         Assert.Contains(result.Samples, sample => sample != 0);
     }

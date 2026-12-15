@@ -437,8 +437,8 @@ public sealed record FusePlan(
     /// <param name="draft">The dragged value, or null.</param>
     /// <returns>The reader.</returns>
     /// <param name="songVersion">The version of the song (AmpleVersions.Of(doc)).</param>
-    public static Func<string, string> Reader(BlockNode node, SpecData spec, (string Block, string Name, string Value)? draft, int songVersion = AmpleVersions.Current) =>
-        FuseParameters.Of(node, spec, draft is { } d && d.Block == node.Name ? (d.Name, d.Value) : null, songVersion);
+    public static Func<string, string> Reader(BlockNode node, SpecData spec, (string Block, string Name, string Value)? draft, int songVersion) =>
+        FuseParameters.Of(node, spec, songVersion, draft is { } d && d.Block == node.Name ? (d.Name, d.Value) : null);
 
     private static bool SoundInput(SpecData spec, string type, string input) =>
         spec.Templates.TryGetValue(type, out TemplateSpec? t) && t.Inputs.Any(i => i.Name == input && i.Type == "audio");

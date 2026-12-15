@@ -1,7 +1,7 @@
 // Twin of src/Ample.Audio/Engine/ModalRenderer.cs: the modal block (Elements by Emilie Gillet, MIT) played by notes. The module runs at 32 kHz in
 // blocks of 16 samples; the shared windowed-sinc resampler (mutable-resampler.mjs) takes it to the take's rate. Float32 steps as the C# code, so
 // the same bits.
-import { f, StmRandom, softLimit } from './macro-stmlib.mjs';
+import { f, StmRandom, softLimitHalf } from './macro-stmlib.mjs';
 import { Part, MODAL, STRING, STRINGS, OMINOUS, SAMPLE_RATE, BLOCK_SIZE } from './modal-voice.mjs';
 import { toInt } from './modal-exciter.mjs';
 import { resample, HALF_WIDTH } from './mutable-resampler.mjs';
@@ -215,18 +215,15 @@ export class ModalModule {
     const fm = this.fm;
     if (fm) this.modulation = f(this.modulation + f(0.5 * f(f(this.fmAmount * (start < fm.length ? fm[start] : 0)) - this.modulation)));
     const { part, main, aux } = this;
-    part.process(this.gates, this.pitches, this.strengths, this.retriggers, this.asleep, clamp(this.modulation, -60, 60), this.active,
-      this.blowIn, this.strikeIn, main, aux);
+    part.modulation = clamp(this.modulation, -60, 60);
+    part.run(this.gates, this.pitches, this.strengths, this.retriggers, this.asleep, this.active, this.blowIn, this.strikeIn, main, aux);
     for (let v = 0; v < this.voices; v++) {
       if (this.gates[v] || this.asleep[v]) continue;
       this.quiet[v] = part.isQuiet(v) ? this.quiet[v] + 1 : 0;
       if (this.quiet[v] >= SLEEP_BLOCKS) this.asleep[v] = true;
     }
     const count = Math.min(BLOCK_SIZE, this.length - start);
-    for (let i = 0; i < count; i++) {
-      left[i] = softLimit(f(aux[i] * 0.5));
-      right[i] = softLimit(f(main[i] * 0.5));
-    }
+    softLimitHalf(aux, left, count); softLimitHalf(main, right, count);   // softLimit(f(x * 0.5)) over the block (#2744)
     this.position = start + BLOCK_SIZE;
     return count;
   }

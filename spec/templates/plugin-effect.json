@@ -1,0 +1,146 @@
+{
+  "id": "plugin-effect",
+  "title": "Plugin effect",
+  "category": "Effects",
+  "class": "stable",
+  "version": "1.0",
+  "dynamic": false,
+  "pulse": {
+    "realtimeClass": [
+      "not-yet"
+    ],
+    "note": "uncertain: plugin host"
+  },
+  "plugin": null,
+  "description": "Runs the sound of its input through an effect plugin (a CLAP, VST3 or legacy 2.x file found in the scan folders of this computer, or a plugin of the Standard). It works in the native Studio only: the web version, a server and the command line play a stored take of the block and say so when there is none. A song names the plugin and the version it needs, never a program.",
+  "inputs": [
+    {
+      "name": "audio",
+      "internalName": "in",
+      "type": "audio",
+      "required": true,
+      "pulse": {
+        "role": "audio",
+        "range": "same",
+        "optional": false
+      }
+    },
+    {
+      "name": "key",
+      "type": "audio",
+      "required": false,
+      "pulse": {
+        "role": "key",
+        "range": "same",
+        "optional": true
+      }
+    }
+  ],
+  "outputs": [
+    {
+      "name": "audio",
+      "type": "audio"
+    },
+    {
+      "name": "out2",
+      "type": "audio",
+      "title": "Output 2",
+      "description": "An extra output bus of the plugin, when it has one."
+    },
+    {
+      "name": "out3",
+      "type": "audio",
+      "title": "Output 3",
+      "description": "An extra output bus of the plugin, when it has one."
+    },
+    {
+      "name": "out4",
+      "type": "audio",
+      "title": "Output 4",
+      "description": "An extra output bus of the plugin, when it has one."
+    },
+    {
+      "name": "out5",
+      "type": "audio",
+      "title": "Output 5",
+      "description": "An extra output bus of the plugin, when it has one."
+    }
+  ],
+  "sections": [
+    {
+      "kind": "settings",
+      "label": "none"
+    },
+    {
+      "kind": "ui",
+      "label": "none"
+    }
+  ],
+  "sectionsSince": "1.0",
+  "parameters": [
+    {
+      "name": "plugin",
+      "type": "text",
+      "default": "",
+      "kind": "text",
+      "doc": "The id of the installed plugin, for example eu.miauw.cat."
+    },
+    {
+      "name": "version",
+      "type": "text",
+      "default": "",
+      "kind": "text",
+      "doc": "The version needed: empty (the newest), 1, 1.2, 1.2.3 or >=1.2."
+    },
+    {
+      "name": "hash",
+      "type": "text",
+      "default": "",
+      "kind": "text",
+      "doc": "The exact plugin file the take was made with: sha256:<64 hex>. A file with another hash is not run (the stored take plays, marked outdated). Without it the take is not guaranteed reproducible."
+    },
+    {
+      "name": "preset",
+      "type": "text",
+      "default": "",
+      "kind": "text",
+      "doc": "A preset of the plugin, by name."
+    },
+    {
+      "name": "settings",
+      "prose": true,
+      "type": "text",
+      "default": "",
+      "kind": "text",
+      "doc": "Values of the plugin's own parameters as name=value pairs, for example meow=0.9 chorus=0.2. They win over the preset."
+    },
+    {
+      "name": "state",
+      "type": "text",
+      "default": "",
+      "kind": "text",
+      "doc": "The state of the plugin that its own window made: sha256: and the 64 hex characters of a file plugin-state/<hex>.bin in the project. It comes before settings and lines."
+    },
+    {
+      "name": "tail",
+      "type": "text",
+      "default": "0",
+      "kind": "text",
+      "doc": "Seconds the plugin is rendered on after the last bar of the block, to see whether sound is cut off (0 to 60)."
+    },
+    {
+      "name": "gain",
+      "type": "text",
+      "default": "0 dB",
+      "kind": "text",
+      "doc": "Output gain in decibels."
+    }
+  ],
+  "example": "composition \"space\" { ample 2  tempo 100  master-seed 1 }\n\nmidi-clip chords at 1 for 1 {\n  notes 1:0:4:60:90 1:0:4:64:90 1:0:4:67:90\n}\n\nsynth pad {\n  from chords.notes -> notes\n}\n\nplugin-effect space {\n  plugin \"clap.example.reverb\"\n  from pad.audio -> audio\n}\n",
+  "status": "experimental",
+  "since": "1.0",
+  "needs": [
+    "The native AMPLE Studio and the named plugin installed on this computer."
+  ],
+  "soundSource": false
+}

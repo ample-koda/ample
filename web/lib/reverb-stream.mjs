@@ -21,7 +21,7 @@ const inputPcm = (input) => Math.round(clamp(input * (input < 0 ? 32768 : 32767)
 /** One channel of the room. channel 1 (the right) has slightly longer lines. */
 export class ReverbStream {
   constructor(sampleRate, channel = 0) {
-    this.rate = sampleRate; this.spread = channel === 1 ? SPREAD : 0;
+    this.rate = sampleRate; this.spread = channel === 1 ? SPREAD : 0; this.in = 0; this.out = 0;
     this.low = cutoffCoefficient(160, sampleRate); this.state = 0; this.unit = 65536;
     // the rings are allocated for the largest room, so size can change while it runs (the line is just read shorter or longer)
     this.combs = COMBS.map(() => ({ ring: null, length: 1, at: 0, store: 0 }));
@@ -106,8 +106,11 @@ export class ReverbStream {
   }
 
   /** One sample in (-1..1), one sample out. */
-  process(input) {
-    const pcm = inputPcm(input);
+  process(input) { this.in = input; this.run(); return this.out; }
+
+  /** process() with the sample in this.in and the result in this.out: the worklet's per-sample call passes and returns no number, so none is boxed (#2744). */
+  run() {
+    const pcm = inputPcm(this.in);
     const raised = pcm * this.unit;
     this.state += Math.floor(this.low * (raised - this.state) / 32768);
     const feed = Math.floor((raised - this.state) * this.gain / 32768);
@@ -127,6 +130,6 @@ export class ReverbStream {
     }
     if (this.unit > 1) wet = Math.floor((wet + this.unit / 2) / this.unit);
     const sample = clamp(pcm + Math.trunc(wet * this.mix / 100), -32768, 32767);
-    return sample < 0 ? sample / 32768 : sample / 32767;
+    this.out = sample < 0 ? sample / 32768 : sample / 32767;
   }
 }

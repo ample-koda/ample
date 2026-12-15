@@ -1,9 +1,9 @@
 // Twin of src/Ample.Audio/Mutable/Elements/ElementsVoice.cs and ElementsPart.cs (Elements by Emilie Gillet, MIT): one voice (envelope, exciters,
 // tube, diffuser, resonator or strings) and the part (voices, mixdown, pre-clipping, panic meter, reverb). Float32 steps as the C# code.
-import { f, DcBlocker, softLimit, semitonesToRatio } from './macro-stmlib.mjs';
+import { f, DcBlocker, softLimitBlock, STM, semitonesToRatioCore } from './macro-stmlib.mjs';
 import { exp } from './deterministic-math.mjs';
 import * as T from './modal-tables.mjs';
-import { Envelope, Exciter, Tube, RISING, FALLING, GATE, FLOW, GRANULAR, SAMPLE_PLAYER, PARTICLES, toInt } from './modal-exciter.mjs';
+import { Envelope, Exciter, Tube, RISING, FALLING, GATE, FLOW, GRANULAR, SAMPLE_PLAYER, PARTICLES, NOISE } from './modal-exciter.mjs';
 import { Resonator, KarplusString } from './modal-resonator.mjs';
 import { Diffuser, Reverb } from './modal-fx.mjs';
 import { OminousVoice } from './modal-ominous.mjs';
@@ -37,6 +37,7 @@ export class Voice {
     this.dcBlocker = new DcBlocker();
     this.bowBuffer = new Float32Array(BLOCK_SIZE); this.bowStrength = new Float32Array(BLOCK_SIZE);
     this.blowBuffer = new Float32Array(BLOCK_SIZE); this.strikeBuffer = new Float32Array(BLOCK_SIZE);
+    this.inputs = new Float64Array(2);   // [frequency, strength] of the block: numbers into a call that is not inlined go in boxes (#2744)
   }
   init() {
     this.speak = 0;
@@ -63,22 +64,33 @@ export class Voice {
     return flags;
   }
   process(patch, frequency, strengthIn, gateIn, retrigger, blowIn, strikeIn, raw, center, sides) {
+    this.inputs[0] = frequency; this.inputs[1] = strengthIn;
+    this.run(patch, gateIn, retrigger, blowIn, strikeIn, raw, center, sides);
+  }
+  // process with the frequency and the strength in this.inputs; setAdsr, setMeta and the envelope's return written so no number goes into or out of a
+  // call (#2744), the same float steps
+  run(patch, gateIn, retrigger, blowIn, strikeIn, raw, center, sides) {
+    const frequency = this.inputs[0];
+    let strengthIn = this.inputs[1];
     const size = raw.length;
     const flags = this.gateFlags(gateIn, retrigger);
     if (flags & RISING) this.speak = 1;
     let envelopeGain = 1;
     const shape = patch.exciterEnvelopeShape;
+    const envelope = this.envelope, time = envelope.time;
+    envelope.setAdsr(0, 0, 0, 0);   // the segments and shapes of an ADSR; its times and sustain written below
     if (shape < f(0.4)) {
       const a = f(f(shape * f(0.75)) + f(0.15)), dr = f(a * f(1.8));
-      this.envelope.setAdsr(a, dr, 0, dr);
+      time[0] = a; time[1] = dr; envelope.level[2] = 0; time[2] = dr;
       envelopeGain = f(5 - f(shape * 10));
     } else if (shape < f(0.6)) {
-      this.envelope.setAdsr(f(0.45), f(0.81), f(f(shape - f(0.4)) * 5), f(0.81));
+      time[0] = f(0.45); time[1] = f(0.81); envelope.level[2] = f(f(shape - f(0.4)) * 5); time[2] = f(0.81);
     } else {
       const a = f(f(f(1 - shape) * f(0.75)) + f(0.15)), dr = f(a * f(1.8));
-      this.envelope.setAdsr(a, dr, 1, dr);
+      time[0] = a; time[1] = dr; envelope.level[2] = 1; time[2] = dr;
     }
-    const newEnvelopeValue = f(this.envelope.process(flags) * envelopeGain);
+    envelope.step(flags);
+    const newEnvelopeValue = f(envelope.value * envelopeGain);
     const envelopeIncrement = f(f(newEnvelopeValue - this.envelopeValue) / size);
     const brightnessFactor = f(f(0.4) + f(f(0.6) * patch.resonatorBrightness));
     this.bow.timbre = f(patch.exciterBowTimbre * brightnessFactor);
@@ -86,7 +98,12 @@ export class Voice {
     this.blow.timbre = patch.exciterBlowTimbre;
     this.blow.signature = patch.exciterSignature;
     const strikeMeta = patch.exciterStrikeMeta;
-    this.strike.setMeta(strikeMeta <= f(0.4) ? f(strikeMeta * f(0.625)) : f(f(strikeMeta * 1.25) - 0.25), SAMPLE_PLAYER, PARTICLES);
+    {   // strike.setMeta(meta, SAMPLE_PLAYER, PARTICLES)
+      const meta = f((strikeMeta <= f(0.4) ? f(strikeMeta * f(0.625)) : f(f(strikeMeta * 1.25) - 0.25)) * (PARTICLES - SAMPLE_PLAYER + 1));
+      const integral = meta !== meta ? 0 : meta >= 2147483647 ? 2147483647 : meta <= -2147483648 ? -2147483648 : Math.trunc(meta);
+      this.strike.parameter = f(meta - integral);
+      this.strike.model = Math.min(SAMPLE_PLAYER + integral, NOISE);
+    }
     this.strike.timbre = patch.exciterStrikeTimbre;
     this.strike.signature = patch.exciterSignature;
     const bowOut = fit(this.bowBuffer, size), bowStrength = fit(this.bowStrength, size);
@@ -96,7 +113,9 @@ export class Voice {
     const tubeLevel = blowLevel > 1 ? f(f(blowLevel - 1) * 2) : 0;
     blowLevel = blowLevel < 1 ? f(blowLevel * f(0.4)) : f(0.4);
     this.blow.process(flags, blowOut);
-    this.tube.process(frequency, newEnvelopeValue, patch.resonatorDamping, tubeLevel, blowOut, f(tubeLevel * 0.5));
+    const tube = this.tube.inputs;
+    tube[0] = frequency; tube[1] = newEnvelopeValue; tube[2] = patch.resonatorDamping; tube[3] = tubeLevel; tube[4] = f(tubeLevel * 0.5);
+    this.tube.run(blowOut);
     for (let i = 0; i < size; i++) blowOut[i] = f(f(blowOut[i] * blowLevel) + blowIn[i]);
     this.diffuser.process(blowOut);
     this.strike.process(flags, strikeOut);
@@ -112,8 +131,13 @@ export class Voice {
       this.envelopeValue = f(this.envelopeValue + envelopeIncrement);
       let inputSample = 0;
       let e = this.envelopeValue;
-      const strengthLut = this.strength, strengthIntegral = toInt(strengthLut), strengthFractional = f(strengthLut - strengthIntegral);
-      const accent = f(T.accentGainCoarse[strengthIntegral] * T.accentGainFine[toInt(f(256 * strengthFractional))]);
+      // toInt written out (a number into a call that is not inlined is a box, #2744)
+      const strengthLut = this.strength;
+      const strengthIntegral = strengthLut !== strengthLut ? 0 : strengthLut >= 2147483647 ? 2147483647
+        : strengthLut <= -2147483648 ? -2147483648 : Math.trunc(strengthLut);
+      const strengthFractional = f(strengthLut - strengthIntegral), fine = f(256 * strengthFractional);
+      const fineIndex = fine !== fine ? 0 : fine >= 2147483647 ? 2147483647 : fine <= -2147483648 ? -2147483648 : Math.trunc(fine);
+      const accent = f(T.accentGainCoarse[strengthIntegral] * T.accentGainFine[fineIndex]);
       bowStrength[i] = f(e * patch.exciterBowLevel);
       strikeOut[i] = f(strikeOut[i] * accent);
       e = f(e * accent);
@@ -145,18 +169,17 @@ export class Voice {
       for (let i = 0; i < size; i++) raw[i] = f(raw[i] * normalization);
       const chord = f(patch.resonatorGeometry * 10);
       const hysteresis = chord > this.chordIndex ? f(-0.1) : f(0.1);
-      const index = Math.min(10, Math.max(0, toInt(f(f(chord + hysteresis) + 0.5))));
+      const nearest = f(f(chord + hysteresis) + 0.5);   // toInt(nearest) written out
+      const index = Math.min(10, Math.max(0, nearest !== nearest ? 0 : nearest >= 2147483647 ? 2147483647 : nearest <= -2147483648 ? -2147483648 : Math.trunc(nearest)));
       this.chordIndex = index;
       center.fill(0); sides.fill(0);
       for (let i = 0; i < notes; i++) {
         const s = this.strings[i];
-        s.frequency = f(frequency * semitonesToRatio(CHORDS[index][i]));
+        STM[0] = CHORDS[index][i]; semitonesToRatioCore();   // semitonesToRatio and setDispersion written so no number is boxed (#2744)
+        s.frequency = f(frequency * STM[0]);
         s.brightness = patch.resonatorBrightness; s.position = patch.resonatorPosition; s.damping = damping;
-        if (notes === 1) s.setDispersion(patch.resonatorGeometry);
-        else {
-          const b = patch.resonatorBrightness;
-          s.setDispersion(b < 0.5 ? 0 : f(f(b - 0.5) * f(-0.4)));
-        }
+        const b = patch.resonatorBrightness, v = notes === 1 ? patch.resonatorGeometry : (b < 0.5 ? 0 : f(f(b - 0.5) * f(-0.4)));
+        s.dispersion = v < f(0.24) ? f(f(v - f(0.24)) * f(4.166)) : (v > f(0.26) ? f(f(v - f(0.26)) * f(1.35135)) : 0);
         s.process(raw, center, sides);
       }
       for (let i = 0; i < size; i++) {
@@ -170,10 +193,14 @@ export class Voice {
 }
 
 /** The midi pitch as a frequency in cycles per sample at 32 kHz (ElementsPart.Frequency). */
-export function frequencyOf(midiPitch) {
-  let pitch = toInt(f(f(midiPitch + 48) * 256));
+export function frequencyOf(midiPitch) { STM[0] = midiPitch; frequencyCore(); return STM[0]; }
+
+/** frequencyOf(STM[0]), into STM[0]. */
+function frequencyCore() {
+  const x = f(f(STM[0] + 48) * 256);
+  let pitch = (x !== x ? 0 : x >= 2147483647 ? 2147483647 : x <= -2147483648 ? -2147483648 : Math.trunc(x));
   pitch = Math.min(65535, Math.max(0, pitch));
-  return f(T.midiToFHigh[pitch >> 8] * T.midiToFLow[pitch & 0xff]);
+  STM[0] = f(T.midiToFHigh[pitch >> 8] * T.midiToFLow[pitch & 0xff]);
 }
 
 export class Part {
@@ -219,6 +246,12 @@ export class Part {
   }
   isQuiet(voice) { return this.voicePeak[voice] < f(1e-6); }
   process(gates, notes, strengths, retriggers, asleep, modulation, activeVoice, blowIn, strikeIn, main, aux) {
+    this.modulation = modulation;
+    this.run(gates, notes, strengths, retriggers, asleep, activeVoice, blowIn, strikeIn, main, aux);
+  }
+  // process with the modulation in this.modulation (a number into a call that is not inlined goes in a box, #2744)
+  run(gates, notes, strengths, retriggers, asleep, activeVoice, blowIn, strikeIn, main, aux) {
+    const modulation = this.modulation;
     const size = main.length;
     if (this.panic) {
       for (const v of this.voices) v.resetResonator();
@@ -243,8 +276,16 @@ export class Part {
       if (asleep[v]) continue;
       const blow = v === activeVoice ? blowIn : silence, strike = v === activeVoice ? strikeIn : silence;
       const midiPitch = f(notes[v] + modulation);
-      if (this.easterEgg) this.ominous[v].process(p, midiPitch, strengths[v], gates[v], retriggers[v], blow, strike, raw, center, sides);
-      else this.voices[v].process(p, frequencyOf(midiPitch), strengths[v], gates[v], retriggers[v], blow, strike, raw, center, sides);
+      if (this.easterEgg) {
+        const o = this.ominous[v];
+        o.inputs[0] = midiPitch; o.inputs[1] = strengths[v];
+        o.run(p, gates[v], retriggers[v], blow, strike, raw, center, sides);
+      } else {
+        const voice = this.voices[v];
+        STM[0] = midiPitch; frequencyCore();   // frequencyOf(midiPitch), with no number into or out of a call (#2744)
+        voice.inputs[0] = STM[0]; voice.inputs[1] = strengths[v];
+        voice.run(p, gates[v], retriggers[v], blow, strike, raw, center, sides);
+      }
       let peak = this.voicePeak[v];
       for (let j = 0; j < size; j++) {
         const side = f(sides[j] * spread), r = f(center[j] - side), l = f(center[j] + side);
@@ -254,7 +295,7 @@ export class Part {
       }
       this.voicePeak[v] = peak;
     }
-    for (let i = 0; i < size && !this.easterEgg; i++) { main[i] = softLimit(main[i]); aux[i] = softLimit(aux[i]); }
+    if (!this.easterEgg) { softLimitBlock(main, size); softLimitBlock(aux, size); }
     let level = this.resonatorLevel;
     for (let i = 0; i < size; i++) {
       const error = f(f(main[i] * main[i]) - level);

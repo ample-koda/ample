@@ -942,7 +942,13 @@ public static partial class Queries
 
     private static string ComponentSummary(AmpleDocument doc, SpecData spec, ComponentDefinition d)
     {
-        SealCheck seal = ComponentHashing.Check(d, ComponentHashing.DependenciesOf(d, doc.Spec ?? spec, () => doc.HelperTable.ClosureHashes(string.Join('\n', d.ProcessBody)), [.. doc.Components, .. doc.ImportedComponents]));
+        SealCheck seal = ComponentHashing.Check(
+            d,
+            () => ComponentHashing.DependenciesOf(
+                d,
+                doc.Spec ?? spec,
+                () => doc.HelperTable.ClosureHashes(string.Join('\n', d.ProcessBody)),
+                [.. doc.Components, .. doc.ImportedComponents]));
         List<string> parts = [$"`component {d.DeclaredName} version {d.Version}`"];
         if (d.Doc is { Summary.Length: > 0 } summary) parts.Add(summary.Summary);
         if (d.Inputs.Count > 0) parts.Add("**Inputs**\n" + string.Join('\n', d.Inputs.Select(i => $"- `{i.Name}: {i.Type}`" + (i.Optional ? " (optional" + (i.Fallback is null ? ")" : $", fallback `{i.Fallback}`)") : string.Empty))));

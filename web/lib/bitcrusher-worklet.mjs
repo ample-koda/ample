@@ -1,9 +1,12 @@
 // The AudioWorklet of the live bitcrusher: the same core as the offline render (bitcrusher-core.mjs), a block of 128 samples at a time. @ample:bitcrusher
 import { BitcrusherCore } from './bitcrusher-core.mjs';
+import { ChannelList } from './worklet-channels.mjs';
 
 class BitcrusherProcessor extends AudioWorkletProcessor {
   constructor(options) {
     super();
+    // the channel lists of process() are made once: a block makes no garbage (#2744)
+    this.ins = new ChannelList(); this.outs = new ChannelList(); this.in1 = [null]; this.out1 = [null];
     this.core = new BitcrusherCore(2);
     this.core.configure(options.processorOptions?.params || {});
     this.port.onmessage = ({ data }) => this.core.configure(data.params || {});
@@ -13,8 +16,12 @@ class BitcrusherProcessor extends AudioWorkletProcessor {
     const out = outputs[0], input = inputs[0];
     if (!input.length) { for (const channel of out) channel.fill(0); return true; }
     const n = out[0].length;
-    if (input.length === 1 && out.length > 1) { this.core.process([input[0]], [out[0]], 0, n); out[1].set(out[0]); return true; }
-    this.core.process(input.slice(0, out.length), out.slice(0, input.length), 0, n);
+    if (input.length === 1 && out.length > 1) {
+      this.in1[0] = input[0]; this.out1[0] = out[0];
+      this.core.process(this.in1, this.out1, 0, n); out[1].set(out[0]); return true;
+    }
+    const count = Math.min(input.length, out.length);   // input.slice(0, out.length) and out.slice(0, input.length), as before
+    this.core.process(this.ins.of(input, count), this.outs.of(out, count), 0, n);
     return true;
   }
 }

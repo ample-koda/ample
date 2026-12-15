@@ -55,6 +55,7 @@ public sealed class LineDiffTests
         string newText = string.Join("\n", Enumerable.Range(0, 5000).Select(i => "new " + i));
         System.Diagnostics.Stopwatch clock = System.Diagnostics.Stopwatch.StartNew();
         List<DiffLine> diff = LineDiff.Compute(oldText, newText);
+        // test-pattern-ok: a liveness bound: the diff of two 5,000-line texts has a work cap; 5 s only shows the cap held
         Assert.True(clock.ElapsedMilliseconds < 5000, $"took {clock.ElapsedMilliseconds} ms");
         Assert.Equal(oldText, Rebuild(diff, old: true));
         Assert.Equal(newText, Rebuild(diff, old: false));

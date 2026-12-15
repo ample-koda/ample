@@ -3,12 +3,13 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { shapeSamplerVoice, samplerVoiceOf } from '../voice-sampler.mjs';
+import { EXACT } from '../sample-math.mjs';   // the engine's maths, as the C# twins play
 
 const HALF_AS_LEVEL = -6.020599913279624 / 48;   // amp.level spans 48 dB
 const HARD = { type: 'hard', driveDb: 12, bias: 0, mix: 100, after: true, bits: 16, downsample: 1, steps: 256, quality: 'draft' };
 const slot = (source, destination, amount) => ({ source, destination, amount, curve: 'linear', via: '', smoothMs: 0, table: null, stepCc: 0 });
 const spec = (mod, shaper) => ({ filters: [], envelopes: new Array(8).fill(null), lfos: new Array(8).fill(null), mods: [mod], shaper });
-const shape = (s) => shapeSamplerVoice(new Int16Array(4000).fill(32767), s, 8000, 60, 100, Number.MAX_SAFE_INTEGER, 0, 120, 4, 0, false, 0);
+const shape = (s) => shapeSamplerVoice(new Int16Array(4000).fill(32767), s, 8000, 60, 100, Number.MAX_SAFE_INTEGER, 0, 120, 4, 0, false, 0, {}, null, EXACT);
 
 test('the shaper runs before amp.level', () => {
   const out = shape(spec(slot('constant', 'amp.level', HALF_AS_LEVEL), HARD));

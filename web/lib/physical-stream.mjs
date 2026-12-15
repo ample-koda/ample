@@ -71,7 +71,8 @@ export class PhysicalLive {
         taken = true;
       }
       if (taken) p.takeLive();
-      const v = p.next();
+      p.run();
+      const v = p.out;
       left[i] = v;
       if (right !== left) right[i] = v;
     }

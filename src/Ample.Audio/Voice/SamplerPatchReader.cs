@@ -147,7 +147,8 @@ public static partial class SynthPatchReader
         r.Text("file").Trim('"') is { Length: > 0 } file ? new SamplerReleaseSample(file, r.Num("gain"), ReadPercent(r, "velocity")) : null;
 
     // the filters, envelopes, LFOs and matrix of a sampler: written as in the synth, with the destinations the sampler has
-    private static Ample.Audio.Engine.SamplerVoiceSpec? ReadSamplerVoice(string block, IReadOnlyList<SectionNode> sections, IReadOnlyList<SectionSpec> specs)
+    private static Ample.Audio.Engine.SamplerVoiceSpec? ReadSamplerVoice(string block, IReadOnlyList<SectionNode> sections, IReadOnlyList<SectionSpec> specs,
+        Ample.Audio.Engine.SampleMath math)
     {
         List<FilterDef> filters = [];
         List<SectionNode> filterNodes = [.. sections.Where(s => s.Kind == "filter").OrderBy(s => Index(block, s, 2, "filter"))];
@@ -161,7 +162,8 @@ public static partial class SynthPatchReader
             int env = r.Written("env") ? (int)r.Num("env") : Math.Min(8, i + 1);
             filters.Add(new FilterDef(new FilterSpec(
                 type, model, int.Parse(r.Choice("slope"), CultureInfo.InvariantCulture), r.Num("cutoff"), r.Num("resonance"), r.Num("drive"), r.Num("gain"),
-                r.Num("key-tracking"), r.Num("velocity"), r.Num("env-amount"), r.Num("vowel"), r.Choice("env-law")), env));
+                r.Num("key-tracking"), r.Num("velocity"), r.Num("env-amount"), r.Num("vowel"), r.Choice("env-law"))
+            { Maths = math }, env));
         }
 
         EnvDef?[] envs = new EnvDef?[8];
@@ -215,8 +217,10 @@ public static partial class SynthPatchReader
     /// <param name="specs">What the template says about them.</param>
     /// <param name="bpm">The tempo, for a length in note values or bars.</param>
     /// <param name="beatsPerBar">The beats of a bar.</param>
+    /// <param name="math">The maths of the block (#2515): the block's own (SampleMath.Of); there is no default (#2707).</param>
     /// <returns>The settings.</returns>
-    public static SamplerPatch ReadSampler(string block, IReadOnlyList<SectionNode> sections, IReadOnlyList<SectionSpec> specs, double bpm = 120, int beatsPerBar = 4)
+    public static SamplerPatch ReadSampler(string block, IReadOnlyList<SectionNode> sections, IReadOnlyList<SectionSpec> specs, Ample.Audio.Engine.SampleMath math, double bpm = 120,
+        int beatsPerBar = 4)
     {
         ArgumentNullException.ThrowIfNull(sections);
         ArgumentNullException.ThrowIfNull(specs);
@@ -248,7 +252,7 @@ public static partial class SynthPatchReader
         }
 
         return new SamplerPatch(start, end, play.Flag("reverse"), amp, fit, play.Choice("stretch"), choke.Flag("self"), choke.Num("fade"), looped,
-            ReadPercent(tracking, "pitch"), velocity.Num("pitch"), velocity.Num("start"), ReadSamplerVoice(block, sections, specs),
+            ReadPercent(tracking, "pitch"), velocity.Num("pitch"), velocity.Num("start"), ReadSamplerVoice(block, sections, specs, math),
             ReadSlices(For(block, specs, "slices", One(sections, "slices"))), ReadReleaseSample(For(block, specs, "release-sample", One(sections, "release-sample"))),
             ReadZones(block, sections, specs), For(block, specs, "sfz", One(sections, "sfz")).Text("file").Trim('"') is { Length: > 0 } sfz ? sfz : null, ReadPercent(a, "pan"),
             (int)Math.Round(tracking.Num("tune")), tracking.Choice("formant") == "keep", Group(choke, "group"), Group(choke, "cuts"));

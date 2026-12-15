@@ -29,6 +29,9 @@ public sealed record FilterSpec(
     double Vowel = 0,
     string EnvelopeLaw = "octaves")
 {
+    /// <summary>Gets the maths of the block the filter belongs to (#2515): the nectar Fast LP away from 44.1 kHz reads its angle with it.</summary>
+    public Ample.Audio.Engine.SampleMath Maths { get; init; }
+
     /// <summary>The types.</summary>
     public static readonly IReadOnlyList<string> Types = ["lowpass", "highpass", "bandpass", "notch", "peak", "allpass", "lowshelf", "highshelf", "comb+", "comb-", "formant"];
 
@@ -298,8 +301,9 @@ public sealed class Filters
     /// <param name="fc">The cutoff in Hz.</param>
     /// <param name="res">The resonance, 0..1.</param>
     /// <param name="sampleRate">The sample rate.</param>
+    /// <param name="math">The maths of the block (#2515): the block's own (SampleMath.Of); there is no default (#2707).</param>
     /// <returns>g, a1 and a2.</returns>
-    public static (double G, double A1, double A2) NectarFastCoefficients(double fc, double res, int sampleRate)
+    public static (double G, double A1, double A2) NectarFastCoefficients(double fc, double res, int sampleRate, Ample.Audio.Engine.SampleMath math)
     {
         double g0 = NectarFastCoefficient(fc, NectarFastReferenceRate), m = NectarFastMomentum(res);
         double a1 = 1 - g0 + m;
@@ -308,7 +312,7 @@ public sealed class Filters
         if (disc < 0)
         {
             // a complex pair of radius sqrt(m): r^k (cos k theta +- i sin k theta)
-            double rk = EngineMath.Exp(0.5 * k * EngineMath.Log(m)), theta = Math.Atan2(Math.Sqrt(-disc) / 2, a1 / 2);
+            double rk = EngineMath.Exp(0.5 * k * EngineMath.Log(m)), theta = math.Atan2(System.Math.Sqrt(-disc) / 2, a1 / 2);
             sum = 2 * rk * EngineMath.Cos(k * theta);
             product = rk * rk;
         }
@@ -330,7 +334,7 @@ public sealed class Filters
         {
             fastFc = fc;
             fastRes = res;
-            fastCoefficients = NectarFastCoefficients(fc, res, sampleRate);
+            fastCoefficients = NectarFastCoefficients(fc, res, sampleRate, spec.Maths);
         }
 
         (double g, double a1, double a2) = fastCoefficients;

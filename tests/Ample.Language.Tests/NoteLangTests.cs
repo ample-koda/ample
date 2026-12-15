@@ -109,6 +109,51 @@ public sealed class NoteLangTests
         Assert.Equal(16, stopped.Notes!.Split(' ').Length);   // 4 notes, doubled 3 times: 4 -> 8 -> 16 -> 32? the guard stops after 3 rounds
     }
 
+    private static (string Expr, string[] Decls) DeepRecursion(int nesting, int depth)
+    {
+        string sum = "rec(n, k + 1)";
+        for (int i = 0; i < nesting; i++) sum = $"(1 + {sum})";
+        string decl = $"helper rec(Notes n, Int k) -> Int {{\n  if (k > {depth - 1}) {{ return 0 }}\n  return {sum}\n}}";
+        return ($"{Theme} |> transpose(rec({Theme}, 0) % 12)", [decl]);
+    }
+
+    [Theory]
+    [InlineData(10, 251)]
+    [InlineData(20, 128)]
+    public void Nested_recursion_inside_the_depth_limit_still_evaluates(int nesting, int depth)
+    {
+        (string expr, string[] decls) = DeepRecursion(nesting, depth);
+        PipeResult r = Run(expr, decls, limits: new LangLimits(StackDepth: 256));
+        Assert.Empty(r.Errors);
+        Assert.Equal(Plain($"{Theme} |> transpose({(nesting * depth) % 12})"), r.Notes);
+    }
+
+    [Fact]
+    public void The_worst_legal_song_evaluates_on_a_thread_with_a_small_stack()
+    {
+        // the deepest nesting the parser accepts inside a helper (29 nested parentheses, which count twice towards its maximum of 64),
+        // in helpers that recurse as deep as limits.stack-depth allows (255 calls). A Windows thread (1 MB) or a thread-pool thread is far
+        // smaller than that needs, so the result must not depend on the calling thread
+        (string expr, string[] decls) = DeepRecursion(29, 255);
+        PipeResult? r = null;
+        Thread t = new(() => r = Run(expr, decls, limits: new LangLimits(StackDepth: 256)), maxStackSize: 256 * 1024);
+        t.Start();
+        t.Join();
+        Assert.Empty(r!.Errors);
+        Assert.Equal(Plain($"{Theme} |> transpose({(29 * 255) % 12})"), r.Notes);
+    }
+
+    [Fact]
+    public void Running_out_of_real_stack_is_a_stack_depth_error_not_a_crash()
+    {
+        // the evaluation thread is big enough for every legal song, so the guard is only reached here by making that thread small:
+        // 20 nested parentheses at 251 helper calls need far more than 256 KB of native stack; without the guard the thread overflows and the process aborts
+        (string expr, string[] decls) = DeepRecursion(20, 251);
+        using IDisposable small = NotePipeline.EvaluationStack.UseBytesForTests(256 * 1024);
+        PipeResult r = Run(expr, decls, limits: new LangLimits(StackDepth: 256));
+        Assert.Contains(r.Errors, e => e.Id == "stack-depth");
+    }
+
     [Fact]
     public void Recursion_is_guarded_by_the_stack_depth_and_loops_by_their_limits_and_the_fuel()
     {

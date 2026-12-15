@@ -93,7 +93,7 @@ public sealed class LinkIntoPrivateTests : IAsyncLifetime, IDisposable
             await Refused(get, HttpStatusCode.BadRequest, "AMP5202");
         }
 
-        using (HttpResponseMessage put = await http.PutAsJsonAsync("/api/wc", new { path = "notes/wc-new.json", text = "draft" }))
+        using (HttpResponseMessage put = await http.PutAsJsonAsync("/api/wc", new { path = "notes/wc-new.json", text = "draft", baseVersion = 0 }))
         {
             await Refused(put, HttpStatusCode.BadRequest, "AMP5202");
         }

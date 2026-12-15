@@ -4,6 +4,7 @@ import assert from 'node:assert/strict';
 import { joinTiedNotes, tiesRestrike } from '../note-frames.mjs';
 import { renderPianoNotes } from '../piano-core.mjs';
 import { stepParams } from '../ample-steps.mjs';
+import { EXACT } from '../sample-math.mjs';
 
 const samplesPerBar = 16000;
 const pieces = (beat, tie = true) => [
@@ -18,9 +19,9 @@ for (const beat of [2, 0.0133]) {
     assert.equal(joined.length, 1);
     assert.ok(Math.abs(joined[0].beats - (6 - beat)) < 1e-9);
     assert.equal(joinTiedNotes(pieces(beat, false), samplesPerBar).length, 2);
-    const whole = renderPianoNotes([{ bar: 1, beat, beats: 6 - beat, pitch: 60, velocity: 100 }], 8000, 1, 3, samplesPerBar);
-    assert.equal(firstDiff(renderPianoNotes(joined, 8000, 1, 3, samplesPerBar), whole), -1);
-    assert.notEqual(firstDiff(renderPianoNotes(pieces(beat), 8000, 1, 3, samplesPerBar), whole), -1);
+    const whole = renderPianoNotes([{ bar: 1, beat, beats: 6 - beat, pitch: 60, velocity: 100 }], 8000, 1, 3, samplesPerBar, EXACT);
+    assert.equal(firstDiff(renderPianoNotes(joined, 8000, 1, 3, samplesPerBar, EXACT), whole), -1);
+    assert.notEqual(firstDiff(renderPianoNotes(pieces(beat), 8000, 1, 3, samplesPerBar, EXACT), whole), -1);
   });
 }
 

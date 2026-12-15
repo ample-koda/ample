@@ -18,6 +18,9 @@ public static class MasterTail
     /// <summary>The level under which the sound counts as quiet, in dBFS (RMS).</summary>
     public const double QuietDb = -90;
 
+    // 10^(QuietDb / 20), written out as the platform maths of 0.2.2 gave it on x64, so every machine cuts at the same sample (#2515)
+    internal const double QuietGain = 3.1622776601683795E-05;
+
     /// <summary>Gets whether a master block asks for its tail: <c>tail on</c> or no <c>tail</c> (a block read as ample 1 has <c>tail off</c> written by <see cref="AmpleVersions.ForBuild"/>), and no slice (a slice says where the sound ends).</summary>
     /// <param name="master">The master block.</param>
     /// <returns>True when the song runs on.</returns>
@@ -47,7 +50,7 @@ public static class MasterTail
         long cap = Math.Min(length, songEnd + (long)Math.Round(CapSeconds * sampleRate));
         if (songEnd >= cap) return Math.Min(songEnd, length);
         int window = Math.Max(1, (int)Math.Round(QuietSeconds * sampleRate));
-        double full = 32768.0 * Math.Pow(10, QuietDb / 20);
+        double full = 32768.0 * QuietGain;
         double limit = full * full * window;   // a sum of squares under this over the window: the RMS is under QuietDb
         double[] sums = new double[channels.Count];
         for (long p = songEnd; p < cap; p++)

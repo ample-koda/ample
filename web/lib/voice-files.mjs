@@ -2,6 +2,7 @@
 // (a map of the path in the project to the bytes of the WAV), see previewSynth2. Table of cases: spec-tests/synth-files/cases.json. @ample:voice-files
 import { wavetableFromSamples } from './voice-oscillators.mjs';
 import { AmpleError } from './voice-synth-patch.mjs';
+import { requireMath } from './sample-math.mjs';
 
 export const MAX_FILE_BYTES = 64 * 1024 * 1024;
 
@@ -55,15 +56,17 @@ export function decodeSynthSampleFile(bytes, name = 'the file', block = 'the blo
   return { frames: out, rate: rate > 2147483647 ? 0 : rate };
 }
 
-/** The tables (by name), the oscillator samples and the operator samples (by index) of the files of a patch, ready for renderSynth. */
-export function loadedSynthFiles(files, bytes, block = 'the block') {
+/** The tables (by name), the oscillator samples and the operator samples (by index) of the files of a patch, ready for renderSynth; the tables made in M (#2515). */
+export function loadedSynthFiles(files, bytes, block, M) {
+  requireMath(M);
+  block ??= 'the block';
   const get = (name) => {
     const b = bytes?.[name];
     if (!b) throw new AmpleError(`${block}: the file ${name} was not found in the project`);
     return decodeSynthSampleFile(b, name, block);
   };
   const tables = {}, samples = {}, operatorSamples = {};
-  for (const name of [...Object.values(files.tables ?? {}), ...Object.values(files.operatorTables ?? {})]) tables[name] ??= wavetableFromSamples(get(name).frames);
+  for (const name of [...Object.values(files.tables ?? {}), ...Object.values(files.operatorTables ?? {})]) tables[name] ??= wavetableFromSamples(get(name).frames, M);
   for (const [i, name] of Object.entries(files.samples ?? {})) samples[i] = get(name);
   for (const [i, name] of Object.entries(files.operatorSamples ?? {})) operatorSamples[i] = get(name);
   return { tables, samples, operatorSamples };

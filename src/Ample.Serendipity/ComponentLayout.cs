@@ -21,14 +21,29 @@ public static class ComponentLayout
 {
     private static readonly Dictionary<string, (double Min, double Max, double Step)> TypeRanges = new(StringComparer.Ordinal)
     {
-        ["Percent"] = (0, 100, 1), ["Probability"] = (0, 100, 1), ["Gain"] = (-60, 12, 0.5), ["Frequency"] = (20, 20000, 1), ["Velocity"] = (1, 127, 1),
-        ["Octave"] = (-4, 4, 1), ["Int"] = (0, 100, 1), ["Float"] = (0, 100, 0.1), ["Number"] = (0, 100, 0.1),
+        ["Percent"] = (0, 100, 1),
+        ["Probability"] = (0, 100, 1),
+        ["Gain"] = (-60, 12, 0.5),
+        ["Frequency"] = (20, 20000, 1),
+        ["Velocity"] = (1, 127, 1),
+        ["Octave"] = (-4, 4, 1),
+        ["Int"] = (0, 100, 1),
+        ["Float"] = (0, 100, 0.1),
+        ["Number"] = (0, 100, 0.1),
     };
 
     private static readonly Dictionary<string, (byte R, byte G, byte B)> Tints = new(StringComparer.Ordinal)
     {
-        ["accent"] = (0x00, 0x7A, 0xCC), ["green"] = (0x4E, 0xC9, 0x7A), ["yellow"] = (0xE5, 0xC0, 0x7B), ["orange"] = (0xF5, 0x9E, 0x4A), ["red"] = (0xF4, 0x87, 0x71),
-        ["pink"] = (0xF0, 0x6E, 0xC8), ["purple"] = (0xB1, 0x80, 0xF0), ["blue"] = (0x5F, 0xB3, 0xFF), ["teal"] = (0x4F, 0xD1, 0xC5), ["gray"] = (0x9D, 0x9D, 0x9D),
+        ["accent"] = (0x00, 0x7A, 0xCC),
+        ["green"] = (0x4E, 0xC9, 0x7A),
+        ["yellow"] = (0xE5, 0xC0, 0x7B),
+        ["orange"] = (0xF5, 0x9E, 0x4A),
+        ["red"] = (0xF4, 0x87, 0x71),
+        ["pink"] = (0xF0, 0x6E, 0xC8),
+        ["purple"] = (0xB1, 0x80, 0xF0),
+        ["blue"] = (0x5F, 0xB3, 0xFF),
+        ["teal"] = (0x4F, 0xD1, 0xC5),
+        ["gray"] = (0x9D, 0x9D, 0x9D),
     };
 
     /// <summary>The component a block is an instance of (the version it asked for, else the one the spec shows), or null for a block of the catalogue.</summary>
@@ -147,58 +162,59 @@ public static class ComponentLayout
             switch (n.Kind)
             {
                 case "knob":
-                {
-                    var r = RangeOf(p);
-                    Knob knob = new(label, NumberOf(value, r.Min), r.Min, r.Max, control.Unit ?? string.Empty, r.Decimals, r.Log);
-                    double size = n.Size switch { "s" => 52, "l" => 80, _ => 64 };
-                    knob.Width = size;
-                    knob.Height = size + 16;
-                    knob.Previewed += v => audition?.Invoke(p.Name, NumberText(v, control.Unit));   // F5: heard while it turns when the block runs live
-                    knob.Committed += v => commit([(p.Name, NumberText(v, control.Unit))]);
-                    return knob;
-                }
+                    {
+                        var r = RangeOf(p);
+                        Knob knob = new(label, NumberOf(value, r.Min), r.Min, r.Max, control.Unit ?? string.Empty, r.Decimals, r.Log);
+                        double size = n.Size switch { "s" => 52, "l" => 80, _ => 64 };
+                        knob.Width = size;
+                        knob.Height = size + 16;
+                        knob.Previewed += v => audition?.Invoke(p.Name, NumberText(v, control.Unit));   // F5: heard while it turns when the block runs live
+                        knob.Committed += v => commit([(p.Name, NumberText(v, control.Unit))]);
+                        return knob;
+                    }
 
                 case "slider":
-                {
-                    var r = RangeOf(p);
-                    return Labelled(label, SettledSlider(label, NumberOf(value, r.Min), r.Min, r.Max, r.Step, r.Decimals, control.Unit, v => commit([(p.Name, NumberText(v, control.Unit))]),
-                        v => audition?.Invoke(p.Name, NumberText(v, control.Unit))));
-                }
+                    {
+                        var r = RangeOf(p);
+                        return Labelled(label, SettledSlider(label, NumberOf(value, r.Min), r.Min, r.Max, r.Step, r.Decimals, control.Unit, v => commit([(p.Name, NumberText(v, control.Unit))]),
+                            v => audition?.Invoke(p.Name, NumberText(v, control.Unit))));
+                    }
 
                 case "toggle":
-                {
-                    bool on = value.Trim() == "true";
-                    ToggleButton toggle = new() { IsChecked = on, Content = on ? "On" : "Off", MinWidth = 44, Margin = new Thickness(0, 0, 6, 0), Padding = new Thickness(6, 1, 6, 1) };
-                    AutomationProperties.SetName(toggle, label);
-                    toggle.Click += (_, _) => commit([(p.Name, toggle.IsChecked == true ? "true" : "false")]);
-                    StackPanel line = new() { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 3, 8, 3) };
-                    line.Children.Add(toggle);
-                    line.Children.Add(Caption(label));
-                    return line;
-                }
+                    {
+                        bool on = value.Trim() == "true";
+                        ToggleButton toggle = new() { IsChecked = on, Content = on ? "On" : "Off", MinWidth = 44, Margin = new Thickness(0, 0, 6, 0), Padding = new Thickness(6, 1, 6, 1) };
+                        AutomationProperties.SetName(toggle, label);
+                        toggle.Click += (_, _) => commit([(p.Name, toggle.IsChecked == true ? "true" : "false")]);
+                        StackPanel line = new() { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 3, 8, 3) };
+                        line.Children.Add(toggle);
+                        line.Children.Add(Caption(label));
+                        return line;
+                    }
 
                 case "choice":
-                {
-                    bool quoted = p.Type.TrimEnd('?') == "String";
-                    IReadOnlyList<string> options = control.Kind == "toggle" ? ["false", "true"] : control.Options;
-                    string current = value.Trim().Trim('"');
-                    ComboBox choice = new() { ItemsSource = options, SelectedItem = options.Contains(current) ? current : null, MinWidth = 90 };
-                    AutomationProperties.SetName(choice, label);
-                    choice.SelectionChanged += (_, _) =>
                     {
-                        if (choice.SelectedItem is string chosen && chosen != current) commit([(p.Name, quoted ? "\"" + chosen + "\"" : chosen)]);
-                    };
-                    return Labelled(label, choice);
-                }
+                        bool quoted = p.Type.TrimEnd('?') == "String";
+                        IReadOnlyList<string> options = control.Kind == "toggle" ? ["false", "true"] : control.Options;
+                        string current = value.Trim().Trim('"');
+                        ComboBox choice = new() { ItemsSource = options, SelectedItem = options.Contains(current) ? current : null, MinWidth = 90 };
+                        AutomationProperties.SetName(choice, label);
+                        choice.SelectionChanged += (_, _) =>
+                        {
+                            if (choice.SelectedItem is string chosen && chosen != current) commit([(p.Name, quoted ? "\"" + chosen + "\"" : chosen)]);
+                        };
+                        return Labelled(label, choice);
+                    }
 
                 case "jam":
                     return control.Kind == "notes" ? jam?.Invoke(p.Name) : null;
 
                 case "xy":
-                {
-                    if (n.Second is null || !properties.TryGetValue(n.Second, out ComponentProperty? q)) return null;
-                    return Labelled(n.Label ?? $"{p.Name} / {q.Name}", XyPad(p, q, ValueOf(p), ValueOf(q), commit, auditionMany ?? (all => all.All(v => audition?.Invoke(v.Name, v.Value) == true))));
-                }
+                    {
+                        if (n.Second is null || !properties.TryGetValue(n.Second, out ComponentProperty? q)) return null;
+                        return Labelled(n.Label ?? $"{p.Name} / {q.Name}", XyPad(p, q, ValueOf(p), ValueOf(q), commit,
+                            auditionMany ?? (all => all.All(v => audition?.Invoke(v.Name, v.Value) == true))));
+                    }
 
                 case "readout":
                     return Labelled(label, new TextBlock { Text = value.Trim().Trim('"'), Foreground = EffectPlot.Paint(0xF1, 0xF1, 0xF1) });
@@ -234,7 +250,11 @@ public static class ComponentLayout
 
     private static TextBlock Caption(string text) => new()
     {
-        Text = text, Foreground = EffectPlot.Paint(0x9D, 0x9D, 0x9D), FontSize = 11, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 0, 2),
+        Text = text,
+        Foreground = EffectPlot.Paint(0x9D, 0x9D, 0x9D),
+        FontSize = 11,
+        VerticalAlignment = VerticalAlignment.Center,
+        Margin = new Thickness(0, 0, 0, 2),
     };
 
     // F5: the meter of a layout: a bar that follows the level of the block in the live chain (twenty times a second while it is shown), empty while it does not run live
@@ -243,8 +263,13 @@ public static class ComponentLayout
         Border fill = new() { Width = 0, HorizontalAlignment = HorizontalAlignment.Left, Background = EffectPlot.Paint(0x4E, 0xC9, 0xB0) };
         Border bar = new()
         {
-            Width = 120, Height = 10, Background = EffectPlot.Paint(0x2D, 0x2D, 0x30), BorderBrush = EffectPlot.Paint(0x3F, 0x3F, 0x46), BorderThickness = new Thickness(1),
-            ToolTip = $"The level of {property ?? "the block"}: it moves while the block runs live (Live, or Listen live)", Child = fill,
+            Width = 120,
+            Height = 10,
+            Background = EffectPlot.Paint(0x2D, 0x2D, 0x30),
+            BorderBrush = EffectPlot.Paint(0x3F, 0x3F, 0x46),
+            BorderThickness = new Thickness(1),
+            ToolTip = $"The level of {property ?? "the block"}: it moves while the block runs live (Live, or Listen live)",
+            Child = fill,
         };
         AutomationProperties.SetName(bar, "Meter " + (property ?? "level"));
         if (level is null) return bar;
@@ -277,7 +302,11 @@ public static class ComponentLayout
         foreach (UIElement child in children) inside.Children.Add(child);
         Border box = new()
         {
-            Child = inside, BorderBrush = EffectPlot.Paint(0x3F, 0x3F, 0x46), BorderThickness = new Thickness(1), CornerRadius = new CornerRadius(3), Padding = new Thickness(6, 3, 6, 4),
+            Child = inside,
+            BorderBrush = EffectPlot.Paint(0x3F, 0x3F, 0x46),
+            BorderThickness = new Thickness(1),
+            CornerRadius = new CornerRadius(3),
+            Padding = new Thickness(6, 3, 6, 4),
             Margin = new Thickness(0, 3, 0, 3),
         };
         AutomationProperties.SetName(box, title);
@@ -352,7 +381,8 @@ public static class ComponentLayout
             Pen grid = new(EffectPlot.Paint(0x3F, 0x3F, 0x46), 1);
             dc.DrawLine(grid, new Point(80, 4), new Point(80, 106));
             dc.DrawLine(grid, new Point(4, 55), new Point(156, 55));
-        }) { MaxWidth = 200 };
+        })
+        { MaxWidth = 200 };
         Point Place() => new(6 + (EffectMath.Normalize(x, rx.Min, rx.Max, rx.Log) * 148), 104 - (EffectMath.Normalize(y, ry.Min, ry.Max, ry.Log) * 98));
         void Done()
         {
@@ -394,7 +424,8 @@ public static class ComponentLayout
         EffectPlot plot = new(label + " curve", 240, 120, (dc, _) =>
         {
             dc.DrawGeometry(null, new Pen(EffectPlot.Paint(0x5F, 0xB3, 0xFF), 2), EffectPlot.Line(points.Select(p => new Point(6 + (p.X * 228), 114 - (p.Y * 108)))));
-        }) { MaxWidth = 300 };
+        })
+        { MaxWidth = 300 };
         for (int i = 0; i < points.Count; i++)
         {
             int index = i;

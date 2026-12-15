@@ -3,8 +3,8 @@
 // the low cut and the gain, and each sample is the take's 16-bit value / 32768. Fed the notes of a take it gives the samples of renderModal + toInt16
 // bit for bit; live notes (noteOn/noteOff) join at the next module block; knobs of the same model, voices, legato and serial reach the sounding voices.
 // @ample:modal
-import { ModalModule, moduleLength, lowCutStage, LOW_CUT_Q, roundClip16 } from './modal-core.mjs';
-import { tableOf, sampleAt, lastTap } from './mutable-resampler.mjs';
+import { ModalModule, moduleLength, lowCutStage, LOW_CUT_Q } from './modal-core.mjs';
+import { tableOf, lastTap, HALF_WIDTH, PHASES } from './mutable-resampler.mjs';
 import { BLOCK_SIZE } from './modal-voice.mjs';
 
 const RING = 128, MASK = RING - 1;
@@ -31,6 +31,7 @@ export class ModalStream {
     this.right = new Float32Array(RING);
     this.blockL = new Float32Array(BLOCK_SIZE);
     this.blockR = new Float32Array(BLOCK_SIZE);
+    this.io = new Float64Array(2);
     this.apply(knobs, gain, true);
   }
 
@@ -61,23 +62,39 @@ export class ModalStream {
   /** Lets go of every live note. */
   allOff() { for (let p = 0; p < 128; p++) if (this.module.playing.includes(-2 - p)) this.module.liveNote(p, 0); }
 
-  // one stage of the low cut for one sample (highPass of modal-core.mjs)
-  stage(s, channel, x) {
-    const [b0, b1, a1, a2] = this.stages[s], st = this.filter, o = (s * 2 + channel) * 4;
-    const y = b0 * x + b1 * st[o] + b0 * st[o + 1] - a1 * st[o + 2] - a2 * st[o + 3];
+  // one stage of the low cut on io[channel] (highPass of modal-core.mjs); in place, so no number goes into or out of a call (#2744)
+  stage(s, channel) {
+    const k = this.stages[s], st = this.filter, o = (s * 2 + channel) * 4, io = this.io, x = io[channel];
+    const y = k[0] * x + k[1] * st[o] + k[0] * st[o + 1] - k[2] * st[o + 2] - k[3] * st[o + 3];
     st[o + 1] = st[o]; st[o] = x; st[o + 3] = st[o + 2]; st[o + 2] = y;
-    return Math.fround(y);
+    io[channel] = Math.fround(y);
   }
 
-  read(ring, n) {
-    if (!this.table) return n < this.moduleLength ? ring[n & MASK] : 0;
-    return sampleAt(this.table, ring, MASK, this.moduleLength, n, 32000, this.rate);
+  // io[0] and io[1]: sample n of the left and right rings at the output rate (sampleAt of mutable-resampler.mjs written out for both, the same taps
+  // and sums in the same order; a number given back from a call is a box, #2744)
+  read(n) {
+    const io = this.io, left = this.left, right = this.right;
+    if (!this.table) { const inside = n < this.moduleLength; io[0] = inside ? left[n & MASK] : 0; io[1] = inside ? right[n & MASK] : 0; return; }
+    const t = this.table, rate = this.rate, length = this.moduleLength, taps = 2 * HALF_WIDTH, position = n * 32000;
+    const index = Math.floor(position / rate);
+    const fraction = ((position % rate) / rate) * PHASES;
+    const phase = Math.trunc(fraction), between = fraction - phase;
+    const a = phase * taps, b = Math.min(phase + 1, PHASES) * taps;
+    let l = 0, r = 0;
+    for (let i = 0; i < taps; i++) {
+      const at = index - HALF_WIDTH + 1 + i;
+      if (at < 0 || at >= length) continue;
+      const w = t[a + i] + ((t[b + i] - t[a + i]) * between);
+      l += left[at & MASK] * w;
+      r += right[at & MASK] * w;
+    }
+    io[0] = Math.fround(l); io[1] = Math.fround(r);
   }
 
   /** The next `frames` samples into `outL` and `outR` (-1..1, each the take's 16-bit value / 32768). */
-  render(outL, outR, frames) {
+  render(outL, outR, frames, at = 0) {   // at: the first index of outL and outR written (the worklet's place in its block, no subarray, #2744)
     const m = this.module;
-    for (let f = 0; f < frames; f++, this.position++) {
+    for (let f = at; f < at + frames; f++, this.position++) {
       const n = this.position;
       if (n >= this.length) { outL[f] = 0; outR[f] = 0; continue; }
       const last = this.table ? lastTap(n, 32000, this.rate) : n;
@@ -88,10 +105,15 @@ export class ModalStream {
           this.right[(start + i) & MASK] = this.blockR[i];
         }
       }
-      let l = this.read(this.left, n), r = this.read(this.right, n);
-      for (let s = 0; s < this.stages.length; s++) { l = this.stage(s, 0, l); r = this.stage(s, 1, r); }
-      outL[f] = roundClip16(l * this.gain) / 32768;
-      outR[f] = roundClip16(r * this.gain) / 32768;
+      this.read(n);
+      for (let s = 0; s < this.stages.length; s++) { this.stage(s, 0); this.stage(s, 1); }
+      // roundClip16 of modal-core.mjs written out for both
+      const io = this.io, xl = io[0] * this.gain, xr = io[1] * this.gain;
+      let rl = Math.trunc(xl), rr = Math.trunc(xr);
+      if (Math.abs(xl - rl) >= 0.5) rl += Math.sign(xl);
+      if (Math.abs(xr - rr) >= 0.5) rr += Math.sign(xr);
+      outL[f] = Math.max(-32768, Math.min(32767, rl)) / 32768;
+      outR[f] = Math.max(-32768, Math.min(32767, rr)) / 32768;
     }
   }
 }

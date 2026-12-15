@@ -1,10 +1,11 @@
 import { unitNumber } from './unit-values.mjs';
 import { curvePerSample } from './curve-reader.mjs';
 import { barBeats } from './meter.mjs';
+import { mathOf } from './sample-math.mjs';
 
 /** timing { tempo, firstBar } places curves on grain, density and scatter (curves step 8: read at the start of each grain). */
 export function processGranularBuffer(inputChannels, rate, params, seed, signal, timing = {}) {
-  const length = inputChannels[0].length;
+  const length = inputChannels[0].length, m = mathOf(params);   // the block's maths (#2515)
   let grain = Math.max(64, Math.trunc(clamp(value(params.grain, 120, 'ms'), 10, 1000) * rate / 1000));
   const density = clamp(value(params.density, 40), 1, 400);
   let scatter = clamp(value(params.scatter, 60), 0, 100) / 100;
@@ -26,12 +27,12 @@ export function processGranularBuffer(inputChannels, rate, params, seed, signal,
       if (scatterCurve) scatter = scatterCurve[at] / 100;
       scale = 1 / Math.sqrt(Math.max(1, grain / spacing));
     }
-    const centre = at + ((next() - .5) * 2 * scatter * length), speed = pitch === 0 ? 1 : 2 ** (((next() * 2) - 1) * pitch / 12);
+    const centre = at + ((next() - .5) * 2 * scatter * length), speed = pitch === 0 ? 1 : m.pow(2, ((next() * 2) - 1) * pitch / 12);
     const from = clamp(centre - (grain * speed / 2), 0, length - 1 - (grain * speed));
     for (let i = 0; i < grain && at + i < length; i++) {
       const position = from + (i * speed), first = Math.trunc(position);
       if (first < 0 || first + 1 >= length) continue;
-      const fraction = position - first, window = .5 - (.5 * Math.cos(2 * Math.PI * i / grain));
+      const fraction = position - first, window = .5 - (.5 * m.cos(2 * Math.PI * i / grain));
       for (let channel = 0; channel < inputChannels.length; channel++) {
         const input = inputChannels[channel], sample = inputPcm(input[first]) + ((inputPcm(input[first + 1]) - inputPcm(input[first])) * fraction);
         outputs[channel][at + i] += sample * window * scale;

@@ -742,7 +742,7 @@ public sealed partial class PlaylistView : FrameworkElement
                         string mark = string.Create(CultureInfo.InvariantCulture, $"{shownState.State}: {level:0.##}");
                         dc.DrawText(Text(mark, SmallFace, 10, level > 0 ? TextBrush : Muted, dpi, 160), new Point(HeaderWidth + 4, top + 2));
                     }
-   // a line the preview leaves out
+                    // a line the preview leaves out
                     break;
                 case RowKind.Sub when row.Line is { } line && row.Block is { } block:
                     DrawSubBar(dc, row, line, block, w, dpi);
@@ -1679,7 +1679,8 @@ public sealed partial class PlaylistView : FrameworkElement
             (muted.Contains(key) ? "Unmute (preview)" : "Mute (preview)", Keys("pl-mute"), true, () => ToggleMute(line.Id)),
             (soloed.Contains(key) ? "Take the solo away (preview)" : "Solo (preview)", Keys("pl-solo"), true, () => ToggleSolo(line.Id)),
             ("Hear the preview", Keys("pl-hear"), true, () => PreviewRequested?.Invoke(MutedLines, SoloedLines)),
-            ("Play this line on its own", string.Empty, line.TakeBlock is not null, () => { if (line.TakeBlock is { } b) ClipPlayRequested?.Invoke(b); }),
+            ("Play this line on its own", string.Empty, line.TakeBlock is not null, () => { if (line.TakeBlock is { } b) ClipPlayRequested?.Invoke(b); }
+        ),
             ("Show in the source editor", string.Empty, line.NameBlock.Length > 0, () => BlockOpened?.Invoke(line.NameBlock)),
             ("Game score states...", string.Empty, HasGameScore?.Invoke() == true, () => StatesRequested?.Invoke()));
         if (line.TakeBlock is { } last && menuOpen is { } menu)
@@ -1693,7 +1694,8 @@ public sealed partial class PlaylistView : FrameworkElement
         if (clip.Implicit)
         {
             ShowMenu(
-                ($"{clip.Block} has no placement: it plays the whole song", string.Empty, false, () => { }),
+                ($"{clip.Block} has no placement: it plays the whole song", string.Empty, false, () => { }
+            ),
                 ("Give it a placement...", string.Empty, true, () => PlaceRequested?.Invoke(clip.Block)),
                 ("Show in the source editor", string.Empty, true, () => BlockOpened?.Invoke(clip.Block)));
             return;
@@ -1704,11 +1706,13 @@ public sealed partial class PlaylistView : FrameworkElement
         ShowMenu(
             (string.Create(CultureInfo.InvariantCulture, $"Edit timing · bar {clip.At}, {clip.Length} bars"), Keys("arr-timing"), true, () => TimingRequested?.Invoke(clip.Block, clip.Index)),
             (splitAt is { } s ? string.Create(CultureInfo.InvariantCulture, $"Split at bar {s}") : "Split (the clip is one bar)", Keys("arr-split"), splitAt is not null,
-                () => { if (splitAt is { } bar) ClipSplitRequested?.Invoke(clip.Block, clip.Index, bar); }),
+                () => { if (splitAt is { } bar) ClipSplitRequested?.Invoke(clip.Block, clip.Index, bar); }
+        ),
             ("Copy after it", Keys("arr-copy"), true, () => ClipCopyRequested?.Invoke(clip.Block, clip.Index)),
             ("Play this block on its own", Keys("arr-play-block"), true, () => ClipPlayRequested?.Invoke(clip.Block)),
             ("Show in the source editor", Keys("arr-show-source"), true, () => BlockOpened?.Invoke(clip.Block)),
-            ("Copy clip", "Ctrl+C", true, () => { copiedClip = (clip.Block, clip.Length); UpdateStatus(); }),
+            ("Copy clip", "Ctrl+C", true, () => { copiedClip = (clip.Block, clip.Length); UpdateStatus(); }
+        ),
             ("Delete clip", "Del", parts > 1, () => PartRemoveRequested?.Invoke(clip.Block, clip.Index)));
         if (menuOpen is { } menu)
         {
@@ -1748,7 +1752,8 @@ public sealed partial class PlaylistView : FrameworkElement
             {
                 SectionsChanged?.Invoke([.. sections, new SongSection(name, at, length)]);
             }
-        }));
+        }
+        ));
     }
 
     private void RenameSection(int index)

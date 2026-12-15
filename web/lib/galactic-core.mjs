@@ -1,6 +1,7 @@
 // Twin of GalacticCore (src/Ample.Audio/Engine/ExtraGalactic.cs), sample for sample: the Airwindows Galactic reverb (MIT, Chris Johnson). A vibrato pre-delay, a low pass,
 // three blocks of four delay lines mixed by a Householder-style matrix, the last block fed back crossed into the first. @ample:galactic
-import { sin } from './engine-math.mjs';
+import { REGISTER, sinCosCore } from './engine-math.mjs';
+import { GridScratch, gridRound, to16Block } from './sample-grid.mjs';
 
 const LENGTHS = [3407, 1823, 859, 331, 4801, 2909, 1153, 461, 7607, 4217, 2269, 1597];   // samples at 44.1 kHz: I J K L, A B C D, E F G H
 const MAX_SIZE = 1.87, PRE_DELAY = 256, SEED = 0x9E3779B9;
@@ -53,6 +54,7 @@ export class GalacticCore {
     this.fpd = SEED >>> 0;
     // scratch for one frame, so the live worklet allocates nothing per sample
     this.x = new Float64Array(2); this.dry = new Float64Array(2); this.stepIn = new Float64Array(2); this.out = [0, 0]; this.stepOut = [0, 0];
+    this.inputs = new Float64Array(2);   // the frame in for run(): the worklet passes no number per frame (#2744)
     this.outsA = [new Float64Array(4), new Float64Array(4)]; this.outsB = [new Float64Array(4), new Float64Array(4)];
   }
 
@@ -64,8 +66,11 @@ export class GalacticCore {
   }
 
   /** One frame in (full scale 1.0), one frame out as [left, right]. */
-  next(inLeft, inRight) {
-    const x = this.x, dry = this.dry;
+  next(inLeft, inRight) { this.inputs[0] = inLeft; this.inputs[1] = inRight; return this.run(); }
+
+  /** next() with the frame in this.inputs; no number is passed, returned or boxed (the sines through engine-math's core, #2744). */
+  run() {
+    const x = this.x, dry = this.dry, inLeft = this.inputs[0], inRight = this.inputs[1];
     x[0] = inLeft; x[1] = inRight; dry[0] = inLeft; dry[1] = inRight;
     this.vibM += this.oldfpd * this.drift;
     if (this.vibM > Math.PI * 2) {
@@ -76,9 +81,15 @@ export class GalacticCore {
     for (let c = 0; c < 2; c++) this.pre[c][this.countM] = x[c] * this.attenuate;
     this.countM++;
     if (this.countM > PRE_DELAY) this.countM = 0;
-    const offsetL = (sin(this.vibM) + 1) * 127, offsetR = (sin(this.vibM + (Math.PI / 2)) + 1) * 127;
-    x[0] = this.tap(this.pre[0], offsetL);
-    x[1] = this.tap(this.pre[1], offsetR);
+    REGISTER[0] = this.vibM; sinCosCore();
+    const offsetL = (REGISTER[0] + 1) * 127;   // sin(vibM)
+    REGISTER[0] = this.vibM + (Math.PI / 2); sinCosCore();
+    const offsetR = (REGISTER[0] + 1) * 127;
+    // tap(), reference() and mixed() take or give numbers: they run through registers, and the 16-bit grid is done over the block (sample-grid.mjs) (#2744: a
+    // number passed to or from a call that V8 does not inline is boxed, and which calls it inlines depends on its budget; under a smaller
+    // one the gate went red)
+    TAP[0] = offsetL; this.tapIn(this.pre[0]); x[0] = TAP[0];
+    TAP[0] = offsetR; this.tapIn(this.pre[1]); x[1] = TAP[0];
     for (let c = 0; c < 2; c++) {
       this.iirA[c] = (this.iirA[c] * (1 - this.lowpass)) + (x[c] * this.lowpass);
       x[c] = this.iirA[c];
@@ -86,9 +97,10 @@ export class GalacticCore {
 
     this.cycle++;
     if (this.cycle === this.cycleEnd) {
-      const stepped = this.step(x[0], x[1]);
-      this.reference(0, stepped[0]);
-      this.reference(1, stepped[1]);
+      this.stepIn[0] = x[0]; this.stepIn[1] = x[1];
+      const stepped = this.step();
+      this.referenceOf(0, stepped);
+      this.referenceOf(1, stepped);
       this.cycle = 0;
     }
 
@@ -109,21 +121,23 @@ export class GalacticCore {
     return out;   // the same array on every call: read it before the next frame
   }
 
-  tap(buffer, offset) {
-    const working = this.countM + Math.trunc(offset), fraction = offset - Math.floor(offset);
+  /** tap() of the offset in TAP[0], into TAP[0]. */
+  tapIn(buffer) {
+    const offset = TAP[0], working = this.countM + Math.trunc(offset), fraction = offset - Math.floor(offset);
     let value = buffer[working - (working > PRE_DELAY ? PRE_DELAY + 1 : 0)] * (1 - fraction);
     value += buffer[working + 1 - (working + 1 > PRE_DELAY ? PRE_DELAY + 1 : 0)] * fraction;
-    return value;
+    TAP[0] = value;
   }
+
+  tap(buffer, offset) { TAP[0] = offset; this.tapIn(buffer); return TAP[0]; }
 
   advance(stage) {
     this.count[stage]++;
     if (this.count[stage] > this.delay[stage]) this.count[stage] = 0;
   }
 
-  step(inLeft, inRight) {
+  step() {   // the frame in this.stepIn
     const input = this.stepIn;
-    input[0] = inLeft; input[1] = inRight;
     let outs = this.outsA, next = this.outsB;
     for (let k = 0; k < 4; k++) {
       for (let c = 0; c < 2; c++) this.line[k][c][this.count[k]] = input[c] + (this.feedback[k][1 - c] * this.regen);
@@ -134,7 +148,8 @@ export class GalacticCore {
     for (let block = 1; block < 3; block++) {
       for (let k = 0; k < 4; k++) {
         const stage = (block * 4) + k;
-        for (let c = 0; c < 2; c++) this.line[stage][c][this.count[stage]] = mixed(outs[c], k);
+        const a = k === 0 ? 1 : 0, b = k <= 1 ? 2 : 1, d = k <= 2 ? 3 : 2;   // mixed(outs[c], k)
+        for (let c = 0; c < 2; c++) { const o = outs[c]; this.line[stage][c][this.count[stage]] = o[k] - (o[a] + o[b] + o[d]); }
         this.advance(stage);
         for (let c = 0; c < 2; c++) next[c][k] = this.line[stage][c][this.count[stage]];
       }
@@ -142,7 +157,10 @@ export class GalacticCore {
       const spare = outs; outs = next; next = spare;   // no array made per frame
     }
 
-    for (let k = 0; k < 4; k++) for (let c = 0; c < 2; c++) this.feedback[k][c] = mixed(outs[c], k);
+    for (let k = 0; k < 4; k++) {
+      const a = k === 0 ? 1 : 0, b = k <= 1 ? 2 : 1, d = k <= 2 ? 3 : 2;   // mixed(outs[c], k)
+      for (let c = 0; c < 2; c++) { const o = outs[c]; this.feedback[k][c] = o[k] - (o[a] + o[b] + o[d]); }
+    }
     const result = this.stepOut;
     result[0] = (outs[0][0] + outs[0][1] + outs[0][2] + outs[0][3]) / 8;
     result[1] = (outs[1][0] + outs[1][1] + outs[1][2] + outs[1][3]) / 8;
@@ -150,8 +168,10 @@ export class GalacticCore {
   }
 
   // the reverb ran once per cycleEnd samples: the samples between are a straight line from the last value
-  reference(c, v) {
-    const r = this.lastRef[c];
+  reference(c, v) { REF[0] = v; this.referenceOf(c, REF); }
+  /** reference(c, from[c]): the value read from an array, so no number is passed. */
+  referenceOf(c, from) {
+    const v = from[c], r = this.lastRef[c];
     switch (this.cycleEnd) {
       case 4:
         r[0] = r[4]; r[2] = (r[0] + v) / 2; r[1] = (r[0] + r[2]) / 2; r[3] = (r[2] + v) / 2; r[4] = v;
@@ -168,11 +188,8 @@ export class GalacticCore {
   }
 }
 
-// out[i] minus the sum of the other three, summed in index order as the plugin does
-function mixed(o, i) {
-  const a = i === 0 ? 1 : 0, b = i <= 1 ? 2 : 1, d = i <= 2 ? 3 : 2;
-  return o[i] - (o[a] + o[b] + o[d]);
-}
+// the registers of tapIn and reference
+const TAP = new Float64Array(1), REF = new Float64Array(1);
 
 /** A sample on the 16-bit grid of the build's input (FixedAudio: short / 32768). */
 export const grid16 = (value) => Math.round(value * 32768) / 32768;
@@ -193,12 +210,15 @@ export class GalacticStage {
 
   /** One block: `ins` has one or two channels (a mono source is heard on both sides, as the build's mono input), `outs` two. */
   process(ins, outs, start, end) {
-    const left = ins[0], right = ins[ins.length - 1], outLeft = outs[0], outRight = outs[1], core = this.core;
+    // the grid at both ends over the whole block (sample-grid.mjs): no number into or out of a call per sample (#2744)
+    const core = this.core, s = (this.scratch ??= new GridScratch()).of(end), inL = s.inL, inR = s.inR, outL = s.outL, outR = s.outR;
+    gridRound(ins[0], inL, start, end); gridRound(ins[ins.length - 1], inR, start, end);
     for (let i = start; i < end; i++) {
-      const out = core.next(grid16(left[i]), grid16(right[i]));
-      outLeft[i] = to16(out[0]);
-      outRight[i] = to16(out[1]);
+      core.inputs[0] = inL[i]; core.inputs[1] = inR[i];
+      const out = core.run();
+      outL[i] = out[0]; outR[i] = out[1];
     }
+    to16Block(outL, outs[0], start, end); to16Block(outR, outs[1], start, end);
   }
 }
 

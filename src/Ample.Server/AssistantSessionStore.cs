@@ -76,14 +76,14 @@ internal sealed class AssistantSessionStore
     private readonly object gate = new();
     private readonly string folder;
     private readonly string indexPath;
-    private readonly string browserAccessPath;
+    private readonly string projectRoot;
     private readonly Dictionary<string, AssistantSession> sessions;
 
     public AssistantSessionStore(string projectRoot)
     {
         folder = Path.Combine(projectRoot, ProjectLayout.AmpleFolder, "ai", "assistant-sessions");
         indexPath = Path.Combine(folder, "index.json");
-        browserAccessPath = Path.Combine(projectRoot, ProjectLayout.AmpleFolder, "ai", "browser-access.json");
+        this.projectRoot = projectRoot;
         sessions = File.Exists(indexPath)
             ? JsonSerializer.Deserialize<Dictionary<string, AssistantSession>>(File.ReadAllText(indexPath)) ?? new(StringComparer.Ordinal)
             : new(StringComparer.Ordinal);
@@ -91,12 +91,12 @@ internal sealed class AssistantSessionStore
 
     public bool BrowserAllowedForProject()
     {
-        lock (gate) return File.Exists(browserAccessPath) && JsonSerializer.Deserialize<bool>(File.ReadAllText(browserAccessPath));
+        lock (gate) return ProjectAccessStore.Read(projectRoot).Browser;
     }
 
     public void SetBrowserAllowedForProject(bool allowed)
     {
-        lock (gate) WriteAtomic(browserAccessPath, JsonSerializer.Serialize(allowed));
+        lock (gate) ProjectAccessStore.Update(projectRoot, r => r with { Browser = allowed });
     }
 
     public IReadOnlyList<AssistantSession> List()

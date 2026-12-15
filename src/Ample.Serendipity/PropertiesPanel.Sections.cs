@@ -128,6 +128,9 @@ public sealed partial class PropertiesPanel
             }
         }
 
+        // the "enabled" switch of a section, shown as a power key in the card's header
+        static SectionRow? PowerRow(SectionGroup g) => g.Rows.FirstOrDefault(r => r.Name == "enabled" && OptionCardLogic.KindOf(r) == OptionControlKind.Toggle);
+
         // the options of one section as cells; the picker and the add buttons of a part sit in its own body
         StackPanel Body(SectionGroup g, bool header)
         {
@@ -135,6 +138,7 @@ public sealed partial class PropertiesPanel
             bool raw = cardRaw.Contains(g.Path);
             bool searching = sectionSearch.Length > 0;   // a search shows every option that matches, also one the song does not write
             IReadOnlyList<SectionRow> shown = KindOf(g) == "main" || searching ? g.Rows : OptionCardLogic.Shown(KindOf(g), g.Rows, extra, raw);
+            if (header && !raw && PowerRow(g) is { } power) shown = [.. shown.Where(r => r != power)];   // on the power key in the header
             WrapPanel knobs = new(), others = new();
             foreach (SectionRow r in shown)
             {
@@ -217,6 +221,7 @@ public sealed partial class PropertiesPanel
         HashSet<string> extra = cardAdded[group.Path];
         actions.Children.Add(OptionCard.Picker([.. group.Rows.Where(r => shown.All(x => x.Name != r.Name))], name => { extra.Add(name); Render(); }));
 
+        if (!raw && PowerRow(group) is { } powerRow) actions.Children.Add(OptionCard.PowerKey(powerRow, Send));
         Border card = Skin.Card(KindOf(group), group.Path, actions, content, accent);
         System.Windows.Automation.AutomationProperties.SetName(card, "Section " + group.Path);
         card.Margin = new Thickness(4, 4, 4, 6);

@@ -267,6 +267,42 @@ public sealed class BackupTests : IDisposable
     }
 
     [Fact]
+    public async Task Stored_permissions_of_the_assistant_are_not_exported_and_a_crafted_archive_that_carries_them_does_not_bring_them()
+    {
+        string root = await ProjectWithFilesAsync();
+        Put(root, ".ample/ai/grants.json", "[{\"path\":\"/somewhere\",\"kind\":\"write\"}]");
+        Put(root, ".ample/ai/browser-access.json", "true");
+        (Guid id, string name) = Identity(root);
+        string file = Path2("clean.ample");
+        BackupManifest m = Archive.Export(root, id, name, file, true, clock);
+        Assert.DoesNotContain(m.Entries, e => e.Path.StartsWith(".ample/ai/", StringComparison.Ordinal) && e.Path.EndsWith(".json", StringComparison.Ordinal));
+
+        // an archive somebody made by hand: the manifest lists the permission files and the files are in it
+        string crafted = Path2("crafted.ample");
+        File.Copy(file, crafted);
+        string grants = Path2("planted-grants.json");
+        File.WriteAllText(grants, "[{\"path\":\"/somewhere\",\"kind\":\"write\"}]");
+        using (ZipArchive zip = ZipFile.Open(crafted, ZipArchiveMode.Update))
+        {
+            ZipArchiveEntry old = zip.GetEntry("manifest.json")!;
+            System.Text.Json.Nodes.JsonObject manifest;
+            using (StreamReader r = new(old.Open())) manifest = System.Text.Json.Nodes.JsonNode.Parse(r.ReadToEnd())!.AsObject();
+            old.Delete();
+            System.Text.Json.Nodes.JsonObject planted = new() { ["path"] = ".ample/ai/grants.json", ["hash"] = BackupStore.HashFile(grants), ["size"] = new FileInfo(grants).Length };
+            ((System.Text.Json.Nodes.JsonArray)manifest["entries"]!).Add(planted);
+            zip.CreateEntryFromFile(grants, "files/.ample/ai/grants.json");
+            using StreamWriter w = new(zip.CreateEntry("manifest.json").Open());
+            w.Write(manifest.ToJsonString());
+        }
+
+        Assert.Contains(Archive.ReadManifest(crafted).Entries, e => e.Path == ".ample/ai/grants.json");
+        string target = Path2("imported");
+        Archive.Import(crafted, target, false);
+        Assert.True(File.Exists(Path.Combine(target, "song.amplet")));
+        Assert.False(File.Exists(Path.Combine(target, ".ample", "ai", "grants.json")));
+    }
+
+    [Fact]
     public async Task Export_and_import_round_trip_check_every_hash_and_can_give_a_new_id()
     {
         string root = await ProjectWithFilesAsync();

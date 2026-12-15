@@ -13,7 +13,7 @@ public static partial class StreamingEffects
         if (names.Any(n => Automation.Is(T(n)))) return null;
         if (off) return new PassStream("orbitkick");
         if (channels is < 1 or > 2) return null;
-        return new OrbitKickStream(OrbitKickRenderer.CoreOf(T, sampleRate), channels);
+        return new OrbitKickStream(OrbitKickRenderer.CoreOf(T, sampleRate, SampleMath.Of(T)), channels);
     }
 
     private sealed class OrbitKickStream : IRetunableEffect, IStatefulEffect

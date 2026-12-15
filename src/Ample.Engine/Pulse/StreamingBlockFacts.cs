@@ -29,6 +29,7 @@ public sealed class StreamingBlockFacts(int sampleRate = 44100, double tempo = 1
 
         // a distortion's oversample: the block's word, else its block's version (the planner hands stepped blocks), never the template's word
         string Text(string name) => name == "oversample" && block.Type == "distortion" ? Ample.Language.DistortionVersions.OversampleOf(block, Ample.Language.AmpleVersions.Current)
+            : name == "math" ? Ample.Language.MathReading.WordOf(block, Ample.Language.AmpleVersions.Current)
             : block.Parameters.LastOrDefault(p => p.Name == name)?.Value ?? blockSpec.Parameters.GetValueOrDefault(name) ?? string.Empty;
         int samplesPerBar = (int)Math.Round(sampleRate * 60.0 * beatsPerBar / Math.Max(1, tempo));
         StreamTiming timing = new(1, samplesPerBar, sampleRate, sampleRate, beatsPerBar);

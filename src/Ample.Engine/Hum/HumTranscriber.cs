@@ -47,13 +47,16 @@ public static class HumTranscriber
         double seconds = samples.Length / (double)rate;
         float peak = samples.Length == 0 ? 0 : samples.Max(Math.Abs);
         double rms = samples.Length == 0 ? 0 : Math.Sqrt(samples.Sum(v => (double)v * v) / samples.Length);
+        // sample-math-ok: transcribes a hum into note text, never in a sample
         float floor = (float)Math.Pow(10, -60.0 / 20);
         int first = Array.FindIndex(samples, v => Math.Abs(v) > floor), last = Array.FindLastIndex(samples, v => Math.Abs(v) > floor);
         JsonObject facts = new()
         {
             ["seconds"] = Math.Round(seconds, 3),
             ["sampleRate"] = rate,
+            // sample-math-ok: transcribes a hum into note text, never in a sample
             ["peakDbfs"] = peak == 0 ? null : Math.Round(20 * Math.Log10(peak), 1),
+            // sample-math-ok: transcribes a hum into note text, never in a sample
             ["rmsDbfs"] = rms == 0 ? null : Math.Round(20 * Math.Log10(rms), 1),
             ["silenceAtStartSeconds"] = first < 0 ? null : Math.Round(first / (double)rate, 3),
             ["silenceAtEndSeconds"] = last < 0 ? null : Math.Round((samples.Length - 1 - last) / (double)rate, 3),
@@ -251,6 +254,7 @@ public static class HumTranscriber
                 }
             }
 
+            // sample-math-ok: transcribes a hum into note text, never in a sample
             midi[f] = 69 + (12 * Math.Log2(rate / refined / 440.0));
             clarity[f] = Math.Clamp(1 - bestValue, 0, 1);
         }

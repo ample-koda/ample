@@ -63,12 +63,28 @@ internal sealed class WorkingTexts
         });
     }
 
-    /// <summary>Sets the working text of a file (opening it from the disk first).</summary>
-    internal (long Version, bool Dirty, string Saved) Set(string path, string text)
+    /// <summary>A test seam (#2729): called after the entry is opened and before its lock is taken, where a second writer could get in.</summary>
+    internal static Action<Entry>? BeforeSetLock { get; set; }
+
+    /// <summary>
+    /// Sets the working text of a file (opening it from the disk first). The version the text was made for is checked and the next one is raised under the same lock
+    /// of the entry, as a document does (#2731): a write made for an older version is refused (AMP5280) and the newer text stays.
+    /// </summary>
+    /// <param name="path">The file.</param>
+    /// <param name="text">The new working text.</param>
+    /// <param name="baseVersion">The version of the working copy the text was made for (the one the caller read).</param>
+    /// <returns>The new version, whether the copy has unsaved changes, and the saved text.</returns>
+    internal (long Version, bool Dirty, string Saved) Set(string path, string text, long baseVersion)
     {
         Entry entry = Open(path);
+        BeforeSetLock?.Invoke(entry);
         lock (entry)
         {
+            if (entry.Version != baseVersion)
+            {
+                throw new AmpleException("AMP5280", $"{Key(path)} changed (it is at version {entry.Version.ToString(System.Globalization.CultureInfo.InvariantCulture)}); reload it and try again.");
+            }
+
             entry.Text = text;
             entry.Version++;
             return (entry.Version, entry.Dirty, entry.Saved);

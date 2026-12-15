@@ -2,6 +2,7 @@ import { roundEven } from './fixed-math.mjs';
 import { pause } from './yield-slice.mjs';
 import { LoudnessMeter } from './lufs-core.mjs';
 import { limiterAudio } from './clientside-limiter.mjs';
+import { mathOf, dbToLinear } from './sample-math.mjs';
 const number = (value, fallback) => {
   const parsed = Number.parseFloat(String(value ?? '').replace(/dBFS|LUFS|dB/gi, '').trim());
   return Number.isFinite(parsed) ? parsed : fallback;
@@ -20,10 +21,10 @@ export async function normalizeGain(audio, params, signal) {
     await pause();
   }
   if (maxPeak === 0) return { gainDb: 0, peakDb: -Infinity, lufs: null };
-  const peakDb = 20 * Math.log10(maxPeak);
+  const m = mathOf(params), peakDb = 20 * m.log10(maxPeak);   // the block's maths (#2515)
   let gainDb, lufs = null, stop = null;
   if ((params.mode || 'peak') === 'loudness') {
-    const channels = audio.channels.slice(0, 2), meter = new LoudnessMeter(audio.sampleRate, channels.length);
+    const channels = audio.channels.slice(0, 2), meter = new LoudnessMeter(audio.sampleRate, channels.length, m);
     // the server needs one block (400 ms) of sound to measure; a shorter sound is left at its level
     if (channels[0].length >= Math.floor(audio.sampleRate * 400 / 1000)) {
       for (let start = 0; start < channels[0].length; start += 65536) { signal?.throwIfAborted(); meter.process(channels, start, Math.min(channels[0].length, start + 65536)); await pause(); }
@@ -39,8 +40,8 @@ export async function normalizeGain(audio, params, signal) {
 }
 
 /** The loudness of a sound in LUFS, or null when it is shorter than one block. */
-function loudnessOf(audio) {
-  const channels = audio.channels.slice(0, 2), meter = new LoudnessMeter(audio.sampleRate, channels.length);
+function loudnessOf(audio, m) {
+  const channels = audio.channels.slice(0, 2), meter = new LoudnessMeter(audio.sampleRate, channels.length, m);
   if (channels[0].length < Math.floor(audio.sampleRate * 400 / 1000)) return null;
   meter.process(channels, 0, channels[0].length);
   const value = meter.integrated();
@@ -53,14 +54,14 @@ function loudnessOf(audio) {
  * missing, up to four times, until the result is within 0.05 LU of the target or max_gain stops it.
  */
 async function normalizeLimited(audio, params, gainDb, signal) {
-  const target = number(params.loudness, -18), maxGain = number(params.max_gain, 48), settings = { ceiling: '-0.1', release: '100', lookahead: '5' };
+  const target = number(params.loudness, -18), maxGain = number(params.max_gain, 48), settings = { ceiling: '-0.1', release: '100', lookahead: '5' }, m = mathOf(params);
   const ints = audio.channels.map((channel) => Float64Array.from(channel, (v) => Math.round(v * 32768)));
   let out = audio;
   for (let round = 0; round < 5; round++) {
-    const g = 10 ** (gainDb / 20), scaled = { sampleRate: audio.sampleRate, channels: ints.map((channel) => Float64Array.from(channel, (v) => roundEven(v * g) / 32768)) };
+    const g = dbToLinear(gainDb, m), scaled = { sampleRate: audio.sampleRate, channels: ints.map((channel) => Float64Array.from(channel, (v) => roundEven(v * g) / 32768)) };
     const limited = await limiterAudio(scaled, settings, signal, null, 120, 1, {}, true);
     out = { sampleRate: audio.sampleRate, channels: limited.channels.map((channel) => Float32Array.from(channel, (v) => Math.max(-32768, Math.min(32767, Math.floor(v * 32768))) / 32768)) };
-    const now = loudnessOf(out), missing = now === null ? 0 : target - now;
+    const now = loudnessOf(out, m), missing = now === null ? 0 : target - now;
     if (round === 4 || Math.abs(missing) < 0.05 || (missing > 0 && gainDb >= maxGain)) break;
     gainDb = Math.max(-60, Math.min(maxGain, gainDb + missing));
   }
@@ -73,7 +74,7 @@ export async function normalizeAudio(audio, params, signal) {
   const { gainDb, peakDb, lufs } = await normalizeGain(audio, params, signal);
   if (peakDb === -Infinity) return audio;
   if ((params.mode || 'peak') === 'loudness' && params.limit === 'on' && lufs !== null) return normalizeLimited(audio, params, gainDb, signal);
-  const gain = 10 ** (gainDb / 20), channels = [];
+  const gain = dbToLinear(gainDb, mathOf(params)), channels = [];
   for (const source of audio.channels) {
     const output = new Float32Array(source.length);
     for (let start = 0; start < source.length; start += 65536) {

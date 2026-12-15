@@ -72,7 +72,7 @@ public static partial class StreamingEffects
         public LevelEstimate(int rate)
         {
             block = Math.Max(1, rate / 50);
-            smooth = 1f - (float)Math.Exp(-1.0 / (0.01 * rate));
+            smooth = 1f - (float)EngineMath.Exp(-1.0 / (0.01 * rate));   // an estimate, never a take: the engine's own maths (#2515)
         }
 
         /// <summary>Gets the gain applied to the last sample.</summary>
@@ -152,7 +152,7 @@ public static partial class StreamingEffects
             this.ceiling = ceiling;
             machines = new TalkBox.Machine[channels];
             for (int c = 0; c < channels; c++) machines[c] = new TalkBox.Machine(rate, settings);
-            limit = double.IsNaN(ceiling) ? null : new TalkBox.VoiceLimit(rate, ceiling);
+            limit = double.IsNaN(ceiling) ? null : new TalkBox.VoiceLimit(rate, ceiling, settings.Exact);
             level = gain is null ? new LevelEstimate(rate) : null;
         }
 

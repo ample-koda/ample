@@ -499,7 +499,8 @@ public sealed class WaveformView : FrameworkElement
     private static Brush FrozenGradient(Color edge, Color middle, double opacity)
     {
         LinearGradientBrush brush = new(
-            new GradientStopCollection { new(edge, 0), new(middle, 0.5), new(edge, 1) }, new Point(0, 0), new Point(0, 1)) { Opacity = opacity };
+            new GradientStopCollection { new(edge, 0), new(middle, 0.5), new(edge, 1) }, new Point(0, 0), new Point(0, 1))
+        { Opacity = opacity };
         brush.Freeze();
         return brush;
     }

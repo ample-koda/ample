@@ -2,6 +2,7 @@
 // the gate at the threshold and closes it below the threshold minus the hysteresis; closed, an expander curve (ratio, knee, range) turns the sound down; attack and release move
 // the reduction at a fixed number of dB per ms; hold; a look-ahead that opens early without delay; parallel mix. Deterministic. @ample:gate-two
 import { pause } from './yield-slice.mjs';
+import { exp, exp10, log } from './engine-math.mjs';   // EngineMath of the build in every song version (no math word)
 import { serverDb } from './server-int.mjs';
 import { curvePerSample } from './curve-reader.mjs';
 import { readGate, sectionsOfText, refuseRange } from './effect-sections.mjs';
@@ -10,7 +11,7 @@ import { reductionControl } from './clientside-compressor-two.mjs';
 
 const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
 const hundredths = (text, fallback) => Math.round(serverDb(text, fallback / 100) * 100);
-const dbOf = (level) => (level <= 1e-6 ? -120 : 8.685889638065036 * Math.log(level));
+const dbOf = (level) => (level <= 1e-6 ? -120 : 8.685889638065036 * log(level));
 export const GATE_CLOSED_DB = 80;
 
 /** The reduction in dB of a closed gate for a level (twin of GateTwo.Reduction). */
@@ -24,7 +25,7 @@ export function gateReduction(levelDb, thresholdDb, ratio, kneeDb, rangeDb) {
 }
 
 /** The gain for a reduction in dB: 80 dB or more is silence (twin of GateTwo.Gain). */
-export const gateGain = (reductionDb) => (reductionDb <= 0 ? 1 : reductionDb >= GATE_CLOSED_DB ? 0 : Math.pow(10, -reductionDb / 20));
+export const gateGain = (reductionDb) => (reductionDb <= 0 ? 1 : reductionDb >= GATE_CLOSED_DB ? 0 : exp10(-reductionDb / 20));
 
 function detectorOf(from, n, length) {
   return Array.from({ length: n }, (_, c) => {
@@ -58,7 +59,7 @@ function reductions(s, source, n, length, attackMs, holdMs, releaseMs, threshold
   const result = Array.from({ length: n }, () => new Float64Array(length));
   const level = new Float64Array(n), power = new Float64Array(n), peak = new Float64Array(n), hold = new Int32Array(n), open = new Array(n).fill(false);
   const range = clamp(s.rangeDb, 0, GATE_CLOSED_DB), state = new Float64Array(n).fill(range), rms = s.mode === 'rms';
-  const window = Math.exp(-1000 / (Math.max(1, s.windowMs) * rate)), holdFrames = Math.round(holdMs * rate / 1000);
+  const window = exp(-1000 / (Math.max(1, s.windowMs) * rate)), holdFrames = Math.round(holdMs * rate / 1000);
   const openStep = attackMs <= 0 ? Infinity : range * 1000 / (attackMs * rate), closeStep = range * 1000 / (Math.max(releaseMs, 1e-3) * rate);
   for (let i = 0; i < length; i++) {
     let maxDb = -120;
@@ -100,7 +101,7 @@ export async function gateWithSections(audio, params, keyAudio, signal, tempo, f
   // the detector runs on past the end by the look-ahead over silence, as the live twin does (GateTwo.Process)
   const ahead = s.listen ? 0 : Math.round(s.lookaheadMs * rate / 1000), total = length + ahead;
   const source = detectorOf(keyAudio ? keyAudio.channels : input, n, total);
-  const cut = (hz) => (hz > 0 ? 1 - Math.exp(-2 * Math.PI * Math.min(hz, rate * 0.49) / rate) : 0), lowA = cut(s.keyLowCutHz), highA = cut(s.keyHighCutHz);
+  const cut = (hz) => (hz > 0 ? 1 - exp(-2 * Math.PI * Math.min(hz, rate * 0.49) / rate) : 0), lowA = cut(s.keyLowCutHz), highA = cut(s.keyHighCutHz);
   if (lowA > 0 || highA > 0) {
     for (let c = 0; c < n; c++) {
       let hp1 = 0, hp2 = 0, lp1 = 0, lp2 = 0;

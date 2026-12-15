@@ -299,6 +299,7 @@ public sealed class AceStepTests : IDisposable
         Stopwatch clock = Stopwatch.StartNew();
         AmpleException ex = await Assert.ThrowsAsync<AmpleException>(async () => await Render(Settings(server.Endpoint, 2)));
         Assert.Contains("did not finish within 2 seconds (stage: " + stage + ")", ex.Message, StringComparison.Ordinal);
+        // test-pattern-ok: a liveness bound: the 2 s server deadline must stop every stage; 20 s only shows it did not hang
         Assert.True(clock.Elapsed < TimeSpan.FromSeconds(20), clock.Elapsed.ToString());
         if (jobRuns) Assert.Equal(1, (await server.CancelledAsync()).GetArrayLength());
     }

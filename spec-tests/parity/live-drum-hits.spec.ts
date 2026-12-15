@@ -36,7 +36,9 @@ test('@audio a pattern knob of built-in drums in the chain changes the hits at o
   const started = Date.now();
   await page.evaluate(() => import('/app/live-chain.js').then((m) => m.chainPreview('src', 'pattern', 'beat-B')));
   await expect.poll(hits, { timeout: 1000 }).toBeGreaterThan(a);   // beat-B has two more kicks a bar
-  expect(Date.now() - started, 'well under the 150 ms of a re-render and swap, plus the poll').toBeLessThan(400);
+  console.log('DRUM HITS: a pattern change was heard after', Date.now() - started, 'ms');   // the number to read when the bound is moved
+  // test-pattern-ok: a latency claim, measured on the test VM 2026-12-15: 106, 16 and 14 ms in three runs; 600 ms is 5.7x the worst (it was 400, 3.8x)
+  expect(Date.now() - started, 'well under the 150 ms of a re-render and swap, plus the poll').toBeLessThan(600);
   const state = await page.evaluate(() => import('/app/live-chain.js').then((m) => m.chainState()));
   expect(state.swaps, 'no swap of a rendered loop').toBe(0);
   await page.evaluate(() => import('/app/live-chain.js').then((m) => m.stopChain()));

@@ -211,7 +211,7 @@ public sealed class FuseRoutingTwinTests : IAsyncLifetime
 
     private AmpleDocument Parse() => session!.Parse(Song);
 
-    private Func<string, string> Reader(string name) => FuseParameters.Of(Parse().Blocks.Single(b => b.Name == name), session!.Spec);
+    private Func<string, string> Reader(string name) => FuseParameters.Of(Parse().Blocks.Single(b => b.Name == name), session!.Spec, Ample.Language.AmpleVersions.Of(Parse()));
 
     private async Task<(short[][] Channels, int Rate)> TakeOf(string block)
     {

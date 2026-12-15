@@ -2,6 +2,7 @@
 // The live graph plays them from a looping buffer that starts with the loop, so the sweep of a chorus, flanger, phaser, tremolo or filter LFO has the phase it has in the render
 // (an OscillatorNode starts wherever the graph was built). Values are -1..1, the same signal the oscillator had.
 import { tremoloShape, panGainsOf } from './clientside-tremolo.mjs';
+import { cos } from './engine-math.mjs';   // EngineMath.Cos of the build's filter LFO (Effects.cs) in every song version (no math word)
 
 /**
  * The integer triangle of ModDelay (chorus, flanger) exactly as the server reads it: t = 0..32767 rising over half a period, the delay moves by (t - 16384) / 16384 of the depth
@@ -22,7 +23,7 @@ export function phaserWave(periodSamples) {
 export function filterWave(shape, cycles, barSamples) {
   return (i) => {
     const phase = (((i / barSamples * cycles) % 1) + 1) % 1;
-    const wave = shape === 'triangle' ? (phase < .5 ? phase * 2 : 2 - phase * 2) : shape === 'saw' ? phase : shape === 'square' ? (phase < .5 ? 0 : 1) : .5 - .5 * Math.cos(2 * Math.PI * phase);
+    const wave = shape === 'triangle' ? (phase < .5 ? phase * 2 : 2 - phase * 2) : shape === 'saw' ? phase : shape === 'square' ? (phase < .5 ? 0 : 1) : .5 - .5 * cos(2 * Math.PI * phase);
     return wave * 2 - 1;
   };
 }

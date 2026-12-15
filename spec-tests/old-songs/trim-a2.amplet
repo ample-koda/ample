@@ -1,0 +1,27 @@
+composition "Old song trim a2" { ample 2  tempo 96  master-seed 2515 }
+
+# trim: a synth line with a gap, cut to the sound with padding 50 ms and a fade.
+
+midi-clip phrase at 1 for 3 {
+  bars 3
+  notes 2:0:1:60:100 2:2:1:64:100
+}
+
+synth source at 1 for 3 {
+  wave triangle
+  gain -9 dB
+  from phrase.notes -> notes
+}
+
+trim tight {
+  threshold -45 dB
+  padding 50 ms
+  fadein 20 ms
+  fadeout 100 ms
+  from source.audio -> audio
+}
+
+master master {
+  tail off
+  from tight.audio -> audio
+}

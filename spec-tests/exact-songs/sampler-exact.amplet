@@ -1,0 +1,25 @@
+composition "Old song sampler a2" { ample 3  tempo 100  master-seed 2515 }
+
+# exact-songs (#2519): sampler-a2.amplet of spec-tests/old-songs, moved to the current version by ample migrate, every math word set to exact (2). Frozen: never edit; a new reading gets a new file.
+
+# sampler: hits.wav played by notes, root 60, hold mode, over two bars. Plain sampler (no sections).
+# Sound file: files/hits.wav, a copy of tools/dsp-fixtures/hits.wav (2 s, 44.1 kHz, mono; made by tools/dsp-fixtures/make-hits.cjs of this repository, no third-party audio).
+
+midi-clip phrase at 1 for 2 {
+  bars 2
+  notes 1:0:1:60:100 1:2:1:64:90 2:0:1:67:100 2:2:2:72:96
+}
+
+sampler hits at 1 for 2 {
+  math exact
+  file files/hits.wav
+  root 60
+  mode hold
+  gain -6 dB
+  from phrase.notes -> notes
+}
+
+master master {
+  tail off
+  from hits.audio -> audio
+}

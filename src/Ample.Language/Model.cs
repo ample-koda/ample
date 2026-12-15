@@ -146,6 +146,9 @@ public sealed class BlockNode
     /// A header copy shares them (they are read-only after the parse).</summary>
     public List<SectionNode> Sections { get; init; } = [];
 
+    /// <summary>Gets or sets the bytes a <c>state</c> line of this block names, as the base64url characters of the blob in the song, or null.</summary>
+    public string? Blob { get; set; }
+
     /// <summary>Gets the observation options of a component instance (<c>logging.level trace</c>), apart from the parameters.</summary>
     public List<BlockDirective> Directives { get; } = [];
 
@@ -187,6 +190,7 @@ public sealed class BlockNode
         Class = Class,
         Version = Version,
         Freeze = Freeze,
+        Blob = Blob,
         Line = Line,
         CloseLine = CloseLine,
         Skipped = Skipped,
@@ -291,6 +295,13 @@ public sealed class AmpleDocument
 
     /// <summary>Gets the lint level overrides from the lint line.</summary>
     public IReadOnlyDictionary<string, string> Lint { get; init; } = new Dictionary<string, string>();
+
+    /// <summary>Gets the display lines of the song (<c>ui "id" { parameter words; ... }</c>): per block type, per parameter, the words.</summary>
+    public IReadOnlyDictionary<string, IReadOnlyDictionary<string, string>> ParameterUi { get; init; }
+        = new Dictionary<string, IReadOnlyDictionary<string, string>>();
+
+    /// <summary>Gets the blobs of the song (<c>blob "sha256:..." { ... }</c>): id (64 hex) to the base64url characters. The ids are not checked against the bytes here.</summary>
+    public IReadOnlyDictionary<string, string> Blobs { get; init; } = new Dictionary<string, string>();
 
     private IReadOnlyList<BlockNode> blocks = [];
 

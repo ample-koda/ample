@@ -157,9 +157,19 @@ public static class KeyMap
     // the keys of the FL Studio profile where they differ from the table above; every other command keeps the keys of the table
     private static readonly Dictionary<string, string> FlStudioKeys = new(StringComparer.Ordinal)
     {
-        ["build-play"] = "Ctrl+B", ["build-play-alt"] = string.Empty, ["build"] = string.Empty, ["debug-build"] = "Ctrl+Shift+F5",
-        ["debug-breakpoint"] = "Ctrl+F9", ["debug-step-over"] = "Ctrl+F10", ["debug-step-into"] = "Ctrl+F11",
-        ["view-playlist"] = "F5", ["view-blocks"] = "F6", ["view-roll"] = "F7", ["view-toolbox"] = "F8", ["view-mixer"] = "F9", ["settings"] = "F10",
+        ["build-play"] = "Ctrl+B",
+        ["build-play-alt"] = string.Empty,
+        ["build"] = string.Empty,
+        ["debug-build"] = "Ctrl+Shift+F5",
+        ["debug-breakpoint"] = "Ctrl+F9",
+        ["debug-step-over"] = "Ctrl+F10",
+        ["debug-step-into"] = "Ctrl+F11",
+        ["view-playlist"] = "F5",
+        ["view-blocks"] = "F6",
+        ["view-roll"] = "F7",
+        ["view-toolbox"] = "F8",
+        ["view-mixer"] = "F9",
+        ["settings"] = "F10",
     };
 
     /// <summary>Gives the name of a profile that is known, else the default one.</summary>

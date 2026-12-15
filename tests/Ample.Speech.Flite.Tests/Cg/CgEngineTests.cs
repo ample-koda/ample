@@ -162,6 +162,7 @@ public sealed class CgEngineTests
         string longText = string.Concat(Enumerable.Repeat("The quick brown fox jumps over the lazy dog. ", 200));
         Stopwatch watch = Stopwatch.StartNew();
         Assert.ThrowsAny<OperationCanceledException>(() => engine.RenderText(longText, null, later.Token));
+        // test-pattern-ok: a liveness bound: a cancel after 50 ms must stop a long render; 5 s only shows it did not run to the end
         Assert.True(watch.Elapsed < TimeSpan.FromSeconds(5), $"the render took {watch.Elapsed.TotalSeconds:0.0} s to stop");
     }
 

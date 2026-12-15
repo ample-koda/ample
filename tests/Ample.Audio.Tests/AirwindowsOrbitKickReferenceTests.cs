@@ -62,7 +62,7 @@ public sealed class AirwindowsOrbitKickReferenceTests
         {
             int rate = c.GetProperty("rate").GetInt32(), frames = c.GetProperty("frames").GetInt32();
             double[] p = [.. c.GetProperty("params").EnumerateArray().Select(v => (double)(float)v.GetDouble())];
-            OrbitKickCore core = new(rate, p[0], p[1], p[2], p[3], p[4], p[5]);
+            OrbitKickCore core = new(rate, p[0], p[1], p[2], p[3], p[4], p[5], SampleMath.Legacy);   // the compiled plugin uses the C library
             (double[] l, double[] r) = Signal(frames);
             double[] outL = new double[frames], outR = new double[frames];
             for (int i = 0; i < frames; i++)

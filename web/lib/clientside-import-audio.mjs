@@ -1,5 +1,6 @@
 import { curveOf, placeLoop, samplesOf, secondsOf as seconds, splitSeam } from './loop-place.mjs';
 import { roundEven } from './fixed-math.mjs';
+import { mathIsExact } from './ample-steps.mjs';
 
 /** The shift of `offset` in samples (twin of ImportAudio.TakeOf): seconds ("1.5", "1.5s") or beats ("2 beats"), quotes and all; not a number gives 0. */
 export function signedOffset(text, samplesPerBar, sampleRate, beatsPerBar = 4) {
@@ -30,8 +31,8 @@ export function placeImportedPorts(audio, params, samplesPerBar, totalBars, rang
   const rawTo = loopEnd && loopEnd > 0 ? Math.min(keptLength, Math.max(0, roundEven(loopEnd * sampleRate) - from)) : -1;
   const loopTo = rawTo > loopFrom ? rawTo : -1;
   const offset = (firstBar - partAt) * samplesPerBar - signedOffset(params.offset, samplesPerBar, sampleRate, beatsPerBar);
-  const seam = new Uint8Array(length), curve = curveOf(params.crossfade_curve);
-  const channels = source.map((channel, index) => placeLoop(channel, { offset, length, loop, crossfade, curve, loopFrom, loopTo, seam: index === 0 ? seam : null }));
+  const seam = new Uint8Array(length), curve = curveOf(params.crossfade_curve), exact = mathIsExact(params);
+  const channels = source.map((channel, index) => placeLoop(channel, { offset, length, loop, crossfade, curve, loopFrom, loopTo, seam: index === 0 ? seam : null, exact }));
   return { audio: { sampleRate, channels }, seam };
 }
 

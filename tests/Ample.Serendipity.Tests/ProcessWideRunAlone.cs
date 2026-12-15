@@ -22,3 +22,7 @@ public sealed class RunAlone3Definition;
 /// <summary>The tests that write the current directory of the process.</summary>
 [CollectionDefinition("Working directory", DisableParallelization = true)]
 public sealed class RunAlone4Definition;
+
+/// <summary>The tests that start real plugins and write the scan folders and the glue folder.</summary>
+[CollectionDefinition("Foreign plugins (process-wide environment variables)", DisableParallelization = true)]
+public sealed class RunAloneForeignPluginsDefinition;

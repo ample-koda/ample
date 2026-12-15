@@ -12,6 +12,7 @@ public sealed class CgSpeechEngineTests
     private static SpeechRequest Request(string voice, string text = Sentence, double rate = 1, double? pitch = null, double? range = null) =>
         new(text, FliteSpeechEngine.InternalRate, rate, pitch ?? FliteSpeechEngine.DefaultPitchHzOf(voice))
         {
+            Maths = Ample.Speech.SpeechMath.Legacy,
             Engine = "flite",
             Voice = voice,
             PitchRangeHz = range ?? FliteSpeechEngine.DefaultPitchRangeHzOf(voice)

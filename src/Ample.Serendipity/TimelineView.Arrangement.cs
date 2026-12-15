@@ -301,7 +301,8 @@ public sealed partial class TimelineView
         ShowMenu(
             (timing, Keys("arr-timing"), true, () => TimingRequested?.Invoke(block, partIndex)),
             (splitAt is { } s ? $"Split at bar {s.ToString(CultureInfo.InvariantCulture)}" : "Split (the clip is one bar)", Keys("arr-split"), splitAt is not null,
-                () => { if (splitAt is { } bar) ClipSplitRequested?.Invoke(block, partIndex, bar); }),
+                () => { if (splitAt is { } bar) ClipSplitRequested?.Invoke(block, partIndex, bar); }
+        ),
             ("Copy after it", Keys("arr-copy"), true, () => ClipCopyRequested?.Invoke(block, partIndex)),
             (soloBlock == block ? "Stop playing this block" : "Play this block on its own", Keys("arr-play-block"), true, () => ClipPlayRequested?.Invoke(block)),
             ("Show in the source editor", Keys("arr-show-source"), true, () => BlockOpened?.Invoke(block)),
@@ -332,7 +333,8 @@ public sealed partial class TimelineView
             {
                 SectionsChanged?.Invoke([.. sections, new SongSection(name, at, length)]);
             }
-        }));
+        }
+        ));
     }
 
     private void RenameSection(int index)

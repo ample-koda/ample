@@ -137,12 +137,16 @@ public sealed record ProjectSettings(BlackBoxSettings BlackBox, CleanupSettings 
     /// <summary>The maximums of the voice engine for this project (oscillators, unison, filters ..., plan instrument-depth D3): a project may raise or lower each,
     /// never above the hard ceiling of the machine.</summary>
     public IReadOnlyDictionary<string, string> Limits { get; init; } = new Dictionary<string, string>();
+    /// <summary>How the project shows the parameters of a block type: the key is <c>blockType/parameter</c>, the value the words of its display line.</summary>
+    public IReadOnlyDictionary<string, string> ParameterUi { get; init; } = new Dictionary<string, string>();
     /// <summary>The features that are implemented but not shipped that this project switches on (<c>"experimental": ["sections"]</c>).
     /// The environment variable AMPLE_EXPERIMENTAL adds to it; unknown names give a warning.</summary>
     public IReadOnlyList<string> Experimental { get; init; } = [];
     /// <summary>Whether the songs of this project are checked strictly (<c>"strict": true</c>): every warning counts as an error.
     /// A song's <c>strict on</c> or <c>strict off</c> goes before it.</summary>
     public bool Strict { get; init; }
+    /// <summary>Gets the look of the editors' buttons: <c>default</c> (hardware keys) or <c>metal</c> (brushed metal); written only when it is not the default.</summary>
+    public string Look { get; init; } = ProjectLooks.Default;
     /// <summary>The project defaults of the logging and assertion options (logging.level, diagnostics.assertions ...): the layer between the server and the song (plan/diagnostics). The song, an instance and the session win over it; a value that is not valid is reported where it is used and not applied.</summary>
     public IReadOnlyDictionary<string, string> Observation { get; init; } = new Dictionary<string, string>();
 
@@ -156,6 +160,19 @@ public sealed record ProjectSettings(BlackBoxSettings BlackBox, CleanupSettings 
     public FirstRunSettings FirstRun { get; init; } = FirstRunSettings.Default;
     /// <summary>Gets the default settings (10 GiB budget, 90 days full detail, a year thinned, no automatic cleanup).</summary>
     public static ProjectSettings Default { get; } = new(new BlackBoxSettings(10L * 1024 * 1024 * 1024, 90, 365), new CleanupSettings(null), [], null, ProjectPanelSettings.Default, AutoCheckpointSettings.Default, AiAssistantSettings.Default);
+}
+
+/// <summary>The looks of the editors' buttons a project can choose (<c>settings.look</c>).</summary>
+public static class ProjectLooks
+{
+    /// <summary>The default: hardware keys.</summary>
+    public const string Default = "default";
+
+    /// <summary>Brushed metal.</summary>
+    public const string Metal = "metal";
+
+    /// <summary>Gets every look, the default first.</summary>
+    public static IReadOnlyList<string> All { get; } = [Default, Metal];
 }
 
 /// <summary>The content of <c>.ample/project.json</c>.</summary>
@@ -198,7 +215,7 @@ public static class ProjectFile
     private static readonly HashSet<string> KnownSettings = new(StringComparer.Ordinal)
     {
         "blackBox", "cleanup", "mounts", "defaultEngine", "projectPanel", "autoCheckpoint", "ai", "faer", "capabilities", "limits", "experimental",
-        "strict", "observation", "build", "koda", "firstRun", "pulse",
+        "strict", "observation", "build", "koda", "firstRun", "pulse", "look", "parameterUi",
     };
 
     /// <summary>Whether a name is a key of <c>settings</c> that this AMPLE reads (the CLI refuses any other with --set).</summary>
@@ -319,6 +336,7 @@ public static class ProjectFile
             }
 
             if (m.Settings.Strict) w.WriteBoolean("strict", true);
+            if (m.Settings.Look != ProjectLooks.Default) w.WriteString("look", m.Settings.Look);
 
             if (m.Settings.Experimental.Count > 0)
             {
@@ -331,6 +349,13 @@ public static class ProjectFile
             {
                 w.WriteStartObject("limits");
                 foreach ((string key, string value) in m.Settings.Limits.OrderBy(p => p.Key, StringComparer.Ordinal)) w.WriteString(key, value);
+                w.WriteEndObject();
+            }
+
+            if (m.Settings.ParameterUi.Count > 0)
+            {
+                w.WriteStartObject("parameterUi");
+                foreach ((string key, string value) in m.Settings.ParameterUi.OrderBy(p => p.Key, StringComparer.Ordinal)) w.WriteString(key, value);
                 w.WriteEndObject();
             }
 
@@ -481,10 +506,13 @@ public static class ProjectFile
                     Pulse = TextsOf(settings, "pulse"),
                     Capabilities = TextsOf(settings, "capabilities"),
                     Limits = TextsOf(settings, "limits"),
+                    ParameterUi = TextsOf(settings, "parameterUi"),
                     Experimental = settings.TryGetProperty("experimental", out JsonElement experimental) && experimental.ValueKind == JsonValueKind.Array
                         ? [.. experimental.EnumerateArray().Where(e => e.ValueKind == JsonValueKind.String).Select(e => e.GetString()!)]
                         : [],
                     Strict = settings.TryGetProperty("strict", out JsonElement strictJson) && strictJson.ValueKind == JsonValueKind.True,
+                    Look = settings.TryGetProperty("look", out JsonElement lookJson) && lookJson.ValueKind == JsonValueKind.String && ProjectLooks.All.Contains(lookJson.GetString()!)
+                        ? lookJson.GetString()! : ProjectLooks.Default,
                     Unknown = UnknownOf(settings, KnownSettings),
                     BuildParallelism = buildParallelism,
                 })

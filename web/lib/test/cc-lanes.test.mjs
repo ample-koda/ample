@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { readCcLanes, parseCc, ccEvents } from '../cc-lanes.mjs';
+import { EXACT } from '../sample-math.mjs';   // the engine's maths (CcLanes.Smoothed)
 
 // The shared corpus of the controller lanes (tools/gen-cc-lanes-corpus.mjs); tests/Ample.Audio.Tests/CcLanesTests.cs reads the same file.
 const corpus = JSON.parse(readFileSync(new URL('../../../spec-tests/cc-lanes/cases.json', import.meta.url), 'utf8'));
@@ -32,10 +33,10 @@ test('the points of a control (an array) are a curve like auto', () => {
 test('a smoothed controller lags a rising one by a one-pole filter (the same numbers as CcLanesTests)', () => {
   const lanes = readCcLanes([{ cc: 1, value: 'auto(1:0, 2:127)', unit: 'raw' }], 1, 16000, 8000, 32000);
   assert.equal(lanes.value(1, 8000, -1) * 127, 63);
-  assert.equal(lanes.smoothed(1, 8000, -1, 0, 8000) * 127, 63);
-  assert.ok(Math.abs(lanes.smoothed(1, 8000, -1, 200, 8000) * 127 - 50.248811642951445) < 1e-9);
-  assert.ok(Math.abs(lanes.smoothed(1, 8000, -1, 5, 8000) * 127 - 62.5431734308426) < 1e-9);
-  assert.equal(lanes.smoothed(2, 8000, 0.25, 200, 8000), 0.25);
+  assert.equal(lanes.smoothed(1, 8000, -1, 0, 8000, EXACT) * 127, 63);
+  assert.ok(Math.abs(lanes.smoothed(1, 8000, -1, 200, 8000, EXACT) * 127 - 50.248811642951445) < 1e-9);
+  assert.ok(Math.abs(lanes.smoothed(1, 8000, -1, 5, 8000, EXACT) * 127 - 62.5431734308426) < 1e-9);
+  assert.equal(lanes.smoothed(2, 8000, 0.25, 200, 8000, EXACT), 0.25);
 });
 
 test('a controller bound to a control (ctl:name) follows the points of the control, like ClipControls.Events with ControlBinding', () => {
