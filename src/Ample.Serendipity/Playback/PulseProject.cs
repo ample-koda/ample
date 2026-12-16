@@ -822,9 +822,9 @@ public sealed class PulseProject : IFuseProject
     {
         lock (gate)
         {
-            if (text == this.text && ready.TryGetValue(Key(block, port), out WaveSource? built)) return built;
+            if (text == this.text && ready.TryGetValue(Key(block, port), out WaveSource? built) && Usable(built) is not null) return built;
             (PulsePass? found, bool pending) = PassOf(text);
-            if (found is not null) return found.Sound(block, port);
+            if (found is not null) return Usable(found.Sound(block, port));
             if (pending)
             {
                 // the pass runs: not known yet (a tree made now has a stand-in under it and is made again when the pass lands). Waiting here held a
@@ -858,8 +858,9 @@ public sealed class PulseProject : IFuseProject
         lock (gate)
         {
             (PulsePass? found, pending) = PassOf(text);
-            if (ready.TryGetValue(key, out WaveSource? built)) (cached, known) = (built, true);
-            else if (found is not null) (cached, known) = (found.Sound(block, port), true);
+            // a take whose data is gone (cleared, moved away) is no take: it is found or built again, never opened
+            if (ready.TryGetValue(key, out WaveSource? built) && Usable(built) is not null) (cached, known) = (built, true);
+            else if (found is not null) (cached, known) = (Usable(found.Sound(block, port)), true);
             if (pending && !known) askedEarly = true;
             if (pending && !known) Wait("pass:" + key);
         }
@@ -883,7 +884,7 @@ public sealed class PulseProject : IFuseProject
         (long Distance, int Size) order = pending ? default : Order(text, block);   // UI-LAG: outside the gate (it parses the song)
         lock (gate)
         {
-            bool before = lastGood.TryGetValue(key, out WaveSource? old);
+            bool before = lastGood.TryGetValue(key, out WaveSource? old) && Usable(old) is not null;
             heard = before ? old! : new WaveSource(block, SilentPrefix + key);
             states[StateName(block)] = before ? PulseTake.Stale : PulseTake.Rendering;
             if (!pending && !running.ContainsKey(key)) queue[key] = new Job(songPath, text, block, port, order);
@@ -896,6 +897,13 @@ public sealed class PulseProject : IFuseProject
         Next();
         return (heard, $"{block} has no take yet: it is built in the background and comes in on a bar line.");
     }
+
+    // the sound when its data is there (a silent stand-in has none), else null
+    private WaveSource? Usable(WaveSource? sound) =>
+        sound is null || sound.DataId.StartsWith(SilentPrefix, StringComparison.Ordinal) || inner.HasSound(sound) ? sound : null;
+
+    /// <inheritdoc/>
+    public bool HasSound(WaveSource source) => Usable(source) is not null;
 
     /// <inheritdoc/>
     public Stream OpenBlockSound(WaveSource source, CancellationToken cancellationToken)
