@@ -5,7 +5,7 @@ lead: A block that rings on past its last note on purpose says so with tail.
 ---
 ## What tail is
 
-A block with `for 4` plays 4 bars. When its notes are shorter, the block runs past them on purpose: a piano that rings out, a reverb after the last note. `tail` says how much longer than the notes the block runs. The sound does not change; the check can tell the difference between a ring-out and a mistake.
+A block with `for 4` plays 4 bars. When its notes are shorter, the block runs past them on purpose: a piano that rings out, a reverb after the last note. `tail` says how much longer than the notes the block runs, as a length: `1bar`, `2beats` or `500ms`. A block type with a `tail` of its own, such as the master and the plugin blocks, keeps that meaning. The sound does not change; the check can tell the difference between a ring-out and a mistake.
 
 {{amplet+ A one-bar chord that rings on for one more bar}}
 composition "Tail" { ample 3  tempo 100  master-seed 20261017 }

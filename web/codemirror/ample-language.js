@@ -132,7 +132,7 @@ const ampleMode = StreamLanguage.define({
       const punctuation = stream.current();
       // a section inside a block (plan instrument-depth D1) has braces of its own: the block ends with the brace that closes it, not with the first }
       if (punctuation === '{') { state.blockDepth = (state.blockDepth || 0) + 1; state.inBlock = true; }
-      if (punctuation === '}') { state.blockDepth = Math.max(0, (state.blockDepth || 0) - 1); state.inBlock = state.blockDepth > 0; }
+      if (punctuation === '}') { state.blockDepth = Math.max(0, (state.blockDepth || 0) - 1); state.inBlock = state.blockDepth > 0; if (!state.inBlock) state.inSettings = false; }
       if (punctuation === '.' && state.connectionStage === 'source-dot') state.connectionStage = 'port';
       state.lineStart = false; state.lineHasToken = true;
       return 'punctuation';
@@ -141,6 +141,16 @@ const ampleMode = StreamLanguage.define({
       const word = stream.current();
       let style = null;
       // the word ample inside the composition line gets its own colour (an easter egg)
+      // a settings block: a key (pulse.mode) is a property, the word or number after it its value
+      if (state.inSettings && state.blockDepth) {
+        const dotted = stream.peek() === '.' || state.settingDot;
+        state.settingDot = stream.peek() === '.';
+        if (dotted || !state.settingKey) { state.settingKey = !state.settingDot; style = 'propertyName'; }
+        else { state.settingKey = false; style = 'string'; }
+        state.lineStart = false; state.lineHasToken = true;
+        return style;
+      }
+      if (word === 'settings' && state.lineStart && !state.blockDepth) state.inSettings = true;
       if (word === 'ample' && !state.lineStart && /^\s*(?:composition|project)\s+"(?:[^"\\]|\\.)*"\s*\{\s*$/.test(stream.string.slice(0, stream.start))) style = 'ample-word';
       else if (stream.match(/^\s*=/, false)) { style = 'propertyName'; state.expectValue = true; }
       else if (state.lineStart && COMPONENT_WORDS.has(word) && COMPONENT_LINE.test(stream.string)) { style = 'keyword'; }

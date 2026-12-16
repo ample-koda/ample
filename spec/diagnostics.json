@@ -4823,7 +4823,7 @@
       "explanation": "takes float may be followed by ample-legacy-v0.2.2: float takes in the four blocks of ample 2 (mixer, bus, volume, synth with sections) in an ample 3 song. No other word is known.",
       "wrongExample": "composition \"song\" { ample 3  takes float ample-legacy-v9  tempo 120  master-seed 7 }",
       "rightExample": "composition \"song\" { ample 3  takes float ample-legacy-v0.2.2  tempo 120  master-seed 7 }",
-      "since": "4.0",
+      "since": "3.0",
       "retired": false,
       "stage": "static"
     },
@@ -4834,7 +4834,7 @@
       "explanation": "A block can keep its own take format with takes 16 or takes float from ample 3 on.",
       "wrongExample": "composition \"s\" { ample 3  tempo 100  master-seed 1 }\n\neq e at 1 for 1 {\n  takes 16\n}",
       "rightExample": "composition \"s\" { ample 3  tempo 100  master-seed 1 }\n\neq e at 1 for 1 {\n  takes 16\n}",
-      "since": "4.0",
+      "since": "3.0",
       "retired": false,
       "stage": "static"
     },
@@ -4845,7 +4845,7 @@
       "explanation": "A block of a float song reads a float take and has no float path, so the chain rounds to 16 bit there. Write takes 16 on the block to keep it on purpose.",
       "wrongExample": "composition \"s\" { ample 3  tempo 100  master-seed 1 }\n\nmixer m at 1 for 1 {\n}\n\nchorus c at 1 for 1 {\n  audio <- m.audio\n}",
       "rightExample": "composition \"s\" { ample 3  tempo 100  master-seed 1 }\n\nmixer m at 1 for 1 {\n}\n\nchorus c at 1 for 1 {\n  takes 16\n  audio <- m.audio\n}",
-      "since": "4.0",
+      "since": "3.0",
       "retired": false,
       "stage": "static"
     },
@@ -4856,7 +4856,7 @@
       "explanation": "The takes of a block is 16 or float.",
       "wrongExample": "composition \"s\" { ample 3  tempo 100  master-seed 1 }\n\neq e at 1 for 1 {\n  takes 24\n}",
       "rightExample": "composition \"s\" { ample 3  tempo 100  master-seed 1 }\n\neq e at 1 for 1 {\n  takes 16\n}",
-      "since": "4.0",
+      "since": "3.0",
       "retired": false,
       "stage": "static"
     },
