@@ -70,4 +70,9 @@ find "$WEBROOT/dists.new" -type f -exec chmod 644 {} +
 [ ! -d "$WEBROOT/dists" ] || mv "$WEBROOT/dists" "$WEBROOT/dists.old"
 mv "$WEBROOT/dists.new" "$WEBROOT/dists"
 rm -rf "$WEBROOT/dists.old"
+# 3. the home page of the repository (next to this script), written like the packages: new file, then rename
+HERE="$(cd "$(dirname "$0")" && pwd)"
+if [ -f "$HERE/apt-index.html" ]; then
+  cp "$HERE/apt-index.html" "$WEBROOT/index.html.new" && chmod 644 "$WEBROOT/index.html.new" && mv "$WEBROOT/index.html.new" "$WEBROOT/index.html"
+fi
 printf 'updated %s\n' "$WEBROOT"

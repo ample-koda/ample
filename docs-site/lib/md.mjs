@@ -10,6 +10,9 @@ const slug = (s) => s.toLowerCase().replace(/<[^>]+>/g, '').replace(/[^a-z0-9]+/
 export const inline = (s) => s.replace(/`([^`]+)`/g, '<code>$1</code>').replace(/\*\*([^*]+)\*\*/g, '<b>$1</b>').replace(/(^|[^*\w])\*([^*\s][^*]*?)\*/g, '$1<i>$2</i>').replace(/\[([^\]]+)\]\((#[^)]+)\)/g, '<a href="$2">$1</a>');
 import crypto from 'node:crypto';
 /* share ID of a song in AMPLE Remix: SHA-1 of the code (CRLF -> LF), hex, first 8 chars, upper-case */
+/* {{amplet+ Note}}: the song also has a player; its mp3 is audio/am-<hash>.mp3, made by tools/render-amplets.mjs from the code as shown */
+export const amId = (code) => crypto.createHash('sha1').update(String(code).replace(/\r\n/g, '\n'), 'utf8').digest('hex').slice(0, 12);
+const amAudio = (code) => '<audio class="am-au" controls preload="none" src="audio/am-' + amId(code) + '.mp3">Your browser cannot play this.</audio>';
 export const remixId = (code) => crypto.createHash('sha1').update(String(code).replace(/\r\n/g, '\n'), 'utf8').digest('hex').slice(0, 8).toUpperCase();
 const remixBtn = (id) => '<a class="remix-btn" href="https://remix.ample-koda.dev/mix/' + id + '" target="_blank" rel="noopener" title="Open this song in AMPLE Remix, ready to change">Remix</a>';
 const attr = (j) => { JSON.parse(j); return j.replace(/'/g, '&#39;'); };
@@ -20,7 +23,10 @@ export function render(text, ctx) {
   const esc = (s) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
   text = text.replace(/^```([\w-]*)[ \t]*\n([\s\S]*?)\n```[ \t]*$/gm, (_, lang, code) => hold(`<pre><code${lang ? ` class="lang-${lang}"` : ''}>${esc(code)}</code></pre>`));
   /* {{amplet Note}} ... {{/amplet}}: a complete AMPLE song, shown with the studio highlighter and a Copy button (checked by hand with `ample check`) */
-  text = text.replace(/\{\{amplet([^\n}]*)\}\}\n([\s\S]*?)\n\{\{\/amplet\}\}/g, (_, note, code) => hold('<div class="pv-src" data-code="' + encodeURIComponent(code) + '" data-note="' + String(note).trim().replace(/"/g, '&quot;') + '" data-remix="' + remixId(code) + '"></div>' + remixBtn(remixId(code))));
+  const ampletBox = (note, code) => '<div class="pv-src" data-code="' + encodeURIComponent(code) + '" data-note="'
+    + String(note).trim().replace(/"/g, '&quot;') + '" data-remix="' + remixId(code) + '"></div>' + remixBtn(remixId(code));
+  text = text.replace(/\{\{amplet(\+?)([^\n}]*)\}\}\n([\s\S]*?)\n\{\{\/amplet\}\}/g,
+    (_, plus, note, code) => hold(ampletBox(note, code) + (plus ? amAudio(code) : '')));
   /* {{shot name | what the picture shows | caption}}: a screenshot of AMPLE, made by tools/screenshots (build.mjs copies get-site/assets/shots/<name>.png) */
   text = text.replace(/\{\{shot ([\w-]+) \| ([^|}]+)(?:\| ([^}]+))?\}\}/g, (_, name, alt, cap) => hold(`<figure class="shot"><img src="shots/${name}.png" alt="${String(alt).trim().replace(/"/g, '&quot;')}" loading="lazy">${cap ? `<figcaption>${inline(String(cap).trim())}</figcaption>` : ''}</figure>`));
   text = text.replace(/\{\{(deeper|try) ([^\n}]+)\}\}\n([\s\S]*?)\n\{\{\/\1\}\}/g, (_, k, title, body) => hold(`<details class="${k === 'try' ? 'tryit' : 'deeper'}"><summary>${k === 'try' ? 'Try it: ' : 'Go deeper: '}${inline(title)}</summary><div class="dbody">${render(body, ctx)}</div></details>`));
