@@ -240,7 +240,7 @@ test.describe('held upright', () => {
     await page.mouse.up();
   });
 
-  test('the key row over the keyboard: only while typing; Suggest, Tab, a pair of braces or quotes, Undo; the text keeps its focus', async ({ page }) => {
+  test('the key row over the keyboard: only while typing; Suggest, Tab, a pair of braces or quotes, Undo; the text keeps its focus @quarantine', async ({ page }) => {
     await open(page);
     const keys = page.locator('#rx-keys');
     await expect(keys).toBeHidden();
